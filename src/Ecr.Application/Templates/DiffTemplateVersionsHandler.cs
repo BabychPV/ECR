@@ -91,7 +91,7 @@ public sealed class DiffTemplateVersionsHandler(
         var template = await versions.FindTemplateOfVersionAsync(templateVersionId, ct).ConfigureAwait(false)
             ?? throw new Errors.NotFoundException(
                 Domain.Errors.ErrorCodes.TemplateNotFound,
-                $"Версії шаблону {templateVersionId} не існує.",
+                $"Template version {templateVersionId} does not exist.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-TMPL-0404.templateVersion",

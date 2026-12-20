@@ -10,11 +10,11 @@ import { withTestDefaults } from '@/test/render';
 import type { RoleView } from '@/api/types';
 
 /**
- * Директива №15, `BE-14`: дії над роллю.
+ * Directive №15, `BE-14`: actions on a role.
  *
- * ⛔ Головне тут — відмова видалення. «Роль використовується» — відповідь по
- * суті, а не аварія: діалог має показати, СКІЛЬКИ на ній тримається, і
- * прибрати кнопку, повтор якої дав би ту саму відмову.
+ * ⛔ The main thing here is the deletion refusal. "The role is in use" is an answer on
+ * the merits, not a failure: the dialog must show HOW MUCH rests on it and
+ * remove the button, a repeat of which would give the same refusal.
  */
 
 const Strings: Record<string, string> = {
@@ -107,7 +107,7 @@ describe('RoleActions (BE-14)', () => {
     const deleteCall = fetchSpy.mock.calls.find(([, init]) => (init as RequestInit | undefined)?.method === 'DELETE');
     expect(String(deleteCall?.[0])).toContain('/api/v1/roles/7');
 
-    // ⛔ У діалозі лишився тільки Cancel: кнопка-тригер у рядку — поза діалогом.
+    // ⛔ Only Cancel remained in the dialog: the trigger button in the row is outside the dialog.
     await waitFor(() =>
       expect(
         Array.from(screen.getByRole('dialog').querySelectorAll('button')).map((b) => b.textContent),
@@ -141,7 +141,7 @@ describe('RoleActions (BE-14)', () => {
 
     await screen.findByText('The role cannot be deleted');
     expect(screen.getByText('Approval route steps: 2')).not.toBeNull();
-    // ⚠ Нульовий лічильник нового виду не показується: «0 правил» — шум.
+    // ⚠ A zero counter of a new kind is not shown: "0 rules" is noise.
     expect(screen.queryByText(/Period access rules/)).toBeNull();
   });
 
@@ -173,8 +173,8 @@ describe('RoleActions (BE-14)', () => {
 
     await screen.findByText('The role cannot be deleted');
 
-    // ⛔ Мутація «повернути `remove.error.message`» показує сире речення й
-    // без `messageKey` — перший випадок червоніє.
+    // ⛔ The mutation "return `remove.error.message`" shows the raw sentence even
+    // without `messageKey` - the first case turns red.
     const raw = screen.queryByText('Роль «Reviewers» використовується: 2 призначення.');
     expect(raw === null).toBe(!localized);
   });

@@ -10,14 +10,14 @@ import { Timestamp } from '@/shared/ui/Timestamp';
 import { isOpaqueRowKey } from '@/features/grid/rowKeyText';
 import { addressChip } from './inspectorModel';
 
-/** Аркуш, чий журнал показує панель. */
+/** /** The sheet whose log the panel shows. */
 export interface InspectorSheet {
   readonly sheetDefId: number;
   readonly code: string;
   readonly name: string;
 }
 
-/** Адреса комірки з рядка журналу - для переходу в сітку. */
+/** /** The cell address from a log row - for jumping into the grid. */
 export interface SheetLogTarget {
   readonly sheetCode: string;
   readonly tableCode: string;
@@ -25,33 +25,33 @@ export interface SheetLogTarget {
   readonly columnCode: string;
 }
 
-/** Скільки символів коментаря процесу показується в рядку (повний текст - у `title`). */
+/** /** How many characters of a process comment are shown in the row (the full text is in `title`). */
 export const SheetLogReasonMax = 300;
 
 export interface SheetLogProps {
   readonly documentId: number;
   readonly periodKey: number;
   readonly sheet: InspectorSheet | null;
-  /** Клік по рядку правки веде в комірку; `undefined` - рядки не клікабельні. */
+  /** Clicking an edit row leads to the cell; `undefined` - rows are not clickable. */
   readonly onOpenCell?: ((target: SheetLogTarget) => void) | undefined;
   /**
-   * ✎ LAND-YEAR L7b (п. 6 плану): документ «рік» (`YearWithMonthColumns`) — журнал УСІХ місяців року, злитий сервером
-   * за часом (`?year=true`), і кожен рядок називає свій місяць: правка вересня в журналі «за рік» без назви місяця
-   * читалася б як правка якоря. Копія на місяць — журнал одного періоду, як і раніше, без позначки.
+   * ✎ LAND-YEAR L7b (plan item 6): a "year" document (`YearWithMonthColumns`) — the log of ALL months of the year, merged by the server
+   * by time (`?year=true`), and each row names its month: an edit of September in the "year" log without a month name
+   * would read as an edit of the anchor. A per-month copy is the log of one period, as before, without a label.
    */
   readonly year?: boolean;
 }
 
 /**
- * Журнал дій на аркуші (вкладка History без вибраної комірки / режим «Sheet log»): одна лінія на дію, найновіші
- * перші, без групування. Правки значень людьми (сітка, імпорт, правка погоджувача) і дії процесу з коментарем.
+ * Sheet action log (History tab without a selected cell / "Sheet log" mode): one line per action, newest
+ * first, without grouping. Value edits by people (grid, import, approver edit) and process actions with a comment.
  *
- * ⛔ Що людина бачить, вирішує СЕРВЕР (право, межі читання аркуша й таблиць, період): клієнт нічого не відсіює і не
- * додумує. Системні зміни (перерахунок, інтеграція) - лише за прапорцем; імпорт - дія людини. Коментар і значення
- * рендеряться як текст (React екранує), довгий коментар обрізається.
+ * ⛔ What a person sees is decided by the SERVER (permission, sheet and table read bounds, period): the client filters nothing and does not
+ * guess. System changes (recalculation, integration) - only behind a flag; import is a human action. The comment and value
+ * are rendered as text (React escapes), a long comment is truncated.
  *
- * Додавання й видалення рядків (`kind: RowChange`, `action: RowAdded | RowDeleted`) сервер веде в `aud.RowChange`
- * лише для таблиць, які читач бачить; клієнт лише показує їх (таблиця · ключ рядка), без значень комірок.
+ * Adding and deleting rows (`kind: RowChange`, `action: RowAdded | RowDeleted`) the server records in `aud.RowChange`
+ * only for tables the reader sees; the client only shows them (table · row key), without cell values.
  */
 export function SheetLog({ documentId, periodKey, sheet, onOpenCell, year = false }: SheetLogProps): JSX.Element {
   const [includeSystem, setIncludeSystem] = useState(false);
@@ -94,7 +94,7 @@ export function SheetLog({ documentId, periodKey, sheet, onOpenCell, year = fals
       {items.length > 0 && (
         <div role="list" aria-label={t('inspector.sheetHistoryTitle')}>
           {items.map((item, index) => (
-            // Рядок не має власного id: перелік лише читається й дочитується з кінця - позиція чесний ключ.
+            // A row has no id of its own: the list is only read and read further from the end - position is an honest key.
             <SheetLogRow key={index} item={item} sheetCode={sheet.code} onOpenCell={onOpenCell} year={year} />
           ))}
         </div>
@@ -136,7 +136,7 @@ function SheetLogRow({
   return item.kind === 'RowChange' ? <RowChangeRow item={item} month={month} /> : <WorkflowRow item={item} month={month} />;
 }
 
-/** ✎ LAND-YEAR L7b: місяць рядка журналу року («September 2026») — назвою, як у чаті таблиці. */
+/** /** ✎ LAND-YEAR L7b: the month of a year-log row ("September 2026") — by name, as in the table chat. */
 function MonthTag({ periodKey }: { periodKey: number }): JSX.Element {
   return (
     <Text size="xs" c="dimmed" data-inspector-log-period={periodKey}>
@@ -145,16 +145,16 @@ function MonthTag({ periodKey }: { periodKey: number }): JSX.Element {
   );
 }
 
-/** Додано / видалено рядок: дія, час, виконавець, таблиця · ключ рядка, походження. */
+/** /** Row added / deleted: action, time, performer, table · row key, origin. */
 function RowChangeRow({ item, month }: { item: SheetActivityItem; month: JSX.Element | null }): JSX.Element {
   const where = [
     localized(item.tableNameL10n) || (item.tableCode ?? ''),
-    // ✎ ux-tester-b48-meds AC-2: рядок - назвою чи «Row N», а не hex-ключем.
+    // ✎ ux-tester-b48-meds AC-2: a row - by name or "Row N", not by a hex key.
     rowText({
       rowKey: item.rowKey ?? '',
       rowLabelL10n: item.rowLabelL10n ?? null,
       rowOrdinal: item.rowOrdinal ?? null,
-      // ✎ fx-b48-meds AC-2: запис журналу рядків без номера на екрані (рядок видалено, старий запис) — службовий ключ не показуємо.
+      // ✎ fx-b48-meds AC-2: a row-log record without a row number on screen (row deleted, old record) — the service key is not shown.
       rowAddedByUser: item.rowAddedByUser ?? isOpaqueRowKey(item.rowKey ?? ''),
     }),
   ]
@@ -188,8 +188,8 @@ function RowChangeRow({ item, month }: { item: SheetActivityItem; month: JSX.Ele
 }
 
 /**
- * Літеральні ключі для сторожа каталогу. Наявні тексти «Row added» / «Row deleted» (ru/kz у каталозі) — ті самі
- * слова, що й тут; окремих ключів інспектора не заводимо. Невідома дія — сирий код.
+ * Literal keys for the catalog guard. The existing texts "Row added" / "Row deleted" (ru/kz in the catalog) are the same
+ * words as here; we do not add separate inspector keys. An unknown action — the raw code.
  */
 function rowActionLabel(action: string): string {
   switch (action) {
@@ -202,7 +202,7 @@ function rowActionLabel(action: string): string {
   }
 }
 
-/** Імʼя виконавця: людина - імʼя, система - локалізований підпис. */
+/** /** Performer name: for a person - the name, for the system - a localized label. */
 function actorOf(item: SheetActivityItem): string {
   return item.byDisplayName === 'system' ? t('audit.systemAuthor') : item.byDisplayName;
 }
@@ -223,7 +223,7 @@ function CellEditRow({
   const tableCode = item.tableCode ?? '';
   const where = [
     localized(item.tableNameL10n),
-    // ✎ DOCUX (огляд UI 27.11): рядок без мітки — «Row N» (як рядок формули), не ключ «p1-T3_00-0020».
+    // ✎ DOCUX (UI review 27.11): a row without a label — "Row N" (like a formula row), not the key "p1-T3_00-0020".
     rowText({
       rowKey,
       rowLabelL10n: item.rowLabelL10n ?? null,
@@ -251,7 +251,7 @@ function CellEditRow({
         {where}
       </Text>
       <div className="ecr-insp-diff">
-        {/* ✎ fx-doc-workflow-ux AC-5 (A-27): підписи «Було» / «Стало» — без них два значення читались як «12 15» чи «15 12». */}
+        {/* ✎ fx-doc-workflow-ux AC-5 (A-27): labels "Было" / "Стало" (Was / Became) — without them two values read as "12 15" or "15 12". */}
         <span className="ecr-insp-diff-label">{t('inspector.diffWas')}</span>
         {item.oldValue === null ? (
           <Text span c="dimmed">—</Text>
@@ -264,8 +264,8 @@ function CellEditRow({
           <path d="M5 12h14M13 6l6 6-6 6" />
         </svg>
         <span className="ecr-insp-diff-label">{t('inspector.diffNow')}</span>
-        {/* ⛔ Значення — за правилом показу колонки (`auditValueText`, як вкладка Audit і сітка), а не у форматі сховища
-            (`437.6311000000000000`); точне значення лишається в `title`. Нечислові колонки — без змін. */}
+        {/* ⛔ The value — by the column display rule (`auditValueText`, like the Audit tab and the grid), not in the storage format
+            (`437.6311000000000000`); the exact value stays in `title`. Non-numeric columns — unchanged. */}
         <span title={item.newValue ?? undefined} data-inspector-new="">
           {item.newValue === null ? '—' : auditValueText(item.newValue, item.columnDataType, item.columnScale, item.newValueLabelL10n)}
         </span>
@@ -327,7 +327,7 @@ function WorkflowRow({ item, month }: { item: SheetActivityItem; month: JSX.Elem
   );
 }
 
-/** Літеральні ключі (а не складені рядки): сторож каталогу бачить кожен ключ. Невідома дія - сирий код. */
+/** /** Literal keys (not composed strings): the catalog guard sees every key. An unknown action - the raw code. */
 function eventActionLabel(action: string): string {
   switch (action) {
     case 'Submit':

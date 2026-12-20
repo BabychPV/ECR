@@ -6,16 +6,16 @@ import { UserAccessEditor } from '@/features/security/UserAccessEditor';
 import { holdWrites, renderKeepMounted, settle } from '@/test/closedDialogProbe';
 
 /**
- * B145b: діалог «Access», що вже закрився, не шле запит на користувача `0`.
+ * B145b: an "Access" dialog that has already closed does not send a request for user `0`.
  *
- * ⚠ Зонд (справжній діалог, власник тримає його в дереві завжди — як `SecurityPage`): ЗАКРИТО, виправлення немає.
- * Після закриття `user = null`, а шлях запиту читається в мить кліку (`user?.id ?? 0`) — тобто незахищена кнопка
- * слала б `PUT /users/0/roles` і `PUT /users/0/email`. Не шле, бо «Save» вимкнена: запит призначених ролей без
- * користувача не виконується (`assigned.isPending`), а до того кнопку тримає `loading` (перечитування в `onSettled`).
+ * ⚠ The probe (a real dialog, the owner always keeps it in the tree — like `SecurityPage`): CLOSED, no fix.
+ * After closing `user = null`, and the request path is read at the moment of the click (`user?.id ?? 0`) — i.e. an unguarded button
+ * would send `PUT /users/0/roles` and `PUT /users/0/email`. It does not, because "Save" is disabled: the assigned roles request without
+ * a user is not executed (`assigned.isPending`), and before that the button is held by `loading` (the re-read in `onSettled`).
  *
- * Тест тримає саме цю залежність. Мутаційний доказ: прибрати `assigned.isPending ||` з `disabled` кнопки «Save» →
- * червоний (`expected <button …> to have property "disabled" with value true`): кнопка закритого діалогу активна, а її
- * клік читає `user?.id ?? 0`, тобто цілить у `PUT /api/v1/users/0/roles`.
+ * The test holds exactly this dependency. Mutation proof: remove `assigned.isPending ||` from the `disabled` of the "Save" button →
+ * red (`expected <button …> to have property "disabled" with value true`): the button of the closed dialog is active, and its
+ * click reads `user?.id ?? 0`, i.e. aims at `PUT /api/v1/users/0/roles`.
  */
 
 const User = {
@@ -74,7 +74,7 @@ describe('B145b: Access, що закрився (ще в DOM), не шле зап
       expect(save.getAttribute('data-loading')).toBeNull();
     });
 
-    // Кнопка діалогу, що закрився, ще в DOM — і вимкнена: користувача вже немає.
+    // The button of a closed dialog is still in the DOM — and disabled: there is no user anymore.
     expect(save.isConnected).toBe(true);
     expect(save).toHaveProperty('disabled', true);
     fireEvent.click(save);

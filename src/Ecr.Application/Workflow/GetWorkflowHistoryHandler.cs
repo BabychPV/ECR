@@ -88,7 +88,7 @@ public sealed class GetWorkflowHistoryHandler(
         {
             throw new NotFoundException(
                 "ECR-DOC-0404",
-                $"Документ {documentId} не знайдено.",
+                $"Document {documentId} not found.",
                 new Dictionary<string, object?>(StringComparer.Ordinal)
                 {
                     ["messageKey"] = "err.ECR-DOC-0404.document",

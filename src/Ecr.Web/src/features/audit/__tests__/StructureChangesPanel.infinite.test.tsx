@@ -5,8 +5,8 @@ import { StructureChangesPanel } from '@/features/audit/StructureChangesPanel';
 import { servePages, showPanel, SlowEnvTimeout } from './panels.infinite.helpers';
 
 /**
- * W-3e (рішення PO 11.11): журнал структурних змін дописує сторінку.
- * ⛔ Червоний без фіксу: після «Load more» `BG_Total` зникав (курсор жив у ключі запиту).
+ * W-3e (PO decision 11.11): the structure changes journal appends a page.
+ * ⛔ Red without the fix: after «Load more» `BG_Total` disappeared (the cursor lived in the request key).
  */
 function change(entityLabel: string): Record<string, unknown> {
   return {

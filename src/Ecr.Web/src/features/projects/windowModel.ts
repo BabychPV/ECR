@@ -4,9 +4,9 @@ import { t } from '@/shared/i18n';
 import { addDays, siteDateOf, utcMidnight } from './policyPreviewDates';
 
 /*
- * ✎ project-window (етап 2, §5.3 плану): чисті правила показу вікна проєкту й правила шаблону в проєкті — без компонентів,
- * щоб кожне перевірялося модульним тестом. Числа й стани рахує СЕРВЕР (`windowEndsAtUtc`, `templateWindowEndsAtUtc`,
- * перегляд наслідків); тут — лише переклад у дати майданчика, підписи й тіло запиту правила.
+ * ✎ project-window (stage 2, §5.3 of the plan): pure rules for showing the project window and the template rule in the project — without components,
+ * so each is checked by a unit test. Numbers and states are computed by the SERVER (`windowEndsAtUtc`, `templateWindowEndsAtUtc`,
+ * impact preview); here only translation into site dates, labels and the rule request body.
  */
 
 type Schemas = components['schemas'];
@@ -14,25 +14,25 @@ type Schemas = components['schemas'];
 export type RuleKind = Schemas['ProjectTemplateRuleKind'];
 export type TemplateRuleRequest = Schemas['SetProjectTemplateRuleRequest'];
 
-/** Те з рядка шаблону проєкту, що стосується правила. */
+/** The part of a project template row that concerns the rule. */
 export type TemplateRuleRow = Pick<
   Schemas['ProjectTemplateDto'],
   'ruleKind' | 'periodPolicyId' | 'windowOffsetDays' | 'yearEndAutoReopen' | 'yearEditWindow'
 >;
 
-/** Види правила в порядку показу. */
+/** Rule kinds in display order. */
 export const RuleKinds: readonly RuleKind[] = ['Inherit', 'Monthly', 'WholeWindowYearData', 'WholeWindowAll'];
 
 /**
- * Вид правила рядка. ⚠ Старіший сервер поля `ruleKind` не віддає — тоді діє давній прапорець шаблону «річне вікно»
- * (`yearEditWindow`), і лише в місячному проєкті (`YearEditWindowFacts.Decide`).
+ * Rule kind of a row. ⚠ An older server does not return the `ruleKind` field — then the old template flag "year window"
+ * (`yearEditWindow`) applies, and only in a monthly project (`YearEditWindowFacts.Decide`).
  */
 export function ruleKindOf(row: Pick<TemplateRuleRow, 'ruleKind' | 'yearEditWindow'>, monthlyProject: boolean = true): RuleKind {
   if (row.ruleKind !== undefined) return row.ruleKind;
   return row.yearEditWindow && monthlyProject ? 'WholeWindowYearData' : 'Inherit';
 }
 
-/** Назва виду правила. ⚠ Ключі — літералами: сторож ключів має бачити кожен, що доходить до `t()`. */
+/** Rule kind name. ⚠ Keys are literals: the key guard must see each one that reaches `t()`. */
 export function ruleKindText(kind: RuleKind): string {
   switch (kind) {
     case 'Monthly':
@@ -46,7 +46,7 @@ export function ruleKindText(kind: RuleKind): string {
   }
 }
 
-/** Пояснення виду правила — під полем вибору й у примітці доріжки календаря. */
+/** Explanation of the rule kind — under the select field and in the calendar lane note. */
 export function ruleKindHint(kind: RuleKind): string {
   switch (kind) {
     case 'Monthly':
@@ -60,7 +60,7 @@ export function ruleKindHint(kind: RuleKind): string {
   }
 }
 
-/** Короткий підпис правила рядка: «Monthly · STD»; політика невідома — лише вид. */
+/** Short rule label of a row: "Monthly · STD"; policy unknown — only the kind. */
 export function ruleLabel(row: TemplateRuleRow, policyCode: string | undefined, monthlyProject: boolean = true): string {
   const kind = ruleKindOf(row, monthlyProject);
   return kind === 'Monthly' && policyCode !== undefined
@@ -69,8 +69,8 @@ export function ruleLabel(row: TemplateRuleRow, policyCode: string | undefined, 
 }
 
 /**
- * Останній день вікна ВКЛЮЧНО як дата майданчика (`yyyy-MM-dd`) з виключної межі сервера (`…EndsAtUtc` — опівніч
- * наступного дня в поясі майданчика). `null` — межі немає або вона не читається.
+ * Last day of the window INCLUSIVE as a site date (`yyyy-MM-dd`) from the server's exclusive boundary (`…EndsAtUtc` — midnight
+ * of the next day in the site zone). `null` — there is no boundary or it is unreadable.
  */
 export function windowLastDay(endsAtUtc: string | null | undefined, timeZoneId: string): string | null {
   if (endsAtUtc === null || endsAtUtc === undefined) return null;
@@ -81,8 +81,8 @@ export function windowLastDay(endsAtUtc: string | null | undefined, timeZoneId: 
 }
 
 /**
- * Рік проєкту з календаря періодів: перший і останній день (`yyyy-MM-dd`). ⚠ Початку періоду календар не віддає — той
- * самий вивід, що в календарі політик: початок першого періоду = його відкриття мінус зсув відкриття політики проєкту.
+ * Project year from the period calendar: first and last day (`yyyy-MM-dd`). ⚠ The calendar does not return the period start — the same
+ * derivation as in the policy calendar: start of the first period = its opening minus the project policy's opening offset.
  */
 export function projectYearRange(
   calendar:
@@ -97,7 +97,7 @@ export function projectYearRange(
   const first = sorted[0];
   const last = sorted.at(-1);
   if (calendar === undefined || first === undefined || last === undefined) return null;
-  // Неповний рядок періоду (старіший сервер) — року не показуємо, а не падаємо.
+  // An incomplete period row (older server) — we do not show the year rather than crash.
   if (typeof last.periodEnd !== 'string' || typeof first.startsAt !== 'string') return null;
 
   const opened = siteDateOf(first.startsAt, calendar.timeZoneId);
@@ -106,26 +106,26 @@ export function projectYearRange(
   return { from: addDays(opened, -calendar.policy.openOffsetDays), to: last.periodEnd.slice(0, 10) };
 }
 
-/** Дата `yyyy-MM-dd` як сама ця дата (без поясу браузера): «14 Feb 2027». */
+/** A `yyyy-MM-dd` date as that very date (without the browser zone): "14 Feb 2027". */
 export function dayText(isoDate: string): string {
   const at = utcMidnight(isoDate);
   return at === null ? isoDate : formatDate(at, { dateStyle: 'medium', timeZone: 'UTC' });
 }
 
-/** Чернетка правила в редакторі. */
+/** Rule draft in the editor. */
 export interface RuleDraft {
   readonly kind: RuleKind;
-  /** Набір зсувів помісячного правила (id політики) або `null` — не обрано. */
+  /** Offset set of the monthly rule (policy id) or `null` — not chosen. */
   readonly periodPolicyId: number | null;
-  /** `true` — власне зміщення вікна шаблону; `false` — «як у проєкті». */
+  /** `true` — the template's own window offset; `false` — "as in the project". */
   readonly ownWindow: boolean;
-  /** Власне зміщення; порожнє поле — `null`. */
+  /** Own offset; an empty field — `null`. */
   readonly windowOffsetDays: number | null;
-  /** Автоповернення після кінця року: `null` — «як у системі». */
+  /** Auto-return after the year end: `null` — "as in the system". */
   readonly yearEndAutoReopen: boolean | null;
 }
 
-/** Збережене правило рядка як чернетка; власного зміщення немає — у полі проєктне число. */
+/** Stored row rule as a draft; with no own offset the project number goes into the field. */
 export function ruleDraftOf(row: TemplateRuleRow, projectOffsetDays: number, monthlyProject: boolean = true): RuleDraft {
   const own = row.windowOffsetDays ?? null;
   return {
@@ -137,7 +137,7 @@ export function ruleDraftOf(row: TemplateRuleRow, projectOffsetDays: number, mon
   };
 }
 
-/** Що не так із чернеткою — або `null`, якщо її можна зберігати. Ті самі перевірки робить сервер. */
+/** What is wrong with the draft — or `null` if it can be saved. The server performs the same checks. */
 export function ruleProblem(draft: RuleDraft, projectOffsetDays: number): 'policy' | 'window' | null {
   if (draft.kind === 'Monthly' && draft.periodPolicyId === null) return 'policy';
   if (draft.ownWindow) {
@@ -149,8 +149,8 @@ export function ruleProblem(draft: RuleDraft, projectOffsetDays: number): 'polic
 }
 
 /**
- * Тіло `PUT …/templates/{id}/rule`. Набір зсувів — лише помісячному правилу (решті сервер його забороняє); перемикач
- * автоповернення діє лише на помісячне правило, тому для решти йде `null`.
+ * Body of `PUT …/templates/{id}/rule`. The offset set — only for a monthly rule (the server forbids it for the rest); the auto-return
+ * switch applies only to a monthly rule, so `null` is sent for the rest.
  */
 export function ruleRequest(draft: RuleDraft): TemplateRuleRequest {
   const monthly = draft.kind === 'Monthly';
@@ -162,7 +162,7 @@ export function ruleRequest(draft: RuleDraft): TemplateRuleRequest {
   };
 }
 
-/** Чи чернетка дає те саме правило, що вже збережене (тоді «Save» нема чого робити). */
+/** Whether the draft gives the same rule as the one already stored (then "Save" has nothing to do). */
 export function sameRule(a: TemplateRuleRequest, b: TemplateRuleRequest): boolean {
   return (
     a.ruleKind === b.ruleKind &&

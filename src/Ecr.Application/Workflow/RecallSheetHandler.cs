@@ -64,7 +64,7 @@ public sealed class RecallSheetHandler(
     {
         var userId = currentUser.UserId
                      ?? throw new AccessDeniedException(
-                         "ECR-AUTH-0401", "Анонімний запит не може відкликати аркуші.",
+                         "ECR-AUTH-0401", "An anonymous request cannot recall sheets.",
                          new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.signInRequired" });
 
         // B-16: `Parse`, а не первинний конструктор — той самий валідатор, що
@@ -138,7 +138,7 @@ public sealed class RecallSheetHandler(
             if (state.Status == DocumentStatus.Submitted && state.SubmittedByUserId != userId)
             {
                 throw new AccessDeniedException(
-                    "ECR-ACCS-0403", "Відкликати подання може лише той, хто його подав.",
+                    "ECR-ACCS-0403", "A submission can be recalled only by the person who submitted it.",
                     new Dictionary<string, object?> { ["messageKey"] = "err.ECR-ACCS-0403.recallNotAuthor" });
             }
 

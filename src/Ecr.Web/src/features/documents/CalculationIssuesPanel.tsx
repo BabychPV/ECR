@@ -18,30 +18,30 @@ import {
 import type { UnmatchedRows } from './useUnmatchedRows';
 
 interface CalculationIssuesPanelProps {
-  /** Користувач сесії (пам'ять згортання вкладених переліків). */
+  /** Session user (memory of collapsed nested lists). */
   readonly userId?: number | undefined;
-  /** ✎ D-565: документ — щоб рядок StepError відкривав записаний крок, що впав. */
+  /** ✎ D-565: the document — so a StepError row opens the recorded step that failed. */
   readonly documentId?: number | undefined;
   readonly periodKey: number;
   readonly rows: UnmatchedRows;
-  /** Усі таблиці документа за період: назви, екземпляр для переходу. */
+  /** All document tables for the period: names, instance for the jump. */
   readonly tables: readonly DocumentTableDto[];
-  /** Відкрити комірку/рядок у сітці (той самий шлях, що «Перейти до комірки»). */
+  /** Open a cell/row in the grid (the same path as "Go to cell"). */
   readonly onOpenCell: (tableInstanceId: number, rowKey: string, columnCode: string | null) => void;
   /**
-   * «Відкрити HSE400»: перехід до документа HSE400 року; `false` — документа не знайдено (панель каже про це).
-   * Без обробника кнопки немає.
+   * "Open HSE400": jump to the year's HSE400 document; `false` — the document was not found (the panel says so).
+   * Without a handler there is no button.
    */
   readonly onOpenSourceDocument?: ((templateCode: string | null) => Promise<boolean>) | undefined;
   /**
-   * ✎ B80 N4: «Відкрити HSE400» причини джерела — перехід до місяця документа-джерела (`/documents/{id}?periodKey=…`).
-   * Лише коли читач може відкрити джерело (`sourceDocumentId` ≠ `null`); без обробника кнопки немає.
+   * ✎ B80 N4: "Open HSE400" of a source cause — jump to the source document's month (`/documents/{id}?periodKey=…`).
+   * Only when the reader can open the source (`sourceDocumentId` ≠ `null`); without a handler there is no button.
    */
   readonly onOpenSource?: ((documentId: number, periodKey: number) => void) | undefined;
   readonly narrow?: boolean;
 }
 
-/** «N місяців» (B80: бейдж причини джерела); ключі літералами — сторож каталогу. */
+/** "N months" (B80: badge of a source cause); keys as literals — catalog guard. */
 function monthsText(count: number): string {
   let category: string;
   try {
@@ -57,8 +57,8 @@ function monthsText(count: number): string {
 }
 
 /**
- * «N клітинок» мовою інтерфейсу (`Intl.PluralRules`; ключі літералами — сторож каталогу). ✎ F13 P3-3: `atLeast` —
- * перелік обрізано сервером, кількість — нижня межа: «N+ cells» (форма множини).
+ * "N cells" in the interface language (`Intl.PluralRules`; keys as literals — catalog guard). ✎ F13 P3-3: `atLeast` —
+ * the list is truncated by the server, the count is a lower bound: "N+ cells" (plural form).
  */
 function cellsText(count: number, atLeast = false): string {
   let category: string;
@@ -74,23 +74,23 @@ function cellsText(count: number, atLeast = false): string {
   return t('document.calcIssues.cells.other', params);
 }
 
-/** Заголовок причини — людськими словами, без формул і кодів. */
+/** Cause heading — in human words, without formulas and codes. */
 function causeTitle(cause: IssueCause): string {
   switch (cause.kind) {
     case 'sourceProjectMissing':
-      // ✎ hse400-direct-ref AC-4 (P-1130-HSE400-NOSRC): DOCVALUE, а в проєкті немає HSE400 — даних немає, подання заблоковано.
+      // ✎ hse400-direct-ref AC-4 (P-1130-HSE400-NOSRC): DOCVALUE, but the project has no HSE400 — there is no data, submission is blocked.
       return t('document.calcIssues.source.projectMissing.title', { months: namesOf(cause.subjects, 4) });
     case 'sourceNotApproved':
       return t('document.calcIssues.source.notApproved.title', { months: namesOf(cause.subjects, 4) });
     case 'sourceChanged':
-      // ✎ F5-R (D-570): зв'язка Any — змінено ДАНІ джерела (не його затвердження).
+      // ✎ F5-R (D-570): the Any link — the source's DATA changed (not its approval).
       return (cause.source?.sourceChangedAt ?? null) !== null
         ? t('document.calcIssues.source.changedData.title', { months: namesOf(cause.subjects, 4) })
         : t('document.calcIssues.source.changed.title', { months: namesOf(cause.subjects, 4) });
     case 'sourceEmptyMonth':
       return t('document.calcIssues.source.emptyMonth.title', { months: namesOf(cause.subjects, 4) });
     case 'sourceAmbiguous':
-      // ✎ fx-source-stream-ambiguous-text: причина — умова вибору таблиці у формулі, не документ-джерело.
+      // ✎ fx-source-stream-ambiguous-text: the cause is the table-selection condition in the formula, not the source document.
       return t('document.calcIssues.source.ambiguous.title', { months: namesOf(cause.subjects, 4) });
     case 'sourceOther':
       return t('document.calcIssues.source.other.title', { months: namesOf(cause.subjects, 4) });
@@ -115,9 +115,9 @@ function causeTitle(cause: IssueCause): string {
   }
 }
 
-/** Підрядок причини: що саме (паливо), які показники, де (таблиці). */
+/** Cause subrow: what exactly (fuel), which indicators, where (tables). */
 function causeDetail(cause: IssueCause): string {
-  // ✎ B80 N4: місяці — уже в заголовку; у підрядку лише документ-джерело (недоступне — окрема примітка в рядку).
+  // ✎ B80 N4: months are already in the heading; the subrow has only the source document (an unavailable one — a separate note in the row).
   if (cause.source !== undefined) return cause.source.label ?? '';
   const parts: string[] = [];
   if (cause.subjects.length > 0) parts.push(namesOf(cause.subjects));
@@ -136,24 +136,24 @@ function causeDetail(cause: IssueCause): string {
         : t('document.calcIssues.inTables', { tables: plural('document.unmatchedRows.tables', cause.tables.length) }),
     );
   }
-  // ✎ F13 P3-4 (макет: «заповніть позначені клітинки»): що зробити — лише там, де дія в самій сітці (бракує входів,
-  // категорію не визначено). Для HSE400 дія — «Open HSE400», для рядків без правила — змінити код (у деталях).
+  // ✎ F13 P3-4 (mockup: "fill in the marked cells"): what to do — only where the action is in the grid itself (inputs are missing,
+  // the category is not determined). For HSE400 the action is "Open HSE400", for rows without a rule — change the code (in details).
   if (cause.kind === 'missingInputs' || cause.kind === 'rejected') parts.push(t('document.calcIssues.fillMarked'));
 
   return parts.join(' · ');
 }
 
 /**
- * ✎ B78 (людина 13.11, погоджений макет `.sync-local\reports\B78-calc-issues-mockup.md`): ОДНА панель «Проблеми
- * розрахунку» замість двох банерів («Formula errors» і «Some rows are not included»).
+ * ✎ B78 (human 13.11, approved mockup `.sync-local\reports\B78-calc-issues-mockup.md`): ONE "Calculation
+ * issues" panel instead of two banners ("Formula errors" and "Some rows are not included").
  *
- * - Заголовок: «Розрахунок за <місяць> не завершено · подання заблоковано» (є помилки формул) і час прогону.
- * - Один рядок на ПРИЧИНУ (не на комірку) з бейджем кількості й людськими назвами (паливо назвою, не Id).
- * - Дії: «Відкрити HSE400» — лише коли причина в складі HSE400; «Показати клітинки/рядки» — перехід до першої
- *   комірки причини (решта позначена в сітці) і розгорнуті деталі з переліком.
- * - Формули, коди, переліки комірок і номери рядків — лише в згорнутих «Технічних деталях» (колишні банери, вбудовано).
+ * - Heading: "Calculation for <month> not completed · submission blocked" (there are formula errors) and the run time.
+ * - One row per CAUSE (not per cell) with a count badge and human names (fuel by name, not Id).
+ * - Actions: "Open HSE400" — only when the cause is in the HSE400 composition; "Show cells/rows" — jump to the first
+ *   cell of the cause (the rest are marked in the grid) and expanded details with the list.
+ * - Formulas, codes, cell lists and row numbers — only in the collapsed "Technical details" (the former banners, embedded).
  *
- * ⛔ Тон: є помилка формули — `statusError` (блокує подання); лише рядки поза розрахунком — `brand` (інформація).
+ * ⛔ Tone: there is a formula error — `statusError` (blocks submission); only rows outside the calculation — `brand` (information).
  */
 export function CalculationIssuesPanel({
   userId,
@@ -168,18 +168,18 @@ export function CalculationIssuesPanel({
 }: CalculationIssuesPanelProps): JSX.Element | null {
   const causes = useMemo(() => buildIssueCauses(rows, tables), [rows, tables]);
   const [details, setDetails] = useState(false);
-  // ✎ F13 P3-2: підсумок «Відкрити HSE400» — документа немає або відкрити не вдалося (відмова API).
+  // ✎ F13 P3-2: summary of "Open HSE400" — the document is missing or could not be opened (API refusal).
   const [hse400State, setHse400State] = useState<'idle' | 'pending' | 'notFound' | 'failed'>('idle');
 
   if (causes.length === 0) return null;
 
-  // ✎ B80 N4: не затверджений місяць джерела теж блокує подання й затвердження (`sourceMonthNotApproved`).
+  // ✎ B80 N4: an unapproved source month also blocks submission and approval (`sourceMonthNotApproved`).
   const blocking =
     rows.formulaErrors.length > 0 ||
     causes.some((cause) => cause.kind === 'sourceNotApproved' || cause.kind === 'sourceProjectMissing');
   const truncated = formulaErrorsTruncated(rows);
   const period = formatPeriodKey(periodKey);
-  // ✎ W15z M4: документ «рік» малює панель на КОЖЕН місяць із проблемами — id деталей власний на період (без дублікатів).
+  // ✎ W15z M4: the "year" document draws the panel for EACH month with problems — the details id is per period (no duplicates).
   const detailsId = `document-calc-issues-details-${String(periodKey)}`;
 
   const show = (target: IssueTarget | null): void => {
@@ -187,7 +187,7 @@ export function CalculationIssuesPanel({
     if (target !== null) onOpenCell(target.tableInstanceId, target.rowKey, target.columnCode);
   };
 
-  // ✎ no-hardcode PR11 (огляд L #1286): документ шаблону-джерела, який назвав сервер для цієї причини.
+  // ✎ no-hardcode PR11 (review L #1286): the source template's document that the server named for this cause.
   const openHse400 = async (templateCode: string | null): Promise<void> => {
     if (onOpenSourceDocument === undefined) return;
     setHse400State('pending');
@@ -208,7 +208,7 @@ export function CalculationIssuesPanel({
       data-period={periodKey}
     >
       <Group justify="space-between" wrap="wrap" gap="xs" align="baseline">
-        {/* ⚠ `role="status"` — на тексті заголовка: Mantine `Alert` власну `role` не приймає (завжди `alert`). */}
+        {/* ⚠ `role="status"` — on the heading text: Mantine `Alert` does not accept its own `role` (always `alert`). */}
         <Text size="sm" fw={600} role="status" data-testid="document-calc-issues-title" flex={1} miw={0}>
           {blocking
             ? t('document.calcIssues.titleBlocked', { period })
@@ -256,7 +256,7 @@ export function CalculationIssuesPanel({
               >
                 {badge}
               </Badge>
-              {/* ✎ docvalue-missing-message: у вузькій колонці інспектора текст колапсував до 1 символа — мінімальна ширина 12rem, далі кнопки переносяться. */}
+              {/* ✎ docvalue-missing-message: in the inspector's narrow column the text collapsed to 1 character — minimum width 12rem, then the buttons wrap. */}
               <div style={{ flex: '1 1 12rem', minWidth: 'min(12rem, 100%)' }}>
                 <Text size="sm" fw={500} data-testid="document-calc-issue-title">
                   {title}
@@ -288,7 +288,7 @@ export function CalculationIssuesPanel({
                     {t('document.calcIssues.source.approvedAt')} <Timestamp value={source.approvedAt} />
                   </Text>
                 )}
-                {/* ✎ F5-R (D-570, P-1122-4): що робити — переглянути, повернути в роботу чи перерахувати «з затвердженими» (B80 N5). */}
+                {/* ✎ F5-R (D-570, P-1122-4): what to do — review, return to work or recalculate "with approved" (B80 N5). */}
                 {cause.kind === 'sourceChanged' && (
                   <Text size="xs" data-testid="document-calc-issue-source-hint">
                     {t('document.calcIssues.source.changed.hint')}

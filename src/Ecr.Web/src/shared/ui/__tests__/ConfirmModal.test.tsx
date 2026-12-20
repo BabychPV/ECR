@@ -7,25 +7,25 @@ import { theme } from '@/shared/theme/theme';
 import { ConfirmModal } from '@/shared/ui/ConfirmModal';
 
 /**
- * Правило `L6` (директива №15 §0): «Незворотна дія → `ConfirmDialog` із назвою
- * об'єкта в заголовку, дієсловом на кнопці, **фокусом на Cancel**; тест:
+ * Rule `L6` (directive #15 §0): «An irreversible action → `ConfirmDialog` with the name
+ * of the object in the title, a verb on the button, **focus on Cancel**; test:
  * `document.activeElement` = Cancel».
  *
- * ⛔ Доказ того, що поведінки НЕ БУЛО, — перший опис нижче. Він відтворює
- * рукозібране підтвердження в тому вигляді, у якому воно стоїть на сторінках
- * сьогодні (`PeriodsPage.tsx` — архівація, `MethodologyVersionsPage.tsx` —
- * видалення формули): `<Modal>` + `<Text>` + `<Group>` із «Cancel» і червоною
- * кнопкою, без `data-autofocus`. Заміряно: фокус отримує ХРЕСТИК у шапці
- * (`aria-label="Close"`), бо пастка фокуса Mantine бере перший фокусований
- * вузол у DOM. Тобто обіцянка `L6` там не виконується, і жоден із 1800+
- * тестів цього не перевіряв.
+ * ⛔ The proof that the behaviour did NOT exist is the first description below. It reproduces
+ * a hand-assembled confirmation in the form in which it stands on the pages
+ * today (`PeriodsPage.tsx` — archiving, `MethodologyVersionsPage.tsx` —
+ * formula deletion): `<Modal>` + `<Text>` + `<Group>` with «Cancel» and a red
+ * button, without `data-autofocus`. Measured: focus goes to the CROSS in the header
+ * (`aria-label="Close"`), because the Mantine focus trap takes the first focusable
+ * node in the DOM. That is, the `L6` promise is not kept there, and none of the 1800+
+ * tests checked it.
  */
 
 function mount(node: ReactNode): JSX.Element {
   return <MantineProvider theme={theme}>{node}</MantineProvider>;
 }
 
-/** Пастка фокуса Mantine переносить фокус у `setTimeout`, не синхронно. */
+/** The Mantine focus trap moves focus in a `setTimeout`, not synchronously. */
 async function focusSettled(): Promise<void> {
   await waitFor(() => {
     expect(document.activeElement).not.toBe(document.body);
@@ -59,8 +59,8 @@ describe('L6 — чому цей компонент узагалі потріб�
     await focusSettled();
 
     /*
-     * ⛔ Твердження ПОЗИТИВНЕ — називає, що саме сфокусовано. «Не Cancel»
-     * лишалося б зеленим і тоді, коли діалогу немає взагалі (урок #384).
+     * ⛔ The assertion is POSITIVE — it names exactly what is focused. «Not Cancel»
+     * would stay green even when there is no dialog at all (lesson #384).
      */
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close' }));
     expect(document.activeElement).not.toBe(screen.getByRole('button', { name: 'Cancel' }));
@@ -107,9 +107,9 @@ describe('L6 — ConfirmModal: фокус стоїть на безпечній �
     await focusSettled();
     await user.keyboard('{Enter}');
 
-    // ⛔ Ось навіщо правило існує. Діалог, у якому `Enter` виконує
-    // незворотне, гірший за відсутність діалогу: він створює відчуття
-    // захисту, якого немає.
+    // ⛔ This is why the rule exists. A dialog in which `Enter` performs
+    // the irreversible is worse than no dialog: it creates a feeling
+    // of protection that is not there.
     expect(onConfirm).toHaveBeenCalledTimes(0);
     expect(onClose).toHaveBeenCalledTimes(1);
   });
@@ -136,8 +136,8 @@ describe('L6 — ConfirmModal: фокус стоїть на безпечній �
 
     await focusSettled();
 
-    // ⚠ Форма з `PeriodsPage.tsx`: архівувати не можна, доки є відкриті
-    // періоди (сервер відповів би `409 ECR-PRD-0409`).
+    // ⚠ The form from `PeriodsPage.tsx`: archiving is not allowed while there are open
+    // periods (the server would answer `409 ECR-PRD-0409`).
     expect(screen.getByTestId('confirm-verb')).toHaveProperty('disabled', true);
     expect(document.activeElement).toBe(screen.getByTestId('confirm-cancel'));
 
@@ -196,8 +196,8 @@ describe('ConfirmModal — наслідки (consequences)', () => {
     expect(screen.getByText('Sheets become read-only.')).toBeDefined();
   });
 
-  // ✎ DOCUX (огляд UI 27.11, «Delete document…»): маркер усередині рядка + обгортка пункту на всю ширину = горизонтальна
-  // прокрутка в діалозі. Маркер — зовні, у відступі списку (розкладку jsdom не рахує — перевіряється правило).
+  // ✎ DOCUX (UI review 27.11, «Delete document…»): a marker inside the row + a full-width item wrapper = horizontal
+  // scroll in the dialog. The marker goes outside, in the list indent (jsdom does not compute layout — the rule is what is checked).
   it('маркер наслідків — у відступі списку, не всередині рядка (без горизонтальної прокрутки)', () => {
     renderWith(['A very long consequence that must wrap inside the dialog instead of widening it.']);
 
@@ -266,9 +266,9 @@ describe('ConfirmModal — typeToConfirm', () => {
     await focusSettled();
 
     /*
-     * ⛔ Саме тут `data-autofocus` і не замінюється «порядком у DOM»: без
-     * нього першим фокусованим вузлом тіла був би цей `TextInput`, і людина
-     * опинялася б у полі, ще не прочитавши заголовка.
+     * ⛔ Exactly here `data-autofocus` is not replaced by «DOM order»: without
+     * it the first focusable node of the body would be this `TextInput`, and the person
+     * would land in the field before having read the title.
      */
     expect(document.activeElement).toBe(screen.getByTestId('confirm-cancel'));
     expect(document.activeElement).not.toBe(screen.getByTestId('confirm-type-to-confirm'));
@@ -329,8 +329,8 @@ describe('ConfirmModal — попереднє введення не переїж
       expect(screen.getByTestId('confirm-type-to-confirm')).toHaveProperty('value', '');
     });
 
-    // ⛔ Інакше назва об'єкта, набрана для ПОПЕРЕДНЬОГО видалення, робила б
-    // кнопку наступного активною ще до того, як хтось прочитав заголовок.
+    // ⛔ Otherwise the object name typed for the PREVIOUS deletion would make
+    // the next button active before anyone has read the title.
     expect(screen.getByTestId('confirm-verb')).toHaveProperty('disabled', true);
   });
 });

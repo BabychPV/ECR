@@ -8,13 +8,13 @@ import { isExpired } from '@/features/security/DatedRoleNotices';
 import { testTheme } from '@/test/render';
 
 /**
- * P1 (людина 08.11, кореляція e16184de): роль, чия строкова підміна СПЛИЛА, у формі доступу
- * виглядала ВІДСУТНЬОЮ (форма читала лише безстрокові `GET …/roles`). Адміністратор додавав її
- * знову — і отримував «Internal error».
+ * P1 (human 08.11, correlation e16184de): a role whose dated substitution EXPIRED looked ABSENT in the access form
+ * (the form read only the open-ended `GET …/roles`). The administrator added it
+ * again — and got "Internal error".
  *
- * ⚠ МУТАЦІЇ: прибрати `<DatedRoleNotices>` з `UserAccessEditor` — червоніють «сплила роль
- * показана» і «re-assign → PUT»; `onReassign` не додає код у `selected` — червоніє «re-assign →
- * PUT»; `isExpired` з `<=` замість `<` — червоніє межа «останній день ще чинний».
+ * ⚠ MUTATIONS: remove `<DatedRoleNotices>` from `UserAccessEditor` — "expired role
+ * shown" and "re-assign → PUT" turn red; `onReassign` does not add the code to `selected` — "re-assign →
+ * PUT" turns red; `isExpired` with `<=` instead of `<` — the "last day is still valid" boundary turns red.
  */
 
 const user: UserView = {
@@ -66,7 +66,7 @@ function mockServer(rows: UserRoleAssignmentView[]): void {
       if (url.includes('/role-assignments')) return json(assignments);
       if (url.includes('/security/projects')) return json([]);
 
-      // `GET …/roles` — лише безстрокові.
+      // `GET …/roles` — open-ended only.
       return json(
         assignments.filter((a) => a.validFrom === null && a.validTo === null).map((a) => a.roleCode),
       );
@@ -122,7 +122,7 @@ describe('UserAccessEditor: сплила строкова роль (P1 08.11)', 
     const row = await expiredRow('LandRestricted');
     fireEvent.click(within(row).getByRole('button', { name: '⟦security.reassignRoleNamed (role=Land restricted)⟧' }));
 
-    // Після натиску — «буде призначено знову при збереженні», кнопки вже немає.
+    // After the click — "will be assigned again on save", the button is gone.
     await waitFor(() => expect(within(row).getByText(/^⟦security\.roleReassignPending \(role=Land restricted, date=/)).toBeTruthy());
     expect(within(row).queryByRole('button')).toBeNull();
 

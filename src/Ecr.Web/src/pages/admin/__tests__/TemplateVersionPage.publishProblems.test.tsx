@@ -8,11 +8,11 @@ import { loadCatalog } from '@/shared/i18n';
 import { TemplateVersionPage } from '@/pages/admin/TemplateVersionPage';
 
 /**
- * A2-01: публікація шаблону з Error+Warning одного scope показувала в тості
- * лише «… the first is ECR-TMPL-4224 at position 0» — причина жила в
- * `diagnostics` відповіді, якого екран не читав. Тест доводить: перелік проблем
- * (код + текст мовою інтерфейсу за ключем і підстановками) стає видимим блоком,
- * а сирого «at position 0» на екрані немає.
+ * A2-01: publishing a template with Error+Warning of the same scope showed in the toast
+ * only "… the first is ECR-TMPL-4224 at position 0" - the cause lived in
+ * the response's `diagnostics`, which the screen did not read. The test proves: the list of problems
+ * (code + text in the interface language by key and substitutions) becomes a visible block,
+ * and the raw "at position 0" is not on screen.
  */
 
 const SeededStrings: Record<string, string> = {
@@ -32,7 +32,7 @@ const SeededStrings: Record<string, string> = {
 
 const json = { 'Content-Type': 'application/json' };
 
-/** Тіло 422 так, як його віддає сервер: розширення — плоскими полями. */
+/** The 422 body as the server returns it: extensions as flat fields. */
 const PublishRefusal = {
   title: 'err.ECR-TMPL-0422',
   status: 422,

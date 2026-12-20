@@ -11,7 +11,7 @@ const column = (columnDefId: number): ChangedColumn => ({
   tableNameL10n: { values: { en: 'Oil' } },
 });
 
-// Рядок журналу до переносу проєкту: Id старої версії шаблону, той самий підпис.
+// A journal row before the project transfer: the Id of the old template version, the same label.
 const oldRow = { ...column(100), documentId: 96 } as unknown as Parameters<typeof columnOptions>[0] extends readonly (infer T)[] | undefined ? T : never;
 
 describe('columnOptions: згортання за родоводом (AC-14)', () => {

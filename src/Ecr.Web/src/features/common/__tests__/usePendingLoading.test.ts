@@ -12,7 +12,7 @@ describe('usePendingLoading (ФВ-14.26)', () => {
   });
 
   it('дія до 100 мс — спінера немає взагалі', () => {
-    // ⛔ Мутація «`return pending`» вмикає спінер з першого кадру — червоне тут.
+    // ⛔ The mutation "`return pending`" turns the spinner on from the first frame — red here.
     const { result, rerender } = renderHook(({ pending }) => usePendingLoading(pending), {
       initialProps: { pending: true },
     });

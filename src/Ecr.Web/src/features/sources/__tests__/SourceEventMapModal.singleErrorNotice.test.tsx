@@ -10,9 +10,9 @@ import { SourceEventMapModal } from '../SourceEventMapModal';
 import type { SourceEventMap } from '../sourceEventsApi';
 
 /**
- * L9-01: відмова збереження мапінгу подій показується ОДИН раз — у `ErrorAlert`
- * форми. Без `meta.handled` глобальна сітка (`createQueryClient`) вважала зміну
- * «німою» і кидала ще й тост: два сповіщення на одну відмову.
+ * L9-01: a failure to save an event mapping is shown ONCE, in the form's `ErrorAlert`.
+ * Without `meta.handled` the global grid (`createQueryClient`) considered the mutation
+ * "silent" and threw a toast too: two notifications for one failure.
  */
 
 const Stored: SourceEventMap = {
@@ -111,7 +111,7 @@ describe('SourceEventMapModal: одна відмова — одне сповіщ
     fireEvent.click(save);
 
     await waitFor(() => expect(within(form).getAllByRole('alert').length).toBeGreaterThan(0));
-    // Дати сітці шанс спрацювати: тост з'являється в тому самому циклі, що й помилка.
+    // Give the grid a chance to fire: the toast appears in the same cycle as the error.
     await new Promise((resolve) => setTimeout(resolve, 50));
 
     expect(document.querySelectorAll('.mantine-Notification-root')).toHaveLength(0);

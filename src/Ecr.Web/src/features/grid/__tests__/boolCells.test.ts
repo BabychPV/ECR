@@ -7,11 +7,11 @@ import { gridColumns } from '../DocumentGrid';
 import { NoLocalFlags } from '../cellState';
 
 /**
- * `V-07`: логічна комірка.
+ * `V-07`: boolean cell.
  *
- * ⛔ `V-07`: `maybe` у колонці `Bool` мовчки ставав `false` і перезаписував
- * `True` (`aud.CellChange` id 75, `edits.ts`). Неприйнятне значення має
- * відхилятися з поясненням, як число, а не перетворюватися.
+ * ⛔ `V-07`: `maybe` in a `Bool` column silently became `false` and overwrote
+ * `True` (`aud.CellChange` id 75, `edits.ts`). An unacceptable value must
+ * be rejected with an explanation, like a number, not converted.
  */
 
 function column(overrides: Partial<ColumnDto>): ColumnDto {
@@ -48,7 +48,7 @@ function slice(col: ColumnDto, value: unknown): TableSliceDto {
 
 const noRequiredInput = { blocked: new Map<string, string>(), warning: new Map<string, string>() };
 
-/** Перелік редактора живе в `document.body` (`listCellEditor.ts`) — прибрати між тестами. */
+/** The editor's list lives in `document.body` (`listCellEditor.ts`) — remove it between tests. */
 afterEach(() => {
   for (const node of document.querySelectorAll('.ecr-list-editor-list, .ecr-test-host')) node.remove();
 });
@@ -73,7 +73,7 @@ describe('V-07: логічна комірка не вигадує «ні»', () 
     const [grid] = gridColumns(slice(column({}), true), false, NoLocalFlags, {}, noRequiredInput);
     const template = grid?.cellTemplate as ((h: unknown, props: { value?: unknown }) => string) | undefined;
 
-    // ✎ `X-13`: власні ключі сітки, а не ключі екрана порівняння версій.
+    // ✎ `X-13`: the grid's own keys, not the keys of the version comparison screen.
     expect(template?.(null, { value: true })).toBe(t('grid.boolYes'));
     expect(template?.(null, { value: false })).toBe(t('grid.boolNo'));
 
@@ -96,7 +96,7 @@ describe('V-07: логічна комірка не вигадує «ні»', () 
     const values = [...document.querySelectorAll('[role="option"]')].map((item) => item.getAttribute('data-value'));
     expect(values).toEqual(['', 'true', 'false']);
 
-    // Виділено поточне «так»; стрілка вниз — «ні», і лише Enter зберігає.
+    // The current "так" is selected; arrow down — "ні", and only Enter saves.
     const input = node.querySelector('input');
     input?.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
     expect(save).not.toHaveBeenCalled();

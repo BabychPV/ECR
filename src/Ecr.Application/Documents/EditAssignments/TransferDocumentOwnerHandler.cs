@@ -161,7 +161,7 @@ public sealed class TransferDocumentOwnerHandler(
         }
 
         throw new AccessDeniedException(
-            Domain.Errors.ErrorCodes.AccessDenied, "Передати власність може власник документа або менеджер проєкту.",
+            Domain.Errors.ErrorCodes.AccessDenied, "Document ownership can be transferred by the document owner or the project manager.",
             new Dictionary<string, object?>
             {
                 ["messageKey"] = "err.ECR-ACCS-0403.documentOwnerTransferForbidden",

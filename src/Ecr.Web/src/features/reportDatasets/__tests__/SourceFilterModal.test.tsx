@@ -7,7 +7,7 @@ import { Catalog } from '@/test/__tests__/a11yFixtures';
 import { specFromTable, updateSource, type DatasetSourceSchema, type DatasetSpec } from '../draftModel';
 import { SourceFilterModal } from '../SourceFilterModal';
 
-/** Відбір рядків джерела: умови за колонками й версії шаблону. Тексти — із сіду. */
+/** Source row filter: conditions by columns and template versions. Texts — from the seed. */
 vi.mock('@/shared/i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/i18n')>()),
   t: (key: string, params?: Record<string, string | number>) =>

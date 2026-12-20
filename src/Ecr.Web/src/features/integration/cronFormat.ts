@@ -1,24 +1,24 @@
 /**
- * Перевірка виразу cron ДО збереження (формат Quartz, `CronExpression`).
+ * Cron expression check BEFORE saving (Quartz format, `CronExpression`).
  *
- * ⛔ Авторитетна перевірка — серверна (`ListCollectionSchedulesHandler
- * .RequireValidCron` → `QuartzJobScheduler.IsValidCron`). Ця лише не дає
- * формі пообіцяти збереження, яке сервер однаково відхилить: кнопка
- * недоступна, а причина видима до кліку.
+ * ⛔ The authoritative check is the server's (`ListCollectionSchedulesHandler
+ * .RequireValidCron` → `QuartzJobScheduler.IsValidCron`). This one only keeps the
+ * form from promising a save that the server would reject anyway: the button is
+ * unavailable, and the reason is visible before the click.
  *
- * ⚠ Напрям похибки обраний свідомо: СУВОРІШЕ за Quartz, ніколи не м'якше.
- * Кожне правило нижче звірене з `Quartz.CronExpression.ValidateExpression`
- * 3.13.1 (та версія, що в `Directory.Packages.props`) на наборі з ~130
- * виразів. Quartz приймає і дивні форми — `1,` (порожній елемент списку),
- * `*\/0`, `FEBR`, восьме поле-сміття, `6L-7`, `1-5W`; форма їх відхиляє, бо
- * пообіцяти те, що ми не звірили, дорожче, ніж попросити канонічний запис.
- * Відхилити валідне ми можемо; пропустити невалідне — ні.
+ * ⚠ The direction of the error is chosen deliberately: STRICTER than Quartz, never looser.
+ * Each rule below is checked against `Quartz.CronExpression.ValidateExpression`
+ * 3.13.1 (the version in `Directory.Packages.props`) on a set of ~130
+ * expressions. Quartz also accepts odd forms — `1,` (an empty list element),
+ * `*\/0`, `FEBR`, an eighth junk field, `6L-7`, `1-5W`; the form rejects them, because
+ * promising what we have not checked costs more than asking for the canonical form.
+ * We may reject a valid one; letting an invalid one through — we may not.
  */
 
-/** Межа довжини — `CollectionSchedule.MaxCronLength`. */
+/** Length limit — `CollectionSchedule.MaxCronLength`. */
 export const MaxCronLength = 100;
 
-/** Причина відмови: ключ каталогу й параметри для `t()`. */
+/** Refusal reason: a catalog key and parameters for `t()`. */
 export interface CronProblem {
   readonly key: string;
   readonly params?: Record<string, string | number>;
@@ -27,7 +27,7 @@ export interface CronProblem {
 interface FieldSpec {
   readonly min: number;
   readonly max: number;
-  /** Найбільший крок `/n`, який Quartz ще приймає (`Increment > N`). */
+  /** The largest step `/n` that Quartz still accepts (`Increment > N`). */
   readonly maxStep: number;
   readonly names?: readonly string[];
 }
@@ -43,8 +43,8 @@ const Month: FieldSpec = { min: 1, max: 12, maxStep: 12, names: Months };
 const DayOfWeek: FieldSpec = { min: 1, max: 7, maxStep: 7, names: Days };
 
 /*
- * ⚠ Роки 1970–2099 — вужче, ніж приймає Quartz (1969 і 2300 він пропускає):
- * це документований діапазон формату, і ширший тут нічого не дає.
+ * ⚠ Years 1970–2099 — narrower than Quartz accepts (it lets 1969 and 2300 through):
+ * this is the documented range of the format, and a wider one gives nothing here.
  */
 const Year: FieldSpec = { min: 1970, max: 2099, maxStep: 99 };
 
@@ -53,7 +53,7 @@ const Specs = [Seconds, Minutes, Hours, DayOfMonth, Month, DayOfWeek, Year] as c
 const DomIndex = 3;
 const DowIndex = 5;
 
-/** Значення поля: число в межах або назва (`JAN`, `MON`). `null` — ні те, ні інше. */
+/** A field value: a number in range or a name (`JAN`, `MON`). `null` — neither. */
 function valueOf(token: string, spec: FieldSpec): number | null {
   if (/^\d{1,4}$/.test(token)) {
     const n = Number(token);
@@ -71,14 +71,14 @@ function isNumber(token: string): boolean {
 }
 
 /**
- * Один елемент списку: `*`, `n`, `a-b`, кожен із необов'язковим `/крок`.
+ * One list element: `*`, `n`, `a-b`, each with an optional `/step`.
  *
- * ⚠ Діапазон `a-b` з `a > b` дозволений (`22-2` годин, `DEC-JAN`) — Quartz
- * розуміє його як перехід через межу. Виняток — рік: там `Start year must be
+ * ⚠ A range `a-b` with `a > b` is allowed (`22-2` hours, `DEC-JAN`) — Quartz
+ * understands it as crossing the boundary. The exception is year: there `Start year must be
  * less than stop year`.
  *
- * ⚠ Діапазон з назвою й числом (`JAN-12`, `MON-2`) Quartz відхиляє; назва з
- * кроком не звірена — тож теж ні.
+ * ⚠ A range with a name and a number (`JAN-12`, `MON-2`) is rejected by Quartz; a name with
+ * a step is not checked — so it is rejected too.
  */
 function isValidItem(item: string, spec: FieldSpec, isYear: boolean): boolean {
   const [base = '', step, extra] = item.split('/');
@@ -105,7 +105,7 @@ function isValidItem(item: string, spec: FieldSpec, isYear: boolean): boolean {
     return valueOf(from, spec) !== null;
   }
 
-  // Обидва кінці — одного роду: або числа, або назви.
+  // Both ends are of one kind: either numbers or names.
   if (isNumber(from) !== isNumber(to)) return false;
   if (step !== undefined && !isNumber(from)) return false;
 
@@ -122,9 +122,9 @@ function isValidList(field: string, spec: FieldSpec, isYear = false): boolean {
 }
 
 /**
- * Особливі форми дня місяця — лише ЦІЛИМ полем: `L`, `L-n` (n ≤ 30), `LW`,
- * `nW`. У списку з іншими днями Quartz `L` не підтримує, а `W` у списку не
- * звірене.
+ * Special day-of-month forms — only as a WHOLE field: `L`, `L-n` (n ≤ 30), `LW`,
+ * `nW`. In a list with other days Quartz does not support `L`, and `W` in a list is
+ * not checked.
  */
 function isValidDayOfMonth(field: string): boolean {
   if (field === 'L' || field === 'LW') return true;
@@ -139,9 +139,9 @@ function isValidDayOfMonth(field: string): boolean {
 }
 
 /**
- * Особливі форми дня тижня — лише ЦІЛИМ полем: `L`, `nL`, `n#k` (k 1–5), де
- * `n` — число 1–7 або назва. Кілька «n-их» днів і `L` поряд з іншими днями
- * Quartz не підтримує.
+ * Special day-of-week forms — only as a WHOLE field: `L`, `nL`, `n#k` (k 1–5), where
+ * `n` is a number 1–7 or a name. Several "n-th" days and `L` alongside other days
+ * are not supported by Quartz.
  */
 function isValidDayOfWeek(field: string): boolean {
   if (field === 'L') return true;
@@ -169,11 +169,11 @@ function isValidField(index: number, field: string): boolean {
 }
 
 /**
- * Перевіряє вираз; `null` — вираз прийнятний, інакше — причина.
+ * Checks an expression; `null` — the expression is acceptable, otherwise — the reason.
  *
- * ⚠ Порядок перевірок той самий, що на сервері: спершу довжина, потім
- * синтаксис. Причина — ПЕРША знайдена, з номером поля: «щось не так» не
- * підказує, що виправити.
+ * ⚠ The order of checks is the same as on the server: first length, then
+ * syntax. The reason is the FIRST one found, with the field number: "something is wrong" does not
+ * hint at what to fix.
  */
 export function checkCron(input: string): CronProblem | null {
   const text = input.trim();
@@ -184,15 +184,15 @@ export function checkCron(input: string): CronProblem | null {
     return { key: 'schedule.cronTooLong', params: { max: MaxCronLength } };
   }
 
-  // Quartz не зважає на регістр: `mon-fri` — те саме, що `MON-FRI`.
+  // Quartz is case-insensitive: `mon-fri` is the same as `MON-FRI`.
   const fields = text.toUpperCase().split(/\s+/);
 
   if (fields.length < 6 || fields.length > 7) {
     return { key: 'schedule.cronFieldCount', params: { count: fields.length } };
   }
 
-  // ⛔ Рівно одне з полів дня — `?`. Обидва конкретні — «not implemented» у
-  // Quartz; обидва `?` — теж відмова.
+  // ⛔ Exactly one of the day fields is `?`. Both concrete — "not implemented" in
+  // Quartz; both `?` — also a refusal.
   const domAsked = fields[DomIndex] === '?';
   const dowAsked = fields[DowIndex] === '?';
 

@@ -1,27 +1,27 @@
 import type { CreateUserRequest } from '@/api/types';
 
 /**
- * Тіло запиту на створення користувача.
+ * Body of the create-user request.
  *
- * ⛔ Винесене з компонента ОКРЕМОЮ функцією навмисно — так само, як тіло
- * створення проєкту після `A7-56`. Дефекти жили саме тут, і всі три мовчазні:
+ * ⛔ Extracted from the component as a SEPARATE function on purpose - just like the body of
+ * project creation after `A7-56`. The defects lived exactly here, and all three were silent:
  *
- * `A7-60`: `initialPassword` був жорстко `null`, а обробник вимагає разовий
- * пароль для локального запису (`ECR-CELL-0422`). Вибір «Local» + «Зберегти»
- * давав `422` ЗАВЖДИ — локальний обліковий запис завести було неможливо.
+ * `A7-60`: `initialPassword` was hard-coded `null`, while the handler requires a one-time
+ * password for a local account (`ECR-CELL-0422`). Choosing "Local" + "Save"
+ * ALWAYS gave `422` - a local account could not be created.
  *
- * `A7-61`: `roleCodes` теж був `null`, тобто запис створювався **без жодної
- * ролі**, а призначити її потім не було чим. Обліковий запис виходив
- * працездатним на вигляд і безправним насправді.
+ * `A7-61`: `roleCodes` was also `null`, i.e. the account was created **without any
+ * role**, and there was nothing to assign one later. The account came out
+ * functional-looking and powerless in reality.
  *
- * `A7-62`: адреси не було ані в тілі, ані у формі, тож `NotificationJob`
- * завжди отримував порожній перелік адресатів.
+ * `A7-62`: there was no address either in the body or in the form, so `NotificationJob`
+ * always got an empty list of recipients.
  *
- * ⚠ Разовий пароль ЙДЕ в запиті — так само, як у вході і зміні пароля.
- * Сервер його не генерує і не має: повертати пароль у відповіді API прямо
- * заборонено (`D-11`, `ФВ-6.11`), а надіслати листом нікуди — адреси в щойно
- * створеного запису ще немає. Ризик того, що адміністратор знає пароль,
- * знімається обов'язковою зміною при першому вході (`ФВ-6.18`).
+ * ⚠ The one-time password GOES in the request - just as in sign-in and password change.
+ * The server neither generates nor has it: returning a password in an API response is directly
+ * forbidden (`D-11`, `FR-6.11`), and there is nowhere to email it - a newly
+ * created account has no address yet. The risk of the administrator knowing the password
+ * is removed by a mandatory change at first sign-in (`FR-6.18`).
  */
 export function createUserBody(form: {
   userName: string;
@@ -39,8 +39,8 @@ export function createUserBody(form: {
     displayName: form.displayName.trim().length === 0 ? null : form.displayName.trim(),
     provider: form.provider,
 
-    // ⚠ SID потрібен саме доменному запису: за ним, а не за іменем, сервер
-    // упізнає користувача після перейменування в каталозі.
+        // ⚠ The SID is needed specifically for a domain account: by it, not by name, the server
+        // recognizes the user after a rename in the directory.
     sid: form.provider === 'Windows' && form.sid.trim().length > 0 ? form.sid.trim() : null,
 
     initialPassword: local ? form.oneTimePassword : null,

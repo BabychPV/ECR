@@ -1,6 +1,6 @@
 import type { PermitUsage, PermitUsageItem } from '../../api/usagesApi';
 
-/** Місце-шапка: поле `PERMIT` документа 2/202606 проєкту LAND. */
+/** Header place: the `PERMIT` field of document 2/202606 of project LAND. */
 export function headerItem(over: Partial<PermitUsageItem> = {}): PermitUsageItem {
   return {
     kind: 'header',
@@ -22,7 +22,7 @@ export function headerItem(over: Partial<PermitUsageItem> = {}): PermitUsageItem
   };
 }
 
-/** Місце-комірка: колонка `PCOL` рядка 3 таблиці «Water use» аркуша «Water». */
+/** Cell place: the `PCOL` column of row 3 of the "Water use" table of the "Water" sheet. */
 export function cellItem(over: Partial<PermitUsageItem> = {}): PermitUsageItem {
   return {
     kind: 'cell',
@@ -36,7 +36,7 @@ export function cellItem(over: Partial<PermitUsageItem> = {}): PermitUsageItem {
     tableCode: 'USE',
     tableNameL10n: { en: 'Water use' },
     rowKey: 'R3',
-    // Порядок від 0 (як віддає сервер): третій рядок на екрані - «Row 3».
+    // Order from 0 (as the server returns it): the third row on screen is "Row 3".
     rowOrdinal: 2,
     fieldCode: 'PCOL',
     fieldLabelL10n: { en: 'Permit' },
@@ -46,8 +46,8 @@ export function cellItem(over: Partial<PermitUsageItem> = {}): PermitUsageItem {
 }
 
 /**
- * B128c: запис історії дозволів рядка 3 таблиці «Water use» — пізніший дозвіл з 10.06.2026 (сегмент: без періоду);
- * B136: посилання — на період 202606 (`linkPeriodKey` сервера).
+ * B128c: permit history entry of row 3 of the "Water use" table — a later permit from 10.06.2026 (segment: no period);
+ * B136: the link is to period 202606 (the server's `linkPeriodKey`).
  */
 export function historyItem(over: Partial<PermitUsageItem> = {}): PermitUsageItem {
   return cellItem({ kind: 'history', periodKey: null, rowOrdinal: null, validFrom: '2026-06-10', linkPeriodKey: 202606, ...over });

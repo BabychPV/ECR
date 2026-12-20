@@ -67,7 +67,7 @@ public sealed class SheetPeriodWaiver : Entity<int>
         if (string.IsNullOrWhiteSpace(reason))
         {
             throw new DomainException(
-                "ECR-PRD-0422", "Причина зняття з очікування обов'язкова.",
+                "ECR-PRD-0422", "The waiver reason is required.",
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-PRD-0422.waiverReasonRequired" });
         }
 
@@ -75,7 +75,7 @@ public sealed class SheetPeriodWaiver : Entity<int>
         if (trimmed.Length > MaxReasonLength)
         {
             throw new DomainException(
-                "ECR-PRD-0422", $"Причина довша за {MaxReasonLength} символів.",
+                "ECR-PRD-0422", $"The reason is longer than {MaxReasonLength} characters.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-PRD-0422.waiverReasonTooLong",

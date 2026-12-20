@@ -5,22 +5,22 @@ import type { RolePermissionsPreview, RoleView } from '@/api/types';
 import { RolePermissionsReview } from '@/features/security/RolePermissionsReview';
 import { holdWrites, renderKeepMounted, settle } from '@/test/closedDialogProbe';
 
-// ⚠ Спінер (`usePendingLoading`) вмикається за 100 мс РЕАЛЬНОГО часу й вимикає кнопку: під навантаженням CPU тест
-// доходив би до другого кліку вже після нього й був би зеленим і без захисту в обробнику. Подвійний клік людини
-// швидший за 100 мс, тож тут спінера немає — доказ лише про обробник.
+// ⚠ The spinner (`usePendingLoading`) turns on after 100 ms of REAL time and disables the button: under CPU load the test
+// would reach the second click already after it and would be green even without protection in the handler. A person's double click
+// is faster than 100 ms, so there is no spinner here — the proof is about the handler only.
 vi.mock('@/features/common/usePendingLoading', () => ({ usePendingLoading: () => false }));
 
 /**
- * B149: «Review and save» прав ролі — один `PUT /roles/{id}/permissions` на збереження.
+ * B149: "Review and save" of role rights — one `PUT /roles/{id}/permissions` per save.
  *
- * Зонд (база 826f654e4):
- * - закриття — ЗАКРИТО: власник (`RoleBrowser`) монтує огляд лише за `{draft !== null && reviewing && …}` і знімає його
- *   в `onSaved`; сам огляд — `<Modal opened>` без закритого стану;
- * - подвійний клік — ВІДКРИТО: «Save» кликав `save.mutate` без перевірки `isPending`, а спінер — лише через 100 мс
- *   (`usePendingLoading`): другий клік (наступний тік) слав другий `PUT /api/v1/roles/11/permissions` з тим самим
- *   `If-Match` (сервер відмовив би 409 «набір змінили» — після власного успішного запису).
+ * Probe (base 826f654e4):
+ * - closing — CLOSED: the owner (`RoleBrowser`) mounts the review only under `{draft !== null && reviewing && …}` and removes it
+ *   in `onSaved`; the review itself is `<Modal opened>` without a closed state;
+ * - double click — OPEN: "Save" called `save.mutate` without checking `isPending`, and the spinner only after 100 ms
+ *   (`usePendingLoading`): the second click (next tick) sent a second `PUT /api/v1/roles/11/permissions` with the same
+ *   `If-Match` (the server would refuse with 409 "the set was changed" — after its own successful write).
  *
- * Мутаційний доказ: прибрати `if (save.isPending) return;` у `RolePermissionsReview.tsx` → червоний
+ * Mutation proof: remove `if (save.isPending) return;` in `RolePermissionsReview.tsx` → red
  * (`expected [ …(3) ] to deeply equal [ …(2) ]`).
  */
 
@@ -49,7 +49,7 @@ const PreviewBody: RolePermissionsPreview = {
   groups: [],
 };
 
-/** Наступний тік: `isPending` мутації вже дійшов до рендера (так приходить другий клік подвійного кліку). */
+/** Next tick: the mutation's `isPending` has already reached the render (this is how the second click of a double click arrives). */
 async function nextTick(): Promise<void> {
   await act(async () => {
     await new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -64,7 +64,7 @@ describe('B149: RolePermissionsReview — один PUT на збереження
   it('подвійний клік шле один PUT; після успіху огляд знято з дерева', async () => {
     const server = holdWrites({ write: (_method, url) => (url.endsWith('/preview') ? { body: PreviewBody } : { status: 204 }) });
 
-    // Власник (`RoleBrowser`) знімає огляд з дерева в `onSaved`.
+    // The owner (`RoleBrowser`) removes the review from the tree in `onSaved`.
     function Host(): JSX.Element | null {
       const [open, setOpen] = useState(true);
 

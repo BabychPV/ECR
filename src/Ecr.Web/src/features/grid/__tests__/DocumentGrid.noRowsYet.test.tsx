@@ -8,8 +8,8 @@ import { resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
- * ✎ integ-sheet-open-table AC-4 (людина 29.11, doc 96 Dust 6.01: «порожня сітка»): таблиця без жодного рядка каже
- * «No rows yet · Add row», а не мовчить порожнім полем. Без фіксу червоний: напису немає.
+ * ✎ integ-sheet-open-table AC-4 (human 29.11, doc 96 Dust 6.01: "empty grid"): a table without any rows says
+ * "No rows yet · Add row" instead of staying silent with an empty field. Without the fix it is red: the caption is missing.
  */
 vi.mock('@revolist/react-datagrid', () => ({
   RevoGrid: () => <div data-testid="revogrid-stub" />,

@@ -8,18 +8,18 @@ import { KeyValue } from '@/shared/ui/KeyValue';
 import { Timestamp } from '@/shared/ui/Timestamp';
 
 /**
- * Вміст шторки знахідки (UI-20; макет `screens-ops.js` `/admin/consistency`,
+ * Contents of the finding drawer (UI-20; mockup `screens-ops.js` `/admin/consistency`,
  * `drawer`).
  *
- * ⚠ ЛІНИВИЙ чанк: шторка закрита за замовчуванням (`L2`).
+ * ⚠ LAZY chunk: the drawer is closed by default (`L2`).
  *
- * ⛔ Лише те, що віддає `ConsistencyIssueView`. Розділів макета «What this
- * means» / «What to do», «Where» (документ/аркуш/клітинка), «Last seen» і
- * «Found by» тут НЕМАЄ: даних під них сервер не віддає (`D15-06`, TODO-контракт
- * у листі готовності), а вигаданий текст гірший за відсутній.
+ * ⛔ Only what `ConsistencyIssueView` returns. The mockup sections "What this
+ * means" / "What to do", "Where" (document/sheet/cell), "Last seen" and
+ * "Found by" are NOT here: the server returns no data for them (`D15-06`, the TODO contract
+ * in the readiness letter), and invented text is worse than none.
  */
 export default function ConsistencyIssueDetail({ issue }: { readonly issue: ConsistencyIssue }): JSX.Element {
-  // Конверт каталогу → мовою інтерфейсу; старий сирий текст — як є, з підписом про мову (`consistencyFindingText`).
+  // Catalog envelope → interface language; an old raw text — as is, with a note about the language (`consistencyFindingText`).
   const finding = consistencyFindingText(issue.message);
 
   return (
@@ -29,7 +29,7 @@ export default function ConsistencyIssueDetail({ issue }: { readonly issue: Cons
           {t('consistency.what')}
         </Title>
         <Text size="sm">{finding.text}</Text>
-        {/* ✎ 24.11: перехід до місця знахідки — документ за період, методологія (з підстановок конверта). */}
+        {/* ✎ 24.11: navigation to the finding's place — the document for the period, the methodology (from the envelope substitutions). */}
         <FindingLinks message={issue.message} />
         {!finding.translated && (
           <Text size="xs" c="dimmed">
@@ -50,7 +50,7 @@ export default function ConsistencyIssueDetail({ issue }: { readonly issue: Cons
                   : `${issue.entityType}${issue.entityId === null ? '' : ` · ${String(issue.entityId)}`}`,
               mono: true,
             },
-            // ⚠ Без «Resolved»: журнал — знімок (рішення людини 12.11), неправдиву знахідку перевірка видаляє.
+            // ⚠ Without "Resolved": the journal is a snapshot (human decision 12.11), a false finding is removed by the check.
             { label: t('consistency.when'), value: <Timestamp value={issue.detectedAt} /> },
           ]}
         />

@@ -2,15 +2,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { displayedText, installTruncationTooltip, TruncationTooltipDelayMs } from '../truncationTooltip';
 
 /**
- * Підказка повного тексту обрізаних заголовків/груп/комірок сітки документа (`truncationTooltip.ts`).
+ * Tooltip with the full text of truncated headers/groups/cells of the document grid (`truncationTooltip.ts`).
  *
- * jsdom не має розкладки, тож «обрізаність» задається явно: `scrollWidth`/`clientWidth` елемента. Перевіряється
- * поведінка (показ лише при обрізанні, фокус, Escape/прокрутка/вихід) і продуктивність: фіксований набір
- * слухачів на корені незалежно від кількості комірок, і жодного читання розмітки до моменту показу.
+ * jsdom has no layout, so "truncation" is set explicitly: the element's `scrollWidth`/`clientWidth`. What is verified is
+ * behaviour (shown only on truncation, focus, Escape/scroll/leave) and performance: a fixed set of
+ * listeners on the root regardless of the number of cells, and no layout reads before the moment of showing.
  *
- * Мутації (усі дають червоне): прибрати перевірку `isTruncated` у `pick` — «текст уміщається» показує підказку;
- * поставити слухач на кожну комірку — «5 000 комірок» рахує зайві `addEventListener`; читати `scrollWidth` у
- * `onPointerOver` — «жодного читання розмітки» ловить читання до затримки.
+ * Mutations (all give red): remove the `isTruncated` check in `pick` - "text fits" shows a tooltip;
+ * put a listener on every cell - "5 000 cells" counts extra `addEventListener`; read `scrollWidth` in
+ * `onPointerOver` - "no layout reads" catches a read before the delay.
  */
 
 let root: HTMLElement;
@@ -130,7 +130,7 @@ describe('truncationTooltip · показ лише для обрізаного �
     hover(header);
     vi.advanceTimersByTime(TruncationTooltipDelayMs);
 
-    // Поки видно нашу — браузерної другої немає, а текст `title` став приглушеним другим рядком.
+    // While ours is visible - there is no second browser one, and the `title` text became a muted second line.
     expect(header.hasAttribute('title')).toBe(false);
     expect(visibleTip()?.querySelector('.ecr-trunc-tip-extra')?.textContent).toBe('Required column');
     expect(header.getAttribute('aria-label')).toBe('Stationary combustion sources');
@@ -166,8 +166,8 @@ describe('truncationTooltip · клавіатура і приховування'
   });
 
   it('підказку з клавіатури не ховає pointerover нерухомої миші (перемальована під курсором розмітка); справжній рух — ховає', () => {
-    // ⛔ Мутація: прибрати перевірку `pointerMoved` в `onPointerOver` — червоне (e2e gridTooltip.spec.ts: стрілка після
-    // кліку, підказка зникала за ~3 мс від `pointerover` на `header-content` під нерухомим курсором).
+    // ⛔ Mutation: remove the `pointerMoved` check in `onPointerOver` - red (e2e gridTooltip.spec.ts: an arrow after
+    // a click, the tooltip vanished ~3 ms after `pointerover` on `header-content` under a stationary cursor).
     const clicked = cell('C1');
     const value = size(cell('Very long value of the cell'), 400, 100);
     const headerContent = document.createElement('div');
@@ -183,13 +183,13 @@ describe('truncationTooltip · клавіатура і приховування'
     value.focus();
     expect(visibleTip()?.textContent).toBe('Very long value of the cell');
 
-    // Курсор на місці, під ним змінилася розмітка — браузер шле boundary-події з тими самими координатами.
+    // The cursor stays in place, the markup under it changed - the browser sends boundary events with the same coordinates.
     clicked.dispatchEvent(new MouseEvent('pointerout', { bubbles: true, relatedTarget: headerContent, ...at }));
     headerContent.dispatchEvent(new MouseEvent('pointerover', { bubbles: true, relatedTarget: clicked, ...at }));
     vi.advanceTimersByTime(TruncationTooltipDelayMs * 2);
     expect(visibleTip()?.textContent).toBe('Very long value of the cell');
 
-    // Миша справді рушила — підказка фокуса поступається наведенню.
+    // The mouse really moved - the focus tooltip yields to hover.
     headerContent.dispatchEvent(new MouseEvent('pointerover', { bubbles: true, clientX: 300, clientY: 64 }));
     expect(visibleTip()).toBeNull();
   });
@@ -285,7 +285,7 @@ describe('truncationTooltip · продуктивність (5 000 коміро�
   it('жодного читання розмітки під час прокрутки й руху миші — лише при показі, лише для однієї комірки', () => {
     const cells = Array.from({ length: CellCount }, (_, i) => cell(`Value ${String(i)}`));
     const reads: Element[] = [];
-    // Перекриття на `HTMLElement.prototype` (власного дескриптора там немає — jsdom тримає його на `Element`).
+    // An override on `HTMLElement.prototype` (there is no own descriptor there - jsdom keeps it on `Element`).
     const proto = HTMLElement.prototype;
     const rect = vi.spyOn(Element.prototype, 'getBoundingClientRect');
     Object.defineProperty(proto, 'scrollWidth', {
@@ -305,13 +305,13 @@ describe('truncationTooltip · продуктивність (5 000 коміро�
 
     try {
       cleanup = installTruncationTooltip(root);
-      // Миша проходить над усіма комірками швидше за затримку, сітка прокручується.
+      // The mouse passes over all cells faster than the delay, the grid scrolls.
       for (let i = 1; i < cells.length; i += 1) hover(cells[i] as Element, cells[i - 1] as Element);
       root.dispatchEvent(new Event('scroll'));
       expect(reads).toHaveLength(0);
       expect(rect).not.toHaveBeenCalled();
 
-      // Мишу зупинили на одній комірці: читання — лише її.
+      // The mouse stopped on one cell: reads - only for it.
       const last = cells[cells.length - 1] as Element;
       hover(last);
       vi.advanceTimersByTime(TruncationTooltipDelayMs);

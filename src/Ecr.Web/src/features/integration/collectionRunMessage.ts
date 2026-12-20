@@ -2,23 +2,23 @@ import { t } from '@/shared/i18n';
 import { humanRowKeyParams } from '@/features/grid/rowKeyText';
 
 /**
- * Текст причини прогону збору (`itg.CollectionRun.ErrorMessage`) мовою
- * інтерфейсу (аудит U12).
+ * The text of a collection run reason (`itg.CollectionRun.ErrorMessage`) in the interface
+ * language (audit U12).
  *
- * ⛔ Збирач пише причину КОНВЕРТОМ — ключ каталогу, параметри й вкладена
- * причина (`JobProgressMessageEnvelope`, `Q-326`: `{"k":…,"p":{…},"i":{…}}`),
- * — бо в момент запису мова читача невідома. Показати його сирим означало б
- * JSON на екрані; показати готове речення сервера — українську на англійському
- * інтерфейсі (саме так було до U12).
+ * ⛔ The collector writes the reason as an ENVELOPE — a catalog key, parameters and a nested
+ * reason (`JobProgressMessageEnvelope`, `Q-326`: `{"k":…,"p":{…},"i":{…}}`),
+ * — because the reader's language is unknown at write time. Showing it raw would mean
+ * JSON on screen; showing the server's finished sentence — Ukrainian on an English
+ * interface (this is how it was before U12).
  *
- * ⚠ Рядок, що НЕ є конвертом (прогони до U12, відмова в автентифікації,
- * покинутий прогін), повертається як є: це вже текст, і іншого в базі немає.
- * Так само — конверт із ключем, якого цей файл не знає (новіший сервер): сирий
- * рядок чесніший за вгаданий переклад.
+ * ⚠ A string that is NOT an envelope (runs before U12, an authentication refusal,
+ * an abandoned run) is returned as is: it is already text, and the database has no other.
+ * Likewise — an envelope with a key this file does not know (a newer server): the raw
+ * string is more honest than a guessed translation.
  *
- * ⚠ Ключі — ЛІТЕРАЛАМИ в `render`, а не `t(envelope.k)`: так сторож
- * `EndpointCoverageTests` бачить кожен і звіряє його з `09-seed.sql`.
- * `{message}` — зарезервоване ім'я вкладеної причини, як і в серверному
+ * ⚠ Keys are LITERALS in `render`, not `t(envelope.k)`: this way the
+ * `EndpointCoverageTests` guard sees each one and checks it against `09-seed.sql`.
+ * `{message}` is the reserved name of the nested reason, as in the server
  * `JobProgressMessageResolver`.
  */
 export function collectionRunErrorText(raw: string): string {
@@ -29,13 +29,13 @@ export function collectionRunErrorText(raw: string): string {
 }
 
 /**
- * Подія синку довідника (`RegistrySyncJob`) пише деталі НЕ конвертом, а рядком `name=value; …`, де
- * `messageKey=` — ключ каталогу (AN-95: подія `codeModeManual` лишалась сирим `reason=codeModeManual`, а порада
- * «перейдіть в Auto» не діставалась читачеві).
+ * The reference sync event (`RegistrySyncJob`) writes details NOT as an envelope but as a string `name=value; …`, where
+ * `messageKey=` is the catalog key (AN-95: the `codeModeManual` event stayed a raw `reason=codeModeManual`, and the advice
+ * "switch to Auto" did not reach the reader).
  *
- * ⚠ Повертає `null`, коли ключа немає або цей файл його не знає: сирий рядок чесніший за вгаданий переклад.
- * Решта частин (`element=`) не губиться — вона називає, ПРО ЯКИЙ елемент подія. Частини `reason=`, `error=` і
- * хвіст дедупу (`key=…`) — службові й показані словами вже не потрібні.
+ * ⚠ Returns `null` when there is no key or this file does not know it: the raw string is more honest than a guessed translation.
+ * The other parts (`element=`) are not lost — it names WHICH element the event is about. The parts `reason=`, `error=` and
+ * the dedup tail (`key=…`) are service parts and no longer need to be shown in words.
  */
 function keyedDetailsText(raw: string): string | null {
   if (!raw.includes('messageKey=')) return null;
@@ -53,7 +53,7 @@ function keyedDetailsText(raw: string): string | null {
 
     const value = part.slice(eq + 1);
     if (name === 'messageKey') key = value;
-    // Службові частини в підстановки не йдуть: вони не плейсхолдери каталогу.
+    // Service parts do not go into substitutions: they are not catalog placeholders.
     else if (name !== 'reason' && name !== 'error') params[name] = value;
     if (name === 'element') element = part;
   }
@@ -106,7 +106,7 @@ function resolve(envelope: Envelope): string | null {
 }
 
 function render(key: string, rawParams: Record<string, string>): string | null {
-  // ✎ integ-row-label-messages: службовий ключ рядка (GUID) у текст журналу не потрапляє.
+  // ✎ integ-row-label-messages: the service row key (GUID) does not get into the log text.
   const params = humanRowKeyParams(rawParams);
   switch (key) {
     case 'jobs.collectionRunReason':
@@ -147,12 +147,12 @@ function render(key: string, rawParams: Record<string, string>): string | null {
       return t('jobs.collectionAuthRefused', params);
     case 'jobs.collectionAbandoned':
       return t('jobs.collectionAbandoned', params);
-    // Подія журналу покриття `SourceDataRefused` (`CoverageEventsPanel`): атрибут,
-    // інтервал і вкладена причина `jobs.collectionRunReason`.
+    // The coverage log event `SourceDataRefused` (`CoverageEventsPanel`): attribute,
+    // interval and the nested reason `jobs.collectionRunReason`.
     case 'coverageEvents.sourceDataRefused':
       return t('coverageEvents.sourceDataRefused', params);
-    // Події журналу покриття від задач (`CoverageDetails`): згортка збору й синк подій
-    // джерела. Ключі літералами — їх звіряє сторож `EndpointCoverageTests` із сідом.
+    // Coverage log events from jobs (`CoverageDetails`): collection roll-up and source event
+    // sync. Keys are literals — the `EndpointCoverageTests` guard checks them against the seed.
     case 'coverageEvents.periodClosed':
       return t('coverageEvents.periodClosed', params);
     case 'coverageEvents.periodMissing':
@@ -165,7 +165,7 @@ function render(key: string, rawParams: Record<string, string>): string | null {
       return t('coverageEvents.writeConflict', params);
     case 'coverageEvents.needsConfirmation':
       return t('coverageEvents.needsConfirmation', params);
-    // F1-03: значення комірки збору відхилив обробник запису, решту полів записано.
+    // F1-03: the collection cell value was rejected by the write handler, the other fields were written.
     case 'coverageEvents.cellRejected':
       return t('coverageEvents.cellRejected', params);
     case 'coverageEvents.eventWriteFailed':
@@ -186,8 +186,8 @@ function render(key: string, rawParams: Record<string, string>): string | null {
       return t('coverageEvents.eventRemovalSheetSubmitted', params);
     case 'coverageEvents.eventsTruncated':
       return t('coverageEvents.eventsTruncated', params);
-    // D-464: стеля сторінок і як її підняти; зведена подія поданого аркуша; відкрита на момент закриття періоду;
-    // початок події переїхав в інший період (рядок лишився).
+    // D-464: the page ceiling and how to raise it; a summary event of a submitted sheet; open at the moment the period closed;
+    // the event start moved to another period (the row stayed).
     case 'coverageEvents.eventsTruncatedCap':
       return t('coverageEvents.eventsTruncatedCap', params);
     case 'coverageEvents.eventSheetLocked':
@@ -198,12 +198,12 @@ function render(key: string, rawParams: Record<string, string>): string | null {
       return t('coverageEvents.eventPeriodChanged', params);
     case 'coverageEvents.skippedDependency':
       return t('coverageEvents.skippedDependency', params);
-    // D2-02: матеріалізація скінченого періоду — неповне покриття (число записано) і «немає даних».
+    // D2-02: materialization of a finished period — incomplete coverage (a number was written) and "no data".
     case 'coverageEvents.partialCoverage':
       return t('coverageEvents.partialCoverage', params);
     case 'coverageEvents.noData':
       return t('coverageEvents.noData', params);
-    // I1-03: вікно чи джерело рядка змінилося, а нового числа немає — у комірці лишилося попереднє.
+    // I1-03: the row's window or source changed and there is no new number — the previous one stayed in the cell.
     case 'coverageEvents.rowWindowStale':
       return t('coverageEvents.rowWindowStale', params);
     default:
@@ -212,18 +212,18 @@ function render(key: string, rawParams: Record<string, string>): string | null {
 }
 
 /**
- * Власна причина відмови адаптера з кодом каталогу — вкладена в
- * `jobs.collectionRunReason` (`CollectionRunner.Refused`): збирач більше не
- * зводить її до «джерело недоступне», а несе ключ і параметри адаптера.
+ * The adapter's own refusal reason with a catalog code — nested in
+ * `jobs.collectionRunReason` (`CollectionRunner.Refused`): the collector no longer
+ * reduces it to "source unavailable", but carries the adapter's key and parameters.
  *
- * ⚠ Перелік — ключі, які адаптери збору кидають при читанні (`SqlDataSource`,
+ * ⚠ The list is the keys that collection adapters throw while reading (`SqlDataSource`,
  * `PiSqlClientDataSource`, `PiWebApiDataSource`, `SourceUnitConverter`).
- * Невідомий ключ — `null`, і вся причина лишається сирим рядком: чесніше за
- * вгаданий переклад.
+ * An unknown key — `null`, and the whole reason stays a raw string: more honest than a
+ * guessed translation.
  *
- * ⛔ Повноту переліку стереже `AdapterRefusalClientKeysTests`
- * (Ecr.Architecture.Tests): ключ відмови адаптера без гілки тут дав би сирий
- * JSON на екрані прогону й журналу покриття (Y4-02, `elementNameAmbiguous`).
+ * ⛔ The completeness of the list is guarded by `AdapterRefusalClientKeysTests`
+ * (Ecr.Architecture.Tests): an adapter refusal key without a branch here would give raw
+ * JSON on the run screen and in the coverage log (Y4-02, `elementNameAmbiguous`).
  */
 function adapterRefusal(key: string, params: Record<string, string>): string | null {
   switch (key) {
@@ -243,7 +243,7 @@ function adapterRefusal(key: string, params: Record<string, string>): string | n
       return t('err.ECR-INT-0502.credentialsRefused', params);
     case 'err.ECR-INT-0502.piWebApiUnauthorized':
       return t('err.ECR-INT-0502.piWebApiUnauthorized', params);
-    // PT-5: джерело із секретом у заголовку на http:// — збирач не шле секрет відкритим текстом.
+    // PT-5: a source with a secret in a header over http:// — the collector does not send the secret in clear text.
     case 'err.ECR-INT-0502.piWebApiInsecureHttp':
       return t('err.ECR-INT-0502.piWebApiInsecureHttp', params);
     case 'err.ECR-INT-0503.sourcePathTooLong':
@@ -254,12 +254,12 @@ function adapterRefusal(key: string, params: Record<string, string>): string | n
       return t('err.ECR-INT-0503.connectionStringBroken', params);
     case 'err.ECR-INT-0503.endpointForbidden':
       return t('err.ECR-INT-0503.endpointForbidden', params);
-    // SRC-1: адреса PI SQL Client називає драйвер ODBC чи DSN поза білим списком — з'єднання не виконується.
+    // SRC-1: a PI SQL Client address names an ODBC driver or a DSN outside the allow list — the connection is not made.
     case 'err.ECR-INT-0503.endpointDriverNotAllowed':
       return t('err.ECR-INT-0503.endpointDriverNotAllowed', params);
     case 'err.ECR-INT-0503.connectFailed':
       return t('err.ECR-INT-0503.connectFailed', params);
-    // P-1126-SRCCRED (H2): з логіном і паролем нетранспортна відмова відкриття не повторюється й не перемикає адресу.
+    // P-1126-SRCCRED (H2): with a login and password a non-transport open failure is not retried and does not switch the address.
     case 'err.ECR-INT-0503.connectFailedNoRetry':
       return t('err.ECR-INT-0503.connectFailedNoRetry', params);
     case 'err.ECR-INT-0503.sourceMissing':
@@ -274,8 +274,8 @@ function adapterRefusal(key: string, params: Record<string, string>): string | n
       return t('err.ECR-INT-0503.piWebApiResponseTooLarge', params);
     case 'err.ECR-INT-0503.controlCharacterInName':
       return t('err.ECR-INT-0503.controlCharacterInName', params);
-    // AN-95: подія синку довідника «елемент не створено» (`RegistrySyncPlanner.CodeModeManualKey`): ключ приходить у
-    // `Details` рядком `messageKey=…` (`keyedDetailsText`), а не конвертом. Не відмова адаптера, тому лише тут.
+    // AN-95: the reference sync event "element not created" (`RegistrySyncPlanner.CodeModeManualKey`): the key arrives in
+    // `Details` as the string `messageKey=…` (`keyedDetailsText`), not as an envelope. Not an adapter refusal, so only here.
     case 'err.ECR-REG-0422.codeModeManualNoAutoCreate':
       return t('err.ECR-REG-0422.codeModeManualNoAutoCreate', params);
     default:

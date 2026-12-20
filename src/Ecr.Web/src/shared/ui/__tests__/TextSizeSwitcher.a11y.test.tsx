@@ -6,7 +6,7 @@ import { Catalog, Themes } from '@/test/__tests__/a11yFixtures';
 import { describe as describeViolations, findViolations } from '@/test/a11y';
 import { TextSizeSwitcher } from '../TextSizeSwitcher';
 
-/** Перемикач A / A+ / A++: axe у обох темах; тексти — справжній каталог із сіду (`UI-textsize.sql`). */
+/** The A / A+ / A++ switcher: axe in both themes; texts — the real catalog from the seed (`UI-textsize.sql`). */
 vi.mock('@/shared/i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/i18n')>()),
   t: (key: string) => Catalog[key] ?? `⟦${key}⟧`,

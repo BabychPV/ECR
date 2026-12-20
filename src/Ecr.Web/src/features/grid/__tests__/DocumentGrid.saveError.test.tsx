@@ -9,20 +9,20 @@ import { resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
- * Finding 2 (High, Stage 1): "NOT SAVED — SEE THE ERROR ABOVE" вказував у
- * порожнечу — справжня, локалізована причина сервера («Колонка «C1» очікує
- * число.», `ECR-CELL-0422`, `422 Unprocessable Entity`) губилась у
- * необробленому знеструмленні проміса, яке бачить лише консоль розробника.
+ * Finding 2 (High, Stage 1): "NOT SAVED — SEE THE ERROR ABOVE" pointed into
+ * emptiness - the real, localized server reason ("Column "C1" expects a
+ * number.", `ECR-CELL-0422`, `422 Unprocessable Entity`) was lost in an
+ * unhandled promise rejection that only the developer console sees.
  *
- * ⛔ Доводить саме ТОЙ шлях, що й у Stage 1: невдала спроба зберегти комірку
- * → банер із РЕАЛЬНИМ текстом сервера з'являється там, де раніше стояла
- * тільки заглушка.
+ * ⛔ It proves exactly THE SAME path as Stage 1: a failed attempt to save a cell
+ * → a banner with the REAL server text appears where previously there was
+ * only a stub.
  *
- * ⚠ RevoGrid підмінено, як і в `DocumentGrid.a11y-status.test.tsx` (реальний
- * веб-компонент у jsdom лише заважає), але тут заглушка ІНТЕРАКТИВНА: кнопка
- * викликає `onAfteredit` так само, як зробив би реальний RevoGrid після
- * підтвердженої правки клітинки (Tab чи Enter — обидва йдуть цим самим
- * шляхом, `applyEditedValue`).
+ * ⚠ RevoGrid is mocked, as in `DocumentGrid.a11y-status.test.tsx` (the real
+ * web component only gets in the way in jsdom), but here the stub is INTERACTIVE: the button
+ * calls `onAfteredit` the same way the real RevoGrid would after a
+ * confirmed cell edit (Tab or Enter - both go through the same
+ * path, `applyEditedValue`).
  */
 
 vi.mock('@revolist/react-datagrid', () => ({
@@ -79,7 +79,7 @@ function sliceFixture(): TableSliceDto {
   };
 }
 
-/** Той самий текст, що й Stage 1: `422` із конкретним, локалізованим повідомленням. */
+/** The same text as Stage 1: `422` with a specific, localized message. */
 const SERVER_MESSAGE = 'Колонка «C1» очікує число.';
 
 function mockServer(): void {
@@ -95,7 +95,7 @@ function mockServer(): void {
             errorCode: 'ECR-CELL-0422',
             correlationId: 'c1',
             columnCode: 'C1',
-            // Сервер локалізує цю відмову (`CellValueReader`, `U-02`).
+            // The server localizes this rejection (`CellValueReader`, `U-02`).
             messageKey: 'err.ECR-CELL-0422.expectsNumber',
             expected: 'число',
             actualKind: 'String',
@@ -133,9 +133,9 @@ function show(): void {
 }
 
 afterEach(() => {
-  // ⛔ `D14-12`: незбережені правки живуть у МОДУЛЬНОМУ сховищі документа й
-  // переживають кінець тесту — як і запланований дебаунсом пакет. Без
-  // скидання правка одного сценарію потрапила б у `PATCH` наступного.
+  // ⛔ `D14-12`: unsaved edits live in the document's MODULE store and
+  // outlive the end of the test - like the batch scheduled by the debounce. Without
+  // a reset, one scenario's edit would end up in the next one's `PATCH`.
   cancelAutosave();
   resetPending();
   vi.unstubAllGlobals();
@@ -151,15 +151,15 @@ describe('DocumentGrid: справжня причина відмови пока�
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'simulate-edit' }));
 
-    // ✎ `U-16`: кнопки «Save (N)» до відмови більше не існує — збереження
-    // робить автозбереження (500-мс дебаунс, `autosave.ts`), а кнопка
-    // з'являється вже ПІСЛЯ відмови й називається «повторити». Тому шлях
-    // сюди тепер той самий, що й у користувача: правка → автозбереження →
-    // відмова.
+    // ✎ `U-16`: the "Save (N)" button no longer exists before a failure - saving
+    // is done by autosave (500 ms debounce, `autosave.ts`), and the button
+    // appears only AFTER a failure and is called "retry". So the path
+    // here is now the same as the user's: edit → autosave →
+    // failure.
 
-    // ⛔ Це і є доказ фіксу: раніше під заглушкою "NOT SAVED — SEE THE ERROR
-    // ABOVE" не було НІЧОГО — цей текст просто не існував у DOM. Тепер він
-    // з'являється, дослівно як відповів сервер.
+    // ⛔ This is the proof of the fix: previously under the stub "NOT SAVED — SEE THE ERROR
+    // ABOVE" there was NOTHING - this text simply did not exist in the DOM. Now it
+    // appears, verbatim as the server answered.
     await waitFor(
       () => {
         expect(screen.getByText(SERVER_MESSAGE)).toBeTruthy();
@@ -177,13 +177,13 @@ describe('DocumentGrid: справжня причина відмови пока�
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'simulate-edit' }));
 
-    // ✎ `U-16`: першу спробу робить автозбереження, і саме її відмова
-    // вводить у гру кнопку повтору.
+    // ✎ `U-16`: the first attempt is made by autosave, and its failure
+    // brings the retry button into play.
     await waitFor(() => expect(screen.getByText(SERVER_MESSAGE)).toBeTruthy(), {
       timeout: 5_000,
     });
 
-    // Наступна спроба (та сама правка) цього разу приймається сервером.
+    // The next attempt (the same edit) is accepted by the server this time.
     vi.stubGlobal(
       'fetch',
       vi.fn(async (_path: string, init?: RequestInit) => {

@@ -14,7 +14,7 @@ import {
   updateCellBinding,
 } from '../bindingApi';
 
-/** Метод і адреса першого виклику `apiFetch` — те, що бачить сервер. */
+/** Method and address of the first `apiFetch` call — what the server sees. */
 function firstCall(): { line: string; init: RequestInit | undefined } {
   const [path, init] = apiFetch.mock.calls[0]!;
 

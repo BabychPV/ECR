@@ -4,7 +4,7 @@ import { renderWithQuery } from '@/test/render';
 import { TestFormBody, type ScriptTestEditing } from '../ScriptTestsPanel';
 
 /*
- * ⚠ Каталог рядків у тестах не завантажується, тому підписи — `⟦ключ⟧`.
+ * ⚠ The string catalog is not loaded in tests, so labels are `⟦key⟧`.
  */
 
 const editing: ScriptTestEditing = {

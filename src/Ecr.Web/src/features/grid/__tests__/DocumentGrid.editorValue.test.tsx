@@ -10,20 +10,20 @@ import { resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
- * Редактор комірки відкривається з тим значенням, яке людина БАЧИТЬ (`U-24`).
+ * The cell editor opens with the value the person SEES (`U-24`).
  *
- * ⛔ Що було зламано. На екрані `610.5291`, а подвійний клік відкривав поле з
- * `610.5291000000000000` — записом сховища `decimal(34,16)`, — і курсор у
- * кінці. Будь-яке дописування йшло ПІСЛЯ шістнадцяти нулів: на живому стенді
- * `123` дав `931.9250000000000000123`, і сервер це «прийняв».
+ * ⛔ What was broken. The screen showed `610.5291`, and a double click opened a field with
+ * `610.5291000000000000` — the `decimal(34,16)` storage record — with the cursor at
+ * the end. Anything typed went AFTER sixteen zeros: on the live stand
+ * `123` gave `931.9250000000000000123`, and the server "accepted" it.
  *
- * ⚠ Звідки редактор бере текст — перевірено в коді пакета, а не припущено:
- * `revogr-overlay-selection.js` відкриває `revogr-edit` зі значенням
+ * ⚠ Where the editor gets its text — verified in the package code, not assumed:
+ * `revogr-overlay-selection.js` opens `revogr-edit` with the value
  * `editCell.val || getCellData(rowDataModel(y, x).value)`. `editCell.val`
- * непорожній лише тоді, коли редагування почато ДРУКОМ символу (тоді символ
- * замінює вміст, і ця вада не виникає). Подвійний клік, F2 і Enter несуть
- * порожній `val` — тобто всі три шляхи беруть текст із МОДЕЛІ РЯДКА, яку
- * будує `gridRows`. Саме її заглушка нижче й віддає в `data-editor`.
+ * non-empty only when editing was started by TYPING a character (then the character
+ * replaces the content, and this defect does not occur). Double click, F2 and Enter carry an
+ * empty `val` — i.e. all three paths take the text from the ROW MODEL built
+ * by `gridRows`. This is exactly what the stub below returns in `data-editor`.
  */
 vi.mock('@revolist/react-datagrid', () => ({
   RevoGrid: (props: {
@@ -35,7 +35,7 @@ vi.mock('@revolist/react-datagrid', () => ({
     const fire = (val: string) =>
       props.onAfteredit?.({ detail: { prop: 'C1', model: r1, val } });
 
-    // Те, що `revogr-edit` отримає як текст поля для порожнього `editCell.val`.
+    // What `revogr-edit` will receive as the field text for an empty `editCell.val`.
     const editorText = (value: unknown) => (value === null || value === undefined ? '' : String(value));
 
     return (
@@ -54,11 +54,11 @@ vi.mock('@revolist/react-datagrid', () => ({
             );
           }),
         )}
-        {/* Відкрив редактор (подвійний клік / F2) і закрив Enter, нічого не змінивши. */}
+        {/* Opened the editor (double click / F2) and closed it with Enter, changing nothing. */}
         <button type="button" onClick={() => fire(editorText(r1.C1))}>
           commit-unchanged
         </button>
-        {/* Відкрив редактор і дописав «123» у кінець — курсор там, як в Excel. */}
+        {/* Opened the editor and appended "123" at the end — the cursor is there, as in Excel. */}
         <button type="button" onClick={() => fire(`${editorText(r1.C1)}123`)}>
           append-123
         </button>
@@ -94,17 +94,17 @@ function sliceFixture(): TableSliceDto {
     periodKey: 202609,
     tableInstanceId: 1,
     columns: [
-      // Рівно те, що виміряно на стенді: `decimal(34,16)` зі scale 4.
+      // Exactly what was measured on the stand: `decimal(34,16)` with scale 4.
       column('C1', 0),
-      // Вихід формули зі значущим знаком ПОНАД `scale` (`U-05`): він має лишитися.
+      // A formula output with a significant digit BEYOND `scale` (`U-05`): it must stay.
       column('C2', 1, { dataType: 'Formula', scale: 2, isReadOnly: true }),
-      // Ціла колонка їде JSON-числом — редактор бере його як є.
+      // An integer column travels as a JSON number — the editor takes it as is.
       column('C3', 2, { dataType: 'Int', scale: null }),
-      // Текстова колонка з «числовим» текстом — не чіпається зовсім.
+      // A text column with "numeric" text — not touched at all.
       column('C4', 3, { dataType: 'String', scale: null }),
-      // Недесяткове в числовій колонці, якого сервер ще не відхилив.
+      // A non-decimal in a numeric column that the server has not yet rejected.
       column('C5', 4),
-      // Значення ≥ 1000: показ дав би `1,234.5000` — групування й нулі формату.
+      // A value ≥ 1000: display would give `1,234.5000` — grouping and format zeros.
       column('C6', 5),
     ],
     rows: [
@@ -208,10 +208,10 @@ describe('редактор відкривається з показаним зн
     mockServer();
     show();
 
-    // Показ цієї комірки — `1,234.5000` (scale 4). У поле не йде ні `,` (її
-    // `coerce` прочитав би як десяткову кому), ні доповнення до scale —
-    // інакше дописування знову йшло б після нулів, лише трьох, а не
-    // дванадцяти.
+    // The display of this cell is `1,234.5000` (scale 4). Neither `,` goes into the field (`coerce`
+    // would read it as a decimal comma) nor padding to scale —
+    // otherwise typing would again go after zeros, just three, not
+    // twelve.
     expect((await editorOf('C6')).getAttribute('data-editor')).toBe('1234.5');
   });
 
@@ -219,7 +219,7 @@ describe('редактор відкривається з показаним зн
     mockServer();
     show();
 
-    // `scale` = 2, значення має третій значущий знак — він справжній.
+    // `scale` = 2, the value has a third significant digit — it is genuine.
     expect((await editorOf('C2')).getAttribute('data-editor')).toBe('1.005');
   });
 
@@ -250,10 +250,10 @@ describe('редагування від показаного значення (U
 
   it('⛔ відкрив і закрив редактор без правки — жодного PATCH', async () => {
     /*
-     * RevoGrid повідомляє `afteredit` на кожен вихід із редактора Enter-ом,
-     * змінився текст чи ні. Після цієї зміни текст поля (`610.5291`) і
-     * значення зрізу (`610.5291000000000000`) різняться ЗАПИСОМ — і рівно це
-     * перетворилося б на правку-фантом, якби порівняння було текстовим.
+     * RevoGrid reports `afteredit` on every exit from the editor with Enter,
+     * whether the text changed or not. After this change the field text (`610.5291`) and
+     * the slice value (`610.5291000000000000`) differ in NOTATION — and exactly this
+     * would turn into a phantom edit if the comparison were textual.
      */
     mockServer();
     show();
@@ -261,7 +261,7 @@ describe('редагування від показаного значення (U
     await screen.findByTestId('revogrid-stub');
     fireEvent.click(screen.getByRole('button', { name: 'commit-unchanged' }));
 
-    // Вікно автозбереження — 500 мс тиші; чекаємо втричі довше.
+    // The autosave window is 500 ms of quiet; we wait three times longer.
     await new Promise((resolve) => setTimeout(resolve, 1500));
 
     expect(patched).toHaveLength(0);

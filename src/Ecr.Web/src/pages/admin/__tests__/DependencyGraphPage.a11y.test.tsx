@@ -7,14 +7,14 @@ import { Catalog, FullAccessPermissions, ScanShell, Themes, createScanClient, se
 import { DependencyGraphPage } from '../DependencyGraphPage';
 
 /**
- * Доступність екрана «Граф залежностей» (`B179 L5`) в обох темах: схема за рівнями, шторка джерела з перемикачами,
- * смуга циклу й зауваження побудови.
+ * Accessibility of the "Dependency graph" screen (`B179 L5`) in both themes: the level-based diagram, the source drawer with toggles,
+ * the cycle band and the build notes.
  *
- * ⚠ Мутаційний доказ (локально): тест ловить лише те, що вміє набір правил `findViolations`. Прибрати `aria-label` у
- * `SegmentedControl` НЕ червоніє (групи радіо-кнопок правилами не покрито, імена дають самі опції), а вимкнути `label`
- * у `Switch` теж не червоніє (Mantine кладе `description` у той самий `<label>`); червоніє «кнопка без імені»:
- * порожній підпис кнопки підтвердження (`ConfirmModal`) тут не відкритий, тож справжніх мутацій екрана немає, і
- * доступність підтверджується vitest-тестами ролей (`DependencyGraphPage.test.tsx`: `switch`, `heading`, `alert`).
+ * ⚠ Mutation proof (local): the test catches only what the `findViolations` rule set can. Removing `aria-label` on
+ * `SegmentedControl` does NOT go red (radio-button groups are not covered by the rules, the options give the names), and turning off `label`
+ * in `Switch` does not go red either (Mantine puts `description` in the same `<label>`); "button without a name" goes red:
+ * an empty label of the confirmation button (`ConfirmModal`) is not open here, so there are no real screen mutations, and
+ * accessibility is confirmed by vitest role tests (`DependencyGraphPage.test.tsx`: `switch`, `heading`, `alert`).
  */
 const graph = {
   revision: 'r1',
@@ -89,8 +89,8 @@ afterEach(() => {
 
 suite.each(Themes)('Доступність екрана «Граф залежностей» (%s)', (colorScheme) => {
   /*
-   * ✎ P-1208-DEPGRAPH-A (AC-3): схема за рівнями (вузли-кнопки, стрілки `aria-hidden`, текстовий перелік зв'язків) і
-   * відкрита шторка подробиць джерела з перемикачами (`?panel=t-1`) — обидва стани сканує той самий набір правил.
+   * ✎ P-1208-DEPGRAPH-A (AC-3): the level-based diagram (button nodes, `aria-hidden` arrows, a text list of links) and
+   * the open source detail drawer with toggles (`?panel=t-1`) — the same rule set scans both states.
    */
   it.each([
     { name: 'схема', entry: '/admin/dependency-graph', testId: 'dg-node-LAND_UI' },

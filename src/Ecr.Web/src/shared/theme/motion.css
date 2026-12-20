@@ -1,9 +1,9 @@
 /*
- * ФВ-14.28, D-129. Вимикає рух ПОВНІСТЮ, не послаблює.
+ * ФВ-14.28, D-129. Disables motion COMPLETELY, does not merely reduce it.
  *
- * ⛔ Саме вимикає. Для частини людей рух на екрані спричиняє нудоту; вони вже
- * зробили цю системну налаштування, і наше завдання — не тлумачити її як
- * «поменше анімації», а виконати.
+ * ⛔ It really disables. For some people motion on screen causes nausea; they have already
+ * set this system preference, and our job is not to interpret it as
+ * "a bit less animation" but to honour it.
  */
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -17,14 +17,14 @@
 }
 
 /*
- * ФВ-14.19. Фокус видимий ЗАВЖДИ.
+ * ФВ-14.19. Focus is ALWAYS visible.
  *
- * ⛔ `outline: none` без заміни заборонений. Користувач клавіатури без кільця
- * фокуса не знає, де він, — а `ФВ-14.4` вимагає повної роботи з клавіатури,
- * тобто цей стан у нас основний, а не запасний.
+ * ⛔ `outline: none` without a replacement is forbidden. A keyboard user without a focus
+ * ring does not know where they are, and `ФВ-14.4` requires full keyboard operation,
+ * so this state is our main one, not a fallback.
  *
- * ⚠ `:focus-visible`, а не `:focus`: миша не має малювати кільце на кожному
- * натисканні, інакше його навчаються ігнорувати.
+ * ⚠ `:focus-visible`, not `:focus`: the mouse must not draw a ring on every
+ * click, otherwise people learn to ignore it.
  */
 :where(a, button, input, select, textarea, [tabindex]):focus-visible {
   outline: 2px solid var(--mantine-color-brand-6);
@@ -32,8 +32,8 @@
 }
 
 /*
- * ⚠ Кільце в темній темі яскравіше: на темному фоні той самий відтінок дає
- * менший контраст, а `ФВ-14.17` вимагає ≥ 3:1 у КОЖНІЙ темі окремо.
+ * ⚠ The ring in the dark theme is brighter: on a dark background the same shade gives
+ * less contrast, and `ФВ-14.17` requires ≥ 3:1 in EACH theme separately.
  */
 :root[data-mantine-color-scheme='dark']
   :where(a, button, input, select, textarea, [tabindex]):focus-visible {
@@ -41,17 +41,17 @@
 }
 
 /*
- * T2-05. Рамка ПОЛЯ у фокусі в темній темі — теж ≥ 3:1.
+ * T2-05. FIELD border on focus in the dark theme is also ≥ 3:1.
  *
- * ⛔ Поля Mantine (`Input`, `NativeSelect`, `Select`…) на `:focus` самі гасять `outline`
- * (`outline: none`) і міняють лише колір РАМКИ: `--input-bd: var(--input-bd-focus)`, а
- * `--input-bd-focus` — це `--mantine-primary-color-filled`, тобто `brand[5]` (#5558c8). На поверхні
- * Paper/меню темної теми (#2e2e2e) це 2.34:1 (< 3:1, WCAG 1.4.11); кільце вище (`brand[4]`) на таке
- * поле не лягає — його перебиває `outline: none` специфічнішого правила. Тому рамка у фокусі бере
- * той самий `--ecr-focus` (brand[4], ≥ 3:1 на кожній поверхні), що й кільце решти елементів.
+ * ⛔ Mantine fields (`Input`, `NativeSelect`, `Select`…) on `:focus` themselves clear `outline`
+ * (`outline: none`) and change only the BORDER colour: `--input-bd: var(--input-bd-focus)`, and
+ * `--input-bd-focus` is `--mantine-primary-color-filled`, i.e. `brand[5]` (#5558c8). On the
+ * dark theme Paper/menu surface (#2e2e2e) that is 2.34:1 (< 3:1, WCAG 1.4.11); the ring above (`brand[4]`) does not
+ * apply to such a field: it is overridden by `outline: none` of a more specific rule. So the border on focus takes
+ * the same `--ecr-focus` (brand[4], ≥ 3:1 on every surface) as the ring of the other elements.
  *
- * ⚠ Поле з помилкою (`[data-error]`) лишається червоним: друге правило специфічніше за перше й
- * повертає `--mantine-color-error`, як і в Mantine. Світла тема не чіпається: там `brand[6]` має 8.5:1.
+ * ⚠ A field with an error (`[data-error]`) stays red: the second rule is more specific than the first and
+ * restores `--mantine-color-error`, as in Mantine. The light theme is untouched: there `brand[6]` has 8.5:1.
  */
 :root[data-mantine-color-scheme='dark'] .mantine-Input-input:focus,
 :root[data-mantine-color-scheme='dark'] .mantine-Input-input:focus-within {
@@ -64,30 +64,30 @@
 }
 
 /*
- * Заголовок, на який фокус переносить САМ ЗАСТОСУНОК, — без видимої рамки.
+ * Heading to which the APPLICATION ITSELF moves focus: no visible border.
  *
- * ✎ 2026-10-06, вимога людини дослівно: «треба прибрати рамку, у текст в одну
- * строку» (сторінка `/403`). До цього тут стояло ПРИГЛУШЕНЕ кільце 1px
- * `--ecr-faint`, і на центрованих екранах відмови (`ForbiddenPage`,
- * `NotFoundPage`) воно читалося як прямокутна рамка навколо тексту.
+ * ✎ 2026-10-06, human's requirement verbatim: "the border needs to be removed, in the text in one
+ * line" (page `/403`). Before that there was a MUTED 1px `--ecr-faint` ring here,
+ * and on the centred denial screens (`ForbiddenPage`,
+ * `NotFoundPage`) it read as a rectangular border around the text.
  *
- * Чому це не порушує правило «`outline: none` без заміни заборонений» угорі:
- * правило — про елементи, якими КЕРУЮТЬ із клавіатури. Заголовок має
- * `tabIndex={-1}`: він не зупинка Tab і нічого не робить на Enter/Space
- * (WCAG 2.4.7 вимагає видимого фокуса лише для керувальних компонентів).
- * Фокус на нього переносить код, щоб читалка оголосила новий екран, і це
- * лишається (`useRouteTransitionFocus`, `PageHeader`, `ForbiddenPage`,
- * `NotFoundPage`): `document.activeElement` — заголовок, наступний Tab іде до
- * першого керувального елемента, а там звичайне кільце 2px.
+ * Why this does not violate the rule "`outline: none` without a replacement is forbidden" above:
+ * the rule is about elements that are OPERATED from the keyboard. The heading has
+ * `tabIndex={-1}`: it is not a Tab stop and does nothing on Enter/Space
+ * (WCAG 2.4.7 requires visible focus only for interactive components).
+ * Focus is moved to it by code so that a screen reader announces the new screen, and that
+ * stays (`useRouteTransitionFocus`, `PageHeader`, `ForbiddenPage`,
+ * `NotFoundPage`): `document.activeElement` is the heading, the next Tab goes to the
+ * first interactive element, and there the usual 2px ring applies.
  *
- * ⚠ `:focus` теж, не лише `:focus-visible`: Chromium малює `:focus-visible` і
- * для програмного фокуса (`X-37`), а `:root` піднімає вагу над правилом
- * темної схеми вище (`:root[data-mantine-color-scheme='dark'] :where(…)`).
+ * ⚠ `:focus` too, not only `:focus-visible`: Chromium draws `:focus-visible` for
+ * programmatic focus as well (`X-37`), and `:root` raises the weight above the dark
+ * scheme rule above (`:root[data-mantine-color-scheme='dark'] :where(…)`).
  *
- * ⚠ Клас стоїть ЛИШЕ на заголовках, які фокусує сам застосунок. `<main>`
- * (ціль «Пропустити навігацію», `AppLayout`) теж має `tabIndex={-1}`, але
- * туди фокус переносить КОРИСТУВАЧ свідомим натисканням — йому потрібне
- * звичайне помітне кільце, і воно лишається.
+ * ⚠ The class is ONLY on headings that the application itself focuses. `<main>`
+ * (the "Skip navigation" target, `AppLayout`) also has `tabIndex={-1}`, but
+ * focus goes there when the USER deliberately presses it: they need the
+ * usual visible ring, and it stays.
  */
 :root .ecr-route-heading:focus,
 :root .ecr-route-heading:focus-visible {
@@ -95,29 +95,29 @@
 }
 
 /*
- * ФВ-14.29. Заголовок таблиці й перша колонка закріплені при прокручуванні.
+ * ФВ-14.29. Table header and first column are pinned while scrolling.
  *
- * ⚠ Клас, а не стиль у компоненті: таблиць у системі п'ятнадцять областей, і
- * закріплення, написане в кожній окремо, розійдеться на другому екрані.
+ * ⚠ A class, not a style in the component: there are fifteen areas with tables in the system, and
+ * pinning written in each separately will diverge on the second screen.
  */
 /*
- * ⛔ Заливка була `--mantine-color-body` — те саме, чим залито сторінку й
- * прилиплу першу колонку (`U-12`). Заміряно на `/admin/security`: `<th>` —
- * `rgb(246,247,250)`, перший `<td>` — **той самий** `rgb(246,247,250)`, і
- * нижньої межі в шапки не було. Тобто шапка й перший рядок даних читалися
- * як одна суцільна пляма, і це не косметика: у матриці 41 колонки саме
- * шапка каже, що означає кожна галочка.
+ * ⛔ The fill was `--mantine-color-body`, the same as the page and the
+ * sticky first column (`U-12`). Measured on `/admin/security`: `<th>` is
+ * `rgb(246,247,250)`, the first `<td>` is **the same** `rgb(246,247,250)`, and
+ * the header had no bottom border. So the header and the first data row read
+ * as one solid blob, and this is not cosmetic: in a 41-column matrix it is
+ * the header that says what each tick means.
  *
- * ⚠ Одного тла мало. `striped` фарбує рядки ЧЕРЕЗ ОДИН власним значенням
- * Mantine (`--table-striped-color`), тобто «шапка не схожа на перший рядок»
- * ще не означає «шапка не схожа на ЖОДЕН рядок» — на другому вона знову
- * зіллється. Тому межа знизу обов'язкова: вона відокремлює шапку від
- * будь-якого рядка, хоч смугастого, хоч ні, і в обох темах.
+ * ⚠ One background was not enough. `striped` paints every OTHER row with Mantine's own value
+ * (`--table-striped-color`), so "the header differs from the first row"
+ * does not yet mean "the header differs from ANY row": on the second one it blends in
+ * again. So the bottom border is mandatory: it separates the header from
+ * any row, striped or not, and in both themes.
  *
- * ⚠ Токени, а не літерали: `--ecr-sunken` і `--ecr-border-strong` різні у
- * світлій і темній схемах (`cssVariables.ts`), і `border-strong` уже гейтиться
- * на ≥ 3:1 проти кожної поверхні обох схем (`cssVariables.test.ts`). Літерал
- * тут зробив би читабельною рівно одну тему.
+ * ⚠ Tokens, not literals: `--ecr-sunken` and `--ecr-border-strong` differ in the
+ * light and dark schemes (`cssVariables.ts`), and `border-strong` is already gated
+ * at ≥ 3:1 against every surface of both schemes (`cssVariables.test.ts`). A literal
+ * here would make exactly one theme readable.
  */
 .ecr-sticky-head thead th {
   position: sticky;
@@ -135,9 +135,9 @@
 }
 
 /*
- * ⚠ Кут перетину лишається ШАПКОЮ, а не поверхнею сторінки: інакше єдина
- * клітинка з-поміж 41 мала б заливку рядків даних — рівно та пляма, з якої
- * почався `U-12`, лише на одну клітинку завширшки.
+ * ⚠ The intersection corner stays a HEADER, not the page surface: otherwise the only
+ * cell out of 41 would have the data row fill, exactly the blob that
+ * `U-12` started with, just one cell wide.
  */
 .ecr-sticky-first thead th:first-child {
   position: sticky;
@@ -146,17 +146,17 @@
   background: var(--ecr-sunken);
 }
 
-/* Кут перетину має перекривати обидва напрямки, інакше під ним видно дані. */
+/* The intersection corner must cover both directions, otherwise data shows through under it. */
 .ecr-sticky-head.ecr-sticky-first thead th:first-child {
   z-index: 3;
 }
 
 /*
- * ФВ-14.30. Розмітка не ламається від довжини тексту.
+ * ФВ-14.30. Layout does not break with text length.
  *
- * ⚠ Рядки приходять трьома мовами (`D-95`), і казахська й російська на 20–40 %
- * довші за англійську. Обрізаємо з підказкою повного значення — фіксованої
- * ширини в підписів немає.
+ * ⚠ Strings arrive in three languages (`D-95`), and Kazakh and Russian are 20–40 %
+ * longer than English. We truncate with a hint of the full value; labels have
+ * no fixed width.
  */
 .ecr-ellipsis {
   overflow: hidden;
@@ -166,22 +166,22 @@
 }
 
 /*
- * UI-аудит-пас 8, lane4, п.5. Один довгий рядок БЕЗ пробілів (~570 символів
- * в «Name · English» довідникового запису) не переноситься і не обтинається
- * — розтягує клітинку, ТАБЛИЦЮ і всю сторінку (навігація теж їде вбік).
+ * UI audit pass 8, lane4, item 5. One long string WITHOUT spaces (~570 characters
+ * in the "Name · English" of a reference record) neither wraps nor is truncated
+ * and stretches the cell, the TABLE and the whole page (the navigation shifts sideways too).
  *
- * ⚠ Не `.ecr-ellipsis` (обрізає видиме значення): повне значення запису
- * довідника — те, за чим його впізнають, обтинати його самовільно означало б
- * ховати дані, які людина, можливо, шукає саме за хвостом рядка. Тому тут
- * перенесення (рядок лишається читаним увесь, хай і в кілька візуальних
- * рядків комірки), а не еліпсис.
+ * ⚠ Not `.ecr-ellipsis` (truncates the visible value): the full value of a reference
+ * record is what it is recognised by, and truncating it arbitrarily would mean
+ * hiding data that a person may be looking for precisely by the tail of the string. So here
+ * wrapping (the string stays fully readable, even across several visual
+ * lines of the cell), not an ellipsis.
  *
- * ⚠ `overflow-wrap: anywhere` (не лише `word-break: break-word`) — за
- * специфікацією саме воно змінює МІНІМАЛЬНУ ширину вкладу рядка в розкладку:
- * без нього `table-layout: auto` однаково рахує ширину стовпця з ДОВЖИНИ
- * нерозривного токена (перенесення на екрані ще не означає «токен короткий»
- * для розкладки таблиці), і стовпець (а тим самим таблиця й сторінка) росте
- * так само, як і без переносу.
+ * ⚠ `overflow-wrap: anywhere` (not only `word-break: break-word`): per the
+ * spec it is what changes the MINIMUM width contribution of the string to the layout:
+ * without it `table-layout: auto` still computes the column width from the LENGTH
+ * of the unbreakable token (wrapping on screen does not yet mean "the token is short"
+ * for the table layout), and the column (and with it the table and the page) grows
+ * the same as without wrapping.
  */
 .ecr-wrap-anywhere {
   overflow-wrap: anywhere;

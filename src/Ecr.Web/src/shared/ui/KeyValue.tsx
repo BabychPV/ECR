@@ -3,34 +3,34 @@ import { Box, Stack, Text } from '@mantine/core';
 import { hasContent } from './TwoLine';
 
 /**
- * Перелік «підпис → значення» (`KIT.md` §6.7 `KeyValue`, крок `UI-04`
- * директиви №15).
+ * A «label → value» list (`KIT.md` §6.7 `KeyValue`, step `UI-04`
+ * of directive №15).
  *
- * ⚠ Розмітка — справжній `<dl>`, а не сітка з `<div>`. Скрінрідер оголошує
- * список означень як «список, 6 елементів» і дозволяє стрибати між ними;
- * набір однакових `<div>` він читає суцільним текстом, у якому підпис не
- * відрізняється від значення. Шторка подробиць (`KIT.md` §3) складається
- * саме з таких переліків, тож ціна помилки тут — кожен другий екран.
+ * ⚠ The markup is a real `<dl>`, not a grid of `<div>`s. A screen reader announces
+ * a definition list as «list, 6 items» and allows jumping between them;
+ * a set of identical `<div>`s it reads as continuous text in which the label does not
+ * differ from the value. The details drawer (`KIT.md` §3) consists
+ * of exactly such lists, so the cost of a mistake here is every second screen.
  */
 
 /**
- * Скидання власних відступів БРАУЗЕРА для `<dl>`/`<dd>`.
+ * Reset of the BROWSER's own margins for `<dl>`/`<dd>`.
  *
- * ⛔ Це не вибір відступу, а зняття чужого: `dd` за замовчуванням має
- * `margin-inline-start: 40px`, `dl` — `margin-block: 1em`. Без скидання
- * значення в шторці поїхало б на 40 пікселів праворуч від свого підпису, а
- * відстань між парами задавали б ОДНОЧАСНО шкала (`gap`) і браузер — тобто
- * два джерела, з яких у токенах живе лише одне.
+ * ⛔ This is not a choice of margin but removal of someone else's: `dd` by default has
+ * `margin-inline-start: 40px`, `dl` - `margin-block: 1em`. Without the reset
+ * the value in the drawer would shift 40 pixels to the right of its label, and
+ * the spacing between pairs would be set SIMULTANEOUSLY by the scale (`gap`) and the browser - i.e.
+ * two sources, of which only one lives in the tokens.
  *
- * ⚠ Тому це й не порушення `ФВ-14.11`: нуля в шкалі теми немає (вона
- * починається з `xs` = 4px) і бути не може, отже токеном цього не записати —
- * рівно той випадок, який коментар до самого правила називає дозволеним
- * («`height: '70vh'` … токенами не задаються і задаватися не мають»).
+ * ⚠ That is why this is not a violation of `FR-14.11` either: the theme scale has no zero (it
+ * starts at `xs` = 4px) and cannot, so a token cannot express this -
+ * exactly the case that the comment on the rule itself calls allowed
+ * («`height: '70vh'` … are not set by tokens and are not supposed to be»).
  */
 const NoBrowserMargin = { marginBlockStart: 0, marginBlockEnd: 0 } as const;
 const NoBrowserIndent = { ...NoBrowserMargin, marginInlineStart: 0 } as const;
 
-/** Підпис і значення в один рядок — те саме, що давав `Group gap="sm" align="baseline" wrap="nowrap"`. */
+/** Label and value on one row - the same as `Group gap="sm" align="baseline" wrap="nowrap"` gave. */
 const WideRow = {
   display: 'grid',
   gridTemplateColumns: 'auto minmax(0, 1fr)',
@@ -39,39 +39,39 @@ const WideRow = {
 } as const;
 
 export interface KeyValueItem {
-  /** Підпис. */
+  /** Label. */
   readonly label: string;
 
-  /** Значення: текст, число або готовий вузол (напр. `StatusBadge`). */
+  /** Value: text, a number or a ready node (e.g. `StatusBadge`). */
   readonly value: ReactNode;
 
-  /** Моноширинне значення — код, ідентифікатор, адреса комірки. */
+  /** Monospaced value - code, identifier, cell address. */
   readonly mono?: boolean | undefined;
 
-  /** Уточнення дрібним під значенням. */
+  /** A small clarification under the value. */
   readonly hint?: string | undefined;
 }
 
 interface KeyValueProps {
   readonly items: readonly KeyValueItem[];
 
-  /** Підпис і значення в один рядок — для вузьких шторок із короткими значеннями. */
+  /** Label and value on one row - for narrow drawers with short values. */
   readonly wide?: boolean | undefined;
 }
 
 /**
- * Перелік пар.
+ * A list of pairs.
  *
- * ⛔ Пара без значення **не малюється** (`D15-06`): ні прочерку, ні порожнього
- * `<dd>`. Причина та сама, що й у директиві: «`0 зауважень` у неперевіреного
- * документа — та сама брехня, що `A7-28`». Прочерк у шторці читається як
- * «сервер відповів, і там порожньо», тоді як насправді поля може не бути у
- * відповіді взагалі — і саме цю різницю екран зобов'язаний показувати
- * відсутністю рядка.
+ * ⛔ A pair without a value is **not drawn** (`D15-06`): no dash, no empty
+ * `<dd>`. The reason is the same as in the directive: «`0 remarks` for an unchecked
+ * document is the same lie as `A7-28`». A dash in a drawer reads as
+ * «the server answered, and it is empty there», whereas in fact the field may be absent from
+ * the response entirely - and the screen is obliged to show exactly this difference
+ * by the absence of the row.
  *
- * ⛔ Якщо значення немає в ЖОДНОЇ пари — компонент повертає `null`, а не
- * порожній `<dl>`. Порожній список означень скрінрідер оголошує («список, 0
- * елементів»), тобто привид лишається чутним, навіть коли його не видно.
+ * ⛔ If there is no value in ANY pair - the component returns `null`, not
+ * an empty `<dl>`. A screen reader announces an empty definition list («list, 0
+ * items»), i.e. the ghost stays audible even when it is not visible.
  */
 export function KeyValue({ items, wide = false }: KeyValueProps): JSX.Element | null {
   const visible = items.filter((item) => hasContent(item.value));
@@ -99,19 +99,19 @@ export function KeyValue({ items, wide = false }: KeyValueProps): JSX.Element | 
         );
 
         /*
-         * ⛔ Обгортка пари — `div` ПРЯМО в `<dl>` і всередині лише `dt`/`dd`
-         * (HTML дозволяє саме так). Широкий варіант раніше клав пару ще в
-         * `Group` (`div` у `div`), а уточнення — `<p>`: axe `definition-list`
-         * і `dlitem` (serious, живий прогін batch-2-a, дефект 4). Тепер «в один
-         * рядок» робить сітка самої обгортки, а уточнення — ще один `dd`.
+         * ⛔ The pair wrapper is a `div` DIRECTLY in `<dl>` and contains only `dt`/`dd`
+         * (HTML allows exactly this). The wide variant used to put the pair in a
+         * `Group` as well (`div` in `div`), and the clarification in a `<p>`: axe `definition-list`
+         * and `dlitem` (serious, live run batch-2-a, defect 4). Now «on one
+         * row» is done by the grid of the wrapper itself, and the clarification is one more `dd`.
          */
         return (
           <Box key={item.label} data-key-value-item="" style={wide ? WideRow : undefined}>
             {label}
             {value}
 
-            {/* ⚠ Уточнення показується лише разом зі значенням: підказка до
-                того, чого немає, — це та сама заглушка (`D15-06`). */}
+            {/* ⚠ The clarification is shown only together with the value: a hint for
+                something that is not there is the same stub (`D15-06`). */}
             {item.hint !== undefined && item.hint.trim().length > 0 && (
               <Text
                 component="dd"

@@ -120,7 +120,7 @@ public sealed class UiStringImportHandler(
         // переклад мови перезаписувався сміттям; тепер контролер лише позначає це, а відмову дає тут.
         if (contentNotUtf8)
         {
-            throw Invalid(NotUtf8Key, "Файл CSV не в кодуванні UTF-8.", languageCode);
+            throw Invalid(NotUtf8Key, "The CSV file is not UTF-8 encoded.", languageCode);
         }
 
         IReadOnlyList<IReadOnlyList<string>> records;
@@ -131,7 +131,7 @@ public sealed class UiStringImportHandler(
         catch (FormatException)
         {
             // L5-11: CsvReader більше не приймає файл, обірваний всередині лапок, — 422, а не 500.
-            throw Invalid("err.ECR-REQ-0422.uiStringCsvUnterminatedQuote", "У файлі CSV є незакрита лапка.", languageCode);
+            throw Invalid("err.ECR-REQ-0422.uiStringCsvUnterminatedQuote", "The CSV file has an unclosed quote.", languageCode);
         }
 
         var header = records.Count > 0 ? records[0] : [];
@@ -139,7 +139,7 @@ public sealed class UiStringImportHandler(
         var valueColumn = IndexOf(header, languageCode);
         if (keyColumn < 0 || valueColumn < 0)
         {
-            throw Invalid("err.ECR-REQ-0422.uiStringCsvHeader", "Заголовок CSV не має колонок key і мови.", languageCode);
+            throw Invalid("err.ECR-REQ-0422.uiStringCsvHeader", "The CSV header has no key and language columns.", languageCode);
         }
 
         var existing = (await catalog.ListForExportAsync(languageCode, ct).ConfigureAwait(false))
@@ -252,7 +252,7 @@ public sealed class UiStringImportHandler(
             || string.Equals(languageCode, UiStringResolver.DefaultLanguage, StringComparison.OrdinalIgnoreCase)
             || !await catalog.LanguageExistsAsync(languageCode, ct).ConfigureAwait(false))
         {
-            throw Invalid("err.ECR-REQ-0422.uiStringCsvLanguage", "Мова не придатна для перекладу.", languageCode ?? string.Empty);
+            throw Invalid("err.ECR-REQ-0422.uiStringCsvLanguage", "The language is not suitable for translation.", languageCode ?? string.Empty);
         }
     }
 

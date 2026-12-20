@@ -7,22 +7,22 @@ import { ReasonModal } from '@/shared/ui/ReasonModal';
 import { keepMountedModalsTheme } from '@/test/keepMountedModals';
 
 /**
- * B145: діалог підтвердження, що вже ЗАКРИТИЙ (`opened = false`), але ще в DOM, дію не виконує.
+ * B145: a confirmation dialog that is already CLOSED (`opened = false`) but still in the DOM does not perform the action.
  *
- * ⛔ Дефект класу. `Modal` після `opened = false` лишається в DOM ~200 мс (анімація закриття), і кнопка
- * підтвердження далі викликала `onConfirm`. Власник у цю мить дію вже завершив і зайнятість зняв, тож
- * другий клік подвійного кліку, повільнішого за відповідь сервера, виконував дію ВДРУГЕ — без
- * підтвердження і, можливо, вже над іншим об'єктом. Захист — у самих `ConfirmModal` / `ReasonModal`
- * (корінь класу); обгортки `features/workflow/lazyDialogs.tsx` — другий шар.
+ * ⛔ A class defect. After `opened = false` a `Modal` stays in the DOM for ~200 ms (closing animation), and the confirm
+ * button kept calling `onConfirm`. By then the owner had already finished the action and cleared the busy flag, so
+ * the second click of a double click, slower than the server response, performed the action A SECOND TIME — without
+ * confirmation and possibly already on a different object. The protection is in `ConfirmModal` / `ReasonModal` themselves
+ * (the root of the class); the wrappers in `features/workflow/lazyDialogs.tsx` are the second layer.
  *
- * ⚠ Без залежності від часу. Компоненти СПРАВЖНІ; тема `keepMountedModalsTheme` лише лишає закритий
- * `Modal` у DOM назавжди, тож «клік по діалогу, що закривається» не змагається з таймером анімації.
- * `button.isConnected` перевіряється перед кожним таким кліком: клік по від'єднаному вузлу до React не
- * дійшов би, і тест був би зеленим ні про що.
+ * ⚠ No dependence on time. The components are REAL; the `keepMountedModalsTheme` theme merely keeps a closed
+ * `Modal` in the DOM forever, so «a click on a closing dialog» does not race with the animation timer.
+ * `button.isConnected` is checked before each such click: a click on a detached node would not have reached
+ * React, and the test would be green about nothing.
  *
- * Мутаційні докази (повернути `onClick={onConfirm}` / `onClick={() => onConfirm(reason.trim())}`):
- * - `ConfirmModal.tsx` → червоний «ConfirmModal: …» (`expected "vi.fn()" to be called 1 times, but got 3 times`);
- * - `ReasonModal.tsx` → червоний «ReasonModal: …» (те саме повідомлення).
+ * Mutation proofs (restore `onClick={onConfirm}` / `onClick={() => onConfirm(reason.trim())}`):
+ * - `ConfirmModal.tsx` → red «ConfirmModal: …» (`expected "vi.fn()" to be called 1 times, but got 3 times`);
+ * - `ReasonModal.tsx` → red «ReasonModal: …» (the same message).
  */
 
 afterEach(() => {
@@ -50,7 +50,7 @@ describe('B145: закритий діалог (ще в DOM) не підтвер�
     fireEvent.click(button);
     expect(onConfirm).toHaveBeenCalledTimes(1);
 
-    // Власник закрив діалог: `opened = false`, кнопка ще в DOM і не вимкнена.
+    // The owner closed the dialog: `opened = false`, the button is still in the DOM and not disabled.
     view.rerender(dialog(false));
     expect(button.isConnected).toBe(true);
     expect(button).toHaveProperty('disabled', false);
@@ -58,7 +58,7 @@ describe('B145: закритий діалог (ще в DOM) не підтвер�
     fireEvent.click(button);
     expect(onConfirm).toHaveBeenCalledTimes(1);
 
-    // Відкрили знову — підтвердження працює (захист не «залипає»).
+    // Opened again — confirmation works (the protection does not «stick»).
     view.rerender(dialog(true));
     expect(button.isConnected).toBe(true);
     fireEvent.click(button);
@@ -88,7 +88,7 @@ describe('B145: закритий діалог (ще в DOM) не підтвер�
     expect(onConfirm).toHaveBeenCalledTimes(1);
     expect(onConfirm).toHaveBeenLastCalledWith('wrong totals');
 
-    // Власник закрив діалог: причина ще в полі, кнопка ще в DOM і не вимкнена.
+    // The owner closed the dialog: the reason is still in the field, the button is still in the DOM and not disabled.
     view.rerender(dialog(false));
     expect(button.isConnected).toBe(true);
     expect(button).toHaveProperty('disabled', false);
@@ -96,7 +96,7 @@ describe('B145: закритий діалог (ще в DOM) не підтвер�
     fireEvent.click(button);
     expect(onConfirm).toHaveBeenCalledTimes(1);
 
-    // Відкрили знову: поле очищене (як і раніше), нова причина — нове підтвердження.
+    // Opened again: the field is cleared (as before), a new reason — a new confirmation.
     view.rerender(dialog(true));
     expect(button.isConnected).toBe(true);
     expect(button).toHaveProperty('disabled', true);

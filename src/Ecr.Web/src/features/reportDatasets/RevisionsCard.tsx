@@ -21,7 +21,7 @@ function statusColor(status: ReportDatasetRevision['status']): string | null {
   return status === 'Published' ? 'statusSuccess' : status === 'Draft' ? 'statusWarning' : null;
 }
 
-/** Історія редакцій набору: номер, стан, коли опубліковано і з якою причиною. Найновіша — вгорі. */
+/** Dataset revision history: number, state, when published and with what reason. The newest at the top. */
 export function RevisionsCard({ datasetId }: { readonly datasetId: number }): JSX.Element {
   const revisions = useDatasetRevisions(datasetId);
   const rows = [...(revisions.data ?? [])].sort((a, b) => b.revision - a.revision);

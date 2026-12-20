@@ -10,15 +10,15 @@ import type { ResourceGrantDto, RoleView } from '@/api/types';
 import { withTestDefaults } from '@/test/render';
 
 /**
- * Аудит U6 (клієнт): ресурс гранта обирається за НАЗВОЮ, чернетка не
- * губиться мовчки, підписи — не сирі коди переліків.
+ * Audit U6 (client): the grant resource is chosen by NAME, the draft is not
+ * lost silently, labels are not raw list codes.
  *
- * ⚠ `fireEvent`, не `userEvent`: панель у продукті вантажиться ліниво, а
- * `userEvent` із `vi.mock`/лінивими імпортами тут уже давав хибні результати.
+ * ⚠ `fireEvent`, not `userEvent`: the panel is lazy-loaded in the product, and
+ * `userEvent` with `vi.mock`/lazy imports has already given false results here.
  */
 
-// ⚠ Підписи переліків навмисно ВІДРІЗНЯЮТЬСЯ від значень: інакше тест не
-// відрізнив би `t('enum.resourceKind.Sheet')` від сирого `Sheet`.
+// ⚠ List labels deliberately DIFFER from the values: otherwise the test would not
+// distinguish `t('enum.resourceKind.Sheet')` from a raw `Sheet`.
 const Strings: Record<string, string> = {
   'security.role': 'Role',
   'grants.pickRole': 'Pick a role',
@@ -71,10 +71,10 @@ const Roles: RoleView[] = [
 ];
 
 /**
- * ⛔ D-207 п.2: проєкти для гранта — з `GET /security/projects` (код і назва
- * ВСІХ проєктів). `GET /projects` тут навмисно відмовляє `403`, як і
- * адміністратору безпеки без `Document.View`: якби пікер досі брав перелік
- * звідти, опцій не було б зовсім.
+ * ⛔ D-207 item 2: projects for a grant — from `GET /security/projects` (code and name
+ * of ALL projects). `GET /projects` here deliberately refuses with `403`, as it does for
+ * a security administrator without `Document.View`: if the picker still took the list
+ * from there, there would be no options at all.
  */
 const GrantableProjects = [
   { id: 41, code: 'PRJ-A', nameL10n: { values: { en: 'Alpha field' } } },
@@ -82,7 +82,7 @@ const GrantableProjects = [
 ];
 
 let securityProjectGets: number;
-/** A1-05: адміністратор безпеки без `Template.View` — `GET /templates` відмовляє `403`. */
+/** A1-05: a security administrator without `Template.View` — `GET /templates` refuses with `403`. */
 let templatesForbidden: boolean;
 
 const Structure = {
@@ -187,7 +187,7 @@ async function renderPanel(): Promise<QueryClient> {
   return client;
 }
 
-/** Відкриває `Select` за доступним ім'ям і клікає опцію (опції — у порталі). */
+/** Opens a `Select` by accessible name and clicks an option (options are in a portal). */
 async function choose(field: string, option: string): Promise<void> {
   fireEvent.click(await screen.findByRole('textbox', { name: field }));
   fireEvent.click(await screen.findByRole('option', { name: option }));
@@ -206,7 +206,7 @@ describe('GrantsPanel: вибір ресурсу за назвою (U6)', () => 
     fireEvent.click(screen.getByRole('button', { name: 'Add grant' }));
     await choose('Project 1', 'Bravo field (PRJ-B)');
 
-    // Назва видна одразу, до збереження.
+    // The name is visible immediately, before saving.
     expect(await screen.findByText('PRJ-B')).not.toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -337,7 +337,7 @@ describe('GrantsPanel: незбережена чернетка (U6)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add grant' }));
     await choose('Project 1', 'Bravo field (PRJ-B)');
 
-    // Хтось інший тим часом змінив гранти ролі; фоновий перезапит їх приносить.
+    // Meanwhile someone else changed the role grants; a background refetch brings them in.
     serverGrants[10] = [{ resourceKind: 'Project', resourceId: 41, level: 'Manage', isDeny: false, resourceName: 'PRJ-A' }];
     const before = grantGets;
     await client.invalidateQueries({ queryKey: ['grants', 10] });

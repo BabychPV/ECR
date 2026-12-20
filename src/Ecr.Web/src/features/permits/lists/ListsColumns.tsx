@@ -4,10 +4,10 @@ import type { DataTableColumn } from '@/shared/ui/DataTable';
 import { kindLabel, previewText, UsedShown, usedMoreText, useText, valuesText, type ListRow } from './listsModel';
 
 /**
- * Стовпці переліку списків (макет: List · Kind · Values · Used by). Назва - один рядок (де лежать значення, каже «Kind»).
- * «Values» - лічильник словами («12 values», для дерева НАЕ «N nodes»), під ним - перші значення, коли сервер їх віддає.
- * «Used by» - перші два стовпці-споживачі й «+N»; шеврон наприкінці рядка показує, що рядок відкривається.
- * ⚠ Без `num`: числова колонка тулить значення до правого краю широкої таблиці, і лічильник виглядав порожнім.
+ * List table columns (mockup: List · Kind · Values · Used by). The name is one line (where the values live is told by "Kind").
+ * "Values" - a counter in words ("12 values", for the NAE tree "N nodes"), under it - the first values, when the server returns them.
+ * "Used by" - the first two consumer columns and "+N"; the chevron at the end of the row shows that the row opens.
+ * ⚠ Without `num`: a numeric column squeezes the value to the right edge of a wide table, and the counter looked empty.
  */
 export function listColumns(naeRegistryCode: string | null = null): readonly DataTableColumn<ListRow>[] {
   return [

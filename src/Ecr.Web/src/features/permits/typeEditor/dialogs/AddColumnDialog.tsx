@@ -8,23 +8,23 @@ import type { UnitOption } from './names';
 import { ReservedColumnCode, buildColumn, emptyDraftColumn, type DraftColumn } from './ops';
 
 /**
- * Діалог «Add a column» (мокап `add-column`; Permits, PM-08c): назва, тип, одиниця, «обов'язковий».
+ * The "Add a column" dialog (mockup `add-column`; Permits, PM-08c): name, type, unit, "required".
  *
- * Самодостатній: нічого не читає з мережі, про стан сторінки редактора не знає. Результат —
- * готовий стовпець запиту (`onApply`); куди він лягає в тип, вирішує хост (`draftModel.addColumn`).
+ * Self-contained: reads nothing from the network, knows nothing about the editor page state. The result is
+ * a ready request column (`onApply`); where it goes in the type is decided by the host (`draftModel.addColumn`).
  *
- * ⚠ Код стовпця видається з назви й унікалізується проти `existingCodes` (без регістру) та
- * зарезервованого `PERMIT`; людина його не вводить, у мокапі поля коду немає.
- * ⛔ Стовпець у діалозі ніколи не ключовий: ключ таблиці задає майстер, а після публікації він
- * не змінюється (`keyChanged`).
+ * ⚠ The column code is issued from the name and made unique against `existingCodes` (case-insensitive) and
+ * the reserved `PERMIT`; the person does not enter it, the mockup has no code field.
+ * ⛔ A column in the dialog is never a key: the table key is set by the wizard, and after publication it
+ * does not change (`keyChanged`).
  */
 export interface AddColumnDialogProps {
   readonly opened: boolean;
 
-  /** Таблиця, до якої додається стовпець (для підпису). */
+  /** Table the column is added to (for the label). */
   readonly tableCode: string;
 
-  /** Коди стовпців таблиці, які вже є. */
+  /** Codes of table columns that already exist. */
   readonly existingCodes: readonly string[];
   readonly units: readonly UnitOption[];
   readonly onApply: (column: PermitTypeColumn) => void;
@@ -43,8 +43,8 @@ export function AddColumnDialog({
   const [showError, setShowError] = useState(false);
   useRestoreFocus(opened);
 
-  // ⚠ Скидання при КОЖНОМУ відкритті: назва попереднього стовпця в полі — найтихіший спосіб
-  // додати стовпець, якого людина не збиралася додавати вдруге.
+  // ⚠ Reset on EVERY open: the previous column's name in the field is the quietest way to
+  // add a column the person did not intend to add a second time.
   useEffect(() => {
     if (!opened) return;
 

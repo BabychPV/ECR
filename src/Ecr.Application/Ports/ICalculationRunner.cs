@@ -6,17 +6,17 @@ using Ecr.Domain.ValueObjects;
 namespace Ecr.Application.Ports;
 
 /// <summary>
-/// Виконавець прогону розрахунку.
+/// Executor of a calculation run.
 /// </summary>
 /// <remarks>
-/// ⚠ Порт, а не пряме посилання. Задача перерахунку живе в
-/// <c>Ecr.Infrastructure</c>, оркестратор — в <c>Ecr.Calculations</c>, і це
-/// **сусідні** проєкти: обидва залежать від <c>Ecr.Application</c> і не бачать
-/// один одного. Пряме посилання зв'язало б їх боком і зламало напрям
-/// залежностей, який архітектурний тест перевіряє.
+/// ⚠ A port, not a direct reference. The recalculation job lives in
+/// <c>Ecr.Infrastructure</c>, the orchestrator in <c>Ecr.Calculations</c>, and these are
+/// **sibling** projects: both depend on <c>Ecr.Application</c> and do not see
+/// each other. A direct reference would tie them sideways and break the dependency
+/// direction that the architecture test checks.
 /// <para>
-/// Та сама причина, що й у <c>ICalculationModule</c>: застосунок називає, що
-/// має статися, не знаючи, хто це зробить.
+/// The same reason as for <c>ICalculationModule</c>: the application states what
+/// must happen, without knowing who will do it.
 /// </para>
 /// </remarks>
 public interface ICalculationRunner
@@ -49,13 +49,13 @@ public interface ICalculationRunner
     /// <c>CalculationRun.RegistryAsOfUtc</c>: усі довідники прогону читаються
     /// <c>FOR SYSTEM_TIME AS OF</c> цього моменту (AC-7); <c>null</c> — поточні дані.
     /// </param>
-    /// <param name="ct">Токен скасування.</param>
-    /// <returns>Профіль — заповнюється завжди (J-1).</returns>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Profile — always filled (J-1).</returns>
     /// <remarks>
-    /// ⚠ Перевантаження з типовою реалізацією, а не необов'язковий параметр: токен
-    /// скасування мусить лишатися останнім (CA1068), а необов'язковий параметр перед ним
-    /// неможливий. Типова реалізація відкидає момент — так поводяться реалізації, що
-    /// довідників не читають (фейки в тестах), і їхні виклики не змінюються.
+    /// ⚠ An overload with a default implementation, not an optional parameter: the cancellation
+    /// token must stay last (CA1068), and an optional parameter before it
+    /// is impossible. The default implementation discards the moment — this is how implementations that
+    /// do not read registries (fakes in tests) behave, and their calls do not change.
     /// </remarks>
     public Task<ModuleProfile> RunAsync(
         long calculationRunId,

@@ -4,23 +4,23 @@ import { dateOnlyOf } from './cellValue';
 import { announceExplicitCommit } from './editorTouched';
 
 /**
- * Редактор комірки `CellDataType.Date` — поле дати з календарем (`R-02`).
+ * Editor for `CellDataType.Date` cells — a date field with a calendar (`R-02`).
  *
- * ⛔ Доти дата редагувалась звичайним текстовим полем: людина мусила знати
- * формат сховища (`2026-09-15`), а будь-який інший запис (`15.09.2026`)
- * сервер відхиляв. Тепер це `<input type="date">`: браузер сам малює поле в
- * локалі людини й відкриває календар, а значення завжди приходить у форматі
- * `yyyy-MM-dd`, який приймає сервер.
+ * ⛔ Until now a date was edited with a plain text field: the person had to know
+ * the storage format (`2026-09-15`), and any other notation (`15.09.2026`)
+ * was rejected by the server. Now it is `<input type="date">`: the browser itself draws the field in
+ * the person's locale and opens a calendar, and the value always arrives in the format
+ * `yyyy-MM-dd` that the server accepts.
  *
- * ⚠ Рідний елемент, а не Mantine `DatePicker`: той живе в React-дереві, а
- * редактор RevoGrid — у дереві веб-компонента, і перенести туди Mantine
- * означало б другий корінь React на кожне відкриття редактора. Рідне поле
- * дає календар, клавіатуру й локаль без жодного кілобайта в чанку сітки.
+ * ⚠ A native element, not the Mantine `DatePicker`: that lives in the React tree, while the
+ * RevoGrid editor lives in the web component tree, and moving Mantine there
+ * would mean a second React root on every editor opening. The native field
+ * gives the calendar, keyboard and locale without a single kilobyte in the grid chunk.
  *
- * ⚠ Підтвердження — Enter або Tab (як у текстового редактора сітки), а також
- * вибір дня в календарі мишею: `change`, якому не передувало натискання
- * клавіші, — це саме клік у календарі. Друк цифр теж породжує `change` на
- * кожну повну дату, і зберігати на кожну з них не можна — людина ще друкує.
+ * ⚠ Confirmation is Enter or Tab (as in the grid's text editor), and also
+ * picking a day in the calendar with the mouse: a `change` not preceded by a
+ * key press is exactly a click in the calendar. Typing digits also produces `change` on
+ * every complete date, and saving on each of them is not allowed — the person is still typing.
  */
 export function createDateCellEditor() {
   return (
@@ -31,12 +31,12 @@ export function createDateCellEditor() {
     let lastKeyAt = 0;
     let focusTimer: ReturnType<typeof setTimeout> | null = null;
 
-    /** `false` — збереження відмовлено (набрана дата неповна чи не існує), редактор лишається відкритим. */
+    /** `false` — saving refused (the typed date is incomplete or does not exist), the editor stays open. */
     const commit = (viaTab: boolean): boolean => {
       if (input === null) return false;
 
-      // ⛔ A1-02: недонабрана чи неіснуюча дата (`31.02`, лише день) дає `value === ''` — збереження
-      // такого «значення» мовчки СТЕРЛО б комірку. Відмова з поясненням замість збереження.
+      // ⛔ A1-02: an incompletely typed or non-existent date (`31.02`, day only) gives `value === ''` — saving
+      // such a "value" would silently ERASE the cell. A refusal with an explanation instead of saving.
       if (input.validity.badInput) {
         input.setCustomValidity(t('dates.incomplete'));
         input.setAttribute('aria-invalid', 'true');
@@ -50,7 +50,7 @@ export function createDateCellEditor() {
       return true;
     };
 
-    // Людина править дату після відмови — відмова знімається, доки не підтвердить знову.
+    // The person edits the date after a refusal — the refusal is cleared until they confirm again.
     const onInput = (): void => {
       if (input === null) return;
       input.setCustomValidity('');
@@ -66,7 +66,7 @@ export function createDateCellEditor() {
         event.stopPropagation();
         commit(false);
       } else if (event.key === 'Tab') {
-        // Відмовлено — фокус лишається в полі, а не йде в наступну комірку.
+        // Refused — focus stays in the field and does not move to the next cell.
         if (!commit(true)) event.preventDefault();
       }
     };
@@ -88,9 +88,9 @@ export function createDateCellEditor() {
         input.className = 'ecr-date-editor-input';
         input.setAttribute('aria-label', t('grid.dateEditorLabel'));
 
-        // ⚠ Редагування, почате з цифри, не переноситься в поле: `type="date"`
-        // не приймає частковий запис, і `input.value = '2'` дав би порожнє поле
-        // так само — лише мовчки. Поле відкривається з поточною датою комірки.
+        // ⚠ An edit started with a digit is not carried into the field: `type="date"`
+        // does not accept a partial value, and `input.value = '2'` would give an empty field
+        // the same way — only silently. The field opens with the cell's current date.
         input.value = dateOnlyOf(column.value) ?? '';
 
         input.addEventListener('keydown', onKeyDown);
@@ -98,14 +98,14 @@ export function createDateCellEditor() {
         input.addEventListener('input', onInput);
         editor.element.replaceChildren(input);
 
-        // ⚠ Той самий відкладений фокус, що й у `TextEditor` RevoGrid.
+        // ⚠ The same deferred focus as in RevoGrid's `TextEditor`.
         focusTimer = setTimeout(() => input?.focus(), 0);
       },
 
-      // AN-39/L8-07: клік повз редактор (`applyOnClose`) бере значення звідси; без
-      // цього набрана дата губилась (сітка діставала `undefined`).
+      // AN-39/L8-07: a click outside the editor (`applyOnClose`) takes the value from here; without
+      // this the typed date was lost (the grid got `undefined`).
       //
-      // ⛔ A1-02: недонабрана дата — `undefined` (комірка лишається як була), а не `''`, що стерло б її.
+      // ⛔ A1-02: an incompletely typed date is `undefined` (the cell stays as it was), not `''`, which would erase it.
       getValue(): string | undefined {
         if (input === null || input.validity.badInput) return undefined;
 
@@ -130,7 +130,7 @@ export function createDateCellEditor() {
 }
 
 /**
- * Скільки після останньої клавіші `change` ще вважається наслідком друку, а не
- * кліку в календарі.
+ * How long after the last key `change` is still considered a result of typing, not
+ * a click in the calendar.
  */
 export const PickerChangeWindowMs = 300;

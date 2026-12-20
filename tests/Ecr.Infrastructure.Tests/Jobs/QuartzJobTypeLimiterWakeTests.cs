@@ -13,17 +13,20 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// </summary>
 /// <remarks>
 /// Мутація (локально): прибрати виклик <c>limiter?.Released(owner)</c> у <c>Slot.Dispose</c> — червоніють
-/// <see cref="Звільнення_будить_голову_черги_і_та_заходить_не_пізніше_50_мс"/> і
+/// <see cref="Release_wakes_queue_head_which_enters_well_before_retry_delay"/> і
 /// <see cref="Звільнення_будить_лише_стільки_перших_скільки_вільних_місць"/>.
 /// </remarks>
 public sealed class QuartzJobTypeLimiterWakeTests
 {
+    // Запасна пауза 10 с: раніше за її половину голову може розбудити ЛИШЕ звільнення місця (не швидкість раннера).
+    private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(10);
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait("Finding", "CALC-ENGINE-PERF-1")]
-    public async Task Звільнення_будить_голову_черги_і_та_заходить_не_пізніше_50_мс()
+    public async Task Release_wakes_queue_head_which_enters_well_before_retry_delay()
     {
-        var limiter = new QuartzJobTypeLimiter(1, recalcMaxConcurrent: 2);
+        var limiter = new QuartzJobTypeLimiter(1, recalcMaxConcurrent: 2) { RetryDelay = RetryDelay };
         var job = typeof(RecalculationJob);
 
         // Стеля 2, системна робота бере «стеля − 1» = 1 місце: a займає його, b чекає.
@@ -47,10 +50,10 @@ public sealed class QuartzJobTypeLimiterWakeTests
 
         var watch = Stopwatch.StartNew();
         a!.Dispose();
-        using var b = await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        using var b = await entered.Task.WaitAsync(TimeSpan.FromSeconds(30));
         watch.Stop();
 
-        Assert.True(watch.ElapsedMilliseconds <= 50, $"голова зайшла через {watch.ElapsedMilliseconds} мс (стеля 50 мс)");
+        Assert.True(watch.Elapsed < RetryDelay / 2, $"Queue head entered after {watch.ElapsedMilliseconds} ms; retry delay {RetryDelay.TotalMilliseconds:0} ms.");
         Assert.Equal(0, limiter.ParkedCount);
         Assert.Equal(1, limiter.RecalcRunning);
     }

@@ -5,14 +5,14 @@ import { listsKeys } from './listsKeys';
 import { rowsFromLists, type ListRow } from './listsModel';
 
 export interface ListsData {
-  /** `undefined` — ще не приїхало (≠ «списків немає»). */
+  /** `undefined` — not arrived yet (≠ "no lists"). */
   readonly rows: readonly ListRow[] | undefined;
   readonly isPending: boolean;
   readonly error: Error | null;
   readonly refetch: () => void;
 }
 
-/** Перелік усіх списків вибору: ОДИН запит (`GET /permit-lists`), кеш спільний з формою рядка дозволу. */
+/** /** The list of all pick lists: ONE request (`GET /permit-lists`), the cache is shared with the permit row form. */
 export function usePermitListIndex(enabled = true) {
   return useQuery<PermitListDto[]>({
     queryKey: listsKeys.index,
@@ -21,7 +21,7 @@ export function usePermitListIndex(enabled = true) {
   });
 }
 
-/** Дані екрана: перелік списків одним запитом, рядки — за моделлю. */
+/** /** Screen data: the list of lists in one request, rows — per the model. */
 export function useLists(): ListsData {
   const query = usePermitListIndex();
   const rows = useMemo(() => (query.data === undefined ? undefined : rowsFromLists(query.data)), [query.data]);
@@ -36,7 +36,7 @@ export function useLists(): ListsData {
   };
 }
 
-/** Значення списку для шторки (лише за відкритою шторкою; `null` — не читати). */
+/** /** List values for the drawer (only with the drawer open; `null` — do not read). */
 export function useListDetail(key: string | null) {
   return useQuery<PermitListDetail>({
     queryKey: listsKeys.detail(key ?? ''),
@@ -45,12 +45,12 @@ export function useListDetail(key: string | null) {
   });
 }
 
-/** Префікс кешу значень пікерів у формі рядка дозволу (`permitKeys.list`): після зміни значень їх треба перечитати. */
+/** /** Prefix of the picker value cache in the permit row form (`permitKeys.list`): after changing values they must be reread. */
 const PickerKeys = ['permits', 'pick'] as const;
 
 /**
- * Зміна значень списку (`PUT /permit-lists/{key}/items`). Успіх кладе нову відповідь у кеш шторки, скидає перелік
- * (лічильники) і значення пікерів форми дозволу; готова відповідь доступна й виклику (`mutateAsync`).
+ * Changing list values (`PUT /permit-lists/{key}/items`). Success puts the new response into the drawer cache, resets the list
+ * (counters) and the permit form picker values; the ready response is also available to the caller (`mutateAsync`).
  */
 export function useChangeListItems(key: string): UseMutationResult<PermitListDetail, Error, readonly PermitListChange[]> {
   const client = useQueryClient();
@@ -58,8 +58,8 @@ export function useChangeListItems(key: string): UseMutationResult<PermitListDet
   return useMutation<PermitListDetail, Error, readonly PermitListChange[]>({
     mutationKey: ['permits', 'lists', 'change', key],
     mutationFn: (changes) => changePermitListItems(key, changes),
-    // AU-13 N3: відмову показують самі виклики (`showListChangeError`); без прапорця сітка `MutationCache.onError`
-    // показувала б той самий тост удруге.
+    // AU-13 N3: the refusal is shown by the calls themselves (`showListChangeError`); without the flag the `MutationCache.onError` net
+    // would show the same toast a second time.
     meta: { handled: true },
     onSuccess: async (detail) => {
       client.setQueryData(listsKeys.detail(key), detail);

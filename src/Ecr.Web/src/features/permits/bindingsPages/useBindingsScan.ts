@@ -15,13 +15,13 @@ import {
   type ScanSource,
 } from './scanModel';
 
-/** Скільки секунд відповідь про прив'язки версії вважається свіжою: повернення на екран не перечитує все наново. */
+/** For how many seconds the response about version bindings is considered fresh: returning to the screen does not re-read everything. */
 const ScanStaleMs = 30_000;
 
-/** Ключ кешу прив'язок однієї версії. */
+/** Cache key of the bindings of one version. */
 export const scanKey = (versionId: number) => ['permits', 'bindingsScan', versionId] as const;
 
-/** Пакетне читання версій шаблонів: той самий запит і ключ, що й у переліку `/admin/templates`. */
+/** Batch reading of template versions: the same request and key as in the `/admin/templates` list. */
 export function fetchVersionsBatch(templateIds: readonly number[]): Promise<readonly TemplateVersionsForTemplate[]> {
   const idsQuery = templateIds.map((id) => `ids=${String(id)}`).join('&');
 
@@ -29,30 +29,30 @@ export function fetchVersionsBatch(templateIds: readonly number[]): Promise<read
 }
 
 export interface BindingsScan {
-  /** Шаблони чи їхні версії ще вантажаться (перший етап). */
+  /** Templates or their versions are still loading (first stage). */
   readonly planning: boolean;
-  /** Помилка першого етапу (перелік шаблонів чи їхніх версій) - її на рівні рядка не показати. */
+  /** Error of the first stage (the list of templates or of their versions) - it cannot be shown at row level. */
   readonly planError: unknown;
   readonly plan: ScanPlan | undefined;
   readonly outcome: ScanOutcome;
   /**
-   * Перелік шаблонів неповний (є `nextCursor`): `templatesListQuery` читає всі сторінки й зупиняється лише на
-   * запобіжнику (`fetchAllPages`, 10 000) — тоді скан охоплює прочитане, і екран це каже.
+   * The template list is incomplete (there is a `nextCursor`): `templatesListQuery` reads all pages and stops only at
+   * the safeguard (`fetchAllPages`, 10 000) — then the scan covers what was read, and the screen says so.
    */
   readonly templatesTruncated: boolean;
-  /** Повторити читання версій, що впали. */
+  /** Retry reading the versions that failed. */
   readonly retryFailed: () => void;
-  /** Повторити перший етап. */
+  /** Retry the first stage. */
   readonly retryPlan: () => void;
 }
 
 /**
- * Збирає прив'язки з усіх версій усіх шаблонів (PSS-19c: раніше — лише перших 100).
+ * Collects bindings from all versions of all templates (PSS-19c: before — only the first 100).
  *
- * ⚠ Паралельність обмежена `ScanConcurrency`: пул із фіксованої кількості «робітників» бере наступну версію,
- * щойно попередня відповіла, тож сторінка ніколи не тримає більше ніж 4 запитів у польоті, хоч би скільки було
- * шаблонів. Помилка однієї версії лишається в її результаті й не зупиняє решту.
- * ⚠ Відповіді кешуються через `fetchQuery` (ключ — версія): повторний вхід у `staleTime` не б'є в мережу.
+ * ⚠ Concurrency is limited by `ScanConcurrency`: a pool of a fixed number of "workers" takes the next version
+ * as soon as the previous one answered, so the page never holds more than 4 requests in flight, however many
+ * templates there are. An error of one version stays in its result and does not stop the rest.
+ * ⚠ Responses are cached via `fetchQuery` (key — version): re-entering within `staleTime` does not hit the network.
  */
 export function useBindingsScan(enabled: boolean, limit: number): BindingsScan {
   const client = useQueryClient();
@@ -77,7 +77,7 @@ export function useBindingsScan(enabled: boolean, limit: number): BindingsScan {
   }, [templates.data, versions.data, limit]);
 
   const [results, setResults] = useState<ReadonlyMap<string, ScanResult>>(new Map());
-  // Версії, які пул уже взяв у роботу (щоб не читати двічі при зміні порції); пишеться лише в ефекті й обробнику.
+  // Versions the pool has already taken into work (so as not to read twice when the batch changes); written only in the effect and handler.
   const claimed = useRef(new Set<string>());
   const [round, setRound] = useState(0);
 
@@ -108,7 +108,7 @@ export function useBindingsScan(enabled: boolean, limit: number): BindingsScan {
           result = { status: 'error', error };
         }
 
-        // Результат кладеться й після скасування: версію вже взято в роботу, і новий запуск її не повторить.
+        // The result is put even after cancellation: the version is already taken into work, and a new run will not repeat it.
         setResults((previous) => new Map(previous).set(source.key, result));
       }
     }

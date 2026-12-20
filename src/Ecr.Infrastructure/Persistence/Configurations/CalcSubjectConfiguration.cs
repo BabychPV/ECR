@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace Ecr.Infrastructure.Persistence.Configurations;
 
-/// <summary>Конфігурація <see cref="CalcSubject"/> — розрахунку без документа (DESIGN-pi-composition-methodology §4.1).</summary>
+/// <summary>Configuration of <see cref="CalcSubject"/>, a calculation without a document (DESIGN-pi-composition-methodology §4.1).</summary>
 public sealed class CalcSubjectConfiguration : IEntityTypeConfiguration<CalcSubject>
 {
     /// <inheritdoc />
@@ -18,11 +18,11 @@ public sealed class CalcSubjectConfiguration : IEntityTypeConfiguration<CalcSubj
         {
             t.HasCheckConstraint("CK_CalcSubject_Grain", "[Grain] IN (1, 2, 3)");
 
-            // ✎ integ-calc-pi-1: потік — сутність джерела разом із колонкою ID події.
+            // ✎ integ-calc-pi-1: the stream is the source entity together with the event ID column.
             t.HasCheckConstraint("CK_CalcSubject_Stream", "[SourceEntityId] IS NULL OR [EventIdColumn] IS NOT NULL");
             t.HasCheckConstraint("CK_CalcSubject_UnpackKind", "[UnpackKind] IN (0, 1)");
 
-            // ✎ calc-pi-2b (AC-L): без методології — лише потік (довідковий: рядки без розрахунку).
+            // ✎ calc-pi-2b (AC-L): without a methodology it is only a stream (reference: rows without a calculation).
             t.HasCheckConstraint("CK_CalcSubject_Methodology", "[MethodologyId] IS NOT NULL OR [SourceEntityId] IS NOT NULL");
         });
         builder.HasKey(x => x.Id);
@@ -44,7 +44,7 @@ public sealed class CalcSubjectConfiguration : IEntityTypeConfiguration<CalcSubj
         builder.HasOne<Project>().WithMany().HasForeignKey(x => x.SourceProjectId)
                .OnDelete(DeleteBehavior.Restrict).HasConstraintName("FK_CalcSubject_SourceProject");
 
-        // ✎ integ-calc-pi-1: потік — уся конфігурація як дані (DESIGN calc-universal-pi §2; людина 10.12 — проєкт + зміщення).
+        // ✎ integ-calc-pi-1: the stream is the whole configuration as data (DESIGN calc-universal-pi §2; human 10.12: project + offset).
         builder.Property(x => x.EventIdColumn).HasMaxLength(CalcSubject.MaxColumnLength);
         builder.Property(x => x.ModifiedColumn).HasMaxLength(CalcSubject.MaxColumnLength);
         builder.Property(x => x.RangeColumn).HasMaxLength(CalcSubject.MaxColumnLength);
@@ -65,7 +65,7 @@ public sealed class CalcSubjectConfiguration : IEntityTypeConfiguration<CalcSubj
     }
 }
 
-/// <summary>✎ integ-calc-pi-1: слоти розпакування потоку.</summary>
+/// <summary>✎ integ-calc-pi-1: the stream unpacking slots.</summary>
 public sealed class CalcSubjectSlotConfiguration : IEntityTypeConfiguration<CalcSubjectSlot>
 {
     /// <inheritdoc />
@@ -81,7 +81,7 @@ public sealed class CalcSubjectSlotConfiguration : IEntityTypeConfiguration<Calc
     }
 }
 
-/// <summary>✎ integ-calc-pi-1: правила методології рядка.</summary>
+/// <summary>✎ integ-calc-pi-1: the row methodology rules.</summary>
 public sealed class CalcSubjectMethodologyRuleConfiguration : IEntityTypeConfiguration<CalcSubjectMethodologyRule>
 {
     /// <inheritdoc />
@@ -102,7 +102,7 @@ public sealed class CalcSubjectMethodologyRuleConfiguration : IEntityTypeConfigu
     }
 }
 
-/// <summary>✎ integ-calc-pi-1: правила дозволу.</summary>
+/// <summary>✎ integ-calc-pi-1: the permit rules.</summary>
 public sealed class CalcSubjectPermitRuleConfiguration : IEntityTypeConfiguration<CalcSubjectPermitRule>
 {
     /// <inheritdoc />
@@ -120,7 +120,7 @@ public sealed class CalcSubjectPermitRuleConfiguration : IEntityTypeConfiguratio
     }
 }
 
-/// <summary>✎ integ-calc-pi-1: колонки широкого вигляду потоку.</summary>
+/// <summary>✎ integ-calc-pi-1: the wide-view columns of the stream.</summary>
 public sealed class CalcSubjectViewColumnConfiguration : IEntityTypeConfiguration<CalcSubjectViewColumn>
 {
     /// <inheritdoc />
@@ -140,7 +140,7 @@ public sealed class CalcSubjectViewColumnConfiguration : IEntityTypeConfiguratio
     }
 }
 
-/// <summary>✎ integ-calc-pi-1: вхідні рядки потоку (поточний стан джерела).</summary>
+/// <summary>✎ integ-calc-pi-1: the input rows of the stream (the current state of the source).</summary>
 public sealed class CalcSubjectSourceRowConfiguration : IEntityTypeConfiguration<CalcSubjectSourceRow>
 {
     /// <inheritdoc />
@@ -161,11 +161,11 @@ public sealed class CalcSubjectSourceRowConfiguration : IEntityTypeConfiguration
         builder.HasIndex(x => new { x.CalcSubjectId, x.PeriodKey }).HasDatabaseName("IX_CalcSubjectSourceRow_Period");
         builder.HasIndex(x => new { x.CalcSubjectId, x.SourceTime }).HasDatabaseName("IX_CalcSubjectSourceRow_Range");
 
-        // ✎ PERF-2 (аудит calc-perf): «станом на» довідкових потоків — умова COALESCE(RowDate, SourceTime) < межа. Як вираз вона
-        // не шукається індексом, і кожне читання рядків довідкового потоку (прогін, прохід штампів кожні 10 хв) читало всі рядки
-        // потоку разом із ValuesJson. Обчислювана колонка (НЕ збережена: додавання — лише метадані) + індекс: умова шукається,
-        // а штамп (хеш, час синку) береться з самого індексу, без сторінок ValuesJson. Вираз той самий, що EF давав для
-        // «RowDate ?? SourceTime», — результати й штампи не змінюються. Індекс створює міграція CSP01CalcSubjectPerf (ONLINE, де є).
+        // ✎ PERF-2 (calc-perf audit): the "as of" of reference streams is the condition COALESCE(RowDate, SourceTime) < boundary. As an expression it
+        // is not searchable by an index, and every read of the reference stream rows (a run, the stamp pass every 10 min) read all rows
+        // of the stream together with ValuesJson. A computed column (NOT persisted: adding it is metadata only) + an index: the condition is searchable,
+        // and the stamp (hash, sync time) is taken from the index itself, without ValuesJson pages. The expression is the same as EF produced for
+        // "RowDate ?? SourceTime", so the results and stamps do not change. The index is created by the migration CSP01CalcSubjectPerf (ONLINE where available).
         builder.Property(x => x.AsOfTime).HasColumnType("datetime2(3)").HasComputedColumnSql("COALESCE([RowDate], [SourceTime])", stored: false);
         builder.HasIndex(x => new { x.CalcSubjectId, x.AsOfTime }).HasDatabaseName("IX_CalcSubjectSourceRow_AsOf")
                .IncludeProperties(x => new { x.SourceTime, x.RowDate, x.ValuesHash, x.SyncedAt });
@@ -174,7 +174,7 @@ public sealed class CalcSubjectSourceRowConfiguration : IEntityTypeConfiguration
     }
 }
 
-/// <summary>✎ integ-calc-pi-1: стан синку потоку за проєктом.</summary>
+/// <summary>✎ integ-calc-pi-1: the stream sync state per project.</summary>
 public sealed class CalcSubjectSyncStateConfiguration : IEntityTypeConfiguration<CalcSubjectSyncState>
 {
     /// <inheritdoc />
@@ -197,7 +197,7 @@ public sealed class CalcSubjectSyncStateConfiguration : IEntityTypeConfiguration
     }
 }
 
-/// <summary>✎ integ-calc-pi-1 (людина 10.12): звʼязок потоку з проєктом.</summary>
+/// <summary>✎ integ-calc-pi-1 (human 10.12): the link of a stream to a project.</summary>
 public sealed class CalcSubjectProjectConfiguration : IEntityTypeConfiguration<CalcSubjectProject>
 {
     /// <inheritdoc />
@@ -215,7 +215,7 @@ public sealed class CalcSubjectProjectConfiguration : IEntityTypeConfiguration<C
     }
 }
 
-/// <summary>✎ integ-calc-pi-1: фільтр обʼєкта звʼязку потоку з проєктом.</summary>
+/// <summary>✎ integ-calc-pi-1: the filter of the stream-to-project link object.</summary>
 public sealed class CalcSubjectProjectFilterConfiguration : IEntityTypeConfiguration<CalcSubjectProjectFilter>
 {
     /// <inheritdoc />
@@ -233,7 +233,7 @@ public sealed class CalcSubjectProjectFilterConfiguration : IEntityTypeConfigura
     }
 }
 
-/// <summary>✎ project-window (M2, рішення 15-A): проєкт-джерело документів суб'єкта на рік.</summary>
+/// <summary>✎ project-window (M2, decision 15-A): the project that is the source of the subject's documents for the year.</summary>
 public sealed class CalcSubjectSourceProjectConfiguration : IEntityTypeConfiguration<CalcSubjectSourceProject>
 {
     /// <inheritdoc />
@@ -251,7 +251,7 @@ public sealed class CalcSubjectSourceProjectConfiguration : IEntityTypeConfigura
     }
 }
 
-/// <summary>✎ project-window (M2, §7.4): розбіжності потоку за місяці без запуску.</summary>
+/// <summary>✎ project-window (M2, §7.4): stream discrepancies for months without a run.</summary>
 public sealed class CalcSubjectIssueConfiguration : IEntityTypeConfiguration<CalcSubjectIssue>
 {
     /// <inheritdoc />
@@ -266,14 +266,14 @@ public sealed class CalcSubjectIssueConfiguration : IEntityTypeConfiguration<Cal
         builder.Property(x => x.ResolvedAt).HasColumnType("datetime2(3)");
         builder.Property(x => x.Details).HasColumnType("nvarchar(max)");
 
-        // Читання стану потоку й зняття розбіжностей місяця — за потоком і місяцем.
+        // Reading the stream state and clearing the month's discrepancies are by stream and month.
         builder.HasIndex(x => new { x.CalcSubjectId, x.PeriodKey }).HasDatabaseName("IX_CalcSubjectIssue_Period");
         builder.HasOne<CalcSubject>().WithMany().HasForeignKey(x => x.CalcSubjectId)
                .OnDelete(DeleteBehavior.Restrict).HasConstraintName("FK_CalcSubjectIssue_Subject");
     }
 }
 
-/// <summary>Конфігурація <see cref="CalcSubjectPeriod"/> — стану суб'єкта за період (DESIGN §4.3).</summary>
+/// <summary>Configuration of <see cref="CalcSubjectPeriod"/>, the subject state per period (DESIGN §4.3).</summary>
 public sealed class CalcSubjectPeriodConfiguration : IEntityTypeConfiguration<CalcSubjectPeriod>
 {
     /// <inheritdoc />
@@ -290,17 +290,17 @@ public sealed class CalcSubjectPeriodConfiguration : IEntityTypeConfiguration<Ca
         builder.Property(x => x.ApprovedAt).HasColumnType("datetime2(3)");
         builder.Ignore(x => x.IsApproved);
 
-        // ✎ project-window (M2, рішення 10-A): журнал останнього повернення погодженого місяця в роботу. Без FK на
-        // користувача — як ApprovedByUserId.
+        // ✎ project-window (M2, decision 10-A): the log of the last return of an approved month to work. No FK to
+        // the user, like ApprovedByUserId.
         builder.Property(x => x.ReopenedAt).HasColumnType("datetime2(3)");
         builder.Property(x => x.ReopenReason).HasMaxLength(CalcSubjectPeriod.MaxReopenReasonLength);
 
         builder.HasOne<CalcSubject>().WithMany().HasForeignKey(x => x.CalcSubjectId)
                .OnDelete(DeleteBehavior.Restrict).HasConstraintName("FK_CalcSubjectPeriod_Subject");
 
-        // ⚠ LastRunId — вказівник без FK: зовнішній ключ на calc.CalculationRun зробив би таблицю «дочірньою прогону» для
-        // перенесення документа (tools/document-move: Reverse видаляє дочірні рядки прогонів), хоча прогін суб'єкта ніколи
-        // не належить документу. Пише його лише CalcSubjectStore в транзакції прогону; вказує на Current прогін.
+        // ⚠ LastRunId is a pointer without an FK: a foreign key to calc.CalculationRun would make the table a "child of the run" for
+        // document transfer (tools/document-move: Reverse deletes the child rows of runs), although a subject run never
+        // belongs to a document. It is written only by CalcSubjectStore in the run transaction; it points to the Current run.
         builder.HasIndex(x => x.LastRunId).HasDatabaseName("IX_CalcSubjectPeriod_LastRun");
     }
 }

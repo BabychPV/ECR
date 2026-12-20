@@ -163,7 +163,7 @@ public sealed class ExcelImporter(
 
         var userId = currentUser.UserId
                      ?? throw new AccessDeniedException(
-                         "ECR-AUTH-0401", "Анонімний запит не може імпортувати дані.",
+                         "ECR-AUTH-0401", "An anonymous request cannot import data.",
                          new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.signInRequired" });
 
         var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
@@ -1105,7 +1105,7 @@ public sealed class ExcelImporter(
 
         var plan = JsonSerializer.Deserialize<ImportPlan>(stored, Options)
                    ?? throw new BusinessRuleException(
-                       "ECR-IMP-0422", "Збережений перегляд імпорту не читається.",
+                       "ECR-IMP-0422", "The saved import preview cannot be read.",
                        new Dictionary<string, object?> { ["messageKey"] = "err.ECR-IMP-0422.previewUnreadable" });
 
         // ⛔ L1-20: the preview token belongs to the user who built it; someone else's token is the same "no preview"
@@ -1313,7 +1313,7 @@ public sealed class ExcelImporter(
 #pragma warning restore CA1031
         {
             throw new BusinessRuleException(
-                "ECR-IMP-0422", "Файл не читається як книга .xlsx.",
+                "ECR-IMP-0422", "The file cannot be read as an .xlsx workbook.",
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-IMP-0422.notAWorkbook" });
         }
     }
@@ -1381,7 +1381,7 @@ public sealed class ExcelImporter(
 
         return map
                ?? throw new BusinessRuleException(
-                   "ECR-IMP-0422", "Карта книги порожня або пошкоджена.",
+                   "ECR-IMP-0422", "The workbook map is empty or damaged.",
                    new Dictionary<string, object?> { ["messageKey"] = "err.ECR-IMP-0422.mapBroken" });
     }
 

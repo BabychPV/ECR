@@ -8,19 +8,19 @@ import { StatusBadge } from '@/shared/ui/StatusBadge';
 import { Timestamp } from '@/shared/ui/Timestamp';
 
 /**
- * Вкладка «Versions» конструктора типу (мокап §4, `versions`; Permits, PM-08c).
+ * The "Versions" tab of the type builder (mockup §4, `versions`; Permits, PM-08c).
  *
- * ⛔ API історії версій ПОКИ немає (`PermitTypeDto` несе лише опубліковану версію й, якщо є,
- * чернетку), тому вкладка показує рівно відоме: опубліковану `vN` з датою публікації та відкриту
- * чернетку `vN+1`. Колонки «Author» і «What changed» мокапу не малюються — даних для них немає, а
- * вигадані рядки історії були б неправдою (`D15-06`). Коли з'явиться історія, рядки додаються
- * сюди без зміни форми таблиці.
+ * ⛔ The version history API does NOT exist YET (`PermitTypeDto` carries only the published version and, if there is one,
+ * the draft), so the tab shows exactly what is known: the published `vN` with its publication date and the open
+ * draft `vN+1`. The mockup's "Author" and "What changed" columns are not drawn — there is no data for them, and
+ * invented history rows would be untrue (`D15-06`). When history appears, rows are added
+ * here without changing the table shape.
  */
 export interface TypeVersionsTabProps {
   readonly type: PermitType;
 }
 
-/** Рядок вкладки. */
+/** Tab row. */
 export interface VersionRow {
   readonly key: string;
   readonly version: number;
@@ -28,7 +28,7 @@ export interface VersionRow {
   readonly date: string | null;
 }
 
-/** Відомі версії типу: нова зверху. */
+/** Known versions of the type: newest on top. */
 export function versionRows(type: PermitType): VersionRow[] {
   const rows: VersionRow[] = [];
 

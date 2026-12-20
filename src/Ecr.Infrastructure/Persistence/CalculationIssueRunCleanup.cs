@@ -4,31 +4,31 @@ using Microsoft.EntityFrameworkCore;
 namespace Ecr.Infrastructure.Persistence;
 
 /// <summary>
-/// ✎ P-1124: ОДНЕ місце, де проблеми розрахунку (<c>calc.CalculationIssue</c>) ідуть разом зі своїм прогоном.
-/// ✎ R3 F2: так само статуси рядків прогону (<c>calc.CalculationRowStatus</c>, AC-8/AC-9).
+/// ✎ P-1124: ONE place where calculation issues (<c>calc.CalculationIssue</c>) go together with their run.
+/// ✎ R3 F2: likewise the row statuses of a run (<c>calc.CalculationRowStatus</c>, AC-8/AC-9).
 /// </summary>
 /// <remarks>
-/// ⛔ На <c>calc.CalculationRun</c> посилається <c>FK_CIssue_Run</c> (NO ACTION; каскад заборонено ФВ-7.6): кожен шлях, що
-/// видаляє рядок прогону, СПЕРШУ прибирає його проблеми цим помічником (EF-шляхи) або <see cref="DeleteForRunSql"/>
-/// (сирий SQL прибирання D-560). Шлях, що забуде, падає 547 замість лишати сироту (так було до FK: 323 рядки на копії
-/// live після перебудов Land і прибирання D-560/D-575).
+/// ⛔ <c>calc.CalculationRun</c> is referenced by <c>FK_CIssue_Run</c> (NO ACTION; cascade forbidden by FR-7.6): every path that
+/// deletes a run row FIRST removes its issues with this helper (EF paths) or <see cref="DeleteForRunSql"/>
+/// (raw SQL of the D-560 cleanup). A path that forgets fails with 547 instead of leaving an orphan (as it was before the FK: 323 rows on a copy of
+/// live after the Land rebuilds and the D-560/D-575 cleanup).
 /// <para>
-/// Поточні проблеми неперерахованих таблиць до видалення старого прогону вже перейшли на новий
-/// (<see cref="CalculationIssueStore.CarryOverAsync"/>), тож тут зникає лише мертве: проблеми прогону, якого вже немає
-/// в актуальному ланцюгу, і таблиць, яких у документі вже немає.
+/// Current issues of tables that were not recalculated have already moved to the new run before the old run is deleted
+/// (<see cref="CalculationIssueStore.CarryOverAsync"/>), so only the dead ones disappear here: issues of a run that is no longer
+/// in the current chain, and of tables that are no longer in the document.
 /// </para>
 /// </remarks>
 internal static class CalculationIssueRunCleanup
 {
-    /// <summary>Скільки ключів в одному <c>IN</c> (стеля параметрів SQL Server — 2100).</summary>
+    /// <summary>How many keys in one <c>IN</c> (the SQL Server parameter ceiling is 2100).</summary>
     private const int ChunkSize = 1_000;
 
     /// <summary>
-    /// Фрагмент сирого SQL: проблеми прогону <c>@run</c>, якщо <paramref name="runCondition"/> досі тримається (та сама
-    /// умова, що й у <c>DELETE</c> рядка прогону, — атомарно з ним за змістом: актуальний прогін не чіпається).
+    /// A raw SQL fragment: issues of run <c>@run</c> if <paramref name="runCondition"/> still holds (the same
+    /// condition as in the <c>DELETE</c> of the run row - atomic with it in meaning: a current run is not touched).
     /// </summary>
-    /// <param name="runCondition">Умова над псевдонімом <c>ru</c> (<c>calc.CalculationRun</c>).</param>
-    /// <returns>Оператор <c>DELETE</c> із крапкою з комою.</returns>
+    /// <param name="runCondition">Condition over the alias <c>ru</c> (<c>calc.CalculationRun</c>).</param>
+    /// <returns>A <c>DELETE</c> statement with a semicolon.</returns>
     internal static string DeleteForRunSql(string runCondition) => $"""
         DELETE i FROM calc.CalculationIssue AS i
          WHERE i.CalculationRunId = @run
@@ -38,11 +38,11 @@ internal static class CalculationIssueRunCleanup
            AND EXISTS (SELECT 1 FROM calc.CalculationRun AS ru WHERE ru.Id = @run AND {runCondition});
         """;
 
-    /// <summary>Видаляє проблеми цих прогонів (у транзакції викликача, одразу).</summary>
-    /// <param name="db">Контекст.</param>
-    /// <param name="runIds">Прогони, рядки яких викликач видалить далі.</param>
-    /// <param name="ct">Скасування.</param>
-    /// <returns>Скільки проблем видалено.</returns>
+    /// <summary>Deletes the issues of these runs (in the caller's transaction, immediately).</summary>
+    /// <param name="db">Context.</param>
+    /// <param name="runIds">Runs whose rows the caller will delete next.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>How many issues were deleted.</returns>
     internal static async Task<int> DeleteForRunsAsync(EcrDbContext db, IEnumerable<long> runIds, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(db);

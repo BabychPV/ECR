@@ -9,21 +9,21 @@ import { columnUsage } from './columnApi';
 /**
  * Ключ запиту «де використовується» для колонки шаблону (ФВ-8.14).
  *
- * ⚠ Локальний, а не в спільній фабриці `queryKeys.ts` — той самий вибір, що
- * й для `registryUsageKey`: єдиний споживач тут, у цій панелі.
+ * ⚠ Local, not in the shared factory `queryKeys.ts` — the same choice as
+ * for `registryUsageKey`: the only consumer is here, in this panel.
  */
 export function columnUsageKey(columnDefId: number): readonly ['templates', 'columnUsage', number] {
   return ['templates', 'columnUsage', columnDefId] as const;
 }
 
 /**
- * «Де використовується» колонка шаблону — переліковує формули й прив'язки
+ * "Where used" of a template column — lists formulas and bindings
  * методологій, що на неї посилаються (ФВ-8.14).
  *
- * ⚠ Перевикористовує `RegistryUsageList` (`features/registries/RegistryUsage.tsx`)
- * — та сама форма відповіді (`UsageResponse`), той самий рендер списку, той
- * самий фолбек «не використовується ніде» при `total: 0`. Новий компонент
- * списку тут не пишеться навмисно.
+ * ⚠ Reuses `RegistryUsageList` (`features/registries/RegistryUsage.tsx`)
+ * — the same response shape (`UsageResponse`), the same list render, the same
+ * fallback "not used anywhere" at `total: 0`. A new list
+ * component is deliberately not written here.
  */
 export function TemplateColumnUsage({
   columnDefId,
@@ -32,10 +32,10 @@ export function TemplateColumnUsage({
   readonly columnDefId: number;
 
   /**
-   * ⛔ R-12: версія — чернетка. Залежності формул (`cfg.FormulaDependency`)
-   * записує лише ПУБЛІКАЦІЯ, тож у чернетці формули шаблону, що читають
-   * колонку, тут не з'являються ніколи — і «Not used anywhere» читалося як
-   * «можна видаляти». Чесне пояснення замість мовчазного нуля.
+   * ⛔ R-12: the version is a draft. Formula dependencies (`cfg.FormulaDependency`)
+   * are written only by PUBLICATION, so in a draft the template formulas that read
+   * the column never appear here — and "Not used anywhere" read as
+   * "can be deleted". An honest explanation instead of a silent zero.
    */
   readonly isDraft?: boolean;
 }): JSX.Element {

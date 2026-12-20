@@ -9,13 +9,13 @@ import { UserMenu } from '@/shared/ui/UserMenu';
 import { registerUnsavedSource } from '@/shared/ui/unsavedSources';
 
 /**
- * F6-01: «Вийти» мовчки знищував незбережені правки. Після `beginSignOut()`
- * мережа вкладки закрита, а `beforeunload` за закритого сеансу не шле маячка й
- * не питає — довезти набране потім нічим. Тепер: спершу зберегти; не вдалося —
- * діалог, і без явного «Вийти» людина лишається з даними.
+ * F6-01: «Sign out» silently destroyed unsaved edits. After `beginSignOut()`
+ * the tab's network is closed, and `beforeunload` with a closed session sends no beacon and
+ * does not ask - there is then no way to deliver what was typed. Now: save first; if it failed -
+ * a dialog, and without an explicit «Sign out» the person keeps their data.
  *
- * ⚠ jsdom не вміє `location.replace` (лише пише «not implemented»), тож вихід
- * видно за `POST /logout` і `isSessionClosed()`.
+ * ⚠ jsdom cannot do `location.replace` (it only logs "not implemented"), so the sign-out
+ * is observed via `POST /logout` and `isSessionClosed()`.
  */
 const calls: string[] = [];
 
@@ -70,7 +70,7 @@ describe('UserMenu: вихід з незбереженими правками (F
 
     const user = await clickSignOut();
 
-    // ⛔ Мутація: викликати `signOut` напряму (як було) — тут POST /logout і закритий сеанс.
+    // ⛔ Mutation: call `signOut` directly (as it was) - here is POST /logout and a closed session.
     expect(await screen.findByTestId('unsaved-stay')).toBeDefined();
     expect(flush).toHaveBeenCalledTimes(1);
     expect(loggedOut()).toBe(false);
@@ -86,7 +86,7 @@ describe('UserMenu: вихід з незбереженими правками (F
     server();
     offs.push(registerUnsavedSource('test-failed', { hasUnsaved: () => true, flush: async () => false }));
     const trail = vi.fn((from: string) => {
-      // Слід пишеться, доки мережа ще відкрита.
+      // The trace is written while the network is still open.
       expect(isSessionClosed()).toBe(false);
       expect(from.length).toBeGreaterThan(0);
     });
@@ -97,7 +97,7 @@ describe('UserMenu: вихід з незбереженими правками (F
     await user.click(await screen.findByTestId('unsaved-leave'));
 
     await waitFor(() => expect(loggedOut()).toBe(true));
-    // ⛔ Мутація: прибрати `recordBeforeSignOut()` у `signOut` — слід не пишеться.
+    // ⛔ Mutation: remove `recordBeforeSignOut()` in `signOut` - the trace is not written.
     expect(trail).toHaveBeenCalledTimes(1);
     expect(isSessionClosed()).toBe(true);
   });

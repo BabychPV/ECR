@@ -1,13 +1,13 @@
 import { t } from '@/shared/i18n';
 
 /**
- * Людська назва розмірності за її кодом (`UI RC9`, P3: у ru/kk колонка «Dimension» показувала англійські коди).
+ * Human name of a dimension by its code (`UI RC9`, P3: in ru/kk the "Dimension" column showed English codes).
  *
- * ⚠ Кожен ключ — ЛІТЕРАЛОМ у своїй гілці: сторож каталогу (`EndpointCoverageTests`) читає `t('…')` з тексту, а
- * ключ, зібраний з коду розмірності, лишився б для нього невидимим. Код, якого немає в переліку (сервер додав
- * розмірність), показується як є — чесніше за `⟦units.dim.…⟧`.
+ * ⚠ Each key is a LITERAL in its own branch: the catalog guard (`EndpointCoverageTests`) reads `t('…')` from the text, and
+ * a key composed from the dimension code would stay invisible to it. A code that is not in the list (the server added
+ * a dimension) is shown as is — more honest than `⟦units.dim.…⟧`.
  *
- * ⚠ Значення фільтра, пошуку й сортування лишаються КОДОМ: мовою інтерфейсу змінюється лише підпис.
+ * ⚠ The filter, search and sort values stay the CODE: only the label changes with the interface language.
  */
 export function dimensionLabel(code: string): string {
   switch (code) {

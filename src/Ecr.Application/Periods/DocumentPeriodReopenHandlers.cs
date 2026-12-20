@@ -216,7 +216,7 @@ public sealed class OpenDocumentPeriodReopenHandler(
         {
             case DocumentReopenDenial.ProjectArchived:
                 throw new BusinessRuleException(
-                    "ECR-PRD-0409", "Проєкт архівований: місяці в ньому не відкриваються.",
+                    "ECR-PRD-0409", "The project is archived: its months cannot be reopened.",
                     new Dictionary<string, object?>
                     {
                         ["messageKey"] = "err.ECR-PRD-0409.projectArchived",
@@ -228,7 +228,7 @@ public sealed class OpenDocumentPeriodReopenHandler(
 
             case DocumentReopenDenial.PeriodNotClosed:
                 throw new BusinessRuleException(
-                    "ECR-PRD-0409", $"Місяць {periodKey} не закритий: відкривати нічого.",
+                    "ECR-PRD-0409", $"Month {periodKey} is not closed: nothing to reopen.",
                     new Dictionary<string, object?>
                     {
                         ["messageKey"] = "err.ECR-PRD-0409.reopenOnlyClosed",
@@ -333,7 +333,7 @@ public sealed class OpenDocumentPeriodReopenHandler(
     {
         var userId = currentUser.UserId
                      ?? throw new AccessDeniedException(
-                         "ECR-AUTH-0401", "Анонімний запит.",
+                         "ECR-AUTH-0401", "Anonymous request.",
                          new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.signInRequired" });
 
         return await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);

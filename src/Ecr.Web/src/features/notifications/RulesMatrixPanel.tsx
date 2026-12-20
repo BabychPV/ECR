@@ -38,65 +38,65 @@ import { registerUnsavedSource } from '@/shared/ui/unsavedSources';
 import { t } from '@/shared/i18n';
 
 /**
- * Варіанти межі серйозності.
+ * Severity threshold options.
  *
- * ⛔ Перелік виписаний тут, а не зібраний із наявних правил: клітинка, якої ще
- * немає, теж мусить пропонувати всі три. `satisfies` звіряє його з типом
- * сервера — зникне чи додасться значення, і файл не скомпілюється.
+ * ⛔ The list is written out here rather than collected from existing rules: a cell
+ * that has no rule yet must also offer all three. `satisfies` checks it against the
+ * server type — if a value disappears or is added, the file will not compile.
  */
 const Severities = ['Info', 'Warning', 'Error'] as const satisfies readonly Severity[];
 
 /**
- * Межа для щойно ввімкненої клітинки — `Info`, тобто «пропускати все».
+ * The threshold for a freshly enabled cell is `Info`, i.e. "let everything through".
  *
- * ⛔ Рішення назване, бо тихий дефолт тут коштує дорого. Прапорець означає
- * «повідомляти мене про цю подію»; будь-яка вища межа означала б, що людина
- * щойно попросила сповіщення — і не отримає його, доки подія не дотягне до
- * обраного рівня. Мовчання, якого не просили, гірше за зайвий лист:
- * звузити межу видно на екрані, а не-надіслане не видно ніде.
+ * ⛔ The decision is named because a silent default is costly here. The checkbox means
+ * "notify me about this event"; any higher threshold would mean the person has
+ * just asked for a notification — and will not get it until the event reaches
+ * the chosen level. Silence nobody asked for is worse than an extra email:
+ * a narrowed threshold is visible on screen, while an unsent message is visible nowhere.
  */
 const DefaultSeverity: Severity = 'Info';
 
-/** Ключ кешу правил — спільний з панеллю шаблонів (`NotificationRulesKey`, `api.ts`). */
+/** Rules cache key — shared with the templates panel (`NotificationRulesKey`, `api.ts`). */
 const RulesKey = NotificationRulesKey;
 
 /*
- * ⚠ Ключ каналів — `NotificationChannelsKey` з `api.ts`, а не локальна
- * константа: цей блок і `ChannelsPanel` читають той самий
- * `listNotificationChannels()`, і мутація каналу в `ChannelsPanel` мусить
- * інвалідувати рівно той запис кешу, який тут перечитується. До фіксу тут
- * була своя локальна константа `['notifications', 'channels']`, а
- * `ChannelsPanel` інвалідував `['notification-channels']` — інший вміст
- * ключа, тобто інший запис кешу React Query: мутація каналу (створення,
- * редагування, видалення) інвалідувала лише кеш `ChannelsPanel`, і ця панель
- * лишалася зі старими даними, доки щось інше не форсувало ремаунт (`F5`) —
- * див. коментар при визначенні константи.
+ * ⚠ The channels key is `NotificationChannelsKey` from `api.ts`, not a local
+ * constant: this block and `ChannelsPanel` read the same
+ * `listNotificationChannels()`, and a channel mutation in `ChannelsPanel` must
+ * invalidate exactly the cache entry that is re-read here. Before the fix this block
+ * had its own local constant `['notifications', 'channels']`, while
+ * `ChannelsPanel` invalidated `['notification-channels']` — a different key
+ * content, i.e. a different React Query cache entry: a channel mutation (create,
+ * edit, delete) invalidated only the `ChannelsPanel` cache, and this panel
+ * stayed with stale data until something else forced a remount (`F5`) —
+ * see the comment at the constant definition.
  */
 
 /**
- * Матриця правил сповіщень «подія × канал» (`BE-33b`, екран
+ * Notification rules matrix "event × channel" (`BE-33b`, screen
  * `/admin/notifications`).
  *
- * ⚠ Блок самодостатній: обидва запити він робить сам. Пропів немає навмисно —
- * інакше сторінка мусила б знати про дві адреси сервера й про порядок, у якому
- * їх можна показувати, тобто правило `L10` довелося б дотримувати ще й там.
+ * ⚠ The block is self-contained: it makes both requests itself. There are deliberately no props —
+ * otherwise the page would have to know about two server addresses and about the order in which
+ * they may be shown, i.e. rule `L10` would have to be observed there as well.
  *
- * ⛔ **Порядок станів — відмова → очікування → дані, і він тут не формальність**
- * (директива №15 §0, правило `L10`: «немає прав» ≠ «порожньо» ≠ «нічого не
- * заведено»). `replaceNotificationRules` замінює матрицю ЦІЛКОМ: клітинка, якої
- * немає в тілі, зникає. Отже матриця, домальована з невідомого стану, — це не
- * «показали менше, ніж є», а кнопка, яка збереже ПОРОЖНЮ матрицю поверх
- * наявних правил, тобто мовчки вимкне всі сповіщення системи. Тому при відмові
- * будь-якого з двох запитів таблиці немає зовсім, а разом із нею немає й
- * кнопки збереження.
+ * ⛔ **The order of states is refusal → pending → data, and it is not a formality here**
+ * (directive No. 15 §0, rule `L10`: "no permissions" ≠ "empty" ≠ "nothing
+ * configured"). `replaceNotificationRules` replaces the matrix ENTIRELY: a cell that
+ * is absent from the body disappears. So a matrix drawn from an unknown state is not
+ * "showing less than there is" but a button that would save an EMPTY matrix over the
+ * existing rules, i.e. silently disable all system notifications. Therefore when
+ * either of the two requests is refused there is no table at all, and with it
+ * there is no save button.
  *
- * ⛔ `AsyncBoundary` тут не взято навмисно: вона малює власний `<Title
- * order={4}>` і рве `heading-order` (гейти `a11y (dark)`/`a11y (light)`). Це та
- * сама причина, з якої її не взяв `DocumentPage` для `ValidationPanel`.
+ * ⛔ `AsyncBoundary` is deliberately not used here: it draws its own `<Title
+ * order={4}>` and breaks `heading-order` (gates `a11y (dark)`/`a11y (light)`). This is the
+ * same reason `DocumentPage` did not use it for `ValidationPanel`.
  *
- * ⚠ «Каналів нуль» — ТРЕТІЙ стан, не той самий, що відмова: вісь матриці
- * порожня, малювати нічого, і сказати про це треба словами, а не таблицею з
- * однією колонкою заголовків.
+ * ⚠ "Zero channels" is the THIRD state, not the same as a refusal: the matrix axis
+ * is empty, there is nothing to draw, and this must be said in words, not with a table of
+ * a single header column.
  */
 export function RulesMatrixPanel(): JSX.Element {
   const queryClient = useQueryClient();
@@ -109,30 +109,30 @@ export function RulesMatrixPanel(): JSX.Element {
 
   const [draft, setDraft] = useState<Draft>(new Map());
   /**
-   * Точка відліку — відповідь сервера, на якій почали правити.
+   * Reference point — the server response on which editing started.
    *
-   * ⛔ Аудит U14a: до фіксу чернетку перезаписувала КОЖНА нова `rules.data`
-   * (фокус вікна — `refetchOnWindowFocus` увімкнений за замовчуванням), ознаки
-   * «змінено» не було, а вихід зі сторінки мовчки губив правки.
+   * ⛔ Audit U14a: before the fix the draft was overwritten by EVERY new `rules.data`
+   * (window focus — `refetchOnWindowFocus` is enabled by default), there was no
+   * "changed" indicator, and leaving the page silently lost the edits.
    */
   const [seed, setSeed] = useState<Draft | null>(null);
 
   const changed = seed === null ? 0 : changedCells(seed, draft);
   const dirty = changed > 0;
 
-  // ⚠ Знімок для ефекту наповнення: він читає стан у момент відповіді, а не в
-  // момент оголошення, і не мусить залежати від `draft` (інакше кожна правка
-  // перезапускала б його).
+  // ⚠ A snapshot for the fill effect: it reads the state at the moment of the response, not at
+  // the moment of declaration, and must not depend on `draft` (otherwise every edit
+  // would restart it).
   const latest = useRef({ draft, dirty });
   useEffect(() => {
     latest.current = { draft, dirty };
   });
 
   /*
-   * ⛔ Відповідь сервера наповнює чернетку лише тоді, коли в ній нема чого
-   * втрачати: не змінена — або вже дорівнює відповіді. Незмінена чернетка йде
-   * за сервером (нова відповідь — нова точка відліку); змінену фоновий
-   * перезапит НЕ чіпає.
+   * ⛔ A server response fills the draft only when it has nothing to
+   * lose: unchanged — or already equal to the response. An unchanged draft follows
+   * the server (a new response is a new reference point); a changed one is NOT touched by
+   * a background refetch.
    */
   useEffect(() => {
     if (rules.data === undefined) return;
@@ -146,10 +146,10 @@ export function RulesMatrixPanel(): JSX.Element {
   }, [rules.data]);
 
   /*
-   * ⚠ Джерело для `UnsavedGuard` існує, лише ПОКИ чернетка змінена. `flush`
-   * навмисно немає: мовчазний `PUT` усієї матриці при переході (без версії —
-   * U14b) міг би непомітно перезаписати чужу правку й вимкнути алерти; тож
-   * сторож показує діалог, як і для `grants`.
+   * ⚠ The source for `UnsavedGuard` exists only WHILE the draft is changed. There is deliberately
+   * no `flush`: a silent `PUT` of the whole matrix on navigation (without a version —
+   * U14b) could unnoticeably overwrite someone else's edit and disable alerts; so the
+   * guard shows a dialog, as it does for `grants`.
    */
   useEffect(() => {
     if (!dirty) return undefined;
@@ -160,14 +160,14 @@ export function RulesMatrixPanel(): JSX.Element {
     });
   }, [dirty, changed]);
 
-  // ⚠ Закриття чи перезавантаження вкладки роутер не блокує — тут штатне
-  // питання браузера, і лише поки є що втрачати.
+  // ⚠ The router does not block closing or reloading the tab — the standard
+  // browser prompt applies here, and only while there is something to lose.
   useEffect(() => {
     if (!dirty) return undefined;
 
     const warn = (event: BeforeUnloadEvent): void => {
       event.preventDefault();
-      // Старі браузери показують питання лише за непорожнього `returnValue`.
+      // Old browsers show the prompt only for a non-empty `returnValue`.
       event.returnValue = '';
     };
 
@@ -179,16 +179,16 @@ export function RulesMatrixPanel(): JSX.Element {
   const save = useMutation({
     mutationFn: (next: NotificationRule[]) => replaceNotificationRules(next),
     onSuccess: (saved: NotificationRuleMatrix) => {
-      // ⚠ Збережене стає новою точкою відліку ДО оновлення кешу: інакше
-      // відповідь, що хоч чимось відрізняється від чернетки, лишила б її
-      // «зміненою» і ефект наповнення її б не взяв.
+      // ⚠ The saved state becomes the new reference point BEFORE the cache is updated: otherwise
+      // a response that differs from the draft in any way would leave it
+      // "changed" and the fill effect would not pick it up.
       const savedDraft = draftOf(saved.rules);
       setDraft(savedDraft);
       setSeed(savedDraft);
 
-      // ⚠ Відповідь PUT — це ВЖЕ вся матриця (`NotificationRuleMatrix`), тож
-      // інвалідація з повторним GET була б зайвим запитом за тими самими
-      // даними — і зайвою миттю, коли екран показує старе.
+      // ⚠ The PUT response is ALREADY the whole matrix (`NotificationRuleMatrix`), so
+      // invalidation with a repeated GET would be an extra request for the same
+      // data — and an extra moment when the screen shows stale content.
       queryClient.setQueryData(RulesKey, saved);
       showDone(t('notifications.rulesSaved'));
     },
@@ -197,9 +197,9 @@ export function RulesMatrixPanel(): JSX.Element {
     },
   });
 
-  // ⛔ Крок 1 — ВІДМОВА. Байдуже, який із двох запитів упав: без каналів немає
-  // осі, без правил немає значень, і в обох випадках зібрана таблиця була б
-  // вигадкою, яку кнопка збереження зробила б правдою.
+  // ⛔ Step 1 — REFUSAL. It does not matter which of the two requests failed: without channels there is no
+  // axis, without rules there are no values, and in both cases an assembled table would be
+  // a fabrication that the save button would turn into truth.
   const failure = rules.error ?? channels.error;
 
   if (failure !== null) {
@@ -215,14 +215,14 @@ export function RulesMatrixPanel(): JSX.Element {
   }
 
   /*
-   * ⛔ Крок 2 — ОЧІКУВАННЯ. Порожня матриця тут читалася б як «правил немає»,
-   * а насправді про них ще нічого не відомо.
+   * ⛔ Step 2 — PENDING. An empty matrix here would read as "there are no rules",
+   * while in fact nothing is known about them yet.
    *
-   * ⚠ `data === undefined` перевіряється поруч із `isPending`, хоча після
-   * кроку 1 це вже мало б випливати. Типи TanStack цього не доводять (відмова
-   * й успіх — різні гілки об'єднання, і звуження по ДВОХ різних запитах разом
-   * до `data` не доходить), а `!` на цьому місці означав би падіння всього
-   * рендера рівно в тому випадку, який ми не передбачили.
+   * ⚠ `data === undefined` is checked next to `isPending`, although after
+   * step 1 this should already follow. The TanStack types do not prove it (refusal
+   * and success are different branches of the union, and narrowing over TWO different queries together
+   * does not reach `data`), and a `!` at this spot would crash the whole
+   * render in exactly the case we did not foresee.
    */
   if (
     rules.isPending ||
@@ -242,16 +242,16 @@ export function RulesMatrixPanel(): JSX.Element {
   const channelList = channels.data;
   const matrix = rules.data;
 
-  // ⛔ Крок 3 — ПОРОЖНЬО, і це успішна відповідь, а не збій: каналів справді
-  // жодного. Вісь матриці порожня, тож таблиці немає — але причина названа
-  // словами, а не відсутністю колонок.
+  // ⛔ Step 3 — EMPTY, and this is a successful response, not a failure: there are really
+  // no channels. The matrix axis is empty, so there is no table — but the reason is named
+  // in words, not by the absence of columns.
   //
-  // ⚠ Власний ключ (`notifications.rulesNoChannels`/`…Hint`), НЕ
-  // `notifications.noChannels`/`notifications.noChannelsHint` із `ChannelsPanel`
-  // над цим блоком: той каже «каналів немає», цей — «правил немає, бо каналів
-  // немає». Однаковий текст під різними заголовками читався б як зламаний
-  // рендер, що надрукував один блок двічі (перевірено живим переглядом
-  // `/admin/notifications` на порожньому стенді).
+  // ⚠ Its own key (`notifications.rulesNoChannels`/`…Hint`), NOT
+  // `notifications.noChannels`/`notifications.noChannelsHint` from `ChannelsPanel`
+  // above this block: that one says "there are no channels", this one — "there are no rules because there are
+  // no channels". The same text under different headings would read as a broken
+  // render that printed one block twice (checked by live review of
+  // `/admin/notifications` on an empty stand).
   if (channelList.length === 0) {
     return (
       <Stack gap="xs">
@@ -264,19 +264,19 @@ export function RulesMatrixPanel(): JSX.Element {
   }
 
   /**
-   * Тіло запиту: УСІ ввімкнені клітинки, у порядку екрана.
+   * Request body: ALL enabled cells, in screen order.
    *
-   * ⛔ Вимкнена клітинка з тіла ПРИБИРАЄТЬСЯ, а не їде з `isEnabled: false`.
-   * Сервер замінює матрицю цілком, тобто «клітинки немає» вже означає «правило
-   * не діє» — а рядок із `isEnabled: false` сказав би те саме вдруге й іншими
-   * словами. Два способи записати одну й ту саму правду розходяться: після
-   * збереження сервер віддав би те, що ми надіслали, і наступний читач мусив
-   * би знати, що порожньо й вимкнено — це одне. Ціна рішення названа: межа
-   * серйозності вимкненої клітинки не зберігається, і повторне ввімкнення
-   * починає з {@link DefaultSeverity}.
+   * ⛔ A disabled cell is REMOVED from the body rather than sent with `isEnabled: false`.
+   * The server replaces the matrix entirely, so "no cell" already means "the rule
+   * is not in effect" — and a row with `isEnabled: false` would say the same thing a second time in other
+   * words. Two ways of recording the same truth diverge: after
+   * saving the server would return what we sent, and the next reader would have to
+   * know that empty and disabled are the same thing. The price of the decision is named: the severity
+   * threshold of a disabled cell is not stored, and re-enabling
+   * starts from {@link DefaultSeverity}.
    *
-   * ⚠ Канал, якого вже немає у відповіді `/channels`, у тіло не потрапляє: вісь
-   * матриці — чинний перелік каналів, а не те, на що колись посилалися правила.
+   * ⚠ A channel that is no longer in the `/channels` response does not make it into the body: the matrix
+   * axis is the current list of channels, not what rules once referred to.
    */
   function enabledRules(): NotificationRule[] {
     const next: NotificationRule[] = [];
@@ -300,10 +300,10 @@ export function RulesMatrixPanel(): JSX.Element {
   }
 
   /*
-   * ⛔ L9-28: на час `PUT` матриця замкнена. `onSuccess` ставить чернеткою
-   * ВІДПОВІДЬ сервера (`setDraft(savedDraft)`), тобто клітинка, змінена між
-   * кліком «Зберегти» і відповіддю, мовчки зникала б: у тілі запиту її не було,
-   * а чернетку затерто збереженим.
+   * ⛔ L9-28: the matrix is locked for the duration of the `PUT`. `onSuccess` sets the draft to the
+   * server RESPONSE (`setDraft(savedDraft)`), so a cell changed between
+   * the click on "Save" and the response would silently vanish: it was not in the request body,
+   * and the draft is overwritten with the saved state.
    */
   const locked = save.isPending;
 
@@ -312,9 +312,9 @@ export function RulesMatrixPanel(): JSX.Element {
   }
 
   /*
-   * ✎ fx-workflow-mail-silent (16.12): правило пошти ввімкнене, а в частини людей немає адреси — адресні листи
-   * (подання/повернення/затвердження) і канали за ролями до них не дійдуть. На копії live адреси не було НІ В КОГО,
-   * і лист мовчки не ставився. Число — із сервера (mailAudience), показ — лише коли діє правило на канал пошти.
+   * ✎ fx-workflow-mail-silent (16.12): the mail rule is enabled, but some people have no address — addressed emails
+   * (submission/return/approval) and role-based channels will not reach them. On the live copy NOBODY had an address,
+   * and the email was silently never queued. The number comes from the server (mailAudience), shown only when a rule for the mail channel is in effect.
    */
   const audience = matrix.mailAudience;
   const mailRuleOn = matrix.rules.some(
@@ -334,17 +334,17 @@ export function RulesMatrixPanel(): JSX.Element {
         </Alert>
       )}
       {/*
-       * ⚠ Ім'я таблиці — `aria-label`, а не власний заголовок: окремий
-       * `<Title>` усередині блоку рве `heading-order` рівно так само, як його
-       * рве `AsyncBoundary`, і саме через це її тут немає. Заголовок екрана
-       * ставить сторінка.
+       * ⚠ The table name is an `aria-label`, not its own heading: a separate
+       * `<Title>` inside the block breaks `heading-order` exactly the same way as
+       * `AsyncBoundary` does, and that is why it is not used here. The screen heading
+       * is set by the page.
        */}
-      {/* ⛔ `X-19`: колонка на КОЖЕН канал (прапорець + `Select` 120 px) —
-          матриця ширша за сторінку вже при трьох каналах при 1280 px, і
-          сторінка скролилась ГОРИЗОНТАЛЬНО ЦІЛКОМ разом із заголовками блоків
-          над нею. `KIT.md` §6.5: сторінка не скролиться горизонтально, широке
-          — у власному `overflow:auto` (той самий прийом, що й `ChannelsPanel`/
-          `DeliveriesPanel` поруч і `SecurityPage`/`PeriodsPage`). */}
+      {/* ⛔ `X-19`: a column for EACH channel (checkbox + `Select` 120 px) —
+          the matrix is wider than the page already at three channels at 1280 px, and
+          the page scrolled HORIZONTALLY AS A WHOLE together with the block headings
+          above it. `KIT.md` §6.5: the page does not scroll horizontally, wide content
+          goes in its own `overflow:auto` (the same technique as `ChannelsPanel`/
+          `DeliveriesPanel` nearby and `SecurityPage`/`PeriodsPage`). */}
       <ScrollArea type="auto" offsetScrollbars>
         <Table striped withTableBorder aria-label={t('notifications.rules')} className="ecr-sticky-head">
           <Table.Thead>
@@ -357,10 +357,10 @@ export function RulesMatrixPanel(): JSX.Element {
           </Table.Thead>
           <Table.Tbody>
             {/*
-             * ⛔ Рядки — `eventKinds` СЕРВЕРА, а не події, на які правило вже є.
-             * Матриця з самих лише заповнених рядків не давала б завести перше
-             * правило на подію: «правила немає» виглядало б як «події не існує»
-             * (саме це й сказано в контракті `NotificationRuleMatrix`).
+             * ⛔ Rows are the SERVER's `eventKinds`, not the events for which a rule already exists.
+             * A matrix of only populated rows would not let you create the first
+             * rule for an event: "no rule" would look like "the event does not exist"
+             * (this is exactly what the `NotificationRuleMatrix` contract says).
              */}
             {matrix.eventKinds.map((eventKind) => {
               const eventLabel = t(`notifications.event.${eventKind}`);
@@ -379,12 +379,12 @@ export function RulesMatrixPanel(): JSX.Element {
                       <Table.Td key={channel.id}>
                         <Group gap="xs" wrap="nowrap">
                           {/*
-                           * ⚠ Підпис — `aria-label`, і він називає ОБИДВІ
-                           * координати клітинки. Читалка не пов'язує `<th>`
-                           * рядка й стовпця з полем усередині `<td>`: без імені
-                           * користувач чує «прапорець» стільки разів, скільки в
-                           * матриці клітинок, і жодного разу не дізнається, який
-                           * із них який.
+                           * ⚠ The label is an `aria-label`, and it names BOTH
+                           * coordinates of the cell. A screen reader does not associate the row's and column's `<th>`
+                           * with the field inside `<td>`: without a name the
+                           * user hears "checkbox" as many times as there are cells in the
+                           * matrix, and never learns which
+                           * one is which.
                            */}
                           <Checkbox
                             size="xs"
@@ -400,16 +400,16 @@ export function RulesMatrixPanel(): JSX.Element {
                           />
 
                           {/*
-                           * ⛔ Підписи варіантів — `t(statusKey('severity', …))`,
-                           * а не самі коди: `Info`/`Warning`/`Error` — члени
-                           * переліку сервера, вони не перекладаються й не несуть
-                           * тону (директива №15 §2, той самий ключ, яким малює
+                           * ⛔ Option labels are `t(statusKey('severity', …))`,
+                           * not the codes themselves: `Info`/`Warning`/`Error` are members of the
+                           * server enum, they are not translated and carry no
+                           * tone (directive No. 15 §2, the same key that draws
                            * `StatusBadge`).
                            *
-                           * ⚠ Межа недоступна, доки клітинка вимкнена: правило,
-                           * якого не буде в матриці, не має межі — а поле, що
-                           * приймає значення й мовчки його викидає, обіцяє
-                           * більше, ніж робить.
+                           * ⚠ The threshold is unavailable while the cell is disabled: a rule
+                           * that will not be in the matrix has no threshold — and a field that
+                           * accepts a value and silently discards it promises
+                           * more than it does.
                            */}
                           <Select
                             size="xs"
@@ -443,8 +443,8 @@ export function RulesMatrixPanel(): JSX.Element {
       </ScrollArea>
 
       <Group gap="xs">
-        {/* ⚠ Без змін зберігати нічого: активна кнопка тут лише перезаписала б
-            матрицю тим, що вже є, — або чужою правкою, яку екран ще не бачив. */}
+        {/* ⚠ With no changes there is nothing to save: an active button here would only overwrite
+            the matrix with what already exists — or with someone else's edit that the screen has not seen yet. */}
         <Button
           loading={save.isPending}
           disabled={!dirty}
@@ -453,9 +453,9 @@ export function RulesMatrixPanel(): JSX.Element {
           {t('notifications.saveRules')}
         </Button>
 
-        {/* Скасування повертає чернетку до ОСТАННЬОЇ відповіді сервера, а не до
-            старої точки відліку: відкидаючи свої правки, людина хоче бачити
-            чинний стан. */}
+        {/* Cancel returns the draft to the LAST server response, not to
+            the old reference point: discarding their edits, the person wants to see
+            the current state. */}
         <Button
           variant="default"
           disabled={!dirty || save.isPending}

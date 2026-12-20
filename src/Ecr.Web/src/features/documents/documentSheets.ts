@@ -2,7 +2,7 @@ import type { DocumentSummary } from '@/api/types';
 import { localized } from '@/shared/i18n/localized';
 import { isCopyStateKey } from './sheetCopies/sheetCopyTypes';
 
-/** Аркуш документа в переліку: код, людська назва, стан. */
+/** Document sheet in the list: code, human name, state. */
 export interface SheetLabel {
   readonly code: string;
   readonly label: string;
@@ -12,11 +12,11 @@ export interface SheetLabel {
 type SheetSource = Pick<DocumentSummary, 'sheetStates' | 'sheets'>;
 
 /**
- * Аркуші документа в ПОРЯДКУ аркушів і з назвою мовою інтерфейсу.
+ * Document sheets in SHEET ORDER and with the name in the interface language.
  *
- * ⚠ `sheets` (з назвою й порядком) — першим; без нього — пари словника
- * `sheetStates` з кодом замість назви. Назви немає жодною мовою — підпис падає
- * на код (`S99819007` краще, ніж порожнє місце).
+ * ⚠ `sheets` (with name and order) — first; without it — pairs of the
+ * `sheetStates` dictionary with the code instead of the name. No name in any language — the label falls
+ * back to the code (`S99819007` is better than an empty place).
  */
 export function sheetLabels(document: SheetSource): SheetLabel[] {
   if (document.sheets !== undefined && document.sheets !== null && document.sheets.length > 0) {
@@ -27,38 +27,38 @@ export function sheetLabels(document: SheetSource): SheetLabel[] {
     });
   }
 
-  // ⚠ Копії (`КОД#id`) — не окремі аркуші шаблону: їх у переліку немає (вони вкладки аркуша `КОД`).
+  // ⚠ Copies (`CODE#id`) are not separate template sheets: they are not in the list (they are tabs of the sheet `CODE`).
   return Object.entries(document.sheetStates)
     .filter(([code]) => !isCopyStateKey(code))
     .map(([code, state]) => ({ code, label: code, state }));
 }
 
-/** Чи є в документа стани за обраний період (без періоду словник порожній, `D-93`). */
+/** Whether the document has states for the chosen period (without a period the dictionary is empty, `D-93`). */
 export function hasSheetStates(document: Pick<DocumentSummary, 'sheetStates'>): boolean {
   return Object.keys(document.sheetStates).length > 0;
 }
 
 /**
- * Порядок «найгіршого» стану — дзеркало `DocumentListSummaryStore`
+ * Order of the "worst" state — a mirror of `DocumentListSummaryStore`
  * (`DocumentListSummaryResponse`): `Rejected > Draft > Submitted > Approved`.
  */
 const Worst = ['Rejected', 'Draft', 'Submitted', 'Approved'] as const;
 
 /**
- * Стан ДОКУМЕНТА в переліку — найгірший зі станів його аркушів.
+ * DOCUMENT state in the list — the worst of the states of its sheets.
  *
- * ⛔ Скалярного стану документа на сервері немає (`D-93`); саме цим правилом
- * сервер рахує смугу лічильників над переліком і фільтр `state`. Колонка мусить
- * рахувати так само, інакше клік «2 Draft» показав би рядки з іншим станом.
+ * ⛔ There is no scalar document state on the server (`D-93`); with exactly this rule
+ * the server computes the counter strip above the list and the `state` filter. The column must
+ * count the same way, otherwise a click on "2 Draft" would show rows with another state.
  *
- * ⚠ Стан, якого правило не знає (новий стан сервера), повертається як є — і
- * `StatusBadge` позначить його «увагою», а не сховає за відомим словом.
- * Без станів (`null`) — період не обрано або станів за нього немає.
+ * ⚠ A state the rule does not know (a new server state) is returned as is — and
+ * `StatusBadge` marks it as "attention", rather than hiding it behind a known word.
+ * Without states (`null`) — no period chosen or no states for it.
  */
 export function documentState(document: Pick<DocumentSummary, 'sheetStates' | 'workflowMode'>): string | null {
-  // ✎ B147 (B75): версія шаблону документа за період — без подання й затвердження (`workflowMode = None`): стан
-  // «без погодження», а не чернетка; стани аркушів (сервер віддає їх `Draft`) не діють — і за 0 аркушів теж.
-  // Те саме правило — фільтр `state=NoApproval` і лічильник смуги `noApproval`.
+  // ✎ B147 (B75): the document template version for the period — without submission and approval (`workflowMode = None`): state
+  // "no approval", not draft; sheet states (the server returns them as `Draft`) do not apply — also for 0 sheets.
+  // The same rule — the `state=NoApproval` filter and the `noApproval` strip counter.
   if (document.workflowMode === 'None') return 'NoApproval';
 
   const states = Object.values(document.sheetStates);
@@ -69,8 +69,8 @@ export function documentState(document: Pick<DocumentSummary, 'sheetStates' | 'w
 
   const worst = Worst.find((state) => states.includes(state)) ?? null;
 
-  // ✎ UAT-recalc-ux: чернетка поруч із поданим/затвердженим — «частково подано» (`02-contracts.md`, стан
-  // погодження документа; те саме правило — фільтр `state=PartlySubmitted` і лічильник смуги).
+  // ✎ UAT-recalc-ux: a draft next to submitted/approved — "partly submitted" (`02-contracts.md`, document
+  // approval state; the same rule — the `state=PartlySubmitted` filter and the strip counter).
   if (worst === 'Draft' && states.some((state) => state === 'Submitted' || state === 'Approved')) {
     return 'PartlySubmitted';
   }
@@ -78,25 +78,25 @@ export function documentState(document: Pick<DocumentSummary, 'sheetStates' | 'w
   return worst;
 }
 
-/** Відомі стани клітинки «документ × період» (`DocumentPeriodState.state`). */
+/** Known states of the "document × period" cell (`DocumentPeriodState.state`). */
 const PeriodCellStates = ['Rejected', 'Draft', 'PartlySubmitted', 'Submitted', 'Approved'] as const;
 
 /**
- * ✎ b14 documents-board-yearly: стан ДОКУМЕНТА за РІК — те саме правило, що в сервера для смуги лічильників за рік
- * (`DocumentListSummaryStore.SummarizeYearAsync`) і фільтра `state` за рік (`DocumentStore.WhereYearState`): клітинки —
- * «видимий аркуш × РОЗПОЧАТИЙ період року» без періодів «без погодження». Сервер дає стан кожного періоду
- * (`periodStates`, той самий CASE над аркушами), тож рік зводиться з них без втрат:
- * хоч один період повернуто → `Rejected`; жоден не поданий/затверджений → `Draft`; є і поданий, і неподаний →
- * `PartlySubmitted`; неподаних немає, хоч один поданий → `Submitted`; усі затверджені → `Approved`. Усі розпочаті
- * періоди без погодження → `NoApproval`.
+ * ✎ b14 documents-board-yearly: the DOCUMENT state for a YEAR — the same rule as on the server for the year counter strip
+ * (`DocumentListSummaryStore.SummarizeYearAsync`) and the year `state` filter (`DocumentStore.WhereYearState`): cells —
+ * "visible sheet × STARTED period of the year" without "no approval" periods. The server gives the state of each period
+ * (`periodStates`, the same CASE over sheets), so the year folds from them without loss:
+ * at least one period returned → `Rejected`; none submitted/approved → `Draft`; both submitted and unsubmitted exist →
+ * `PartlySubmitted`; no unsubmitted, at least one submitted → `Submitted`; all approved → `Approved`. All started
+ * periods without approval → `NoApproval`.
  *
- * ⛔ Корінь дефекту: дошка брала `sheetStates` (стан за ОДИН обраний місяць, D-93), а перелік тепер завжди за рік і
- * місяця не має — словник порожній, і всі документи падали в «без стану», хоча лічильники над дошкою їх рахували.
+ * ⛔ Root of the defect: the board took `sheetStates` (state for ONE chosen month, D-93), while the list is now always by year and
+ * has no month — the dictionary is empty, and all documents fell into "no state", although the counters above the board counted them.
  *
- * ⚠ `started` — розпочаті періоди проєкту (календар, стан ≠ `Scheduled`): сервер віддає `Scheduled`-місяці як `Draft`,
- * а в річне правило вони не входять. Без календаря (ще в дорозі) — усі періоди: стан може на мить сказати
- * «частково подано» там, де після календаря буде «подано».
- * Без `periodStates` (рядок не за рік) — колишній стан за місяць (`documentState`).
+ * ⚠ `started` — started periods of the project (calendar, state ≠ `Scheduled`): the server returns `Scheduled` months as `Draft`,
+ * and they do not enter the yearly rule. Without the calendar (still in flight) — all periods: the state may for a moment say
+ * "partly submitted" where after the calendar it will be "submitted".
+ * Without `periodStates` (a non-year row) — the former per-month state (`documentState`).
  */
 export function documentYearState(
   document: Pick<DocumentSummary, 'sheetStates' | 'workflowMode' | 'periodStates'>,
@@ -109,8 +109,8 @@ export function documentYearState(
 }
 
 /**
- * Річний стан із станів періодів (правило — у `documentYearState`). Те саме зведення для аркуша документа «рік»
- * (`submission-target.monthColumns`: стан аркуша за кожен місяць).
+ * Yearly state from period states (the rule — in `documentYearState`). The same fold for a "year" document sheet
+ * (`submission-target.monthColumns`: sheet state per month).
  */
 export function yearStateOfPeriods(
   periods: readonly { readonly periodKey: number; readonly state: string }[],

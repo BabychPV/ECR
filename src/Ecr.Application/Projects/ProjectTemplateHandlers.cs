@@ -268,7 +268,7 @@ public sealed class AttachProjectTemplateHandler(
 
     private static NotFoundException VersionNotFound(int versionId)
         => new(
-            ErrorCodes.TemplateNotFound, $"Версії шаблону {versionId} не існує.",
+            ErrorCodes.TemplateNotFound, $"Template version {versionId} does not exist.",
             new Dictionary<string, object?>
             {
                 ["messageKey"] = "err.ECR-TMPL-0404.templateVersion",

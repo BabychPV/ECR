@@ -8,9 +8,9 @@ import { SourceEventsTab } from '../SourceEventsTab';
 import { eventsQuery, formatInZone } from '../SourceEventsTable';
 
 /**
- * Вкладка «Події з PI» (HSE301 A6-UI) проти заглушки `fetch`: що пішло на сервер (метод, адреса, тіло) і що
- * з відповіді доїхало до людини — стан «не налаштовано», рядки подій, «Показати ще» курсором, «Отримати з PI
- * зараз» з підказкою «створіть мапінг», пауза мапінгу і відмова видалення.
+ * The "PI events" tab (HSE301 A6-UI) against a `fetch` stub: what went to the server (method, URL, body) and what
+ * from the response reached the person: the "not configured" state, event rows, "Show more" by cursor, "Fetch from PI
+ * now" with the "create a mapping" hint, mapping pause and delete refusal.
  */
 
 interface Sent {
@@ -203,7 +203,7 @@ describe('SourceEventsTab', () => {
     expect(row.querySelector('[data-event-unmapped]')?.textContent).toContain('Season: зима');
     expect(document.querySelector('[data-source-events-total="2"]')).not.toBeNull();
 
-    // Перший запит — без курсора, з розміром сторінки.
+    // First request: without a cursor, with the page size.
     const first = sent.find((s) => s.path === '/api/v1/sources/42/source-events');
     expect(first?.search).toBe('?limit=50');
   });
@@ -356,11 +356,11 @@ describe('formatInZone', () => {
 });
 
 /**
- * Клавіатура вкладки (WCAG 2.4.3, 2.4.6).
+ * Tab keyboard (WCAG 2.4.3, 2.4.6).
  *
- * ⛔ Мутаційні докази (перевірено руками 2026-09-30): прибрати `useReturnFocusOnUnmount()` у
- * `SourceEventMapModal` → червоний «повернення фокуса»; прибрати `aria-label` у кнопок рядка мапінгу →
- * червоний «ім'я з документом»; прибрати `toggleFocus.arm(...)` → червоний «пауза».
+ * ⛔ Mutation proofs (checked by hand 2026-09-30): remove `useReturnFocusOnUnmount()` in
+ * `SourceEventMapModal` → red "focus return"; remove `aria-label` on mapping row buttons →
+ * red "name with the document"; remove `toggleFocus.arm(...)` → red "pause".
  */
 describe('SourceEventsTab — клавіатура', () => {
   const editButton = (): Promise<HTMLElement> =>
@@ -398,7 +398,7 @@ describe('SourceEventsTab — клавіатура', () => {
 
   it('пауза: після відповіді фокус назад на натиснуту кнопку, а не на <body>', async () => {
     respond();
-    // ⚠ Відповідь не миттєва: миттєву React Query зводить в один рендер, і стану «запит іде» не буває.
+    // ⚠ The response is not instant: React Query collapses an instant one into a single render, and a "request in flight" state never occurs.
     const answer = globalThis.fetch;
     vi.stubGlobal(
       'fetch',
@@ -416,7 +416,7 @@ describe('SourceEventsTab — клавіатура', () => {
     });
     toggle.focus();
     fireEvent.click(toggle);
-    // Браузер знімає фокус із кнопки, що стала `loading` (= `disabled`); jsdom — ні.
+    // The browser removes focus from a button that became `loading` (= `disabled`); jsdom does not.
     toggle.blur();
 
     await waitFor(() => expect(sent.some((s) => s.method === 'PUT')).toBe(true));

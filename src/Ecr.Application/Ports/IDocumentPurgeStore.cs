@@ -3,21 +3,21 @@ using Ecr.Domain.Enums;
 namespace Ecr.Application.Ports;
 
 /// <summary>
-/// ✎ 29.11 (картка document-purge, людина про doc 100 «TEST b12 flow (delete after)»: «Так якщо він тобі не треба»):
-/// видалення ОДНОГО документа будь-якого стану з усіма даними — факти для попереднього перегляду й саме видалення.
-/// Дзеркало <see cref="IProjectPurgeStore"/> для документа: проєкт і сусідні документи лишаються.
+/// ✎ 29.11 (document-purge card, human about doc 100 "TEST b12 flow (delete after)": "Yes if you don't need it"):
+/// deleting ONE document of any state with all its data — facts for the preview and the deletion itself.
+/// A mirror of <see cref="IProjectPurgeStore"/> for a document: the project and neighboring documents stay.
 /// </summary>
 /// <remarks>
-/// Окремий порт, а не методи <see cref="IDocumentDeletionStore"/>: видалення чернетки має десяток тестових підробок,
-/// і кожна мусила б реалізувати видалення, якого не торкається.
+/// A separate port, not methods of <see cref="IDocumentDeletionStore"/>: draft deletion has about a dozen test fakes,
+/// and each would have to implement a deletion it does not touch.
 /// </remarks>
 public interface IDocumentPurgeStore
 {
     /// <summary>Що буде видалено і що цьому заважає. <c>null</c> — документа немає.</summary>
     /// <param name="documentId">Документ.</param>
     /// <param name="lockForDelete">
-    /// <c>true</c> — у транзакції видалення: рядки проєкту й документа під <c>UPDLOCK</c>, щоб паралельна
-    /// архівація чи нова мапа подій не проскочили між перевіркою і видаленням.
+    /// <c>true</c> — in the deletion transaction: project and document rows under <c>UPDLOCK</c>, so that a parallel
+    /// archiving or a new event map does not slip in between the check and the deletion.
     /// </param>
     /// <param name="ct">Токен скасування.</param>
     public Task<DocumentPurgeFacts?> ReadFactsAsync(long documentId, bool lockForDelete, CancellationToken ct);

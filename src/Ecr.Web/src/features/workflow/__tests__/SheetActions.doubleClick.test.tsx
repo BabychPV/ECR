@@ -7,9 +7,9 @@ import { registerUnsavedSource } from '@/shared/ui/unsavedSources';
 import { SheetActions } from '../SheetActions';
 
 /**
- * AN-28 P2-2: поки зберігається набране (кадр + оберт PATCH), Submit не показував
- * зайнятості, і другий клік ставив у чергу другий POST submit
- * (зонд рев'ю: flush, flush, POST submit, POST submit).
+ * AN-28 P2-2: while the typed input is being saved (a frame + the PATCH round trip), Submit did not show
+ * busyness, and a second click queued a second POST submit
+ * (the review probe: flush, flush, POST submit, POST submit).
  */
 
 const CurrentUser = {
@@ -25,7 +25,7 @@ const CurrentUser = {
 };
 
 const log: string[] = [];
-/** Відпускає відповідь сервера на `POST …/submit`; `null` — запит ще не дійшов. */
+/** Releases the server answer to `POST …/submit`; `null` - the request has not arrived yet. */
 let respond: (() => void) | null = null;
 
 function json(body: unknown): Response {
@@ -38,7 +38,7 @@ function mockFetch(): void {
     vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.includes('/api/v1/me')) return json(CurrentUser);
-      // ✎ D-441: ціль подання — період із запиту, аркуш неподаний (так рахує сервер для чернетки).
+      // ✎ D-441: the submission target is the period from the request, the sheet is unsubmitted (as the server counts it for a draft).
       if (url.includes('/submission-target')) {
         const period = Number(new URL(url, 'http://localhost').searchParams.get('periodKey'));
 
@@ -52,11 +52,11 @@ function mockFetch(): void {
       if (url.includes('/submit')) {
         log.push('POST submit');
         /*
-         * Сервер відповідає не миттєво: подвійний клік у цей час теж не має пройти.
-         * ✎ B145: відповідь віддає САМ ТЕСТ (`respond`), а не таймер на 100 мс. Під навантаженням
-         * `waitFor` помічав `POST submit` пізніше, ніж за 100 мс, і «клік, поки сервер відповідає»
-         * припадав уже ПІСЛЯ відповіді — на діалог, що закривається (а той подавав удруге; дефект
-         * продукту закрито в `lazyDialogs.tsx`, доказ — `SheetActions.closedDialogConfirm.test.tsx`).
+         * The server does not answer instantly: a double click during this time must not pass either.
+         * ✎ B145: the answer is given BY THE TEST itself (`respond`), not by a 100 ms timer. Under load
+         * `waitFor` noticed `POST submit` later than 100 ms, and "a click while the server is answering"
+         * landed already AFTER the answer - on the closing dialog (which submitted again; the product
+         * defect is closed in `lazyDialogs.tsx`, the proof is `SheetActions.closedDialogConfirm.test.tsx`).
          */
         await new Promise<void>((resolve) => {
           respond = resolve;
@@ -91,7 +91,7 @@ function show(): void {
 
 let unregister: (() => void) | null = null;
 
-/** «Сітка» з набраним, яке зберігається 300 мс. */
+/** A "grid" with typed input that is saved for 300 ms. */
 function slowDirtyGrid(): void {
   let dirty = true;
   unregister = registerUnsavedSource('an28-p2-2', {
@@ -120,11 +120,11 @@ describe('AN-28 P2-2: Submit під час збереження набраног
     slowDirtyGrid();
     show();
 
-    // ✎ UAT-p3 №1: кнопка відкриває підтвердження; подає — «Submit» у діалозі, і саме його клацають двічі.
+    // ✎ UAT-p3 №1: the button opens a confirmation; "Submit" in the dialog submits, and exactly it is clicked twice.
     fireEvent.click(await screen.findByRole('button', { name: /workflow\.submitPeriod/ }));
     const button = await screen.findByRole('button', { name: '⟦document.submit⟧' });
     fireEvent.click(button);
-    // Синхронний другий клік - до будь-якого рендеру.
+    // A synchronous second click - before any render.
     fireEvent.click(button);
 
     await waitFor(() => {
@@ -135,22 +135,22 @@ describe('AN-28 P2-2: Submit під час збереження набраног
     await waitFor(() => {
       expect(log).toEqual(['flush', 'POST submit']);
     });
-    // Клік, поки сервер іще відповідає: відповідь тримає тест, тож це саме «поки», за будь-якого навантаження.
+    // A click while the server is still answering: the answer is held by the test, so this is exactly "while", under any load.
     expect(respond).not.toBeNull();
     fireEvent.click(button);
     expect(log).toEqual(['flush', 'POST submit']);
 
-    // Сервер відповів, дія скінчилась (кнопка більше не зайнята) — діалог закривається.
+    // The server answered, the action ended (the button is no longer busy) - the dialog closes.
     respond?.();
     await waitFor(() => {
       expect(button.hasAttribute('data-loading')).toBe(false);
     });
-    // Кліки по діалогу, що закривається, доки його кнопка ще в DOM (анімація закриття).
+    // Clicks on a closing dialog while its button is still in the DOM (the closing animation).
     await waitFor(() => {
       if (button.isConnected) fireEvent.click(button);
       expect(button.isConnected).toBe(false);
     });
-    // Той самий кадр + тік, який дія чекає перед запитом: незахищений повторний POST уже пішов би.
+    // The same frame + tick that the action waits for before the request: an unguarded repeated POST would already have gone.
     await settleAndFlushEdits();
     await settleAndFlushEdits();
 

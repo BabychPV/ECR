@@ -9,45 +9,45 @@ using Ecr.Expressions.Parsing;
 namespace Ecr.Infrastructure.Expressions;
 
 /// <summary>
-/// Реалізація <see cref="IFormulaEngine"/> — фасад над лексером, парсером,
-/// резолвером, перевірками і обчислювачем.
+/// Implementation of <see cref="IFormulaEngine"/> — a facade over the lexer, parser,
+/// resolver, checks and evaluator.
 /// </summary>
 /// <remarks>
-/// Живе в <c>Ecr.Infrastructure</c>, а не в <c>Ecr.Expressions</c> (рішення
-/// за <c>Q-013</c>, варіант A). Причина: порт <see cref="IFormulaEngine"/>
-/// оголошений у <c>Ecr.Application.Ports</c> і сам оперує типами виразів, тому
-/// <c>Ecr.Application</c> залежить від <c>Ecr.Expressions</c> (tz/03 §3.3).
-/// Реалізація в <c>Ecr.Expressions</c> замкнула б цикл; <c>Ecr.Infrastructure</c> —
-/// єдиний проєкт, який за <c>05-skeleton.md</c> §4 знає обидва.
+/// Lives in <c>Ecr.Infrastructure</c>, not in <c>Ecr.Expressions</c> (decision
+/// per <c>Q-013</c>, option A). Reason: the <see cref="IFormulaEngine"/> port
+/// is declared in <c>Ecr.Application.Ports</c> and itself operates on expression types, so
+/// <c>Ecr.Application</c> depends on <c>Ecr.Expressions</c> (tz/03 §3.3).
+/// An implementation in <c>Ecr.Expressions</c> would close a cycle; <c>Ecr.Infrastructure</c> is the
+/// only project that, per <c>05-skeleton.md</c> §4, knows both.
 /// </remarks>
 public sealed class FormulaEngine(
     Parser parser,
     Evaluator evaluator,
     TopologicalSorter sorter) : IFormulaEngine
 {
-    /// <summary>Обчислювач для режиму.</summary>
+    /// <summary>Evaluator for a mode.</summary>
     /// <remarks>
-    /// ⚠ Два екземпляри на весь застосунок, а не новий на кожен вираз:
-    /// нічний перерахунок — це мільйони викликів, і алокація на кожен була б
-    /// платою за ніщо. Обидва без стану, тож спільні безпечно.
+    /// ⚠ Two instances for the whole application, not a new one per expression:
+    /// the nightly recalculation is millions of calls, and an allocation for each would be
+    /// paying for nothing. Both are stateless, so sharing is safe.
     /// </remarks>
-    /// <param name="mode">Режим версії.</param>
+    /// <param name="mode">Version mode.</param>
     private Evaluator EvaluatorFor(Ecr.Domain.Enums.NumericMode mode)
         => mode == Ecr.Domain.Enums.NumericMode.Legacy ? _legacy : evaluator;
 
-    /// <summary>Обчислювач із арифметикою чинної системи.</summary>
+    /// <summary>Evaluator with the arithmetic of the current system.</summary>
     private readonly Evaluator _legacy =
         evaluator.WithArithmetic(
             EvaluationArithmetics.For(Ecr.Domain.Enums.NumericMode.Legacy));
 
     /// <summary>
-    /// Знімок «структури немає» для виклику без версії шаблону.
+    /// A "no structure" snapshot for a call without a template version.
     /// </summary>
     /// <remarks>
-    /// ⚠ Порожній знімок, а не <c>null</c> усередині: <c>ReferenceResolver</c>
-    /// вимагає знімок, і без нього посилання на комірку впало б винятком
-    /// замість того, щоб стати зауваженням. У діалекті методологій таких
-    /// посилань немає за побудовою, тож сюди резолвер не заглядає взагалі.
+    /// ⚠ An empty snapshot, not <c>null</c> inside: <c>ReferenceResolver</c>
+    /// requires a snapshot, and without it a cell reference would fail with an exception
+    /// instead of becoming a remark. In the methodology dialect there are no such
+    /// references by construction, so the resolver does not look here at all.
     /// </remarks>
     private static readonly TemplateVersionSnapshot Structureless = new(
         TemplateVersionId: 0,
@@ -73,10 +73,10 @@ public sealed class FormulaEngine(
             .SelectMany(s => s.Tables)
             .ToDictionary(t => t.Id);
 
-        // ⛔ Зауваження резолвінгу збираються тим самим обходом і повертаються
-        // разом: без них перевірки 2, 5 і 12 з `02b` §12 просто зникли б —
-        // нерезолвлене посилання проходило б публікацію і ставало б `#REF` у
-        // звіті через місяць.
+        // ⛔ Resolution remarks are collected by the same traversal and returned
+        // together: without them checks 2, 5 and 12 of `02b` §12 would simply vanish —
+        // an unresolved reference would pass publishing and become `#REF` in
+        // the report a month later.
         var diagnostics = new List<ExpressionDiagnostic>();
         var extractor = new DependencyExtractor(new ReferenceResolver(structure), new RangeExpander());
 
@@ -103,18 +103,18 @@ public sealed class FormulaEngine(
     {
         ArgumentNullException.ThrowIfNull(expression);
 
-        // Помилка обчислення — це ЗНАЧЕННЯ всередині ExpressionValue
-        // (#DIV/0, #REF, #VALUE), а не запис у Diagnostics: одна зіпсована
-        // комірка не валить перерахунок таблиці (02b §6.4).
+        // A calculation error is a VALUE inside ExpressionValue
+        // (#DIV/0, #REF, #VALUE), not an entry in Diagnostics: a single corrupted
+        // cell does not break the table recalculation (02b §6.4).
         //
-        // ⛔ Діалект береться з РОЗБОРУ, а не з параметра виклику: приймати й
-        // рахувати мусить одна мова. Доки обчислювач діалекту не знав,
-        // `POWER(2;3)` у методології рахувався вигаданим набором `02b` §8,
-        // хоча чинний рушій такого імені не знає (`Q-082`).
-        // ⛔ Арифметика береться за РЕЖИМОМ версії (`I.7`). Доти
-        // обчислювач був один і завжди `Strict`, тож `Legacy` рахував у
-        // `decimal` — і режим, який існує заради відтворення чисел,
-        // відтворював інші.
+        // ⛔ The dialect is taken from the PARSE, not from a call parameter: one language
+        // must accept and calculate. Until the evaluator knew the dialect,
+        // `POWER(2;3)` in a methodology was calculated by the invented `02b` §8 set,
+        // although the current engine does not know such a name (`Q-082`).
+        // ⛔ Arithmetic is taken by the version MODE (`I.7`). Until then
+        // there was one evaluator and it was always `Strict`, so `Legacy` calculated in
+        // `decimal` — and a mode that exists to reproduce numbers
+        // reproduced different ones.
 
         return new EvaluationResult(
             EvaluatorFor(mode).Evaluate(expression.Root, context, expression.Dialect), []);
@@ -128,8 +128,8 @@ public sealed class FormulaEngine(
         var graph = new DependencyGraph();
         foreach (var node in nodes)
         {
-            // ⚠ Самопосилання НЕ відсіюється: формула, що залежить від себе, —
-            // це цикл, і саме таким його має побачити публікація (ФВ-9.4).
+            // ⚠ Self-references are NOT filtered out: a formula that depends on itself
+            // is a cycle, and publishing must see it as such (FR-9.4).
             foreach (var dependency in node.DependsOnFormulaDefIds)
             {
                 graph.AddEdge(node.FormulaDefId, dependency);
@@ -142,8 +142,8 @@ public sealed class FormulaEngine(
             return result;
         }
 
-        // Формула без жодної залежності не має ребер і тому не потрапляє в
-        // граф. Її треба дописати в порядок: інакше вона просто не рахувалася б.
+        // A formula with no dependency at all has no edges and therefore does not get into the
+        // graph. It must be added to the order: otherwise it would simply not be calculated.
         var order = result.Order.ToList();
         var known = order.ToHashSet();
         foreach (var node in nodes.Where(n => known.Add(n.FormulaDefId)))

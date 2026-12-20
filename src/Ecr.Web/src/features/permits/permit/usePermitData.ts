@@ -12,23 +12,23 @@ import { permitKeys } from './permitQueries';
 import { createLimiter, PickerConcurrency } from './readLimiter';
 import { fieldsOf, loadRow, pickerKey, pickerLevel, type LoadedRow, type PermitField, type PickerData } from './model';
 
-// Ключі кешу й запити шапки — у `permitQueries.ts` (бюджет маршруту, D-132); реекспорт для наявних імпортів.
+// Cache keys and header queries — in `permitQueries.ts` (route budget, D-132); re-export for existing imports.
 export { permitKeys, usePermit, usePermitTypeDefinition, useUnitLabels } from './permitQueries';
 
-/** Сторінка читання рядків за раз: межа сервера — 500. */
+/** Page of row reading at a time: the server limit is 500. */
 const PageSize = 500;
 
-/** Спільний пул читань пікерів: усі `usePickerData` разом тримають у польоті не більше {@link PickerConcurrency} запитів. */
+/** Shared pool of picker reads: all `usePickerData` together keep in flight no more than {@link PickerConcurrency} requests. */
 export const pickerReads = createLimiter(PickerConcurrency);
 
-/** Запис пікера: id та підпис (для списку з `/rows` — `display`, для NAE — «номер · назва»). */
+/** Picker entry: id and label (for a list from `/rows` — `display`, for NAE — "number · name"). */
 export type PickRow = Pick<RegistryRow, 'id' | 'display'>;
 
 /**
- * Записи довідника ОДНОГО рівня (`GET …/entries?asOf=&level=`): перелік NAE у формі рядка — лише вузли джерела (`SRC`),
- * без регіонів, районів і майданчиків (людина 05.11: «має бути тільки nae»). Підпис — «<код> · <назва>».
+ * Entries of ONE level of a registry (`GET …/entries?asOf=&level=`): the NAE list in the row form — only source nodes (`SRC`),
+ * without regions, districts, and sites (person 05.11: "there should be only nae"). Label — "<code> · <name>".
  *
- * ⚠ Адреса без рядка запиту — окремим літералом: `EndpointCoverageTests` читає весь вміст між лапками як адресу.
+ * ⚠ The address without a query string — as a separate literal: `EndpointCoverageTests` reads the whole content between quotes as an address.
  */
 async function readEntriesOfLevel(
   code: string,
@@ -36,12 +36,12 @@ async function readEntriesOfLevel(
   run: <T>(task: () => Promise<T>) => Promise<T>,
 ): Promise<PickRow[]> {
   const baseUrl = `/api/v1/registries/${encodeURIComponent(code)}/entries`;
-  // ⛔ `asOf` обов'язковий для темпорального довідника (як і в `readAll`).
+  // ⛔ `asOf` is required for a temporal registry (as in `readAll`).
   const params = new URLSearchParams({ asOf: todayDateOnly(), level });
   const entries = await run(() => apiFetch<RegistryEntryDto[]>(`${baseUrl}?${params.toString()}`));
 
-  // ⚠ Код запису довідника з автокодом технічний; бізнес-номер NAE — поле `NaeCode`, яке віддає лише дерево (`naeCode`).
-  // Дерево потрібне лише для підпису: збій його читання не ховає варіанти — підпис падає назад на код запису.
+  // ⚠ The registry entry code with an auto-code is technical; the business NAE number is the `NaeCode` field, returned only by the tree (`naeCode`).
+  // The tree is needed only for the label: a failure to read it does not hide the options — the label falls back to the entry code.
   const naeCodes = new Map<number, string>();
   try {
     const tree = await run(() => getRegistryTree(code, false, ''));
@@ -49,7 +49,7 @@ async function readEntriesOfLevel(
       if (node.naeCode != null && node.naeCode !== '') naeCodes.set(node.id, node.naeCode);
     }
   } catch {
-    // підпис із коду запису
+    // label from the entry code
   }
 
   return entries
@@ -69,7 +69,7 @@ async function readAll(
   const rows: RegistryRow[] = [];
   let cursor: string | null = null;
   do {
-    // ⛔ `asOf` обов'язковий: реєстри темпоральні, без нього сервер відповідає `422 ECR-REQ-0422` (e2e-стенд 19.10).
+    // ⛔ `asOf` is required: registries are temporal, without it the server answers `422 ECR-REQ-0422` (e2e stand 19.10).
     const after: string | null = cursor;
     const page: Awaited<ReturnType<typeof getRegistryRows>> = await run(() =>
       getRegistryRows(code, {
@@ -85,7 +85,7 @@ async function readAll(
   return rows;
 }
 
-/** Усі рядки таблиці дозволу (прихований реєстр `PRM_…`, батько — дозвіл), перетворені на рядки таблиці. */
+/** All rows of the permit table (hidden registry `PRM_…`, parent — the permit), turned into table rows. */
 export function usePermitRows(registryCode: string, permitId: number, fields: readonly PermitField[], enabled: boolean) {
   const query = useQuery<RegistryRow[]>({
     queryKey: permitKeys.rows(registryCode, permitId),
@@ -100,15 +100,15 @@ export function usePermitRows(registryCode: string, permitId: number, fields: re
 }
 
 /**
- * Значення пікерів форми рядка й вставки: спільні реєстри та списки типу — рядки їхніх реєстрів, «таблиця цього
- * дозволу» — рядки сестринської таблиці. Читається лише коли форма відкрита (`enabled`).
+ * Values of the row form and paste pickers: shared registries and type lists — rows of their registries, "the table of this
+ * permit" — rows of the sibling table. Read only while the form is open (`enabled`).
  */
 export function usePickerData(permit: Permit, fields: readonly PermitField[], enabled: boolean) {
-  // ✎ no-hardcode-templates PR9b: дерево НАЕ — за роллю `nae.tree` (код дає сервер).
+  // ✎ no-hardcode-templates PR9b: the NAE tree — by role `nae.tree` (the code is given by the server).
   const systemCodes = useSystemRegistryCodes();
   const naeRegistryCode = systemRegistryCode(systemCodes.data, SystemRegistryRole.NaeTree);
-  // Без кодів не читаємо: стовпець НАЕ інакше прочитав би весь `/rows` (регіони, райони, майданчики), а пропонувати
-  // можна лише вузли джерела (людина 05.11). Сервер відмовив — пікери показують помилку (`failed`), не повний перелік.
+  // Without codes we do not read: the NAE column would otherwise read the whole `/rows` (regions, districts, sites), while only source nodes
+  // can be offered (person 05.11). The server refused — pickers show an error (`failed`), not the full list.
   const ready = enabled && systemCodes.isSuccess;
   const targets = useMemo(() => {
     const found = new Map<string, { key: string; code: string; parent: number | undefined; level: string | null }>();
@@ -134,7 +134,7 @@ export function usePickerData(permit: Permit, fields: readonly PermitField[], en
             enabled: ready,
           }
         : {
-            // Окремий ключ: `/entries?level=` не ділить кеш із повним `/rows` того самого реєстру.
+            // A separate key: `/entries?level=` does not share cache with the full `/rows` of the same registry.
             queryKey: permitKeys.levelList(target.code, target.level),
             queryFn: (): Promise<PickRow[]> => readEntriesOfLevel(target.code, target.level ?? '', pickerReads),
             enabled: ready,
@@ -142,7 +142,7 @@ export function usePickerData(permit: Permit, fields: readonly PermitField[], en
     ),
   });
 
-  // Без кодів запити вимкнені (стан «pending» назавжди) — це відмова (`failed`), а не очікування.
+  // Without codes the queries are disabled (state "pending" forever) — this is a refusal (`failed`), not waiting.
   const pending = enabled && (systemCodes.isPending || (ready && results.some((result) => result.isPending)));
   const failed = (enabled ? systemCodes.error : null) ?? results.find((result) => result.isError)?.error ?? null;
 
@@ -159,13 +159,13 @@ export function usePickerData(permit: Permit, fields: readonly PermitField[], en
       else shared[target.key] = labels;
     });
     return { sources: { shared, permitTables: tables }, ids };
-    // `results` — новий масив на кожен рендер; залежність — самі дані запитів.
+    // `results` — a new array on every render; the dependency — the query data itself.
   }, [targets, ...results.map((result) => result.data)]);
 
   return { data, pending, failed };
 }
 
-/** Стовпці таблиці за кодом з визначення типу (порожньо, поки визначення не прочитано). */
+/** Table columns by code from the type definition (empty until the definition is read). */
 export function useTableFields(type: PermitType | undefined, tableCode: string, units: ReadonlyMap<number, string>) {
   return useMemo<PermitField[]>(() => {
     const table = type?.tables.find((candidate) => candidate.code === tableCode);

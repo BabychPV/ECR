@@ -6,16 +6,16 @@ import { describe as describeViolations, findViolations } from '@/test/a11y';
 import { Shell, Themes, createScanClient, settleQueries } from '@/test/__tests__/a11yFixtures';
 
 /**
- * Нові панелі сторінки сповіщень — SMTP (`D-263`) і шаблони повідомлень (`CL-6`, `ФВ-12.4a`): axe без
- * блокуючих порушень в обох темах (`ФВ-14.16`).
+ * New panels of the notifications page — SMTP (`D-263`) and message templates (`CL-6`, `FR-12.4a`): axe without
+ * blocking violations in both themes (`FR-14.16`).
  *
- * ⚠ Маршрут `/admin/notifications` у наборі маршрутів (`accessibility.part3`) сканує ці панелі на
- * загальній заглушці мережі: SMTP там без збереженого пароля (поля входу не малюються), шаблони — без
- * адресатів і без помилки шаблону. Тут — саме ті стани, де нові вузли: пароль-поле з описом,
- * «очистити пароль», перелік адресатів, поле з помилкою (`aria-invalid` + опис), відмова читання.
+ * ⚠ The route `/admin/notifications` in the route set (`accessibility.part3`) scans these panels against a
+ * shared network stub: SMTP there has no stored password (the sign-in fields are not drawn), templates have no
+ * recipients and no template error. Here are exactly the states with new nodes: a password field with a description,
+ * "clear password", the recipient list, a field with an error (`aria-invalid` + description), a read failure.
  *
- * ⛔ Мутаційний доказ (локально, 2026-10-02): прибрати `label` у `TextInput` «smtp.testTo» → червоний
- * `critical · label` в обох темах; прибрати `label` у `Textarea` тіла шаблону → так само.
+ * ⛔ Mutation proof (local, 2026-10-02): remove `label` from the `TextInput` "smtp.testTo" → red
+ * `critical · label` in both themes; remove `label` from the template body `Textarea` → the same.
  */
 afterEach(() => {
   cleanup();
@@ -131,7 +131,7 @@ describe('Панелі сповіщень — axe без блокуючих по
     );
     await settleQueries(client);
 
-    // Стан, заради якого тест: поля входу і «очистити пароль» на екрані.
+    // The state this test exists for: the sign-in fields and "clear password" on screen.
     expect(container.querySelector('input[type="password"]')).not.toBeNull();
     expect(container.querySelectorAll('input[type="checkbox"]').length).toBeGreaterThanOrEqual(2);
 
@@ -149,7 +149,7 @@ describe('Панелі сповіщень — axe без блокуючих по
     );
     await settleQueries(client);
 
-    // ⚠ Адресати монтуються лише після мов і рядків — їхні запити стартують другою хвилею.
+    // ⚠ Recipients mount only after languages and strings — their requests start in the second wave.
     await waitFor(() => expect(container.querySelector('[data-notification-recipients="list"]')).not.toBeNull());
     await settleQueries(client);
 

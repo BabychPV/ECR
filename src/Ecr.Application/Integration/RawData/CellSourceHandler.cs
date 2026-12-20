@@ -345,7 +345,7 @@ public sealed class CellSourceHandler(
         if (RawDataQuery.Utc(fromUtc) is not { } from || RawDataQuery.Utc(toUtc) is not { } to)
         {
             throw RawDataQuery.Invalid(
-                "err.ECR-REQ-0422.cellSourceRangeBounds", "Діапазон перегляду з комірки — обидві межі: from і to.");
+                "err.ECR-REQ-0422.cellSourceRangeBounds", "A cell view range needs both bounds: from and to.");
         }
 
         if (from >= to)

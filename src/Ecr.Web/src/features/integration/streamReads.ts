@@ -2,14 +2,14 @@ import { apiFetch } from '@/api/client';
 import type { CalcSubjectList, CalcSubjectPipeline, CalcSubjectStream, CalcSubjectSyncState } from '@/features/calcSubjects/api';
 
 /**
- * Читання потоків розрахунку для екранів джерел (картки з'єднань, сторінка сутності, майстер PI).
+ * Reading calculation streams for source screens (connection cards, entity page, PI wizard).
  *
- * ⚠ Бюджет маршруту (D-132, 250 КБ gzip): імпорт `@/features/calcSubjects/api` з чанків маршруту «Джерела» виносив
- * модуль (і `streamModel`) з чанка маршруту «Зовнішні розрахунки» в спільний — +0,6 КБ, понад межу. Тут лише
- * типи (стираються) і ті самі адреси й ключі кешу.
+ * ⚠ Route budget (D-132, 250 KB gzip): importing `@/features/calcSubjects/api` from the "Sources" route chunks pulled
+ * the module (and `streamModel`) out of the "External calculations" route chunk into a shared one — +0.6 KB, over the limit. Here only
+ * types (erased) and the same addresses and cache keys.
  *
- * ⛔ Ключі мусять дорівнювати `streamKeys` (інакше скидання кешу після «Create» не дійде до екрана потоку) — сторож
- * `streamReads.test.ts` звіряє їх і адреси з `calcSubjects/api`.
+ * ⛔ The keys must equal `streamKeys` (otherwise a cache reset after "Create" will not reach the stream screen) — the guard
+ * `streamReads.test.ts` checks them and the addresses against `calcSubjects/api`.
  */
 export const streamReadKeys = {
   stream: (id: number) => ['calcSubjects', 'subject', id, 'stream'] as const,
@@ -25,7 +25,7 @@ export const readStream = (id: number): Promise<CalcSubjectStream> =>
 export const readPipeline = (id: number): Promise<CalcSubjectPipeline> =>
   apiFetch<CalcSubjectPipeline>(`/api/v1/calc-subjects/${String(id)}/pipeline`);
 
-/** Ланцюг без кроків — потік ще не налаштовано (`/stream` тоді дає 404). Як `isEmptyChain` у `streamModel`. */
+/** A chain with no steps — the stream is not configured yet (`/stream` then gives 404). Like `isEmptyChain` in `streamModel`. */
 export function chainIsEmpty(pipeline: CalcSubjectPipeline | undefined): boolean {
   return pipeline !== undefined && pipeline.steps.length === 0;
 }

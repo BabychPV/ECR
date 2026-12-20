@@ -10,28 +10,28 @@ import { typeEditorKeys } from '../typeEditorKeys';
 import { pickName } from './names';
 
 /**
- * Підтвердження «Remove table» (Permits, зведення PM-08b + PM-08c, кількості — PM-03b2). Видалення таблиці —
- * правка робочої копії (`removeTable`). Що в діалозі, залежить від стану:
+ * Confirmation of "Remove table" (Permits, consolidation PM-08b + PM-08c, counts — PM-03b2). Deleting a table is
+ * an edit of the working copy (`removeTable`). What is in the dialog depends on the state:
  *
- * 1. на таблицю посилається список іншої таблиці — не можна, діалог називає стовпці (кількості не питаємо);
- * 2. тип ніколи не публікувався або таблиця додана в цій чернетці й не збережена — дані в ній не можуть бути:
- *    звичайне підтвердження, запиту немає;
- * 3. тип має опубліковану версію, а таблиця вже збережена — клієнт питає `GET …/usage` (кількості ОПУБЛІКОВАНИХ
- *    таблиць) і, доки відповіді немає, кнопка вимкнена («Checking…»):
- *    a. таблиця опублікована — не можна: сервер відхилив би збереження `422 ECR-PRM-0422 tableRemoved`, тож
- *       показуємо ТОЙ САМИЙ текст каталогу + скільки дозволів і рядків лишаються недоторканими;
- *    b. таблиці немає серед опублікованих (її додано в чернетці нової версії) — можна: звичайне підтвердження
- *       і примітка, що жоден дозвіл не тримає в ній рядків;
- *    c. запит не вдався — діалог поводиться як до PM-03b2 (збережену таблицю опублікованого типу не видалити):
- *       без кількостей, але й без зайвої обіцянки.
+ * 1. another table's list references the table — not allowed, the dialog names the columns (we do not ask for counts);
+ * 2. the type was never published or the table was added in this draft and is not saved — there cannot be data in it:
+ *    a plain confirmation, no request;
+ * 3. the type has a published version and the table is already saved — the client asks `GET …/usage` (counts of PUBLISHED
+ *    tables) and, until there is a response, the button is disabled ("Checking…"):
+ *    a. the table is published — not allowed: the server would reject the save with `422 ECR-PRM-0422 tableRemoved`, so
+ *       we show the SAME catalog text + how many permits and rows remain untouched;
+ *    b. the table is not among the published ones (it was added in the draft of a new version) — allowed: a plain confirmation
+ *       and a note that no permit holds rows in it;
+ *    c. the request failed — the dialog behaves as before PM-03b2 (a saved table of a published type cannot be deleted):
+ *       without counts, but also without an extra promise.
  *
- * ⚠ Рішення «можна/не можна» в 3a/3b узяте з того, що знає сервер (склад опублікованої версії), а не з
- * припущення клієнта; правило сервера (`ValidateAgainstPublished`) не змінювалося.
+ * ⚠ The "allowed/not allowed" decision in 3a/3b is taken from what the server knows (the composition of the published version), not from
+ * a client assumption; the server rule (`ValidateAgainstPublished`) did not change.
  */
 export interface DeleteTableDialogProps {
-  /** Те, що знає сервер: `version` і збережений склад. */
+  /** What the server knows: `version` and the saved composition. */
   readonly type: PermitType;
-  /** Робоча копія (з правками, яких сервер ще не бачив). */
+  /** Working copy (with edits the server has not seen yet). */
   readonly draft: TypeDraft;
   readonly tableCode: string;
   readonly onRemove: (tableCode: string) => void;
@@ -44,7 +44,7 @@ export function DeleteTableDialog({ type, draft, tableCode, onRemove, onClose }:
   const saved = table !== undefined && type.tables.some((entry) => entry.code.toLowerCase() === table.code.toLowerCase());
   const asksUsage = table !== undefined && columns.length === 0 && saved && hasPublishedVersion(type);
 
-  // Свіжий запит на кожне відкриття: число з кешу минулого діалогу могло встигнути застаріти.
+  // A fresh request on every open: a number from the previous dialog's cache could have gone stale.
   const usage = useQuery({
     queryKey: typeEditorKeys.usage(type.code),
     queryFn: () => getPermitTypeUsage(type.code),
@@ -64,7 +64,7 @@ export function DeleteTableDialog({ type, draft, tableCode, onRemove, onClose }:
   let text: JSX.Element | string = confirmText;
   let blocked = false;
   let note: string | undefined;
-  // Кількості опублікованої таблиці — суть відмови (звичайний рядок); «нічого не втрачається» — лише уточнення.
+  // Counts of the published table are the essence of the refusal (a plain line); "nothing is lost" is only a clarification.
   let dim = true;
 
   if (columns.length > 0) {

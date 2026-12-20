@@ -1,48 +1,48 @@
 import type { NotificationRule } from '@/features/notifications/api';
 
-/** Подія матриці правил — рівно перелік сервера. */
+/** A rule-matrix event — exactly the server's list. */
 type EventKind = NotificationRule['eventKind'];
 
-/** Подія, текст якої живе в каталозі рядків і правиться адміністратором. */
+/** An event whose text lives in the string catalogue and is edited by the administrator. */
 export interface TemplatedEvent {
   readonly eventKind: EventKind;
-  /** Ключ теми листа в каталозі. */
+  /** Key of the email subject in the catalogue. */
   readonly subjectKey: string;
-  /** Ключ тіла листа в каталозі. */
+  /** Key of the email body in the catalogue. */
   readonly bodyKey: string;
-  /** Підстановки, які сервер заповнює в шаблоні цієї події (упорядковані ordinal). */
+  /** Substitutions the server fills in the template of this event (ordered by ordinal). */
   readonly placeholders: readonly string[];
   /**
-   * ✎ D-451: лист адресний — адресатів рахує сервер із доступу до аркуша (`SheetWorkflowNotifier`), а канал
-   * правила дає лише транспорт пошти. `undefined` — адресати каналу (ролі, `D-263`).
+   * ✎ D-451: the email is addressed — the server computes recipients from access to the sheet (`SheetWorkflowNotifier`), and the channel
+   * of the rule provides only the mail transport. `undefined` — channel recipients (roles, `D-263`).
    */
   readonly addressed?: 'sheetSubmitted' | 'sheetReturned' | 'sheetApproved';
 }
 
 /**
- * Підстановки, які сервер заповнює в шаблонах подій періоду (`PeriodStateJob.NotifyAsync`:
- * `{project}` — код проєкту, `{period}` — ключ і межі періоду). Будь-яка інша лишилася б у листі
- * фігурними дужками.
+ * Substitutions the server fills in period event templates (`PeriodStateJob.NotifyAsync`:
+ * `{project}` — project code, `{period}` — period key and bounds). Any other would remain in the email
+ * as curly braces.
  */
 export const TemplatePlaceholders = ['period', 'project'] as const;
 
 /**
- * ✎ D-451: підстановки листів аркуша (`SheetWorkflowNotifier.Args`): документ, аркуш, період, хто, коли (UTC),
- * посилання на аркуш за період; «повернуто» — ще й причина.
+ * ✎ D-451: substitutions of sheet emails (`SheetWorkflowNotifier.Args`): document, sheet, period, who, when (UTC),
+ * link to the sheet for the period; "returned" — also the reason.
  */
 const SheetPlaceholders = ['at', 'by', 'document', 'link', 'period', 'sheet'] as const;
 const SheetReturnedPlaceholders = ['at', 'by', 'document', 'link', 'period', 'reason', 'sheet'] as const;
 
 /**
- * Події з власним шаблоном листа (`AN-9`, `PeriodStateJob.NotifyAsync`; ✎ D-451 — листи аркуша,
+ * Events with their own email template (`AN-9`, `PeriodStateJob.NotifyAsync`; ✎ D-451 — sheet emails,
  * `SheetWorkflowNotifier`).
  *
- * ⛔ Перелік виписаний тут, а не зібраний із `eventKinds` сервера: решта подій (збої задач, збору,
- * експорту, партицій) іде ЗВЕДЕННЯМ збоїв (`NotificationJob`), і окремого шаблону з плейсхолдерами в
- * них немає. Показати для них порожню форму означало б пообіцяти правку, яка нічого не змінить.
+ * ⛔ The list is written out here, not assembled from the server's `eventKinds`: the remaining events (job failures, collection,
+ * export, partitions) go through the failure DIGEST (`NotificationJob`), and they have no separate template with
+ * placeholders. Showing an empty form for them would promise an edit that changes nothing.
  *
- * ⚠ Ключі — ті самі літерали, що передає сервер (`PeriodStateJob.cs`). Зміниться ключ там — цей
- * перелік покаже «шаблону немає в каталозі», а не мовчки правитиме мертвий рядок.
+ * ⚠ The keys are the same literals the server passes (`PeriodStateJob.cs`). If the key changes there, this
+ * list will show "the template is not in the catalogue", rather than silently editing a dead string.
  */
 export const TemplatedEvents = [
   {
@@ -57,7 +57,7 @@ export const TemplatedEvents = [
     bodyKey: 'notifications.periodGraceStarted.body',
     placeholders: TemplatePlaceholders,
   },
-  // ✎ D-451: ключі — ті самі літерали, що `SheetWorkflowNotifier` (SubmittedSubjectKey…).
+  // ✎ D-451: keys — the same literals as `SheetWorkflowNotifier` (SubmittedSubjectKey…).
   {
     eventKind: 'SheetSubmitted',
     subjectKey: 'notifications.sheetSubmitted.subject',
@@ -72,7 +72,7 @@ export const TemplatedEvents = [
     placeholders: SheetReturnedPlaceholders,
     addressed: 'sheetReturned',
   },
-  // ✎ b50: лист супервізору після остаточного затвердження (`SheetWorkflowNotifier.ApprovedSubjectKey`…).
+  // ✎ b50: email to the supervisor after final approval (`SheetWorkflowNotifier.ApprovedSubjectKey`…).
   {
     eventKind: 'SheetApproved',
     subjectKey: 'notifications.sheetApproved.subject',
@@ -83,15 +83,15 @@ export const TemplatedEvents = [
 ] as const satisfies readonly TemplatedEvent[];
 
 /**
- * Набір плейсхолдерів тексту — без повторів, упорядкований.
+ * The set of placeholders of a text — without repeats, ordered.
  *
- * ⚠ Рівно правило сервера (`UiStringResolver.Placeholders`, шаблон `\{(\w+)\}`, порядок ordinal):
- * інакше клієнт пропустив би те, що сервер відхилить `422`, або навпаки.
+ * ⚠ Exactly the server's rule (`UiStringResolver.Placeholders`, pattern `\{(\w+)\}`, ordinal order):
+ * otherwise the client would let through what the server rejects with `422`, or vice versa.
  *
- * ⛔ L9-31: `\w` у .NET — ЮНІКОДНИЙ (`[\p{L}\p{Mn}\p{Nd}\p{Pc}]`), у JS — лише `[A-Za-z0-9_]`.
- * Доти `{період}` клієнт плейсхолдером не вважав (ні «невідомий», ні розбіжність набору), а сервер
- * вважав — і відповідав `422`, або лист ішов із фігурними дужками. Тому клас виписано явно з
- * прапорцем `u`. Порядок ordinal — порівняння кодових одиниць UTF-16, як `StringComparer.Ordinal`.
+ * ⛔ L9-31: `\w` in .NET is UNICODE (`[\p{L}\p{Mn}\p{Nd}\p{Pc}]`), in JS — only `[A-Za-z0-9_]`.
+ * Until then the client did not consider `{період}` a placeholder (neither "unknown" nor a set mismatch), while the server
+ * did — and answered `422`, or the email went out with curly braces. So the class is written out explicitly with
+ * the `u` flag. Ordinal order is a comparison of UTF-16 code units, like `StringComparer.Ordinal`.
  */
 export function placeholdersOf(text: string): string[] {
   const found = new Set<string>();
@@ -103,7 +103,7 @@ export function placeholdersOf(text: string): string[] {
   return [...found].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
-/** Чому текст шаблону не можна зберегти; `null` — можна. */
+/** Why the template text cannot be saved; `null` — it can. */
 export type TemplateProblem =
   | { readonly kind: 'empty' }
   | { readonly kind: 'unknownPlaceholder'; readonly names: string[] }
@@ -114,17 +114,17 @@ export type TemplateProblem =
     };
 
 /**
- * Перевірка одного поля шаблону до запису.
+ * Validation of one template field before saving.
  *
- * ⛔ Мова за замовчуванням — еталон: порожньою вона бути не може (лист без теми), а
- * плейсхолдери в ній мусять бути з тих, що сервер заповнює. Мова перекладу може бути
- * порожньою — це «зняти переклад», лист піде мовою за замовчуванням; непорожня мусить нести
- * РІВНО набір еталона — те саме правило, яким сервер відповідає `422 placeholderMismatch`.
+ * ⛔ The default language is the reference: it cannot be empty (an email without a subject), and
+ * its placeholders must be among those the server fills in. A translation language may be
+ * empty — that means "remove the translation", the email will go out in the default language; a non-empty one must carry
+ * EXACTLY the reference set — the same rule the server answers `422 placeholderMismatch` with.
  *
- * @param value Введений текст.
- * @param reference Текст мовою за замовчуванням.
- * @param isDefault Чи редагується мова за замовчуванням.
- * @param allowed Підстановки події (✎ D-451: у кожної події свій набір; за замовчуванням — події періоду).
+ * @param value The entered text.
+ * @param reference The text in the default language.
+ * @param isDefault Whether the default language is being edited.
+ * @param allowed The event's substitutions (✎ D-451: each event has its own set; by default — period events).
  */
 export function templateProblem(
   value: string,

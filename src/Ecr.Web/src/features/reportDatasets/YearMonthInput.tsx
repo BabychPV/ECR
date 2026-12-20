@@ -2,10 +2,10 @@ import type { JSX } from 'react';
 import { TextInput, type TextInputProps } from '@mantine/core';
 
 /**
- * Місяць у вигляді `ррррмм` (202601): лише цифри, щонайбільше шість; порожнє поле — `null` («межа відкрита»).
+ * A month as `yyyymm` (202601): digits only, at most six; an empty field — `null` («the bound is open»).
  *
- * ⚠ Не `NumberInput`: заради двох-трьох полів він додавав маршруту редактора ~8 КБ gzip і виводив його за бюджет
- * D-132. Чи число справді є місяцем (`isYearMonth`), перевіряє викликач — він же показує помилку.
+ * ⚠ Not `NumberInput`: for the sake of two or three fields it added ~8 KB gzip to the editor route and took it over the
+ * D-132 budget. Whether the number really is a month (`isYearMonth`) is checked by the caller — it also shows the error.
  */
 export function YearMonthInput({
   value,

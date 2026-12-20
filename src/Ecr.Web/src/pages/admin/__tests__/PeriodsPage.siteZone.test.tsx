@@ -8,15 +8,15 @@ import { testTheme } from '@/test/render';
 import { openPeriodDetails } from './periodDetailsOpen';
 
 /**
- * `X-34`/`F-20`: дати періодів на `/admin/periods` показувалися в поясі
- * БРАУЗЕРА: 202601 проєкту на `Asia/Aqtau` — як «Dec 31, 2025 — Mar 16, 2026»,
- * «Grace until: Feb 14, 9:00 PM» при справжньому 15.02 00:00 +05, а квартал
+ * `X-34`/`F-20`: the period dates on `/admin/periods` were shown in the BROWSER's
+ * time zone: project 202601 on `Asia/Aqtau` as "Dec 31, 2025 — Mar 16, 2026",
+ * "Grace until: Feb 14, 9:00 PM" while the real value is 15.02 00:00 +05, and the quarter
  * 202504 — «April 2025».
  *
- * ⚠ Пояс проєкту в тесті — `Pacific/Kiritimati` (+14:00): північ там — це
- * ПОПЕРЕДНЯ доба в будь-якому поясі машини, де ганяються тести (UTC, Київ,
- * Актау). Тобто мутація «форматувати без `timeZone`» дає інший день у КОЖНОМУ
- * середовищі, а не лише в «зручному».
+ * ⚠ The project time zone in the test is `Pacific/Kiritimati` (+14:00): midnight there is the
+ * PREVIOUS day in any time zone of the machine the tests run on (UTC, Kyiv,
+ * Aqtau). So the mutation "format without `timeZone`" gives a different day in EVERY
+ * environment, not only in a "convenient" one.
  */
 
 const Zone = 'Pacific/Kiritimati';
@@ -34,7 +34,7 @@ function calendarOf(periodKind: 'Monthly' | 'Quarterly') {
         periodKey: periodKind === 'Monthly' ? 202601 : 202504,
         year: periodKind === 'Monthly' ? 2026 : 2025,
         sequence: periodKind === 'Monthly' ? 1 : 4,
-        // Моменти майданчика, як їх віддає сервер (`ToSite`, зі зсувом).
+        // Site moments as the server returns them (`ToSite`, with an offset).
         startsAt: '2026-01-01T00:00:00+14:00',
         endsAt: '2026-03-17T00:00:00+14:00',
         state: 'Open',
@@ -81,7 +81,7 @@ function show(): void {
   );
 }
 
-/** Текст без нерозривних пробілів ICU (`Intl` ставить U+202F перед AM/PM). */
+/** Text without ICU non-breaking spaces (`Intl` puts U+202F before AM/PM). */
 const norm = (text: string | null | undefined): string => (text ?? '').replace(/[  ]/g, ' ');
 
 afterEach(() => {
@@ -96,14 +96,14 @@ describe('PeriodsPage: межі періодів — у поясі майдан�
     const times = await screen.findAllByText((_, el) => el?.tagName === 'TIME', {}, { timeout: 20_000 });
     const shown = times.map((el) => norm(el.textContent));
 
-    // ✎ Period clarity: у рядку ОДНА дата — ні початку, ні «Grace until».
+    // ✎ Period clarity: the row has ONE date — neither the start nor "Grace until".
     expect(shown).toHaveLength(1);
 
-    // ⛔ Мутація «форматувати в поясі браузера» (старий `<Timestamp>`) дає інший день у будь-якому поясі машини;
-    // блокування — північ 17.03 майданчика.
+    // ⛔ The mutation "format in the browser time zone" (the old `<Timestamp>`) gives a different day in any machine time zone;
+    // the lock is midnight of 17.03 at the site.
     expect(shown[0]).toBe('Mar 17, 2026, 12:00 AM');
 
-    // Точний момент сервера — у розмітці, без змін.
+    // The exact server moment is in the markup, unchanged.
     expect(times[0]?.getAttribute('dateTime')).toBe('2026-03-17T00:00:00+14:00');
   });
 
@@ -140,11 +140,11 @@ describe('PeriodsPage: межі періодів — у поясі майдан�
 describe('siteMomentText: настінний час — за зсувом, який порахував сервер', () => {
   it('база поясів браузера й сервера розходиться — межа однаково 1 січня', () => {
     /*
-     * ⛔ Зміряно живцем: `Asia/Almaty` у свіжому ICU — +05:00, у базі поясів
-     * Windows-сервера без оновлення 2024 року (F-4) — +06:00. Рядки нижче —
-     * СТРОКИ ВІДПОВІДІ сервера, а не залежність тесту від бази поясів цієї
-     * машини: вони однакові скрізь. Мутація «форматувати через `Intl` у поясі
-     * проєкту» дає тут «Dec 31, 2024».
+     * ⛔ Measured live: `Asia/Almaty` in fresh ICU is +05:00, in the time zone database of a
+     * Windows server without the 2024 update (F-4) it is +06:00. The strings below are
+     * the server RESPONSE STRINGS, not a dependency of the test on this
+     * machine's time zone database: they are the same everywhere. The mutation "format via `Intl` in the
+     * project time zone" gives "Dec 31, 2024" here.
      */
     expect(siteMomentText('2025-01-01T00:00:00+06:00', 'Asia/Almaty', true)).toBe('Jan 1, 2025');
     expect(siteMomentText('2025-05-15T00:00:00+06:00', 'Asia/Almaty', true, true)).toBe('May 14, 2025');

@@ -7,18 +7,18 @@ using Microsoft.EntityFrameworkCore;
 namespace Ecr.Infrastructure.Persistence;
 
 /// <summary>
-/// Спільні частини передфільтра «хто може затвердити поданий аркуш»: картка документа (<see cref="StepApproverStore"/>,
-/// один документ) і кампанія (<see cref="CampaignDocumentStore"/>, сторінка документів) складають кандидатів з тих
-/// самих виразів, тож правило одне.
+/// Shared parts of the "who can approve a submitted sheet" pre-filter: the document card (<see cref="StepApproverStore"/>,
+/// one document) and the campaign (<see cref="CampaignDocumentStore"/>, the documents page) assemble candidates from the same
+/// expressions, so there is one rule.
 /// </summary>
 /// <remarks>
-/// ⛔ Носій ролі кроку — грант не нижче <c>Approve</c>, не Deny, на ПРОЄКТ документа АБО на один із поданих аркушів
-/// (<see cref="ResourceKind.Sheet"/>); учасник документа — надання рівня <c>Approve</c> (зріз аркуша, період, строк);
-/// режим власника — ролі з <c>ApproveAny</c> і <c>ViewAll</c>. Область ролі, заборони й вікна доступу — справа рішення.
+/// ⛔ A step role holder — a grant of at least <c>Approve</c>, not Deny, on the document's PROJECT OR on one of the submitted sheets
+/// (<see cref="ResourceKind.Sheet"/>); a document participant — an <c>Approve</c>-level grant (sheet slice, period, term);
+/// owner mode — roles with <c>ApproveAny</c> and <c>ViewAll</c>. The role scope, denies and access windows are a matter of the decision.
 /// </remarks>
 internal static class ApproverCandidateQueries
 {
-    /// <summary>Не-Deny гранти рівня ≥ Approve на будь-який із проєктів або аркушів.</summary>
+    /// <summary>Non-Deny grants of level ≥ Approve on any of the projects or sheets.</summary>
     public static IQueryable<ResourceGrant> ApproveGrants(
         EcrDbContext db, IReadOnlyCollection<int> projectIds, IReadOnlyCollection<int> sheetIds)
         => db.ResourceGrants.AsNoTracking()
@@ -27,8 +27,8 @@ internal static class ApproverCandidateQueries
                             || (g.ResourceKind == ResourceKind.Sheet && sheetIds.Contains(g.ResourceId))));
 
     /// <summary>
-    /// Надання учасникам рівня Approve на документи, чинні в періоді й зараз. Зріз аркуша (<c>SheetCode</c>: <c>null</c> —
-    /// усі аркуші, інакше — код ПОДАНОГО аркуша) звіряє викликач.
+    /// Grants to participants of the Approve level on documents, valid in the period and now. The sheet slice (<c>SheetCode</c>: <c>null</c> —
+    /// all sheets, otherwise — the code of the SUBMITTED sheet) is matched by the caller.
     /// </summary>
     public static IQueryable<EditAssignment> ApproveAssignments(
         EcrDbContext db, IReadOnlyCollection<long> documentIds, int periodKey, DateTime utcNow)
@@ -38,7 +38,7 @@ internal static class ApproverCandidateQueries
                          && (ea.PeriodKeyValue == null || ea.PeriodKeyValue == periodKey)
                          && (ea.ExpiresAt == null || ea.ExpiresAt > utcNow));
 
-    /// <summary>Ролі суперкористувача режиму власника: <c>ApproveAny</c> ∧ <c>ViewAll</c>.</summary>
+    /// <summary>Owner-mode superuser roles: <c>ApproveAny</c> ∧ <c>ViewAll</c>.</summary>
     public static IQueryable<int> SupervisorRoleIds(EcrDbContext db)
         => db.RolePermissions.AsNoTracking()
             .Where(rp => rp.PermissionCode == Application.Security.AccessProfile.ApproveAnyPermission
@@ -47,12 +47,12 @@ internal static class ApproverCandidateQueries
             .Select(rp => rp.RoleId);
 
     /// <summary>
-    /// ✎ b28 (огляд R3, AC-2): ГРУБИЙ фільтр дат у SQL — «сьогодні» в будь-якому поясі (UTC−12…UTC+14) лежить у
-    /// [дата UTC − 1; дата UTC + 1]. Призначення, чий (включний) кінець не пізніше дати UTC − 2 або початок не раніше
-    /// дати UTC + 2, не діє ніде й не переноситься з бази. Точне правило (доба в поясі проєкту, <c>RoleValidityCalendar</c>)
-    /// — у викликача.
+    /// ✎ b28 (review R3, AC-2): a COARSE date filter in SQL — "today" in any time zone (UTC−12…UTC+14) lies in
+    /// [UTC date − 1; UTC date + 1]. An assignment whose (inclusive) end is no later than UTC date − 2 or start no earlier than
+    /// UTC date + 2 is in effect nowhere and is not carried over from the database. The exact rule (a day in the project time zone, <c>RoleValidityCalendar</c>)
+    /// — is the caller's.
     /// </summary>
-    /// <param name="utcNow">Момент (UTC).</param>
+    /// <param name="utcNow">The moment (UTC).</param>
     public static (DateOnly LastExpired, DateOnly FirstNotYet) CoarseToday(DateTime utcNow)
     {
         var today = DateOnly.FromDateTime(utcNow);

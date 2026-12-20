@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { allChecked, applyCheck, checkedInOrder, NoChecked, pruneChecked, setChecked } from '../columnChecks';
 import { moveColumns, removeColumn, removeColumns, specFromTable, type DatasetSourceSchema, type DatasetSpec } from '../draftModel';
 
-/** integ-rds-bulk-columns: чиста логіка масового вибору, видалення й переміщення колонок набору. */
+/** integ-rds-bulk-columns: pure logic of bulk selection, deletion and moving of dataset columns. */
 const ref = { templateCode: 'T', sheetCode: 'S', tableCode: 'W', shape: 'Wide' as const };
 
 function schemaOf(count: number): DatasetSourceSchema {

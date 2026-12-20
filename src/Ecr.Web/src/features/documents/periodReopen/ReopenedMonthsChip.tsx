@@ -7,21 +7,21 @@ import { untilTextInZone } from '@/shared/siteMoment';
 import { reopenedRanges, type ReopenedMonth } from './reopenedRanges';
 
 export interface ReopenedMonthsChipProps {
-  /** Діючі винятки «місяць відкрито для документа» (`reopenedPeriods` картки, за зростанням). */
+  /** Active exceptions «month reopened for the document» (`reopenedPeriods` of the card, ascending). */
   readonly periods: readonly ReopenedMonth[];
   readonly timeZoneId?: string | null | undefined;
 }
 
 /**
- * ✎ b14 doc-notices-compact (людина 25.11, doc 96 після перевідкриття січ–вер): замість банера-списку з 9 рядків над
- * сіткою — ОДИН чип у шапці: «Reopened: Jan–Sep 2026 · until Nov 25, 11:59 PM». Суміжні місяці з однаковим строком —
- * діапазон, різні строки — кілька діапазонів через «;».
+ * ✎ b14 doc-notices-compact (human 25.11, doc 96 after reopening Jan–Sep): instead of a banner-list of 9 rows above
+ * the grid — ONE chip in the header: «Reopened: Jan–Sep 2026 · until Nov 25, 11:59 PM». Adjacent months with the same deadline —
+ * a range, different deadlines — several ranges separated by «;».
  *
- * ✎ D-584 (AC-2, людина 28.11: під чипом знову 9 однакових рядків «<місяць> is reopened … until Nov 28, 11:59 PM»):
- * підказка більше не перелічує місяці. Клік — коротке пояснення: ОДИН рядок на діапазон; по-місячний перелік — лише
- * за «Show each month (N)». Опис для читалки — ті самі рядки діапазонів.
+ * ✎ D-584 (AC-2, human 28.11: under the chip again 9 identical rows «<month> is reopened … until Nov 28, 11:59 PM»):
+ * the hint no longer lists the months. A click — a short explanation: ONE row per range; the per-month list — only
+ * behind «Show each month (N)». The description for the reader — the same range rows.
  *
- * ⚠ Висота — висота бейджа (не зсуває сітку). Порожній перелік — чипа немає.
+ * ⚠ The height is the badge height (does not shift the grid). An empty list — no chip.
  */
 export function ReopenedMonthsChip({ periods, timeZoneId }: ReopenedMonthsChipProps): JSX.Element | null {
   const summaryId = useId();
@@ -99,7 +99,7 @@ export function ReopenedMonthsChip({ periods, timeZoneId }: ReopenedMonthsChipPr
         </Stack>
       </Popover.Dropdown>
     </Popover>
-      {/* Опис чипа для читалки — рядки діапазонів (не по-місячний перелік). */}
+      {/* Chip description for the reader — the range rows (not a per-month list). */}
       <span id={summaryId} hidden>
         {rangeTexts.join('; ')}
       </span>

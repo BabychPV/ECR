@@ -10,10 +10,10 @@ import { showDone } from '@/shared/ui/notify';
 import { useDebouncedFilter } from '@/shared/ui/useDebouncedFilter';
 import { isJobTimeText, jobWindowsKey, previewJobWindow, saveJobWindow, type JobWindowPreview, type JobWindowView } from './jobWindowsApi';
 
-/** Найдовша причина, яку приймає сервер (`JobWindowHandlers.MaxReasonLength`). */
+/** The longest reason the server accepts (`JobWindowHandlers.MaxReasonLength`). */
 const ReasonMaxLength = 300;
 
-/** Що зміниться: наступний запуск, довжина вікна, перетин із вікнами викладки (попередження, не відмова). */
+/** What will change: the next run, the window length, the overlap with the layout windows (a warning, not a refusal). */
 function Preview({ preview }: { readonly preview: JobWindowPreview }): JSX.Element {
   const hours = Math.floor(preview.lengthMinutes / 60);
   const minutes = preview.lengthMinutes % 60;
@@ -38,9 +38,9 @@ function Preview({ preview }: { readonly preview: JobWindowPreview }): JSX.Eleme
 }
 
 /**
- * ✎ integ-job-windows-screen: зміна часу задачі — поле у формі виду задачі (`HH:mm-HH:mm` чи `HH:mm`), перегляд наслідків
- * живцем (наступний запуск, довжина, перетин із вікнами викладки — попередження), ОБОВ'ЯЗКОВА причина (журнал безпеки).
- * Той самий прийом, що «System default…» вікна проєктів.
+ * ✎ integ-job-windows-screen: changing a job time - a field in the job-type form (`HH:mm-HH:mm` or `HH:mm`), a live preview of the consequences
+ * (the next run, the length, the overlap with the layout windows - a warning), a MANDATORY reason (the security log).
+ * The same technique as "System default…" of the projects window.
  */
 export function JobWindowDialog({
   job,
@@ -54,7 +54,7 @@ export function JobWindowDialog({
   const [value, setValue] = useState('');
   const [reason, setReason] = useState('');
 
-  // Поля — з чинного значення при кожному відкритті.
+  // The fields - from the current value on every opening.
   useEffect(() => {
     if (job === null) return;
     setValue(job.value);
@@ -76,7 +76,7 @@ export function JobWindowDialog({
   });
 
   const save = useMutation({
-    // Відмову показує банер діалогу — глобальний тост її не дублює.
+    // The failure is shown by the dialog banner - the global toast does not duplicate it.
     meta: { handled: true },
     mutationFn: (input: { code: string; value: string; reason: string }) => saveJobWindow(input.code, input.value, input.reason),
     onSuccess: async () => {
@@ -154,7 +154,7 @@ export function JobWindowDialog({
               loading={saving}
               data-dialog-primary
               onClick={() => {
-                // ⛔ B149 (KIT §6.9): кнопка закритого `Modal` нічого не міняє; і один запит за раз.
+                // ⛔ B149 (KIT §6.9): the button of a closed `Modal` changes nothing; and one request at a time.
                 if (job === null || save.isPending || disabledReason !== null) return;
                 save.mutate({ code: job.code, value: trimmed, reason: reason.trim() });
               }}

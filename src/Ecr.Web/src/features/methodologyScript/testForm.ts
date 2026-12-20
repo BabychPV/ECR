@@ -9,11 +9,11 @@ import {
 } from './testCases';
 
 /**
- * Помічники структурованої форми тесту (без UI): код, значення полів, перевірка
- * перед збереженням. Серіалізація в `inputJson`/`expectedJson` — `testCases.ts`.
+ * Helpers of the structured test form (no UI): code, field values, validation
+ * before saving. Serialization into `inputJson`/`expectedJson` is in `testCases.ts`.
  */
 
-/** Код тесту: латиниця, цифри, підкреслення; з літери (як `EcrCode` на сервері). */
+/** Test code: Latin letters, digits, underscore; starting with a letter (like `EcrCode` on the server). */
 export const TestCodePattern = /^[A-Za-z][A-Za-z0-9_]*$/;
 
 export type TestFormIssue =
@@ -25,14 +25,14 @@ export type TestFormIssue =
   | 'expectedNotNumber'
   | 'toleranceInvalid';
 
-/** Рядок очікування у формі: значення — текст, поки людина друкує. */
+/** Expectation row in the form: the value is text while the person types. */
 export interface ExpectedRow {
   readonly output: string;
   readonly substanceEntryId: number | null;
   readonly text: string;
 }
 
-/** Наступний вільний код `TEST_<n>`. */
+/** Next free code `TEST_<n>`. */
 export function suggestTestCode(existing: readonly string[]): string {
   const taken = new Set(existing.map((code) => code.toUpperCase()));
   for (let n = existing.length + 1; ; n++) {
@@ -41,7 +41,7 @@ export function suggestTestCode(existing: readonly string[]): string {
   }
 }
 
-/** Порожня форма для нового тесту. */
+/** Empty form for a new test. */
 export function emptyTestForm(periodKey: number | null): TestCaseForm {
   return {
     period: periodKey ?? 0,
@@ -54,7 +54,7 @@ export function emptyTestForm(periodKey: number | null): TestCaseForm {
   };
 }
 
-/** Текст поля → значення: порожнє — «немає», число (кома або крапка) — число, інакше рядок. */
+/** Field text → value: empty means "none", a number (comma or dot) a number, otherwise a string. */
 export function parseValueText(text: string): number | string | null {
   const trimmed = text.trim();
   if (trimmed === '') return null;
@@ -65,12 +65,12 @@ export function parseValueText(text: string): number | string | null {
   return trimmed;
 }
 
-/** Значення поля → текст у клітинці. */
+/** Field value → text in the cell. */
 export function valueText(value: number | string | null): string {
   return value === null ? '' : String(value);
 }
 
-/** Очікування форми → рядки з текстом значення. */
+/** Form expectations → rows with value text. */
 export function expectedRowsOf(expected: readonly TestExpectedValue[]): ExpectedRow[] {
   return expected.map((item) => ({
     output: item.output,
@@ -79,13 +79,13 @@ export function expectedRowsOf(expected: readonly TestExpectedValue[]): Expected
   }));
 }
 
-/** Текст очікування → число; `null` — не число. */
+/** Expectation text → number; `null` means not a number. */
 export function parseExpectedText(text: string): number | null {
   const value = parseValueText(text);
   return typeof value === 'number' ? value : null;
 }
 
-/** Рядки очікувань → значення форми (рядки без виходу чи з нечисловим текстом пропускаються). */
+/** Expectation rows → form values (rows without an output or with non-numeric text are skipped). */
 export function expectedFromRows(rows: readonly ExpectedRow[]): TestExpectedValue[] {
   const result: TestExpectedValue[] = [];
   for (const row of rows) {
@@ -102,12 +102,12 @@ export function expectedFromRows(rows: readonly ExpectedRow[]): TestExpectedValu
   return result;
 }
 
-/** Входи без значення не потрапляють у тест: порожнє поле — «не задано», а не нуль. */
+/** Inputs without a value do not enter the test: an empty field means "not set", not zero. */
 export function filledInputs(inputs: readonly TestInputField[]): TestInputField[] {
   return inputs.filter((input) => input.name.trim() !== '' && input.value !== null);
 }
 
-/** Що не так із формою; порожній перелік — можна зберігати. */
+/** What is wrong with the form; an empty list means it can be saved. */
 export function validateTestForm(args: {
   readonly code: string;
   readonly isNew: boolean;
@@ -136,7 +136,7 @@ export function validateTestForm(args: {
   return issues;
 }
 
-/** Форма → поля тесту для `PUT …/tests/{code}`. */
+/** Form → test fields for `PUT …/tests/{code}`. */
 export function testFormToJson(form: TestCaseForm, expectedRows: readonly ExpectedRow[]): TestCaseJson {
   const saved = serializeTestCase({
     ...form,

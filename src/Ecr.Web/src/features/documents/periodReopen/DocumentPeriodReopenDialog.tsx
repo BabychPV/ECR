@@ -13,26 +13,26 @@ import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { showDone } from '@/shared/ui/notify';
 import { postDocumentPeriodReopen } from './api';
 
-/** Найбільша довжина причини — як `DocumentPeriodReopen.MaxReasonLength` на сервері. */
+/** Maximum reason length — as `DocumentPeriodReopen.MaxReasonLength` on the server. */
 export const ReopenReasonMaxLength = 400;
 
 export interface DocumentPeriodReopenDialogProps {
   readonly documentId: number;
   readonly periodKey: number;
-  /** Строк за замовчуванням із сервера — кінець доби майданчика (UTC, ISO). */
+  /** Default deadline from the server — end of the site's day (UTC, ISO). */
   readonly defaultOpenUntil: string;
-  /** Пояс майданчика (IANA) для строку в тості; без нього — пояс браузера (✎ AN-178). */
+  /** Site zone (IANA) for the deadline in the toast; without it — the browser zone (✎ AN-178). */
   readonly timeZoneId?: string | null | undefined;
   readonly onClose: () => void;
 }
 
 /**
- * Діалог «Reopen January 2026 for this document…» (приймальна 08.11 (i1)): причина обов'язкова, «Open until» — за
- * замовчуванням кінець доби майданчика; текст прямо каже, що відкривається лише цей документ, а решта лишається
- * закритою.
+ * The "Reopen January 2026 for this document…" dialog (acceptance 08.11 (i1)): the reason is required, "Open until" — by
+ * default the end of the site's day; the text states directly that only this document is opened, and the rest stays
+ * closed.
  *
- * ⚠ Окремим чанком (`D-132`) разом із `@mantine/dates` і його стилями — сторінка документа їх не несе.
- * ⚠ Час — у поясі браузера (поле показує й надсилає момент; сервер зберігає UTC).
+ * ⚠ A separate chunk (`D-132`) together with `@mantine/dates` and its styles — the document page does not carry them.
+ * ⚠ Time — in the browser zone (the field shows and sends a moment; the server stores UTC).
  */
 export function DocumentPeriodReopenDialog({
   documentId,
@@ -56,17 +56,17 @@ export function DocumentPeriodReopenDialog({
         openUntil: until === null ? null : until.toISOString(),
       }),
     onSuccess: async (view) => {
-      // Стан винятку, документ (його ключі — під тим самим префіксом) і зрізи: сітка стає редагованою.
-      // ✎ debt-1109 i4-P3: і вкладка Periods (календар і перелік винятків `projectDocumentReopensKey` — обидва під
-      // префіксом `['periods']`): без цього повернення на Periods показувало місяць просто «Locked» до перезавантаження.
-      // Проєкту документа діалог не знає, тож префікс без нього — перечитуються лише змонтовані календарі.
+      // Exception state, the document (its keys are under the same prefix) and slices: the grid becomes editable.
+      // ✎ debt-1109 i4-P3: and the Periods tab (the calendar and the exceptions list `projectDocumentReopensKey` — both under the
+      // prefix `['periods']`): without this, returning to Periods showed the month as plain "Locked" until reload.
+      // The dialog does not know the document's project, so the prefix without it — only mounted calendars are re-read.
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.document.ofDocument(documentId) }),
         queryClient.invalidateQueries({ queryKey: queryKeys.slices.all() }),
         queryClient.invalidateQueries({ queryKey: ['periods'] }),
       ]);
-      // ✎ AN-178: строк — у поясі майданчика з правилом кінця доби (`untilTextInZone`), як банер і смуга місяців;
-      // доти — `formatDateTime` у поясі браузера: той самий строк у тості й банері читався по-різному.
+      // ✎ AN-178: the deadline — in the site zone with the end-of-day rule (`untilTextInZone`), like the banner and the month strip;
+      // before that — `formatDateTime` in the browser zone: the same deadline in the toast and the banner read differently.
       showDone(t('document.reopen.done', { period, until: untilTextInZone(view.openUntil, timeZoneId) }));
       onClose();
     },

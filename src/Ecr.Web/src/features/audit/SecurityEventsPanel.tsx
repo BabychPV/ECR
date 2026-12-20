@@ -24,16 +24,16 @@ import { AuditChangedAt } from './AuditChangedAt';
 import './auditTable.css';
 
 /**
- * «Details» події: читабельний текст першим рядком, технічні ідентифікатори (задача, GUID) — другим, приглушеним
- * (✎ P-1124-4); повний JSON — у підказці.
+ * «Details» of an event: readable text on the first line, technical identifiers (job, GUID) on the second, muted
+ * (✎ P-1124-4); the full JSON is in the tooltip.
  */
 function SecurityDetails({ raw }: { raw: string | null | undefined }): JSX.Element {
   const view = auditDetails(raw);
 
   return (
     <>
-      {/* ✎ debt-1109 x10: читабельні пари замість сирого JSON; точне значення — у підказці. */}
-      {/* ✎ AC-3 (C-10): список «назва — значення» із назвами словами, а не рядок `key: value · key: value`. */}
+      {/* ✎ debt-1109 x10: readable pairs instead of raw JSON; the exact value is in the tooltip. */}
+      {/* ✎ AC-3 (C-10): a «name — value» list with names in words, not a `key: value · key: value` string. */}
       {view.pairs.length === 0 ? (
         <Text size="xs" style={{ overflowWrap: 'anywhere' }} title={raw ?? undefined} data-audit-details="">
           {view.text}
@@ -60,22 +60,22 @@ function SecurityDetails({ raw }: { raw: string | null | undefined }): JSX.Eleme
 }
 
 /**
- * Журнал подій безпеки (ФВ-5.24, ФВ-6.11) — третя вкладка екрана аудиту: зміни прав і ролей та
- * відмови в доступі (`AccessDenied`). До цього події лежали в `aud.SecurityEvent` без читача.
+ * Security events journal (FR-5.24, FR-6.11) — the third tab of the audit screen: changes of rights and roles and
+ * access denials (`AccessDenied`). Before this the events lay in `aud.SecurityEvent` without a reader.
  *
- * ⚠ Будова — як у `StructureChangesPanel`: вікно приходить від сторінки (одне поле дат на всі
- * вкладки), панель отримує `key` з вікна, тож зміна дат скидає курсор перемонтуванням.
+ * ⚠ Structure — as in `StructureChangesPanel`: the window comes from the page (one date field for all
+ * tabs), the panel gets a `key` from the window, so changing the dates resets the cursor by remounting.
  */
 export function SecurityEventsPanel({ from, to }: { from: string; to: string }): JSX.Element {
   const [eventType, setEventType] = useUrlState('eventType');
   const [changedBy, setChangedBy] = useUrlNumber('changedBy');
 
-  // ✎ P-1124-4: тип події — ВИБОРОМ (дискретне значення, без паузи), автор — теж вибором.
+  // ✎ P-1124-4: event type — a SELECT (discrete value, no pause), author — also a select.
   const appliedChangedBy = useDebouncedFilter(changedBy);
   const [sort, setSort] = useAuditSort();
 
   const applied = { from, to, eventType, changedByUserId: appliedChangedBy, sort, limit: 100 };
-  // ✎ W-3d: курсор — параметр сторінки `useInfiniteQuery`; ключ — застосований фільтр без курсора.
+  // ✎ W-3d: the cursor is a `useInfiniteQuery` page parameter; the key is the applied filter without the cursor.
   const listKey = securityEventsQuery(applied);
   const events = useSecurityEventPages(applied);
   const eventPage = useMemo(() => mergePages(events.data?.pages), [events.data]);
@@ -84,7 +84,7 @@ export function SecurityEventsPanel({ from, to }: { from: string; to: string }):
   const eventTypeOptions = useMemo(() => {
     const codes = new Set(Array.isArray(eventTypes.data) ? eventTypes.data : []);
     for (const item of eventPage?.items ?? []) codes.add(item.eventType);
-    // Обраний тип лишається в переліку завжди — інакше поле показувало б порожнечу при чинному фільтрі.
+    // The selected type always stays in the list — otherwise the field would show emptiness under an active filter.
     if (eventType !== null && eventType !== '') codes.add(eventType);
 
     return [...codes]
@@ -95,9 +95,9 @@ export function SecurityEventsPanel({ from, to }: { from: string; to: string }):
   return (
     <>
       <FilterRow mb="xs" data-audit-filter-row="security">
-        {/* ⛔ Було: вільний текст із точним збігом КОДУ (`AccessDenied`) на сервері — «Access denied» чи «access»
-            давали порожній журнал. Тепер — типи, що є у вікні (`/audit/security/event-types`), підписами мовою
-            інтерфейсу; значення — код сервера. */}
+        {/* ⛔ It was: free text with an exact match of the CODE (`AccessDenied`) on the server — «Access denied» or «access»
+            gave an empty journal. Now — the types present in the window (`/audit/security/event-types`), with labels in the
+            interface language; the value is the server code. */}
         <Select
           size="xs"
           miw={220}
@@ -166,10 +166,10 @@ export function SecurityEventsPanel({ from, to }: { from: string; to: string }):
                 {page.items.map((event, index) => (
                   <Table.Tr key={`${event.changedAt}:${event.eventType}:${index}`}>
                     <Table.Td data-audit-time-cell="">
-                      {/* ✎ P-1124-4: місцевий час читача; час майданчика (`siteTimeZoneId`) — у підказці. */}
+                      {/* ✎ P-1124-4: the reader's local time; the site time (`siteTimeZoneId`) is in the tooltip. */}
                       <AuditChangedAt value={event.changedAt} zone={event.siteTimeZoneId} />
                     </Table.Td>
-                    {/* `R-18`: ім'я з сервера; номер — у підказці. */}
+                    {/* `R-18`: name from the server; the number is in the tooltip. */}
                     <Table.Td title={`#${String(event.changedByUserId)}`} data-audit-author="">
                       {authorName(event)}
                     </Table.Td>
@@ -189,7 +189,7 @@ export function SecurityEventsPanel({ from, to }: { from: string; to: string }):
               </Table.Tbody>
             </Table>
 
-            {/* ✎ W-3d: сторінки ДОПИСУЮТЬСЯ прокруткою (`InfiniteListFooter`). */}
+            {/* ✎ W-3d: pages are APPENDED by scrolling (`InfiniteListFooter`). */}
             <InfiniteListFooter key={listKey} pager={events} shown={page.items.length} total={page.totalCount} />
           </>
         )}

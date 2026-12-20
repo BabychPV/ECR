@@ -38,23 +38,23 @@ export interface DocumentIssuesArgs {
   readonly yearLayout: boolean;
   readonly tables: readonly DocumentTableDto[];
   readonly messages: readonly ValidationFindingDto[] | null;
-  /** Проблеми розрахунку сторінки: оригінали й відкрита копія (`issuePanels`). */
+  /** Page calculation issues: originals and the open copy (`issuePanels`). */
   readonly calc: readonly MonthUnmatchedRows[];
-  /** Відкрита копія аркуша (її проблеми вже в `calc`). */
+  /** The open sheet copy (its issues are already in `calc`). */
   readonly activeCopyId: number | null;
   /**
-   * ✎ integ-issues-stale-header AC-0: тиха перевірка документа — після кінця перерахунку, якщо показана перевірка казала
-   * «ще перераховується» (ворота `recalcPending`): інакше «Recalculating… issues will update» лишався до ручної перевірки.
+   * ✎ integ-issues-stale-header AC-0: silent document check — after a recalculation ends, if the displayed check said
+   * "still recalculating" (the `recalcPending` gate): otherwise "Recalculating… issues will update" stayed until a manual check.
    */
   readonly revalidate?: (() => void) | null;
 }
 
 /**
- * ✎ D-584: ОДНА модель проблем документа для кнопки, бейджа й переліку Issues (`buildDocumentIssues`) — з живих джерел.
+ * ✎ D-584: ONE document issues model for the button, the badge and the Issues list (`buildDocumentIssues`) — from live sources.
  *
- * ⚠ Копії аркушів, крім відкритої: сторінка читає проблеми розрахунку лише оригіналів і відкритої копії, тож решту копій
- * читаємо тут (той самий запит і ключ, що й при відкритті копії, — кеш спільний). Перевірка копій не охоплює (вони
- * перевіряються на своєму поданні), тож інших джерел для них немає.
+ * ⚠ Sheet copies other than the open one: the page reads calculation issues only for the originals and the open copy, so the rest of the copies
+ * are read here (the same query and key as when opening a copy — the cache is shared). The check does not cover copies (they are
+ * checked on their own submission), so there are no other sources for them.
  */
 export function useDocumentIssues({
   documentId,
@@ -126,16 +126,16 @@ export function useDocumentIssues({
         names: namesFrom(queryClient, periodKey, rowLabelsOf(attention), tables),
         calcSaved,
         lockedMonths,
-        // ✎ P-1204-ISSUES-FINAL (issues-dedup-gates AC-4): свіжість іде в модель — поки йде перерахунок, «застаріло» з ручним
-        // «Перерахувати» не показується.
+        // ✎ P-1204-ISSUES-FINAL (issues-dedup-gates AC-4): freshness goes into the model — while a recalculation is running, "stale" with a manual
+        // "Recalculate" is not shown.
         calcState,
       }),
-    // `needsInput` змінюється й тоді, коли сітка прочитала зріз, — назви рядків із кешу зрізів тоді вже є.
+    // `needsInput` also changes when the grid has read a slice — the row names from the slice cache are then already there.
     [tables, periodKey, yearLayout, messages, allCalc, needsInput, attention, edited, queryClient, calcSaved, calcState, lockedMonths],
   );
 
-  // ✎ fx-issues-counters-1215: аркуші, чий місяць сторінки ПОДАНО чи ЗАТВЕРДЖЕНО (`lockedMonths`), — порожній «This sheet»
-  // пояснює, чому порожні входи не рахуються (людина бачила порожні «*» поруч із «Nothing to fix»).
+  // ✎ fx-issues-counters-1215: sheets whose page month is SUBMITTED or APPROVED (`lockedMonths`) — the empty "This sheet"
+  // explains why empty inputs are not counted (the person saw empty "*" next to "Nothing to fix").
   const lockedSheets = useMemo(() => {
     const keys = new Set<string>();
     if (lockedMonths.size === 0) return keys;
@@ -149,12 +149,12 @@ export function useDocumentIssues({
 }
 
 /**
- * ✎ D-584 (живий прохід 28.11): автоперерахунок після правки завершився («Recalculated 8:31 PM»), сервер уже віддавав
- * рядок 1 як «бракує входу», а Issues до перезавантаження показував його під «жодне правило не підійшло». Тепер той самий
- * сигнал, що й у чипа розрахунку (`calc-status`: задач не лишилось, новий `calculatedAt`), перечитує ВСІ переліки
- * проблем розрахунку документа (оригінали, кожна копія, рік).
+ * ✎ D-584 (live pass 28.11): the auto-recalculation after an edit finished ("Recalculated 8:31 PM"), the server already returned
+ * row 1 as "input missing", and Issues until reload showed it under "no rule matched". Now the same
+ * signal as in the calculation chip (`calc-status`: no tasks left, new `calculatedAt`) re-reads ALL the document's calculation
+ * issue lists (originals, each copy, the year).
  *
- * ⚠ Спостерігач без власного опитування (`enabled: false`): опитує чип; тут лише читається той самий ключ кешу.
+ * ⚠ An observer without its own polling (`enabled: false`): the chip polls; here the same cache key is only read.
  */
 function useRefreshAfterRecalculation(
   queryClient: QueryClient,
@@ -169,15 +169,15 @@ function useRefreshAfterRecalculation(
     queryFn: () => getCalcStatus(documentId, periodKey),
     enabled: false,
   });
-  // Відповідь без очікуваної форми (порожнє тіло, старший сервер) — «не знаємо», як у чипа (`validCalcStatus`).
+  // A response without the expected shape (empty body, older server) — "unknown", as in the chip (`validCalcStatus`).
   const raw: unknown = status.data;
   const data = raw !== null && typeof raw === 'object' && Array.isArray((raw as { activeJobs?: unknown }).activeJobs) ? status.data : undefined;
   const running = data?.activeJobs.length ?? 0;
   const signal = data === undefined ? null : `${data.calculatedAt ?? ''}|${String(running)}`;
   const last = useRef<{ documentId: number; signal: string | null }>({ documentId, signal });
   /*
-   * ✎ integ-issues-freshness AC-0: номер збереження, з яким почався прогін, — після його кінця «збережене після прогону»
-   * знімається лише до цього номера: правка, зроблена ПІД ЧАС прогону, ним не врахована й чекає наступного.
+   * ✎ integ-issues-freshness AC-0: the save number the run started with — after its end "saved after the run"
+   * is cleared only up to that number: an edit made DURING the run is not accounted for by it and waits for the next one.
    */
   const runFrom = useRef<number | null>(null);
   useEffect(() => {
@@ -189,25 +189,25 @@ function useRefreshAfterRecalculation(
       noteRunStarted(documentId, periodKey);
     }
     if (before.documentId !== documentId || before.signal === null || signal === null || before.signal === signal) return;
-    // Лише завершення: задач не лишилось (новий прогін чи зникла задача).
+    // Completion only: no tasks left (a new run or the task disappeared).
     if (running === 0) {
-      // ✎ integ-issues-stale-header-2: прогін, якого чип не застав (вікно злиття 3 с, малий документ — почався й закінчився між
-      // двома опитуваннями), — позначки `settle` стосуються ПОПЕРЕДНЬОГО прогону (`noteRunStarted` цього не бачив), тож
-      // «вже перечитано» тут неправда: Issues лишався б зі старою проблемою до Validate.
+      // ✎ integ-issues-stale-header-2: a run the chip did not catch (merge window 3 s, small document — started and ended between
+      // two polls) — the `settle` marks refer to the PREVIOUS run (`noteRunStarted` did not see this one), so
+      // "already re-read" is untrue here: Issues would stay with the old problem until Validate.
       const runSeen = runFrom.current !== null;
       clearCalcSavedCells(documentId, runFrom.current ?? lastSavedSeq());
       runFrom.current = null;
-      // ✎ integ-fx-grid-requests AC-2: `settle` задачі правки вже перечитав зрізи й переліки ПІСЛЯ початку цього прогону (коли
-      // попереду нього прогонів не було) — ті самі запити вдруге не йдуть.
+      // ✎ integ-fx-grid-requests AC-2: the edit task's `settle` already re-read the slices and lists AFTER the start of this run (when
+      // there were no runs before it) — the same requests are not repeated.
       if (!runSeen || !settleAlreadyRead(documentId, periodKey)) {
         refreshCalcIssues(queryClient, documentId);
-        // ⛔ integ-fx-grid-freshness AC-1 (тестер A-01: Emission 24 замість 60 до F5): колонки методологій пише ЦЕЙ прогін, а не
-        // задача формул правки — сітка перечитувала зрізи лише по її кінці (`settleRecalculation`, посеред розрахунку). Кінець
-        // прогону `calc-status` — ще одне перечитування зрізів документа за період (змонтовані — запит, решта — «застарілі»).
+        // ⛔ integ-fx-grid-freshness AC-1 (tester A-01: Emission 24 instead of 60 until F5): methodology columns are written by THIS run, not by the
+        // edit's formula task — the grid re-read slices only at its end (`settleRecalculation`, mid-calculation). The end of the
+        // `calc-status` run is one more re-read of the document slices for the period (mounted — a query, the rest — "stale").
         void invalidateSlicesForPeriods(queryClient, documentId, [periodKey]);
       }
       noteRunEndRead(documentId, periodKey);
-      // ✎ integ-issues-stale-header AC-0: збережена перевірка — знімок «ще перераховується»; після кінця прогону — свіжа.
+      // ✎ integ-issues-stale-header AC-0: the saved check is a "still recalculating" snapshot; after the run ends — fresh.
       revalidateRef.current?.();
     }
   }, [queryClient, documentId, periodKey, signal, running]);
@@ -215,12 +215,12 @@ function useRefreshAfterRecalculation(
   return data;
 }
 
-/** Дані запитів копій (`useQueries.combine`): модульна функція — стабільне посилання. */
+/** Copy query data (`useQueries.combine`): a module function — a stable reference. */
 function dataOfResults(results: readonly { readonly data?: CalculationIssues | undefined }[]): (CalculationIssues | null)[] {
   return results.map((result) => result.data ?? null);
 }
 
-/** Проблеми розрахунку однієї копії — тим самим розкладом, що й сторінка (рік — по місяцях). */
+/** Calculation issues of one copy — with the same schedule as the page (the year — by months). */
 function copyMonths(periodKey: number, copyId: number, data: CalculationIssues | null, yearLayout: boolean): MonthUnmatchedRows[] {
   if (data === null) return [];
   if (yearLayout) return splitIssuesByMonth(periodKey, undefined, data, copyId, null);
@@ -244,8 +244,8 @@ function copyMonths(periodKey: number, copyId: number, data: CalculationIssues |
 }
 
 /**
- * Назви рядків і колонок: зріз таблиці в кеші (сітка його вже читала) — підпис рядка й заголовок колонки; інакше підпис,
- * відомий сітці (рядки «уваги»), «Row N» за номером із сервера, або код.
+ * Row and column names: the table slice in the cache (the grid has already read it) — the row label and column heading; otherwise the label
+ * known to the grid ("attention" rows), "Row N" by the server number, or the code.
  */
 export function namesFrom(
   queryClient: QueryClient,
@@ -267,7 +267,7 @@ export function namesFrom(
       const ordinal = index >= 0 ? index + 1 : rowNumber;
       const position = typeof ordinal === 'number' && ordinal > 0 ? t('permits.history.rowPosition', { n: String(ordinal) }) : null;
 
-      // ✎ fx-live-leftovers AC-3: «Row 1 (назва)» — і номер, і назва; лише назва — як було; лише номер — «Row 1».
+      // ✎ fx-live-leftovers AC-3: "Row 1 (name)" — both number and name; name only — as it was; number only — "Row 1".
       if (named !== undefined) return position === null ? named : `${position} (${named})`;
 
       return position ?? rowKeyText(rowKey);

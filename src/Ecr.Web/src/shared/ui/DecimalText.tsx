@@ -4,19 +4,19 @@ import { formatDecimalReadable, ReadableSignificantDigits, type DecimalGrouping 
 import './DecimalText.css';
 
 export interface DecimalTextProps extends Omit<TextProps, 'children'> {
-  /** Рядок `decimal` (або число); порожнє — `empty`. */
+  /** A `decimal` string (or number); empty - `empty`. */
   readonly value: string | number | null | undefined;
-  /** Що показати, коли значення немає. */
+  /** What to show when there is no value. */
   readonly empty?: string;
-  /** Значущих цифр. */
+  /** Significant digits. */
   readonly significant?: number;
-  /** Групування тисяч: у стовпці — `columnGrouping(...)` стовпця, поруч із полями вводу — `'never'`. */
+  /** Thousands grouping: in a column - the column's `columnGrouping(...)`, next to input fields - `'never'`. */
   readonly grouping?: DecimalGrouping;
 }
 
 /**
- * Десяткове для читання в таблицях і картках (людина 25.11): те саме подання, що й `DecimalInput` без фокуса, точне
- * значення — у підказці (`title`), цифри табличні. Нечислове показується як є.
+ * A decimal for reading in tables and cards (human 25.11): the same display as `DecimalInput` unfocused, the exact
+ * value in the hint (`title`), tabular digits. A non-numeric value is shown as is.
  */
 export function DecimalText({
   value,

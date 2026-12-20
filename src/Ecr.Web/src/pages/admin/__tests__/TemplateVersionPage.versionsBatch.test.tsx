@@ -10,15 +10,15 @@ import { TemplateVersionPage } from '@/pages/admin/TemplateVersionPage';
 import { NewTemplateVersionModal } from '@/features/templates/NewTemplateVersionModal';
 
 /**
- * Аудит L9-23: публікація, клон і виведення з обігу скидають і ПАКЕТНИЙ перелік версій
- * `/admin/templates` (`queryKeys.templates.versionsBatch`), а не лише `versionsOf`.
+ * Audit L9-23: publishing, cloning and withdrawing also reset the BATCH version list
+ * `/admin/templates` (`queryKeys.templates.versionsBatch`), not just `versionsOf`.
  *
- * ⛔ Пакетний ключ навмисно не префікс `versionsOf` (`queryKeys.ts`), тож інвалідація
- * `allVersionsOf()` його не зачіпає. Без явного скидання перелік протягом `staleTime` (30 с)
- * показував старий статус, а «New version» клонувала зі старої «останньої» версії.
+ * ⛔ The batch key is deliberately not a prefix of `versionsOf` (`queryKeys.ts`), so invalidating
+ * `allVersionsOf()` does not touch it. Without an explicit reset the list within `staleTime` (30 s)
+ * showed the old status, and "New version" cloned from the stale "latest" version.
  *
- * ⚠ Перевіряємо стан запису кешу (`isInvalidated`), а не повторний запит: на перелік шаблонів
- * у цьому тесті ніхто не підписаний, і інвалідований запис лише позначається застарілим.
+ * ⚠ We check the cache entry state (`isInvalidated`), not a repeated request: nobody is subscribed
+ * to the template list in this test, and an invalidated entry is only marked stale.
  */
 
 const SeededStrings: Record<string, string> = {
@@ -98,7 +98,7 @@ async function renderPage(status: Status): Promise<QueryClient> {
   await loadCatalog('en', 'private');
 
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  // Перелік `/admin/templates` уже відвідано: пакет версій лежить у кеші.
+  // The `/admin/templates` list has already been visited: the version batch is in the cache.
   client.setQueryData(queryKeys.templates.versionsBatch([1, 5]), [{ templateId: 1, versions: [] }]);
 
   render(

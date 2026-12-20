@@ -8,16 +8,16 @@ import { useUrlNumber } from '@/shared/ui/useUrlState';
 import { currentPeriodKey } from '@/shared/format/currentPeriodKey';
 
 /**
- * Огляд звітної кампанії (`BE-22`; ✎ campaign-attention — макет ★): чи йде кампанія за планом, які документи
- * потребують уваги й чому.
+ * Campaign overview (`BE-22`; ✎ campaign-attention - mockup ★): whether the campaign is on plan, which documents
+ * need attention and why.
  *
- * ⚠ Маршрут закрито правом `Report.ViewCampaign` (`routes.ts`, `RouteGuard`);
- * відмову сервера на рівні запиту (право відкликали посеред сесії) малює
- * `AsyncBoundary` окремим станом «немає права».
+ * ⚠ The route is closed by the `Report.ViewCampaign` right (`routes.ts`, `RouteGuard`);
+ * a server refusal at the request level (the right was revoked mid-session) is drawn by
+ * `AsyncBoundary` as a separate "no permission" state.
  *
- * ⚠ Період — у тому вигляді, який приймає API: `Рік*100 + Номер`
- * (`GET /campaign/documents?periodKey`), і живе в адресі, щоб посиланням на
- * огляд можна було поділитися.
+ * ⚠ The period is in the form the API accepts: `Year*100 + Number`
+ * (`GET /campaign/documents?periodKey`), and lives in the address so that a link to the
+ * overview can be shared.
  */
 export function CampaignOverviewPage(): JSX.Element {
   const [urlPeriod, setPeriodKey] = useUrlNumber('periodKey');
@@ -29,15 +29,15 @@ export function CampaignOverviewPage(): JSX.Element {
         title={t('campaign.title')}
         actions={
           // ⛔ UI-06: `NumberInput` → `PeriodPicker` (`DIRECTIVE-15-FRONTEND.md:129`).
-          // Формат `periodKey` і місце в адресі — БЕЗ змін: `setPeriodKey`
-          // приймає `number | null` так само, як приймав старий обробник
-          // (`typeof value === 'number' ? value : null` — те саме, що вже дає
-          // `PeriodPicker.onChange`), тому підставляється напряму.
+          // The `periodKey` format and its place in the address are UNCHANGED: `setPeriodKey`
+          // accepts `number | null` just as the old handler did
+          // (`typeof value === 'number' ? value : null` - the same as what
+          // `PeriodPicker.onChange` already gives), so it is substituted directly.
           <PeriodPicker size="xs" miw={110} value={periodKey} onChange={setPeriodKey} />
         }
       />
 
-      {/* ⛔ Не обмеження, а його відсутність — і людина має знати, що бачить чужі проєкти. */}
+      {/* ⛔ Not a restriction but its absence - and a person must know they see other people's projects. */}
       <Text size="sm" c="dimmed">
         {t('campaign.scopeHint')}
       </Text>

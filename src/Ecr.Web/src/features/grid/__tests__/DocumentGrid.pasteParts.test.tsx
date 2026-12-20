@@ -11,12 +11,12 @@ import { PatchCellsMaxCells } from '../patchParts';
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
- * PSS-17 крізь сітку: Ctrl+V на 51 000 комірок (1 020 рядків × 50 колонок) — два `PATCH` по черзі, кожен у межах
- * стелі сервера; друга частина йде з версіями рядків, які вже підняла відповідь першої (мок-сервер звіряє
- * `baseVersion` як справжній: чужа версія — `409`).
+ * PSS-17 through the grid: Ctrl+V on 51,000 cells (1,020 rows × 50 columns) - two `PATCH`es in sequence, each within
+ * the server ceiling; the second part goes with the row versions already raised by the first's response (the mock server checks
+ * `baseVersion` like the real one: a foreign version - `409`).
  *
- * Мутаційний доказ (не в коміті): у `DocumentGrid.save` замість `saveInParts(edits, savePart, …)` —
- * `savePart(edits)` (один запит) → червоні всі три тести (один PATCH на 51 000, `422` мок-сервера).
+ * Mutation proof (not in the commit): in `DocumentGrid.save` instead of `saveInParts(edits, savePart, …)` -
+ * `savePart(edits)` (a single request) → all three tests red (one PATCH of 51,000, `422` from the mock server).
  */
 
 vi.mock('@revolist/react-datagrid', () => ({
@@ -55,14 +55,14 @@ function column(code: string, ordinal: number): ColumnDto {
 const codes = Array.from({ length: Columns }, (_, c) => `C${String(c)}`);
 const rowKeys = Array.from({ length: Rows }, (_, r) => `r${String(r)}`);
 
-/** Стан «сервера»: значення і версії рядків. */
+/** "Server" state: values and row versions. */
 const server = {
   cells: new Map<string, number>(),
   versions: new Map<string, string>(),
 };
 
-/** Комірка без права запису (NoGrant); 
-ull — усі відкриті. */
+/** Cell without write permission (NoGrant); 
+ull - all others are open. */
 let deniedCell: string | null = null;
 
 function sliceFixture(): TableSliceDto {
@@ -90,11 +90,11 @@ interface Patch {
 }
 
 const patches: Patch[] = [];
-/** Що їхало в кожному PATCH: `rowKey:columnCode` → значення. */
+/** What went in each PATCH: `rowKey:columnCode` → value. */
 const bodies: Map<string, number>[] = [];
-/** Примусові відповіді наступним PATCH (`500` — збій). */
+/** Forced responses for the next PATCHes (`500` - failure). */
 const forced: number[] = [];
-/** Перший PATCH чекає на цей проміс (поки «летить» — людина щось робить). */
+/** The first PATCH waits on this promise (while it is "in flight" the person does something). */
 let gate: Promise<void> | null = null;
 
 function problem(status: number, errorCode: string): Response {
@@ -129,7 +129,7 @@ function mockServer(): void {
         await wait;
       }
 
-      // ⛔ Як `PatchCellsRequest.EnsureWithinCellLimit`: понад стелю — відмова всього пакета.
+      // ⛔ Like `PatchCellsRequest.EnsureWithinCellLimit`: above the ceiling - the whole batch is refused.
       if (cells > PatchCellsMaxCells) {
         patches.push({ cells, status: 422 });
         return problem(422, 'ECR-REQ-0422');
@@ -141,7 +141,7 @@ function mockServer(): void {
         return problem(failure, 'ECR-SYS-0500');
       }
 
-      // ⛔ Оптимістичне блокування, як у сховищі: версія не та — `409`, нічого не записано.
+      // ⛔ Optimistic locking, as in the store: wrong version - `409`, nothing written.
       const stale = request.rows.find((row) => row.baseVersion !== (server.versions.get(row.rowKey) ?? 'v0'));
       if (stale !== undefined) {
         patches.push({ cells, status: 409 });
@@ -193,7 +193,7 @@ function show(): void {
   );
 }
 
-/** Увесь аркуш значеннями `r * 50 + c + 1` (якір без виділення — кут таблиці). */
+/** The whole sheet with values `r * 50 + c + 1` (anchor without selection - the table corner). */
 function pasteAll(): void {
   const text = rowKeys.map((_, r) => codes.map((_, c) => String(r * Columns + c + 1)).join('\t')).join('\n');
 
@@ -204,7 +204,7 @@ function serverHoldsPaste(): boolean {
   return rowKeys.every((rowKey, r) => codes.every((code, c) => server.cells.get(`${rowKey}:${code}`) === r * Columns + c + 1));
 }
 
-/** Текст тоста: рядок або `<span role="status">текст</span>` (хід — у ввічливій області). */
+/** Toast text: a string or `<span role="status">text</span>` (progress - in a polite region). */
 function textOf(message: unknown): string {
   if (typeof message === 'string') return message;
   return String((message as { props?: { children?: unknown } } | null)?.props?.children ?? '');
@@ -219,7 +219,7 @@ function messages(): string[] {
 
 const NoticeId = `ecr-patch-parts-partial-${String(Table)}:${String(Period)}`;
 
-/** Друга PATCH — `500`. */
+/** The second PATCH - `500`. */
 function failSecondPatch(): void {
   let calls = 0;
   const fetchMock = vi.mocked(fetch);
@@ -233,7 +233,7 @@ function failSecondPatch(): void {
   });
 }
 
-/** Чи їхало на сервер вставлене значення бодай однієї комірки рядків `r1000…` (друга частина). */
+/** Whether the pasted value of at least one cell of rows `r1000…` (the second part) went to the server. */
 function secondPartPasteSent(): boolean {
   return bodies.some((body) =>
     [...body].some(([key, value]) => Number(key.slice(1, key.indexOf(':'))) >= 1000 && value !== 0 && value !== 777),
@@ -281,7 +281,7 @@ describe('PSS-17: вставка понад стелю сервера — час
 
     const firstPass = patches.length;
 
-    // Перша частина пройде, друга — `500` (збій мережі/сервера).
+    // The first part passes, the second - `500` (network/server failure).
     failSecondPatch();
 
     pasteAll();
@@ -294,14 +294,14 @@ describe('PSS-17: вставка понад стелю сервера — час
       { cells: 1_000, status: 500 },
     ]);
 
-    // Збережене — збережене; незбережене — рівно друга частина, у сховищі, з тим самим значенням.
+    // Saved is saved; unsaved is exactly the second part, in storage, with the same value.
     const left = pendingSlice(Table, Period);
     expect(left.size).toBe(1_000);
     expect([...left.values()].every((edit) => Number(edit.rowKey.slice(1)) >= 1000)).toBe(true);
     expect(server.cells.get('r0:C0')).toBe(1);
     expect(server.cells.get('r1019:C49')).toBeUndefined();
 
-    // Повтор («Retry save») довозить решту — тим самим шляхом, що й будь-яку відмову.
+    // Retry ("Retry save") delivers the rest - by the same path as any rejection.
     expect(vi.mocked(notifications.show).mock.calls.some(([data]) => data.id === NoticeId)).toBe(true);
     expect(vi.mocked(notifications.hide)).not.toHaveBeenCalledWith(NoticeId);
 
@@ -309,7 +309,7 @@ describe('PSS-17: вставка понад стелю сервера — час
     await waitFor(() => expect(pendingSlice(Table, Period).size).toBe(0), { timeout: 10_000 });
     expect(serverHoldsPaste()).toBe(true);
 
-    // ⛔ M1 (рецензія): довезено — тост «решта не збережена» гасне, а не висить із неправдою.
+    // ⛔ M1 (review): delivered - the "rest not saved" toast goes away rather than hanging with a falsehood.
     expect(vi.mocked(notifications.hide)).toHaveBeenCalledWith(NoticeId);
   }, 30_000);
 
@@ -347,7 +347,7 @@ describe('PSS-17: вставка понад стелю сервера — час
 
     pasteAll();
     await waitFor(() => expect(bodies).toHaveLength(1));
-    // Як `applyEditedValue`: правка в сховище + автозбереження (рядок «у дорозі» — правка чекає).
+    // Like `applyEditedValue`: the edit into storage + autosave (a row "in flight" - the edit waits).
     await act(async () => {
       putPendingEdit(Table, Period, { rowKey: 'r1010', columnCode: 'C0', value: 777, isEmpty: false, baseVersion: 'v0' });
       scheduleAutosave();
@@ -397,7 +397,7 @@ describe('PSS-17: вставка понад стелю сервера — час
 
     await waitFor(() => expect(pendingSlice(Table, Period).size).toBe(0), { timeout: 10_000 });
 
-    // Сервер — як до вставки: збережена частина повернута записом, незбережена й не доходила.
+    // Server - as before the paste: the saved part reverted by a write, the unsaved one never arrived.
     expect(rowKeys.every((rowKey) => codes.every((code) => (server.cells.get(`${rowKey}:${code}`) ?? 0) === 0))).toBe(true);
     for (const patch of patches.slice(2)) {
       expect(patch.status).toBe(200);

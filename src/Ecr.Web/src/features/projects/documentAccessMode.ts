@@ -4,10 +4,10 @@ import type { components } from '@/api/schema';
 
 type Schemas = components['schemas'];
 
-/** Режим доступу до документів проєкту (P-1129-ACCESS). */
+/** Project document access mode (P-1129-ACCESS). */
 export type DocumentAccessMode = Schemas['DocumentAccessMode'];
 
-/** Причина, з якої режим власника зараз не вмикається (`409 ECR-PRJ-4091`). */
+/** The reason the owner mode cannot be enabled now (`409 ECR-PRJ-4091`). */
 export interface AccessModeBusyItem {
   readonly kind: string;
   readonly documentId: number;
@@ -18,7 +18,7 @@ export interface AccessModeBusyItem {
   readonly monthNumber: number | null;
 }
 
-/** Права: `Project.Manage` (і грант Manage) разом із `Security.ManageRoles` — перевіряє сервер. */
+/** Rights: `Project.Manage` (and the Manage grant) together with `Security.ManageRoles` — checked by the server. */
 export function setDocumentAccessMode(projectId: number, mode: DocumentAccessMode): Promise<Schemas['ProjectDocumentAccessModeDto']> {
   return apiFetch<Schemas['ProjectDocumentAccessModeDto']>(`/api/v1/projects/${String(projectId)}/document-access-mode`, {
     method: 'PUT',
@@ -26,7 +26,7 @@ export function setDocumentAccessMode(projectId: number, mode: DocumentAccessMod
   });
 }
 
-/** Причини з відмови; `null` — відмова інша. */
+/** Reasons from the refusal; `null` — the refusal is another one. */
 export function accessModeBusyItems(error: unknown): readonly AccessModeBusyItem[] | null {
   if (!(error instanceof EcrApiError) || error.problem.errorCode !== 'ECR-PRJ-4091') return null;
   const items = error.problem.extensions2?.['items'];
@@ -34,7 +34,7 @@ export function accessModeBusyItems(error: unknown): readonly AccessModeBusyItem
   return Array.isArray(items) ? (items as readonly AccessModeBusyItem[]) : [];
 }
 
-/** Зміна режиму: права й видимість документів змінюються з наступного запиту — кеш перечитується цілком. */
+/** Mode change: document rights and visibility change from the next request — the cache is re-read entirely. */
 export function useSetDocumentAccessMode(projectId: number) {
   const queryClient = useQueryClient();
 

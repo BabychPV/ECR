@@ -9,55 +9,55 @@ import { hasAnyText, LocalizedInput, type LocalizedValue } from '@/shared/ui/Loc
 import { createSheetCopy, deleteSheetCopy, renameSheetGroup } from './sheetCopyApi';
 import { sheetTabKey } from './sheetCopyTypes';
 
-/** Аркуш (вкладка), для якого показуються дії копій. */
+/** Sheet (tab) for which copy actions are shown. */
 export interface SheetCopyTarget {
   readonly sheetDefId: number;
   readonly sheetCode: string;
-  /** Підпис вкладки («Назва 2»). */
+  /** Tab label ("Name 2"). */
   readonly label: string;
-  /** Назва групи без номера, мовами каталогу — початкове значення діалогу перейменування. */
+  /** Group name without the number, in the catalog languages — the initial value of the rename dialog. */
   readonly groupNameValues: LocalizedValue;
-  /** `null` — оригінал: видалити його не можна. */
+  /** `null` — the original: it cannot be deleted. */
   readonly sheetCopyId: number | null;
   readonly isCopyable: boolean;
-  /** TC02: живих повідомлень чату копії — видаляються разом із нею; `null`/0 — нема чого попереджати. */
+  /** TC02: live chat messages of the copy — deleted together with it; `null`/0 — nothing to warn about. */
   readonly chatMessageCount?: number | null;
 }
 
 export interface SheetCopyBarProps {
   readonly documentId: number;
   readonly target: SheetCopyTarget;
-  /** Дозволено додавати копію (аркуш не поданий, період відкритий). */
+  /** Adding a copy is allowed (sheet not submitted, period open). */
   readonly canAdd: boolean;
-  /** Перейти на вкладку з ключем (`sheetTabKey`). */
+  /** Switch to the tab with the key (`sheetTabKey`). */
   readonly onSelect: (tabKey: string) => void;
 }
 
 /**
- * Дії копій аркуша над смугою вкладок: «Add copy», «Rename», «Delete copy» (лише для копії).
+ * Sheet copy actions above the tab strip: "Add copy", "Rename", "Delete copy" (for a copy only).
  *
- * ⚠ Окремий лінивий чанк (`D-132`): `DocumentPage` стоїть упритул до бюджету, а аркуша, що копіюється,
- * у більшості документів немає — компонент не малює нічого й сторінка його не вантажить.
+ * ⚠ A separate lazy chunk (`D-132`): `DocumentPage` is right at the budget, and a copyable sheet
+ * is absent in most documents — the component draws nothing and the page does not load it.
  *
- * ⛔ Відмову сервера (409 `ECR-DOC-0409`: `sheetCopyIsOriginal`, `sheetCopyHasWorkflow`) показує `ErrorAlert`
- * текстом каталогу за `messageKey`; власних кодів помилок тут немає.
+ * ⛔ A server refusal (409 `ECR-DOC-0409`: `sheetCopyIsOriginal`, `sheetCopyHasWorkflow`) is shown by `ErrorAlert`
+ * with the catalog text by `messageKey`; there are no own error codes here.
  */
 export function SheetCopyBar({ documentId, target, canAdd, onSelect }: SheetCopyBarProps): JSX.Element | null {
   const queryClient = useQueryClient();
   const [renameOpen, setRenameOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [nameDraft, setNameDraft] = useState<LocalizedValue>({});
-  // ⛔ W-4 (аудит 2026-11): «Add copy» — неідемпотентний POST (копія в КОЖНОМУ періоді). `loading` блокує кнопку лише
-  // після 100 мс (`usePendingLoading`), а `isPending` оновлюється після перерендеру: подвійний клік давав дві копії.
-  // Ref — синхронно.
+  // ⛔ W-4 (audit 2026-11): "Add copy" is a non-idempotent POST (a copy in EVERY period). `loading` blocks the button only
+  // after 100 ms (`usePendingLoading`), and `isPending` updates after a re-render: a double click produced two copies.
+  // A ref is synchronous.
   const adding = useRef(false);
-  // ⛔ B145b: те саме для «Save» перейменування. Зонд: подвійний клік слав два `PUT …/name`, а клік по кнопці діалогу,
-  // що вже закрився (ще ~200 мс у DOM, чернетка та сама, кнопка активна), — ще один. Звільняється після відповіді й
-  // перечитування (`onSettled` виклику), тож відмова сервера лишає діалог відкритим і дає повторити.
+  // ⛔ B145b: the same for rename "Save". Probe: a double click sent two `PUT …/name`, and a click on the button of a dialog
+  // that had already closed (still ~200 ms in the DOM, same draft, button active) — one more. Released after the response and
+  // refetch (`onSettled` of the call), so a server refusal leaves the dialog open and allows a retry.
   const renaming = useRef(false);
 
   const refresh = async (): Promise<void> => {
-    // ⚠ Префікси ключів: `['document-tables', id, period]` залежить від періоду, який тут не потрібен.
+    // ⚠ Key prefixes: `['document-tables', id, period]` depends on the period, which is not needed here.
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ['document-tables', documentId] }),
       queryClient.invalidateQueries({ queryKey: ['document-tables-status', documentId] }),
@@ -67,7 +67,7 @@ export function SheetCopyBar({ documentId, target, canAdd, onSelect }: SheetCopy
 
   const add = useMutation({
     mutationFn: () => createSheetCopy(documentId, target.sheetDefId),
-    // Відмову показує власний ErrorAlert панелі — без другого глобального сповіщення.
+    // The refusal is shown by the panel's own ErrorAlert — without a second global notification.
     meta: { handled: true },
     onSuccess: async (created) => {
       await refresh();
@@ -88,7 +88,7 @@ export function SheetCopyBar({ documentId, target, canAdd, onSelect }: SheetCopy
     mutationFn: (sheetCopyId: number) => deleteSheetCopy(documentId, sheetCopyId),
     onSuccess: async () => {
       setDeleteOpen(false);
-      // Видалена вкладка активна — повертаємось на оригінал групи.
+      // The deleted tab is active — return to the group's original.
       onSelect(sheetTabKey(target.sheetCode, null));
       await refresh();
     },
@@ -102,14 +102,14 @@ export function SheetCopyBar({ documentId, target, canAdd, onSelect }: SheetCopy
   const isCopy = target.sheetCopyId !== null;
   if (!target.isCopyable && !isCopy) return null;
 
-  // TC02: чат копії видаляється разом із нею — число видно до підтвердження (0/невідомо — без зайвого рядка).
+  // TC02: the copy's chat is deleted with it — the number is visible before confirmation (0/unknown — no extra line).
   const chatCount = target.chatMessageCount ?? 0;
   const deleteText =
     chatCount > 0
       ? `${t('documents.sheetCopies.deleteText')} ${t('documents.sheetCopies.deleteChat', { n: chatCount })}`
       : t('documents.sheetCopies.deleteText');
 
-  // Відмова додавання/видалення — банером; «повторити» не пропонуємо (повторне видалення без підтвердження).
+  // A failure to add/delete — by banner; we do not offer "retry" (a repeated delete without confirmation).
   const refusal = add.error ?? remove.error;
 
   return (

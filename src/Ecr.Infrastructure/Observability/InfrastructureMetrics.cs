@@ -3,51 +3,51 @@ using System.Diagnostics.Metrics;
 namespace Ecr.Infrastructure.Observability;
 
 /// <summary>
-/// Метрики <c>ФВ-12.7</c> / <c>НФ-8.6.2</c>, що емітуються з Infrastructure: провали задач і
-/// влучність кешів. Meter <c>Ecr</c> — той самий, що в <c>EcrMetrics</c> (OpenTelemetry
-/// підписується за назвою).
+/// Metrics <c>FR-12.7</c> / <c>NFR-8.6.2</c> emitted from Infrastructure: job failures and
+/// cache hit rates. The <c>Ecr</c> Meter is the same as in <c>EcrMetrics</c> (OpenTelemetry
+/// subscribes by name).
 /// </summary>
 /// <remarks>
-/// ⚠ Статичний Meter, а не <c>IMeterFactory</c>: <c>Ecr.Worker</c> не має <c>EcrMetrics</c>,
-/// а кеші й виконавці задач створюються й без DI (прямі <c>new</c> у тестах). Теги — лише
-/// код задачі, причина й назва кешу: жодних ідентифікаторів користувачів чи документів.
+/// ⚠ A static Meter, not <c>IMeterFactory</c>: <c>Ecr.Worker</c> has no <c>EcrMetrics</c>,
+/// and caches and job executors are created without DI too (direct <c>new</c> in tests). Tags are only
+/// the job code, reason and cache name: no user or document identifiers.
 /// </remarks>
 public static class InfrastructureMetrics
 {
-    /// <summary>Назва Meter — та сама, що в <c>EcrMetrics.MeterName</c>.</summary>
+    /// <summary>The Meter name — the same as <c>EcrMetrics.MeterName</c>.</summary>
     public const string MeterName = "Ecr";
 
-    /// <summary>Лічильник остаточно провалених задач (без ретраїв).</summary>
+    /// <summary>Counter of finally failed jobs (without retries).</summary>
     public const string JobFailed = "ecr.job.failed";
 
-    /// <summary>Влучання в кеш.</summary>
+    /// <summary>Cache hits.</summary>
     public const string CacheHit = "ecr.cache.hit";
 
-    /// <summary>Промахи кешу.</summary>
+    /// <summary>Cache misses.</summary>
     public const string CacheMiss = "ecr.cache.miss";
 
-    /// <summary>Кеш метаданих шаблону — значення тегу <c>cache</c>.</summary>
+    /// <summary>Template metadata cache — the value of the <c>cache</c> tag.</summary>
     public const string MetadataCacheName = "metadata";
 
-    /// <summary>Кеш профілю доступу — значення тегу <c>cache</c>.</summary>
+    /// <summary>Access profile cache — the value of the <c>cache</c> tag.</summary>
     public const string AccessProfileCacheName = "access_profile";
 
-    /// <summary>Збої скидання кешу профілів (fail-closed режим увімкнено).</summary>
+    /// <summary>Profile cache reset failures (fail-closed mode enabled).</summary>
     public const string AccessProfileInvalidationFailures = "ecr.access_profile.invalidation_failures";
 
-    /// <summary>Тривалість реальної побудови профілю доступу (не з кешу), секунди.</summary>
+    /// <summary>Duration of an actual access profile build (not from the cache), seconds.</summary>
     public const string AccessProfileBuild = "ecr.access.profile.build";
 
     /// <summary>
-    /// Тривалість одного виконання фонової задачі воркером, секунди (теги <c>job</c>, <c>outcome</c> = <c>ok</c>/<c>error</c>).
-    /// ⚠ Не <c>ecr.job.duration</c> (той — лише чотири HTTP-дії в Api): тут кожна спроба задачі з черги.
+    /// Duration of one background job execution by the worker, seconds (tags <c>job</c>, <c>outcome</c> = <c>ok</c>/<c>error</c>).
+    /// ⚠ Not <c>ecr.job.duration</c> (that one covers only four HTTP actions in Api): here — every attempt of a queued job.
     /// </summary>
     public const string JobRunDuration = "ecr.job.run.duration";
 
     /// <summary>
-    /// Глибина черги задач у базі (B5.10): gauge, теги <c>lane</c> і <c>state</c>
-    /// (<c>Queued</c>/<c>Running</c>) — обидва з фіксованих переліків. Значення — КЕШ,
-    /// який оновлює <c>JobQueueDepthSampler</c>; читання gauge в базу не ходить.
+    /// Job queue depth in the database (B5.10): a gauge, tags <c>lane</c> and <c>state</c>
+    /// (<c>Queued</c>/<c>Running</c>) — both from fixed lists. The value is a CACHE
+    /// updated by <c>JobQueueDepthSampler</c>; reading the gauge does not go to the database.
     /// </summary>
     public const string JobsQueueDepth = "ecr.jobs.queue_depth";
 
@@ -68,7 +68,7 @@ public static class InfrastructureMetrics
     private static readonly Counter<long> Misses =
         Meter.CreateCounter<long>(CacheMiss, "{lookup}", "Промахи кешу");
 
-    /// <summary>Кладе свіжий знімок глибини черги в кеш gauge <see cref="JobsQueueDepth"/>.</summary>
+    /// <summary>Puts a fresh queue depth snapshot into the <see cref="JobsQueueDepth"/> gauge cache.</summary>
     public static void PublishQueueDepth(IReadOnlyList<QueueDepthPoint> points)
     {
         ArgumentNullException.ThrowIfNull(points);
@@ -82,27 +82,27 @@ public static class InfrastructureMetrics
             new KeyValuePair<string, object?>("lane", p.Lane),
             new KeyValuePair<string, object?>("state", p.State)));
 
-    /// <summary>Фіксує остаточно провалену задачу; <paramref name="reason"/> — <c>error</c>, <c>overtime</c>, <c>deferral_exhausted</c>.</summary>
+    /// <summary>Records a finally failed job; <paramref name="reason"/> — <c>error</c>, <c>overtime</c>, <c>deferral_exhausted</c>.</summary>
     public static void RecordJobFailed(string? jobCode, string reason)
         => Failed.Add(
             1,
             new KeyValuePair<string, object?>("job", jobCode ?? "—"),
             new KeyValuePair<string, object?>("reason", reason));
 
-    /// <summary>Фіксує тривалість спроби задачі; <paramref name="outcome"/> — <c>ok</c> або <c>error</c>.</summary>
+    /// <summary>Records the duration of a job attempt; <paramref name="outcome"/> — <c>ok</c> or <c>error</c>.</summary>
     public static void RecordJobRun(string? jobCode, string outcome, double seconds)
         => RunDuration.Record(
             seconds,
             new KeyValuePair<string, object?>("job", jobCode ?? "—"),
             new KeyValuePair<string, object?>("outcome", outcome));
 
-    /// <summary>Фіксує тривалість побудови профілю доступу.</summary>
+    /// <summary>Records the duration of an access profile build.</summary>
     public static void RecordAccessProfileBuild(double seconds) => ProfileBuild.Record(seconds);
 
-    /// <summary>Фіксує збій скидання кешу профілів.</summary>
+    /// <summary>Records a profile cache reset failure.</summary>
     public static void RecordAccessProfileInvalidationFailure() => InvalidationFailures.Add(1);
 
-    /// <summary>Фіксує влучання (<paramref name="hit"/>) чи промах кешу <paramref name="cache"/>.</summary>
+    /// <summary>Records a hit (<paramref name="hit"/>) or a miss of the <paramref name="cache"/> cache.</summary>
     public static void RecordCache(string cache, bool hit)
     {
         var tag = new KeyValuePair<string, object?>("cache", cache);

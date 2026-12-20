@@ -4,22 +4,22 @@ import { signatureOf, type CompletionItem, type HintKey } from './completion';
 import type { HoverSymbol } from './hover';
 
 /**
- * Людський текст довідки: підпис пояснення, опис функції, картка наведення.
+ * Human-readable help text: the explanation label, the function description, the hover card.
  *
- * ⛔ Один модуль і для переліку доповнення, і для наведення. Два місця, що
- * складають опис колонки кожне по-своєму, розійшлися б першою ж правкою — і
- * та сама колонка мала б у переліку одиницю, а при наведенні ні.
+ * ⛔ One module for both the completion list and hover. Two places that
+ * each compose a column description in their own way would diverge with the very first edit — and
+ * the same column would have a unit in the list but not on hover.
  *
- * ⚠ Monaco тут немає: модуль перевіряється в jsdom без редактора.
+ * ⚠ There is no Monaco here: the module is tested in jsdom without the editor.
  */
 
-/** Довідка: заголовок і рядки під ним. */
+/** Help: a heading and the rows under it. */
 export interface Doc {
   readonly title: string;
   readonly lines: readonly string[];
 }
 
-/** Текст пояснення замість порожнього переліку. */
+/** Explanation text instead of an empty list. */
 export function hintText(hint: HintKey): string {
   switch (hint) {
     case 'pickTemplateVersion':
@@ -40,19 +40,19 @@ export function hintText(hint: HintKey): string {
 }
 
 /**
- * Короткий опис функції з каталогу рядків.
+ * Short description of a function from the string catalogue.
  *
- * ⚠ Ключ — за ім'ям у нижньому регістрі: `ROUND` шаблону і `Round` методології
- * описує той самий рядок. Функції, якої в каталозі ще немає, опис не
- * вигадується — лишається сигнатура: сервер може додати функцію раніше, ніж
- * з'явиться її текст, і `⟦…⟧` у підказці було б гіршим за мовчання.
+ * ⚠ The key is by the lower-case name: the template's `ROUND` and the methodology's `Round`
+ * are described by the same row. For a function not yet in the catalogue no description is
+ * invented — the signature remains: the server may add a function earlier than
+ * its text appears, and `⟦…⟧` in a hint would be worse than silence.
  */
 function functionDescription(fn: ExpressionFunctionDto): string | undefined {
   const key = `expressions.fn.${fn.name.toLowerCase()}`;
   return hasText(key) ? t(key) : undefined;
 }
 
-/** Довідка функції: сигнатура, опис, тип результату, ярус. */
+/** Function help: signature, description, result type, tier. */
 export function functionDoc(fn: ExpressionFunctionDto): Doc {
   const lines: string[] = [];
 
@@ -65,7 +65,7 @@ export function functionDoc(fn: ExpressionFunctionDto): Doc {
   return { title: signatureOf(fn), lines };
 }
 
-/** Довідка символу під курсором. */
+/** Help for the symbol under the cursor. */
 export function hoverDoc(symbol: HoverSymbol): Doc {
   switch (symbol.kind) {
     case 'function':
@@ -115,9 +115,9 @@ export function hoverDoc(symbol: HoverSymbol): Doc {
 }
 
 /**
- * Опис варіанта в переліку — під ним, коли на ньому затрималися.
+ * Description of a list option — under it, when it has been hovered for a while.
  *
- * @returns `undefined` — додати нічого (підпис уже все сказав).
+ * @returns `undefined` — nothing to add (the label already said everything).
  */
 export function itemDoc(item: CompletionItem): string | undefined {
   if (item.fn !== undefined) {
@@ -155,11 +155,11 @@ function prefixOf(kind: 'constant' | 'formula' | 'argument' | 'header'): string 
 }
 
 /**
- * Довідка як Markdown для Monaco — з екрануванням.
+ * Help as Markdown for Monaco — with escaping.
  *
- * ⛔ Назви колонок і примітки приходять із бази, де їх редагує адміністратор.
- * Без екранування `*`, `[`, `<` у назві ставали б розміткою — посиланням чи
- * жирним шрифтом, — тобто підказка редактора рендерила б чужий вміст.
+ * ⛔ Column names and notes come from the database, where the administrator edits them.
+ * Without escaping, `*`, `[`, `<` in a name would become markup — a link or
+ * bold type — i.e. the editor hint would render foreign content.
  */
 export function docMarkdown(doc: Doc): string {
   return [`**${escapeMarkdown(doc.title)}**`, ...doc.lines.map(escapeMarkdown)].join('\n\n');

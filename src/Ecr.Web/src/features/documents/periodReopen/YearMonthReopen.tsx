@@ -8,32 +8,32 @@ import { getDocumentPeriodReopen, periodReopenKey } from './api';
 
 type PeriodState = components['schemas']['PeriodState'];
 
-/** Той самий діалог, що й у місячного документа (окремий чанк, `D-132`). */
+/** The same dialog as for a monthly document (a separate chunk, `D-132`). */
 const loadDialog = () => import('./DocumentPeriodReopenDialog');
 const DocumentPeriodReopenDialog = lazy(async () => ({ default: (await loadDialog()).DocumentPeriodReopenDialog }));
 
 export interface YearMonthReopenProps {
   readonly documentId: number;
-  /** Місяці року документа з календаря проєкту (лише цього року, за зростанням). */
+  /** Months of the document year from the project calendar (only this year, ascending). */
   readonly months: readonly { readonly periodKey: number; readonly state?: PeriodState | null | undefined }[];
   readonly timeZoneId?: string | null | undefined;
   /**
-   * ✎ b14 doc-notices-compact: місяці, уже відкриті для документа (eopenedPeriods картки) — пункт недоступний: про них
-   * каже чип у шапці, а рядок «Reopened for this document until …» поруч із кнопкою дублював його.
+   * ✎ b14 doc-notices-compact: months already reopened for the document (card's reopenedPeriods) — the item is unavailable: the
+   * chip in the header says so, and a «Reopened for this document until …» line next to the button duplicated it.
    */
   readonly reopened?: readonly number[] | undefined;
 }
 
 /**
- * ✎ LAND-YEAR L7a (рішення координатора 17.11): документ «рік» відкриває закритий МІСЯЦЬ для себе з самого документа.
+ * ✎ LAND-YEAR L7a (coordinator's decision 17.11): a «year» document reopens a closed MONTH for itself from the document itself.
  *
- * L7a веде будь-який `?periodKey` місяця на якір року, тож «Reopen <місяць> for this document…» з банера закритого
- * періоду (`useDocumentPeriodReopen`) лишився лише для якоря. Тут — вибір місяця року: той самий API
- * (`GET/POST …/period-reopen`), те саме право (`Period.Reopen`, вирішує сервер: `canOpen`/`denial`) і той самий діалог
- * причини й строку; від місячного шляху відрізняється лише ціль — місяць із вибору, а не з адреси.
+ * L7a leads any month `?periodKey` to the year anchor, so «Reopen <month> for this document…» from the closed-period
+ * banner (`useDocumentPeriodReopen`) remained only for the anchor. Here — a choice of a month of the year: the same API
+ * (`GET/POST …/period-reopen`), the same right (`Period.Reopen`, decided by the server: `canOpen`/`denial`) and the same reason
+ * and term dialog; it differs from the monthly path only in the target — a month from the choice, not from the address.
  *
- * ⚠ Відкрити можна лише закритий місяць: інші пункти недоступні. Сторінка показує кнопку лише з правом `Period.Reopen`
- * і лише коли в році є закритий місяць.
+ * ⚠ Only a closed month can be reopened: other items are unavailable. The page shows the button only with the `Period.Reopen` right
+ * and only when the year has a closed month.
  */
 export function YearMonthReopen({ documentId, months, timeZoneId, reopened = [] }: YearMonthReopenProps): JSX.Element {
   const [target, setTarget] = useState<number | null>(null);
@@ -46,7 +46,7 @@ export function YearMonthReopen({ documentId, months, timeZoneId, reopened = [] 
   });
   const state = target === null ? undefined : query.data;
 
-  // Відповідь прийшла: можна — діалог; уже відкрито або відмова — словами поруч (без діалогу).
+  // The response arrived: allowed — the dialog; already open or denied — in words next to it (no dialog).
   const showDialog = dialogOpen && target !== null && state !== undefined && state.canOpen && state.active === null;
 
   return (
@@ -74,7 +74,7 @@ export function YearMonthReopen({ documentId, months, timeZoneId, reopened = [] 
         </Menu.Dropdown>
       </Menu>
 
-      {/* ✎ b14 doc-notices-compact: «відкрито до …» тут більше не пишемо — це каже чип у шапці (ReopenedMonthsChip). */}
+      {/* ✎ b14 doc-notices-compact: we no longer write «open until …» here — the chip in the header says so (ReopenedMonthsChip). */}
 
       {target !== null && state !== undefined && state.active === null && !state.canOpen && state.denial === 'NoPermission' && (
         <Text size="sm" data-testid="year-month-reopen-denied">

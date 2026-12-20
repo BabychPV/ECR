@@ -9,24 +9,24 @@ import { loadCatalog } from '@/shared/i18n';
 import { testTheme } from '@/test/render';
 
 /**
- * «Відмова сервера ≠ порожньо» на конфігураторі версій
+ * "Server failure != empty" on the versions configurator
  * (`DIRECTIVE-15-FRONTEND.md` §0, L10).
  *
- * ⛔ Перелік версій збирався через `?? []`, і відмова читання робила його порожнім МОВЧКИ. Порожнеча має готове
- * прочитання — і воно хибне (✎ 24.11: діалог формули з переліком одиниць прибрано разом із формульним рушієм):
+ * ⛔ The versions list was built via `?? []`, and a read failure made it empty SILENTLY. Emptiness has a ready-made
+ * reading, and it is wrong (✎ 24.11: the formula dialog with the units list was removed together with the formula engine):
  *
- * 2. `GET …/versions` → `Select` «Copy from» у діалозі нової версії. Нуль
- *    варіантів поруч із плейсхолдером «порожня чернетка» читається як
- *    «копіювати нема з чого». Людина, яка прийшла сюди ЄДИНИМ дозволеним
- *    шляхом зміни опублікованої версії (`ФВ-9.1` — клон), заводить натомість
- *    порожню чернетку.
+ * 2. `GET …/versions` → the `Select` "Copy from" in the new version dialog. Zero
+ *    options next to the "empty draft" placeholder reads as
+ *    "nothing to copy from". A person who came here by the ONLY allowed
+ *    way to change a published version (`FR-9.1` — a clone) creates an
+ *    empty draft instead.
  *
- * ⚠ Банер сторінки під модалкою (`AsyncBoundary` над таблицею версій) випадку
- * 2 не рятує: модалка перекриває сторінку. Саме тому всі твердження шукаються
- * `within(dialog)` — і саме тому `role="alert"` у DOM буває два.
+ * ⚠ The page banner under the modal (`AsyncBoundary` above the versions table) does not
+ * save case 2: the modal covers the page. That is why all assertions are searched
+ * `within(dialog)` — and why `role="alert"` may appear twice in the DOM.
  *
- * ⚠ Мутаційний доказ — у описі PR: кожен запобіжник має власну мутацію, яка
- * валить рівно свій випадок.
+ * ⚠ Mutation proof is in the PR description: each safeguard has its own mutation that
+ * fails exactly its own case.
  */
 
 vi.mock('@/features/methodologies/MethodologyContentPanels', () => ({
@@ -60,9 +60,9 @@ const PublishedVersion = {
 };
 
 /**
- * ⚠ `messageKey` обов'язковий: без нього `problemText` вважає `detail` сирим
- * (написаним розробником, не з каталогу) і на екран його НЕ пускає — тоді
- * твердження про текст відмови було б хибно-червоним із іншої причини.
+ * ⚠ `messageKey` is required: without it `problemText` treats `detail` as raw
+ * (written by a developer, not from the catalog) and does NOT let it onto the screen — then
+ * the assertion about the failure text would be falsely red for another reason.
  */
 const VersionsRefusal = {
   type: 'about:blank',
@@ -104,10 +104,10 @@ interface Scenario {
   readonly versionsFail: boolean;
 
   /**
-   * Запит, який не відповідає ВЗАГАЛІ — стан «ще в дорозі».
+   * A request that does not respond AT ALL — the "still in flight" state.
    *
-   * ⚠ Саме він відрізняє «ще не прочитали» від «прочитали, і там порожньо»:
-   * без нього запобіжник `isPending` не перевіряє ніщо.
+   * ⚠ It is what distinguishes "not read yet" from "read, and it is empty":
+   * without it the `isPending` safeguard checks nothing.
    */
   readonly hangs?: 'versions';
 }
@@ -131,8 +131,8 @@ function mockApi(options: Scenario): void {
         return json({ languageCode: 'en', revision: 1, strings: Strings });
       }
 
-      // ⚠ `endsWith`, не `includes`: `/api/v1/methodologies/…` містить підрядок
-      // `/api/v1/me` (перші літери «me»thodologies!).
+      // ⚠ `endsWith`, not `includes`: `/api/v1/methodologies/…` contains the substring
+      // `/api/v1/me` (the first letters of "me"thodologies!).
       if (url.endsWith('/api/v1/me')) {
         return json({
           userId: 1,
@@ -143,7 +143,7 @@ function mockApi(options: Scenario): void {
         });
       }
 
-      /** Відповідь, якої не буде: запит лишається в дорозі до кінця тесту. */
+      /** A response that will not come: the request stays in flight until the end of the test. */
       const never = (): Promise<Response> => new Promise<Response>(() => {});
 
       if (url.endsWith('/api/v1/methodologies/1/bindings')) {
@@ -180,12 +180,12 @@ function show(): void {
 }
 
 /**
- * Банер ВІДМОВИ всередині діалогу — і тільки він.
+ * The FAILURE banner inside the dialog — and only it.
  *
- * ⚠ `within(dialog).getByRole('alert')` не годиться: `role="alert"` ставить
- * будь-який `Alert` Mantine, а діалог нової версії має власний — пояснення
- * про клон (`methodologies.cloneHint`). Тобто «алерт у діалозі є» було б
- * зеленим ще до правки. Розрізняє їх стабільний код відмови, який малює лише
+ * ⚠ `within(dialog).getByRole('alert')` is not suitable: `role="alert"` is set by
+ * any Mantine `Alert`, and the new version dialog has its own — the explanation
+ * about the clone (`methodologies.cloneHint`). So "there is an alert in the dialog" would be
+ * green even before the fix. They are told apart by the stable failure code, which only
  * `ErrorAlert`.
  */
 function refusalIn(dialog: HTMLElement): HTMLElement | undefined {
@@ -194,7 +194,7 @@ function refusalIn(dialog: HTMLElement): HTMLElement | undefined {
     .find((alert) => (alert.textContent ?? '').includes('ECR-SYS-0500'));
 }
 
-/** Готує екран і повертає `userEvent`, уже з завантаженим каталогом. */
+/** Prepares the screen and returns `userEvent`, with the catalog already loaded. */
 async function arrange(options: Scenario): Promise<ReturnType<typeof userEvent.setup>> {
   mockApi(options);
   await loadCatalog('en', 'public');
@@ -222,12 +222,12 @@ describe('MethodologyVersionsPage: відмова читання не вигля
       const dialog = await screen.findByRole('dialog', { name: 'New methodology version' });
 
       /*
-       * ⛔ ГОЛОВНЕ твердження. До правки `all` збирався як
-       * `versions.data ?? []`, і відмова читання робила «Copy from» порожнім —
-       * тобто діалог сам пропонував завести порожню чернетку замість клону.
+       * ⛔ MAIN assertion. Before the fix `all` was built as
+       * `versions.data ?? []`, and a read failure made "Copy from" empty —
+       * i.e. the dialog itself offered to create an empty draft instead of a clone.
        *
-       * ⚠ `within(dialog)`: сторінка під модалкою показує власний банер через
-       * `AsyncBoundary`, тож `screen.getByRole('alert')` упав би з «Found
+       * ⚠ `within(dialog)`: the page under the modal shows its own banner via
+       * `AsyncBoundary`, so `screen.getByRole('alert')` would fail with "Found
        * multiple elements».
        */
       const alert = await waitFor(() => {
@@ -269,8 +269,8 @@ describe('MethodologyVersionsPage: відмова читання не вигля
     'FP-3: версії є, джерело не обрано — попередження, що порожня чернетка нічого не копіює; з обраним джерелом його немає',
     async () => {
       /*
-       * ⛔ Прохід «від першого обличчя» 2026-10-11, P2: «New version» за замовчуванням створює ПОРОЖНЮ
-       * чернетку, і той, хто просто хоче змінити константу, не бачить, що треба обрати «Copy from».
+       * ⛔ "First-face" pass 2026-10-11, P2: "New version" by default creates an EMPTY
+       * draft, and someone who just wants to change a constant does not see that "Copy from" must be chosen.
        */
       const user = await arrange({ versionsFail: false });
 
@@ -284,7 +284,7 @@ describe('MethodologyVersionsPage: відмова читання не вигля
       });
       expect(within(dialog).getByTestId('empty-draft-warning').textContent).toContain('copies nothing');
 
-      // Обрали джерело — це вже клон, попередження зникає.
+      // A source was chosen — this is already a clone, the warning disappears.
       await user.click(within(dialog).getByLabelText('Copy from'));
       await user.click(await screen.findByRole('option', { name: /1\.0/ }));
 
@@ -319,10 +319,10 @@ describe('MethodologyVersionsPage: відмова читання не вигля
       const dialog = await screen.findByRole('dialog', { name: 'New methodology version' });
 
       /*
-       * ⛔ Найдорожча мить саме ця: діалог відкривають ПЕРШИМ ділом, ще до
-       * того, як таблиця версій намалювалася. Доступний порожній перелік тут
-       * означав би «копіювати нема з чого» рівно тоді, коли клієнт ще не знає
-       * нічого.
+       * ⛔ The most expensive moment is exactly this: the dialog is opened as the FIRST thing, even before
+       * the versions table has rendered. An available empty list here would mean
+       * "nothing to copy from" exactly when the client does not yet know
+       * anything.
        */
       expect(within(dialog).getByLabelText('Copy from')).toHaveProperty('disabled', true);
       expect(refusalIn(dialog)).toBeUndefined();

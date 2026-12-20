@@ -2,9 +2,9 @@ import type { TemplateHeaderGroupDto } from '@/api/types';
 import type { LocalizedValue } from '@/shared/ui/LocalizedInput';
 
 /**
- * Дерево груп заголовків колонок таблиці шаблону (до 3 рівнів) — чиста модель редактора.
- * Сервер приймає ВСЕ дерево одним PUT (плоский перелік за кодами), тож редактор тримає чернетку
- * цілком і змінює її чистими функціями.
+ * The tree of column heading groups of a template table (up to 3 levels) — a pure editor model.
+ * The server accepts the WHOLE tree in one PUT (a flat list by codes), so the editor holds the draft
+ * whole and changes it with pure functions.
  */
 export const MaxGroupDepth = 3;
 
@@ -38,7 +38,7 @@ export function siblingsOf(drafts: readonly GroupDraft[], parentCode: string | n
   return drafts.filter((group) => group.parentCode === parentCode).sort((a, b) => a.ordinal - b.ordinal);
 }
 
-/** Глибина групи: корінь — 1. */
+/** Group depth: the root is 1. */
 export function depthOf(drafts: readonly GroupDraft[], code: string): number {
   const byCode = new Map(drafts.map((group) => [group.code, group] as const));
   let depth = 0;
@@ -55,7 +55,7 @@ export function depthOf(drafts: readonly GroupDraft[], code: string): number {
   return depth;
 }
 
-/** Порядок показу: обхід у глибину, сусіди за `ordinal`. */
+/** Display order: a depth-first walk, siblings by `ordinal`. */
 export function flatten(drafts: readonly GroupDraft[]): { group: GroupDraft; depth: number }[] {
   const result: { group: GroupDraft; depth: number }[] = [];
   const walk = (parent: string | null, depth: number): void => {
@@ -70,7 +70,7 @@ export function flatten(drafts: readonly GroupDraft[]): { group: GroupDraft; dep
   return result;
 }
 
-/** Новий код `G<n>`, якого ще немає. */
+/** A new code `G<n>` that does not exist yet. */
 export function nextCode(drafts: readonly GroupDraft[]): string {
   const taken = new Set(drafts.map((group) => group.code));
   let n = drafts.length + 1;
@@ -88,7 +88,7 @@ export function addGroup(drafts: readonly GroupDraft[], parentCode: string | nul
   return [...drafts, { code: nextCode(drafts), parentCode, ordinal, label: {} }];
 }
 
-/** Прибирає групу разом із підгрупами й перенумеровує сусідів. */
+/** Removes a group together with subgroups and renumbers the siblings. */
 export function removeGroup(drafts: readonly GroupDraft[], code: string): GroupDraft[] {
   const doomed = new Set<string>([code]);
   let grew = true;
@@ -142,7 +142,7 @@ export function hasText(label: LocalizedValue): boolean {
   return Object.values(label).some((value) => value.trim().length > 0);
 }
 
-/** Кожна група має назву хоч однією мовою (вимога сервера). */
+/** Every group has a name in at least one language (a server requirement). */
 export function isValid(drafts: readonly GroupDraft[]): boolean {
   return drafts.every((group) => hasText(group.label));
 }
@@ -157,14 +157,14 @@ export function toRequest(drafts: readonly GroupDraft[]): GroupRequestItem[] {
 }
 
 export interface PreviewHeaderCell {
-  /** Підпис групи; `null` — порожня клітинка (колонка без групи на цьому рівні). */
+  /** The group label; `null` — an empty cell (a column without a group at this level). */
   readonly label: string | null;
   readonly span: number;
 }
 
 /**
- * Рядки групових заголовків для перегляду таблиці: за кожну колонку (у порядку показу) — id її
- * групи; рівень 0 — верхній. Сусідні колонки однієї групи зливаються в одну клітинку (`span`).
+ * Group heading rows for the table preview: for each column (in display order) — the id of its
+ * group; level 0 is the top. Adjacent columns of one group merge into one cell (`span`).
  */
 export function previewHeaderRows(
   groups: readonly TemplateHeaderGroupDto[] | undefined,
@@ -198,7 +198,7 @@ export function previewHeaderRows(
       const id = group?.id ?? null;
       const last = cells[cells.length - 1];
 
-      // Однаковий id = та сама група (id унікальний), тож і предки ті самі.
+      // The same id = the same group (the id is unique), so the ancestors are the same too.
       if (last !== undefined && last.id === id) last.span += 1;
       else cells.push({ id, label: group === undefined ? null : labelOf(group), span: 1 });
     }

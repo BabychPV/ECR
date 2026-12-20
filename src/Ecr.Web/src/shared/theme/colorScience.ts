@@ -1,32 +1,32 @@
 /**
- * Вимірювання кольору: CIEDE2000 і симуляції дихромазії.
+ * Colour measurement: CIEDE2000 and dichromacy simulations.
  *
- * ⛔ Потрібне тому, що `ФВ-14.18` не можна перевірити оком. Людина з
- * нормальним зором **не бачить того, що бачить оператор із дейтеранопією** — а
- * це близько 6 % чоловіків. Директива №04 §6 показала це числом: рамки
- * `calculated` і `rounded` у первісній палітрі різнилися на ΔE00 = 24.1 для
- * нормального зору і на **5.9** для дейтеранопії, тобто були майже однакові
- * для кожного шістнадцятого користувача.
+ * ⛔ Needed because `FR-14.18` cannot be checked by eye. A person with
+ * normal vision **does not see what an operator with deuteranopia sees** — and
+ * that is about 6 % of men. Directive No. 04 §6 showed this with a number: the `calculated` and `rounded`
+ * borders in the original palette differed by ΔE00 = 24.1 for
+ * normal vision and by **5.9** for deuteranopia, i.e. were almost identical
+ * for every sixteenth user.
  *
- * ⚠ Обидва алгоритми — стандартні й перевіряються тестом на відомих
- * значеннях: без такого калібрування вони показували б власну помилку, а всі
- * гейти над ними були б зеленими на будь-якій палітрі.
+ * ⚠ Both algorithms are standard and verified by a test on known
+ * values: without such calibration they would show their own error, and all the
+ * gates above them would be green on any palette.
  */
 
-/** Колір у лінійному RGB, 0…1. */
+/** Colour in linear RGB, 0…1. */
 type Linear = readonly [number, number, number];
 
-/** Колір у CIELAB. */
+/** Colour in CIELAB. */
 export interface Lab {
   L: number;
   a: number;
   b: number;
 }
 
-/** Вид дихромазії. */
+/** Kind of dichromacy. */
 export type Dichromacy = 'protanopia' | 'deuteranopia' | 'tritanopia';
 
-/** Розбирає `#rrggbb` у складові 0…1. */
+/** Parses `#rrggbb` into components 0…1. */
 function channels(hex: string): [number, number, number] {
   const clean = hex.replace('#', '');
   const full =
@@ -44,12 +44,12 @@ function channels(hex: string): [number, number, number] {
   ];
 }
 
-/** Знімає гамму sRGB. */
+/** Removes the sRGB gamma. */
 function linearize(value: number): number {
   return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
 }
 
-/** Накладає гамму sRGB назад. */
+/** Applies the sRGB gamma back. */
 function encode(value: number): number {
   const clamped = Math.min(1, Math.max(0, value));
 
@@ -72,26 +72,26 @@ function toHex(linear: Linear): string {
 }
 
 /**
- * Симуляція дихромазії за Viénot–Brettel–Mollon (1999).
+ * Dichromacy simulation per Viénot–Brettel–Mollon (1999).
  *
- * ⚠ Працює на ЛІНІЙНОМУ RGB. Застосувати матриці до значень із гаммою — типова
- * помилка, і вона дає правдоподібні, але неправильні кольори: перевірка
- * лишається зеленою там, де користувач бачить два однакові стани.
+ * ⚠ Works on LINEAR RGB. Applying the matrices to gamma-encoded values is a typical
+ * mistake, and it gives plausible but wrong colours: the check
+ * stays green where the user sees two identical states.
  *
- * ⚠ Це модель, а не істина: дихромазія буває неповною, і монітори різні.
- * Число з неї — не «скільки саме бачить людина», а порівнюваний показник, за
- * яким одну палітру можна поставити поруч з іншою.
+ * ⚠ This is a model, not the truth: dichromacy can be partial, and monitors differ.
+ * The number from it is not "exactly how much a person sees", but a comparable metric by
+ * which one palette can be put next to another.
  */
 export function simulate(hex: string, kind: Dichromacy): string {
   const [r, g, b] = toLinear(hex);
 
-  // Матриці Хант–Пойнтер–Естевеза у нормуванні VBM.
+  // Hunt–Pointer–Estévez matrices in VBM normalisation.
   const l = 17.8824 * r + 43.5161 * g + 4.11935 * b;
   const m = 3.45565 * r + 27.1554 * g + 3.86714 * b;
   const s = 0.0299566 * r + 0.184309 * g + 1.46709 * b;
 
-  // Проєкція на площину, доступну дихромату: втрачений канал відновлюється з
-  // двох інших.
+  // Projection onto the plane available to a dichromat: the lost channel is recovered from
+  // the other two.
   let [ls, ms, ss] = [l, m, s];
   if (kind === 'protanopia') ls = 2.02344 * m - 2.52581 * s;
   if (kind === 'deuteranopia') ms = 0.494207 * l + 1.24827 * s;
@@ -104,7 +104,7 @@ export function simulate(hex: string, kind: Dichromacy): string {
   ]);
 }
 
-/** Переводить у CIELAB для білої точки D65. */
+/** Converts to CIELAB for the D65 white point. */
 export function toLab(hex: string): Lab {
   const [r, g, b] = toLinear(hex);
 
@@ -124,10 +124,10 @@ export function toLab(hex: string): Lab {
 }
 
 /**
- * CIEDE2000 — відстань між кольорами, узгоджена зі сприйняттям.
+ * CIEDE2000 — a perception-aligned distance between colours.
  *
- * ⚠ Не евклідова відстань у Lab: вона переоцінює різницю в насичених жовтих і
- * недооцінює в синіх. Саме тому для порогів беруть ΔE00, а не ΔE76.
+ * ⚠ Not the Euclidean distance in Lab: it overestimates the difference in saturated yellows and
+ * underestimates it in blues. That is why ΔE00 is used for thresholds, not ΔE76.
  */
 export function deltaE00(first: string, second: string): number {
   const one = toLab(first);
@@ -197,7 +197,7 @@ export function deltaE00(first: string, second: string): number {
   );
 }
 
-/** Кут у градусах 0…360. */
+/** Angle in degrees 0…360. */
 function angle(b: number, a: number): number {
   if (a === 0 && b === 0) return 0;
 

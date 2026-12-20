@@ -1,6 +1,6 @@
 /**
- * HSE401: фільтр Lookup-колонки `ColumnDef.lookupFilter` - формат `level=<КОД РІВНЯ>` (сервер: `LookupFilterSpec`).
- * Невідомий формат дає `null` (без звуження): сервер усе одно відхилить запис не того рівня.
+ * HSE401: the filter of a Lookup column `ColumnDef.lookupFilter` has the format `level=<LEVEL CODE>` (server: `LookupFilterSpec`).
+ * An unknown format gives `null` (no narrowing): the server will still reject a record of the wrong level.
  */
 export function lookupLevelOf(filter: string | null | undefined): string | null {
   if (filter === null || filter === undefined) return null;
@@ -11,9 +11,9 @@ export function lookupLevelOf(filter: string | null | undefined): string | null 
 }
 
 /**
- * Рівень, спільний для ВСІХ Lookup-колонок довідника `registryId`: тоді перелік записів можна звузити запитом `?level=`
- * (для великих ієрархічних довідників це і менше даних). Колонки з різними рівнями (чи частина без фільтра) -
- * `null`: перелік довідника спільний, а колонка звужує його сама (`entriesOfLevel`).
+ * The level shared by ALL Lookup columns of the registry `registryId`: then the record list can be narrowed by the `?level=` request
+ * (for large hierarchical registries this also means less data). Columns with different levels (or some without a filter)
+ * give `null`: the registry list is shared, and the column narrows it itself (`entriesOfLevel`).
  */
 export function sharedLookupLevel(
   columns: readonly { dataType: string; lookupRegistryDefId: number | null; lookupFilter?: string | null }[],
@@ -28,7 +28,7 @@ export function sharedLookupLevel(
   return levels.every((level) => level?.toLowerCase() === levels[0]?.toLowerCase()) ? (levels[0] ?? null) : null;
 }
 
-/** Записи, придатні колонці з фільтром `level=`: без фільтра - усі; записи без `levelCode` відсікаються. */
+/** Records suitable for a column with a `level=` filter: without a filter, all; records without `levelCode` are cut off. */
 export function entriesOfLevel<T extends { levelCode?: string | null }>(
   entries: readonly T[],
   filter: string | null | undefined,

@@ -5,10 +5,10 @@ import { listDocuments } from '@/features/documents/api';
 import { openPeriodKeys } from '@/features/documents/newDocumentPeriod';
 import { projectsQuery } from '@/features/projects/allProjects';
 
-/** Скільки проєктів опитувати за календарями: далі - десятки запитів заради блоку «My tasks» не виправдані. */
+/** How many projects to poll for calendars: beyond that, dozens of requests for the "My tasks" block are not justified. */
 const MaxProjects = 20;
 
-/** Скільки НАЙНОВІШИХ відкритих періодів перевіряти: у закритому періоді перерахувати вже не можна. */
+/** How many of the LATEST open periods to check: a closed period can no longer be recalculated. */
 const MaxPeriods = 3;
 
 export interface StaleDocument {
@@ -24,14 +24,14 @@ export interface StaleDocumentsState {
 }
 
 /**
- * Документи користувача, де результати методологій застаріли після ЙОГО правок (`resultsStale=true&staleBy=me`).
+ * The user's documents where methodology results became stale after THEIR edits (`resultsStale=true&staleBy=me`).
  *
- * ⛔ Сервер вимагає період (`resultsStaleNeedsPeriod`: застарілість належить періоду), а «поточного періоду
- * користувача» немає - тому береться до `MaxPeriods` найновіших ВІДКРИТИХ періодів з календарів проєктів
- * (ключі спільні для всіх проєктів, як у `DocumentsPage`). Правки в закритому періоді не перераховуються.
+ * ⛔ The server requires a period (`resultsStaleNeedsPeriod`: staleness belongs to a period), and there is no "current period
+ * of the user" - so up to `MaxPeriods` of the latest OPEN periods are taken from the project calendars
+ * (the keys are shared across all projects, as in `DocumentsPage`). Edits in a closed period are not recalculated.
  *
- * ⚠ `enabled` - ззовні (шухляда відкрита): у закритому стані жодного запиту, а при відкритті - свіжі дані
- * (`staleTime: 0`), бо стан змінюється перерахунком в іншій вкладці.
+ * ⚠ `enabled` comes from outside (the drawer is open): in the closed state there is no request at all, and on opening — fresh data
+ * (`staleTime: 0`), because the state changes through a recalculation in another tab.
  */
 export function useStaleDocuments(enabled: boolean): StaleDocumentsState {
   const projects = useQuery({ ...projectsQuery, enabled });

@@ -147,7 +147,7 @@ public sealed class ApproveSheetHandler(
     {
         var userId = currentUser.UserId
                      ?? throw new AccessDeniedException(
-                         "ECR-AUTH-0401", "Анонімний запит не може затверджувати.",
+                         "ECR-AUTH-0401", "An anonymous request cannot approve.",
                          new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.signInRequired" });
 
         // B-16: спільний валідатор (`PeriodKey.Parse`), не первинний

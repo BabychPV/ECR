@@ -3,7 +3,7 @@ import type { PermitBinding, PermitBindingPreview } from '../../api/bindingsType
 import type { PermitType, PermitTypeListItem, PermitTypeTable } from '../../api/types';
 import { column, permitType, table } from '../../typeEditor/dialogs/__tests__/fixtures';
 
-/** Заготовки для тестів прив'язок (PM-11). */
+/** Fixtures for binding tests (PM-11). */
 
 export const k = (key: string): string => `⟦permits.sheetBinding.${key}⟧`;
 export const kp = (key: string, params: Record<string, string | number>): string =>
@@ -80,7 +80,7 @@ export function preview(over: Partial<PermitBindingPreview> = {}): PermitBinding
   };
 }
 
-/** Таблиця дозволу «Air emissions»: два ключі, ліміт і довідкове поле. */
+/** Permit table «Air emissions»: two keys, a limit and a reference field. */
 export function airTable(): PermitTypeTable {
   return table({
     code: 'AirEmissions',
@@ -94,7 +94,7 @@ export function airTable(): PermitTypeTable {
   });
 }
 
-/** Опублікований тип у переліку (`GET /permit-types`). */
+/** Published type in the list (`GET /permit-types`). */
 export function airTypeItem(over: Partial<PermitTypeListItem> = {}): PermitTypeListItem {
   return {
     code: 'AirPermit',
@@ -112,7 +112,7 @@ export function airTypeItem(over: Partial<PermitTypeListItem> = {}): PermitTypeL
   };
 }
 
-/** Повне визначення того самого типу (`GET /permit-types/AirPermit`). */
+/** Full definition of the same type (`GET /permit-types/AirPermit`). */
 export function airType(): PermitType {
   return permitType({ code: 'AirPermit', nameL10n: { en: 'Air permit' }, status: 'Published', version: 1, tables: [airTable()] });
 }

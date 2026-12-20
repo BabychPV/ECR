@@ -6,12 +6,12 @@ import { SheetActions } from '../SheetActions';
 import { testTheme } from '@/test/render';
 
 /**
- * Кнопка «Перерахувати» на документі показується за ЧИТАННЯМ (`Document.View`), а не за
- * `Calculation.Recalculate` — те лишається для проєктного/масового перерахунку
+ * The "Recalculate" button on a document is shown by READ permission (`Document.View`), not by
+ * `Calculation.Recalculate` - that stays for the project/bulk recalculation
  * (`RecalculateDocumentHandler.Permission`).
  *
- * Мутаційний доказ: повернути `can(me, 'Calculation.Recalculate')` у `SheetActions.tsx` —
- * перший тест червоний; зняти перевірку — другий.
+ * Mutation proof: return `can(me, 'Calculation.Recalculate')` in `SheetActions.tsx` -
+ * the first test is red; remove the check - the second.
  */
 function mockMe(permissions: string[]): void {
   vi.stubGlobal(

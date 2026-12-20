@@ -7,9 +7,9 @@ namespace Ecr.Application.Ports;
 /// повертається в <c>X-Correlation-Id</c> (BE-08).
 /// </summary>
 /// <remarks>
-/// ⚠ Окремий порт, а не <c>ICurrentUser.CorrelationId</c>: той кидає поза
-/// запитом, а планувальник ставить задачі і з фонових задач (збір →
-/// перенесення), де запиту немає. Тут це законний стан — <c>null</c>.
+/// ⚠ A separate port, not <c>ICurrentUser.CorrelationId</c>: that one throws outside
+/// a request, while the scheduler enqueues jobs also from background jobs (collection →
+/// transfer), where there is no request. Here that is a legitimate state — <c>null</c>.
 /// </remarks>
 public interface ICorrelationIdAccessor
 {

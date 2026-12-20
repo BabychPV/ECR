@@ -91,7 +91,7 @@ internal static class DuplicateRefusalsAdmin
         {
             return new BusinessRuleException(
                 ErrorCodes.SecurityConflict,
-                $"Роль із кодом «{role.Code}» уже існує.",
+                $"A role with code '{role.Code}' already exists.",
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-SEC-0409.roleCodeTaken", ["code"] = role.Code });
         }
 

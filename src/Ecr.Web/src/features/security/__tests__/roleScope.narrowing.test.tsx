@@ -10,12 +10,12 @@ import { formatPeriod, parsePeriod, scopeFromDto, scopeToDto, scopeValid } from 
 import { testTheme } from '@/test/render';
 
 /**
- * D-214 (ФВ-6.14): область ролі звужується аркушами й проміжком періодів —
- * три прості поля «Проєкти», «Аркуші», «Періоди з … по …».
+ * D-214 (FR-6.14): a role's scope is narrowed by sheets and a period range —
+ * three simple fields "Projects", "Sheets", "Periods from … to …".
  *
- * ⚠ МУТАЦІЇ: `scopeToDto` без `sheets`/`periods` — червоніють тести PUT і POST;
- * `parsePeriod` без року-номера (`2026-01`) — червоніє PUT; кнопка «Зберегти»
- * без `scopesValid` — червоніє тест некоректної межі.
+ * ⚠ MUTATIONS: `scopeToDto` without `sheets`/`periods` — the PUT and POST tests go red;
+ * `parsePeriod` without a year-number (`2026-01`) — PUT goes red; the "Save" button
+ * without `scopesValid` — the invalid-bound test goes red.
  */
 
 const projects: GrantableProject[] = [
@@ -131,7 +131,7 @@ describe('L9-11: без проєктів межі періодів не валі
     fireEvent.change(from, { target: { value: '2026-1x' } });
     await waitFor(() => expect(screen.getByRole('button', { name: '⟦common.save⟧' }).hasAttribute('disabled')).toBe(true));
 
-    // Зняти проєкт тим самим списком — роль знову «у всіх проєктах».
+    // Remove the project via the same list — the role is "in all projects" again.
     fireEvent.click(projectsField);
     fireEvent.click(await screen.findByRole('option', { name: 'Flare south (P6)' }));
 
@@ -263,10 +263,10 @@ describe('GroupAssignmentsPanel: аркуші й періоди (D-214)', () => 
 });
 
 /**
- * project-window, перехід року (варіант B): власні межі періодів проєкту (`projectPeriods`) форма показує лише для
- * читання й повертає серверу без змін.
+ * project-window, year transition (variant B): the project's own period bounds (`projectPeriods`) are shown by the form read-only
+ * and returned to the server unchanged.
  *
- * ⚠ МУТАЦІЯ: `scopeToDto` без `projectPeriods` — червоніють обидва тести (збереження зняло б з наступника його межі).
+ * ⚠ MUTATION: `scopeToDto` without `projectPeriods` — both tests go red (saving would strip the successor of its bounds).
  */
 describe('перехід року: власні межі періодів проєкту', () => {
   const stored = {

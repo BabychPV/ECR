@@ -14,8 +14,8 @@ import {
 } from './registrySyncPolicyApi';
 
 /**
- * Три відповіді синку на «елемент зник у джерелі» — від м'якої до жорсткої.
- * ⚠ Ключі літералами, не шаблоном: сторож каталогу бачить лише літерал.
+ * Three sync responses to "item disappeared in the source", from soft to hard.
+ * ⚠ Keys are literals, not a template: the catalog guard sees only literals.
  */
 const MissingPolicies: readonly { value: RegistryMissingPolicy; label: () => string; hint: () => string }[] = [
   {
@@ -32,12 +32,12 @@ const MissingPolicies: readonly { value: RegistryMissingPolicy; label: () => str
 ];
 
 /**
- * Чи може користувач змінити політику синку довідника `registryDefId`.
+ * Whether the user can change the sync policy of the reference `registryDefId`.
  *
- * ⛔ Дзеркало `SetSourceEntityRegistryPolicyHandler`: `Integration.Manage` І
- * (`Registry.EditData` АБО грант `Write`+ на `Registry:{id}` — `RegistryAccess`).
- * Політика `Deactivate` вимикає записи довідника від імені синку — це зміна
- * його даних, одного права на інтеграцію мало. Заборона виграє (ФВ-6.6).
+ * ⛔ Mirror of `SetSourceEntityRegistryPolicyHandler`: `Integration.Manage` AND
+ * (`Registry.EditData` OR a `Write`+ grant on `Registry:{id}`, `RegistryAccess`).
+ * The `Deactivate` policy disables reference records on behalf of the sync: that changes
+ * its data, and the integration right alone is not enough. Deny wins (FR-6.6).
  */
 export function canEditRegistrySyncPolicy(me: MeDto | undefined, registryDefId: number): boolean {
   if (me === undefined || !can(me, 'Integration.Manage')) return false;
@@ -50,22 +50,22 @@ export function canEditRegistrySyncPolicy(me: MeDto | undefined, registryDefId: 
   return level !== undefined && meetsGrant(level, 'Write');
 }
 
-/** Порожнє поле атрибута — «не синхронізувати» (`null`), а не порожнє ім'я. */
+/** An empty attribute field means "do not synchronize" (`null`), not an empty name. */
 function attribute(value: string): string | null {
   const trimmed = value.trim();
   return trimmed.length === 0 ? null : trimmed;
 }
 
 /**
- * Політика синку довідника з AF для сутності збору (`D-212`,
+ * Sync policy of the reference from AF for the collection entity (`D-212`,
  * `PUT /api/v1/sources/{id}/registry/policy`).
  *
- * ⚠ `current` — ЧИННА політика з рядка переліку `GET /api/v1/sources`
- * (`SourceEntityStatus` несе її обов'язковими полями). `PUT` — повна заміна,
- * тож форма, що стартувала б із типової, мовчки затерла б атрибути дат.
+ * ⚠ `current` is the CURRENT policy from the row of the `GET /api/v1/sources` list
+ * (`SourceEntityStatus` carries it in required fields). `PUT` is a full replacement,
+ * so a form that started from the default would silently wipe the date attributes.
  *
- * ⚠ Чернетка живе стільки, скільки змонтована форма: викликач монтує її на
- * відкриття (з `key` сутності), тож кожне відкриття — з чинної політики.
+ * ⚠ The draft lives as long as the form is mounted: the caller mounts it on
+ * open (with the entity `key`), so every opening starts from the current policy.
  */
 export function RegistrySyncPolicyModal({
   entityId,
@@ -88,7 +88,7 @@ export function RegistrySyncPolicyModal({
   const [inclusive, setInclusive] = useState(current.validToInclusive);
 
   const save = useMutation({
-    // ⚠ Відмову показує `ErrorAlert` у рендері — без `handled` сітка додала б тост (L9-01).
+    // ⚠ The refusal is shown by `ErrorAlert` in the render: without `handled` the grid would add a toast (L9-01).
     meta: { handled: true },
     mutationFn: (policy: RegistrySyncPolicy) => setRegistrySyncPolicy(entityId, policy),
     onSuccess: (entity) => {
@@ -98,7 +98,7 @@ export function RegistrySyncPolicyModal({
     },
   });
 
-  // Межа «до включно» без атрибута кінця не означає нічого — сервер відмовляє (422).
+  // An "up to inclusive" bound without an end attribute means nothing: the server refuses (422).
   const hasValidTo = validTo.trim().length > 0;
 
   return (
@@ -108,8 +108,8 @@ export function RegistrySyncPolicyModal({
           {t('sources.syncPolicyHint')}
         </Text>
 
-        {/* ⚠ SegmentedControl, не Radio: стилі Radio відсічені (`mantineCssPrune.ts`),
-            а повернути їх — +1 КБ у вхідний CSS і DocumentPage за межею D-132 (251/250). */}
+        {/* ⚠ SegmentedControl, not Radio: Radio styles are pruned (`mantineCssPrune.ts`),
+            bringing them back costs +1 KB in the entry CSS and DocumentPage beyond the D-132 limit (251/250). */}
         <Stack gap="xs">
           <Text size="sm" fw={500} id={`sync-policy-missing-${String(entityId)}`}>
             {t('sources.syncPolicyMissing')}
@@ -160,7 +160,7 @@ export function RegistrySyncPolicyModal({
           <Button
             loading={save.isPending}
             onClick={() => {
-              // B145b (KIT §6.9): діалог, що закрився, ще ~200 мс у DOM — його кнопка не зберігає вдруге.
+              // B145b (KIT §6.9): a dialog that has closed stays in the DOM for ~200 ms: its button does not save a second time.
               if (!opened || save.isPending) return;
               save.mutate({
                 onMissingInSource: missing,

@@ -4,34 +4,34 @@ import { normalizeDecimal } from '@/shared/format';
 import { type StyleDraft, whyCannotSaveStyle } from './style';
 
 /**
- * Чернетка колонки таблиці в редакторі (`W5.2`, другий вертикальний зріз
- * авторства структури шаблону — за зразком `sheet.ts` (`ФВ-2.1`, `W5.0`)).
+ * Draft of a table column in the editor (`W5.2`, the second vertical slice
+ * of template structure authoring — modelled on `sheet.ts` (`FR-2.1`, `W5.0`)).
  */
 
 /**
- * Псевдоніми згенерованих типів (`D-137`, `src/api/types.ts`).
+ * Aliases of generated types (`D-137`, `src/api/types.ts`).
  *
- * ⚠ Не через `src/api/types.ts`: цей файл поза SCOPE зрізу W5.2 (див. звіт
- * агента), тому псевдоніми названо тут — так само законно, як і там, бо
- * `type X = Schemas['X']` не оголошує форми, а лише коротко називає вже
- * оголошену в `schema.d.ts` (лінт-правило дозволяє саме це).
+ * ⚠ Not via `src/api/types.ts`: that file is outside the SCOPE of the W5.2 slice (see the agent
+ * report), so the aliases are named here — just as legitimate as there, because
+ * `type X = Schemas['X']` does not declare shapes, it only gives a short name to what is already
+ * declared in `schema.d.ts` (the lint rule allows exactly this).
  */
 type Schemas = components['schemas'];
 
-/** Тип даних колонки — дзеркалить `Ecr.Domain.Enums.CellDataType`. */
+/** Column data type — mirrors `Ecr.Domain.Enums.CellDataType`. */
 export type CellDataType = Schemas['CellDataType'];
 
 /**
- * Типи, які людина обирає у формі поля шапки документа (`HeaderFieldEditor.tsx`).
+ * Types a person chooses in the document header field form (`HeaderFieldEditor.tsx`).
  *
- * ⛔ `Formula`/`Calculated` тут НЕ МОЖНА додавати: конструктор
- * `HeaderFieldDef` (домен, `HeaderFieldDef.cs`) відхиляє обидва типи
- * безумовно, помилкою `ECR-TMPL-0422`
- * (`err.ECR-TMPL-0422.headerFieldTypeNotAllowed`) — шапка документа
- * зберігає ВВЕДЕНЕ значення, а не РАХУЄ його, і жодного механізму
- * обчислення (формула, прив'язка методології) для поля шапки в домені
- * немає. На відміну від колонки таблиці (`EditableColumnDataTypes` нижче),
- * тут це не питання форми — сервер не прийме такий запит ніколи.
+ * ⛔ `Formula`/`Calculated` MUST NOT be added here: the constructor of
+ * `HeaderFieldDef` (domain, `HeaderFieldDef.cs`) rejects both types
+ * unconditionally, with the error `ECR-TMPL-0422`
+ * (`err.ECR-TMPL-0422.headerFieldTypeNotAllowed`) — the document header
+ * stores an ENTERED value, it does not COMPUTE it, and there is no calculation
+ * mechanism (formula, methodology binding) for a header field in the domain.
+ * Unlike a table column (`EditableColumnDataTypes` below),
+ * this is not a matter of form — the server will never accept such a request.
  */
 export const EditableDataTypes: readonly CellDataType[] = [
   'String',
@@ -44,26 +44,26 @@ export const EditableDataTypes: readonly CellDataType[] = [
 ];
 
 /**
- * Типи, які людина обирає у формі колонки таблиці (`ColumnEditor.tsx`).
+ * Types a person chooses in the table column form (`ColumnEditor.tsx`).
  *
- * ⚠ Раніше `Formula`/`Calculated` тут не було — коментар над масивом
- * стверджував, що такі колонки заводить «рушій» через
- * `ColumnDef.IsComputed`, а не ця форма. Це виявилося хибним: тип колонки
- * незмінний ПІСЛЯ створення (`ColumnEditor.tsx`, `disabled={!draft.isNew}`),
- * а прикріпити формулу до колонки, заведеної як `Decimal`, сервер відмовляє
+ * ⚠ Earlier `Formula`/`Calculated` were not here — the comment above the array
+ * claimed that such columns are created by the "engine" through
+ * `ColumnDef.IsComputed`, not by this form. That turned out to be false: the column type
+ * is immutable AFTER creation (`ColumnEditor.tsx`, `disabled={!draft.isNew}`),
+ * and the server refuses to attach a formula to a column created as `Decimal`
  * (`err.ECR-TMPL-4227.formulaOnManualColumn`,
- * `FormulaDefHandlers.cs:269-281`) — саме він і каже конфігуратору «завести
- * колонку типу Formula» (тип не змінити), якого форма без цього рядка не
- * давала обрати взагалі. Колонку такого типу мусить завести САМЕ ЦЯ форма;
- * джерело значення (сама формула / прив'язка виходу методології) додається
- * ОКРЕМИМ кроком ПІСЛЄ публікації (`PublishChecks.cs:547-579`,
- * `ECR-TMPL-4226`). Сервер приймає обидва типи при створенні колонки
+ * `FormulaDefHandlers.cs:269-281`) — it is exactly what tells the configurator "create
+ * a column of type Formula" (the type cannot be changed), which the form without this line
+ * did not let choose at all. A column of such a type must be created BY THIS form;
+ * the value source (the formula itself / the methodology output binding) is added as a
+ * SEPARATE step AFTER publication (`PublishChecks.cs:547-579`,
+ * `ECR-TMPL-4226`). The server accepts both types when creating a column
  * (`tests/Ecr.Scenarios.Tests/DataEntryScenarios.cs:1112-1119` — Calculated,
  * `:1145-1155` — Formula).
  *
- * ⚠ НЕ той самий список, що `EditableDataTypes` вище: поле шапки документа
- * обчислюваних типів не підтримує взагалі (див. коментар там), тож
- * розширення — окремий, не спільний, масив.
+ * ⚠ NOT the same list as `EditableDataTypes` above: a document header field
+ * does not support computed types at all (see the comment there), so
+ * the extension is a separate array, not a shared one.
  */
 export const EditableColumnDataTypes: readonly CellDataType[] = [
   ...EditableDataTypes,
@@ -71,22 +71,22 @@ export const EditableColumnDataTypes: readonly CellDataType[] = [
   'Calculated',
 ];
 
-/** Колонка у відповіді `PUT …/tables/{tableId}/columns/{code}`. */
+/** The column in the response of `PUT …/tables/{tableId}/columns/{code}`. */
 export type ColumnDefDto = Schemas['ColumnDefDto'];
 
-/** Тіло запиту `PUT …/tables/{tableId}/columns/{code}`. */
+/** Body of the request `PUT …/tables/{tableId}/columns/{code}`. */
 type SaveColumnDefRequest = Schemas['SaveColumnDefRequest'];
 
 /**
- * Чернетка колонки в редакторі.
+ * The column draft in the editor.
  *
- * ⛔ X-02 (четвертий раунд UX): чернетку НАЯВНОЇ колонки будує лише
- * `columnDraftOf` з ПОВНОЇ відповіді `GET …/tables/{tableId}/columns/{code}`.
- * Доти вона будувалася з `TemplateColumnDto` структури, який не носить
- * точності, одиниці, довідника, фільтра, значення за замовчуванням і стилю, —
- * і `PUT` (заміна цілком, `D2-147`) стирав їх при кожному повторному
- * збереженні, а форма сама попереджала «Saving will clear them». Тепер
- * незмінене поле їде назад незмінним, і попереджати нема про що.
+ * ⛔ X-02 (fourth UX round): the draft of an EXISTING column is built only by
+ * `columnDraftOf` from the FULL response `GET …/tables/{tableId}/columns/{code}`.
+ * Before that it was built from the structure `TemplateColumnDto`, which does not carry
+ * precision, unit, registry, filter, default value and style —
+ * and `PUT` (a full replacement, `D2-147`) erased them on every repeated
+ * save, while the form itself warned "Saving will clear them". Now
+ * an unchanged field goes back unchanged, and there is nothing to warn about.
  */
 export interface ColumnDraft {
   readonly code: string;
@@ -103,43 +103,43 @@ export interface ColumnDraft {
   readonly lookupRegistryDefId: number | null;
 
   /**
-   * Звуження списку довідника. Форма його не редагує — лише несе збережене
-   * значення назад, щоб `PUT` не стер його (X-02: тут завжди їхав `null`).
+   * A registry narrowing list. The form does not edit it — it only carries the stored
+   * value back so that `PUT` does not erase it (X-02: `null` always went here).
    */
   readonly lookupFilter: string | null;
   readonly unitId: number | null;
 
-  /** Типова ширина, px (D-234); `null` — типова за типом даних. */
+  /** Default width, px (D-234); `null` — the default for the data type. */
   readonly widthPx: number | null;
 
   /**
-   * Місяць колонки 1..12 (PS-P1C); `null` — колонка не прив'язана до місяця.
-   * Прапор `isMonthColumn` окремо не зберігається: він рівно «`monthNumber`
-   * задано», тож суперечливого стану (прапор без місяця й навпаки, що його
-   * сервер відхиляє `ECR-TMPL-0422`) форма не має як створити.
+   * The column month 1..12 (PS-P1C); `null` — the column is not bound to a month.
+   * The `isMonthColumn` flag is not stored separately: it is exactly "`monthNumber`
+   * is set", so a contradictory state (a flag without a month and vice versa, which the
+   * server rejects with `ECR-TMPL-0422`) cannot be created by the form.
    */
   readonly monthNumber: number | null;
   readonly isNew: boolean;
 
   /**
-   * Стиль показу (директива registry-lookup / cell-style, Частина B, PR
-   * B1) — ідентифікатор уже ЗБЕРЕЖЕНОГО `StyleDef`; `null` — колонка без
-   * стилю. Незалежний від {@link style} нижче: це те, що сервер уже знає,
-   * `style` — те, що редагує ця сесія форми ПРЯМО ЗАРАЗ.
+   * Display style (the registry-lookup / cell-style directive, Part B, PR
+   * B1) — the identifier of an already SAVED `StyleDef`; `null` — a column without
+   * a style. Independent of {@link style} below: this is what the server already knows,
+   * `style` — what this form session edits RIGHT NOW.
    */
   readonly styleId: number | null;
 
   /**
-   * Чернетка стилю, що редагується РАЗОМ із колонкою в цій формі; `null` —
-   * перемикач «власний стиль» вимкнено (колонка лишається без стилю, або зі
-   * старим {@link styleId}, якщо він був). Не персиститься сама по собі:
-   * `saveColumn` (`columnApi.ts`) спершу зберігає ЇЇ (`PUT …/styles/{code}`),
-   * і лише потім — колонку з отриманим `styleId`.
+   * The style draft edited TOGETHER with the column in this form; `null` —
+   * the "own style" switch is off (the column stays without a style, or with the
+   * old {@link styleId}, if there was one). It is not persisted by itself:
+   * `saveColumn` (`columnApi.ts`) saves IT first (`PUT …/styles/{code}`),
+   * and only then the column with the obtained `styleId`.
    */
   readonly style: StyleDraft | null;
 }
 
-/** Порожня чернетка нової колонки. */
+/** An empty draft of a new column. */
 export function emptyColumnDraft(nextOrdinal: number): ColumnDraft {
   return {
     code: '',
@@ -165,10 +165,10 @@ export function emptyColumnDraft(nextOrdinal: number): ColumnDraft {
 }
 
 /**
- * Чернетка з наявної колонки — для правки.
+ * A draft from an existing column — for editing.
  *
- * @param full Повна відповідь `GET …/tables/{tableId}/columns/{code}` — ті самі
- * поля, що приймає `PUT`, тож збереження без правок нічого не змінює.
+ * @param full The full response `GET …/tables/{tableId}/columns/{code}` — the same
+ * fields that `PUT` accepts, so saving without edits changes nothing.
  */
 export function columnDraftOf(full: ColumnDefDto): ColumnDraft {
   return {
@@ -195,46 +195,46 @@ export function columnDraftOf(full: ColumnDefDto): ColumnDraft {
 }
 
 /**
- * Чи має колонка цього типу одиницю КОЛОНКИ (R-07).
+ * Whether a column of this type has a COLUMN unit (R-07).
  *
- * ⚠ Дзеркалить `ColumnDef.SetUnit` на сервері: колонка типу `Unit` несе
- * одиницю на РЯДОК (`doc.CellValue.ValueUnitId`), і одиницю колонки їй домен
- * відхиляє (`err.ECR-TMPL-0422.unitColumnHasRowUnit`). Серед решти одиниця має
- * сенс лише для чисел — рядку чи даті її не пояснить жоден звіт.
+ * ⚠ Mirrors `ColumnDef.SetUnit` on the server: a column of type `Unit` carries the
+ * unit per ROW (`doc.CellValue.ValueUnitId`), and the domain rejects a column unit
+ * for it (`err.ECR-TMPL-0422.unitColumnHasRowUnit`). Among the rest a unit makes
+ * sense only for numbers — no report would explain it for a string or a date.
  */
 export function columnTakesUnit(dataType: CellDataType): boolean {
   return dataType === 'Decimal' || dataType === 'Int' || dataType === 'Formula' || dataType === 'Calculated';
 }
 
 /**
- * Чи приймає колонка цього типу формулу КОЛОНКИ.
+ * Whether a column of this type accepts a COLUMN formula.
  *
- * ⚠ Дзеркалить ColumnDef.IsComputed, за яким сервер відмовляє формулі на колонці ручного вводу
- * (FormulaDefHandlers.RequireComputedColumn, err.ECR-TMPL-4227.formulaOnManualColumn): обчислювані лише
- * Formula (вираз шаблону) і Calculated (вихід методології). p3-1110: конструктор пропонував «Formula» на
- * будь-якій колонці, і відмова приходила лише при збереженні.
+ * ⚠ Mirrors ColumnDef.IsComputed, by which the server refuses a formula on a manual-entry column
+ * (FormulaDefHandlers.RequireComputedColumn, err.ECR-TMPL-4227.formulaOnManualColumn): only
+ * Formula (a template expression) and Calculated (a methodology output) are computed. p3-1110: the constructor offered "Formula" on
+ * any column, and the refusal came only on save.
  */
 export function columnTakesFormula(dataType: string): boolean {
   return dataType === 'Formula' || dataType === 'Calculated';
 }
 
 /**
- * Чи показувати дію «Formula» на колонці конструктора: колонка обчислювана — або на ній УЖЕ є формула
- * (успадкована на колонці ручного вводу): її сервер дозволяє прибрати (DeleteFormulaDefHandler без
- * RequireComputedColumn), і сховати дію означало б зробити таку формулу невиправною.
+ * Whether to show the "Formula" action on a constructor column: the column is computed — or it ALREADY has a formula
+ * (inherited on a manual-entry column): the server allows removing it (DeleteFormulaDefHandler without
+ * RequireComputedColumn), and hiding the action would make such a formula uncorrectable.
  */
 export function columnOffersFormula(column: { readonly dataType: string; readonly formulaExpression: string | null }): boolean {
   return columnTakesFormula(column.dataType) || column.formulaExpression !== null;
 }
 
 /**
- * Що саме заважає зберегти чернетку.
+ * What exactly prevents saving the draft.
  *
- * ⛔ Q-336 (`table.ts`) розділила той самий блокувальник на `CodeEmpty` і
- * `CodeInvalid` — тут та сама причина: `'Code'` одним значенням покривало і
- * порожнє поле, і код із недопустимими символами, тож повідомлення «дай коду
- * код» не мінялося, коли причина насправді була в символах, а не в порожньому
- * полі.
+ * ⛔ Q-336 (`table.ts`) split the same blocker into `CodeEmpty` and
+ * `CodeInvalid` — here is the same reason: `'Code'` as one value covered both an
+ * empty field and a code with invalid characters, so the message "give the code
+ * a code" did not change when the cause was actually the characters, not an empty
+ * field.
  */
 export type ColumnBlocker =
   | 'CodeEmpty'
@@ -246,46 +246,46 @@ export type ColumnBlocker =
   | 'StyleCode'
   | 'StyleFontSize';
 
-/** Чому чернетку ще не можна зберегти; `null` — можна. */
+/** Why the draft cannot be saved yet; `null` — it can. */
 export function whyCannotSaveColumn(draft: ColumnDraft): ColumnBlocker | null {
   if (draft.code.trim().length === 0) return 'CodeEmpty';
   if (!/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(draft.code)) return 'CodeInvalid';
 
   if (Object.values(draft.headerL10n).every((text) => text.trim().length === 0)) return 'Header';
 
-  // ⚠ Дзеркалить `ColumnDef.SetNumericFormat`: сервер відхилив би те саме,
-  // форма лише не везе в мережу те, що напевно повернеться відмовою.
+  // ⚠ Mirrors `ColumnDef.SetNumericFormat`: the server would reject the same,
+  // the form just does not send over the network what will surely come back as a refusal.
   if (draft.precision !== null && draft.scale !== null && draft.scale > draft.precision) return 'Scale';
 
-  // ⚠ Дзеркалить `ColumnDef.SetWidth`: ціле 40..800 px (D-234).
+  // ⚠ Mirrors `ColumnDef.SetWidth`: an integer 40..800 px (D-234).
   if (draft.widthPx !== null && (!Number.isInteger(draft.widthPx) || draft.widthPx < 40 || draft.widthPx > 800)) {
     return 'Width';
   }
 
-  // ⚠ Дзеркалить `ColumnDef.SetMonth`: місяць — ціле 1..12 (PS-P1C).
+  // ⚠ Mirrors `ColumnDef.SetMonth`: the month is an integer 1..12 (PS-P1C).
   if (draft.monthNumber !== null && (!Number.isInteger(draft.monthNumber) || draft.monthNumber < 1 || draft.monthNumber > 12)) {
     return 'Month';
   }
 
-  // ⛔ Директива registry-lookup / cell-style, PR B1: перемикач «власний
-  // стиль» увімкнено (`draft.style !== null`), і код стилю ще недійсний —
-  // збереження колонки заблоковане РАЗОМ зі стилем: `saveColumn` шле стиль
-  // ПЕРШИМ (`columnApi.ts`), і недійсний код там дав би сиру відмову сервера
-  // замість цієї, зрозумілої одразу на формі.
+  // ⛔ The registry-lookup / cell-style directive, PR B1: the "own
+  // style" switch is on (`draft.style !== null`), and the style code is still invalid —
+  // saving the column is blocked TOGETHER with the style: `saveColumn` sends the style
+  // FIRST (`columnApi.ts`), and an invalid code there would give a raw server refusal
+  // instead of this one, clear at once on the form.
   if (draft.style !== null && whyCannotSaveStyle(draft.style) !== null) return 'StyleCode';
 
   /*
-   * ⛔ Розмір шрифту — `decimal` контракту, і поле тепер текстове
-   * (`StyleEditor.tsx`): «не число» стало можливим станом, якого `NumberInput`
-   * просто не давав ввести. Без цієї перевірки `12pt` поїхало б у
-   * `PUT …/styles/{code}` і повернулося сирою відмовою сервера — а `saveColumn`
-   * шле стиль ПЕРШИМ (`columnApi.ts`), тож колонка не збереглася б теж.
+   * ⛔ The font size is a contract `decimal`, and the field is now textual
+   * (`StyleEditor.tsx`): "not a number" became a possible state that `NumberInput`
+   * simply did not let be entered. Without this check `12pt` would go into
+   * `PUT …/styles/{code}` and come back as a raw server refusal — and `saveColumn`
+   * sends the style FIRST (`columnApi.ts`), so the column would not be saved either.
    *
-   * ⚠ `fontSize === null` сюди не потрапляє навмисно: `null` контракт читає як
-   * «розмір теми за замовчуванням», тобто це заповнене значення, а не порожнеча.
+   * ⚠ `fontSize === null` does not get here deliberately: the contract reads `null` as
+   * "the theme default size", i.e. it is a filled value, not emptiness.
    *
-   * ⚠ Перевірка тут, а не у `whyCannotSaveStyle`: той файл зараз править інша
-   * сесія (див. звіт), і дві правки в одному файлі коштували б конфлікту.
+   * ⚠ The check is here, not in `whyCannotSaveStyle`: that file is being edited by another
+   * session now (see the report), and two edits in one file would cost a conflict.
    */
   if (
     draft.style !== null &&
@@ -298,7 +298,7 @@ export function whyCannotSaveColumn(draft: ColumnDraft): ColumnBlocker | null {
   return null;
 }
 
-/** Тіло запиту `PUT …/tables/{tableId}/columns/{code}`. */
+/** Body of the request `PUT …/tables/{tableId}/columns/{code}`. */
 export function columnBody(draft: ColumnDraft): SaveColumnDefRequest {
   return {
     headerL10n: draft.headerL10n,
@@ -312,13 +312,13 @@ export function columnBody(draft: ColumnDraft): SaveColumnDefRequest {
     defaultValue: draft.defaultValue.trim().length === 0 ? null : draft.defaultValue.trim(),
     displayFormat: draft.displayFormat.trim().length === 0 ? null : draft.displayFormat.trim(),
 
-    // ⛔ Директива registry-lookup / cell-style, PR B1: раніше сюди завжди
-    // йшов `null` — жоден код у застосунку не міг записати `ColumnDef.StyleId`
-    // взагалі, бо не було чим його ЗАВЕСТИ. `saveColumn` (`columnApi.ts`)
-    // підставляє СПРАВЖНІй, щойно збережений `styleId` замість цього поля,
-    // коли форма несе чернетку стилю (`draft.style !== null`) — тут лишається
-    // те, що вже персистентне (наявний `styleId`, або `null`, якщо стилю
-    // ніколи не було).
+    // ⛔ The registry-lookup / cell-style directive, PR B1: earlier `null` always went
+    // here — no code in the application could write `ColumnDef.StyleId`
+    // at all, because there was nothing to CREATE it with. `saveColumn` (`columnApi.ts`)
+    // substitutes the REAL, just-saved `styleId` for this field
+    // when the form carries a style draft (`draft.style !== null`) — what stays here
+    // is what is already persistent (the existing `styleId`, or `null` if there was
+    // never a style).
     styleId: draft.styleId,
     lookupRegistryDefId: draft.lookupRegistryDefId,
     lookupFilter: draft.lookupFilter,

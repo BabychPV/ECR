@@ -8,37 +8,37 @@ import { testTheme } from '@/test/render';
 import { openPeriodDetails } from './periodDetailsOpen';
 
 /**
- * UI-аудит, lane 8: `lane8-period-state-badge-truncated.md` — попередній
- * фікс (Аудит-пас 5, `PeriodsPage.badgeOverflow.test.tsx`) обгорнув таблицю
- * в `ScrollArea`, але цього виявилось НЕДОСТАТНЬО: жива перевірка в
- * браузері (~554px, типова ширина Browser pane) показала бейдж стану як
- * нечитабельне «S…» замість «SCHEDULED».
+ * UI audit, lane 8: `lane8-period-state-badge-truncated.md` — the previous
+ * fix (Audit pass 5, `PeriodsPage.badgeOverflow.test.tsx`) wrapped the table
+ * in `ScrollArea`, but this turned out to be INSUFFICIENT: a live check in
+ * the browser (~554px, the typical Browser pane width) showed the state badge as
+ * an unreadable "S…" instead of "SCHEDULED".
  *
- * Корінь — `table-layout: auto` бере ширину стовпця з того, що фактично
- * РЕНДЕРИТЬСЯ; `.mantine-Badge-label`'s власний `overflow: hidden` дозволяє
- * йому «поміститись» у будь-яку ширину, тож таблиця лишається у 100% ширини
- * контейнера замість перемикання `ScrollArea` на горизонтальну прокрутку.
- * `miw="fit-content"` на самому `Badge` тримає його мінімальну ширину рівно
- * рівною тексту — підтверджено живим виміром у браузері: без цього стилю
- * `label`'s `clientWidth` (9px) багаторазово менший за `scrollWidth` (65px
- * для «Scheduled»); зі стилем обидва збігаються.
+ * The root cause — `table-layout: auto` takes the column width from what is actually
+ * RENDERED; `.mantine-Badge-label`'s own `overflow: hidden` lets
+ * it "fit" into any width, so the table stays at 100% of the
+ * container width instead of switching `ScrollArea` to horizontal scrolling.
+ * `miw="fit-content"` on the `Badge` itself keeps its minimum width exactly
+ * equal to the text — confirmed by a live measurement in the browser: without this style
+ * `label`'s `clientWidth` (9px) is many times smaller than `scrollWidth` (65px
+ * for "Scheduled"); with the style both match.
  *
- * ⛔ Мутаційний доказ структурний (jsdom не рахує layout): перевіряється, що
- * САМЕ той інлайн-стиль, який лікує дефект (`min-width: fit-content`),
- * застосований РІВНО на бейджі стану.
+ * ⛔ The mutation proof is structural (jsdom does not compute layout): it checks that
+ * EXACTLY the inline style that cures the defect (`min-width: fit-content`) is
+ * applied EXACTLY on the state badge.
  *
- * ✎ 2026-09-19. Твердження НЕ змінилося — змінилося, ХТО його виконує. Стиль
- * стояв пропом `miw="fit-content"` на `Badge` цієї сторінки; тепер стан малює
- * `StatusBadge`, і мінімальна ширина стала його безумовною властивістю (той
- * самий дефект довелося ловити окремо ще й для `SnapshotsPage`, тобто наступна
- * таблиця забула б цей проп утретє). Що набір її тримає для ВСІХ різновидів і
- * в обох варіантах заливки, доводить `shared/ui/__tests__/StatusBadge.test.tsx`;
- * цей файл лишається доказом, що вона доходить до живої сторінки.
+ * ✎ 2026-09-19. The assertion has NOT changed — what changed is WHO fulfils it. The style
+ * was a `miw="fit-content"` prop on this page's `Badge`; now the state is drawn by
+ * `StatusBadge`, and minimum width became its unconditional property (the
+ * same defect had to be caught separately for `SnapshotsPage` too, i.e. the next
+ * table would have forgotten this prop a third time). That the set holds it for ALL kinds and
+ * in both fill variants is proved by `shared/ui/__tests__/StatusBadge.test.tsx`;
+ * this file remains the proof that it reaches the live page.
  *
- * ⚠ Локатор переведено з `findByText('Scheduled')` на `data-status-state`:
- * підпис бейджа тепер приходить із каталогу (`status.period.Scheduled` — у
- * сіді це «Not open yet»), а не є кодом сервера. Пошук за кодом шукав би текст,
- * якого на екрані більше немає.
+ * ⚠ The locator was moved from `findByText('Scheduled')` to `data-status-state`:
+ * the badge label now comes from the catalog (`status.period.Scheduled` — in
+ * the seed it is "Not open yet"), and is not a server code. A search by code would look for text
+ * that is no longer on the screen.
  */
 const project = {
   id: 7,
@@ -55,8 +55,8 @@ const calendar = {
   periodKind: 'Monthly' as const,
   currentPeriodMode: 'Auto' as const,
   timeZoneId: 'Europe/Kyiv',
-  // Q-337, lane 2: `PeriodCalendarDto.Policy` — тултипи заголовків «Range»/
-  // «Grace until» тепер підставляють ці числа.
+  // Q-337, lane 2: `PeriodCalendarDto.Policy` — the tooltips of the "Range"/
+  // "Grace until" headings now substitute these numbers.
   policy: { id: 1, code: 'ECR-Standard', openOffsetDays: 0, graceOffsetDays: 15, hardCloseOffsetDays: 45, yearGraceOffsetDays: 45 },
   periods: [
     {
@@ -143,17 +143,17 @@ describe('PeriodsPage: бейдж стану не стискається ниж�
       mockFetch();
       show();
 
-      // ⚠ Рядок періоду в таблиці, а не сам бейдж: чекаємо на розмальований
-      // перелік, і лише тоді беремо корінь бейджа за станом.
+      // ⚠ The period row in the table, not the badge itself: we wait for the painted
+      // list, and only then take the badge root by state.
       await screen.findByText((_, el) => el?.getAttribute('data-period-key') === '202601', {}, { timeout: SlowEnvTimeout });
 
       const badgeRoot = document.querySelector<HTMLElement>('[data-status-state="Scheduled"]');
 
       expect(badgeRoot).not.toBeNull();
       expect(badgeRoot?.classList.contains('mantine-Badge-root')).toBe(true);
-      // ⛔ Мутаційний доказ: без цього стилю таблиця (100% ширини контейнера)
-      // стискає бейдж до нечитабельного «S…» замість перемикання ScrollArea
-      // на горизонтальну прокрутку.
+      // ⛔ Mutation proof: without this style the table (100% of the container width)
+      // squeezes the badge to an unreadable "S…" instead of switching ScrollArea
+      // to horizontal scrolling.
       expect(badgeRoot?.style.minWidth).toBe('fit-content');
     },
     SlowEnvTimeout,

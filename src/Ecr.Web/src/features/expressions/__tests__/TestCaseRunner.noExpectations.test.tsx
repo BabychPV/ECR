@@ -16,12 +16,12 @@ vi.mock('@/shared/i18n', async (importOriginal) => ({
 }));
 
 /**
- * B21: вердикт тесту без розбіжностей ще не означає «зелений». Рядок таблиці мусить показати колір
- * ВЕРДИКТУ сервера: доти він дивився лише на довжину переліку розбіжностей і намалював би зеленим червоний
- * вердикт без розбіжностей.
+ * B21: a test verdict without mismatches does not yet mean "green". A table row must show the colour of the server
+ * VERDICT: until now it looked only at the length of the mismatch list and would have painted a red
+ * verdict without mismatches green.
  *
- * Доказ: повернути в `TestCaseRunner.tsx` безумовний зелений бейдж для `mismatches.length === 0` — червоніє
- * перший тест.
+ * Proof: return an unconditional green badge for `mismatches.length === 0` in `TestCaseRunner.tsx` — the
+ * first test goes red.
  */
 const result = (testCases: SimulationResultDto['testCases'], isGreen: boolean): SimulationResultDto => ({
   outputs: {},
@@ -66,8 +66,8 @@ describe('TestCaseRunner — тест без очікувань', () => {
   });
 
   /**
-   * B54: підказка «чому червоний» — лише коли набір червоний, а кожен випадок зелений (нічого не очікували).
-   * Мутація: прибрати умову `every(isGreen)` або показувати підказку завжди — другий/третій тест червоніє.
+   * B54: the "why red" hint — only when the set is red while every case is green (nothing was expected).
+   * Mutation: remove the `every(isGreen)` condition or show the hint always — the second/third test goes red.
    */
   it('показує підказку, коли набір червоний лише через відсутність очікувань', async () => {
     reply = result([{ code: 'PARITY_1', isGreen: true, mismatches: [] }], false);

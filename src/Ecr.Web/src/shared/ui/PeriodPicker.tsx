@@ -8,11 +8,11 @@ import { useFieldDraft } from './useFieldDraft';
 import './PeriodPicker.css';
 
 /**
- * ⛔ Сітка періодів і все про стан періоду (запит календарів, чип, «closes in»)
- * — лінивими чанками (UI-13, бюджет `D-132`): вибір періоду стоїть статично на
- * шести сторінках, а стан потрібен лише переліку документів. Статичний
- * імпорт `formatDate`/`formatCount`/`useQueries` звідси переносив спільні
- * модулі в чанки цих сторінок (+3…5 КБ gzip).
+ * ⛔ The period grid and everything about period state (calendar query, chip, "closes in")
+ * — in lazy chunks (UI-13, budget `D-132`): the period picker stands statically on
+ * six pages, while the state is needed only by the document list. A static
+ * import of `formatDate`/`formatCount`/`useQueries` from here moved shared
+ * modules into the chunks of these pages (+3…5 KB gzip).
  */
 const PeriodMonthGrid = lazy(() => import('./PeriodMonthGrid'));
 const PeriodStatesLoader = lazy(() => import('./periodStates').then((m) => ({ default: m.PeriodStatesLoader })));
@@ -20,35 +20,35 @@ const PeriodStateChip = lazy(() => import('./periodStates').then((m) => ({ defau
 const PeriodDeadline = lazy(() => import('./periodStates').then((m) => ({ default: m.PeriodDeadline })));
 
 /**
- * `PeriodPicker` (директива №15 §2, Шар 3, UI-06; те саме завдання, що
- * `DIRECTIVE-14-UIUX.md` U.3, DoD: «стрілка з грудня веде в січень наступного
- * року за календарем, не `+1`»).
+ * `PeriodPicker` (directive No. 15 §2, Layer 3, UI-06; the same task as
+ * `DIRECTIVE-14-UIUX.md` U.3, DoD: "the arrow from December leads to January of the next
+ * year by the calendar, not `+1`").
  *
- * ⛔ Замінює голий `NumberInput` із написом `Period: 202609`
- * (`DIRECTIVE-14-UIUX.md:110-112`): користувач мав знати КОДУВАННЯ
- * `periodKey` (`YYYYMM`), а стрілка з `…12` арифметикою `+1` вела в `…13` —
- * невалідний період. `R-A6` прямо забороняє виводити місяць із `PeriodKey`
- * арифметикою, а старе поле саме до цього й запрошувало.
+ * ⛔ Replaces the bare `NumberInput` labeled `Period: 202609`
+ * (`DIRECTIVE-14-UIUX.md:110-112`): the user had to know the ENCODING
+ * `periodKey` (`YYYYMM`), and an arrow from `…12` with `+1` arithmetic led to `…13` —
+ * an invalid period. `R-A6` explicitly forbids deriving the month from `PeriodKey`
+ * by arithmetic, and the old field invited exactly that.
  *
- * ⚠ Прогалина факту (директива, а не судження): `docs/build/DIRECTIVE-15-FRONTEND.md:129`
- * вимагає «місяць/квартал/рік за типом періоду шаблону», але типу періоду
- * (`PeriodType`) немає НІДЕ в системі — ані в `api/schema.d.ts`, ані на
- * бекенді (перевірено `git grep -i periodtype` по всьому репозиторію, нуль
- * збігів), ані ендпоінта переліку періодів проєкту (`GET /projects/{id}/periods`
- * з того самого U.3 теж не існує). Тому ця версія підтримує лише МІСЯЧНУ
- * гранулярність — саме ту, яку кодує чинний `periodKey` (`YYYYMM`) у
- * `DocumentsPage`/`DocumentPage` вже сьогодні. Перемикання місяць/квартал/рік
- * — окремий крок, що чекає на дані з бекенда; зафіксовано в звіті PR.
+ * ⚠ Fact gap (directive, not judgment): `docs/build/DIRECTIVE-15-FRONTEND.md:129`
+ * requires "month/quarter/year by the template's period type", but a period type
+ * (`PeriodType`) exists NOWHERE in the system — neither in `api/schema.d.ts`, nor in
+ * the backend (checked with `git grep -i periodtype` over the whole repository, zero
+ * matches), nor an endpoint listing project periods (`GET /projects/{id}/periods`
+ * from the same U.3 does not exist either). So this version supports only MONTHLY
+ * granularity — exactly what the current `periodKey` (`YYYYMM`) encodes in
+ * `DocumentsPage`/`DocumentPage` today. Switching month/quarter/year
+ * is a separate step waiting for backend data; recorded in the PR report.
  *
- * ⚠ Формат `periodKey` НЕ змінюється: `value`/`onChange` лишаються
- * `number | null`, як і в замінюваному `NumberInput` — виклики цього
- * компонента підставляються в ті самі `useUrlNumber('periodKey')`.
+ * ⚠ The `periodKey` format does NOT change: `value`/`onChange` stay
+ * `number | null`, as in the replaced `NumberInput` — callers of this
+ * component are substituted into the same `useUrlNumber('periodKey')`.
  */
 
 const YearMultiplier = 100;
 const FirstMonth = 1;
 const LastMonth = 12;
-/** Межі року — ті самі, що в `PeriodKey.IsValid` на сервері (`Ecr.Domain/ValueObjects/PeriodKey.cs`). */
+/** Year bounds — the same as in `PeriodKey.IsValid` on the server (`Ecr.Domain/ValueObjects/PeriodKey.cs`). */
 const FirstYear = 1900;
 const LastYear = 9999;
 
@@ -57,7 +57,7 @@ interface ParsedPeriod {
   readonly month: number;
 }
 
-/** Розбирає `periodKey` (`YYYYMM`) на рік і місяць; `null` — значення не період. */
+/** Parses `periodKey` (`YYYYMM`) into year and month; `null` — the value is not a period. */
 function parsePeriodKey(value: number): ParsedPeriod | null {
   if (!Number.isFinite(value)) return null;
 
@@ -70,14 +70,14 @@ function parsePeriodKey(value: number): ParsedPeriod | null {
 }
 
 /**
- * Чи є набране значення ПОВНИМ дійсним `periodKey`: ціле, рік `1900..9999`
- * (тобто рівно шість цифр), місяць `01..12`.
+ * Whether the typed value is a COMPLETE valid `periodKey`: an integer, year `1900..9999`
+ * (i.e. exactly six digits), month `01..12`.
  *
- * ⛔ Лише таке значення йде в `onChange`. Раніше туди йшла кожна проміжна
- * цифра: набір `202608` давав `2`, `20`, `202`, `2026`, `20260` — і кожна
- * ставала `?periodKey=` в адресі й запитом до сервера, на який той чесно
- * відповідав `422` (`PeriodKey.Parse`). Живий стенд: 5 × `422` на `/` і
- * 5 × `422` на `/admin/campaign` на один набір.
+ * ⛔ Only such a value goes to `onChange`. Previously every intermediate
+ * digit went there: typing `202608` produced `2`, `20`, `202`, `2026`, `20260` — and each
+ * became `?periodKey=` in the address and a request to the server, which honestly
+ * answered `422` (`PeriodKey.Parse`). Live stand: 5 × `422` on `/` and
+ * 5 × `422` on `/admin/campaign` per one typing.
  */
 export function isCompletePeriodKey(value: number): boolean {
   if (!Number.isInteger(value)) return false;
@@ -92,12 +92,12 @@ function toPeriodKey(period: ParsedPeriod): number {
 }
 
 /**
- * Сусідній період КАЛЕНДАРЕМ, а не `periodKey ± 1`.
+ * The adjacent period BY CALENDAR, not `periodKey ± 1`.
  *
- * ⛔ Доказ через мутацію: заміна тіла на `value + delta` лишає `202512 → 1`
- * крок «наступний» рівним `202513` — невалідному periodKey, і
- * `PeriodPicker.test.tsx` це ловить (`shiftPeriod` тестується прямо і через
- * клік по стрілці).
+ * ⛔ Proof by mutation: replacing the body with `value + delta` leaves `202512 → 1`
+ * the "next" step equal to `202513` — an invalid periodKey, and
+ * `PeriodPicker.test.tsx` catches this (`shiftPeriod` is tested directly and through
+ * a click on the arrow).
  */
 function shiftPeriod(value: number, delta: -1 | 1): number | null {
   const parsed = parsePeriodKey(value);
@@ -118,11 +118,11 @@ function shiftPeriod(value: number, delta: -1 | 1): number | null {
 }
 
 /**
- * Скільки періодів у році за періодичністю проєкту (`X-34`).
+ * How many periods in a year by the project's periodicity (`X-34`).
  *
- * ⛔ `PeriodKey = Year*100 + Sequence` (`R-A6`): у квартальному проєкті 202504 —
- * ЧЕТВЕРТИЙ КВАРТАЛ, а підпис «April 2025» і крок ›  з 202504 на 202505
- * (неіснуючий період) брехали б рівно про те, що людина обирає.
+ * ⛔ `PeriodKey = Year*100 + Sequence` (`R-A6`): in a quarterly project 202504 is
+ * the FOURTH QUARTER, and the label "April 2025" and the step ›  from 202504 to 202505
+ * (a nonexistent period) would lie exactly about what the person is choosing.
  */
 function periodsPerYear(kind: string | undefined): number {
   if (kind === 'Quarterly') return 4;
@@ -131,7 +131,7 @@ function periodsPerYear(kind: string | undefined): number {
   return LastMonth;
 }
 
-/** Сусідній період для НЕмісячної періодичності: номер крутиться в межах року. */
+/** Adjacent period for NON-monthly periodicity: the number cycles within the year. */
 function shiftSequence(value: number, delta: -1 | 1, perYear: number): number | null {
   const parsed = parsePeriodKey(value);
   if (parsed === null || parsed.month > perYear) return null;
@@ -150,29 +150,29 @@ function shiftSequence(value: number, delta: -1 | 1, perYear: number): number | 
   return toPeriodKey({ year, month });
 }
 
-/** Підпис періоду мовою інтерфейсу («Вересень 2026»), чи `undefined` для невалідного значення. */
+/** Period label in the interface language ("September 2026"), or `undefined` for an invalid value. */
 function periodCaption(value: number, kind?: string): string | undefined {
-  // ⚠ `X-34`/`A2-10`: квартал і рік — за періодичністю; місяць — із каталогу (форматер `A2-10`).
+  // ⚠ `X-34`/`A2-10`: quarter and year — by periodicity; month — from the catalog (formatter `A2-10`).
   const formatted = formatPeriodKey(value, kind);
 
   return formatted.length > 0 ? formatted : undefined;
 }
 
 interface PeriodPickerProps {
-  /** `periodKey` (`YYYYMM`), як в адресі (`ФВ-14.29`); `null` — період не обрано. */
+  /** `periodKey` (`YYYYMM`), as in the address (`FR-14.29`); `null` — no period selected. */
   readonly value: number | null;
   /**
-   * Кличеться лише з ПОВНИМ дійсним `periodKey` (`isCompletePeriodKey`) або
-   * з `null`, коли поле очищено; проміжні цифри набору сюди не доходять.
-   * Кожен виклик сам вирішує, що
-   * робити з `null` (звузити фільтр до «без періоду», чи лишити попередній
-   * `periodKey`) — `PeriodPicker` цього рішення не нав'язує.
+   * Called only with a COMPLETE valid `periodKey` (`isCompletePeriodKey`) or
+   * with `null` when the field is cleared; intermediate typed digits do not reach here.
+   * Each caller decides for itself what
+   * to do with `null` (narrow the filter to "no period", or keep the previous
+   * `periodKey`) — `PeriodPicker` does not impose this decision.
    */
   readonly onChange: (value: number | null) => void;
   /**
-   * Видимий підпис над контролом. ✎ UI-13: без пропа підпису над контролом
-   * немає (макет: сегментований контрол сам каже, що він — період), а
-   * доступне ім'я поля — `documents.period`, як і було.
+   * Visible label above the control. ✎ UI-13: without the prop there is no label above the control
+   * (mockup: the segmented control itself says it is a period), and
+   * the field's accessible name is `documents.period`, as before.
    */
   readonly label?: string;
   readonly size?: MantineSize;
@@ -180,29 +180,29 @@ interface PeriodPickerProps {
   readonly disabled?: boolean;
   readonly id?: string;
   /**
-   * Періодичність проєкту (`PeriodKind`: `Monthly`/`Quarterly`/`Yearly`/`Custom`).
+   * Project periodicity (`PeriodKind`: `Monthly`/`Quarterly`/`Yearly`/`Custom`).
    *
-   * ⚠ Необов'язкова й додана, а не змінена (`X-34`): без неї поведінка — та
-   * сама, що й була (місячна). Виклик, який знає проєкт, передає її — і
-   * підпис та крок стрілок ідуть за кварталами чи роками.
+   * ⚠ Optional and added, not changed (`X-34`): without it the behavior is the
+   * same as it was (monthly). A caller that knows the project passes it — and
+   * the label and arrow step go by quarters or years.
    */
   readonly periodKind?: string | undefined;
   /**
-   * Проєкти, чиї календарі дають стан періоду (UI-13): чип «Open», значки в
-   * сітці й підпис «closes in N days · дата». Без пропа — вибір періоду без
-   * стану, як у формах.
+   * Projects whose calendars give the period state (UI-13): the "Open" chip, badges in
+   * the grid and the label "closes in N days · date". Without the prop — period selection without
+   * state, as in forms.
    */
   readonly projectIds?: readonly number[] | undefined;
   /**
-   * Допустимі `periodKey` проєкту (календар проєкту, `PeriodCalendarDto.periods`). З ним стрілки
-   * ходять по цьому переліку й вимикаються на першому/останньому періоді, сітка вимикає решту
-   * місяців, а набраний ключ поза переліком не йде в `onChange` (сервер відповів би `ECR-PRD-0422`).
-   * Без пропа - календарна поведінка, як була.
+   * Allowed `periodKey`s of the project (project calendar, `PeriodCalendarDto.periods`). With it the arrows
+   * walk through this list and are disabled on the first/last period, the grid disables the other
+   * months, and a typed key outside the list does not go to `onChange` (the server would answer `ECR-PRD-0422`).
+   * Without the prop - calendar behavior, as it was.
    */
   readonly periods?: readonly number[] | undefined;
 }
 
-/** Сусід у відсортованому переліку допустимих періодів: найближчий менший/більший за `from`. */
+/** Neighbor in the sorted list of allowed periods: the nearest smaller/larger than `from`. */
 export function neighbourIn(periods: readonly number[], from: number, delta: -1 | 1): number | null {
   let best: number | null = null;
   for (const key of periods) {
@@ -214,15 +214,15 @@ export function neighbourIn(periods: readonly number[], from: number, delta: -1 
 }
 
 /**
- * Вибір звітного періоду за макетом (UI-13, `KIT.md` §6.7, `kit.js`
- * `PeriodPicker`): один сегментований контрол `‹ [календар] September 2026 ○ Open ›`,
- * клік або ↓ відкриває сітку періодів року зі станом, поруч — «Open · closes in
+ * Reporting period selection per the mockup (UI-13, `KIT.md` §6.7, `kit.js`
+ * `PeriodPicker`): one segmented control `‹ [calendar] September 2026 ○ Open ›`,
+ * a click or ↓ opens the grid of the year's periods with state, next to it — "Open · closes in
  * 12 days · 30 Sep 2026».
  *
- * ⛔ Людина бачить назву періоду і поза фокусом, і У ФОКУСІ (раніше у фокусі
- * поле показувало технічний `202610`). Набір ключа лишився: фокус виділяє
- * назву, і перша ж цифра замінює її набором `YYYYMM`; лише поки людина
- * друкує, поле показує набране.
+ * ⛔ The person sees the period name both out of focus and IN FOCUS (previously in focus the
+ * field showed the technical `202610`). Key typing remains: focus selects
+ * the name, and the very first digit replaces it with a `YYYYMM` entry; only while the person
+ * is typing does the field show what was typed.
  */
 export function PeriodPicker({
   value,
@@ -237,16 +237,16 @@ export function PeriodPicker({
   periods,
 }: PeriodPickerProps): JSX.Element {
   /*
-   * ⛔ Незавершений набір живе ЛИШЕ тут, у полі, і не йде в `onChange`: див.
+   * ⛔ An incomplete entry lives ONLY here, in the field, and does not go to `onChange`: see
    * `isCompletePeriodKey`.
    *
-   * ⛔ Поки поле у фокусі, воно показує РІВНО набране — зовнішній `value` у
-   * нього не пише (`useFieldDraft`). Раніше чернетка «застарівала», щойно
-   * `value` змінювався ззовні, і поле знову показувало `value`: автовибір
-   * періоду на `/` дописував `202609` у щойно очищене поле, і набір `202608`
-   * давав `202608202609` (живий стенд, 5 з 5). Те саме робило б запізніле
-   * відлуння адреси при повільному рендері. Ззовні (стрілка, «Назад»,
-   * навігація) `value` приймається, коли поле не у фокусі.
+   * ⛔ While the field is in focus, it shows EXACTLY what was typed — the external `value` does not
+   * write into it (`useFieldDraft`). Previously the draft "went stale" as soon as
+   * `value` changed from outside, and the field showed `value` again: auto-selecting
+   * the period on `/` appended `202609` to a just-cleared field, and typing `202608`
+   * produced `202608202609` (live stand, 5 of 5). A belated address echo
+   * with slow rendering would do the same. From outside (arrow, "Back",
+   * navigation) `value` is accepted when the field is not in focus.
    */
   const external = value === null ? '' : String(value);
   const field = useFieldDraft<string>(external);
@@ -255,7 +255,7 @@ export function PeriodPicker({
   const allowed = useMemo(() => (periods === undefined ? undefined : new Set(periods)), [periods]);
   const isAllowed = (key: number): boolean => allowed === undefined || allowed.has(key);
   const complete = local !== null && isCompletePeriodKey(local) && isAllowed(local);
-  // ⚠ Людина друкує ключ: поле показує набране, а не назву (див. опис компонента).
+  // ⚠ The person is typing a key: the field shows what was typed, not the name (see the component description).
   const [typing, setTyping] = useState(false);
   const [open, setOpen] = useState<false | 'field' | 'grid'>(false);
   const [states, setStates] = useState<ReadonlyMap<number, PeriodStateSummary> | undefined>(undefined);
@@ -264,12 +264,12 @@ export function PeriodPicker({
   const generatedId = useId();
   const inputId = id ?? generatedId;
 
-  // ⚠ Стрілки крокують від набраного, лише коли воно повне; від неповного —
-  // від ЧИННОГО періоду, як і раніше.
+  // ⚠ Arrows step from what was typed only when it is complete; from an incomplete one —
+  // from the CURRENT period, as before.
   const current = complete ? local : value;
   const perYear = periodsPerYear(periodKind);
-  // ⚠ Місячна (і невідома) періодичність — той самий календарний крок, що й
-  // був; решта — номер у межах року (`X-34`).
+  // ⚠ Monthly (and unknown) periodicity — the same calendar step as it
+  // was; the rest — the number within the year (`X-34`).
   const step = (from: number, delta: -1 | 1): number | null =>
     periods !== undefined
       ? neighbourIn(periods, from, delta)
@@ -278,7 +278,7 @@ export function PeriodPicker({
         : shiftSequence(from, delta, perYear);
   const prevValue = current === null ? null : step(current, -1);
   const nextValue = current === null ? null : step(current, 1);
-  // ⚠ Поки набір неповний, назва попереднього періоду брехала б — тоді поле показує набране.
+  // ⚠ While the entry is incomplete, the previous period's name would lie — then the field shows what was typed.
   const caption = complete ? periodCaption(local, periodKind) : undefined;
   const shown = typing && field.focused ? draft : (caption ?? draft);
 
@@ -318,8 +318,8 @@ export function PeriodPicker({
       setOpen(false);
     } else if (event.key === 'Enter' && !event.nativeEvent.isComposing && complete) {
       /*
-       * A4-02: Enter на ПОВНОМУ періоді — підтвердження: поле віддає фокус і показує назву («September 2026»),
-       * однаково на всіх екранах. Неповний набір Enter не чіпає: фокус лишається, продовжуй набір.
+       * A4-02: Enter on a COMPLETE period is a confirmation: the field gives up focus and shows the name ("September 2026"),
+       * the same on all screens. Enter does not touch an incomplete entry: focus stays, keep typing.
        */
       setOpen(false);
       event.currentTarget.blur();
@@ -376,14 +376,14 @@ export function PeriodPicker({
               onKeyDown={handleFieldKey}
               onFocus={(event) => {
                 field.onFocus();
-                // Назва виділена: перша ж цифра замінює її набором ключа `YYYYMM`.
+                // The name is selected: the very first digit replaces it with a `YYYYMM` key entry.
                 const target = event.currentTarget;
                 queueMicrotask(() => target.select());
               }}
-              // ⚠ Незавершений набір, покинутий фокусом, повертає поле до чинного
-              // періоду: інакше поле показувало б «2026», а список — інший період.
-              // Повний набір лишається: `value` у цю мить може ще нести запізніле
-              // відлуння адреси, і підтягнути його означало б стерти набране.
+              // ⚠ An incomplete entry abandoned by focus returns the field to the current
+              // period: otherwise the field would show "2026" while the list shows a different period.
+              // A complete entry stays: `value` at this moment may still carry a belated
+              // address echo, and pulling it in would erase what was typed.
               onBlur={() => {
                 field.onBlur();
                 setTyping(false);

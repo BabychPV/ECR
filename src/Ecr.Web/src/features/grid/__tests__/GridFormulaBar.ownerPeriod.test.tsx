@@ -8,11 +8,11 @@ import { monthColumnsOf, type MonthOfColumn } from '@/features/grid/monthColumnS
 import { clearInspectedCell, inspectedCell } from '@/features/documents/inspector/inspectedCell';
 
 /**
- * ✎ LAND-YEAR L7b (п. 3 плану): комірка місячної колонки публікується з `ownerPeriodKey` — період її місяця (`monthNumber`
- * і `periodKey` колонки з `monthColumns` відповіді `submission-target`), а не періодом перегляду (якорем року). Не-місячна
- * колонка і сітка без місяців (копія на місяць без маршрутизації) — `null`.
+ * ✎ LAND-YEAR L7b (plan item 3): a monthly column cell is published with `ownerPeriodKey` — the period of its month (`monthNumber`
+ * and `periodKey` of the column from `monthColumns` of the `submission-target` response), not the view period (the year anchor). A non-monthly
+ * column and a grid without months (a per-month copy without routing) — `null`.
  *
- * ⛔ Мутаційний доказ (READY): `ownerPeriodKey: null` у `GridFormulaBar` — червоний перший тест.
+ * ⛔ Mutation proof (READY): `ownerPeriodKey: null` in `GridFormulaBar` — the first test is red.
  */
 function column(overrides: Partial<ColumnDto>): ColumnDto {
   return {
@@ -35,7 +35,7 @@ const Slice: TableSliceDto = {
   cellConfirmations: {},
 };
 
-// Та сама форма, що дає `useMonthColumnMonths`: лише колонки цієї таблиці (tableDefId 5).
+// The same shape that `useMonthColumnMonths` gives: only the columns of this table (tableDefId 5).
 const Months: ReadonlyMap<string, MonthOfColumn> = monthColumnsOf(
   [
     { tableDefId: 5, columnCode: 'M10', monthNumber: 10, periodKey: 209910, sheetStatus: 'Draft', canDecide: false, canRecall: false, canReturn: false },

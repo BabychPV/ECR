@@ -10,17 +10,17 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Ecr.Infrastructure.Notifications;
 
 /// <summary>
-/// Розсилає подію каналами за матрицею правил «подія × канал» (<c>BE-34</c>).
+/// Dispatches an event through channels by the "event × channel" rule matrix (<c>BE-34</c>).
 /// </summary>
 /// <remarks>
-/// ⛔ Провал ОДНОГО каналу не валить задачу і не блокує інші: сповіщення не
-/// транзакційні, і недоступний вебхук не привід урвати прогін зведення. Кожна
-/// спроба огорнута окремо, а її наслідок лягає рядком журналу.
+/// ⛔ The failure of ONE channel does not fail the job and does not block the others: notifications are not
+/// transactional, and an unavailable webhook is not a reason to abort the digest run. Each
+/// attempt is wrapped separately, and its outcome goes into a log row.
 ///
-/// ⛔ Мовчазного пропуску немає жодного: канал без відправника, дедуплікація і
-/// відмова транспорту — ТРИ різні рядки, а не відсутність рядка. Система, що
-/// мовчить, бо надіслала, і система, що мовчить, бо не мала кому, ззовні
-/// однакові.
+/// ⛔ There is not a single silent skip: a channel without a sender, deduplication and
+/// a transport failure are THREE different rows, not the absence of a row. A system that
+/// is silent because it sent and a system that is silent because it had no one to send to look
+/// the same from outside.
 /// </remarks>
 public sealed partial class NotificationDispatcher(
     INotificationDispatchStore store, IEnumerable<INotificationChannelSender> senders, IClock clock,
@@ -32,20 +32,20 @@ public sealed partial class NotificationDispatcher(
     private static partial void LogChannelFailed(ILogger logger, int channelId, string correlationId, Exception exception);
 
     /// <summary>
-    /// Як часто той самий <c>EventKey</c> може піти в той самий канал.
+    /// How often the same <c>EventKey</c> may go to the same channel.
     /// </summary>
     /// <remarks>
-    /// Пів години — компроміс директиви №15 (§2.1): подія, що повторюється
-    /// щохвилини (збір валиться на кожному тику), не має перетворювати канал на
-    /// стрічку однакових повідомлень, яку вимикають разом із корисними. Вікно
-    /// рахується від останньої УСПІШНОЇ доставки, тож невдала спроба не глушить
-    /// подію на пів години.
+    /// Half an hour is a compromise of directive No. 15 (§2.1): an event that repeats
+    /// every minute (collection failing on every tick) must not turn a channel into
+    /// a ribbon of identical messages that gets muted together with the useful ones. The window
+    /// is counted from the last SUCCESSFUL delivery, so a failed attempt does not silence
+    /// the event for half an hour.
     /// </remarks>
     public static readonly TimeSpan DeduplicationWindow = TimeSpan.FromMinutes(30);
 
-    /// <summary>Розсилає подію; повертає, скільки куди пішло.</summary>
-    /// <param name="notification">Подія.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <summary>Dispatches an event; returns how many went where.</summary>
+    /// <param name="notification">The event.</param>
+    /// <param name="ct">Cancellation.</param>
     public async Task<NotificationDispatchResult> DispatchAsync(
         NotificationEvent notification, CancellationToken ct)
     {
@@ -56,8 +56,8 @@ public sealed partial class NotificationDispatcher(
 
         if (targets.Count == 0)
         {
-            // Жодного правила на цю подію — не помилка конфігурації, а штатний
-            // стан контуру, де каналів ще не заводили (§2.1 директиви №15).
+            // No rule for this event is not a configuration error but a normal
+            // state of an environment where channels have not been created yet (§2.1 of directive No. 15).
             return new NotificationDispatchResult(0, 0, 0);
         }
 
@@ -93,9 +93,9 @@ public sealed partial class NotificationDispatcher(
 
             if (sender is null)
             {
-                // ⚠ Саме `Failed`, а не тиша: канал увімкнений, правило на нього
-                // є, а доставити його нічим — це стан, який мусить бути видно на
-                // екрані доставок, а не лише в коді.
+                // ⚠ Precisely `Failed`, not silence: the channel is enabled, a rule for it
+                // exists, and there is nothing to deliver with — a state that must be visible on
+                // the deliveries screen, not only in code.
                 await AppendAsync(
                     channel, notification, key, now, NotificationDeliveryStatus.Failed,
                     StoredMessage.Encode("notify.delivery.noSender", ("kind", channel.Kind)), ct)
@@ -131,12 +131,12 @@ public sealed partial class NotificationDispatcher(
     }
 
     /// <summary>
-    /// Відправка однієї спроби; повертає текст відмови або <c>null</c> за успіху.
+    /// Sending of one attempt; returns the failure text or <c>null</c> on success.
     /// </summary>
     /// <remarks>
-    /// ⛔ Тут і тримається обіцянка «провал одного каналу не валить задачу»:
-    /// виняток стає ЗНАЧЕННЯМ і йде в журнал. Нагору летить лише скасування —
-    /// зупинка застосунку не є відмовою каналу.
+    /// ⛔ This is where the promise "the failure of one channel does not fail the job" is kept:
+    /// the exception becomes a VALUE and goes into the log. Only cancellation flies up —
+    /// an application stop is not a channel failure.
     /// </remarks>
     private async Task<string?> TrySendAsync(
         INotificationChannelSender sender,
@@ -152,22 +152,22 @@ public sealed partial class NotificationDispatcher(
 
             return null;
         }
-        // ⚠ Умова `ct.IsCancellationRequested` обов'язкова: `OperationCanceledException`
-        // БЕЗ зведеного токена — це не зупинка застосунку, а таймаут транспорту
-        // (так поводиться `HttpClient`), і він має лягти рядком `Failed`, а не
-        // обірвати розсилку по решті каналів.
+        // ⚠ The condition `ct.IsCancellationRequested` is mandatory: an <c>OperationCanceledException</c>
+        // WITHOUT the combined token is not an application stop but a transport timeout
+        // (that is how <c>HttpClient</c> behaves), and it must land as a <c>Failed</c> row rather than
+        // interrupt dispatching to the remaining channels.
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             throw;
         }
-#pragma warning disable CA1031 // Відмова каналу — це рядок журналу, а не аварія прогону.
+#pragma warning disable CA1031 // A channel failure is a log row, not a run crash.
         catch (Exception error)
 #pragma warning restore CA1031
         {
-            // ⛔ Без стека (ФВ-6.11): текст видно в інтерфейсі обслуговування.
-            // ⛔ SEC (TIER2): без сирого `error.Message` (вебхук/SMTP: URL, хост, логін) —
-            // власний виняток продукту як є, решта — код каталогу + кореляція; повний
-            // виняток — у журналі сервера.
+            // ⛔ Without a stack trace (FR-6.11): the text is visible in the maintenance interface.
+            // ⛔ SEC (TIER2): without raw `error.Message` (webhook/SMTP: URL, host, login) —
+            // the product's own exception as is, the rest — catalog code + correlation; the full
+            // exception is in the server log.
             var correlationId = SafeErrorText.NewCorrelationId();
             if (!SafeErrorText.IsOwn(error))
             {
@@ -190,12 +190,12 @@ public sealed partial class NotificationDispatcher(
             new NotificationDelivery(at, channel.Id, notification.Kind, key, status, error), ct);
 
     /// <summary>
-    /// Приводить ключ до того, що приймає стовпець журналу.
+    /// Brings the key to what the log column accepts.
     /// </summary>
-    /// <param name="eventKey">Ключ події.</param>
+    /// <param name="eventKey">Event key.</param>
     /// <remarks>
-    /// ⚠ Порожній ключ означав би «дедуплікації немає», і саме тому він тут
-    /// заборонений, а не замінений на щось за замовчуванням.
+    /// ⚠ An empty key would mean "no deduplication", which is why it is
+    /// forbidden here rather than replaced with something by default.
     /// </remarks>
     private static string KeyOf(string eventKey)
     {

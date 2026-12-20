@@ -145,7 +145,7 @@ public sealed class RecalculateDocumentHandler(
         if (!HasUnnarrowedRead(profile, await access.DocumentProjectIdAsync(documentId, ct).ConfigureAwait(false)))
         {
             throw new Errors.AccessDeniedException(
-                "ECR-AUTH-0403", $"Потрібне право {Permission} без звуження.",
+                "ECR-AUTH-0403", $"Permission {Permission} without narrowing required.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-AUTH-0403.permission",
@@ -397,7 +397,7 @@ public sealed class RecalculateDocumentHandler(
         if (full && !mayPreempt)
         {
             throw new Errors.AccessDeniedException(
-                "ECR-AUTH-0403", $"Повний перерахунок потребує права {PreemptPermission}.",
+                "ECR-AUTH-0403", $"A full recalculation requires permission {PreemptPermission}.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-AUTH-0403.permission",

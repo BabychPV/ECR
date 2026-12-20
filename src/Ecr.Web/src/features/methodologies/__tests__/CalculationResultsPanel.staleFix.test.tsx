@@ -8,8 +8,8 @@ import { RecalculateHintId, calculationResultsKey } from '@/features/methodologi
 import { testTheme } from '@/test/render';
 
 /**
- * Після імпорту: банер «застаріло» і тост «Перерахуйте». Щойно перерахунок завершено й
- * результати перечитано (свіжі), банер зникає, а тост знімається — не висить до перезавантаження.
+ * After an import: the "stale" banner and the "Recalculate" toast. As soon as the recalculation has finished and
+ * the results have been re-read (fresh), the banner disappears and the toast is removed - it does not hang until a reload.
  */
 
 function json(body: unknown): Response {
@@ -33,7 +33,7 @@ function row(isStale: boolean): unknown {
   };
 }
 
-// ✎ ui-sheet-bottom: блок за замовчуванням згорнуто — ці тести перевіряють ВМІСТ, тож розгортають його вибором людини.
+// ✎ ui-sheet-bottom: the block is collapsed by default - these tests check the CONTENT, so they expand it by a human choice.
 beforeEach(() => {
   window.localStorage.setItem('ecr.calcResults.collapsed', '0');
 });
@@ -69,14 +69,14 @@ describe('CalculationResultsPanel: скидання «застаріло» пі�
     await waitFor(() => expect(document.querySelector('[data-results-stale]')).not.toBeNull());
     expect(hide).not.toHaveBeenCalled();
 
-    // Завершення recalc-задачі: SheetActions інвалідує `['document', id, period]`.
+        // Completion of the recalc job: SheetActions invalidates `['document', id, period]`.
     stale = false;
     await act(async () => {
       await client.invalidateQueries({ queryKey: calculationResultsKey(19, 202609).slice(0, 3) });
     });
 
     await waitFor(() => expect(document.querySelector('[data-results-stale]')).toBeNull());
-    // ⛔ Мутація: прибрати `useEffect` з `notifications.hide` — тост лишається, тест червоний.
+        // ⛔ Mutation: remove the `useEffect` with `notifications.hide` - the toast stays, the test is red.
     expect(hide).toHaveBeenCalledWith(RecalculateHintId);
   });
 });

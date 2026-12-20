@@ -1,19 +1,19 @@
 /**
- * AN-39 / L8-15: чи ЛЮДИНА щось ввела в редакторі комірки (D-283, Q10=A).
+ * AN-39 / L8-15: whether a PERSON typed anything in the cell editor (D-283, Q10=A).
  *
- * ⛔ Клік повз редактор (`applyOnClose`, T4-03) повертає в `afteredit` те, що стояло в полі, -
- * а в порожній комірці там показаний `defaultValue`. Це не введення: писати його не можна.
- * Але ЯВНИЙ ввід значення, рівного default (`0` при default `0`), писати треба, інакше це
- * тиха незбережена правка. Порівняння з default їх не розрізняє - тому відстежується факт
- * введення: подія `input`/`change` у редакторі.
+ * ⛔ A click outside the editor (`applyOnClose`, T4-03) returns into `afteredit` what stood in the field -
+ * and in an empty cell that is the shown `defaultValue`. This is not input: it must not be written.
+ * But an EXPLICIT entry of a value equal to the default (`0` with default `0`) must be written, otherwise it is a
+ * silent unsaved edit. Comparing with the default does not distinguish them - so the fact of
+ * input is tracked: an `input`/`change` event in the editor.
  *
- * ⚠ Редактори списку й дати комітять власною дією (вибір, Enter/Tab, день у календарі) і
- * шлють `ExplicitCommitEvent` (`announceExplicitCommit`); клік повз її не породжує - тому для
- * списку «нічого не обрано» не пише default (Q10=A).
+ * ⚠ List and date editors commit with their own action (choice, Enter/Tab, a day in the calendar) and
+ * send an `ExplicitCommitEvent` (`announceExplicitCommit`); a click outside does not produce it - so for
+ * a list "nothing chosen" does not write the default (Q10=A).
  *
- * ⚠ Живий Chromium + справжній revo-grid 4.11: клік повз редактор БЕЗ `getValue` віддає в
- * `beforeedit/afteredit` значення комірки (не `undefined`) - тож саме `untouched` тут і рятує
- * від запису показаного default.
+ * ⚠ Live Chromium + real revo-grid 4.11: a click outside the editor WITHOUT `getValue` returns the cell value in
+ * `beforeedit/afteredit` (not `undefined`) - so it is `untouched` that saves
+ * us here from writing the shown default.
  */
 export interface EditorTouched {
   isTouched(): boolean;
@@ -23,10 +23,10 @@ export interface EditorTouched {
 
 const Wrapper = '.edit-input-wrapper';
 
-/** Подія, яку редактор з власним комітом шле вгору перед `save()` (явний вибір людини). */
+/** Event that an editor with its own commit sends upward before `save()` (an explicit choice by the person). */
 export const ExplicitCommitEvent = 'ecr:explicit-commit';
 
-/** Редактор повідомляє сітку: зараз буде явний коміт (не клік повз). */
+/** The editor tells the grid: an explicit commit is about to happen (not a click outside). */
 export function announceExplicitCommit(editorElement: Element | null | undefined): void {
   editorElement?.dispatchEvent(new CustomEvent(ExplicitCommitEvent, { bubbles: true }));
 }
@@ -37,8 +37,8 @@ export function trackEditorTouched(container: HTMLElement): EditorTouched {
   const inEditor = (target: EventTarget | null): target is Element =>
     target instanceof Element && target.closest(Wrapper) !== null;
 
-  // Редагування, почате НАБОРОМ символа, відкриває редактор уже з цим символом (події `input`
-  // немає) - це введення, а не заходження в комірку.
+  // An edit started by TYPING a character opens the editor already with that character (there is no `input`
+  // event) - this is input, not merely entering the cell.
   let typedToOpen = false;
 
   const onKey = (event: Event): void => {
@@ -55,8 +55,8 @@ export function trackEditorTouched(container: HTMLElement): EditorTouched {
     typedToOpen = false;
   };
 
-  // Редактори списку/дати комітять ЯВНОЮ дією (вибір, Enter, день у календарі) і повідомляють про
-  // це подією; клік повз (`applyOnClose`) її не породжує.
+  // List/date editors commit with an EXPLICIT action (choice, Enter, a day in the calendar) and report
+  // it with an event; a click outside (`applyOnClose`) does not produce it.
   const onExplicitCommit = (): void => {
     touched = true;
   };

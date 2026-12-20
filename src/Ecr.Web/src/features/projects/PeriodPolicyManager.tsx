@@ -28,16 +28,16 @@ import {
 import { fetchProjectTemplates, projectTemplatesKey, type ProjectTemplateDto } from './projectTemplatesApi';
 import { ruleKindHint, ruleKindOf, ruleLabel } from './windowModel';
 
-/* ✎ project-window: редактор правила шаблону — за `import()`: потрібен лише після кліку на доріжці. */
+/* ✎ project-window: the template rule editor is behind `import()`: needed only after a click on a lane. */
 const TemplateRuleEditor = lazy(async () => ({
   default: (await import('./TemplateRuleEditor')).TemplateRuleEditor,
 }));
 
 /**
- * Нова політика стартує з типових зсувів — тих самих, що й до календаря.
+ * A new policy starts with the default offsets — the same as before the calendar.
  *
- * ⚠ `yearGraceOffsetDays` — поля в редакторі більше немає (✎ project-window, етап 2: вікно задає проєкт), але `POST` і
- * `PUT` політики його досі вимагають: нова політика шле давнє типове 45, наявна — своє збережене число без змін.
+ * ⚠ `yearGraceOffsetDays` — there is no field in the editor any more (✎ project-window, stage 2: the window is set by the project), but policy `POST` and
+ * `PUT` still require it: a new policy sends the old default 45, an existing one — its own stored number unchanged.
  */
 const NewPolicyDefaults: PolicyDraft = {
   openOffsetDays: 0,
@@ -46,7 +46,7 @@ const NewPolicyDefaults: PolicyDraft = {
   yearGraceOffsetDays: 45,
 };
 
-/** Узагальнені доріжки, коли шаблонів проєкту немає (зразковий рік або перелік шаблонів не прочитано). */
+/** Generalised lanes when the project has no templates (a sample year or the template list was not read). */
 function genericLanes(basis: CalendarBasis): LaneSpec[] {
   if (basis.source === 'sample') {
     return [
@@ -64,25 +64,25 @@ function genericLanes(basis: CalendarBasis): LaneSpec[] {
   ];
 }
 
-/** Що доріжкам шаблонів потрібно знати про редактор, у якому вони намальовані. */
+/** What the template lanes need to know about the editor they are drawn in. */
 interface LaneContext {
-  /** Політика, яку зараз редагують: її доріжки йдуть за чернеткою, решта — за збереженими зсувами своєї політики. */
+  /** The policy being edited now: its lanes follow the draft, the rest — the stored offsets of their own policy. */
   readonly editedPolicyId: number;
-  /** Політика проєкту — за нею живуть шаблони з правилом «як у проєкті». */
+  /** The project policy — the templates with the "as in the project" rule live by it. */
   readonly projectPolicy: PeriodPolicyDto;
   readonly policies: readonly PeriodPolicyDto[];
-  /** Відкрити редактор правила шаблону; без нього доріжка лише показує правило. */
+  /** Open the template rule editor; without it the lane only shows the rule. */
   readonly onEdit: ((template: ProjectTemplateDto) => void) | undefined;
 }
 
 /**
- * ✎ project-window (етап 2, §5.3): доріжка на кожен шаблон проєкту — за ЙОГО правилом у проєкті:
- *   - «як у проєкті» — стан проєкту за політикою проєкту;
- *   - «помісячно» — власний набір зсувів, лише за датами, обрізаний вікном шаблону;
- *   - «усе вікно» (річні дані або всі дані) — одна смуга: відкрито до кінця року проєкту, пізні правки до кінця вікна.
- * Підпис доріжки — назва правила; `onEdit` робить її місцем редагування правила.
+ * ✎ project-window (stage 2, §5.3): a lane per project template — by ITS rule in the project:
+ *   - "as in the project" — the project state by the project policy;
+ *   - "monthly" — its own offset set, by dates only, clipped by the template window;
+ *   - "whole window" (annual data or all data) — one band: open until the end of the project year, late edits until the end of the window.
+ * The lane label is the rule name; `onEdit` makes it the place to edit the rule.
  *
- * ⚠ Старіший сервер без `ruleKind`: діє давній прапорець шаблону, і лише в МІСЯЧНОМУ проєкті (`ruleKindOf`).
+ * ⚠ Older server without `ruleKind`: the old template flag applies, and only in a MONTHLY project (`ruleKindOf`).
  */
 function templateLanes(templates: readonly ProjectTemplateDto[], basis: CalendarBasis, context: LaneContext): LaneSpec[] {
   const monthly = basis.kind === 'Monthly';
@@ -90,7 +90,7 @@ function templateLanes(templates: readonly ProjectTemplateDto[], basis: Calendar
   return templates.map((template) => {
     const kind = ruleKindOf(template, monthly);
     const rulePolicy = kind === 'Monthly' ? context.policies.find((policy) => policy.id === template.periodPolicyId) : undefined;
-    // Чиї зсуви малює доріжка: власного набору помісячного правила або політики проєкту.
+    // Whose offsets the lane draws: the monthly rule's own set or the project policy's.
     const policy = kind === 'Monthly' ? rulePolicy : context.projectPolicy;
     const followsDraft = policy === undefined || policy.id === context.editedPolicyId;
     const onEdit = context.onEdit;
@@ -103,7 +103,7 @@ function templateLanes(templates: readonly ProjectTemplateDto[], basis: Calendar
       offsets: followsDraft ? undefined : draftOffsets(draftOf(policy)),
       own: kind === 'Monthly',
       windowOffsetDays: template.windowOffsetDays ?? undefined,
-      // Перевизначення автоповернення діє лише на помісячне правило; «як у системі» — малюємо типове (увімкнено).
+      // The auto-return override applies only to a monthly rule; "as in the system" — draw the default (enabled).
       hold: kind === 'Monthly' ? (template.yearEndAutoReopen ?? true) : true,
       note: kind === 'Inherit' ? undefined : ruleKindHint(kind),
       onEdit: onEdit === undefined ? undefined : () => onEdit(template),
@@ -113,26 +113,26 @@ function templateLanes(templates: readonly ProjectTemplateDto[], basis: Calendar
 }
 
 /**
- * CRUD політик періодів (T6/#37).
+ * Period policy CRUD (T6/#37).
  *
- * ⛔ До цього завести чи змінити політику можна було лише сідингом або рукою
- * DBA: `GET …/period-policies` уже існував (`A7-56`, форма створення проєкту
- * має з чого вибирати), а запису не було зовсім. Наслідок — річний пільговий
- * строк проєкту (`Project.YearGraceOffsetDays`) стояв літералом `45` завжди,
- * незалежно від обраної політики: змінити його інакше, ніж редагуючи
- * `09-seed.sql` і перерозгортаючи базу, не можна було нічим.
+ * ⛔ Before this, a policy could be created or changed only by seeding or by a DBA
+ * by hand: `GET …/period-policies` already existed (`A7-56`, the project creation form
+ * has something to choose from), but there was no write at all. As a result the project's annual grace
+ * period (`Project.YearGraceOffsetDays`) stood as the literal `45` always,
+ * regardless of the chosen policy: it could not be changed other than by editing
+ * `09-seed.sql` and redeploying the database.
  *
- * ✎ UAT 08.11 (e1): зміна offsets наявної політики одразу просуває стани місяців проєктів, що на неї посилаються
- * (сервер, PeriodStateCatchUp), тому тост — «Policy saved. Month states updated.» (`periods.policyUpdated`), а не
+ * ✎ UAT 08.11 (e1): changing the offsets of an existing policy immediately advances the month states of the projects that reference it
+ * (server, PeriodStateCatchUp), therefore the toast is "Policy saved. Month states updated." (`periods.policyUpdated`), not
  * «on their next calendar rebuild».
  *
- * ✎ policy-calendar (12.12, макет погоджено власником): замість таблиці з чотирма числами на рядок — перелік політик
- * (вибір; політика проєкту обрана одразу й позначена «Used by …») і редактор обраної: поля зсувів над календарем з
- * доріжкою на кожен шаблон проєкту, смуги живцем за чернеткою, і попередження про наслідки ДО збереження. Політика не
- * цього проєкту і нова політика — на зразковому році. Запити й тіла — ті самі, що й до календаря.
+ * ✎ policy-calendar (12.12, layout approved by the owner): instead of a table with four numbers per row — a policy list
+ * (selection; the project's policy is chosen at once and marked "Used by …") and an editor of the chosen one: offset fields above the calendar with
+ * a lane per project template, bands live by the draft, and a warning about consequences BEFORE saving. A policy
+ * not of this project and a new policy — on a sample year. Requests and bodies are the same as before the calendar.
  *
- * ✎ project-window (етап 2, §5.3): поля й колонки «Year grace» немає (вікно задає проєкт; число політики йде в `PUT`
- * незмінним); доріжка шаблону показує його правило в проєкті й відкриває редактор правила (`canEditRules`).
+ * ✎ project-window (stage 2, §5.3): there is no "Year grace" field or column (the window is set by the project; the policy number goes into `PUT`
+ * unchanged); a template lane shows its rule in the project and opens the rule editor (`canEditRules`).
  */
 export function PeriodPolicyManager({
   openerLabel,
@@ -143,35 +143,35 @@ export function PeriodPolicyManager({
   projectActive = true,
   canEditRules = false,
 }: {
-  /** ✎ UAT project-settings: повна назва кнопки-відкривача; без неї — «Manage policies». */
+  /** ✎ UAT project-settings: full name of the opener button; without it — "Manage policies". */
   readonly openerLabel?: string;
-  /** Id опису дії поруч із кнопкою (`aria-describedby`). */
+  /** Id of the action description next to the button (`aria-describedby`). */
   readonly describedBy?: string;
-  /** ✎ project-general-ui: повна доступна назва кнопки, коли видимий підпис короткий («Manage…»). */
+  /** ✎ project-general-ui: full accessible name of the button when the visible label is short ("Manage…"). */
   readonly openerAriaLabel?: string;
   /**
-   * ✎ f5: календар проєкту, з вкладки Settings якого відкрито діалог. Політики спільні між проєктами; календар доріжок —
-   * для ЦЬОГО проєкту. Без нього — зразковий рік.
+   * ✎ f5: the project calendar, from whose Settings tab the dialog is opened. Policies are shared between projects; the lane calendar is
+   * for THIS project. Without it — a sample year.
    */
   readonly calendar?: PeriodCalendarDto | undefined;
-  /** Код того самого проєкту — у заголовку й попередженні. */
+  /** Code of the same project — in the heading and the warning. */
   readonly projectCode?: string | undefined;
-  /** ✎ policy-calendar: збереження перераховує стани лише активного проєкту (`PeriodStateCatchUp`). */
+  /** ✎ policy-calendar: saving recalculates states only for an active project (`PeriodStateCatchUp`). */
   readonly projectActive?: boolean;
-  /** ✎ project-window: `Project.Manage` + грант Manage і не архівний проєкт — доріжка шаблону редагує його правило. */
+  /** ✎ project-window: `Project.Manage` + the Manage grant and a non-archived project — a template lane edits its rule. */
   readonly canEditRules?: boolean;
 } = {}): JSX.Element {
   const queryClient = useQueryClient();
   const [opened, setOpened] = useState(false);
 
-  // Чернетка нової політики — код і чотири зсуви.
+  // Draft of a new policy — code and four offsets.
   const [draftCode, setDraftCode] = useState('');
   const [newDraft, setNewDraft] = useState<PolicyDraft>(NewPolicyDefaults);
 
-  // Обрана політика: id, «нова» або `null` — тоді політика цього проєкту (інакше перша в переліку).
+  // Selected policy: id, "new" or `null` — then this project's policy (otherwise the first in the list).
   const [selection, setSelection] = useState<number | 'new' | null>(null);
 
-  // ✎ project-window: шаблон, правило якого редагується з доріжки; редактор монтується з першим відкриттям.
+  // ✎ project-window: the template whose rule is edited from a lane; the editor is mounted on first opening.
   const [ruleRow, setRuleRow] = useState<ProjectTemplateDto | null>(null);
   const [ruleOpened, setRuleOpened] = useState(false);
 
@@ -184,7 +184,7 @@ export function PeriodPolicyManager({
   const projectPolicyId = calendar?.policy.id ?? null;
   const projectId = calendar?.projectId;
 
-  // ✎ policy-calendar: доріжка на кожен шаблон проєкту. Збій чи порожньо — узагальнена доріжка, діалог працює далі.
+  // ✎ policy-calendar: a lane per project template. On failure or empty — a generalised lane, the dialog keeps working.
   const templates = useQuery({
     queryKey: projectTemplatesKey(projectId ?? 0),
     queryFn: () => fetchProjectTemplates(projectId ?? 0),
@@ -193,8 +193,8 @@ export function PeriodPolicyManager({
 
   const refresh = async (): Promise<void> => {
     await queryClient.invalidateQueries({ queryKey: ['period-policies'] });
-    // ✎ UAT 08.11 (e1): сервер одразу просуває стани місяців за новими межами — календарі перечитуються, щоб
-    // Periods без очікування показала Locked/Reopen.
+    // ✎ UAT 08.11 (e1): the server immediately advances month states by the new boundaries — calendars are re-read so that
+    // Periods shows Locked/Reopen without waiting.
     await queryClient.invalidateQueries({ queryKey: ['periods'] });
   };
 
@@ -211,23 +211,23 @@ export function PeriodPolicyManager({
       await refresh();
       setDraftCode('');
       setNewDraft(NewPolicyDefaults);
-      // ✎ policy-calendar: щойно створена політика — одразу в редакторі (вона вже в переліку).
+      // ✎ policy-calendar: a just-created policy goes straight into the editor (it is already in the list).
       const createdId = (created as Partial<PeriodPolicyDto> | null)?.id;
       if (typeof createdId === 'number') setSelection(createdId);
       showDone(t('periods.policyCreated'));
     },
 
-    // ⚠ Код зайнятий (`ECR-PRD-4091`) або пільговий строк довший за жорстке
-    // закриття (`ECR-PRD-4225`) приходять поясненням, а не «не вдалося
-    // зберегти»: обидві помилки виправні прямо тут.
+    // ⚠ A taken code (`ECR-PRD-4091`) or a grace period longer than the hard
+    // close (`ECR-PRD-4225`) arrive as an explanation, not as "could not
+    // save": both errors are fixable right here.
     onError: showApiError,
   });
 
   const [editing, setEditing] = useState<Record<number, PolicyDraft>>({});
 
-  // ⛔ UAT 08.11 (f/g): тіло — ЗАВЖДИ поточні значення політики (`draftFor`), а не `editing[id]`. На
-  // невідредагованій політиці `editing[id]` був `undefined`, `JSON.stringify(undefined)` — теж, і «Save»
-  // слав PUT без тіла (415). Повторне збереження незмінних зсувів законне: сервер ще раз просуває стани.
+  // ⛔ UAT 08.11 (f/g): the body is ALWAYS the current policy values (`draftFor`), not `editing[id]`. On an
+  // unedited policy `editing[id]` was `undefined`, `JSON.stringify(undefined)` too, and "Save"
+  // sent a PUT without a body (415). Re-saving unchanged offsets is legitimate: the server advances states again.
   const update = useMutation({
     mutationFn: ({ id, body }: { readonly id: number; readonly body: UpdatePeriodPolicyRequest }) =>
       apiFetch<PeriodPolicyDto>(`/api/v1/projects/period-policies/${id}`, {
@@ -240,14 +240,14 @@ export function PeriodPolicyManager({
     },
     onError: showApiError,
   });
-  // ✎ ФВ-14.26: індикатор на кнопці — із затримкою (`usePendingLoading`), а не з першого кадру; подвійне натискання
-  // стримує `isPending` у самому обробнику (B149), а не вигляд кнопки.
+  // ✎ FR-14.26: the indicator on the button is delayed (`usePendingLoading`), not from the first frame; a double press
+  // is held back by `isPending` in the handler itself (B149), not by the button's look.
   const updateLoading = usePendingLoading(update.isPending);
   const createLoading = usePendingLoading(create.isPending);
 
   const draftFor = (policy: PeriodPolicyDto): PolicyDraft => editing[policy.id] ?? draftOf(policy);
 
-  // Сьогодні — за поясом майданчика проєкту (стани місяців рахує сервер саме так); без проєкту — день людини.
+  // Today — in the project site's time zone (the server computes month states exactly so); without a project — the person's day.
   const today = (calendar === undefined ? null : siteToday(calendar.timeZoneId)) ?? todayDateOnly();
   const ownBasis = calendar === undefined || projectCode === undefined
     ? null
@@ -266,12 +266,12 @@ export function PeriodPolicyManager({
     </Button>
   );
 
-  /** Чи на екрані є редактор (нової чи наявної політики) — тоді «Close» стоїть у його рядку кнопок. */
+  /** Whether an editor (of a new or existing policy) is on screen — then "Close" sits in its button row. */
   const hasEditor =
     selection === 'new' || (opened && !policies.error && policies.data !== undefined && selectedOf(policies.data) !== undefined);
 
-  // ✎ project-window: чинне зміщення вікна проєкту — стеля власного зміщення шаблону; старіший сервер його не віддає,
-  // і тоді доріжка правило лише показує.
+  // ✎ project-window: the effective project window offset — the ceiling of the template's own offset; an older server does not return it,
+  // and then the lane only shows the rule.
   const projectOffsetDays = calendar?.effectiveWindowOffsetDays;
   const editRule =
     canEditRules && projectOffsetDays !== undefined
@@ -282,8 +282,8 @@ export function PeriodPolicyManager({
       : undefined;
 
   /**
-   * Редактор наявної політики: календар проєкту — для його ВЛАСНОЇ політики й для набору зсувів, який у цьому проєкті
-   * вживає правило шаблону; інша політика — на зразковому році.
+   * Editor of an existing policy: the project calendar — for its OWN policy and for the offset set that the template rule
+   * uses in this project; another policy — on a sample year.
    */
   const existingEditor = (policy: PeriodPolicyDto, all: readonly PeriodPolicyDto[]): JSX.Element => {
     const isProjectPolicy = policy.id === projectPolicyId;
@@ -347,8 +347,8 @@ export function PeriodPolicyManager({
             <Button
               loading={busy && updateLoading}
               onClick={() => {
-                // ⛔ B149 (KIT §6.9): вікно змонтоване завжди — закритий `Modal` ще ~200 мс у DOM; і по
-                // одному запиту на політику (`loading` настає лише з наступним рендером).
+                // ⛔ B149 (KIT §6.9): the window is always mounted — a closed `Modal` stays ~200 ms in the DOM; and per
+                // one request per policy (`loading` arrives only with the next render).
                 if (!opened || busy) return;
                 update.mutate({ id: policy.id, body: draftOffsets(draft) });
               }}
@@ -375,8 +375,8 @@ export function PeriodPolicyManager({
         size="xl"
         classNames={{ content: 'ecr-policy-modal-content', body: 'ecr-policy-modal-body' }}
       >
-        {/* ✎ policy-calendar: «New policy» — поза `AsyncBoundary`, як і раніше форма створення: її стан (заблокована на
-            невдалому переліку, `Q-254`) мусить бути досяжним і тоді, коли перелік не прочитався. */}
+        {/* ✎ policy-calendar: "New policy" — outside `AsyncBoundary`, as before with the create form: its state (blocked on
+            a failed list, `Q-254`) must be reachable even when the list was not read. */}
         <Group justify="flex-end" mb="xs">
           <Button
             variant="default"
@@ -390,16 +390,16 @@ export function PeriodPolicyManager({
         </Group>
 
         {/*
-         * ⛔ Невдалий запит політик раніше виглядав ТОЧНІСІНЬКО як «політик ще
-         * не заведено»: `policies.data ?? []` ковтав помилку мовчки, і форма
-         * створення нижче лишалася повністю робочою — адмін міг завести
-         * ДРУГУ політику з тим самим кодом, бо перша «не завантажилася», а не
-         * «не існує» (`Q-254`, той самий клас дефекту, що й `A7-04`).
+         * ⛔ A failed policies request used to look EXACTLY like "no policies
+         * defined yet": `policies.data ?? []` swallowed the error silently, and the create
+         * form below stayed fully working — an admin could create a
+         * SECOND policy with the same code, because the first "did not load" rather than
+         * "did not exist" (`Q-254`, the same defect class as `A7-04`).
          *
-         * ⚠ `emptyTitle`/`emptyHint` навмисно НЕ задані: `AsyncBoundary` без цих
-         * пропів сам показує вже наявний і навантажений
-         * `t('state.emptyTitle')` — цього достатньо, щоб порожній стан НЕ
-         * малював `role="alert"` і був відрізненний від помилки.
+         * ⚠ `emptyTitle`/`emptyHint` are deliberately NOT set: `AsyncBoundary` without these
+         * props itself shows the already existing and loaded
+         * `t('state.emptyTitle')` — that is enough for the empty state NOT to
+         * draw `role="alert"` and to be distinguished from an error.
          */}
         <AsyncBoundary<PeriodPolicyDto[]>
           isPending={opened && policies.isPending}
@@ -413,7 +413,7 @@ export function PeriodPolicyManager({
             const selected = selectedOf(all);
             return (
               <Stack gap="md">
-                {/* Перелік політик — вибір для редагування; числа — збережені значення. */}
+                {/* Policy list — selection for editing; numbers are the stored values. */}
                 <Table striped>
                   <Table.Thead>
                     <Table.Tr>
@@ -421,7 +421,7 @@ export function PeriodPolicyManager({
                       <Table.Th>{t('periods.policyOpenOffset')}</Table.Th>
                       <Table.Th>{t('periods.policyGraceOffset')}</Table.Th>
                       <Table.Th>{t('periods.policyHardClose')}</Table.Th>
-                      {/* ⚠ `X-29`: колонка дій — з назвою для читалки, а не порожня клітинка. */}
+                      {/* ⚠ `X-29`: the action column — with a name for the screen reader, not an empty cell. */}
                       <Table.Th>
                         <VisuallyHidden>{t('common.actions')}</VisuallyHidden>
                       </Table.Th>
@@ -462,8 +462,8 @@ export function PeriodPolicyManager({
           }}
         </AsyncBoundary>
 
-        {/* ⛔ Нова політика — поза `AsyncBoundary`: у чернетки ще немає Id, і її кнопка «Create» — під захистом B149
-            нижче навіть у закритому (ще змонтованому) вікні. */}
+        {/* ⛔ A new policy — outside `AsyncBoundary`: the draft has no Id yet, and its "Create" button is under the B149 guard
+            below even in a closed (still mounted) window. */}
         {selection === 'new' && (
           <Stack gap="xs" mt="md">
             <PolicyEditor
@@ -483,14 +483,14 @@ export function PeriodPolicyManager({
               lanes={genericLanes(sample)}
               projectCode={undefined}
               footer={
-                // ⛔ Заблоковано і на невдалому запиті переліку теж: без нього адмін бачив би порожній перелік і міг
-                // завести ДРУГУ політику з кодом, що вже зайнятий, — просто тому, що перша не завантажилася (`Q-254`).
+                // ⛔ Blocked on a failed list request too: without it the admin would see an empty list and could
+                // create a SECOND policy with an already taken code — simply because the first did not load (`Q-254`).
                 <Group gap="xs" wrap="nowrap">
                   <Button
                     disabled={draftCode.trim().length === 0 || Boolean(policies.error)}
                     loading={createLoading}
                     onClick={() => {
-                      // ⛔ B149 (KIT §6.9): див. «Save» вище.
+                      // ⛔ B149 (KIT §6.9): see "Save" above.
                       if (!opened || create.isPending) return;
                       create.mutate();
                     }}
@@ -504,11 +504,11 @@ export function PeriodPolicyManager({
           </Stack>
         )}
 
-        {/* ⛔ `X-29`: «Close», а не «Cancel». Кожна політика зберігається своєю
-            кнопкою одразу, тож «Cancel» обіцяв скасування того, що вже
-            записано, — а робив лише закриття вікна. */}
-        {/* UAT 12.12: «Close» — в одному рядку з «Save»/«Create» редактора; окремим рядком лише коли редактора на
-            екрані немає (перелік порожній, вантажиться або не завантажився). */}
+        {/* ⛔ `X-29`: "Close", not "Cancel". Each policy is saved by its own
+            button immediately, so "Cancel" promised to undo what is already
+            written — but only closed the window. */}
+        {/* UAT 12.12: "Close" — in the same row as the editor's "Save"/"Create"; as a separate row only when no editor is
+            on screen (the list is empty, loading or failed to load). */}
         {!hasEditor && (
           <Group justify="flex-end" mt="md">
             {closeButton}
@@ -516,7 +516,7 @@ export function PeriodPolicyManager({
         )}
       </Modal>
 
-      {/* ✎ project-window: редактор правила шаблону — поверх «Manage policies», той самий, що на вкладці Templates. */}
+      {/* ✎ project-window: the template rule editor — on top of "Manage policies", the same one as on the Templates tab. */}
       {ruleRow !== null && projectId !== undefined && projectOffsetDays !== undefined && calendar !== undefined && (
         <Suspense fallback={null}>
           <TemplateRuleEditor

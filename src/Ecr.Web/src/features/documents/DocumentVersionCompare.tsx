@@ -25,36 +25,36 @@ import { localized } from '@/shared/i18n/localized';
 import { Banner } from '@/shared/ui/Banner';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 
-/** Чий документ і за який період порівнюємо. */
+/** Whose document and which period we compare. */
 export interface DocumentVersionCompareProps {
-  /** Документ. */
+  /** Document. */
   readonly documentId: number;
 
   /**
-   * Період.
+   * Period.
    *
-   * ⚠ Частина АДРЕСИ даних, а не фільтр показу (`R-A6`): версії належать
-   * періоду, і сервер відмовляє порівнювати версії різних періодів
+   * ⚠ Part of the data ADDRESS, not a display filter (`R-A6`): versions belong to a
+   * period, and the server refuses to compare versions of different periods
    * (`ECR-DOC-0422 .comparePeriods`).
    */
   readonly periodKey: number;
 
-  /** Показ усередині діалогу «More → Compare versions»: без кнопки-перемикача, розгорнуто одразу. */
+  /** Shown inside the «More → Compare versions» dialog: no toggle button, expanded right away. */
   readonly embedded?: boolean;
 }
 
-/** Вибір людини: дві версії в межах одного періоду. */
+/** User choice: two versions within the same period. */
 interface ComparePick {
   readonly periodKey: number;
 
-  /** Версія-джерело; порожній рядок — ще не обрано. */
+  /** Source version; empty string — not chosen yet. */
   readonly from: string;
 
-  /** Версія-ціль або {@link CurrentState}. */
+  /** Target version or {@link CurrentState}. */
   readonly to: string;
 }
 
-/** Замовлене порівняння — те, що вже поїхало на сервер. */
+/** Requested comparison — what has already gone to the server. */
 interface CompareRequest {
   readonly periodKey: number;
   readonly from: number;
@@ -62,21 +62,21 @@ interface CompareRequest {
 }
 
 /**
- * Порівняння двох версій документа (`ФВ-5.22`).
+ * Comparison of two document versions (`FR-5.22`).
  *
- * ⚠ Згорнутий за замовчуванням, і до розгортання не робить ЖОДНОГО запиту
- * (`L2`, той самий прийом, що `WorkflowHistory`): сторінка документа вже робить
- * чотири запити на відкриття, а порівнювати версії приходить одиниця з тих, хто
- * її відкрив.
+ * ⚠ Collapsed by default, and makes NO request until expanded
+ * (`L2`, the same approach as `WorkflowHistory`): the document page already makes
+ * four requests on open, and comparing versions is something only one in a few
+ * of those who opened it does.
  *
- * ⛔ Порівняння запускає ЛЮДИНА, натиснувши кнопку. Автоматичний прогін «двох
- * найновіших» відразу після розгортання показував би різницю, про яку ніхто не
- * просив, — і робив би це на кожному відкритті блоку.
+ * ⛔ The comparison is started by the PERSON by pressing the button. An automatic run of the «two
+ * newest» right after expanding would show a difference nobody
+ * asked for — and would do so on every open of the block.
  *
- * ⛔ Стелі (200 версій, 1000 записів на перелік) ставить СЕРВЕР. Клієнт не
- * додає до запиту нічого понад контракт: параметр, доданий тут «щоб не тягнути
- * зайвого», змінив би поведінку, описану контрактом, і розійшовся б із нею
- * мовчки.
+ * ⛔ The ceilings (200 versions, 1000 entries per list) are set by the SERVER. The client does not
+ * add anything to the request beyond the contract: a parameter added here «to avoid pulling
+ * extra» would change the behaviour described by the contract and would diverge from it
+ * silently.
  */
 export function DocumentVersionCompare({
   documentId,
@@ -88,14 +88,14 @@ export function DocumentVersionCompare({
   const versions = useDocumentVersions(documentId, periodKey, opened);
 
   /*
-   * ⛔ Вибір і замовлення несуть ПЕРІОД, на якому їх зробили, — і показуються
-   * лише під ним. Це той самий дефект, що вже ловили на цьому екрані з
-   * результатом перевірки (`DocumentPage`, аудит §10.7): оператор порівнює
-   * версії періоду 202401, міняє період у шапці — перелік версій коректно
-   * перезапитується, а таблиця різниці лишається під періодом, версій якого в
-   * ній немає. Скидати ефектом на зміну періоду тут не можна з тієї ж причини,
-   * що й там: `periodKey` на момент ВІДПОВІДІ вже може бути іншим, ніж на
-   * момент запиту.
+   * ⛔ The choice and the order carry the PERIOD they were made on — and are shown
+   * only under it. This is the same defect already caught on this screen with
+   * the check result (`DocumentPage`, audit §10.7): the operator compares
+   * versions of period 202401, changes the period in the header — the version list is correctly
+   * re-requested, but the diff table stays under a period whose versions are not
+   * in it. Resetting by an effect on period change is not possible here for the same reason
+   * as there: `periodKey` at the moment of the RESPONSE may already differ from the one at the
+   * moment of the request.
    */
   const [pick, setPick] = useState<ComparePick>({ periodKey, from: '', to: CurrentState });
   const picked: ComparePick =
@@ -113,23 +113,23 @@ export function DocumentVersionCompare({
   }));
 
   /*
-   * ⛔ Відмова й порожня різниця розведені навмисно (`L10`). «Версії однакові» —
-   * це твердження про ЗВІРЕНІ дані; сказати його тому, у кого запит упав, означає
-   * запевнити, що подання не змінювалося, хоча насправді його не порівнювали.
+   * ⛔ Failure and an empty diff are deliberately kept apart (`L10`). «Versions are identical» —
+   * is a statement about VERIFIED data; saying it to someone whose request failed means
+   * assuring that the view did not change, although in fact it was not compared.
    *
-   * ⚠ Тому ознака відмови перевіряється ОКРЕМО від наявності даних: React Query
-   * тримає попередню відповідь, і невдале ПОВТОРНЕ читання лишає на екрані те,
-   * що вже знали, — але права оголосити версії однаковими це не дає.
+   * ⚠ Therefore the failure flag is checked SEPARATELY from the presence of data: React Query
+   * keeps the previous response, and a failed REPEAT read leaves on screen what
+   * was already known — but this gives no right to declare the versions identical.
    */
   const failed = compare.error !== null;
   const shown = request === null ? undefined : compare.data;
 
   /*
-   * ⚠ Резолв коду поля шапки в людську назву (`HeaderChangesBlock` нижче,
-   * `ФВ-9.4`) — лише тоді, коли ДІЙСНО є що резолвити: `headerChanges`
-   * непорожній. Той самий принцип лінивості, що й уся картка (`L2`) — запит
-   * шапки документа не йде ні до розгортання, ні навіть після нього, доки
-   * порівняння не принесло змінених полів шапки.
+   * ⚠ Resolving the header field code into a human name (`HeaderChangesBlock` below,
+   * `FR-9.4`) — only when there is REALLY something to resolve: `headerChanges`
+   * is non-empty. The same laziness principle as the whole card (`L2`) — the document
+   * header request is made neither before expanding, nor even after it, until the
+   * comparison has brought changed header fields.
    */
   const needsHeaderLabels = shown !== undefined && shown.headerChanges.length > 0;
   const headerFields = useDocumentHeaderFields(documentId, needsHeaderLabels);
@@ -150,9 +150,9 @@ export function DocumentVersionCompare({
         <ErrorAlert error={versions.error} onRetry={() => void versions.refetch()} />
       )}
 
-      {/* ⛔ Порожній перелік — це «документ жодного разу не подавали», а не
-          несправність: версія існує лише як зріз подання. Порожні поля вибору
-          без пояснення читалися б як не завантажені. */}
+      {/* ⛔ An empty list means «the document was never submitted», not a
+              malfunction: a version exists only as a submission snapshot. Empty select fields
+              without explanation would read as not loaded. */}
       {opened && versions.data?.length === 0 && (
         <Text size="sm" c="dimmed" data-testid="document-compare-no-versions">
           {t('document.compareNoVersions')}
@@ -161,11 +161,11 @@ export function DocumentVersionCompare({
 
       {opened && available.length > 0 && (
         <Group gap="xs" align="flex-end">
-          {/* ⚠ `NativeSelect`, а не `Select`, — з тієї ж причини, що й у
-              `DocumentListFilterBar`: пошук по списку тут не потрібен, рідний
-              список однаково працює з клавіатурою й читалкою, а випадний
-              `Select` тягне в чанк маршруту ядро `Combobox` (+7.1 КБ gzip —
-              зміряно; `DocumentPage` і так за кілька кілобайт від стелі
+          {/* ⚠ `NativeSelect`, not `Select`, — for the same reason as in
+                  `DocumentListFilterBar`: search in the list is not needed here, the native
+                  list works with keyboard and screen reader anyway, while the dropdown
+                  `Select` pulls the `Combobox` core into the route chunk (+7.1 KB gzip —
+                  measured; `DocumentPage` is already a few kilobytes from the ceiling
               `D-132`). */}
           <NativeSelect
             size="xs"
@@ -178,9 +178,9 @@ export function DocumentVersionCompare({
             }
           />
 
-          {/* ⚠ «Поточний стан» — окрема ПЕРША опція, а не порожнє значення:
-              порівняння з тим, що в документі зараз, — найчастіше з питань, і
-              воно не є версією. Сервер приймає його рядком `current`. */}
+          {/* ⚠ «Current state» — a separate FIRST option, not an empty value:
+                  comparison with what is in the document now is the most frequent question, and
+                  it is not a version. The server accepts it as the string `current`. */}
           <NativeSelect
             size="xs"
             miw={220}
@@ -215,10 +215,10 @@ export function DocumentVersionCompare({
         <ErrorAlert error={compare.error} onRetry={() => void compare.refetch()} />
       )}
 
-      {/* ⛔ Банер, а не мовчання. `truncated` означає, що сервер віддав лише
-          частину розбіжностей, і саме в невидимій частині може лежати та, заради
-          якої порівняння й запустили: показана частина без цього попередження
-          відповідає на питання «що змінилося» неправдою. */}
+      {/* ⛔ A banner, not silence. `truncated` means the server returned only
+              part of the differences, and the one the comparison was run for may lie exactly in the
+              invisible part: the shown part without this warning
+              answers the question «what changed» falsely. */}
       {opened && shown?.truncated === true && (
         <Banner
           tone="warning"
@@ -238,15 +238,15 @@ export function DocumentVersionCompare({
         </Text>
       )}
 
-      {/* ⚠ `data-allow-dotted` — на ДАНИХ, а не на сторінці (`test/keyLikeText.ts`):
-          ключ рядка, код колонки й саме значення комірки цілком законно містять
-          крапки, і сторож технічних ключів інакше вважав би їх написами, яких
-          забули перекласти. */}
+      {/* ⚠ `data-allow-dotted` — on the DATA, not on the page (`test/keyLikeText.ts`):
+              the row key, the column code and the cell value itself quite legitimately contain
+              dots, and the technical-keys guard would otherwise consider them labels that
+              were forgotten to be translated. */}
       {opened && shown !== undefined && !isCompareEmpty(shown) && (
         <Stack gap="md" data-allow-dotted data-testid="document-compare-result">
-          {/* ⛔ Шапка — ПЕРЕД таблицями, той самий порядок, що на самій сторінці
-              документа (`DocumentHeaderPanel` перед `SheetFillSummary`,
-              `DocumentPage.tsx`): шапка логічно йде першою. */}
+          {/* ⛔ The header — BEFORE the tables, the same order as on the document page
+                  itself (`DocumentHeaderPanel` before `SheetFillSummary`,
+                  `DocumentPage.tsx`): the header logically comes first. */}
           {shown.headerChanges.length > 0 && (
             <HeaderChangesBlock changes={shown.headerChanges} fields={headerFields.data} />
           )}
@@ -260,7 +260,7 @@ export function DocumentVersionCompare({
   );
 }
 
-/** Різниця однієї таблиці: зміни, потім додані рядки, потім видалені. */
+/** Difference of one table: changes, then added rows, then removed. */
 function TableDiffBlock({ diff }: { readonly diff: TableDiff }): JSX.Element {
   return (
     <Stack gap="xs">
@@ -281,8 +281,8 @@ function TableDiffBlock({ diff }: { readonly diff: TableDiff }): JSX.Element {
               <Table.Tr key={`${change.rowKey}:${change.columnCode}`}>
                 <Table.Td>{change.rowKey}</Table.Td>
                 <Table.Td>{change.columnCode}</Table.Td>
-                {/* ⛔ Значення йдуть ЯК ПРИЙШЛИ, форматування залежить лише від
-                    ТИПУ (`oldType`/`newType`) — див. `compareCellDisplay`. */}
+                {/* ⛔ Values go AS THEY CAME, formatting depends only on the
+                        TYPE (`oldType`/`newType`) — see `compareCellDisplay`. */}
                 <Table.Td>
                   <CompareValue value={change.oldValue} type={change.oldType} />
                 </Table.Td>
@@ -295,10 +295,10 @@ function TableDiffBlock({ diff }: { readonly diff: TableDiff }): JSX.Element {
         </Table>
       )}
 
-      {/* ⛔ Додані й видалені рядки — ОКРЕМІ блоки з власною позначкою, а не
-          рядки таблиці змін. Доданий рядок порівнювати нема з чим: показати
-          його зміною «порожньо → значення» означало б сказати, що раніше там
-          стояла порожня комірка, хоча раніше там не було рядка. */}
+      {/* ⛔ Added and removed rows are SEPARATE blocks with their own label, not
+              rows of the changes table. An added row has nothing to compare with: showing
+              it as a change «empty → value» would mean saying that there used to be an
+              empty cell there, although before there was no row at all. */}
       {diff.addedRows.length > 0 && (
         <RowMarkBlock
           rows={diff.addedRows}
@@ -323,17 +323,17 @@ function TableDiffBlock({ diff }: { readonly diff: TableDiff }): JSX.Element {
 }
 
 /**
- * Зміни полів шапки документа (`ФВ-9.4`) — за зразком `TableDiffBlock`, той
- * самий `CompareValue` для значень (без змін: `oldType`/`newType` полів
- * шапки — та сама конвенція `null|date|bool|ref|unit`, що й для клітинок).
+ * Document header field changes (`FR-9.4`) — modelled on `TableDiffBlock`, the
+ * same `CompareValue` for values (no changes: `oldType`/`newType` of header
+ * fields — the same `null|date|bool|ref|unit` convention as for cells).
  *
- * ⚠ Колонка «поле» показує ЛЮДСЬКУ НАЗВУ, не сирий код: `HeaderFieldChangeDto`
- * навмисно не несе назви (коментар контракту), клієнт резолвить її сам через
- * живі поля шапки поточної версії шаблону (`useDocumentHeaderFields`,
- * `documentVersionsApi.ts`). Поле, якого серед них немає (прибрали з версії
- * шаблону, або резолв ще не прийшов), — `headerFieldLabel` фолбекає на сам
- * код, а не порожнечу чи падіння (той самий принцип, що вже діє для
- * видаленого запису Lookup у `DocumentHeaderPanel.tsx`/`lookupCellDisplay`).
+ * ⚠ The «field» column shows the HUMAN NAME, not the raw code: `HeaderFieldChangeDto`
+ * deliberately does not carry the name (contract comment), the client resolves it itself via
+ * the live header fields of the current template version (`useDocumentHeaderFields`,
+ * `documentVersionsApi.ts`). A field that is not among them (removed from the template
+ * version, or the resolve has not arrived yet) — `headerFieldLabel` falls back to the code
+ * itself, not to emptiness or a crash (the same principle already used for a
+ * deleted Lookup record in `DocumentHeaderPanel.tsx`/`lookupCellDisplay`).
  */
 function HeaderChangesBlock({
   changes,
@@ -383,12 +383,12 @@ function HeaderChangesBlock({
 }
 
 /**
- * Значення комірки на екрані: `oldType`/`newType` вибирає форматування.
+ * Cell value on screen: `oldType`/`newType` selects the formatting.
  *
- * ⚠ Дату й булеве форматує ЕКРАН, не `documentCompareGroups.ts`: обидва
- * потребують контексту застосунку (`t()`, локаль `formatDate`), якого чистий
- * модуль розкладки навмисно не має. `ref`/`unit` і текст без типу йдуть як є
- * — `compareCellDisplay` уже пояснює чому (сирий ідентифікатор, не код).
+ * ⚠ The date and boolean are formatted by the SCREEN, not by `documentCompareGroups.ts`: both
+ * need application context (`t()`, `formatDate` locale), which the pure
+ * layout module deliberately lacks. `ref`/`unit` and untyped text go as is
+ * — `compareCellDisplay` already explains why (raw identifier, not a code).
  */
 function CompareValue({
   value,
@@ -406,9 +406,9 @@ function CompareValue({
   if (display.kind === 'date') {
     const formatted = formatDate(display.raw);
 
-    // ⚠ Нерозбірливу дату показуємо ЯК Є — той самий прийом, що `versionLabel`
-    // нижче: `formatDate` повертає на такій порожній рядок, і порожня комірка
-    // виглядала б як зникле значення, а не як непридатний формат сервера.
+    // ⚠ An unparseable date is shown AS IS — the same approach as `versionLabel`
+    // below: `formatDate` returns an empty string for it, and an empty cell
+    // would look like a vanished value, not like an unusable server format.
     return <>{formatted === '' ? display.raw : formatted}</>;
   }
 
@@ -416,11 +416,11 @@ function CompareValue({
 }
 
 /**
- * Перелік рядків із позначкою «нове» або «видалено».
+ * List of rows with a «new» or «removed» label.
  *
- * ⚠ Підписи приходять готовими рядками, а не ключами: сторож
- * `Кожен_рядок_якого_просить_клієнт_є_в_каталозі` бачить лише `t('ключ')`
- * літералом, і `t(added ? 'a' : 'b')` сховав би обидва ключі від нього.
+ * ⚠ Labels arrive as ready strings, not keys: the guard
+ * `Кожен_рядок_якого_просить_клієнт_є_в_каталозі` sees only `t('key')`
+ * as a literal, and `t(added ? 'a' : 'b')` would hide both keys from it.
  */
 function RowMarkBlock({
   rows,
@@ -455,16 +455,16 @@ function RowMarkBlock({
 }
 
 /**
- * Підпис версії у випадному списку: коли подано і хто подав.
+ * Version label in the dropdown: when submitted and by whom.
  *
- * ⛔ Мить форматується (`D15-09`), а не друкується сирим рядком ISO: у списку,
- * де треба вибрати одну з двохсот, `2026-09-22T08:15:42.1234567Z` не читається
- * зовсім. Компонентом `<Timestamp>` тут не обійтися — `Select` приймає підпис
- * рядком.
+ * ⛔ The moment is formatted (`D15-09`), not printed as a raw ISO string: in a list
+ * where you must pick one of two hundred, `2026-09-22T08:15:42.1234567Z` is not readable
+ * at all. The `<Timestamp>` component will not do here — `Select` takes the label
+ * as a string.
  *
- * ⚠ Нерозбірливу мить показуємо ЯК Є: `formatDateTime` повертає на такій
- * порожній рядок, і підпис «· Ivanov» без дати виглядав би як зламаний список,
- * а не як зіпсоване значення сервера.
+ * ⚠ An unparseable moment is shown AS IS: `formatDateTime` returns an
+ * empty string for it, and the label «· Ivanov» without a date would look like a broken list,
+ * not like a corrupted server value.
  */
 function versionLabel(version: DocumentVersion): string {
   const at = formatDateTime(version.submittedAt);

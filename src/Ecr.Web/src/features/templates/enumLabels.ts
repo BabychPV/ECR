@@ -1,23 +1,23 @@
 import { t } from '@/shared/i18n';
 
 /**
- * Людські підписи значень переліків структури шаблону (X-16, четвертий раунд
- * UX): тип даних колонки, вид і спосіб формування рядків, вид і клас зміни в
- * порівнянні версій, вид і поведінка правила доступу до періоду.
+ * Human labels of template structure enum values (X-16, fourth UX round):
+ * the column data type, the kind and row forming method, the kind and class of change in
+ * version comparison, the kind and behaviour of the period access rule.
  *
- * ⛔ Доти екрани друкували значення переліку як є — `Decimal`, `Fixed`,
- * `Breaking`, `EditablePeriodOnly`: слово з коду розробника, однакове для
- * будь-якої мови інтерфейсу.
+ * ⛔ Before this the screens printed the enum value as is — `Decimal`, `Fixed`,
+ * `Breaking`, `EditablePeriodOnly`: a word from the developer's code, the same for
+ * any interface language.
  *
- * ⚠ Ключі — літерали в кожній гілці, а не шаблон зі значенням: так їх бачить
- * сторож каталогу (`EndpointCoverageTests`) і вимагає рядок сіду — той самий
- * вибір, що в `UsageKindLabel`, `TableEditor.rowModeLabel`.
+ * ⚠ The keys are literals in every branch, not a template with the value: this is how the
+ * catalog guard (`EndpointCoverageTests`) sees them and requires a seed row — the same
+ * choice as in `UsageKindLabel`, `TableEditor.rowModeLabel`.
  *
- * ⚠ Невідоме значення (новий член переліку на сервері раніше за клієнт) —
- * саме значення, а не порожньо: людина має бачити, ЩО там стоїть.
+ * ⚠ An unknown value (a new enum member on the server before the client) —
+ * the value itself, not empty: a person must see WHAT is there.
  */
 
-/** Тип даних колонки / поля (`CellDataType`). */
+/** Column / field data type (`CellDataType`). */
 export function dataTypeLabel(value: string): string {
   switch (value) {
     case 'String':
@@ -43,7 +43,7 @@ export function dataTypeLabel(value: string): string {
   }
 }
 
-/** Спосіб формування рядків таблиці (`TableRowMode`) — наявні ключі `TableEditor`. */
+/** The table row forming method (`TableRowMode`) — the existing `TableEditor` keys. */
 export function rowModeLabel(value: string): string {
   switch (value) {
     case 'Fixed':
@@ -57,7 +57,7 @@ export function rowModeLabel(value: string): string {
   }
 }
 
-/** Вид рядка (`RowKind`). */
+/** Row kind (`RowKind`). */
 export function rowKindLabel(value: string): string {
   switch (value) {
     case 'Group':
@@ -75,7 +75,7 @@ export function rowKindLabel(value: string): string {
   }
 }
 
-/** Вид зміни в порівнянні версій (`TemplateChangeDto.kind`). */
+/** Change kind in version comparison (`TemplateChangeDto.kind`). */
 export function diffKindLabel(value: string): string {
   switch (value) {
     case 'Added':
@@ -91,7 +91,7 @@ export function diffKindLabel(value: string): string {
   }
 }
 
-/** Клас ризику зміни (`ChangeClass`). */
+/** Change risk class (`ChangeClass`). */
 export function changeClassLabel(value: string): string {
   switch (value) {
     case 'Safe':
@@ -107,7 +107,7 @@ export function changeClassLabel(value: string): string {
   }
 }
 
-/** Вид правила доступу до періоду (`PeriodAccessRuleKind`). */
+/** Period access rule kind (`PeriodAccessRuleKind`). */
 export function periodRuleKindLabel(value: string): string {
   switch (value) {
     case 'AlwaysReadOnly':
@@ -127,7 +127,7 @@ export function periodRuleKindLabel(value: string): string {
   }
 }
 
-/** Поведінка поза вікном доступу (`OutOfWindowBehavior`). */
+/** Behaviour outside the access window (`OutOfWindowBehavior`). */
 export function outOfWindowLabel(value: string): string {
   switch (value) {
     case 'ReadOnly':

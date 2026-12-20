@@ -154,7 +154,7 @@ public sealed class PurgeDocumentHandler(
 
         var userId = currentUser.UserId
                      ?? throw new AccessDeniedException(
-                         "ECR-AUTH-0401", "Анонімний запит не може видаляти документ.",
+                         "ECR-AUTH-0401", "An anonymous request cannot delete a document.",
                          new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.anonymousWrite" });
 
         var reason = request.Reason?.Trim() ?? string.Empty;
@@ -162,7 +162,7 @@ public sealed class PurgeDocumentHandler(
         {
             throw new DomainException(
                 ErrorCodes.DocumentCompositionInvalid,
-                reason.Length == 0 ? "Причина видалення документа обов'язкова." : $"Причина довша за {MaxReasonLength} символів.",
+                reason.Length == 0 ? "Причина видалення документа обов'язкова." : $"The reason is longer than {MaxReasonLength} characters.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-DOC-0422.purgeReasonRequired",
@@ -321,13 +321,13 @@ public sealed class PurgeDocumentHandler(
         }
 
         throw new ConcurrencyConflictException(
-            ErrorCodes.DocumentSubmitted, $"Документ {facts.Code} читають інші документи: спершу приберіть залежність.", details);
+            ErrorCodes.DocumentSubmitted, $"Document {facts.Code} is read by other documents: remove the dependency first.", details);
     }
 
     private static NotFoundException NotFound(long documentId)
         => new(
             ErrorCodes.DocumentNotFound,
-            $"Документ {documentId} не знайдено.",
+            $"Document {documentId} not found.",
             new Dictionary<string, object?>(StringComparer.Ordinal)
             {
                 ["messageKey"] = "err.ECR-DOC-0404.document",

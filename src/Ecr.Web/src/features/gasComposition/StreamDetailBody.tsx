@@ -29,7 +29,7 @@ interface Props {
 
 const yesNo = (value: boolean): string => (value ? t('gasComposition.yes') : t('gasComposition.no'));
 
-/** Що станеться після видалення версії — словами, без дат «по без окончания». */
+/** What happens after a version is deleted — in words, without "to no end" dates. */
 function deleteText(deleting: { version: GasVersion; previous: GasVersion | undefined } | null): string {
   if (deleting === null) return '';
   const { version, previous } = deleting;
@@ -43,12 +43,12 @@ function deleteText(deleting: { version: GasVersion; previous: GasVersion | unde
     : t('gasComposition.deleteVersionGap', { to: lastMonthOf(version.validTo) });
 }
 
-/** Σ версії текстом: до шести знаків, без хвостових нулів. */
+/** Version Σ as text: up to six digits, without trailing zeros. */
 const sumText = (sum: string): string => String(Math.round(Number(sum) * 1e6) / 1e6);
 
 /**
- * Шторка потоку (D-NEW): атрибути і кейси, кожен — шкалою версій «з → по» (чинна, замкнена, Σ). Дії: нова версія
- * (копія попередньої), відкрити/змінити, видалити (попередня продовжується), новий кейс, перейменувати кейс.
+ * Stream drawer (D-NEW): attributes and cases, each — a version scale "from → to" (current, closed, Σ). Actions: new version
+ * (a copy of the previous), open/change, delete (the previous one is extended), new case, rename case.
  */
 export default function StreamDetailBody({ stream, components, onChanged }: Props): JSX.Element {
   const [editor, setEditor] = useState<VersionEditorTarget | null>(null);

@@ -13,14 +13,14 @@ import {
 } from '../pendingStore';
 
 /**
- * Пакетний запис правок (`putPendingEdits`) — вставка з Excel.
+ * Batch write of edits (`putPendingEdits`) - a paste from Excel.
  *
- * ⛔ Що ламалося. `saveThroughStore` кликав `putPendingEdit` у циклі, а кожен
- * виклик копіював УВЕСЬ зріз і сповіщав підписників: вставка N комірок — N
- * копій зростаючої мапи (квадратично) і N сповіщень у синхронному `onPaste`.
+ * ⛔ What broke. `saveThroughStore` called `putPendingEdit` in a loop, and each
+ * call copied the WHOLE slice and notified subscribers: pasting N cells meant N
+ * copies of a growing map (quadratic) and N notifications inside a synchronous `onPaste`.
  *
- * ⚠ Доказ — лічильники (копії мапи, сповіщення), а не секундомір: час у CI
- * плаває, а кількість копій — ні.
+ * ⚠ The proof is counters (map copies, notifications), not a stopwatch: time in CI
+ * fluctuates, the number of copies does not.
  */
 
 const Table = 1;
@@ -30,7 +30,7 @@ function edit(rowKey: string, columnCode: string, value: unknown): PendingEdit {
   return { rowKey, columnCode, value, isEmpty: false, baseVersion: 'v1' };
 }
 
-/** Прямокутник правок `rows × columns` — форма вставки з Excel. */
+/** A rectangle of edits `rows x columns` - the shape of an Excel paste. */
 function block(rows: number, columns: number): PendingEdit[] {
   const edits: PendingEdit[] = [];
   for (let r = 0; r < rows; r += 1) {
@@ -41,10 +41,10 @@ function block(rows: number, columns: number): PendingEdit[] {
 }
 
 /**
- * Рахує `new Map(<інша Map>)` — тобто КОПІЇ мапи, — поки виконується `run`.
+ * Counts `new Map(<another Map>)` - i.e. map COPIES - while `run` executes.
  *
- * ⚠ Глобаль підміняється лише на час виклику: React і сам Vitest поза цим
- * вікном бачать справжній `Map`.
+ * ⚠ The global is replaced only for the duration of the call: React and Vitest itself, outside this
+ * window, see the real `Map`.
  */
 function countMapCopies(run: () => void): number {
   const Original = Map;
@@ -90,8 +90,8 @@ describe('putPendingEdits — вставка без квадратичної в�
   });
 
   it('контроль лічильника: поштучний запис тих самих правок дає N сповіщень і N копій', () => {
-    // ⚠ Без цього контролю тест вище міг би бути зеленим через зламаний
-    // лічильник, а не через пакет.
+    // ⚠ Without this control the test above could be green because of a broken
+    // counter, not because of the batch.
     openDocument(1);
     const edits = block(10, 3);
     let notified = 0;
@@ -125,10 +125,10 @@ describe('putPendingEdits — вставка без квадратичної в�
 
 describe('putPendingEdits ≡ послідовність putPendingEdit', () => {
   /**
-   * Стартовий стан із відмовами обох рівнів:
-   *   r1:C1 — відмова комірки; r1:C2 — без відмови;
-   *   r2:C1 — відмова рядка;   r3:C1 — відмова комірки (пакет її не чіпає);
-   *   r4:C1 — відмова рядка    (пакет її не чіпає).
+   * Initial state with rejections at both levels:
+   *   r1:C1 - cell rejection; r1:C2 - no rejection;
+   *   r2:C1 - row rejection;   r3:C1 - cell rejection (the batch does not touch it);
+   *   r4:C1 - row rejection    (the batch does not touch it).
    */
   function seed(): void {
     openDocument(1);
@@ -147,7 +147,7 @@ describe('putPendingEdits ≡ послідовність putPendingEdit', () => 
     ]);
   }
 
-  /** Знімок стану сховища, придатний для `toEqual`. */
+  /** Snapshot of the store state, suitable for `toEqual`. */
   function snapshot(): unknown {
     return {
       slice: [...pendingSlice(Table, Period)],
@@ -157,15 +157,15 @@ describe('putPendingEdits ≡ послідовність putPendingEdit', () => 
   }
 
   const batch: PendingEdit[] = [
-    // Та сама комірка, ТЕ САМЕ значення — відпускає відмову комірки (`V-01`).
+    // The same cell, the SAME value - releases the cell rejection (`V-01`).
     edit('r1', 'C1', 'abc'),
-    // Інша комірка рядка з відмовою рівня рядка — відпускає її.
+    // Another cell of a row with a row-level rejection - releases it.
     edit('r2', 'C7', 1),
-    // Інша комірка рядка з відмовою рівня КОМІРКИ — її не відпускає.
+    // Another cell of a row with a CELL-level rejection - does not release it.
     edit('r3', 'C2', 2),
-    // Нова комірка нового рядка.
+    // A new cell of a new row.
     edit('r5', 'C1', 3),
-    // Дублікат у пакеті: перемагає остання правка, як і поштучно.
+    // A duplicate within the batch: the last edit wins, as with one-by-one writes.
     edit('r5', 'C1', 4),
   ];
 
@@ -181,7 +181,7 @@ describe('putPendingEdits ≡ послідовність putPendingEdit', () => 
 
     expect(batched).toEqual(sequential);
 
-    // І сам стан — той, що вимагає `V-01`, а не лише «однаково зламаний».
+    // And the state itself is what `V-01` requires, not merely "equally broken".
     const held = [...pendingRejections(Table, Period).keys()].sort();
     expect(held).toEqual(['r3:C1', 'r4:C1']);
     expect(pendingSlice(Table, Period).get('r5:C1')?.value).toBe(4);

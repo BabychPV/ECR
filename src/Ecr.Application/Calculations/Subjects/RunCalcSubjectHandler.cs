@@ -96,7 +96,7 @@ public sealed class RunCalcSubjectHandler(
         var bounds = Bounds(periodKey);
         if (!subject.IsActive)
         {
-            throw Rule(ErrorCodes.MethodologyConflict, InactiveKey, $"Розрахунок {subject.Code} вимкнено.", subject.Code, periodKey);
+            throw Rule(ErrorCodes.MethodologyConflict, InactiveKey, $"Calculation {subject.Code} is disabled.", subject.Code, periodKey);
         }
 
         // ✎ calc-pi-2b (AC-L): довідковий потік (без методології й без правил рядка) не рахується — його рядки читають інші
@@ -107,7 +107,7 @@ public sealed class RunCalcSubjectHandler(
                 isStream ? await streamRows.ReadMethodologyRulesAsync(subject.Id, ct).ConfigureAwait(false) : [],
                 subject.MethodologyId, isStream))
         {
-            throw Rule(ErrorCodes.MethodologyConflict, ReferenceKey, $"Потік {subject.Code} довідковий: методології немає, він не рахується.", subject.Code, periodKey);
+            throw Rule(ErrorCodes.MethodologyConflict, ReferenceKey, $"Stream {subject.Code} is a reference stream: it has no methodology and is not calculated.", subject.Code, periodKey);
         }
 
         await EnsureOpenAsync(subject, periodKey, ct).ConfigureAwait(false);
@@ -179,7 +179,7 @@ public sealed class RunCalcSubjectHandler(
                     throw Approved(subject, periodKey);
                 case CalcSubjectCompleteOutcome.NewerRunCurrent:
                     throw Rule(ErrorCodes.MethodologyConflict, NewerRunKey,
-                        $"Період {periodKey} розрахунку {subject.Code} уже порахував новіший прогін: результати прогону {runId} не записано.",
+                        $"Period {periodKey} of calculation {subject.Code} was already calculated by a newer run: results of run {runId} were not written.",
                         subject.Code, periodKey);
             }
 

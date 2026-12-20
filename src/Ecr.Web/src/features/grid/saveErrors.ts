@@ -6,12 +6,12 @@ import { decide, denyText, dependentMonthsDetail, type DependentMonthsBlock } fr
 import { columnIndexOf } from './rowIndex';
 
 /**
- * Що з відмови збереження можна показати людині (`ФВ-14.9a`).
+ * What of a save failure can be shown to the person (`FR-14.9a`).
  *
- * ⛔ Не `error.message`: це `detail ?? title` БЕЗ розбору мови, тобто для
- * відмови без `messageKey` — речення розробника українською, якої в продукті
- * немає (`D-95`). Подробиця береться лише локалізована сервером, інакше —
- * назва проблеми з каталогу (`problemText`).
+ * ⛔ Not `error.message`: that is `detail ?? title` WITHOUT language handling, i.e. for a
+ * failure without `messageKey` - a developer's sentence in Ukrainian, which the product
+ * does not have (`D-95`). The detail is taken only if localized by the server, otherwise - the
+ * problem name from the catalog (`problemText`).
  */
 export function refusalText(error: unknown): string {
   const shown = problemText(error);
@@ -20,34 +20,34 @@ export function refusalText(error: unknown): string {
 }
 
 /**
- * Комірки, яких стосується конкретна відмова збереження (Q-30x, High).
+ * Cells a specific save failure concerns (Q-30x, High).
  *
- * ⛔ До цього виправлення справжня причина відмови (наприклад, `Колонка «C1»
- * очікує число.` — `ECR-CELL-0422`) доїжджала до клієнта коректно, але ніде
- * не показувалась: тулбар малював лише заглушку «NOT SAVED — SEE THE ERROR
- * ABOVE», а сам текст губився в необробленому знеструмленні проміса
- * (`Uncaught (in promise)`), яке бачить лише консоль розробника, а не
- * оператор. `DocumentGrid.save` показує `refusalText(error)` в `Alert` — ця
- * функція вирішує ДРУГУ частину: яку саме комірку підсвітити маркером,
- * аналогічним `.ecr-cell-needs-input` (Q-306, DOCUX L2).
+ * ⛔ Before this fix the real failure reason (for example `Column "C1"
+ * expects a number.` - `ECR-CELL-0422`) reached the client correctly but was never
+ * shown: the toolbar drew only the placeholder "NOT SAVED — SEE THE ERROR
+ * ABOVE", while the text itself got lost in an unhandled promise rejection
+ * (`Uncaught (in promise)`), visible only in the developer console, not to the
+ * operator. `DocumentGrid.save` shows `refusalText(error)` in an `Alert` - this
+ * function decides the SECOND part: which exact cell to highlight with a marker
+ * analogous to `.ecr-cell-needs-input` (Q-306, DOCUX L2).
  *
- * ⚠ Сервер повертає причину у двох формах, і обидві — РЕАЛЬНІ дані, не
- * здогад:
+ * ⚠ The server returns the reason in two forms, and both are REAL data, not a
+ * guess:
  *
- *  1. Пакетна бізнес-валідація (`PatchCellsHandler.EnsureValidationPasses`,
- *     `ECR-CELL-0422`/`ECR-CALC-0437`) кладе готовий перелік `cells:
- *     [{rowKey, columnCode, ruleCode, message}]` — те саме розширення, що
- *     вже читає `EcrApiError.requiredInputCells` для `ECR-CALC-0437`.
- *  2. Відмова читання значення комірки (`CellValueReader.Mismatch`,
- *     також `ECR-CELL-0422`, саме вона стоїть за «Колонка «C1» очікує
- *     число.») трапляється РАНІШЕ, до збирання списку рядків, і несе лише
- *     `columnCode` — без `rowKey`. Рядок тут береться НЕ здогадом, а з
- *     клітинок, які клієнт САМ щойно намагався записати цим самим патчем
- *     (`attempted`): це дані, які вже є в нас, а не вигадані.
+ *  1. Batch business validation (`PatchCellsHandler.EnsureValidationPasses`,
+ *     `ECR-CELL-0422`/`ECR-CALC-0437`) puts a ready list `cells:
+ *     [{rowKey, columnCode, ruleCode, message}]` - the same extension that
+ *     `EcrApiError.requiredInputCells` already reads for `ECR-CALC-0437`.
+ *  2. A cell value read failure (`CellValueReader.Mismatch`,
+ *     also `ECR-CELL-0422`, the one behind "Column "C1" expects a
+ *     number.") happens EARLIER, before the row list is assembled, and carries only
+ *     `columnCode` - no `rowKey`. The row here is NOT guessed but taken from the
+ *     cells the client ITSELF just tried to write with this very patch
+ *     (`attempted`): this is data we already have, not invented.
  *
- * ⛔ Якщо жодної з двох форм немає (третій код помилки, якого ця функція не
- * знає), повертається порожній список: краще НІЯКОГО маркера на комірці, ніж
- * маркер на комірці, якої відмова могла не стосуватися взагалі.
+ * ⛔ If neither form is present (a third error code this function does not
+ * know), an empty list is returned: better NO marker on a cell than a
+ * marker on a cell the failure might not concern at all.
  */
 export function cellsOfSaveError(
   error: EcrApiError,
@@ -73,7 +73,7 @@ export function cellsOfSaveError(
     }));
 }
 
-/** Причина відмови для однієї названої комірки (D2, приймальна Land 12.10). */
+/** Failure reason for one named cell (D2, Land acceptance 12.10). */
 export interface RejectedCellReason {
   readonly rowKey: string;
   readonly columnCode: string;
@@ -81,16 +81,16 @@ export interface RejectedCellReason {
 }
 
 /**
- * Скільки причин максимум виводить банер збереження; решта — «…».
+ * Maximum number of reasons the save banner shows; the rest - "…".
  */
 export const SaveErrorReasonsLimit = 5;
 
 /**
- * Причини, які сервер назвав у тілі відмови (`cells[].message`, `ECR-CELL-0422`).
+ * Reasons the server named in the failure body (`cells[].message`, `ECR-CELL-0422`).
  *
- * ⛔ D2: банер казав лише «Validation rejected the save: 1 cell(s) with an error» —
- * правило («Value must be <= 672») доїжджало в тілі, але не показувалось. Беруться
- * лише комірки з іменем колонки й непорожнім текстом; однакові пари зводяться.
+ * ⛔ D2: the banner said only "Validation rejected the save: 1 cell(s) with an error" -
+ * the rule ("Value must be <= 672") arrived in the body but was not shown. Only cells
+ * with a column name and non-empty text are taken; identical pairs are merged.
  */
 export function rejectedCellReasons(error: unknown): readonly RejectedCellReason[] {
   if (!(error instanceof EcrApiError)) return [];
@@ -118,14 +118,14 @@ export function rejectedCellReasons(error: unknown): readonly RejectedCellReason
 }
 
 /**
- * Причини відмови `403 ECR-ACCS-0403 deniedCells` по комірках (живий прохід 10.11).
+ * Reasons for a `403 ECR-ACCS-0403 deniedCells` failure by cell (live pass 10.11).
  *
- * ⛔ Банер казав лише «Cells you may not edit in this batch: 1. Reason for the first: CalculatedCell» — без колонки й
- * рядка, з технічною назвою причини. Сервер не перелічує комірки (лише `deniedCount` і `reason` першої), тож:
- *  - комірки пакета, які сітка сама вважає забороненими (`decide`), — з текстом своєї причини (той самий, що в підказці
- *    сірої комірки);
- *  - інакше, якщо в пакеті рівно одна комірка, — вона, з текстом серверної причини (`denyText(reason)`);
- *  - інакше нічого: краще без переліку, ніж назвати комірку, якої відмова могла не стосуватися.
+ * ⛔ The banner said only "Cells you may not edit in this batch: 1. Reason for the first: CalculatedCell" - without column and
+ * row, with a technical reason name. The server does not list cells (only `deniedCount` and the first's `reason`), so:
+ *  - batch cells the grid itself considers denied (`decide`) - with the text of its own reason (the same as in the tooltip
+ *    of the grey cell);
+ *  - otherwise, if the batch has exactly one cell - that one, with the server reason text (`denyText(reason)`);
+ *  - otherwise nothing: better no list than to name a cell the failure might not concern.
  */
 export function deniedCellReasons(
   error: unknown,
@@ -135,7 +135,7 @@ export function deniedCellReasons(
   if (!(error instanceof EcrApiError) || error.problem.errorCode !== 'ECR-ACCS-0403') return [];
 
   const reason = error.problem.extensions2?.['reason'];
-  // ⚠ `ConfirmationRequired` — не заборона, а прохання підтвердити (окремий діалог, `#43`).
+  // ⚠ `ConfirmationRequired` is not a ban but a request to confirm (a separate dialog, `#43`).
   if (typeof reason !== 'string' || reason === 'ConfirmationRequired') return [];
 
   if (slice !== undefined) {
@@ -155,15 +155,15 @@ export function deniedCellReasons(
   if (attempted.length !== 1 || only === undefined) return [];
 
   const text = denyText(reason) ?? refusalText(error);
-  // ✎ B79 (квіз 16.11): відмова за затвердженими місяцями називає аркуші й місяці (`sheets` відмови).
+  // ✎ B79 (quiz 16.11): a failure for approved months names the sheets and months (`sheets` of the failure).
   const detail = reason === 'DependentMonthsLocked' ? dependentMonthsDetail(dependentSheetsOf(error)) : '';
 
   return [{ rowKey: only.rowKey, columnCode: only.columnCode, message: detail === '' ? text : `${text} ${detail}` }];
 }
 
 /**
- * ✎ B79 (квіз 16.11): `sheets` відмови `DependentMonthsLocked` — `[{ sheetCode, months }]`; некоректні елементи
- * відкидаються, відсутнє поле — порожньо (повторна перевірка під замками аркушів не знає аркушів-читачів).
+ * ✎ B79 (quiz 16.11): `sheets` of a `DependentMonthsLocked` failure - `[{ sheetCode, months }]`; malformed items
+ * are dropped, a missing field means empty (the re-check under sheet locks does not know the reader sheets).
  */
 export function dependentSheetsOf(error: unknown): readonly DependentMonthsBlock[] {
   const raw = error instanceof EcrApiError ? error.problem.extensions2?.['sheets'] : undefined;
@@ -178,7 +178,7 @@ export function dependentSheetsOf(error: unknown): readonly DependentMonthsBlock
   });
 }
 
-/** Скільки комірок відхилено (`deniedCount` відмови), інакше — скільки названо. */
+/** How many cells were rejected (`deniedCount` of the failure), otherwise - how many were named. */
 export function deniedCountOf(error: unknown, named: number): number {
   const raw = error instanceof EcrApiError ? error.problem.extensions2?.['deniedCount'] : undefined;
   const count = typeof raw === 'string' || typeof raw === 'number' ? Number(raw) : Number.NaN;
@@ -187,12 +187,12 @@ export function deniedCountOf(error: unknown, named: number): number {
 }
 
 /**
- * Правки обчислюваних комірок (`Formula`/`Calculated`), яких сітка не дає писати (`decide` → `CalculatedCell`).
+ * Edits of computed cells (`Formula`/`Calculated`) that the grid does not allow writing (`decide` → `CalculatedCell`).
  *
- * ⛔ Такий `PATCH` сервер відхиляє ЦІЛИМ пакетом (`403 deniedCells`) — разом із правильними правками поруч. Правка
- * сюди могла потрапити повз редактор (відновлення з браузера, комірка свіжого динамічного рядка до приходу зрізу),
- * тож перед надсиланням вона відділяється: лишається позначеною й незбереженою, з причиною, а на сервер не йде.
- * ⚠ Ручне значення формули (`D-461`, `overridesFormula`) `decide` дозволяє — його це не зачіпає.
+ * ⛔ The server rejects such a `PATCH` as a WHOLE batch (`403 deniedCells`) - together with the correct edits next to it. An edit
+ * could get here bypassing the editor (browser restore, a cell of a fresh dynamic row before the slice arrives),
+ * so before sending it is separated: it stays marked and unsaved, with a reason, and does not go to the server.
+ * ⚠ A manual formula value (`D-461`, `overridesFormula`) is allowed by `decide` - this does not affect it.
  */
 export function computedEditsOf(
   slice: TableSliceDto | undefined,
@@ -217,54 +217,54 @@ export function computedEditsOf(
 }
 
 /**
- * Які правки пакета ТРИМАТИ після відмови (`V-01`) — і чи тримати взагалі.
+ * Which edits of the batch to HOLD after a failure (`V-01`) - and whether to hold at all.
  *
- * ⛔ Тримаються лише відмови, які повторення НЕ вилікує: невірне значення
- * (`422`), заборона (`403`), кривий запит (`400`) і конфлікт версії рядка
- * (`409`). Мережа, `5xx`, `429`, `401` і `409 ECR-DOC-4091 lockTimeout` — минущі: наступний пакет має везти ті
- * самі правки, і тримати їх означало б кинути правильні дані через збій
- * зв'язку.
+ * ⛔ Only failures that a retry will NOT cure are held: an invalid value
+ * (`422`), a ban (`403`), a bad request (`400`) and a row version conflict
+ * (`409`). Network, `5xx`, `429`, `401` and `409 ECR-DOC-4091 lockTimeout` are transient: the next batch must carry the
+ * same edits, and holding them would mean dropping correct data because of a
+ * connection failure.
  *
- * ⛔ `409` доти НЕ тримався — і конфліктна правка (зі старою `baseVersion`)
- * їхала з кожним наступним пакетом, який сервер знову відхиляв цілком: той
- * самий клас, що й `V-01`. Тепер вона тримається, доки людина її не розв'яже
- * (Retry або нова правка комірки). Поведінка конфлікту для людини — перелік
- * розбіжностей (`useCellPatch`, `BE-06`) — не змінена.
+ * ⛔ `409` was NOT held until now - and the conflicting edit (with an old `baseVersion`)
+ * went with every following batch, which the server again rejected as a whole: the
+ * same class as `V-01`. Now it is held until the person resolves it
+ * (Retry or a new cell edit). The conflict behavior for the person - the list of
+ * discrepancies (`useCellPatch`, `BE-06`) - is unchanged.
  *
- * ⚠ Комірку названо — тримається рівно вона (`cellsOfSaveError`). Не названо
- * жодної з надісланих — тримається ВЕСЬ пакет: інакше він пішов би знову
- * цілим і знову впав, тобто рівно та блокада, яку це виправляє. Так кожна
- * відмова позначає бодай одну правку, і повтор решти (`scheduleAutosave` у
- * викликача) гарантовано сходиться.
+ * ⚠ If a cell is named - exactly that one is held (`cellsOfSaveError`). If none
+ * of the sent ones is named - the WHOLE batch is held: otherwise it would go again
+ * whole and fail again, i.e. exactly the blockade this fixes. This way every
+ * failure marks at least one edit, and the retry of the rest (`scheduleAutosave` in
+ * the caller) is guaranteed to converge.
  *
- * ⚠ `ECR-CALC-0437` — відмова РЯДКА (бракує іншої, обов'язкової комірки), тож
- * тримаються правки названих рядків, і відпускає їх будь-яка нова правка того
- * самого рядка (`scope: 'row'`, `putPendingEdit`).
+ * ⚠ `ECR-CALC-0437` is a ROW failure (another required cell is missing), so
+ * the edits of the named rows are held, and any new edit of the same
+ * row releases them (`scope: 'row'`, `putPendingEdit`).
  */
 export function rejectionMarksOf(
   error: unknown,
   attempted: readonly PendingEdit[],
 ): readonly { edit: PendingEdit; message: string; scope: 'cell' | 'row' }[] {
   if (!(error instanceof EcrApiError)) return [];
-  // ⛔ AN-123 (`R1-03`/`R2-01`): `409 ECR-DOC-4091 lockTimeout` — минуще, як `5xx`:
-  // до N-3 те саме очікування блокування давало `500`, і правки лишались
-  // придатними до надсилання. Утримати їх — означало б, що після зняття
-  // блокування нічого не довезеться само. Повтор із відступом — `holdRejectedEdits`.
+  // ⛔ AN-123 (`R1-03`/`R2-01`): `409 ECR-DOC-4091 lockTimeout` is transient, like `5xx`:
+  // before N-3 the same lock wait yielded `500`, and edits stayed
+  // eligible for sending. Holding them would mean that nothing is delivered on its own after
+  // the lock is released. Retry with backoff - `holdRejectedEdits`.
   if (error.isTransientBusy) return [];
   if (![400, 403, 409, 422].includes(error.problem.status) && !error.isRequiredInputMissing) return [];
 
   if (error.isConflict) {
-    // ⚠ Названі розбіжні комірки; не названо жодної з надісланих — увесь пакет
-    // (конфлікт версії стосується рядка, і без переліку не відомо, чиєї комірки).
+    // ⚠ Conflicting cells are named; if none of the sent ones is named - the whole batch
+    // (a version conflict concerns the row, and without a list it is unknown whose cell).
     const conflicts = error.conflicts as { rowKey?: unknown; columnCode?: unknown }[];
     const conflicted = new Set(
       conflicts.map((conflict) => `${String(conflict.rowKey)}:${String(conflict.columnCode)}`),
     );
 
-    // ⛔ AN-104 (`D1-01`): `*` — розбіжність ЦІЛОГО рядка (комірки сервер не
-    // назвав). Тримаються правки рівно цього рядка, а не весь пакет: правки
-    // інших рядків конфлікт не зачепив, і утримувати їх означало б зупинити
-    // збереження, якому ніщо не заважає.
+    // ⛔ AN-104 (`D1-01`): `*` is a discrepancy of the WHOLE row (the server did not
+    // name the cells). Exactly this row's edits are held, not the whole batch: edits
+    // of other rows were not touched by the conflict, and holding them would stop
+    // saving that nothing prevents.
     const wholeRows = new Set(
       conflicts
         .filter((conflict) => conflict.columnCode === '*')

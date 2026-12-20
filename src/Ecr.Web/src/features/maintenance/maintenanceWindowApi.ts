@@ -5,30 +5,30 @@ import type { components } from '@/api/schema';
 type Schemas = components['schemas'];
 
 /**
- * ✎ project-window (етап 7, порція 2, P7b): вікно обслуговування нічного перенесення року в архів — стан для банера в
- * оболонці застосунку. Право не потрібне (будь-хто, хто увійшов).
+ * ✎ project-window (stage 7, portion 2, P7b): the maintenance window of the nightly move of a year to the archive — state for the banner in
+ * the app shell. No right needed (anyone signed in).
  *
- * ⚠ Типи — прямо зі схеми: рукописних копій відповідей тут немає.
+ * ⚠ Types come straight from the schema: there are no handwritten copies of the responses here.
  */
 export type MaintenanceWindowView = Schemas['MaintenanceWindowView'];
 export type MaintenanceWindowNotice = Schemas['MaintenanceWindowNotice'];
 
-/** Ключ стану вікна — один на застосунок (поза `queryKeys.ts`: споживач один, оболонка). */
+/** Window state key — one per application (outside `queryKeys.ts`: one consumer, the shell). */
 export const maintenanceWindowKey = ['maintenance-window'] as const;
 
 /**
- * Інтервал опитування: оголошення приходить за 15 хв до старту, пауза — на години, тож хвилина — досить швидко, і
- * це один дешевий запит на вкладку (сервер читає з кешу вузла ~5 с). Прихована вкладка не опитує
- * (`refetchIntervalInBackground` вимкнено), повернення у вкладку — одне читання (`refetchOnWindowFocus`).
+ * Polling interval: the announcement arrives 15 min before the start, the pause lasts hours, so a minute is fast enough, and
+ * it is one cheap request per tab (the server reads from the node cache ~5 s). A hidden tab does not poll
+ * (`refetchIntervalInBackground` is off), returning to the tab is one read (`refetchOnWindowFocus`).
  */
 export const MaintenancePollMs = 60_000;
 
-/** `GET /api/v1/maintenance/window` — чинне вікно; `window = null` — вікна немає. */
+/** `GET /api/v1/maintenance/window` — the current window; `window = null` — no window. */
 export function fetchMaintenanceWindow(): Promise<MaintenanceWindowView> {
   return apiFetch<MaintenanceWindowView>('/api/v1/maintenance/window');
 }
 
-/** Стан вікна з опитуванням раз на {@link MaintenancePollMs}; `enabled = false` — не питати зовсім. */
+/** Window state polled once per {@link MaintenancePollMs}; `enabled = false` — do not ask at all. */
 export function useMaintenanceWindow(enabled: boolean): UseQueryResult<MaintenanceWindowView> {
   return useQuery({
     queryKey: maintenanceWindowKey,
@@ -37,7 +37,7 @@ export function useMaintenanceWindow(enabled: boolean): UseQueryResult<Maintenan
     staleTime: MaintenancePollMs / 2,
     refetchInterval: MaintenancePollMs,
     refetchOnWindowFocus: true,
-    // Збій опитування банера — не привід для повторів: наступне опитування за хвилину.
+    // A banner polling failure is no reason for retries: the next poll is in a minute.
     retry: false,
   });
 }

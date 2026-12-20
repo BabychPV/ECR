@@ -6,14 +6,14 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { JobsPage } from '@/pages/admin/JobsPage';
 
 /**
- * `X-04`: картка задачі на `/admin/jobs?id=…` показувала сирий `error`
- * (`ex.Message` сервера — «Violation of PRIMARY KEY…» чи українське речення)
- * видимим рядком ПІД локалізованою причиною `JobFailure`. Тобто одна відмова
- * — двічі, і вдруге чужою мовою.
+ * `X-04`: the job card on `/admin/jobs?id=…` showed the raw `error`
+ * (server `ex.Message` — «Violation of PRIMARY KEY…» or a Ukrainian sentence)
+ * as a visible line UNDER the localized `JobFailure` reason. So one failure
+ * — twice, and the second time in a foreign language.
  *
- * ⚠ Сирий текст не зникає — він під згорнутим «технічні подробиці»: екран
- * відкривається лише з `System.ViewHealth`, і адміністраторові, що розбирає
- * збій, його треба скопіювати.
+ * ⚠ The raw text does not disappear — it is under the collapsed «technical details»: the screen
+ * opens only with `System.ViewHealth`, and an administrator investigating
+ * a failure needs to copy it.
  */
 
 const Raw = 'Violation of PRIMARY KEY constraint PK_CellValue. Cannot insert duplicate key.';
@@ -41,7 +41,7 @@ function mockFetch(): void {
         );
       }
 
-      // S-2 (`D-496`): сторінка читає профіль `/api/v1/me` (право `System.RunJob`, власність задачі).
+      // S-2 (`D-496`): the page reads the `/api/v1/me` profile (right `System.RunJob`, job ownership).
       const me = { userId: 7, userName: 'tester', permissions: ['System.ViewHealth'], denies: [], grants: {}, isSimulation: false, language: 'uk', mustChangePassword: false };
 
       return Promise.resolve(
@@ -72,14 +72,14 @@ describe('JobsPage: сирий текст провалу задачі', () => {
       </MantineProvider>,
     );
 
-    // Локалізована причина (`JobFailure`: код → каталог).
+    // Localized reason (`JobFailure`: code → catalog).
     await waitFor(() => expect(screen.getByText('⟦err.ECR-PRD-0409⟧')).toBeTruthy());
 
     const raw = screen.getByText(Raw);
 
     /*
-     * ⛔ Головне твердження. Мутація «повернути `<Text>{status.error}</Text>`»
-     * лишає сирий рядок ПОЗА `<details>` — і `closest` дає `null`.
+     * ⛔ Main assertion. Mutation «return `<Text>{status.error}</Text>`»
+     * leaves the raw string OUTSIDE `<details>` — and `closest` gives `null`.
      */
     const details = raw.closest('details');
     expect(details).not.toBeNull();

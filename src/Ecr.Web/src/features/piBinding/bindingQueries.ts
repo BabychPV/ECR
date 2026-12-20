@@ -1,12 +1,12 @@
 import type { CellWindow } from './bindingApi';
 
-/** Межі переводу в ключі кешу: рівно одне з трьох. */
+/** Conversion bounds in the cache key: exactly one of three. */
 export type LegacyScopeKey =
   | { readonly sourceEntityId: number }
   | { readonly tableDefId: number }
   | { readonly templateVersionId: number };
 
-/** ✎ D-603 крок 8: ключі кешу прив'язок комірок до PI. */
+/** ✎ D-603 step 8: cache keys of cell-to-PI bindings. */
 export const cellBindingKeys = {
   all: ['cell-bindings'] as const,
   table: (tableDefId: number) => ['cell-bindings', 'table', tableDefId] as const,
@@ -14,6 +14,6 @@ export const cellBindingKeys = {
   support: (tableDefId: number) => ['cell-bindings', 'support', tableDefId] as const,
   preview: (tableDefId: number | null, year: number, window: CellWindow) =>
     ['cell-bindings', 'window-preview', tableDefId, year, window] as const,
-  /** ✎ D-603 крок 10: пробний запуск «Перевести на прив'язку» для меж. */
+  /** ✎ D-603 step 10: dry run of «Convert to binding» for the bounds. */
   legacy: (scope: LegacyScopeKey) => ['cell-bindings', 'convert-legacy', scope] as const,
 };

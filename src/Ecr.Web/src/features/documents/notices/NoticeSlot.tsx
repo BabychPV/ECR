@@ -7,25 +7,25 @@ import { useOpenStatus } from './useOpenStatus';
 interface NoticeSlotProps {
   readonly id: string;
   readonly priority: number;
-  /** Зупиняє наступну дію людини — у рядку повідомлень завжди видиме. */
+  /** Stops the person's next action — always visible in the notice row. */
   readonly blocking?: boolean;
   readonly tone: 'error' | 'warning' | 'info';
-  /** Підсумок ОДНИМ рядком (рядок над сіткою). */
+  /** The summary in ONE line (the row above the grid). */
   readonly text: string;
-  /** Головні дії підсумку; «Details» (повний вміст у Status) додається сам. */
+  /** Main actions of the summary; "Details" (full content in Status) is added automatically. */
   readonly actions?: readonly NoticeAction[];
   readonly onDismiss?: () => void;
   readonly testId?: string;
-  /** Додаткові `data-*` рядка підсумку. */
+  /** Extra `data-*` of the summary row. */
   readonly data?: Readonly<Record<`data-${string}`, string>>;
-  /** Повний вміст — як і доти (банер, перелік, кнопки): у вкладці Status або на місці, коли рядка немає. */
+  /** Full content — as before (banner, list, buttons): in the Status tab or in place when there is no row. */
   readonly children: ReactNode;
 }
 
 /**
- * ✎ DOCUX L7: обгортка блоку-повідомлення. На сторінці документа (є `NoticeLine`) блок не займає місця над сіткою: у
- * рядку — підсумок із головною дією й «Details», повний вміст — у вкладці Status. Деінде (інший екран, одиничний тест) —
- * вміст на місці, як і раніше.
+ * ✎ DOCUX L7: wrapper of a notice block. On the document page (there is a `NoticeLine`) the block takes no space above the grid: in
+ * the row — a summary with the main action and "Details", the full content in the Status tab. Elsewhere (another screen, a single test) —
+ * content in place, as before.
  */
 export function NoticeSlot({ id, priority, blocking, tone, text, actions = [], onDismiss, testId, data, children }: NoticeSlotProps): JSX.Element | null {
   const openStatus = useOpenStatus();

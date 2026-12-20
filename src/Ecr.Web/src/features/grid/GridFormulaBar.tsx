@@ -11,43 +11,43 @@ import type { TotalsEdit } from './gridTotals';
 import type { MonthOfColumn } from './monthColumnStatus';
 
 /**
- * Рядок формули над сіткою документа (`UI-08`, `DIRECTIVE-15-FRONTEND.md` §3).
+ * Formula bar above the document grid (`UI-08`, `DIRECTIVE-15-FRONTEND.md` §3).
  *
- * ⛔ ЛИШЕ читання. Вираз шаблону правиться там, де він заведений, — у версії
- * шаблону (`TemplateVersionPage`, вкладка формул) і в методології; поле вводу
- * тут обіцяло б редагування, якого цей екран не робить і робити не повинен
- * (`decide()` віддає таку комірку як `CalculatedCell`).
+ * ⛔ READ-ONLY. The template expression is edited where it is defined: in the template
+ * version (`TemplateVersionPage`, formulas tab) and in the methodology; an input field
+ * here would promise editing that this screen does not do and must not do
+ * (`decide()` returns such a cell as `CalculatedCell`).
  *
- * ⛔ Компонент читає фокус ІЗ СХОВИЩА (`focusStore.ts`), а не з пропу-стану:
- * інакше кожен рух курсора перемальовував би `DocumentGrid`, а з ним і весь
- * опис колонок на таблиці 500×60. Сюди приходять лише стабільні посилання —
- * зріз, колонки, моделі рядків, — тож перемальовується рівно цей рядок.
+ * ⛔ The component reads focus FROM THE STORE (`focusStore.ts`), not from a state prop:
+ * otherwise every cursor move would repaint `DocumentGrid`, and with it the whole
+ * column description on a 500×60 table. Only stable references arrive here:
+ * slice, columns, row models, so exactly this line is repainted.
  *
- * ⚠ Чому текст виразу може бути відсутній — у коментарі `formulaBar.ts`:
- * сервер його зрізом не віддає. Рядок формули каже це словами, а не показує
- * порожнє місце, яке читається як «формули немає».
+ * ⚠ Why the expression text may be missing is explained in the `formulaBar.ts` comment:
+ * the server does not return it in the slice. The formula bar says this in words instead of showing
+ * an empty space that reads as "there is no formula".
  */
 interface GridFormulaBarProps {
   readonly tableInstanceId: number;
   readonly periodKey: number;
   readonly slice: TableSliceDto;
-  /** Колонки, які отримала сітка (з колонкою підпису, якщо вона є). */
+  /** Columns the grid received (with the label column, if present). */
   readonly columns: readonly { readonly prop?: string | number }[];
-  /** Моделі рядків, які отримала сітка. */
+  /** Row models the grid received. */
   readonly rows: readonly Record<string, unknown>[];
-  /** Ім'я властивості моделі, під яким лежить підпис рядка. */
+  /** Name of the model property under which the row label lies. */
   readonly labelProp: string;
-  /** Незбережені правки зрізу, ключ — `rowKey:columnCode`. */
+  /** Unsaved edits of the slice, key is `rowKey:columnCode`. */
   readonly pending?: ReadonlyMap<string, TotalsEdit>;
-  /** Тексти виразів за кодом колонки; порожня, доки сервер їх не віддає. */
+  /** Expression texts by column code; empty while the server does not return them. */
   readonly expressionByColumnCode?: ReadonlyMap<string, string>;
   /**
-   * ✎ LAND-YEAR L7b (п. 3 плану): місяць кожної місячної колонки таблиці (`useMonthColumnMonths` — `monthNumber` і період
-   * колонки з `submission-target`, той самий кеш, що й позначки заголовків). Комірка такої колонки публікується з
-   * `ownerPeriodKey` = період її місяця; інша колонка — `null`. Не задано — `null` для всіх (як доти).
+   * ✎ LAND-YEAR L7b (plan item 3): the month of each monthly column of the table (`useMonthColumnMonths`: `monthNumber` and the period
+   * of the column from `submission-target`, the same cache as the header marks). A cell of such a column is published with
+   * `ownerPeriodKey` = the period of its month; another column gives `null`. Not set means `null` for all (as before).
    */
   readonly columnMonths?: ReadonlyMap<string, MonthOfColumn>;
-  /** ✎ DOCUX: показ значення тим самим правилом, що й комірка (`Lookup` — назва запису, а не id). */
+  /** ✎ DOCUX: value display by the same rule as the cell (`Lookup` shows the record name, not the id). */
   readonly displayOf?: (columnCode: string, value: unknown) => string | null;
 }
 
@@ -68,14 +68,14 @@ export function GridFormulaBar(props: GridFormulaBarProps): JSX.Element {
     ...(props.displayOf === undefined ? {} : { displayOf: props.displayOf }),
   });
 
-  // `UI-25`: та сама комірка — у вкладки History/Info інспектора документа
-  // (`inspectedCell.ts`). Лише публікація; порожній фокус комірку НЕ скидає:
-  // клік в інспектор забирає фокус із сітки, і вкладка не має гаснути від цього.
+  // `UI-25`: the same cell goes to the History/Info tabs of the document
+  // inspector (`inspectedCell.ts`). Publishing only; an empty focus does NOT reset the cell:
+  // a click in the inspector takes focus from the grid, and the tab must not go dark because of this.
   //
-  // ⛔ N3-02: публікує ЛИШЕ сітка, у якій курсор ставили останнім
-  // (`useIsLastFocusedSlice`). Ефект без залежностей біжить у КОЖНІЙ змонтованій
-  // сітці на кожному рендері, і після перерахунку «останньою» лишалася та, що
-  // відмалювалась пізніше, — інспектор стрибав на приховану таблицю.
+  // ⛔ N3-02: ONLY the grid where the cursor was placed last publishes
+  // (`useIsLastFocusedSlice`). An effect without dependencies runs in EVERY mounted
+  // grid on every render, and after recalculation the "last" one was the one that
+  // painted later, so the inspector jumped to a hidden table.
   const column = model === null ? undefined : props.slice.columns.find((c) => c.code === model.columnCode);
   useEffect(() => {
     if (!isLastFocused || model === null || column === undefined) return;
@@ -95,7 +95,7 @@ export function GridFormulaBar(props: GridFormulaBarProps): JSX.Element {
       isReadOnly: column.isReadOnly,
       value: model.value,
       valueLabel: model.valueLabel,
-      // ✎ DOCUX: «Calculated by / Read by» — походження колонки зі зрізу (D-577).
+      // ✎ DOCUX: "Calculated by / Read by": the origin of the column from the slice (D-577).
       provenance: { calculatedBy: column.calculatedBy ?? null, readBy: column.readBy ?? null },
     });
   });
@@ -114,9 +114,9 @@ export function GridFormulaBar(props: GridFormulaBarProps): JSX.Element {
         </Text>
       ) : (
         <>
-          {/* Адреса комірки — те саме «де я», що й поле імені зліва від
-              рядка формул Excel: підпис рядка плюс заголовок колонки.
-              ✎ DOCUX: на початку рядка — з великої літери («Row 18», а не «row 18»). */}
+          {/* Cell address: the same "where am I" as the name box to the left of the
+              Excel formula bar: row label plus column header.
+              ✎ DOCUX: capitalized at the start ("Row 18", not "row 18"). */}
           <Text size="xs" c="dimmed" data-formula-bar-address="">
             {t('grid.formulaBarAddress', {
               row: atLineStart(model.rowLabel),
@@ -134,11 +134,11 @@ export function GridFormulaBar(props: GridFormulaBarProps): JSX.Element {
           )}
 
           {/*
-            ⛔ Три різні твердження, і жодне не підміняє інше:
-              — вираз є → показати його;
-              — комірка обчислювана, а виразу немає → сказати, що його не
-                віддає сервер (`formulaBar.ts`), а не мовчати;
-              — звичайна комірка → показати значення, як поле вводу Excel.
+            ⛔ Three different statements, and none replaces another:
+              - there is an expression: show it;
+              - the cell is calculated and there is no expression: say that the
+                server does not return it (`formulaBar.ts`), rather than stay silent;
+              - an ordinary cell: show the value, like the Excel input field.
           */}
           {model.expression !== null ? (
             <span data-formula-bar-expression="">

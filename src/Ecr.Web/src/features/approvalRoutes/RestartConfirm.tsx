@@ -8,7 +8,7 @@ import type { ApprovalRouteImpactDto } from './approvalRoutesApi';
 
 type RestartedSheet = ApprovalRouteImpactDto['sheets'][number];
 
-/** Перша непорожня назва: мовою інтерфейсу → код → ідентифікатор. */
+/** First non-empty name: interface language → code → identifier. */
 function firstOf(name: string, code: string | null | undefined, id: number): string {
   if (name.length > 0) return name;
   if (code !== null && code !== undefined && code.length > 0) return code;
@@ -16,8 +16,8 @@ function firstOf(name: string, code: string | null | undefined, id: number): str
 }
 
 /**
- * ✎ B155-names: підстановки рядка переліку — назви проєкту, документа й аркуша («&lt;Назва&gt; N» копії, як у вкладці
- * документа) з сервера; немає назви — код, немає коду — ідентифікатор.
+ * ✎ B155-names: substitutions for the list row — project, document and sheet names ("<Name> N" for copies, as in the
+ * document tab) from the server; no name — the code, no code — the identifier.
  */
 function restartSheetParams(sheet: RestartedSheet): Record<string, string> {
   const display = localized(sheet.sheetDisplayName ?? null);
@@ -31,11 +31,11 @@ function restartSheetParams(sheet: RestartedSheet): Record<string, string> {
 }
 
 /**
- * ✎ B155 (варіант C): підтвердження «N поданих аркушів почнуть погодження з першого кроку».
+ * ✎ B155 (variant C): confirmation "N submitted sheets will restart approval from the first step".
  *
- * ⚠ `total` — усі такі аркуші, `visible` — лише в проєктах, які бачить викликач, `sheets` — видимі (не більше 200,
- * `truncated`). Різниця `total − visible` названа окремо: інакше людина, що бачить два аркуші, підтвердила б
- * перезапуск двадцяти.
+ * ⚠ `total` — all such sheets, `visible` — only in projects the caller can see, `sheets` — the visible ones (at most 200,
+ * `truncated`). The difference `total − visible` is named separately: otherwise a person who sees two sheets would confirm
+ * the restart of twenty.
  */
 export function RestartConfirm({
   impact,

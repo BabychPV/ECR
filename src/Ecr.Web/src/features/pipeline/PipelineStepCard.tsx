@@ -6,12 +6,12 @@ import { formatNumber } from '@/shared/format/number';
 import { t } from '@/shared/i18n';
 
 /**
- * Рамка одного кроку конвеєра: номер, назва, що робить крок, скільки
- * реальних точок із нього виходить і власний вміст кроку (перегляд чи
- * редагування наявним компонентом).
+ * The frame of one pipeline step: number, name, what the step does, how many
+ * real points come out of it and the step's own content (view or
+ * editing by an existing component).
  *
- * ⛔ Крок, що звузив набір до нуля, підсвічується рамкою І текстом причини:
- * самого кольору недостатньо (`ФВ-14.16`, колір не єдиний носій змісту).
+ * ⛔ A step that narrowed the set to zero is highlighted by a frame AND the reason text:
+ * color alone is not enough (`FR-14.16`, color is not the only carrier of meaning).
  */
 export function PipelineStepCard({
   step,
@@ -26,14 +26,14 @@ export function PipelineStepCard({
   readonly title: string;
   readonly hint: string;
 
-  /** Що перевірити, якщо набір звузився до нуля саме тут. */
+  /** What to check if the set narrowed to zero exactly here. */
   readonly zeroHint?: string | undefined;
   readonly children?: ReactNode;
 }): JSX.Element {
   const narrowed = step.state === 'zero';
 
-  // ⚠ `<section>` без імені не є орієнтиром: читач не пропонує його в
-  // переліку областей, і п'ять кроків зливаються в один потік тексту.
+  // ⚠ A `<section>` without a name is not a landmark: a reader does not offer it in the
+  // list of regions, and the five steps merge into one stream of text.
   const titleId = useId();
 
   return (

@@ -14,37 +14,37 @@ import { Timestamp } from '@/shared/ui/Timestamp';
 import { t } from '@/shared/i18n';
 
 /**
- * Банер «джерело змінило одиницю» в рядку перегляду мапінгу (`ФВ-16.9`).
+ * The banner "the source changed the unit" in the mapping preview row (`FR-16.9`).
  *
- * ⛔ Замінює звичайний «paused»-рядок ЦІЛКОМ, доки позначка `pendingSourceUnitChange`
- * не null: пауза тут — не рішення людини (як ручна пауза, `BE-27`), а
- * автоматична зупинка збору, що чекає рішення саме тут, а не деінде.
+ * ⛔ Replaces the ordinary "paused" row ENTIRELY while the `pendingSourceUnitChange` mark
+ * is not null: the pause here is not a human decision (like a manual pause, `BE-27`), but
+ * an automatic stop of collection awaiting a decision exactly here, not elsewhere.
  *
- * ⚠ Дві дії, а не select із макета (`docs/design/hybrid/screens-data.js`,
- * діалог `unit-changed`): людині це рішення поставлене дослівно текстом
- * задачі — дві кнопки, не випадний список. Форма — судження, а не цитата з
- * макета.
+ * ⚠ Two actions, not the select from the mockup (`docs/design/hybrid/screens-data.js`,
+ * the `unit-changed` dialog): the decision is put to the person verbatim by the text of
+ * the task - two buttons, not a drop-down list. The form is a judgement, not a quote from
+ * the mockup.
  *
- * ⛔ «Ні, це помилка джерела» НЕ викликає API: сервер про цю відповідь нічого
- * не знає й нічого не зберігає (за умовою задачі). Банер ховається лише в
- * ЦЬОМУ сеансі рендеру — `onDismiss` керує станом у батьківському
- * `MappingRows`, і повторне відкриття рядка (перемонтування) покаже банер
- * знову, якщо позначка на сервері досі там.
+ * ⛔ "No, this is a source error" does NOT call the API: the server knows nothing about
+ * this answer and stores nothing (by the task condition). The banner hides only in
+ * THIS render session - `onDismiss` controls the state in the parent
+ * `MappingRows`, and reopening the row (a remount) will show the banner
+ * again, if the mark on the server is still there.
  *
- * ⚠ `onDismiss` — той самий механізм і для 409 (`mappingUnitChangeNotPending`):
- * позначки вже немає, хтось інший вирішив до цього кліка. Різниця лише в
- * тому, ЩО викликало приховання — клік людини чи відповідь сервера.
+ * ⚠ `onDismiss` is the same mechanism for the 409 too (`mappingUnitChangeNotPending`):
+ * the mark is already gone, someone else decided before this click. The difference is only in
+ * WHAT caused the hiding - a person's click or a server response.
  */
 
 /**
- * Маршрут довідника одиниць — ЛІТЕРАЛ, а не `routes.adminUnits.path`.
+ * The route of the unit directory is a LITERAL, not `routes.adminUnits.path`.
  *
- * ⛔ `features` не має права імпортувати `app` (`ClientLayerRulesTests`,
- * напрям залежностей — лише вниз: `app → pages → features → shared`).
- * `RegistryUsage.tsx` (сусідня фіча) з тієї самої причини бере адресу з
- * ДАНИХ сервера (`item.route`), а не з реєстру маршрутів; тут дані сервер не
- * віддає, тож єдиний вихід — рядок тут, синхронізований з
- * `app/routes.ts:adminUnits.path` вручну.
+ * ⛔ `features` may not import `app` (`ClientLayerRulesTests`,
+ * the dependency direction is only downward: `app → pages → features → shared`).
+ * `RegistryUsage.tsx` (a neighbouring feature) for the same reason takes the address from
+ * server DATA (`item.route`), not from the route registry; here the server does not
+ * return the data, so the only way out is a string here, synchronised with
+ * `app/routes.ts:adminUnits.path` manually.
  */
 const AdminUnitsPath = '/admin/units';
 
@@ -55,10 +55,10 @@ export function UnitChangeAction({
 }: {
   readonly field: MappedFieldPreview;
 
-  /** Право `Integration.Manage` — те саме, що ховає кнопки Pause/Resume. */
+  /** The `Integration.Manage` permission - the same one that hides the Pause/Resume buttons. */
   readonly allowed: boolean;
 
-  /** Ховає банер У БАТЬКІВСЬКОМУ рядку: клік «Ні» або відповідь 409. */
+  /** Hides the banner IN THE PARENT row: a click on "No" or a 409 response. */
   readonly onDismiss: () => void;
 }): JSX.Element | null {
   const pending = field.pendingSourceUnitChange;
@@ -69,15 +69,15 @@ export function UnitChangeAction({
     onSuccess: async () => {
       onDismiss();
 
-      // ⚠ Той самий префікс ключа, що в `PauseResumeAction`: сторінка
-      // перегляду запитує його як `['mapping-preview', entityId, fromUtc]`,
-      // і `invalidateQueries` зіставляє ЗА ПРЕФІКСОМ.
+      // ⚠ The same key prefix as in `PauseResumeAction`: the preview
+      // page requests it as `['mapping-preview', entityId, fromUtc]`,
+      // and `invalidateQueries` matches BY PREFIX.
       await queryClient.invalidateQueries({ queryKey: ['mapping-preview'] });
       showDone(t('mapping.unitChangeAccepted'));
     },
     onError: (error) => {
-      // ⛔ Позначки вже немає (хтось інший вирішив) — банер зникає сам, і
-      // перелік перечитується, щоб рядок показав актуальний стан.
+      // ⛔ The mark is gone (someone else decided) - the banner disappears by itself, and
+      // the list is reread so that the row shows the actual state.
       if (isMappingUnitChangeNotPending(error)) {
         onDismiss();
         void queryClient.invalidateQueries({ queryKey: ['mapping-preview'] });
@@ -128,10 +128,10 @@ export function UnitChangeAction({
         {accept.error !== null && <ErrorAlert error={accept.error} />}
 
         {/*
-          ⛔ Лише для ЦІЄЇ відмови (422, одиниці немає в каталозі): людина
-          може завести одиницю в іншій вкладці й повернутись повторити клік
-          — кнопки прийняття лишаються показаними вище, посилання лише
-          додає шлях до довідника.
+          ⛔ Only for THIS refusal (422, the unit is not in the catalog): a person
+          can create a unit in another tab and come back to repeat the click
+          - the accept buttons stay shown above, the link only
+          adds a path to the directory.
         */}
         {catalogMissing && (
           <Text size="sm">

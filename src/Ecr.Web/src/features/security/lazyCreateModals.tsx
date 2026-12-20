@@ -4,17 +4,17 @@ import type { CreateUserModal } from './CreateUserModal';
 import { useRestoreFocus } from '@/shared/ui/useRestoreFocus';
 
 /*
- * «New role» і «New user» — лінивими чанками (D-132, бюджет маршруту `SecurityPage`): форма
- * користувача тягне `Select`/`MultiSelect`/`PasswordInput`, форма ролі — `Checkbox`/`ScrollArea`
- * і `LocalizedInput`, а потрібні вони лише після кліку.
+ * "New role" and "New user" — lazy chunks (D-132, route budget of `SecurityPage`): the user
+ * form pulls in `Select`/`MultiSelect`/`PasswordInput`, the role form — `Checkbox`/`ScrollArea`
+ * and `LocalizedInput`, and they are needed only after a click.
  *
- * ⚠ Обгортки змонтовані ЗАВЖДИ, як і статичні діалоги до них: закрита Mantine `Modal` нічого не
- * малює, тож розмітка сторінки та сама, а чанк вантажиться разом зі сторінкою.
+ * ⚠ The wrappers are ALWAYS mounted, like the static dialogs before them: a closed Mantine `Modal` draws nothing,
+ * so the page markup is the same, and the chunk loads together with the page.
  *
- * ⛔ WCAG 2.4.3: кнопку «New role»/«New user» запам'ятовує `useRestoreFocus` ОБГОРТКИ. `returnFocus`
- * Mantine ловить відкривача лише на переході `opened` false → true усередині змонтованої `Modal`;
- * клік раніше, ніж приїхав чанк, монтує діалог уже відкритим, і після закриття фокус падав на
- * `BODY`. Коли чанк уже є, обидва повертають на ту саму кнопку.
+ * ⛔ WCAG 2.4.3: the "New role"/"New user" button is remembered by the WRAPPER's `useRestoreFocus`. Mantine's `returnFocus`
+ * catches the opener only on the `opened` false → true transition inside a mounted `Modal`;
+ * a click before the chunk arrived mounts the dialog already open, and after closing focus fell to
+ * `BODY`. When the chunk is already there, both return to the same button.
  */
 const CreateRoleModalChunk = lazy(async () => ({
   default: (await import('./CreateRoleModal')).CreateRoleModal,
@@ -24,7 +24,7 @@ const CreateUserModalChunk = lazy(async () => ({
   default: (await import('./CreateUserModal')).CreateUserModal,
 }));
 
-/** `CreateRoleModal` лінивим чанком. */
+/** `CreateRoleModal` as a lazy chunk. */
 export function LazyCreateRoleModal(props: ComponentProps<typeof CreateRoleModal>): JSX.Element {
   useRestoreFocus(props.opened);
 
@@ -35,7 +35,7 @@ export function LazyCreateRoleModal(props: ComponentProps<typeof CreateRoleModal
   );
 }
 
-/** `CreateUserModal` лінивим чанком. */
+/** `CreateUserModal` as a lazy chunk. */
 export function LazyCreateUserModal(props: ComponentProps<typeof CreateUserModal>): JSX.Element {
   useRestoreFocus(props.opened);
 

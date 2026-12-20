@@ -4,12 +4,12 @@ import { t } from '@/shared/i18n';
 import { useSession } from '@/shared/session/useSession';
 import './collapsibleNote.css';
 
-/** Ключ пам'яті згортання: окремо на людину й на пояснення. */
+/** Collapse memory key: separate per person and per note. */
 export function noteStorageKey(noteId: string, userId: number | undefined): string {
   return `ecr.note.${noteId}.${userId === undefined ? 'anon' : String(userId)}`;
 }
 
-/** Згорнуто? `null` — людина ще не обирала (або сховище недоступне: приватне вікно, заборона сайту). */
+/** Collapsed? `null` — the person has not chosen yet (or storage is unavailable: private window, site blocked). */
 export function readNoteCollapsed(key: string): boolean | null {
   try {
     const value = window.localStorage.getItem(key);
@@ -24,16 +24,16 @@ export function writeNoteCollapsed(key: string, collapsed: boolean): void {
   try {
     window.localStorage.setItem(key, collapsed ? '1' : '0');
   } catch {
-    // Сховище недоступне — вибір діє до кінця сесії сторінки, і це не помилка для людини.
+    // Storage is unavailable — the choice holds until the end of the page session, and it is not an error for the person.
   }
 }
 
 /**
- * ✎ fg6 (людина 08.11: «ця частина не має займати все вікно і має мати можливість згортатися»): пояснення або
- * інформаційна панель — компактна (≤ ~2 рядки на 1335 px), згортається, згорнута показує ОДИН рядок підсумку.
- * Вибір пам'ятається на людину (`localStorage`, з `try/catch` — сторінка працює й без сховища).
+ * ✎ fg6 (human 08.11: "this part must not take up the whole window and must be collapsible"): a note or
+ * an info panel — compact (≤ ~2 lines at 1335 px), collapsible, collapsed it shows ONE summary line.
+ * The choice is remembered per person (`localStorage`, with `try/catch` — the page works without storage too).
  *
- * ⚠ Не `shared/ui`: там зараз працює інша сесія (сітка). Перенести, коли сусідні екрани захочуть те саме.
+ * ⚠ Not `shared/ui`: another session (the grid) is working there now. Move it when neighbouring screens want the same.
  */
 export function CollapsibleNote({
   noteId,
@@ -41,11 +41,11 @@ export function CollapsibleNote({
   children,
   defaultCollapsed = false,
 }: {
-  /** Стабільний ідентифікатор пояснення (частина ключа пам'яті). */
+  /** Stable identifier of the note (part of the memory key). */
   readonly noteId: string;
-  /** Один рядок, що видно і згорнутим. */
+  /** One line visible even when collapsed. */
   readonly summary: string;
-  /** Подробиці — до ~2 рядків. */
+  /** Details — up to ~2 lines. */
   readonly children: ReactNode;
   readonly defaultCollapsed?: boolean;
 }): JSX.Element {

@@ -8,20 +8,20 @@ import { Timestamp } from '@/shared/ui/Timestamp';
 import { t } from '@/shared/i18n';
 
 /**
- * Розриви мапінгу — головна частина перегляду (`ФВ-13.14`).
+ * Mapping gaps — the main part of the preview (`FR-13.14`).
  *
- * ⛔ Розриви стоять **перед** списком успішних зв'язків, а не після. Перегляд,
- * який починається з того, що зійшлося, відповідає на питання, якого ніхто не
- * ставить: у справний мапінг не заглядають. Відкривають його тоді, коли числа
- * не ті, — і тоді потрібні три відповіді: що не лягає нікуди, під що немає
- * даних і за якою колонкою не стоїть нічого.
+ * ⛔ Gaps stand **before** the list of successful links, not after. A preview
+ * that begins with what matched answers a question nobody
+ * asks: a healthy mapping is not looked into. It is opened when the numbers
+ * are not right — and then three answers are needed: what lands nowhere, what has no
+ * data, and which column has nothing behind it.
  *
- * ⚠ Порожній перелік розривів теж має вигляд: без явного «розривів немає»
- * порожнеча читалася б як «перевірка не відпрацювала» (`ФВ-14.22`).
+ * ⚠ An empty gap list also has a look: without an explicit "no gaps"
+ * emptiness would read as "the check did not run" (`FR-14.22`).
  */
 export function MappingGaps({ preview }: { readonly preview: MappingPreview }): JSX.Element {
-  // ⚠ Розриви — лише за діючими мапінгами: призупинений нічого не пише, і
-  // це рішення людини, а не дефект (`BE-27`). Див. `paused.tsx`.
+  // ⚠ Gaps — only for active mappings: a paused one writes nothing, and
+  // this is a human decision, not a defect (`BE-27`). See `paused.tsx`.
   const gaps = gapsView(preview);
   const broken = brokenMaps(gaps.fields);
 
@@ -48,9 +48,9 @@ export function MappingGaps({ preview }: { readonly preview: MappingPreview }): 
             {t('mapping.broken')}
           </Title>
 
-          {/* ⛔ Найдорожчий рядок переліку. `NoData` — це друкарська помилка в
-              шляху AF: збір «успішний», точок нуль, і в журналі прогонів він
-              не відрізняється від справного (ІНТ-3.3). */}
+          {/* ⛔ The most expensive row of the list. `NoData` is a typo in the
+              AF path: collection is "successful", zero points, and in the run log it
+              is indistinguishable from a healthy one (ІНТ-3.3). */}
           <Text size="sm" c="dimmed">
             {t('mapping.brokenHint')}
           </Text>
@@ -102,11 +102,11 @@ export function MappingGaps({ preview }: { readonly preview: MappingPreview }): 
                 <Table.Tr key={field.sourcePath}>
                   <Table.Td>{field.sourcePath}</Table.Td>
                   <Table.Td>{field.pointCount}</Table.Td>
-                  {/* ⚠ `precise`: ця колонка існує, щоб порівняти останню
-                      мітку з тим, коли точка мала прийти. Без секунд дві різні
-                      мітки в одній хвилині виглядають однаково — тобто
-                      прогалина, заради якої відкривають цю таблицю, зникає з
-                      екрана. */}
+                  {/* ⚠ `precise`: this column exists to compare the last
+                      label with when the point was due. Without seconds two different
+                      labels within one minute look identical — i.e. the
+                      gap this table is opened for disappears from
+                      the screen. */}
                   <Table.Td>
                     <Timestamp value={field.lastSeenUtc} precise />
                   </Table.Td>
@@ -123,9 +123,9 @@ export function MappingGaps({ preview }: { readonly preview: MappingPreview }): 
             {t('mapping.uncovered')}
           </Title>
 
-          {/* ⚠ «Заповнюється людиною» — законна відповідь. Колонка, у яку не
-              можна ані ввести руками, ані порахувати, значення не отримає
-              ніколи, і саме вона стоїть у переліку першою. */}
+          {/* ⚠ "Filled in by a person" is a legitimate answer. A column into which one can neither
+              type by hand nor calculate will never get a value,
+              and it is exactly the one that comes first in the list. */}
           <Text size="sm" c="dimmed">
             {t('mapping.uncoveredHint')}
           </Text>
@@ -149,8 +149,8 @@ export function MappingGaps({ preview }: { readonly preview: MappingPreview }): 
                   </Table.Td>
                   <Table.Td>
                     <Badge color={column.isUnfillable ? 'statusError' : 'gray'} variant="light">
-                      {/* ⚠ Два виклики `t`, а не один із тернарним ключем:
-                          зібраний ключ невидимий для сторожа каталогу
+                      {/* ⚠ Two `t` calls, not one with a ternary key:
+                          an assembled key is invisible to the catalogue guard
                           (`D2-172`). */}
                       {column.isUnfillable ? t('mapping.unfillable') : t('mapping.manual')}
                     </Badge>
@@ -166,7 +166,7 @@ export function MappingGaps({ preview }: { readonly preview: MappingPreview }): 
   );
 }
 
-/** Адреса призначення одним рядком; `—`, якщо адреси немає. */
+/** Destination address as a single line; `—` if there is no address. */
 export function target(rowKey: string | null, columnCode: string | null): string {
   if (rowKey === null && columnCode === null) {
     return '—';

@@ -7,8 +7,8 @@ import { statisticsFetch, weekStatistics } from '@/features/jobs/statistics/__te
 import { JobsPage } from '@/pages/admin/JobsPage';
 
 /**
- * Екран задач: вкладки «Journal» і «Statistics». Вкладка живе в адресі (`?tab=stats`), журнал — без параметра;
- * перемикання прибирає параметри ІНШОЇ вкладки, щоб фільтр журналу не просочився в посилання на статистику й навпаки.
+ * Jobs screen: «Journal» and «Statistics» tabs. The tab lives in the address (`?tab=stats`), the journal — without a parameter;
+ * switching removes the parameters of the OTHER tab, so the journal filter does not leak into the statistics link and vice versa.
  */
 const requested: string[] = [];
 let search = '';

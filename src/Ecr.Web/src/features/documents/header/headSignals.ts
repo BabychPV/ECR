@@ -1,12 +1,12 @@
 import { useSyncExternalStore } from 'react';
 
 /**
- * ✎ doc-head-a2 (макет A″, людина 16.12): сигнали між шапкою документа і власниками в інших чанках — без нових запитів.
+ * ✎ doc-head-a2 (mockup A″, human 16.12): signals between the document header and owners in other chunks — without new requests.
  *
- * - «Document header» (`DocumentHeaderPanel`, свій чанк) публікує, скільки обов'язкових полів шапки ПОРОЖНІ за збереженими
- *   значеннями, і дію «показати їх». Правило те саме, що в сервера (`RequiredHeaderCheck`: поле `IsRequired`, значення
- *   порожнє чи лише пробіли) — сервер відмовить поданню з `ECR-HDR-0422`; шапка лише попереджає завчасно.
- * - Шапка просить відкрити «Compare versions» (`DocumentLogActions`, ледачий хост меню «More») — порівняння з поданим.
+ * - «Document header» (`DocumentHeaderPanel`, its own chunk) publishes how many required header fields are EMPTY by the saved
+ *   values, and the «show them» action. The rule is the same as on the server (`RequiredHeaderCheck`: a field `IsRequired`, the value
+ *   empty or whitespace only) — the server rejects submission with `ECR-HDR-0422`; the header only warns in advance.
+ * - The header asks to open «Compare versions» (`DocumentLogActions`, the lazy host of the «More» menu) — comparison with the submitted one.
  */
 export interface RequiredHeaderSignal {
   readonly missing: number;
@@ -16,7 +16,7 @@ export interface RequiredHeaderSignal {
 let required: RequiredHeaderSignal | null = null;
 const requiredListeners = new Set<() => void>();
 
-/** `null` — панелі немає (чанк ще вантажиться, документ без шапки, розмонтовано). */
+/** `null` — no panel (chunk still loading, document without a header, unmounted). */
 export function publishRequiredHeader(next: RequiredHeaderSignal | null): void {
   if (required === next) return;
   if (required !== null && next !== null && required.missing === next.missing && required.reveal === next.reveal) return;
@@ -39,12 +39,12 @@ export function useRequiredHeader(): RequiredHeaderSignal | null {
   );
 }
 
-// --- «Compare with submitted» → діалог «Compare versions» ------------------------------------------------------------
+// --- «Compare with submitted» → the «Compare versions» dialog ------------------------------------------------------------
 
 const compareListeners = new Set<() => void>();
 let comparePending = false;
 
-/** Відкрити «Compare versions»; хоста ще немає (ледачий чанк) — він відкриє, щойно змонтується. */
+/** Open «Compare versions»; no host yet (lazy chunk) — it will open once it mounts. */
 export function requestCompareVersions(): void {
   if (compareListeners.size === 0) {
     comparePending = true;
@@ -53,7 +53,7 @@ export function requestCompareVersions(): void {
   for (const listener of compareListeners) listener();
 }
 
-/** Хост діалогів журналу підписується; повертає відписку. Запит, що прийшов до монтування, виконується одразу. */
+/** The log dialog host subscribes; returns an unsubscribe. A request that arrived before mounting is executed immediately. */
 export function onCompareVersionsRequest(listener: () => void): () => void {
   compareListeners.add(listener);
   if (comparePending) {

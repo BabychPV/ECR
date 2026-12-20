@@ -4,14 +4,14 @@ using Ecr.Domain.Enums;
 namespace Ecr.Application.Ports;
 
 /// <summary>
-/// Сховище винятків «закритий місяць відкрито для одного документа» (<c>doc.DocumentPeriodReopen</c>,
-/// приймальна 08.11 (i)).
+/// Store of exceptions "a closed month is opened for one document" (<c>doc.DocumentPeriodReopen</c>,
+/// acceptance 08.11 (i)).
 /// </summary>
 public interface IDocumentPeriodReopenStore
 {
     /// <summary>
-    /// Факти документа й місяця для рішення: проєкт, його стан і пояс, ефективний стан періоду БЕЗ винятку.
-    /// <c>null</c> — документа немає.
+    /// Document and month facts for the decision: project, its state and time zone, effective period state WITHOUT the exception.
+    /// <c>null</c> — there is no document.
     /// </summary>
     /// <param name="documentId">Документ.</param>
     /// <param name="periodKey">Місяць.</param>

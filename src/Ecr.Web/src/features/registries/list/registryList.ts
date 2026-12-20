@@ -3,39 +3,39 @@ import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
 
 /**
- * Модель переліку довідників (`UI-35`, макет `screens-data.js` `/admin/registries`).
+ * The registry list model (`UI-35`, mockup `screens-data.js` `/admin/registries`).
  *
- * ⛔ Лише те, що віддає `GET /api/v1/registries`. Агрегати (`RegistryListItem`)
- * малюються, коли прийшли; «cells», «updated by» і дати зміни ОПИСУ сервер не
- * віддає — їх немає (`D15-06`), а «Used in» рахується колонками й шаблонами.
+ * ⛔ Only what `GET /api/v1/registries` returns. The aggregates (`RegistryListItem`)
+ * are drawn when they arrive; "cells", "updated by" and the dates of a DESCRIPTION change the server does not
+ * return — they do not exist (`D15-06`), and "Used in" is counted by columns and templates.
  */
 
 /**
- * Рядок переліку: `RegistryDefDto` + агрегати переліку (`GET /registries`,
- * lane «Аналізу» `ui-registry-def-ext`).
+ * A list row: `RegistryDefDto` + the list aggregates (`GET /registries`,
+ * the "Analysis" lane `ui-registry-def-ext`).
  *
- * ⚠ Поля оголошено тут необов'язковими, а не взято з `schema.d.ts`: контракт
- * приходить сусідньою гілкою, і ця має збиратися й до, і після неї. Відсутнє
- * поле (`undefined`, старий сервер) і `null` (без права / не змінювалися)
- * клієнт розрізняє: колонки без даних не малюються зовсім (`D15-06`).
- * Після злиття контракту перетин стає тотожним `RegistryDefDto`.
+ * ⚠ The fields are declared optional here instead of being taken from `schema.d.ts`: the contract
+ * comes in a neighbouring branch, and this one must build both before and after it. A missing
+ * field (`undefined`, old server) and `null` (no right / did not change)
+ * are told apart by the client: columns without data are not drawn at all (`D15-06`).
+ * After the contract merge the intersection becomes identical to `RegistryDefDto`.
  */
 export type RegistryListItem = RegistryDefDto & {
-  /** Чинних записів сьогодні (UTC). */
+  /** Valid entries today (UTC). */
   readonly entryCount?: number | null | undefined;
-  /** Версія опублікованого опису. */
+  /** The version of the published description. */
   readonly definitionVersion?: number | null | undefined;
-  /** Коли востаннє змінювалися записи (UTC); `null` — не змінювалися. */
+  /** When entries last changed (UTC); `null` — did not change. */
   readonly dataChangedAt?: string | null | undefined;
-  /** Скільки колонок шаблонів беруть значення; `null` без `Registry.EditDefinition`. */
+  /** How many template columns take values; `null` without `Registry.EditDefinition`. */
   readonly usedInColumns?: number | null | undefined;
-  /** У скількох шаблонах; `null` за тих самих умов. */
+  /** In how many templates; `null` under the same conditions. */
   readonly usedInTemplates?: number | null | undefined;
-  /** Чи є чернетка опису; `null` без `Registry.EditDefinition`. */
+  /** Whether a description draft exists; `null` without `Registry.EditDefinition`. */
   readonly hasDraft?: boolean | null | undefined;
 };
 
-/** Чи прийшло поле хоч в одному рядку числом/значенням (`null`/`undefined` — даних немає). */
+/** Whether the field arrived in at least one row as a number/value (`null`/`undefined` — no data). */
 export function hasAny(
   rows: readonly RegistryListItem[],
   pick: (row: RegistryListItem) => unknown,
@@ -43,17 +43,17 @@ export function hasAny(
   return rows.some((row) => pick(row) !== null && pick(row) !== undefined);
 }
 
-/** Чи сервер узагалі віддає поле (на старому сервері його немає в жодному рядку). */
+/** Whether the server returns the field at all (on an old server it is in no row). */
 export function hasField(rows: readonly RegistryListItem[], field: keyof RegistryListItem): boolean {
   return rows.some((row) => field in row);
 }
 
-/** Показники смуги, що фільтрують перелік (`?stat=`). */
+/** Strip metrics that filter the list (`?stat=`). */
 export type RegistryStat = 'temporal' | 'external' | 'changed';
 
 export const RegistryStats: readonly RegistryStat[] = ['temporal', 'external', 'changed'];
 
-/** Записи змінювалися в поточному календарному місяці (UTC) — показник макета «changed this month». */
+/** Entries changed in the current calendar month (UTC) — the "changed this month" metric of the mockup. */
 export function changedThisMonth(registry: RegistryListItem, now: Date = new Date()): boolean {
   const changed = registry.dataChangedAt;
   if (changed === null || changed === undefined) return false;
@@ -61,7 +61,7 @@ export function changedThisMonth(registry: RegistryListItem, now: Date = new Dat
   return changed.slice(0, 7) === now.toISOString().slice(0, 7);
 }
 
-/** Чи довідник ведеться не лише в ECR (D-211: записи External — лише синком з AF). */
+/** Whether the registry is maintained not only in ECR (D-211: External entries — only by sync from AF). */
 export function isSynced(registry: RegistryDefDto): boolean {
   return registry.sourceKind !== 'Local';
 }
@@ -74,7 +74,7 @@ export function matchesStat(registry: RegistryListItem, stat: RegistryStat | nul
   return true;
 }
 
-/** Назва довідника мовою інтерфейсу; без перекладу — код (порожньої клітинки не буває). */
+/** The registry name in the interface language; without a translation — the code (an empty cell does not occur). */
 export function registryName(registry: RegistryDefDto): string {
   const name = localized(registry.nameL10n);
 
@@ -95,10 +95,10 @@ export function parseStat(value: string | null): RegistryStat | null {
 }
 
 /**
- * Хто master довідника словами (`ФВ-8.9`, D-211).
+ * Who the registry master is, in words (`FR-8.9`, D-211).
  *
- * ⚠ Ключі літералами, а не шаблоном `registries.list.sourceKind.${kind}`: так
- * їх бачить сторож каталогу (`EndpointCoverageTests`) без окремого запису.
+ * ⚠ Keys as literals, not as the template `registries.list.sourceKind.${kind}`: this way
+ * the catalog guard (`EndpointCoverageTests`) sees them without a separate entry.
  */
 export function sourceKindLabel(kind: RegistrySourceKind): string {
   switch (kind) {

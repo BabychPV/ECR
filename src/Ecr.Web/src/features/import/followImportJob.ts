@@ -7,20 +7,20 @@ import { untilTabVisible } from '@/shared/polling/tabVisibility';
 import { outcomeOf, pollInterval, PollMs, type PlainJobOutcome } from '@/features/workflow/jobFollow';
 
 /**
- * Скільки стежити за фоновим імпортом, перш ніж здатися.
+ * How long to follow a background import before giving up.
  *
- * ⚠ Імпорт понад `LargeImportThreshold` (2000 комірок) іде задачею хвилини, а не
- * години; межа потрібна, щоб вкладка не питала сервер вічно про задачу, яку,
- * скажімо, видалили.
+ * ⚠ An import above `LargeImportThreshold` (2000 cells) runs as a job for minutes, not
+ * hours; the limit is needed so the tab does not ask the server forever about a job that,
+ * say, was deleted.
  */
 const FollowMaxMs = 30 * 60_000;
 
-/** Скільки опитувань поспіль можуть упасти минущою відмовою, перш ніж стеження здасться (X2-04). */
+/** How many polls in a row may fail with a transient refusal before tracking gives up (X2-04). */
 const FollowMaxFailures = 5;
 
 /**
- * Чи відмова опитування минуща: обрив мережі, `408`/`429`, `5xx`. `401`/`403`/`404` та інші `4xx` —
- * остаточні (права, задачі немає).
+ * Whether a polling refusal is transient: network drop, `408`/`429`, `5xx`. `401`/`403`/`404` and other `4xx` are
+ * final (rights, no such job).
  */
 function isTransientFailure(error: unknown): boolean {
   if (!(error instanceof EcrApiError)) return true;
@@ -30,7 +30,7 @@ function isTransientFailure(error: unknown): boolean {
   return status >= 500 || status === 408 || status === 429;
 }
 
-/** Параметри для тестів: інтервал і межа часу. */
+/** Parameters for tests: interval and time limit. */
 export interface FollowImportOptions {
   readonly pollMs?: number;
   readonly maxMs?: number;
@@ -40,21 +40,21 @@ export interface FollowImportOptions {
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
- * Стежить за фоновим імпортом (`202` + `jobId`) і після кінцевого стану
- * перечитує зрізи документа (`G1-07`).
+ * Follows a background import (`202` + `jobId`) and after the final state
+ * re-reads the document slices (`G1-07`).
  *
- * ⛔ Доти гілка `202` інвалідувала лише `['jobs']`: коли задача завершувалась,
- * сітка відкритого документа показувала дані ДО імпорту (`staleTime` зрізів —
- * 5 хв, `refetchOnWindowFocus: false`), а правки імпортованих рядків ішли зі
- * старою версією й діставали `409` на «чужій» зміні, автор якої — сама людина.
+ * ⛔ Before that the `202` branch invalidated only `['jobs']`: when the job finished,
+ * the grid of the open document showed data from BEFORE the import (slice `staleTime` —
+ * 5 min, `refetchOnWindowFocus: false`), and edits to the imported rows went with an
+ * old version and got `409` on a «foreign» change whose author was the person themselves.
  *
- * ⚠ Перечитування — на БУДЬ-ЯКИЙ кінцевий стан, не лише на успіх: що саме
- * встигла записати впала задача, клієнт не знає, а зайвий перезапит дешевший
- * за неправду на екрані. Адресно (`invalidateSlices`), як і синхронна гілка.
+ * ⚠ Re-reading — on ANY final state, not only success: what exactly the
+ * failed job managed to write, the client does not know, and an extra refetch is cheaper
+ * than a falsehood on screen. Targeted (`invalidateSlices`), like the synchronous branch.
  *
- * @returns Підсумок стеження; `unknown` — стан прочитати не вдалося (немає
- * права `GET /jobs/{id}`, мережа) або сплив час: тоді зрізи лише позначаються
- * застарілими через ту саму адресну інвалідацію — гірше не буде.
+ * @returns Tracking summary; `unknown` — the state could not be read (no
+ * right `GET /jobs/{id}`, network) or time ran out: then slices are only marked
+ * stale through the same targeted invalidation — it will not get worse.
  */
 export async function followImportJob(
   queryClient: QueryClient,
@@ -90,10 +90,10 @@ export async function followImportJob(
         break;
       }
     } catch (error) {
-      // ⛔ X2-04: один збій опитування (обрив мережі, 5xx, 429) завершував стеження — зрізи
-      // позначались застарілими ДО кінця імпорту, а сітка лишалась зі старими даними й
-      // `409` на власних правках. Минущу відмову переживаємо кількома спробами поспіль;
-      // остаточну (немає права, задачі немає) — ні: далі питати нема сенсу.
+      // ⛔ X2-04: one polling failure (network drop, 5xx, 429) ended tracking — slices
+      // were marked stale BEFORE the end of the import, and the grid stayed with old data and
+      // `409` on its own edits. We survive a transient refusal with several attempts in a row;
+      // a final one (no right, no such job) — no: asking further makes no sense.
       failures += 1;
       if (!isTransientFailure(error) || failures >= FollowMaxFailures) break;
     }

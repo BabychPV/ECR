@@ -2,20 +2,20 @@ import { useEffect, useRef } from 'react';
 import { clearSavedCells, savedCellsOf, useSavedCells, type SavedCell } from './savedEdits';
 
 /**
- * ✎ D-584: пауза після останнього збереження, перш ніж тихо перевірити документ ще раз.
+ * ✎ D-584: pause after the last save before silently re-checking the document.
  *
- * ⚠ Ціна перевірки — весь документ (бюджет 3 с p95, `ValidateDocumentHandler`), обмеження 100/хв на людину. Пауза 4 с
- * і не більше однієї перевірки одночасно дають ≤ 15 на хвилину безперервного введення — і жодної, поки людина друкує.
+ * ⚠ The check costs the whole document (budget 3 s p95, `ValidateDocumentHandler`), limit 100/min per person. A 4 s pause
+ * and at most one check at a time give ≤ 15 per minute of continuous input — and none while the person is typing.
  */
 export const RevalidateDelayMs = 4_000;
 
 /**
- * ✎ D-584 (людина 28.11: «виправив → пункт зник, без ручного Validate»): після збереження комірок — тиха перевірка
- * документа (без тосту й без відкриття Issues). Поки вона не прийшла, зауваження правлених комірок позначені
- * «перевіряється знову» (`savedEdits`); результат (чи відмова) знімає позначки до збереження, з яким її запустили.
+ * ✎ D-584 (human 28.11: "fixed → the item disappeared, no manual Validate"): after saving cells — a silent check of the
+ * document (without a toast and without opening Issues). Until it arrives, the issues of the edited cells are marked
+ * "checking again" (`savedEdits`); the result (or a refusal) clears the marks up to the save it was launched with.
  *
- * `run(cells)` — перевірка сторінки (той самий запит, що «Validate», і той самий показ результату) для збережених комірок,
- * з якими її запустили (✎ P-1204-ISSUES-FINAL: сторінка називає їхні МІСЯЦІ — `monthsOfSaved`); `null` — вимкнено.
+ * `run(cells)` — a page check (the same request as "Validate", and the same result display) for the saved cells
+ * it was launched with (✎ P-1204-ISSUES-FINAL: the page names their MONTHS — `monthsOfSaved`); `null` — disabled.
  */
 export function useSilentRevalidation(documentId: number, run: ((cells: readonly SavedCell[]) => Promise<void>) | null): void {
   const saved = useSavedCells(documentId);
@@ -39,8 +39,8 @@ export function useSilentRevalidation(documentId: number, run: ((cells: readonly
       try {
         await current(cells.filter((cell) => cell.seq <= upTo));
       } catch {
-        // ⚠ Тиха перевірка не сповіщає: відмова лише знімає позначки (показано попередній результат), а ручна
-        // «Validate» покаже причину, якщо людина її запустить.
+        // ⚠ The silent check does not notify: a refusal only clears the marks (the previous result stays shown), and a manual
+        // "Validate" will show the reason if the person runs it.
       } finally {
         clearSavedCells(documentId, upTo);
         busy.current = false;

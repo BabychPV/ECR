@@ -16,11 +16,11 @@ import {
   type ProjectRolloverView,
 } from './rolloverApi';
 
-/** Межі N і K — ті самі, що на сервері (`ProjectRolloverSettings.MinDays/MaxDays`, `CK_Project_RolloverLeadDays`). */
+/** Limits of N and K — the same as on the server (`ProjectRolloverSettings.MinDays/MaxDays`, `CK_Project_RolloverLeadDays`). */
 export const RolloverMinDays = 1;
 export const RolloverMaxDays = 366;
 
-/** Ціле число днів у межах. */
+/** An integer number of days within limits. */
 export function rolloverDaysValid(days: number | null, min = RolloverMinDays, max = RolloverMaxDays): days is number {
   return days !== null && Number.isInteger(days) && days >= min && days <= max;
 }
@@ -31,9 +31,9 @@ const choiceOf = (enabled: boolean | null): EnabledChoice => (enabled === null ?
 const enabledOf = (choice: EnabledChoice): boolean | null => (choice === 'inherit' ? null : choice === 'on');
 
 /**
- * ✎ project-window (етап 5, §8.5): налаштування переходу року на проєкті — чи створювати чернетку наступного року саму
- * (як у системі / так / ні) і за скільки днів до кінця року (як у системі / власне число).
- * `PUT /api/v1/projects/{id}/rollover/settings`; `null` — «як у системі».
+ * ✎ project-window (stage 5, §8.5): year rollover settings on a project — whether to create the next year draft itself
+ * (as in the system / yes / no) and how many days before the year end (as in the system / own number).
+ * `PUT /api/v1/projects/{id}/rollover/settings`; `null` — "as in the system".
  */
 export function ProjectRolloverDialog({
   opened,
@@ -55,7 +55,7 @@ export function ProjectRolloverDialog({
 
   const [filled, setFilled] = useState(true);
 
-  // Поля — зі збереженого при КОЖНОМУ відкритті; фонове перечитування набраного не стирає.
+  // Fields come from the stored values on EVERY opening; a background re-read does not erase what was typed.
   useEffect(() => {
     if (!opened) setFilled(false);
   }, [opened]);
@@ -68,7 +68,7 @@ export function ProjectRolloverDialog({
   }, [opened, filled, view]);
 
   const save = useMutation({
-    // Відмову показує банер діалогу — глобальний тост її не дублює.
+    // The refusal is shown by the dialog banner — the global toast does not duplicate it.
     meta: { handled: true },
     mutationFn: (settings: { enabled: boolean | null; leadDays: number | null }) =>
       saveProjectRolloverSettings(projectId, settings),
@@ -151,7 +151,7 @@ export function ProjectRolloverDialog({
               loading={saving}
               data-dialog-primary
               onClick={() => {
-                // ⛔ B149 (KIT §6.9): кнопка закритого `Modal` нічого не міняє; і один запит за раз.
+                // ⛔ B149 (KIT §6.9): the button of a closed `Modal` changes nothing; and one request at a time.
                 if (!opened || save.isPending || disabledReason !== null) return;
                 save.mutate({ enabled: enabledOf(enabled), leadDays });
               }}
@@ -166,14 +166,14 @@ export function ProjectRolloverDialog({
 }
 
 /**
- * ✎ project-window (етап 5, §8.1/§8.5): системні типові переходу року — головний перемикач `Projects.Rollover.Enabled`,
- * N (за скільки днів до кінця року створювати чернетку) і K (за скільки днів до 1 січня нагадати про неактивовану).
- * `GET/PUT /api/v1/settings/project-rollover`, глобальне `Project.Manage`.
+ * ✎ project-window (stage 5, §8.1/§8.5): system year rollover defaults — the main switch `Projects.Rollover.Enabled`,
+ * N (how many days before the year end to create the draft) and K (how many days before 1 January to remind about a non-activated one).
+ * `GET/PUT /api/v1/settings/project-rollover`, global `Project.Manage`.
  *
- * ⚠ Перемикач діє на ВСІ проєкти, що йдуть «як у системі» (власне значення проєкту має перевагу —
- * `ProjectRolloverRunner`): попередження про це видно завжди, а не лише при вимиканні.
- * ✎ 15.12: під налаштуваннями — системні типові отримувачі сповіщень (`RolloverRecipientsEditor` без `projectId`, те саме
- * глобальне `Project.Manage`); у редактора своя кнопка збереження, кнопка діалогу зберігає лише перемикач і дні.
+ * ⚠ The switch affects ALL projects that go "as in the system" (a project's own value takes precedence —
+ * `ProjectRolloverRunner`): the warning about this is always visible, not only when turning it off.
+ * ✎ 15.12: under the settings — the system default notification recipients (`RolloverRecipientsEditor` without `projectId`, the same
+ * global `Project.Manage`); the editor has its own save button, the dialog button saves only the switch and days.
  */
 export function ProjectRolloverDefaultsDialog({
   opened,
@@ -195,10 +195,10 @@ export function ProjectRolloverDefaultsDialog({
   const [lead, setLead] = useState<number | null>(null);
   const [reminder, setReminder] = useState<number | null>(null);
   const [filled, setFilled] = useState(false);
-  // ✎ 15.12: незбережена чернетка отримувачів теж «незбережене» діалогу (закриття питає підтвердження).
+  // ✎ 15.12: an unsaved recipients draft is also "unsaved" for the dialog (closing asks for confirmation).
   const [recipientsDirty, setRecipientsDirty] = useState(false);
 
-  // Поля — зі збереженого при КОЖНОМУ відкритті (щойно воно прочитане); фонове перечитування набраного не стирає.
+  // Fields come from the stored values on EVERY opening (as soon as read); a background re-read does not erase what was typed.
   useEffect(() => {
     if (!opened) {
       setFilled(false);
@@ -218,7 +218,7 @@ export function ProjectRolloverDefaultsDialog({
     mutationFn: saveProjectRolloverDefaults,
     onSuccess: async (next) => {
       queryClient.setQueryData(projectRolloverDefaultsKey, next);
-      // Чинні значення проєктів «як у системі» змінились.
+      // The effective values of "as in the system" projects changed.
       await queryClient.invalidateQueries({ queryKey: ['project-rollover'] });
       showDone(t('projects.rollover.defaults.saved'));
       onClose();

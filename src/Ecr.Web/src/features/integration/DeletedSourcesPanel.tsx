@@ -18,11 +18,11 @@ import {
 } from './sourceDeletionApi';
 
 /**
- * ✎ integ-source-delete-cascade: кошик джерел — видалені з'єднання, сутності й потоки; «Restore» до кінця утримання.
+ * ✎ integ-source-delete-cascade: the source trash — deleted connections, entities and streams; "Restore" until the end of retention.
  *
- * ✎ fx-delayed-job-overflow (тестер b85, MED): порожній кошик ПОКАЗУЄТЬСЯ — заголовок і рядок «кошик порожній», щоб
- * адміністратор знав, де шукати видалене, ще до першого видалення (раніше секція зникала, і кошика «не було»). Відновлення
- * недоступне (минув строк, стирається, батько в кошику) — причину каже сервер (`409`), кнопки немає лише там, де
+ * ✎ fx-delayed-job-overflow (tester b85, MED): an empty trash IS SHOWN — the heading and the line "trash is empty", so that
+ * the administrator knows where to look for the deleted before the first deletion (before, the section vanished, and the trash "did not exist"). Restore
+ * is unavailable (the period passed, being erased, the parent is in the trash) — the reason is told by the server (`409`), the button is absent only where
  * `canRestore = false`.
  */
 export function DeletedSourcesPanel(): JSX.Element | null {

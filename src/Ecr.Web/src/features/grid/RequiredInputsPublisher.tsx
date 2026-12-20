@@ -5,13 +5,13 @@ import { clearNeedsInput, publishNeedsInput, publishUnmountedTables } from './ne
 import { getRequiredInputsFromDocument } from './requiredInputsBatch';
 import { requiredInputsKey } from './requiredInputsServer';
 
-// ✎ perf-missing-inputs-panel: винесено з `SheetTables.tsx` і вантажиться ліниво (`lazy`) — чанк сітки (`revo-grid.entry.js`)
-// стоїть на стелі PSS-20 (185 КБ gzip), а вузол нічого не малює (`null`), тож його код сітці на старті не потрібен.
+// ✎ perf-missing-inputs-panel: extracted from `SheetTables.tsx` and loaded lazily (`lazy`) - the grid chunk (`revo-grid.entry.js`)
+// sits at the PSS-20 ceiling (185 KB gzip), and the node draws nothing (`null`), so its code is not needed by the grid at startup.
 /**
- * ✎ DOCUX L6-клієнт (контракт doc-ux-server): порожні обов'язкові входи КОЖНОЇ таблиці аркуша — з сервера, по всіх рядках.
- * Змонтована сітка публікує власну модель (сервер + миттєві правки); за незмонтовані таблиці публікує цей вузол —
- * лічильник «Submit», F8 і вкладка аркуша бачать увесь аркуш. Таблиця, чий перелік ще не прийшов чи не прочитався, —
- * «ще не перевірено» (рядок «Cannot submit…» каже про неї прямо).
+ * ✎ DOCUX L6 client (doc-ux-server contract): empty required inputs of EVERY table of the sheet - from the server, over all rows.
+ * A mounted grid publishes its own model (server + instant edits); for unmounted tables this node publishes -
+ * the "Submit" counter, F8 and the sheet tab see the whole sheet. A table whose list has not yet arrived or was not read is
+ * "not yet checked" (the "Cannot submit…" line says so directly).
  */
 export function RequiredInputsPublisher({
   documentId,
@@ -24,8 +24,8 @@ export function RequiredInputsPublisher({
   readonly tables: readonly DocumentTableDto[];
   readonly mounted: ReadonlySet<number>;
 }): null {
-  // ✎ perf-missing-inputs-panel: запити таблиць аркуша діляться ОДНИМ запитом документа за період (`getRequiredInputsFromDocument`);
-  // доти — по запиту на таблицю (doc 96 ~83 на період).
+  // ✎ perf-missing-inputs-panel: the sheet's table requests share ONE document request per period (`getRequiredInputsFromDocument`);
+  // before - one request per table (doc 96 ~83 per period).
   const queryClient = useQueryClient();
   const required = useQueries({
     queries: tables.map((table) => ({
@@ -33,8 +33,8 @@ export function RequiredInputsPublisher({
       queryFn: () => getRequiredInputsFromDocument(queryClient, documentId, periodKey, table.tableInstanceId),
       retry: false,
       staleTime: 30_000,
-      // Повернення у вікно (з Excel) інакше перечитувало б перелік.
-      // Свіжість після правки дає `refreshRequiredInputsAfterSave`, а не фокус вікна.
+      // Returning to the window (from Excel) would otherwise re-read the list.
+      // Freshness after an edit is given by `refreshRequiredInputsAfterSave`, not by window focus.
       refetchOnWindowFocus: false,
     })),
   });
@@ -45,7 +45,7 @@ export function RequiredInputsPublisher({
     tables.forEach((table, index) => {
       if (mounted.has(table.tableInstanceId)) return;
       const raw = required[index]?.data;
-      // Відповідь без очікуваної форми (старший сервер, заглушка) — «не перевірено», а не збій сторінки.
+      // A response without the expected shape (older server, stub) - "not checked", not a page failure.
       const data = raw !== null && raw !== undefined && Array.isArray(raw.cells) ? raw : undefined;
       if (data === undefined) {
         unknown += 1;
@@ -68,11 +68,11 @@ export function RequiredInputsPublisher({
           columnIndex: 0,
         })),
       });
-      // ✎ Сервер обрізав перелік (стеля відповіді) — таблицю перевірено не до кінця: рядок «Cannot submit…» це каже.
+      // ✎ The server truncated the list (response ceiling) - the table was not checked to the end: the "Cannot submit…" line says so.
       if (data.truncated) unknown += 1;
     });
     publishUnmountedTables(unknown);
-    // `required` — масив нового посилання щорендеру; підпис — час даних кожного запиту.
+    // `required` is an array, a new reference every render; the stamp is the data time of each request.
   }, [requiredSignature, mountedSignature, tables, periodKey]);
   useEffect(() => () => publishUnmountedTables(0), []);
 

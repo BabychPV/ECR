@@ -6,16 +6,16 @@ import { SmtpSettingsPanel } from '@/features/notifications/SmtpSettingsPanel';
 import { testTheme } from '@/test/render';
 
 /**
- * SMTP: помилки біля поля, а не лише тостом (ent6 S1, `SaveSmtpSettingsHandler`).
+ * SMTP: errors next to the field, not only as a toast (ent6 S1, `SaveSmtpSettingsHandler`).
  *
- * ⛔ Заради чого файл: (1) пароль без шифрування сервер відхиляє (`smtpPasswordNeedsTls`) — поле
- * шифрування каже це ДО збереження, з `aria-invalid`; (2) відмова «введіть пароль ще раз»
- * (`smtpPasswordReentryRequired`) переводить фокус у поле пароля — тост зникає, а читач екрана
- * інакше не знає, де виправляти.
+ * ⛔ What the file is for: (1) a password without encryption is rejected by the server (`smtpPasswordNeedsTls`) — the encryption
+ * field says so BEFORE saving, with `aria-invalid`; (2) the refusal "enter the password again"
+ * (`smtpPasswordReentryRequired`) moves focus to the password field — the toast disappears, and a screen reader user
+ * otherwise does not know where to fix it.
  *
- * Мутаційні докази (лише локально): без `error=` у полі шифрування — тест 1 червоний; без умови
- * `authMode === 'Password'` — тест 2 червоний; без `useEffect` фокуса або без `aria-invalid`/
- * `aria-describedby` у `PasswordInput` (Mantine сам їх внутрішньому полю не ставить) — тест 3 червоний.
+ * Mutation proofs (local only): without `error=` on the encryption field — test 1 is red; without the
+ * `authMode === 'Password'` condition — test 2 is red; without the focus `useEffect` or without `aria-invalid`/
+ * `aria-describedby` in `PasswordInput` (Mantine does not set them on the inner field itself) — test 3 is red.
  */
 
 const stored = {

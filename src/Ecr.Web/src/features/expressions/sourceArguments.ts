@@ -1,38 +1,38 @@
 /**
- * ✎ hse400-direct-ref P1 (AC-5, людина 30.11: «через селект в редакторі»): вибір аргументів `DOCVALUE('HSE400', таблиця, рядок)`
- * у наявних автодоповненнях — формул шаблону (`completion.ts`) і скриптів методологій (`scriptCompletion.ts`).
+ * ✎ hse400-direct-ref P1 (AC-5, human 30.11: "via a select in the editor"): choosing the arguments of `DOCVALUE('HSE400', table, row)`
+ * in the existing autocompletions — of template formulas (`completion.ts`) and methodology scripts (`scriptCompletion.ts`).
  *
- * ⛔ Чиста функція без Monaco (як `completion.ts`): перевіряється без редактора. Перелік — із сервера
- * (`ExpressionMetadataDto.sources`: шаблони з одним документом на проєкт → таблиці поточної версії → рядки), тож редактор
- * пропонує рівно те, що прийме перевірка (`expr.sourceTemplateUnknown` / `sourceTableUnknown` / `sourceRowUnknown`).
+ * ⛔ A pure function without Monaco (like `completion.ts`): tested without the editor. The list comes from the server
+ * (`ExpressionMetadataDto.sources`: templates with one document per project → tables of the current version → rows), so the editor
+ * offers exactly what the check will accept (`expr.sourceTemplateUnknown` / `sourceTableUnknown` / `sourceRowUnknown`).
  */
 
-/** Шаблон-джерело з таблицями поточної версії. */
+/** Source template with the tables of the current version. */
 export interface SourceTemplateOption {
   readonly code: string;
   readonly tables: readonly { readonly code: string; readonly rows: readonly string[] }[];
 }
 
-/** Аргумент `DOCVALUE`, усередині рядкового літерала якого стоїть курсор. */
+/** The `DOCVALUE` argument inside whose string literal the cursor sits. */
 export interface SourceArgument {
-  /** 0 — шаблон, 1 — таблиця, 2 — рядок. */
+  /** 0 — template, 1 — table, 2 — row. */
   readonly index: 0 | 1 | 2;
-  /** Уже набрана частина коду. */
+  /** The part of the code already typed. */
   readonly typed: string;
-  /** Шаблон (перший літерал), коли курсор далі за ним. */
+  /** Template (the first literal), when the cursor is past it. */
   readonly template?: string | undefined;
-  /** Таблиця (другий літерал), коли курсор у третьому аргументі. */
+  /** Table (the second literal), when the cursor is in the third argument. */
   readonly table?: string | undefined;
 }
 
-/** Ім'я функції — те саме, що `SourceDocumentForms.Name` сервера. */
+/** Function name — the same as the server's `SourceDocumentForms.Name`. */
 export const SourceValueFunction = 'DOCVALUE';
 
 /**
- * Аргумент `DOCVALUE(…)` під курсором; `null` — курсор не в рядковому літералі аргументу або попередній аргумент не
- * літерал (обчислену таблицю редактор не знає — рядків не пропонує).
+ * The `DOCVALUE(…)` argument under the cursor; `null` — the cursor is not in the argument's string literal or the previous argument is not
+ * a literal (the editor does not know a computed table — it offers no rows).
  *
- * @param before Текст зліва від курсора.
+ * @param before Text to the left of the cursor.
  */
 export function sourceArgumentAt(before: string): SourceArgument | null {
   const call = /DOCVALUE\s*\(/gi;
@@ -69,7 +69,7 @@ export function sourceArgumentAt(before: string): SourceArgument | null {
   }
 }
 
-/** Коди для аргументу: шаблони, таблиці обраного шаблону або рядки обраної таблиці, що починаються з набраного. */
+/** Codes for the argument: templates, tables of the chosen template or rows of the chosen table, starting with what was typed. */
 export function sourceArgumentOptions(
   argument: SourceArgument,
   sources: readonly SourceTemplateOption[] | undefined,

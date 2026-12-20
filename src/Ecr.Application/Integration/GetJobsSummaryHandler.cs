@@ -36,7 +36,7 @@ public sealed class GetJobsSummaryHandler(
     {
         var userId = currentUser.UserId
                      ?? throw new AccessDeniedException(
-                         "ECR-AUTH-0401", "Потрібна автентифікація.",
+                         "ECR-AUTH-0401", "Authentication required.",
                          new Dictionary<string, object?>
                          {
                              ["messageKey"] = "err.ECR-AUTH-0401.anonymous",

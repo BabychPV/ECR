@@ -7,10 +7,10 @@ import { loadCatalog } from '@/shared/i18n';
 import { SheetActions } from '../SheetActions';
 
 /**
- * A2-08: відмову погодження `403 ECR-ACCS-0403` панель показує з НАЗВОЮ
- * аркуша, а не тим реченням, яке сервер склав з id («Sheet 42 …»).
+ * A2-08: the approval refusal `403 ECR-ACCS-0403` is shown by the panel with the sheet
+ * NAME, not the sentence the server composed from the id ("Sheet 42 …").
  *
- * ⚠ Перевіряє проводку `decide.onError` → `showSheetError`; сам текст —
+ * ⚠ Checks the wiring `decide.onError` → `showSheetError`; the text itself -
  * `sheetDenial.test.ts`.
  */
 
@@ -55,7 +55,7 @@ beforeAll(async () => {
           headers: { 'Content-Type': 'application/json', ETag: '"public-en-1"' },
         });
       }
-      // ✎ PB2-P2-2: кнопки показує відповідь сервера; 403 нижче — відмова, що настала вже після неї (гонитва).
+            // ✎ PB2-P2-2: the buttons are shown by the server response; the 403 below is a refusal that came after it (a race).
       if (url.includes('/approver-edit')) return json({ canApproverEdit: true });
       if (url.includes('/api/v1/me')) return json(Me);
       if (url.includes('/recall?')) return json({ canRecall: false });
@@ -80,8 +80,8 @@ beforeAll(async () => {
   );
   await loadCatalog('en', 'public');
 
-  // ⚠ Прогрів lazy-діалогу (як `SourceEventsTab.lazy.test.tsx`): перший імпорт
-  // чанка під навантаженням повного прогону інакше з'їдав таймаут findBy.
+    // ⚠ Warm-up of the lazy dialog (like `SourceEventsTab.lazy.test.tsx`): the first import
+    // of the chunk under the load of a full run would otherwise eat the findBy timeout.
   await import('@/shared/ui/ConfirmModal');
   await import('../sheetDenial');
 });

@@ -5,9 +5,9 @@ import { CellChangesTable, auditDeltaText, type CellChange } from '@/features/au
 import { testTheme } from '@/test/render';
 
 /**
- * UI-38 (макет `docs/design/hybrid/screens-ops.js` `/admin/audit`): журнал читається як історія —
- * старе значення закреслене → нове, Δ для числа, «new» для першого значення, походження словом і
- * піктограмою, пізня правка позначена.
+ * UI-38 (mockup `docs/design/hybrid/screens-ops.js` `/admin/audit`): the journal reads as a history —
+ * the old value struck through → the new one, Δ for a number, «new» for the first value, the origin as a word and
+ * an icon, a late edit marked.
  */
 
 const Change: CellChange = {
@@ -62,14 +62,14 @@ describe('CellChangesTable: Was → becomes', () => {
     const [row] = show([Change]);
     const cell = (row as HTMLElement).querySelector('[data-audit-was-becomes]') as HTMLElement;
 
-    // ⛔ Мутація «прибрати td=line-through» — старе значення не закреслене.
+    // ⛔ Mutation «remove td=line-through» — the old value is not struck through.
     const was = within(cell).getByText('53.1771');
     expect(was.getAttribute('data-audit-was')).toBe('');
     expect(getComputedStyle(was).textDecoration).toContain('line-through');
     expect(within(cell).getByText('54.2').getAttribute('data-audit-becomes')).toBe('');
-    // ⛔ Мутація «Δ = було − стало» дає «-1.0229».
+    // ⛔ Mutation «Δ = was − became» gives «-1.0229».
     expect(cell.querySelector('[data-audit-delta]')?.textContent).toBe('⟦audit.delta⟧+1.0229');
-    // Порядок для читалки: «Was 53.1771 Becomes 54.2».
+    // Order for the screen reader: «Was 53.1771 Becomes 54.2».
     expect(cell.textContent).toBe('⟦import.was⟧53.1771⟦import.becomes⟧54.2⟦audit.delta⟧+1.0229');
   });
 
@@ -100,7 +100,7 @@ describe('CellChangesTable: Was → becomes', () => {
     expect(origin(rows[0]).textContent).toBe('⟦audit.originLabel.Import⟧');
     expect(origin(rows[0]).querySelector('svg')).not.toBeNull();
     expect(origin(rows[1]).textContent).toBe('⟦audit.originLabel.Recalculation⟧');
-    // ⛔ Невідоме серверу значення не ховається за чужим словом: журнал — доказ.
+    // ⛔ A value unknown to the server is not hidden behind someone else's word: the journal is evidence.
     expect(origin(rows[2]).textContent).toBe('Collector');
     expect(origin(rows[2]).querySelector('svg')).toBeNull();
   });
@@ -108,7 +108,7 @@ describe('CellChangesTable: Was → becomes', () => {
   it('пізня правка — позначка Late з поясненням; звичайна — порожньо', () => {
     const [late, plain] = show([{ ...Change, isLateEdit: true }, { ...Change, rowKey: 'R2' }]);
 
-    // ⛔ Мутація «прибрати гілку isLateEdit» лишає рядок без позначки.
+    // ⛔ Mutation «remove the isLateEdit branch» leaves the row without a marker.
     const mark = (late as HTMLElement).querySelector('[data-audit-late]') as HTMLElement;
     expect(mark.textContent).toBe('⟦audit.lateMark⟧');
     expect(mark.getAttribute('title')).toBe('⟦audit.lateHint⟧');

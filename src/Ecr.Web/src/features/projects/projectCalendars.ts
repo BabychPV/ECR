@@ -2,10 +2,10 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
 import type { PeriodCalendarDto } from '@/api/types';
 
-/** Скільки календарів іде одночасно — та сама межа, що й у `useProjectCalendars` (N4-08). */
+/** How many calendars run at once — the same limit as in `useProjectCalendars` (N4-08). */
 const Concurrency = 4;
 
-/** Календарі проєктів пачками по {@link Concurrency}; відмова одного — `undefined` для нього, а не відмова всіх. */
+/** Project calendars in batches of {@link Concurrency}; a failure of one — `undefined` for it, not a failure of all. */
 export async function fetchCalendars(projectIds: readonly number[]): Promise<(PeriodCalendarDto | undefined)[]> {
   const result: (PeriodCalendarDto | undefined)[] = [];
   for (let start = 0; start < projectIds.length; start += Concurrency) {
@@ -20,16 +20,16 @@ export async function fetchCalendars(projectIds: readonly number[]): Promise<(Pe
 }
 
 /**
- * ✎ g1/g3 (макет 08.11): календарі ВСІХ видимих проєктів для переліку документів — роки фільтра «Year» і стан
- * періоду в смузі 12 місяців. Один запит-обгортка замість `useQueries`/`useProjectCalendars`: маршрут DocumentsPage
- * стоїть біля межі `D-132` (250 КБ gzip), а модуль `periodStates` тягнув би форматування дат, якого тут не треба
- * (`useQueries` теж не влазить: +1 КБ, перевірено 09.11).
+ * ✎ g1/g3 (layout 08.11): calendars of ALL visible projects for the document list — the "Year" filter years and the
+ * period state in the 12-month strip. One wrapper query instead of `useQueries`/`useProjectCalendars`: the DocumentsPage route
+ * is near the `D-132` limit (250 KB gzip), and the `periodStates` module would pull in date formatting that is not needed here
+ * (`useQueries` does not fit either: +1 KB, checked 09.11).
  *
- * ✎ g1 (приймання 09.11, P3): рамка смуги — поточний період проєкту (`isCurrent`, D-77), той самий, що в шапці
- * проєкту. ⛔ Корінь розбіжності: обгортка кешується під ВЛАСНИМ ключем зі `staleTime` 60 с, а «Pin current
- * period…», Reopen, Activate оновлюють календар під ключем `['periods', id]` (шапка проєкту, Periods, Settings) —
- * і перелік документів ще хвилину обводив старий поточний період. Тепер для кожного проєкту береться СВІЖІШИЙ із
- * двох: календар `['periods', id]`, якщо його оновлено після обгортки, інакше — з обгортки.
+ * ✎ g1 (acceptance 09.11, P3): the strip frame is the project's current period (`isCurrent`, D-77), the same as in the project
+ * header. ⛔ Root of the discrepancy: the wrapper is cached under its OWN key with `staleTime` 60 s, while "Pin current
+ * period…", Reopen, Activate update the calendar under the key `['periods', id]` (project header, Periods, Settings) —
+ * and the document list still outlined the old current period for a minute. Now for each project the FRESHER of
+ * the two is taken: the calendar `['periods', id]` if updated after the wrapper, otherwise the wrapper's.
  */
 export function useCalendarsOf(projectIds: readonly number[]): readonly (PeriodCalendarDto | undefined)[] {
   const queryClient = useQueryClient();

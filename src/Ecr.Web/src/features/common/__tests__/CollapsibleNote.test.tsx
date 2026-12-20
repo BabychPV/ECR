@@ -7,8 +7,8 @@ import { CollapsibleNote, noteStorageKey, readNoteCollapsed } from '@/features/c
 import { testTheme } from '@/test/render';
 
 /**
- * ✎ fg6 (людина 08.11: «ця частина не має займати все вікно і має мати можливість згортатися»): пояснення
- * згортається, згорнуте показує один рядок підсумку, вибір пам'ятається на людину, а без сховища сторінка працює.
+ * ✎ fg6 (human 08.11: "this part must not take up the whole window and must be collapsible"): the note
+ * collapses, collapsed it shows one summary line, the choice is remembered per person, and without storage the page works.
  */
 
 function show(): void {
@@ -40,7 +40,7 @@ describe('CollapsibleNote (fg6)', () => {
     await user.click(toggle);
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
     expect(screen.getByText('Details text').hidden).toBe(true);
-    // ⛔ Мутація «не писати в сховище» дає тут null.
+    // ⛔ The mutation "do not write to storage" gives null here.
     expect(readNoteCollapsed(noteStorageKey('t', undefined))).toBe(true);
   });
 

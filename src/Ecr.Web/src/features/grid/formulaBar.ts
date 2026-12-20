@@ -6,77 +6,77 @@ import type { FocusedCell } from './selection';
 import type { TotalsEdit } from './gridTotals';
 
 /**
- * Що показує рядок формули для комірки під курсором (`UI-08`).
+ * What the formula bar shows for the cell under the cursor (`UI-08`).
  *
- * ⛔ Вираз береться з контракту зрізу, а не вигадується: `ColumnDto.expression`
- * (UI-25, B4; `Ecr.Application/Documents/Dto/TableSliceDto.cs`). Сервер віддає
- * `null`, коли формули немає або хоч одне посилання в ній читачеві не видне, —
- * тоді рядок формули каже це прямо (`grid.formulaBarNoExpression`), замість
- * показати правдоподібний текст. ✎ 05.11 (HSE401, людина «не бачу формул»):
- * поле в зрізі було, але сюди не доходило - тепер читається напряму.
+ * ⛔ The expression is taken from the slice contract, not made up: `ColumnDto.expression`
+ * (UI-25, B4; `Ecr.Application/Documents/Dto/TableSliceDto.cs`). The server returns
+ * `null` when there is no formula or at least one reference in it is not visible to the reader —
+ * then the formula bar says so directly (`grid.formulaBarNoExpression`), instead of
+ * showing plausible text. ✎ 05.11 (HSE401, human "I don't see the formulas"):
+ * the field was in the slice but did not reach here - now it is read directly.
  *
- * ⚠ Модуль ЧИСТИЙ і не знає ні про RevoGrid, ні про React: він дістає комірку
- * за індексами з тих самих масивів, які сітка отримала пропсами. Арифметики
- * «мінус колонка підпису» тут немає навмисно — індекс колонки береться з
- * `columns[i].prop`, тобто з того самого опису, яким RevoGrid і нумерує
- * колонки; колонка підпису просто не має коду в зрізі й дає `null`.
+ * ⚠ The module is PURE and knows nothing about RevoGrid or React: it picks the cell
+ * by indices from the same arrays the grid received as props. There is deliberately no arithmetic
+ * "minus the label column" here — the column index is taken from
+ * `columns[i].prop`, i.e. from the same description by which RevoGrid numbers
+ * the columns; the label column simply has no code in the slice and gives `null`.
  */
 
-/** Комірка під курсором, як її показує рядок формули. */
+/** The cell under the cursor, as the formula bar shows it. */
 interface FormulaBarModel {
   readonly rowKey: string;
-  /** Підпис рядка з моделі сітки (`rowLabelOf`); без підпису — «row N» (`rowDisplayName`), не технічний ключ. */
+  /** Row label from the grid model (`rowLabelOf`); without a label — "row N" (`rowDisplayName`), not the technical key. */
   readonly rowLabel: string;
   readonly columnCode: string;
   readonly columnHeader: string;
-  /** Позначення одиниці колонки; `null` — безрозмірна. */
+  /** Column unit designation; `null` — dimensionless. */
   readonly unitSymbol: string | null;
-  /** Чи це обчислювана комірка (`Formula`/`Calculated`). */
+  /** Whether this is a computed cell (`Formula`/`Calculated`). */
   readonly isCalculated: boolean;
-  /** Текст виразу; `null` — невідомий (див. коментар модуля). */
+  /** Expression text; `null` — unknown (see the module comment). */
   readonly expression: string | null;
-  /** Значення комірки в канонічному записі; порожній рядок — не заповнено. */
+  /** Cell value in canonical form; an empty string — not filled. */
   readonly value: string;
   /**
-   * ✎ DOCUX (живий прохід 27.11): те, що показує САМА комірка, коли запис — не текст для людини (довідникова комірка
-   * `Lookup` зберігає id запису: «7», а на екрані «Generator»). `null` — показ збігається із записом.
+   * ✎ DOCUX (live pass 27.11): what the cell ITSELF shows when the record is not human text (a reference cell
+   * `Lookup` stores the record id: "7", while the screen shows "Generator"). `null` — the display matches the record.
    */
   readonly valueLabel: string | null;
 }
 
-/** Звідки рядок формули бере комірку. */
+/** Where the formula bar gets the cell from. */
 interface FormulaBarInput {
   readonly slice: TableSliceDto;
-  /** Колонки, які отримала сітка, — у тому самому порядку, у якому вона їх нумерує. */
+  /** The columns the grid received, in the same order in which it numbers them. */
   readonly columns: readonly { readonly prop?: string | number }[];
-  /** Моделі рядків, які отримала сітка (`gridRows`). */
+  /** The row models the grid received (`gridRows`). */
   readonly rows: readonly Record<string, unknown>[];
-  /** Ім'я властивості моделі, під яким лежить підпис рядка. */
+  /** The name of the model property under which the row label lies. */
   readonly labelProp: string;
   readonly focus: FocusedCell | null;
-  /** Незбережені правки зрізу, ключ — `rowKey:columnCode`. */
+  /** Unsaved edits of the slice, key — `rowKey:columnCode`. */
   readonly pending?: ReadonlyMap<string, TotalsEdit>;
-  /** Тексти виразів за кодом колонки — ззовні; порожня, доки сервер їх не віддає. */
+  /** Expression texts by column code — from outside; empty until the server returns them. */
   readonly expressionByColumnCode?: ReadonlyMap<string, string>;
   /**
-   * ✎ DOCUX: показ значення комірки ТИМ САМИМ правилом, що й шаблон комірки сітки (`lookupCellDisplay` для `Lookup`);
-   * `null` — колонка показує запис як є.
+   * ✎ DOCUX: showing the cell value by THE SAME rule as the grid cell template (`lookupCellDisplay` for `Lookup`);
+   * `null` — the column shows the record as is.
    */
   readonly displayOf?: (columnCode: string, value: unknown) => string | null;
 }
 
 /**
- * Тип колонки, чия комірка обчислюється, а не вводиться.
+ * Type of a column whose cell is computed, not entered.
  *
- * ⚠ Ті самі два імені, що й у `permissions.decide` (`CalculatedCell`) і
- * `cellValue.NumericColumnTypes`: `Formula` — вираз шаблону, `Calculated` —
- * вихід методології. Для оператора різниці немає — комірку не вводять.
+ * ⚠ The same two names as in `permissions.decide` (`CalculatedCell`) and
+ * `cellValue.NumericColumnTypes`: `Formula` — a template expression, `Calculated` —
+ * a methodology output. For the operator there is no difference — the cell is not entered.
  */
 function isCalculatedColumn(dataType: string): boolean {
   return dataType === 'Formula' || dataType === 'Calculated';
 }
 
-/** Власний підпис рядка з моделі сітки; `null` — підпису немає (порожній або це сам технічний ключ). */
+/** The row's own label from the grid model; `null` — no label (empty or it is the technical key itself). */
 function labelOf(value: unknown, rowKey: string): string | null {
   if (typeof value !== 'string') return null;
   const label = value.trim();
@@ -84,8 +84,8 @@ function labelOf(value: unknown, rowKey: string): string | null {
 }
 
 /**
- * Комірка під курсором; `null` — курсора немає, він поза межами зрізу або
- * стоїть у службовій колонці (підпис рядка), у якої коду в зрізі немає.
+ * The cell under the cursor; `null` — there is no cursor, it is outside the slice or
+ * stands in a service column (row label) that has no code in the slice.
  */
 export function formulaBarModel(input: FormulaBarInput): FormulaBarModel | null {
   const { slice, columns, rows, labelProp, focus } = input;
@@ -102,35 +102,35 @@ export function formulaBarModel(input: FormulaBarInput): FormulaBarModel | null 
   const model = rows[focus.rowIndex];
   if (row === undefined || model === undefined) return null;
 
-  // ⚠ Незбережена правка перекриває модель: RevoGrid тримає введене у власній
-  // копії рядка, тож `rows` про щойно набране число ще не знає, а рядок
-  // формули, який показує старе значення комірки з курсором, — це підказка,
-  // що суперечить тому, що людина щойно набрала.
+  // ⚠ An unsaved edit overrides the model: RevoGrid keeps the typed input in its own
+  // copy of the row, so `rows` does not yet know about the number just typed, and a formula
+  // bar showing the old value of the cell with the cursor is a hint
+  // that contradicts what the person has just typed.
   const edit = input.pending?.get(cellKey(row.rowKey, columnCode));
   const value = edit === undefined ? model[columnCode] : edit.value;
 
   return {
     rowKey: row.rowKey,
-    // p3-1110: динамічний рядок підпису не має, і модель сітки несе замість нього ключ (hex GUID, `rowLabelOf`) —
-    // рядок під «Freeze columns» показував «cd2384a26a4b… · Mass Value». Тепер — те саме правило, що й j6 (`rowDisplayName`).
+    // p3-1110: a dynamic row has no label, and the grid model carries a key instead (hex GUID, `rowLabelOf`) —
+    // the line under "Freeze columns" showed "cd2384a26a4b… · Mass Value". Now — the same rule as j6 (`rowDisplayName`).
     rowLabel: labelOf(model[labelProp], row.rowKey) ?? rowDisplayName(slice, row.rowKey),
     columnCode,
     columnHeader: column.header,
     unitSymbol: column.unitSymbol,
     isCalculated: isCalculatedColumn(column.dataType),
-    // UI-25 (B4): вираз приходить у зрізі (`ColumnDto.expression`; сервер віддає `null`, коли формули немає або
-    // посилання в ній читачеві не видне). Явна мапа - лише перекриття для тестів і майбутніх джерел.
+    // UI-25 (B4): the expression arrives in the slice (`ColumnDto.expression`; the server returns `null` when there is no formula or
+    // a reference in it is not visible to the reader). The explicit map is only an override for tests and future sources.
     expression: input.expressionByColumnCode?.get(columnCode) ?? column.expression ?? null,
 
-    // ⛔ `cellText`, а не `cellDisplay`: рядок формули показує ЗАПИС значення,
-    // як поле вводу в Excel, — без групування розрядів і без доповнення
-    // нулями до масштабу колонки. Формат показу лишається в самій комірці.
+    // ⛔ `cellText`, not `cellDisplay`: the formula bar shows the value's RECORD,
+    // like Excel's input field — without digit grouping and without padding
+    // with zeros to the column scale. The display format stays in the cell itself.
     value: cellText(value),
     valueLabel: labelOfValue(input.displayOf?.(columnCode, value) ?? null, cellText(value)),
   };
 }
 
-/** Показ комірки, якщо він відрізняється від запису (`Lookup`: назва запису замість id); інакше `null`. */
+/** Cell display, if it differs from the record (`Lookup`: the record name instead of the id); otherwise `null`. */
 function labelOfValue(display: string | null, text: string): string | null {
   const label = display?.trim() ?? '';
   return label.length === 0 || label === text ? null : label;

@@ -3,11 +3,11 @@ import type { CellConflictDto } from '@/api/types';
 import { conflictAuthor } from '../ConflictPanel';
 
 /**
- * AN-115: хто зробив чужу правку в діалозі конфлікту.
+ * AN-115: who made someone else's edit in the conflict dialog.
  *
- * ⛔ Імпорт книги Excel — правка людини: сервер тепер дає її ім'я, і панель показує його, а не
- * «system». Перерахунок, інтеграція, міграція — «Система» словом мови інтерфейсу, а не технічне
- * `system` із відповіді сервера.
+ * ⛔ An Excel workbook import is a human edit: the server now provides its name, and the panel shows it instead of
+ * "system". Recalculation, integration, migration - "System" as a word in the UI language, not the technical
+ * `system` from the server response.
  */
 
 const Base: CellConflictDto = {

@@ -3,34 +3,34 @@ import { apiFetch, EcrApiError } from '@/api/client';
 import { lastSavedAtOf } from '../issues/savedEdits';
 import type { DocumentCalcStatus } from './calcStatusModel';
 
-/** Вікно очікування задачі правки після першої швидкої частини (`FastAwaitAfterSaveMs`) — кожні 3 с. */
+/** Wait window for the edit job after the first fast part (`FastAwaitAfterSaveMs`) — every 3 s. */
 export const CalcStatusPollMs = 3_000;
 
 /**
- * ✎ fx-calc-issues-ui-1213 AC-3 (тестер b67: проблема з'являлась через 7,5 с, ціль ≤ 5 с; рішення людини 13.12): поки задача
- * в черзі чи рахується (стан сервера: переживає перезавантаження, видно чужі й нічні задачі) — кожну 1 с; одна ітерація
- * опитування з 3 с давала до 3 с зайвого чекання після кінця прогону.
+ * ✎ fx-calc-issues-ui-1213 AC-3 (tester b67: the problem appeared after 7.5 s, target ≤ 5 s; human decision 13.12): while a job
+ * is queued or running (server state: survives reload, foreign and night jobs are visible) — every 1 s; one polling
+ * iteration of 3 s gave up to 3 s of extra waiting after the run ended.
  */
 export const CalcStatusActivePollMs = 1_000;
 
-/** Скільки після збереження вікно очікування задачі правки опитує щосекунди (задача стає видимою через вікно злиття сервера). */
+/** For how long after saving the edit-job wait window polls every second (the job becomes visible after the server merge window). */
 export const FastAwaitAfterSaveMs = 10_000;
 
 /**
- * Поки результати застарілі — раз на 15 с: тихий автоперерахунок після правки (Q2) ставить задачу з вікном злиття
- * (`CalculationTrigger.EditDebounce`, 3 с з integ-issues-stale-header-2; доти 20 с), і чип має показати «Queued / Recalculating»
- * без дії людини.
+ * While results are stale — every 15 s: the quiet auto-recalculation after an edit (Q2) queues a job with a merge window
+ * (`CalculationTrigger.EditDebounce`, 3 s since integ-issues-stale-header-2; before that 20 s), and the chip must show "Queued / Recalculating"
+ * without human action.
  */
 export const CalcStatusStalePollMs = 15_000;
 
 /**
- * Ключ — ПІД префіксом картки `['document', id, період]`: перерахунок на завершенні вже скидає цей префікс
- * (`SheetActions`), тож чип оновлюється без окремої проводки.
+ * The key is UNDER the card prefix `['document', id, period]`: recalculation on completion already resets this prefix
+ * (`SheetActions`), so the chip updates without separate wiring.
  */
 export const calcStatusKey = (documentId: number, periodKey: number) =>
   ['document', documentId, periodKey, 'calc-status'] as const;
 
-/** `GET /documents/{id}/calc-status` — без кешу браузера (`no-store`, як і сервер). */
+/** `GET /documents/{id}/calc-status` — without browser cache (`no-store`, like the server). */
 export function getCalcStatus(documentId: number, periodKey: number): Promise<DocumentCalcStatus> {
   const query = new URLSearchParams({ periodKey: String(periodKey) });
 
@@ -38,28 +38,28 @@ export function getCalcStatus(documentId: number, periodKey: number): Promise<Do
 }
 
 /**
- * ✎ integ-issues-stale-header AC-1 (тестер b48 issues-fresh): скільки після збереження комірок чип опитує `calc-status`, навіть
- * якщо відповідь «актуально, задач немає». Задачу автоперерахунку сервер ставить ПІСЛЯ проходу формул правки, а частину
- * «застарілість» віддає з кешу 4 с (`GetDocumentCalcStatusHandler.CacheLifetime`) — перший запит після збереження ще бачить
- * «актуально». Доти опитування на цьому зупинялося, задача правки проходила непомітно, і шапка, Issues й «Recalculating…»
- * лишались старими до F5.
+ * ✎ integ-issues-stale-header AC-1 (tester b48 issues-fresh): for how long after saving cells the chip polls `calc-status` even
+ * if the answer is "up to date, no jobs". The server queues the auto-recalculation job AFTER the formula pass of the edit, and the "staleness"
+ * part comes from a 4 s cache (`GetDocumentCalcStatusHandler.CacheLifetime`) — the first request after saving still sees
+ * "up to date". Before, polling stopped there, the edit job passed unnoticed, and the header, Issues and "Recalculating…"
+ * stayed old until F5.
  */
 export const AwaitRecalcAfterSaveMs = 20_000;
 
 /**
- * ✎ fx-ux-b48-meds AC-1: задачі автоперерахунку, за якими стежить `settle` (див. `followAutoRun` у `useCellPatch`), — для них чип не
- * опитує `calc-status`. Запис живе, поки йде стеження; при збої стеження знімається, і чип повертається до опитування.
+ * ✎ fx-ux-b48-meds AC-1: auto-recalculation jobs followed by `settle` (see `followAutoRun` in `useCellPatch`) — for them the chip does not
+ * poll `calc-status`. The entry lives while following; on a following failure it is removed and the chip returns to polling.
  */
 export const followedAutoRuns = new Set<string>();
 
 /**
- * ✎ integ-fx-grid-requests AC-1: вікно очікування задачі правки (`AwaitRecalcAfterSaveMs`) закривається, щойно побачено задачу
- * ПІСЛЯ цього збереження (далі — за задачами й застарілістю), а в документі, який ще жодного разу не рахувався
- * (`calculatedAt === null`: методологій немає чи прогону не було), не відкривається взагалі — раніше кожна правка
- * коштувала ~7 зайвих `GET calc-status` за 20 с.
+ * ✎ integ-fx-grid-requests AC-1: the edit-job wait window (`AwaitRecalcAfterSaveMs`) closes as soon as a job is seen
+ * AFTER this save (further — by jobs and staleness), and in a document never yet calculated
+ * (`calculatedAt === null`: no methodologies or no run yet) it does not open at all — before, each edit
+ * cost ~7 extra `GET calc-status` in 20 s.
  *
- * @param jobSeenFor Момент збереження, після якого вже бачили задачу (`null` — ні).
- * @returns Інтервал опитування `calc-status`; `false` — не опитувати.
+ * @param jobSeenFor The moment of the save after which a job was already seen (`null` — none).
+ * @returns The `calc-status` polling interval; `false` — do not poll.
  */
 export function calcStatusPollMs(
   data: DocumentCalcStatus | undefined,
@@ -68,8 +68,8 @@ export function calcStatusPollMs(
   now: number,
   jobSeenFor: number | null = null,
 ): number | false {
-  // ✎ fx-ux-b48-meds AC-1: усі задачі, що йдуть, веде довгий запит `…/jobs/{id}/settle` (сервер чекає кінця й віддає стан) —
-  // опитування `calc-status` щосекунди для них дублювало б його (≈ 3-4 зайві запити на правку). Кінець задачі кладе стан у кеш.
+  // ✎ fx-ux-b48-meds AC-1: all running jobs are followed by the long request `…/jobs/{id}/settle` (the server waits for the end and returns the state) —
+  // polling `calc-status` every second for them would duplicate it (≈ 3-4 extra requests per edit). The end of a job puts the state into the cache.
   if (!localActive && data?.activeJobs.length && data.activeJobs.every((job) => followedAutoRuns.has(job.jobId))) return false;
   if (localActive || (data?.activeJobs.length ?? 0) > 0) return CalcStatusActivePollMs;
   const awaiting = savedAt !== null && now - savedAt < AwaitRecalcAfterSaveMs && jobSeenFor !== savedAt && data?.calculatedAt !== null;
@@ -77,28 +77,28 @@ export function calcStatusPollMs(
   return data?.resultsStale === true ? CalcStatusStalePollMs : false;
 }
 
-/** Документ → момент збереження, після якого `calc-status` уже показував задачу (`calcStatusPollMs`, `jobSeenFor`). */
+/** Document → the moment of the save after which `calc-status` already showed a job (`calcStatusPollMs`, `jobSeenFor`). */
 const jobSeenAfterSave = new Map<number, number>();
 
 /**
- * ✎ perf phase 2: задачу правки побачено не через `calc-status`, а через `…/jobs/{id}/settle` (сервер дочекався її кінця) —
- * вікно `AwaitRecalcAfterSaveMs` для останнього збереження закривається, інакше чип ще 20 с опитував би «актуально» кожні 3 с.
+ * ✎ perf phase 2: the edit job was seen not through `calc-status` but through `…/jobs/{id}/settle` (the server waited for its end) —
+ * the `AwaitRecalcAfterSaveMs` window for the last save closes, otherwise the chip would poll "up to date" every 3 s for 20 s more.
  */
-/** Момент збереження, після якого задачу документа вже бачили (`null` — ні). */
+/** The moment of the save after which the document's job was already seen (`null` — no). */
 export function jobSeenAfterSaveOf(documentId: number): number | null {
   return jobSeenAfterSave.get(documentId) ?? null;
 }
 
 export function markRecalcSeenAfterSave(documentId: number, savedAt: number | null): void {
-  // ✎ огляд #1078 (4): лише збереження, чию задачу дочекались; новіше збереження чекає СВОЮ задачу.
+  // ✎ review #1078 (4): only the save whose job was awaited; a newer save waits for ITS job.
   if (savedAt !== null && savedAt === lastSavedAtOf(documentId)) jobSeenAfterSave.set(documentId, savedAt);
 }
 
 /**
- * ✎ огляд #1078 (3): стан розрахунку з відповіді, запит якої почався о `askedAt`, кладеться в кеш, лише якщо кеш не
- * оновився ПІСЛЯ старту цього запиту (опитування чипа, інший запит) — старіший знімок не перезаписує новіший.
+ * ✎ review #1078 (3): the calculation state from a response whose request began at `askedAt` is put into the cache only if the cache was not
+ * updated AFTER this request started (chip polling, another request) — an older snapshot does not overwrite a newer one.
  *
- * @returns Чи покладено.
+ * @returns Whether it was put.
  */
 export function setCalcStatusIfNotNewer(
   queryClient: QueryClient,
@@ -114,14 +114,14 @@ export function setCalcStatusIfNotNewer(
   return true;
 }
 
-/** ✎ DOCUX L4: стан розрахунку документа із сервера; опитується, поки є задача або результати застарілі. */
+/** ✎ DOCUX L4: the document's calculation state from the server; polled while there is a job or results are stale. */
 export function useDocumentCalcStatus(documentId: number, periodKey: number, localActive: boolean): DocumentCalcStatus | undefined {
   const query = useQuery({
     queryKey: calcStatusKey(documentId, periodKey),
     queryFn: () => getCalcStatus(documentId, periodKey),
     retry: false,
     refetchInterval: (state) => {
-      // ✎ ux-tester-b48-meds AC-5: сторінка видаленого документа (404) далі опитувала calc-status - документа немає, питати нічого.
+      // ✎ ux-tester-b48-meds AC-5: the page of a deleted document (404) kept polling calc-status - the document does not exist, nothing to ask.
       if (isGone(state.state.error)) return false;
       const data = validCalcStatus(state.state.data);
       const savedAt = lastSavedAtOf(documentId);
@@ -134,12 +134,12 @@ export function useDocumentCalcStatus(documentId: number, periodKey: number, loc
   return validCalcStatus(query.data);
 }
 
-/** `404 Not Found` від сервера: документа (чи періоду) немає - опитування безглузде. */
+/** `404 Not Found` from the server: the document (or period) does not exist - polling is pointless. */
 export function isGone(error: unknown): boolean {
   return error instanceof EcrApiError && error.problem.status === 404;
 }
 
-/** Відповідь без очікуваної форми (старший сервер, проксі, порожнє тіло) — «не знаємо»: працює запас із картки. */
+/** A response without the expected shape (older server, proxy, empty body) — "we do not know": the card fallback applies. */
 function validCalcStatus(data: DocumentCalcStatus | null | undefined): DocumentCalcStatus | undefined {
   return data !== null && data !== undefined && Array.isArray(data.activeJobs) && Array.isArray(data.staleMonths) ? data : undefined;
 }

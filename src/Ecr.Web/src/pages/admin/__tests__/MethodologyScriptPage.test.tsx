@@ -8,12 +8,12 @@ import { ScriptChangedMessageKey } from '@/features/methodologyScript/scriptEdit
 import { holdWrites, renderKeepMounted } from '@/test/closedDialogProbe';
 
 /**
- * F13c: сторінка редактора скрипта.
- *  • «Перезавантажити» повертає серверний текст і за ІДЕНТИЧНИХ даних, і не лишає прапорця, що дозволив би
- *    наступному фоновому оновленню затерти набране;
- *  • режим «лише читання» (опублікована версія; користувач без права правки) — редактор не редагується, кнопок
- *    «Зберегти» й «Редагувати як таблицю» немає;
- *  • «Застосувати» в діалозі таблиці вставляє літерал із коментарями й `1.0` БЕЗ серверного `format-const`.
+ * F13c: script editor page.
+ *  • «Reload» returns the server text even with IDENTICAL data, and leaves no flag that would allow
+ *    the next background refresh to overwrite what was typed;
+ *  • «read-only» mode (published version; user without edit right) — the editor is not editable, the buttons
+ *    «Save» and «Edit as table» are absent;
+ *  • «Apply» in the table dialog inserts a literal with comments and `1.0` WITHOUT the server `format-const`.
  */
 
 interface EditorProps {
@@ -160,23 +160,23 @@ afterEach(() => {
   cursorAt = 0;
 });
 
-// ⚠ Сторінка тягне ліниві модулі й кілька запитів: під навантаженням (повний набір, Windows) типова секунда `waitFor`/`findBy`
-// замала — тест падав лише в повному прогоні, в ізоляції проходив. Умови очікування ті самі, довший лише строк.
+// ⚠ The page pulls lazy modules and several requests: under load (full suite, Windows) the typical one-second `waitFor`/`findBy`
+// is too small — the test failed only in the full run, passed in isolation. The wait conditions are the same, only the timeout is longer.
 configure({ asyncUtilTimeout: 10_000 });
 
 describe('MethodologyScriptPage', { timeout: 30_000 }, () => {
   it('«Перезавантажити» за ідентичних даних повертає серверний текст і не лишає прапорця перезапису', async () => {
     const api = server();
     const view = show();
-    // Ідентична відповідь у проді зберігає посилання на кеш (structural sharing) — ефект за `script.data` тоді не
-    // спрацьовує. Тест робить це детермінованим, бо збіг об'єктів у jsdom не гарантований.
+    // An identical response in prod keeps the cache reference (structural sharing) — the effect on `script.data` then does not
+    // fire. The test makes this deterministic, because object identity in jsdom is not guaranteed.
     view.client.setQueryDefaults(scriptKeys.script(12), {
       structuralSharing: (previous, next) =>
         JSON.stringify(previous) === JSON.stringify(next) ? previous : next,
     });
     const area = await loaded();
 
-    // Правка → «Зберегти» → сервер: хеш не збігся → конфлікт.
+    // Edit → «Save» → server: hash did not match → conflict.
     fireEvent.change(area, { target: { value: 'var mine = 2;' } });
     fireEvent.click(await screen.findByText('⟦methodologies.save⟧'));
     await waitFor(() => {
@@ -188,7 +188,7 @@ describe('MethodologyScriptPage', { timeout: 30_000 }, () => {
 
     const before = api.scriptGets();
     fireEvent.click(reload);
-    // Відповідь ідентична кешу (той самий `hash`/`text`) — кеш не змінюється, але текст мусить стати серверним.
+    // The response is identical to the cache (same `hash`/`text`) — the cache does not change, but the text must become the server's.
     await waitFor(() => {
       expect(api.scriptGets()).toBeGreaterThan(before);
       expect(editor().value).toBe(ServerText);
@@ -197,7 +197,7 @@ describe('MethodologyScriptPage', { timeout: 30_000 }, () => {
       expect(screen.queryByTestId('script-conflict')).toBeNull();
     });
 
-    // Далі людина набирає; фонове оновлення кешу (інша вкладка зберегла) не повинно затерти набране.
+    // Then the person types; a background cache refresh (another tab saved) must not overwrite what was typed.
     fireEvent.change(editor(), { target: { value: 'var typing = 3;' } });
     act(() => {
       view.client.setQueryData(scriptKeys.script(12), {
@@ -220,14 +220,14 @@ describe('MethodologyScriptPage', { timeout: 30_000 }, () => {
     expect(screen.queryByText('⟦methodologies.save⟧')).toBeNull();
     expect(screen.queryByText('⟦methodologyScript.editConstTable⟧')).toBeNull();
     expect(screen.getByText('⟦methodologies.readOnly⟧')).toBeTruthy();
-    // Вкладки справа працюють і для читання.
+    // Tabs on the right work for reading too.
     expect(screen.getByText('⟦methodologyScript.tab.preview⟧')).toBeTruthy();
   });
 
   /**
-   * Сервер на перегляд версії рівня Module відповідає 422 `scriptPreviewModuleLevel`: вкладку вимкнено з поясненням,
-   * відкрита за замовчуванням — «Входи й виходи». Для звичайної версії вкладка доступна й відкрита першою.
-   * Мутація: прибрати `disabled`/ефект перемикання на `io` у `MethodologyScriptPage` (або умову `version?.level === 'Module'`) — червоний.
+   * For previewing a Module-level version the server answers 422 `scriptPreviewModuleLevel`: the tab is disabled with an explanation,
+   * open by default — «Inputs and outputs». For an ordinary version the tab is available and opened first.
+   * Mutation: remove `disabled`/the switch effect to `io` in `MethodologyScriptPage` (or the condition `version?.level === 'Module'`) — red.
    */
   it('версія рівня Module: вкладка перегляду вимкнена з поясненням, відкрито «Входи й виходи»', async () => {
     server({ level: 'Module' });
@@ -284,7 +284,7 @@ describe('MethodologyScriptPage', { timeout: 30_000 }, () => {
 
     cursorAt = text.indexOf('x:');
     fireEvent.click(screen.getByText('⟦methodologyScript.editConstTable⟧'));
-    // Сітка відкрилась; змінюємо `y` — запис `A` друкується каноном, але коментарі лишаються, а `1.0` — дослівно.
+    // The grid opened; we change `y` — the `A` entry is printed in canon form, but comments stay, and `1.0` — verbatim.
     const cell = await waitFor(() => {
       const found = screen.getAllByRole('textbox').find((input) => (input as HTMLInputElement).value === '2');
       expect(found).toBeDefined();

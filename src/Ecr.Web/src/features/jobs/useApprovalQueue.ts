@@ -5,21 +5,21 @@ import type { components } from '@/api/schema';
 export type ApprovalQueue = components['schemas']['ApprovalQueueDto'];
 export type ApprovalQueueItem = components['schemas']['ApprovalQueueItemDto'];
 
-/** Розмір сторінки: шухляда показує початок черги, решту - кнопкою «Показати ще». */
+/** Page size: the drawer shows the start of the queue, the rest via the "Show more" button. */
 export const ApprovalQueuePageSize = 50;
 
-/** Опитування, поки шухляда відкрита: подання робить інша людина. Закрита - лише на фокус. */
+/** Polling while the drawer is open: the submission is made by another person. When closed — only on focus. */
 const OpenedPollMs = 60_000;
 
-/** Свіжість, поки шухляда закрита (лічильник кнопки): не частіше разу на хвилину, крім дій робочого процесу. */
+/** Freshness while the drawer is closed (the button counter): no more than once a minute, except for workflow actions. */
 const ClosedStaleMs = 60_000;
 
 /**
- * Черга «До погодження»: аркуші, які викликач може затвердити зараз (`GET /api/v1/me/approval-queue`).
+ * The "Awaiting approval" queue: sheets that the caller can approve now (`GET /api/v1/me/approval-queue`).
  *
- * ⛔ Окремого `canApprove` немає: сервер уже відфільтрував за правами, роллю кроку і гарантом «не сам подав».
- * ⚠ Сторінка може бути коротшою за `limit` при непорожньому `nextCursor` - ознака продовження лише курсор.
- * Курсор непрозорий; 422 `approvalQueueCursorInvalid` обробляє загальний перегляд помилки (перезапит з початку).
+ * ⛔ There is no separate `canApprove`: the server has already filtered by permissions, the step role and the "not submitted by oneself" guarantee.
+ * ⚠ A page may be shorter than `limit` with a non-empty `nextCursor` - the only sign of continuation is the cursor.
+ * The cursor is opaque; 422 `approvalQueueCursorInvalid` is handled by the common error view (re-request from the start).
  */
 export function useApprovalQueue(opened: boolean): UseInfiniteQueryResult<InfiniteData<ApprovalQueue, string | null>> {
   return useInfiniteQuery({
@@ -34,21 +34,21 @@ export function useApprovalQueue(opened: boolean): UseInfiniteQueryResult<Infini
     getNextPageParam: (last) => last.nextCursor ?? undefined,
     refetchOnWindowFocus: true,
     refetchInterval: opened ? OpenedPollMs : false,
-    // ✎ D-449: той самий ключ читає лічильник кнопки «My tasks» у шапці КОЖНОГО маршруту. Закрита шухляда: свіже
-    // 60 с, без опитування - перезапит лише на фокус вікна (якщо минуло 60 с) і після дій робочого процесу
-    // (`SheetActions.refresh` скидає ключ). Перехід між маршрутами нового запиту не робить. Відкрита - опитування.
+    // ✎ D-449: the same key is read by the "My tasks" button counter in the header of EVERY route. Closed drawer: fresh for
+    // 60 s, no polling - a re-request only on window focus (if 60 s have passed) and after workflow actions
+    // (`SheetActions.refresh` resets the key). Navigating between routes makes no new request. Open - polling.
     staleTime: opened ? 0 : ClosedStaleMs,
   });
 }
 
-/** Усі завантажені рядки черги підряд (порядок сервера: найдавніші подання першими). */
+/** All loaded queue rows in sequence (server order: the oldest submissions first). */
 export function approvalQueueItems(data: InfiniteData<ApprovalQueue, string | null> | undefined): readonly ApprovalQueueItem[] {
   return data?.pages.flatMap((page) => page.items) ?? [];
 }
 
 /**
- * Посилання на аркуш документа: період і аркуш - в адресі (ФВ-14.29), інакше відкриється інший аркуш.
- * ✎ D-449: те саме посилання бере блок «Повернуто на доопрацювання» - тому лише три поля, а не рядок черги.
+ * A link to a document sheet: period and sheet are in the address (FR-14.29), otherwise a different sheet would open.
+ * ✎ D-449: the same link is used by the "Returned for rework" block - hence only three fields, not a queue row.
  */
 export function approvalQueueHref(
   item: Pick<ApprovalQueueItem, 'documentId' | 'periodKey' | 'sheetCode'>,
@@ -56,7 +56,7 @@ export function approvalQueueHref(
 ): string {
   const base = `/documents/${String(item.documentId)}?periodKey=${String(item.periodKey)}&sheet=${encodeURIComponent(item.sheetCode)}`;
 
-  // ✎ D-6: документ з розкладкою «рік» нормалізує `?periodKey` до якоря, а черга говорить про КОНКРЕТНИЙ місяць —
-  // `decide` несе його окремо (SheetActions робить його ціллю «Approve»). Для решти документів параметр ігнорується.
+  // ✎ D-6: a document with a "year" layout normalizes `?periodKey` to the anchor, while the queue speaks of a SPECIFIC month —
+  // `decide` carries it separately (SheetActions makes it the target of "Approve"). For other documents the parameter is ignored.
   return options.decide === true ? `${base}&decide=${String(item.periodKey)}` : base;
 }

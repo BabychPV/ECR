@@ -8,21 +8,21 @@ import { formatDate, formatDateTime } from '@/shared/format';
 import { testTheme } from '@/test/render';
 
 /**
- * `UI-07`: початок прогалини читабельний на екрані, точний — у розмітці.
+ * `UI-07`: the gap start is readable on screen, exact in the markup.
  *
- * ⛔ Навіщо окремо від `shared/ui/__tests__/Timestamp.test.tsx`. Той доводить
- * поведінку КОМПОНЕНТА і лишиться зеленим, якщо цю сторінку не змінити
- * взагалі. Тут інше твердження: саме колонка «прогалина» показує момент через
- * набір, а не друкує сирий ISO у бейдж.
+ * ⛔ Why separate from `shared/ui/__tests__/Timestamp.test.tsx`. That one proves
+ * the behaviour of the COMPONENT and would stay green if this page were not changed
+ * at all. Here is a different claim: that the «gap» column shows the moment through
+ * the component, and does not print the raw ISO into the badge.
  *
- * ⚠ Обидві половини обов'язкові й поодинці порожні: сама лише рівність із
- * `formatDateTime(...)` лишилася б зеленою на форматувальнику, що повертає
- * вхід; саме лише «текст не дорівнює входу» — на чому завгодно, що зіпсувало
- * значення.
+ * ⚠ Both halves are required and empty on their own: equality with
+ * `formatDateTime(...)` alone would stay green on a formatter that returns
+ * its input; «text is not equal to the input» alone — on anything that broke
+ * the value.
  *
- * ⚠ Очікуваний текст береться з `shared/format`, а не пишеться літералом:
- * літерал перевіряв би версію ICU у Node і червонів би від оновлення
- * середовища, нічого не зламавши.
+ * ⚠ The expected text comes from `shared/format`, rather than being written as a literal:
+ * a literal would check the ICU version in Node and would go red from an environment
+ * update without anything being broken.
  */
 
 const Gap = '2026-09-04T02:17:43.271Z';
@@ -40,9 +40,9 @@ const Session = {
 };
 
 /*
- * ⚠ Два джерела, а не одне: друге — з суцільним покриттям (`oldestGap: null`).
- * Без нього тест не відрізнив би «момент пройшов через набір» від «через набір
- * пройшла ВСЯ колонка, включно з порожньою».
+ * ⚠ Two sources, not one: the second has continuous coverage (`oldestGap: null`).
+ * Without it the test could not tell «the moment went through the component» from «the
+ * WHOLE column went through it, including the empty one».
  */
 const sources = [
   {
@@ -68,16 +68,16 @@ const sources = [
 ];
 
 /**
- * Заглушка переліку джерел.
+ * Stub of the sources list.
  *
- * ⚠ `SourcesPage` читає `apiFetch<SourceEntityStatus[]>` — МАСИВ, не
- * `{ items: [...] }`. Помилка тут не дає читабельної відмови: сторінка падає
- * на `all.length`, таблиці не з'являється, і тест помирає за таймаутом
- * «зовсім не з тієї причини».
+ * ⚠ `SourcesPage` reads `apiFetch<SourceEntityStatus[]>` — an ARRAY, not
+ * `{ items: [...] }`. A mistake here gives no readable failure: the page fails
+ * on `all.length`, the table does not appear, and the test dies by timeout
+ * «for entirely the wrong reason».
  *
- * ⚠ `/api/v1/me` матчиться `endsWith`, а не `includes`: підрядок `/api/v1/me`
- * містять і `/api/v1/methodologies`, і `/api/v1/me...` — будь-яка з таких
- * адрес отримала б профіль замість своїх даних.
+ * ⚠ `/api/v1/me` is matched with `endsWith`, not `includes`: the substring `/api/v1/me`
+ * is contained in both `/api/v1/methodologies` and `/api/v1/me...` — any such
+ * address would get the profile instead of its own data.
  */
 function respond(): void {
   vi.stubGlobal(
@@ -144,12 +144,12 @@ describe('SourcesPage: початок найстарішої прогалини'
 
       expect(node, 'момент не пройшов через набір').not.toBeNull();
 
-      // ⛔ Друга половина: точне значення НЕ загубилося — воно те саме, що
-      // віддав сервер, і його видно в DOM без наведення.
+      // ⛔ Second half: the exact value was NOT lost — it is the same as what the
+      // server returned, and it is visible in the DOM without hovering.
       expect(node?.getAttribute('datetime')).toBe(Gap);
       expect(node?.getAttribute('title')).toBe(Gap);
 
-      // ⛔ Перша половина: око більше не бачить сирого ISO.
+      // ⛔ First half: the eye no longer sees the raw ISO.
       expect(node?.textContent).toBe(formatDateTime(Gap));
       expect(node?.textContent).not.toBe(Gap);
       expect(node?.textContent).not.toMatch(/T\d{2}:\d{2}/);
@@ -168,21 +168,21 @@ describe('SourcesPage: початок найстарішої прогалини'
       const shown = document.querySelector(`time[datetime="${Gap}"]`)?.textContent ?? '';
 
       /*
-       * ⛔ Година ПОТРІБНА. Клітинка відповідає на «з якого моменту даних
-       * немає», і дія за цією відповіддю — збір за вікно. Прогалина шукається
-       * за 45 днів назад, тобто найсвіжіша починається сьогодні: без години
-       * вона читалася б як «увесь день порожній». Це не `PeriodsPage`, де
-       * межа відповідає на «який це місяць».
+       * ⛔ The hour is NEEDED. The cell answers «from which moment there is no
+       * data», and the action following that answer is collection for the window. A gap is looked for
+       * 45 days back, so the freshest one starts today: without the hour
+       * it would read as «the whole day is empty». This is not `PeriodsPage`, where the
+       * boundary answers «which month is this».
        */
       expect(shown, 'година зникла — клітинка стала `dateOnly`').toMatch(/\d{1,2}:\d{2}/);
       expect(shown).not.toBe(formatDate(Gap));
 
       /*
-       * ⛔ А секунди НЕ потрібні, хоч сусідня «прогалина» в `MappingGaps` їх
-       * має. Там КОЛОНКА сусідніх міток телеметрії, що різняться між собою
-       * секундою; тут одне значення на джерело, і питання міряється годинами
-       * й днями. Мітка має `.271` — якби `precise` увімкнули, секунди були б
-       * видні, і цей рядок почервонів би.
+       * ⛔ And seconds are NOT needed, even though the neighbouring «gap» in `MappingGaps` has
+       * them. There it is a COLUMN of adjacent telemetry stamps that differ from each other
+       * by a second; here it is one value per source, and the question is measured in hours
+       * and days. The stamp has `.271` — if `precise` were turned on, the seconds would be
+       * visible, and this line would go red.
        */
       expect(shown, 'секунди на екрані — це увімкнений `precise`').not.toMatch(/\d{1,2}:\d{2}:\d{2}/);
     },
@@ -198,11 +198,11 @@ describe('SourcesPage: початок найстарішої прогалини'
       await screen.findByText('Stack analyzer', {}, { timeout: SlowEnvTimeout });
 
       /*
-       * ⛔ `oldestGap: null` — це ДОБРА новина, і власна гілка під неї
-       * лишилася навмисно: `fallback` самого `Timestamp` намалював би тире
-       * всередині того самого червоного бейджа, яким позначена прогалина,
-       * тобто збрехав би кольором. Рівно один вузол набору на сторінці і
-       * доводить, що друге джерело крізь нього не пішло.
+       * ⛔ `oldestGap: null` is GOOD news, and its own branch was deliberately
+       * kept for it: the `fallback` of `Timestamp` itself would draw a dash
+       * inside the very same red badge that marks a gap,
+       * i.e. it would lie with colour. Exactly one component node on the page
+       * proves that the second source did not go through it.
        */
       expect(document.querySelectorAll('[data-timestamp]')).toHaveLength(1);
       expect(screen.getByText('—')).toBeTruthy();
@@ -218,8 +218,8 @@ describe('SourcesPage: початок найстарішої прогалини'
 
       await screen.findByText('Field weather feed', {}, { timeout: SlowEnvTimeout });
 
-      // ⛔ P3 живого проходу: Mantine `Badge` за замовчуванням `text-transform: uppercase`,
-      // і момент у ньому читався як «AUG 17, 2026» — не так, як `formatDateTime` деінде.
+      // ⛔ P3 of the live pass: Mantine `Badge` has `text-transform: uppercase` by default,
+      // and the moment in it read as «AUG 17, 2026» — not the way `formatDateTime` does elsewhere.
       const badge = document.querySelector(`time[datetime="${Gap}"]`)?.closest('.mantine-Badge-root');
 
       expect(badge, 'момент не в бейджі').not.toBeNull();

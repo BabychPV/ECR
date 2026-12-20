@@ -5,24 +5,24 @@ using Microsoft.Data.SqlClient;
 namespace Ecr.Infrastructure.Persistence;
 
 /// <summary>
-/// Масове завантаження через <see cref="SqlBulkCopy"/> (D-05).
+/// Bulk load through <see cref="SqlBulkCopy"/> (D-05).
 /// </summary>
 /// <remarks>
-/// <c>Id</c> для <c>TableRow</c> береться з <c>SEQUENCE</c>, а не
-/// <c>IDENTITY</c>: значення потрібні **до** вставки, щоб завантажити рядки і
-/// комірки одним проходом. З <c>IDENTITY</c> довелося б робити два кроки з
-/// <c>OUTPUT</c>, а <c>OUTPUT</c> конфліктує з тригерами (B02 §2.3).
+/// <c>Id</c> for <c>TableRow</c> comes from a <c>SEQUENCE</c>, not
+/// <c>IDENTITY</c>: the values are needed **before** the insert, so rows and
+/// cells load in a single pass. With <c>IDENTITY</c> it would take two steps with
+/// <c>OUTPUT</c>, and <c>OUTPUT</c> conflicts with triggers (B02 §2.3).
 /// </remarks>
 public sealed class BulkCellLoader(string connectionString, int batchSize)
 {
     /// <summary>
-    /// Колонки <c>doc.CellValue</c> у порядку, в якому їх віддає
+    /// The <c>doc.CellValue</c> columns in the order in which it returns them.
     /// <see cref="CellRecordReader"/>.
     /// </summary>
     /// <remarks>
-    /// Мапінг явний за іменами. Порядковий мапінг «за замовчуванням» мовчки
-    /// поїде від першої ж зміни порядку колонок у таблиці, а <c>SqlBulkCopy</c>
-    /// не скаржиться — він просто запише не те.
+    /// The mapping is explicit, by name. The default ordinal mapping silently
+    /// drifts on the first change to the column order in the table, and <c>SqlBulkCopy</c>
+    /// does not complain - it just writes the wrong thing.
     /// </remarks>
     private static readonly string[] Columns =
     [
@@ -40,7 +40,7 @@ public sealed class BulkCellLoader(string connectionString, int batchSize)
         "IsEmpty",
     ];
 
-    /// <summary>Завантажує комірки.</summary>
+    /// <summary>Loads the cells.</summary>
     public async Task LoadAsync(IReadOnlyList<CellRecord> records, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(records);
@@ -52,20 +52,20 @@ public sealed class BulkCellLoader(string connectionString, int batchSize)
         await using var connection = new SqlConnection(connectionString);
         await connection.OpenAsync(ct).ConfigureAwait(false);
 
-        // TableLock: без нього SqlBulkCopy бере блокування рядків і втрачає
-        // мінімальне журналювання — на мільйонах рядків це різниця в рази.
+        // TableLock: without it SqlBulkCopy takes row locks and loses
+        // minimal logging - on millions of rows that is a difference of several times.
         //
-        // ⛔ CheckConstraints ОБОВ'ЯЗКОВИЙ. За замовчуванням SqlBulkCopy
-        // перевірок не робить і лишає зовнішні ключі НЕДОВІРЕНИМИ — тобто
-        // комірка з колонкою чужої таблиці пройшла б повз `FK_CellValue_Column`
-        // (`A7-27`), а оптимізатор після цього ігнорував би ключ на найгарячішій
-        // таблиці системи. Помічено на тому, що після генерації обсягу два
-        // ключі `doc.CellValue` ставали недовіреними, хоч розгортання лишало їх
-        // довіреними.
+        // ⛔ CheckConstraints is MANDATORY. By default SqlBulkCopy
+        // performs no checks and leaves foreign keys UNTRUSTED - i.e.
+        // a cell with a column of another table would slip past `FK_CellValue_Column`
+        // (`A7-27`), and the optimizer would then ignore the key on the hottest
+        // table of the system. Observed when, after volume generation, two
+        // `doc.CellValue` keys became untrusted although deployment left them
+        // trusted.
         //
-        // ⚠ Ціна є: перевірка сповільнює завантаження. Але швидкість тут
-        // потрібна саме для того, щоб виміряти систему — а система з
-        // вимкненими обмеженнями це вже інша система.
+        // ⚠ There is a cost: the check slows the load down. But the speed here
+        // is needed precisely to measure the system - and a system with
+        // constraints disabled is a different system.
         using var copy = new SqlBulkCopy(
             connection,
             SqlBulkCopyOptions.TableLock | SqlBulkCopyOptions.CheckConstraints,
@@ -81,17 +81,17 @@ public sealed class BulkCellLoader(string connectionString, int batchSize)
             copy.ColumnMappings.Add(column, column);
         }
 
-        // IDataReader, а не DataTable: 108 млн рядків у DataTable не
-        // поміщаються в пам'ять, і навіть мільйон коштує гігабайти.
+        // IDataReader, not DataTable: 108 million rows do not fit into
+        // memory as a DataTable, and even one million costs gigabytes.
         using var reader = new CellRecordReader(records);
         await copy.WriteToServerAsync(reader, ct).ConfigureAwait(false);
     }
 
-    /// <summary>Резервує діапазон ідентифікаторів із послідовності.</summary>
-    /// <returns>Перше значення діапазону; далі йдуть <paramref name="count"/> послідовних.</returns>
+    /// <summary>Reserves a range of identifiers from the sequence.</summary>
+    /// <returns>The first value of the range; <paramref name="count"/> consecutive values follow.</returns>
     /// <remarks>
-    /// Один виклик на весь батч, не на рядок: <c>NEXT VALUE FOR</c> у циклі на
-    /// 100 тисяч рядків — це 100 тисяч звернень до системних структур.
+    /// One call for the whole batch, not per row: <c>NEXT VALUE FOR</c> in a loop over
+    /// 100 thousand rows is 100 thousand round trips to the system structures.
     /// </remarks>
     public async Task<long> ReserveIdsAsync(string sequenceName, int count, CancellationToken ct)
     {
@@ -115,14 +115,14 @@ public sealed class BulkCellLoader(string connectionString, int batchSize)
     }
 
     /// <summary>
-    /// Потокова обгортка <see cref="CellRecord"/> у <see cref="IDataReader"/>.
+    /// Streaming wrapper of <see cref="CellRecord"/> as an <see cref="IDataReader"/>.
     /// </summary>
     /// <remarks>
-    /// Реалізовані лише члени, які насправді викликає <see cref="SqlBulkCopy"/>:
+    /// Only the members that <see cref="SqlBulkCopy"/> actually calls are implemented:
     /// <c>FieldCount</c>, <c>Read</c>, <c>GetValue</c>, <c>GetOrdinal</c>,
-    /// <c>GetName</c>. Решта кидає <see cref="NotSupportedException"/> — це
-    /// чесніше за мовчазний <c>null</c>, який перетворив би помилку виклику на
-    /// зіпсовані дані.
+    /// <c>GetName</c>. The rest throw <see cref="NotSupportedException"/> - this is
+    /// more honest than a silent <c>null</c>, which would turn a call error into
+    /// corrupted data.
     /// </remarks>
     private sealed class CellRecordReader(IReadOnlyList<CellRecord> records) : IDataReader
     {
@@ -141,7 +141,7 @@ public sealed class BulkCellLoader(string connectionString, int batchSize)
         public object GetValue(int i)
         {
             var record = Current;
-            // ✎ fx-issues-counters-1215: текст із самих пробілів пишеться як явна порожнеча (`CellValueData.Normalized`).
+            // ✎ fx-issues-counters-1215: a whitespace-only text is written as an explicit empty value (`CellValueData.Normalized`).
             var value = record.Value.Normalized();
 
             return i switch
@@ -154,15 +154,15 @@ public sealed class BulkCellLoader(string connectionString, int batchSize)
                 5 => (object?)value.ValueNumeric ?? DBNull.Value,
                 6 => (object?)value.ValueDate ?? DBNull.Value,
                 7 => (object?)value.ValueBool ?? DBNull.Value,
-                // ⛔ Звужено до int навмисно: фізична колонка `doc.CellValue
-                // .ValueRegistryEntryId` лишається `int` (RegistryEntry.Id —
-                // long у CLR, конвертований у int лише для зберігання,
-                // RegistryEntryConfiguration.cs:41). EF приховує це
-                // конверсією (`HasConversion<int?>()`), але цей `IDataReader`
-                // годує `SqlBulkCopy` напряму, повз конвеєр EF — без явного
-                // звуження тут SqlBulkCopy отримав би `boxed long` проти
-                // `int`-колонки призначення (`InvalidOperationException` на
-                // мільйонах рядків/рік, найгарячіший шлях системи).
+                // ⛔ Narrowed to int on purpose: the physical column `doc.CellValue
+                // .ValueRegistryEntryId` stays `int` (RegistryEntry.Id is
+                // long in the CLR, converted to int only for storage,
+                // RegistryEntryConfiguration.cs:41). EF hides this with a
+                // conversion (`HasConversion<int?>()`), but this `IDataReader`
+                // feeds `SqlBulkCopy` directly, bypassing the EF pipeline - without an explicit
+                // narrowing SqlBulkCopy would receive a `boxed long` against the
+                // `int` destination column (`InvalidOperationException` on
+                // millions of rows/year, the hottest path of the system).
                 8 => (object?)(int?)value.ValueRegistryEntryId ?? DBNull.Value,
                 9 => (object?)value.ValueUnitId ?? DBNull.Value,
                 10 => value.IsCalculated,

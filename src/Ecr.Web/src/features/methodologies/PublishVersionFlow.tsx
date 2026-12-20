@@ -13,22 +13,22 @@ const PublishVersionDialogs = lazy(async () => ({
 }));
 
 export interface PublishVersionFlow {
-  /** Відкриває діалог публікації версії. */
+  /** Opens the version publication dialog. */
   readonly open: (versionId: number) => void;
-  /** Діалоги (публікація й diff результатів) — вставити в дерево сторінки. */
+  /** Dialogs (publication and results diff) — insert into the page tree. */
   readonly dialogs: JSX.Element;
 }
 
 /**
- * Публікація версії методології: діалог причини й дати, виклик і показ diff
- * результатів. Спільна для сторінки версій і сторінки скрипта.
+ * Methodology version publication: a reason and date dialog, the call and display of the results
+ * diff. Shared by the versions page and the script page.
  *
- * ⛔ Причина й дата обов'язкові на сервері (`ECR-CALC-0422`, ФВ-14.7); кнопка
- * вимкнена, доки вони порожні, — не з ввічливості, а щоб не вести на гарантовану
- * відмову. Сама заборона лишається доменною.
+ * ⛔ The reason and date are mandatory on the server (`ECR-CALC-0422`, FR-14.7); the button is
+ * disabled while they are empty — not out of politeness, but so as not to lead to a guaranteed
+ * failure. The prohibition itself remains in the domain.
  *
- * ⛔ Diff РЕЗУЛЬТАТІВ, не тексту формул (ФВ-9.6): змінений рядок виразу не каже
- * нічого, змінена на 4 % емісія каже все.
+ * ⛔ A diff of RESULTS, not of formula text (FR-9.6): a changed expression row says
+ * nothing, an emission changed by 4% says everything.
  */
 export function usePublishVersion(
   methodologyId: number,
@@ -44,8 +44,8 @@ export function usePublishVersion(
     mutationFn: () =>
       publishMethodologyVersion(methodologyId, publishing?.versionId ?? 0, {
         changeReason: publishReason,
-        // ⚠ `date`, не `Date`: `toISOString()` іде через UTC і ввечері
-        // зсуває дату на добу назад.
+        // ⚠ `date`, not `Date`: `toISOString()` goes through UTC and in the evening
+        // shifts the date a day back.
         effectiveFrom: publishEffectiveFrom,
       } satisfies PublishMethodologyRequest),
     onSuccess: async (diff) => {
@@ -61,17 +61,17 @@ export function usePublishVersion(
       onPublished?.(publishedId);
     },
 
-    // ⚠ Публікація падає з переліком конкретних проблем — немає золотого
-    // тесту (ФВ-9.12), незайнята дата, цикл формул тощо (`ECR-CALC-0422`,
-    // `ECR-CALC-0409`). `showPublishError` показує ТЕКСТ відмови сервера, а не
-    // узагальнене «не вдалося». ⚠ F-15/B-12: під назвою — перелік проблем.
+    // ⚠ Publication fails with a list of specific problems — no golden
+    // test (FR-9.12), an unoccupied date, a formula cycle etc. (`ECR-CALC-0422`,
+    // `ECR-CALC-0409`). `showPublishError` shows the server's failure TEXT, not a
+    // generalized "failed". ⚠ F-15/B-12: under the title — the list of problems.
     onError: showPublishError,
   });
 
   const publishLoading = usePendingLoading(publish.isPending);
 
-  // ⚠ Діалоги — за `import()` (`D-132`); чанк вантажиться при першому «Publish» і далі лишається змонтованим,
-  // щоб закриття мало анімацію, як раніше.
+  // ⚠ Dialogs are behind `import()` (`D-132`); the chunk loads at the first "Publish" and then stays mounted,
+  // so that closing has an animation, as before.
   const [armed, setArmed] = useState(false);
 
   const dialogs = (

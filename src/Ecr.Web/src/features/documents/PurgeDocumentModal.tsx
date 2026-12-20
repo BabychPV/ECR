@@ -9,16 +9,16 @@ import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { showApiError, showDone } from '@/shared/ui/notify';
 import { useDocumentPurgePreview, usePurgeDocument } from './purgeDocument';
 
-/** Найдовша причина — та сама межа, що на сервері (`PurgeDocumentHandler.MaxReasonLength`). */
+/** /** The longest reason — the same limit as on the server (`PurgeDocumentHandler.MaxReasonLength`). */
 const MaxReasonLength = 500;
 
-/** Сторінка Sources (мапи подій джерела) — літерал: шар features не імпортує `app/routes` (ClientLayerRulesTests). */
+/** /** The Sources page (source event maps) — a literal: the features layer does not import `app/routes` (ClientLayerRulesTests). */
 const AdminSourcesPath = '/admin/sources';
 
-/** Місце ключа в перекладі підпису: переклад може ставити `{code}` будь-де в реченні. */
+/** /** Where the key goes in the label translation: a translation may put `{code}` anywhere in the sentence. */
 const CodeMarker = '⁣';
 
-/** Підпис звичайним текстом, у якому моноширинний лише сам ключ документа. */
+/** /** A label in plain text in which only the document key itself is monospace. */
 function CodeLabel({ text, code }: { readonly text: string; readonly code: string }): JSX.Element {
   const [before, ...rest] = text.split(CodeMarker);
   if (rest.length === 0) return <>{text}</>;
@@ -34,19 +34,19 @@ function CodeLabel({ text, code }: { readonly text: string; readonly code: strin
 
 export interface PurgeDocumentModalProps {
   readonly documentId: number;
-  /** Ключ документа (людина набирає його для підтвердження). */
+  /** The document key (the person types it to confirm). */
   readonly code: string;
   readonly opened: boolean;
   readonly onClose: () => void;
 }
 
 /**
- * ✎ 29.11 (document-purge): діалог «Видалити документ з усіма даними» (меню «More», лише `Project.DeleteWithData`).
- * Окремий чанк: у маршруті сторінки документа лишається лише пункт меню (D-132).
+ * ✎ 29.11 (document-purge): the "Delete document with all data" dialog ("More" menu, only `Project.DeleteWithData`).
+ * A separate chunk: only the menu item stays in the document page route (D-132).
  *
- * ⛔ Незворотне: перелік того, що зникне (кількості комірок, результатів, прогонів, проблем, погоджень, чату, місяці),
- * ТОЧНО набраний ключ документа й обов'язкова причина. Архів (B69), мапа подій джерела чи документи, що читають цей
- * (B80), — причина видима, кнопка недоступна (сервер однаково відмовить 409).
+ * ⛔ Irreversible: a list of what will vanish (counts of cells, results, runs, issues, approvals, chat, months),
+ * the document key typed EXACTLY, and a mandatory reason. An archive (B69), a source event map, or documents that read this one
+ * (B80) — the reason is visible, the button is unavailable (the server would refuse with 409 anyway).
  */
 export default function PurgeDocumentModal({ documentId, code, opened, onClose }: PurgeDocumentModalProps): JSX.Element {
   const queryClient = useQueryClient();
@@ -54,14 +54,14 @@ export default function PurgeDocumentModal({ documentId, code, opened, onClose }
   const preview = useDocumentPurgePreview(documentId, opened);
   const purge = usePurgeDocument(documentId, async () => {
     onClose();
-    // ⚠ Спершу перелік, потім перехід; кеш документа — після переходу (як `DeleteDocumentHost`).
+    // ⚠ First the list, then the navigation; the document cache — after the navigation (as in `DeleteDocumentHost`).
     await queryClient.invalidateQueries({ queryKey: ['documents'] });
     showDone(t('documents.purged', { code }));
     await navigate('/');
     queryClient.removeQueries({ queryKey: ['document', documentId] });
     queryClient.removeQueries({ queryKey: ['document-tables', documentId] });
   });
-  // ФВ-14.26: спінер — лише коли видалення триває довше за поріг, а не з першого кадру.
+  // FR-14.26: the spinner — only when deletion lasts longer than the threshold, not from the first frame.
   const purgingBusy = usePendingLoading(purge.isPending);
   const [typed, setTyped] = useState('');
   const [reason, setReason] = useState('');
@@ -115,7 +115,7 @@ export default function PurgeDocumentModal({ documentId, code, opened, onClose }
               </Alert>
             )}
 
-            {/* ✎ b27 (AC-2): залежних, яких викликач не бачить, не названо й не пораховано — лише причина «приховані». */}
+            {/* ✎ b27 (AC-2): dependents the caller does not see are neither named nor counted — only the reason "hidden". */}
             {data.blocker === 'err.ECR-DOC-0409.purgeHasDependantsHidden' && (
               <Alert color="statusWarning" data-purge-blocker="dependantsHidden">
                 {t('documents.purge.dependantsHidden')}

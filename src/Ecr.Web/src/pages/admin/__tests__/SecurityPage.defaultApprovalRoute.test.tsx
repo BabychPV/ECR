@@ -9,8 +9,8 @@ import { theme } from '@/shared/theme/theme';
 import { withTestDefaults } from '@/test/render';
 
 /**
- * ✎ B155 (варіант C): типовий маршрут погодження майданчика — на вкладці «Ролі» і ЛИШЕ з `Security.ManageRoles`
- * (сервер стереже `GET/PUT /approval-route/default` тим самим правом). Без права — ні розділу, ні запиту.
+ * âœŽ B155 (option C): the site's default approval route â€” on the "Roles" tab and ONLY with `Security.ManageRoles`
+ * (the server guards `GET/PUT /approval-route/default` with the same permission). Without the permission â€” neither the section nor the request.
  */
 configure({ asyncUtilTimeout: 10_000 });
 
@@ -99,7 +99,7 @@ describe('SecurityPage: типовий маршрут погодження (B155
     const urls = serve(['Security.ManageUsers']);
     show();
 
-    // Сторінка намальована: вкладки є, профіль приїхав (вкладка «Session» — з ManageUsers).
+    // The page is drawn: tabs are there, the profile arrived (the "Session" tab â€” with ManageUsers).
     await screen.findByRole('tab', { name: '⟦security.session⟧' });
     await screen.findAllByText('Auditor');
     expect(screen.queryByTestId('approval-route-section-default')).toBeNull();

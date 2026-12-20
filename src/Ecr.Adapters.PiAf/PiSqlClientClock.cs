@@ -5,53 +5,79 @@ using System.Data.Odbc;
 
 namespace Ecr.Adapters.PiAf;
 
-/// <summary>Time scale in which the PI SQL Client driver returns and accepts a zone-less <see cref="DateTime"/>.</summary>
+/// <summary>Шкала часу, у якій драйвер PI SQL Client віддає й приймає <see cref="DateTime"/> без поясу.</summary>
 public enum PiSqlClientTimestampZone
 {
     /// <summary>
-    /// The client machine's local time (default): this is how the PI SQL Client driver behaves - measured 11.12 on a live AF
-    /// (daily events 00:00-00:00 of the object's time arrived as 21:00 in November and 22:00 before 25.10 on the FLE client, with a DST transition).
+    /// Місцевий час машини-клієнта: так поводиться драйвер PI SQL Client — виміряно 11.12 на живому AF
+    /// (добові події 00:00–00:00 часу об'єкта приходили 21:00 у листопаді й 22:00 до 25.10 на клієнті FLE, з переходом DST).
     /// </summary>
+    /// <remarks>fx-pisql-timezone-utc: fallback mode, no <c>Time Zone</c> key in the connection string.</remarks>
     ClientLocal,
 
-    /// <summary>UTC - for a driver or client already running in UTC (switching without a rebuild).</summary>
+    /// <summary>UTC — для драйвера чи клієнта, що вже працює в UTC (перемикання без перезбирання).</summary>
+    /// <remarks>
+    /// fx-pisql-timezone-utc: the default. The adapter puts <c>Time Zone=UTC</c> into every connection string
+    /// (<see cref="PiSqlClientClock.DriverTimeZone"/>), so the driver returns and accepts times (text too) in UTC, with no
+    /// guessing of the ambiguous autumn DST hour. Measured 2026-12-20: an AF event at 20:02:30Z came back as 23:02:30
+    /// without the key and as 20:02:30 with it.
+    /// </remarks>
     Utc,
 }
 
 /// <summary>
-/// ✎ pi-sql-local-time: the ODBC boundary of the PI SQL Client adapter is the ONLY place of time conversion. Everything read from the driver
-/// (a zone-less <see cref="DateTime"/>) is client local time → UTC (<see cref="DateTimeKind.Utc"/>); everything passed
-/// as a parameter is UTC → client local time (<see cref="DateTimeKind.Unspecified"/>). Beyond the adapter, time is UTC only.
+/// ✎ pi-sql-local-time: межа ODBC адаптера PI SQL Client — ЄДИНЕ місце переведення часу. Усе, що прочитано з драйвера
+/// (<see cref="DateTime"/> без поясу), — місцевий час клієнта → UTC (<see cref="DateTimeKind.Utc"/>); усе, що йде
+/// параметром, — UTC → місцевий час клієнта (<see cref="DateTimeKind.Unspecified"/>). Далі за адаптером час — лише UTC.
 /// </summary>
 /// <remarks>
 /// <para>
-/// ⛔ Previously the adapter treated a zone-less <see cref="DateTime"/> as UTC, and every timestamp and window bound was shifted by the client zone
-/// (on the FLE client - 2-3 h, on a UTC+5 server - 5 h): events fell on the wrong day and month.
+/// ⛔ Раніше адаптер вважав <see cref="DateTime"/> без поясу UTC, і кожна мітка й межа вікна зсувалась на пояс клієнта
+/// (на клієнті FLE — 2–3 год, на сервері UTC+5 — 5 год): події лягали в чужий день і місяць.
 /// </para>
 /// <para>
-/// ⚠ Conversion via <see cref="TimeZoneInfo"/>, not a fixed offset: the client zone has DST. The ambiguous hour of the autumn
-/// transition (it occurs twice in local time) - taken as standard time: the driver does not let us distinguish it. The nonexistent hour
-/// of the spring transition - by the zone base offset (the driver does not return it, but a rejection here would break the whole read).
+/// ⚠ Перехід через <see cref="TimeZoneInfo"/>, не сталим зсувом: пояс клієнта має DST. Неоднозначна година осіннього
+/// переходу (вона двічі в місцевому часі) — за стандартним часом: розрізнити її драйвер не дає. Неіснуюча година
+/// весняного переходу — базовим зсувом поясу (драйвер її не повертає, але відмова тут зламала б усе читання).
 /// </para>
 /// </remarks>
 public sealed class PiSqlClientClock
 {
-    /// <summary>Clock by settings: <see cref="PiSqlClientTimestampZone.Utc"/> - UTC; otherwise the client zone.</summary>
-    /// <param name="options">Settings; <c>null</c> - defaults (client local time).</param>
+    /// <summary>Годинник за налаштуваннями: <see cref="PiSqlClientTimestampZone.Utc"/> — UTC; інакше пояс клієнта.</summary>
+    /// <param name="options">Settings; <c>null</c> means the defaults (driver session in UTC).</param>
     public PiSqlClientClock(PiSqlClientOptions? options)
-        => Zone = options?.TimestampZone == PiSqlClientTimestampZone.Utc
-            ? TimeZoneInfo.Utc
-            : options?.ClientZone ?? TimeZoneInfo.Local;
+    {
+        var client = options?.ClientZone ?? TimeZoneInfo.Local;
+        var utc = (options?.TimestampZone ?? PiSqlClientTimestampZone.Utc) == PiSqlClientTimestampZone.Utc;
+        Zone = utc ? TimeZoneInfo.Utc : client;
+        DriverTimeZone = utc ? DriverTimeZoneUtc : null;
+        LegacyZone = client;
+    }
 
-    /// <summary>The zone in which the driver returns and accepts time.</summary>
+    /// <summary>Value of the ODBC <c>Time Zone</c> key for a UTC driver session.</summary>
+    public const string DriverTimeZoneUtc = "UTC";
+
+    /// <summary>Пояс, у якому драйвер віддає й приймає час.</summary>
     public TimeZoneInfo Zone { get; }
 
-    /// <summary>Value from the driver → UTC: <see cref="DateTime"/> - from the client zone; the rest - as is.</summary>
-    /// <param name="raw">Column value.</param>
+    /// <summary>
+    /// fx-pisql-timezone-utc: value of the connection string <c>Time Zone</c> key (<c>UTC</c>); <c>null</c> means no key
+    /// (<see cref="PiSqlClientTimestampZone.ClientLocal"/>).
+    /// </summary>
+    public string? DriverTimeZone { get; }
+
+    /// <summary>
+    /// Client machine time zone in which rows stored before the conversion (before 2026-12-12) carry their times; used only
+    /// to recognise those old forms in the stream sync (<c>LegacyHashes</c>), never for reading.
+    /// </summary>
+    public TimeZoneInfo LegacyZone { get; }
+
+    /// <summary>Значення з драйвера → UTC: <see cref="DateTime"/> — з поясу клієнта; решта — як є.</summary>
+    /// <param name="raw">Значення колонки.</param>
     public object? FromClient(object? raw) => raw is DateTime t ? FromClient(t) : raw;
 
-    /// <summary>Driver time (client local time) → UTC.</summary>
-    /// <param name="value">Driver time.</param>
+    /// <summary>Час з драйвера (місцевий час клієнта) → UTC.</summary>
+    /// <param name="value">Час з драйвера.</param>
     public DateTime FromClient(DateTime value)
     {
         if (value.Kind == DateTimeKind.Utc)
@@ -66,37 +92,37 @@ public sealed class PiSqlClientClock
     }
 
     /// <summary>
-    /// Query bound (UTC; <see cref="DateTimeKind.Local"/> - converted, zone-less - treated as UTC) → client local time
-    /// without zone, as the driver understands it.
+    /// Межа запиту (UTC; <see cref="DateTimeKind.Local"/> — переводиться, без поясу — вважається UTC) → місцевий час
+    /// клієнта без поясу, як його розуміє драйвер.
     /// </summary>
-    /// <param name="utc">Bound in UTC.</param>
+    /// <param name="utc">Межа в UTC.</param>
     public DateTime ToClient(DateTime utc)
     {
         var value = utc.Kind == DateTimeKind.Local ? utc.ToUniversalTime() : DateTime.SpecifyKind(utc, DateTimeKind.Utc);
         return DateTime.SpecifyKind(TimeZoneInfo.ConvertTimeFromUtc(value, Zone), DateTimeKind.Unspecified);
     }
 
-    /// <summary>ODBC time parameter: value - <see cref="ToClient"/>.</summary>
-    /// <param name="name">Parameter name.</param>
-    /// <param name="utc">Bound in UTC.</param>
+    /// <summary>Параметр часу ODBC: значення — <see cref="ToClient"/>.</summary>
+    /// <param name="name">Ім'я параметра.</param>
+    /// <param name="utc">Межа в UTC.</param>
     public OdbcParameter Parameter(string name, DateTime utc)
         => new(name, OdbcType.DateTime) { Value = ToClient(utc) };
 
-    /// <summary>ODBC date parameter: midnight of the date in the client zone - the date does not shift (review #1126 LOW).</summary>
-    /// <param name="name">Parameter name.</param>
-    /// <param name="date">Date.</param>
+    /// <summary>Параметр дати ODBC: північ дати в поясі клієнта — дата не зсувається (огляд #1126 LOW).</summary>
+    /// <param name="name">Ім'я параметра.</param>
+    /// <param name="date">Дата.</param>
     public static OdbcParameter DateParameter(string name, DateOnly date)
         => new(name, OdbcType.DateTime) { Value = date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Unspecified) };
 
-    /// <summary>Result of a driver that returns every <see cref="DateTime"/> already in UTC.</summary>
-    /// <param name="reader">ODBC command result.</param>
+    /// <summary>Результат драйвера, що віддає кожен <see cref="DateTime"/> уже в UTC.</summary>
+    /// <param name="reader">Результат команди ODBC.</param>
     public DbDataReader Reader(DbDataReader reader)
     {
         ArgumentNullException.ThrowIfNull(reader);
         return new UtcReader(reader, this);
     }
 
-    /// <summary>Result wrapper: every value read goes through <see cref="FromClient(object?)"/>.</summary>
+    /// <summary>Обгортка результату: кожне читання значення — через <see cref="FromClient(object?)"/>.</summary>
     private sealed class UtcReader(DbDataReader inner, PiSqlClientClock clock) : DbDataReader
     {
         public override object this[int ordinal] => GetValue(ordinal);

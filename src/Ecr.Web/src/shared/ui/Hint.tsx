@@ -11,7 +11,7 @@ import {
 } from 'react';
 import { Popover, type FloatingPosition } from '@mantine/core';
 
-/** Пропи тригера, які `Hint` доповнює, не затираючи власних. */
+/** Trigger props that `Hint` supplements without overwriting its own. */
 interface TriggerProps {
   readonly 'aria-describedby'?: string | undefined;
   readonly 'aria-label'?: string | undefined;
@@ -24,68 +24,68 @@ interface TriggerProps {
 }
 
 interface HintProps {
-  /** Текст підказки — уже перекладений (`t(...)`). */
+  /** The hint text - already translated (`t(...)`). */
   readonly label: string;
 
   /**
-   * Тригер: один елемент, що приймає `ref` (компоненти Mantine, `<a>`,
-   * `<span>`…). Його власні обробники й `aria-describedby` зберігаються.
+   * Trigger: one element that accepts a `ref` (Mantine components, `<a>`,
+   * `<span>`…). Its own handlers and `aria-describedby` are preserved.
    */
   readonly children: ReactElement<TriggerProps>;
 
   /**
-   * `true` — тригер сам по собі не фокусований (бейдж, текст, `<code>`), і
-   * `Hint` дає йому `tabIndex=0`. Для посилань і кнопок не потрібен: вони вже
-   * в порядку табуляції, а зайва зупинка лише подвоїла б її.
+   * `true` - the trigger is not focusable by itself (badge, text, `<code>`), and
+   * `Hint` gives it `tabIndex=0`. Not needed for links and buttons: they are already
+   * in the tab order, and an extra stop would only double it.
    */
   readonly focusable?: boolean | undefined;
 
-  /** Бік, з якого стає підказка; за замовчуванням — над тригером. */
+  /** The side from which the hint appears; by default - above the trigger. */
   readonly position?: FloatingPosition | undefined;
 
   /**
-   * `true` — підказка не показується і не описує тригер, але РОЗМІТКА та
-   * сама. Для тригера, якому підказка потрібна лише в одному стані (пункт
-   * меню без тексту): умовна обгортка перемонтовувала б його при кожному
-   * перемиканні, і фокус клавіатури падав би на `body` (WCAG 2.4.3).
+   * `true` - the hint is not shown and does not describe the trigger, but the MARKUP is
+   * the same. For a trigger that needs the hint in only one state (a menu
+   * item without text): a conditional wrapper would remount it on every
+   * toggle, and keyboard focus would fall to `body` (WCAG 2.4.3).
    */
   readonly disabled?: boolean | undefined;
 }
 
 /**
- * Пояснювальна підказка, доступна з клавіатури й для екранного читача.
+ * An explanatory hint, available from the keyboard and to a screen reader.
  *
- * ⛔ Заміна атрибута `title`, а не прикраса. `title` браузер показує лише під
- * мишею: з клавіатури його не видно ніколи, на дотиковому екрані — теж, а
- * екранні читачі читають його непослідовно. Тут три канали замість одного:
+ * ⛔ A replacement for the `title` attribute, not decoration. The browser shows `title` only under
+ * the mouse: it is never visible from the keyboard, nor on a touch screen, and
+ * screen readers read it inconsistently. Here there are three channels instead of one:
  *
- * 1. **Опис** — `aria-describedby` на тригері вказує на прихований вузол із
- *    тим самим текстом. Вузол є в DOM ЗАВЖДИ, а не лише коли підказка
- *    відкрита: читач озвучує опис разом із назвою при фокусі, без наведення.
- *    `hidden` не заважає — вузол, на який посилаються явно, входить в опис
- *    (accname 1.2, крок 2A), а сам окремо не читається вдруге.
- * 2. **Видима підказка** відкривається і на наведенні, і на ФОКУСІ.
- * 3. **Escape** закриває її, не рухаючи ні фокуса, ні миші (WCAG 1.4.13).
+ * 1. **Description** - `aria-describedby` on the trigger points to a hidden node with
+ *    the same text. The node is in the DOM ALWAYS, not only when the hint is
+ *    open: the reader announces the description together with the name on focus, without hover.
+ *    `hidden` does not interfere - a node that is explicitly referenced is included in the description
+ *    (accname 1.2, step 2A), and is not read a second time on its own.
+ * 2. **A visible hint** opens on both hover and FOCUS.
+ * 3. **Escape** closes it without moving either the focus or the mouse (WCAG 1.4.13).
  *
- * ⛔ `Popover`, а не `Tooltip` Mantine — через бюджет маршруту (`D-132`).
- * `Tooltip` тягне власні взаємодії `@floating-ui/react` (`useHover`,
- * `useFocus`, `useRole`, `useDelayGroup`…), яких більше ніде на сторінці
- * зрізів немає, і `SnapshotsPage` переходила межу: 250.1 КБ gzip при 250.
- * `Popover` уже є в графі кожного екрана з `Select` (через `Combobox`), тож
- * ціна — 0.7 КБ, а не 3.5. Роль `tooltip` задана явно, ролі `Popover`
- * (`dialog`, `aria-haspopup`, `aria-expanded`) вимкнені `withRoles={false}`:
- * це підказка, а не діалог, і фокус у неї не переходить.
+ * ⛔ `Popover`, not Mantine `Tooltip` - because of the route budget (`D-132`).
+ * `Tooltip` pulls in its own `@floating-ui/react` interactions (`useHover`,
+ * `useFocus`, `useRole`, `useDelayGroup`…), which are nowhere else on the page
+ * of snapshots, and `SnapshotsPage` crossed the limit: 250.1 KB gzip against 250.
+ * `Popover` is already in the graph of every screen with a `Select` (via `Combobox`), so
+ * the cost is 0.7 KB, not 3.5. The `tooltip` role is set explicitly, the `Popover` roles
+ * (`dialog`, `aria-haspopup`, `aria-expanded`) are disabled with `withRoles={false}`:
+ * this is a hint, not a dialog, and focus does not move into it.
  *
- * ⚠ Стан відкриття — власний, а не вбудовані події Mantine: вбудований фокус
- * `Tooltip` (`useFocus`, `visibleOnly`) залежить від `:focus-visible`, а
- * `Popover` у керованому режимі не відкривається сам зовсім.
+ * ⚠ The open state is our own, not Mantine's built-in events: the built-in `Tooltip` focus
+ * (`useFocus`, `visibleOnly`) depends on `:focus-visible`, and
+ * a controlled `Popover` does not open by itself at all.
  *
- * ⚠ Наведення на саму підказку тримає її відкритою (WCAG 1.4.13, «hoverable»):
- * інакше текст, ширший за екран, не можна було б дочитати, збільшивши його.
+ * ⚠ Hovering the hint itself keeps it open (WCAG 1.4.13, «hoverable»):
+ * otherwise text wider than the screen could not be finished reading by zooming it.
  *
- * ⚠ Кольори — з теми: тло `Popover` Mantine (`white` / `dark.6`), текст —
- * `--mantine-color-text`, тобто `surfaces.*.text` (`cssVariables.ts`).
- * Контраст обох пар міряє `Hint.test.tsx` на ЗЛИТІЙ темі застосунку.
+ * ⚠ Colors come from the theme: the Mantine `Popover` background (`white` / `dark.6`), the text -
+ * `--mantine-color-text`, i.e. `surfaces.*.text` (`cssVariables.ts`).
+ * The contrast of both pairs is measured by `Hint.test.tsx` on the app's MERGED theme.
  */
 export function Hint({
   label,
@@ -102,7 +102,7 @@ export function Hint({
 
   const opened = (hovered || focused || overTip) && !dismissed && !disabled;
 
-  // Escape і тоді, коли фокус не на тригері (підказку відкрила миша).
+  // Escape also when focus is not on the trigger (the hint was opened by the mouse).
   useEffect(() => {
     if (!opened) return undefined;
 
@@ -116,8 +116,8 @@ export function Hint({
   }, [opened]);
 
   const own = children.props;
-  // ⚠ Опис, що дослівно повторює ім'я тригера (`aria-label`), читач озвучив
-  // би двічі: «Documents, посилання, Documents».
+  // ⚠ A description that literally repeats the trigger's name (`aria-label`) would be announced
+  // by the reader twice: «Documents, link, Documents».
   const describes = !disabled && own['aria-label'] !== label;
   const describedBy = [own['aria-describedby'], describes ? id : undefined].filter(Boolean).join(' ');
 
@@ -144,8 +144,8 @@ export function Hint({
     },
     onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
       own.onKeyDown?.(event);
-      // ⚠ Лише коли підказка відкрита: інакше Escape належить тому, хто
-      // довкола (модальне вікно, меню), і перехоплювати його не можна.
+      // ⚠ Only when the hint is open: otherwise Escape belongs to whatever is
+      // around (a modal window, a menu), and it must not be intercepted.
       if (event.key === 'Escape' && opened) {
         event.stopPropagation();
         setDismissed(true);
@@ -157,10 +157,10 @@ export function Hint({
     <>
       <Popover
         opened={opened}
-        // ⛔ Без `onClose`: `Popover` кличе його на КОЖНОМУ переході
-        // `opened` у `false` (`use-popover`, `useDidUpdate`), а не лише на
-        // Escape/клацанні зовні — і звичайне відведення миші залишало б
-        // підказку «відхиленою» назавжди. Escape обробляє сам `Hint`.
+        // ⛔ Without `onClose`: `Popover` calls it on EVERY transition of
+        // `opened` to `false` (`use-popover`, `useDidUpdate`), not only on
+        // Escape/an outside click - and a plain mouse move-away would leave the
+        // hint «dismissed» forever. `Hint` handles Escape itself.
         withRoles={false}
         returnFocus={false}
         trapFocus={false}

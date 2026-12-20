@@ -3,14 +3,14 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 /**
- * Віртуалізацію сітки не вимкнено (`ФВ-14.29`).
+ * Grid virtualization is not disabled (`FR-14.29`).
  *
- * ⚠ Сам доказ «500×60 малює лише вікно» — у браузері
- * (`e2e/virtualGrid.spec.ts`: 300 комірок у DOM із 30 000; з
- * `disableVirtualX/Y` — 30 000, червоне). Там міряється СТЕНД з параметрами
- * `DocumentGrid`. Цей сторож — у CI на кожен пуш — тримає зв'язок стенда з
- * продуктом: жодна сітка не вимикає віртуалізацію, і стенд не розходиться з
- * `DocumentGrid` у параметрах, від яких залежить кількість змонтованих рядків.
+ * ⚠ The proof itself "500×60 draws only the window" is in the browser
+ * (`e2e/virtualGrid.spec.ts`: 300 cells in the DOM out of 30,000; with
+ * `disableVirtualX/Y` - 30,000, red). There the STAND with `DocumentGrid` parameters is measured. This
+ * guard - in CI on every push - keeps the stand tied to the product: no grid disables virtualization,
+ * and the stand does not diverge from
+ * `DocumentGrid` in the parameters the number of mounted rows depends on.
  */
 const read = (file: string): string => readFileSync(path.resolve(process.cwd(), 'src', file), 'utf8');
 

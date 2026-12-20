@@ -11,16 +11,16 @@ import type { CellStylePatch, StyleArea } from './userCellStyle';
 export { applyStylePatches, isValidPatch, revertCellStyles } from './cellStylePatches';
 
 /*
- * ⛔ Бюджет чанка сітки (`check-bundle-budget.mjs`): тіло запису кольору (`useCellStyles`) — ЛІНИВИЙ модуль, його
- * вантажить перший запис (`onMutate`). Поведінка та сама: запити, тости, відкат і інвалідація — як і були.
+ * ⛔ Grid chunk budget (`check-bundle-budget.mjs`): the colour write body (`useCellStyles`) is a LAZY module, loaded
+ * by the first write (`onMutate`). The behaviour is the same: requests, toasts, rollback and invalidation — as they were.
  */
 
-/** Змінні запису (`useCellStyles().mutate`). */
+/** Write variables (`useCellStyles().mutate`). */
 export interface CellStylesVariables {
   readonly cells: readonly CellStylePatch[];
-  /** Кольори для `scope` (`cells` порожні, коли область завелика для оптимістики). */
+  /** Colours for `scope` (`cells` are empty when the area is too large for optimism). */
   readonly style?: Pick<CellStylePatch, 'backgroundHex' | 'foregroundHex' | 'isBold'>;
-  /** Області одного `scope` кожна (≤ 50 000 комірок, `areaChunks`); `null` — йдуть `items`. */
+  /** Areas of one `scope` each (≤ 50,000 cells, `areaChunks`); `null` — `items` go. */
   readonly areas?: readonly StyleArea[] | null;
   readonly reset?: boolean;
 }
@@ -40,13 +40,13 @@ function mergeResponses(a: PatchCellStylesResponse, b: PatchCellStylesResponse):
 }
 
 /**
- * Комірки, які оптимістика намалювала, а сервер відмовив; `null` — відповідь НЕ підтверджує кеш (тоді перечитуємо).
+ * Cells that the optimistic update drew but the server rejected; `null` — the response does NOT confirm the cache (then we re-read).
  *
- * - `items`: сервер відмовляє повністю (403 → `error`), тож успіх = усе застосовано → `[]`.
- * - `scope` (область): лише коли оптимістика була (`cells` непорожні) і розгорнуте сервером дорівнює тому, що намалював
- *   клієнт. Область без оптимістики (> `OptimisticMaxCells`) і будь-яка розбіжність — `null`: перечитуємо, як і раніше.
- * - Часткова відмова (`deniedCells > 0`): відмовлені комірки відновлюються з кешу прав (`cellPermissions[комірка]` ==
- *   причина відмови), але лише коли кількість комірок з кожною причиною ТОЧНО дорівнює лічильнику сервера.
+ * - `items`: the server rejects entirely (403 → `error`), so success = everything applied → `[]`.
+ * - `scope` (area): only when there was an optimistic update (`cells` non-empty) and what the server expanded equals what the
+ *   client drew. An area without an optimistic update (> `OptimisticMaxCells`) and any discrepancy — `null`: we re-read, as before.
+ * - Partial rejection (`deniedCells > 0`): rejected cells are restored from the permissions cache (`cellPermissions[cell]` ==
+ *   rejection reason), but only when the number of cells with each reason EXACTLY equals the server's counter.
  */
 export function confirmedDenied(
   slice: TableSliceDto,
@@ -59,7 +59,7 @@ export function confirmedDenied(
   return deniedCellKeys(slice, variables.cells, response);
 }
 
-/** Запити запису: область — по одному `scope` на частину, інакше `items` порціями ≤ 1000, послідовно. */
+/** Write requests: area — one per `scope` part, otherwise `items` in batches of ≤ 1000, sequentially. */
 export async function sendCellStyles(
   path: string,
   periodKey: number,
@@ -99,13 +99,13 @@ export async function sendCellStyles(
   return null;
 }
 
-/** Тост відмови запису — один (`onError` оголошений, глобальний обробник мовчить). */
+/** The write rejection toast is single (`onError` declared, the global handler stays silent). */
 export function notifyCellStylesError(error: Error): void {
   const shown = problemText(error);
   const conflict = error instanceof EcrApiError && error.isConflict;
 
   logSuppressedDetail(shown);
-  // `role="alert"` дає сам Mantine; `data-testid` — для e2e на справжньому стенді.
+  // `role="alert"` is given by Mantine itself; `data-testid` — for e2e on a real stand.
   notifications.show({
     color: conflict ? 'statusWarning' : 'statusError',
     message: conflict ? t('grid.cellColor.conflict') : (shown.detail ?? shown.title),
@@ -114,7 +114,7 @@ export function notifyCellStylesError(error: Error): void {
   });
 }
 
-/** Часткова відмова області: тост «N комірок не змінено» з причинами. */
+/** Partial area rejection: a toast "N cells not changed" with reasons. */
 export function notifyCellStylesPartial(response: PatchCellStylesResponse | null): void {
   if (response === null || response.deniedCells <= 0) return;
 

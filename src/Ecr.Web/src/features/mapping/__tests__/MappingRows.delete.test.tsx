@@ -7,11 +7,11 @@ import { MappingRows } from '@/features/mapping/MappingRows';
 import { DeleteMappingAction } from '@/features/mapping/DeleteMappingAction';
 
 /**
- * Видалення мапінгу з рядка перегляду (`BE-27`, макет `remove-mapping`).
+ * Deleting a mapping from a view row (`BE-27`, mockup `remove-mapping`).
  *
- * ⛔ Предмет перевірки — не «кнопка є», а три речі, кожна з яких раніше
- * коштувала б даних: право доступу ПЕРЕД кнопкою, підтвердження ПЕРЕД
- * запитом і фокус на безпечній дії в самому підтвердженні.
+ * ⛔ The subject of the check is not "the button exists" but three things, each of which would earlier
+ * have cost data: the access permission BEFORE the button, the confirmation BEFORE
+ * the request, and focus on the safe action in the confirmation itself.
  */
 const Field: MappedFieldPreview = {
   fieldMapId: 1,
@@ -26,8 +26,8 @@ const Field: MappedFieldPreview = {
   pointCount: 2,
   foldedValue: '42.5',
   isActive: true,
-  // ⚠ Поле обов'язкове з ФВ-16.9: `null` — мапінг рішення про одиницю не
-  // чекає, тобто рядок поводиться так само, як до появи цієї ознаки.
+    // ⚠ The field is required since FR-16.9: `null` - the mapping does not wait for a unit
+    // decision, i.e. the row behaves the same as before this flag appeared.
   pendingSourceUnitChange: null,
 };
 
@@ -55,7 +55,7 @@ function wrap(node: React.ReactNode): void {
   );
 }
 
-/** Відповідь `204` на `DELETE`, з протоколюванням адреси й методу. */
+/** `204` response to `DELETE`, logging the URL and method. */
 function stubDelete(): ReturnType<typeof vi.fn> {
   const fetchMock = vi.fn(async () => new Response(null, { status: 204 }));
 
@@ -100,8 +100,8 @@ describe('DeleteMappingAction: підтвердження перед запит�
     wrap(<DeleteMappingAction field={Field} />);
     fireEvent.click(screen.getByText('⟦mapping.delete⟧'));
 
-    // ⛔ Саме це й є мутаційний доказ: приберіть діалог і викличте
-    // `remove.mutate()` прямо з кнопки — цей рядок почервоніє.
+        // ⛔ This is exactly the mutation proof: remove the dialog and call
+        // `remove.mutate()` straight from the button - this line goes red.
     expect(fetchMock).not.toHaveBeenCalled();
 
     await waitFor(() => expect(screen.getByTestId('confirm-verb')).toBeDefined());
@@ -157,9 +157,9 @@ describe('DeleteMappingAction: підтвердження перед запит�
 
     await waitFor(() => expect(screen.getByTestId('confirm-consequences')).toBeDefined());
 
-    // ⚠ Каталог у тестах не піднятий, тож `t` віддає `⟦ключ (параметри)⟧` —
-    // перевіряються САМЕ параметри: заголовок без назви поля й наслідок без
-    // адреси є найчастіша форма «підтвердження ні про що».
+        // ⚠ The catalog is not loaded in tests, so `t` returns `⟦key (parameters)⟧` -
+        // exactly the parameters are checked: a heading without the field name and a consequence without
+        // the address are the most common form of "confirmation about nothing".
     expect(screen.getByText(/⟦mapping\.deleteTitle \(field=Flare_01_CO\)⟧/)).toBeDefined();
     expect(
       within(screen.getByTestId('confirm-consequences')).getByText(
@@ -174,10 +174,10 @@ describe('DeleteMappingAction: підтвердження перед запит�
       vi.fn(
         async () =>
           new Response(
-            // ⚠ Розширення лежать ПЛОСКО у верхньому рівні тіла (RFC 9457
-            // §3.2) — саме так їх пише сервер і саме так `problemBodyOf` їх
-            // збирає в `extensions2`. Фікстура, що загортає їх у `extensions2`
-            // сама, перевіряла б форму, якої на дроті не буває.
+                        // ⚠ Extensions lie FLAT at the top level of the body (RFC 9457
+                        // §3.2) - this is how the server writes them and how `problemBodyOf`
+                        // collects them into `extensions2`. A fixture that wraps them in `extensions2`
+                        // itself would check a shape that does not occur on the wire.
             JSON.stringify({
               status: 409,
               title: 'Conflict',
@@ -200,10 +200,10 @@ describe('DeleteMappingAction: підтвердження перед запит�
       expect(screen.getByText(/⟦mapping\.deleteBlocked \(points=4812\)⟧/)).toBeDefined(),
     );
 
-    // Діалог закрито: пропонувати «видалити ще раз» у відповідь на 409 —
-    // порада повторити те, що сервер щойно відмовився робити.
-    // ⚠ Через `waitFor`: Mantine знімає `<Modal>` з DOM не в тому ж такті, що
-    // й `opened={false}`, а після переходу.
+        // Dialog closed: offering "delete again" in response to 409 is
+        // advice to repeat what the server has just refused to do.
+        // ⚠ Via `waitFor`: Mantine removes the `<Modal>` from the DOM not in the same tick as
+        // `opened={false}`, but after the transition.
     await waitFor(() => expect(screen.queryByTestId('confirm-verb')).toBeNull());
   });
 });

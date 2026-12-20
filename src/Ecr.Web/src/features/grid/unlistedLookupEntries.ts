@@ -10,29 +10,29 @@ import { localized } from '@/shared/i18n/localized';
 export type RegistryEntryDetailDto = components['schemas']['RegistryEntryDetailDto'];
 
 /**
- * PS-P2 (D-PS-6): закритий запис довідника не доходить до переліку на дату
- * (`GET …/entries?asOf=` віддає лише чинні), а в комірці/шапці лежить його id.
- * Раніше показувався сирий id. Тут назва добирається окремо — тим самим
- * `GET …/entries/{id}` (контракт не змінено), — і лише для id, яких у переліку
- * немає. Перелік для ВИБОРУ при цьому не міняється: закриті записи в ньому
- * не з'являються, тож для нового вибору вони недоступні.
+ * PS-P2 (D-PS-6): a closed registry entry does not reach the as-of-date list
+ * (`GET …/entries?asOf=` returns only the current ones), while the cell/header holds its id.
+ * Previously the raw id was shown. Here the name is fetched separately — by the same
+ * `GET …/entries/{id}` (the contract is unchanged) — and only for ids that are not in
+ * the list. The list for SELECTION does not change: closed entries do not
+ * appear in it, so they are unavailable for a new choice.
  */
 
-/** Запит на добір: довідник і id, яких немає в його переліку на дату. */
+/** Fetch request: the registry and ids that are not in its as-of-date list. */
 export interface UnlistedLookupRequest {
   readonly registryId: number;
   readonly code: string;
   readonly ids: readonly number[];
 }
 
-/** Обмеження на довідник: сторінка з тисячами різних id не має породжувати шторм запитів. */
+/** Per-registry limit: a page with thousands of distinct ids must not cause a request storm. */
 const MaxIdsPerRegistry = 200;
 
 const StaleTimeMs = 5 * 60_000;
 
 /**
- * Які id треба добирати: значення `values`, що є числами, але не записами `entries`.
- * `entries === undefined` (перелік ще їде) — нічого не добираємо, щоб не питати зайвого.
+ * Which ids to fetch: `values` that are numbers but not `entries` records.
+ * `entries === undefined` (the list is still loading) — fetch nothing, to avoid asking unnecessarily.
  */
 export function unlistedIdsOf(
   values: Iterable<unknown>,
@@ -58,7 +58,7 @@ export function unlistedIdsOf(
   return [...wanted].sort((a, b) => a - b);
 }
 
-/** Підпис запису: назва + позначка «закрито», якщо в запису є кінець чинності. */
+/** Entry label: name + a "closed" mark if the entry has an end of validity. */
 export function unlistedEntryLabel(detail: RegistryEntryDetailDto): string {
   const name = localized(detail.displayL10n) || detail.code;
 
@@ -76,9 +76,9 @@ function combineLabels(results: UseQueryResult<RegistryEntryDetailDto>[]): (Regi
 }
 
 /**
- * Підписи закритих/позаперелікових записів: `registryId → (id → підпис)`.
- * Не знайдений чи відмовлений запис просто відсутній — показ лишається сирим id
- * (`lookupCellDisplay`), а не порожнечею.
+ * Labels of closed/off-list entries: `registryId → (id → label)`.
+ * An entry that is not found or was refused is simply absent — the display stays the raw id
+ * (`lookupCellDisplay`), not emptiness.
  */
 export function useUnlistedLookupLabels(
   requests: readonly UnlistedLookupRequest[],
@@ -89,7 +89,7 @@ export function useUnlistedLookupLabels(
   return useMemo(() => unlistedLabelsOf(details), [details]);
 }
 
-/** Підписи з записів: `registryId → (id → підпис)`. */
+/** Labels from the entries: `registryId → (id → label)`. */
 export function unlistedLabelsOf(
   details: ReadonlyMap<number, ReadonlyMap<number, RegistryEntryDetailDto>>,
 ): ReadonlyMap<number, ReadonlyMap<number, string>> {
@@ -102,9 +102,9 @@ export function unlistedLabelsOf(
 }
 
 /**
- * Самі записи закритих/позаперелікових значень: `registryId → (id → запис)`. ✎ UAT 08.11 (F13-p209 P2-2): причина
- * червоного рядка називає значення і його чинність (`rowAttention.ts`), а не лише «значення недійсне».
- * `accessDocumentId` — документ, з проєкту якого береться право (`useLookupTargetsSource`); `null` — право глобальне.
+ * The entries themselves for closed/off-list values: `registryId → (id → entry)`. ✎ UAT 08.11 (F13-p209 P2-2): the reason
+ * of a red row names the value and its validity (`rowAttention.ts`), not just "value is invalid".
+ * `accessDocumentId` — the document whose project the permission is taken from (`useLookupTargetsSource`); `null` — the permission is global.
  */
 export function useUnlistedLookupDetails(
   requests: readonly UnlistedLookupRequest[],

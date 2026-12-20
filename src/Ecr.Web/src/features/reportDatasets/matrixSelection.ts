@@ -1,7 +1,7 @@
 import { neutralizeFormula, unescapeFormula } from '../grid/formulaGuard';
 import { joinsOf, mapOf, mapText, type CellRef, type DatasetMapSpec, type DatasetSpec } from './draftModel';
 
-/** Зміна однієї клітинки матриці: нова відповідність або `null` — очистити. */
+/** A change of one matrix cell: a new mapping or `null` — clear. */
 export interface MapChange {
   readonly cell: CellRef;
   readonly map: DatasetMapSpec | null;
@@ -16,12 +16,12 @@ function rowOf(spec: DatasetSpec, cell: CellRef): number {
   return spec.columns.findIndex((column) => column.code.toLowerCase() === wanted);
 }
 
-/** Клітинки, що досі є в описі: колонку чи джерело могли прибрати, поки клітинка була виділена. */
+/** Cells still present in the description: a column or source could have been removed while the cell was selected. */
 export function liveCells(spec: DatasetSpec, cells: readonly CellRef[]): CellRef[] {
   return cells.filter((cell) => rowOf(spec, cell) >= 0 && cell.source >= 1 && cell.source <= spec.sources.length);
 }
 
-/** Прямокутник клітинок між двома кутами (Shift + клік), рядок за рядком. */
+/** A rectangle of cells between two corners (Shift + click), row by row. */
 export function rectangle(spec: DatasetSpec, from: CellRef, to: CellRef): CellRef[] {
   const fromRow = rowOf(spec, from);
   const toRow = rowOf(spec, to);
@@ -44,7 +44,7 @@ export function rectangle(spec: DatasetSpec, from: CellRef, to: CellRef): CellRe
   return cells;
 }
 
-/** Ctrl + клік: додає клітинку до виділення або знімає її. */
+/** Ctrl + click: adds a cell to the selection or removes it. */
 export function toggleCell(cells: readonly CellRef[], cell: CellRef): CellRef[] {
   return cells.some((item) => sameCell(item, cell)) ? cells.filter((item) => !sameCell(item, cell)) : [...cells, cell];
 }
@@ -73,8 +73,8 @@ function boundsOf(spec: DatasetSpec, cells: readonly CellRef[]): Bounds | null {
 }
 
 /**
- * Текст виділення для буфера: рядки через перенос, клітинки через табуляцію — той самий напис, що в матриці
- * ({@link mapText}), тож його можна вставити і в електронну таблицю. Клітинка поза виділенням чи незаповнена — порожня.
+ * The selection text for the clipboard: rows via line break, cells via tab — the same label as in the matrix
+ * ({@link mapText}), so it can be pasted into a spreadsheet too. A cell outside the selection or unfilled — empty.
  */
 export function copyText(spec: DatasetSpec, cells: readonly CellRef[]): string {
   const bounds = boundsOf(spec, cells);
@@ -97,14 +97,14 @@ export function copyText(spec: DatasetSpec, cells: readonly CellRef[]): string {
   return lines.join('\n');
 }
 
-/** Псевдонім, який редактор дає приєднанню сам (join1, join2…): така крапкова назва колонкою джерела не буває. */
+/** An alias that the editor gives a join itself (join1, join2…): such a dotted name is never a source column. */
 const AUTO_ALIAS = /^join\d+$/;
 
 /**
- * Розбирає напис клітинки назад у відповідність — обернене до {@link mapText}: `= 5` — стала, `@Month` — службове
- * значення, `∅` — порожньо, `A ▸ B` — перша непорожня, решта — колонка джерела. Префікс `псевдонім.` — приєднання, якщо
- * джерело-ціль таке має; інакше крапка лишається частиною назви. Порожній текст — `null`: клітинку не чіпати.
- * Чи є така колонка в джерелі, каже перевірка опису — як і для введеного руками.
+ * Parses a cell label back into a mapping — the inverse of {@link mapText}: `= 5` — a constant, `@Month` — a service
+ * value, `∅` — empty, `A ▸ B` — first non-empty, the rest — a source column. The prefix `alias.` — a join, if the
+ * target source has one; otherwise the dot stays part of the name. Empty text — `null`: do not touch the cell.
+ * Whether such a column exists in the source is told by the description check — as for a hand-typed one.
  */
 export function parseMapText(text: string, joinAliases: readonly string[]): DatasetMapSpec | null {
   const value = text.trim();
@@ -137,7 +137,7 @@ export function parseMapText(text: string, joinAliases: readonly string[]): Data
   const prefix = dot > 0 ? first.slice(0, dot).toLowerCase() : null;
   const join = prefix === null ? undefined : joinAliases.find((alias) => alias.toLowerCase() === prefix);
   if (join === undefined && prefix !== null && AUTO_ALIAS.test(prefix)) {
-    // join1.X без приєднання join1 у цьому джерелі — посилання на чуже приєднання: колонкою з крапкою не стає.
+    // join1.X without the join1 join in this source — a reference to someone else's join: it does not become a dotted column.
     return null;
   }
 
@@ -161,15 +161,15 @@ export function parseMapText(text: string, joinAliases: readonly string[]): Data
 }
 
 /**
- * Зміни від вставки тексту з буфера. Одна клітинка в буфері й кілька виділених — заповнює всі виділені. Інакше блок
- * лягає від лівого верхнього кута виділення; що не вміщається в матрицю — відкидається. Порожні клітинки буфера
- * нічого не стирають.
+ * Changes from pasting text from the clipboard. One clipboard cell and several selected — fills all the selected. Otherwise the block
+ * is laid from the top-left corner of the selection; what does not fit into the matrix is discarded. Empty clipboard cells
+ * erase nothing.
  */
 export function pasteChanges(spec: DatasetSpec, text: string, selection: readonly CellRef[]): MapChange[] {
   return pasteResult(spec, text, selection).changes;
 }
 
-/** Результат вставки: зміни й кількість клітинок буфера, пропущених через посилання на приєднання, якого в джерелі немає. */
+/** Paste result: the changes and the number of clipboard cells skipped because of a reference to a join the source does not have. */
 export interface PasteResult {
   changes: MapChange[];
   skipped: number;

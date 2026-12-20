@@ -7,27 +7,27 @@ import { useInfiniteScroll, type InfinitePager } from './useInfiniteScroll';
 
 export interface InfiniteListFooterProps {
   readonly pager: InfinitePager;
-  /** Скільки рядків уже показано (після злиття сторінок). */
+  /** How many rows are already shown (after merging pages). */
   readonly shown: number;
-  /** Скільки всього, якщо сервер знає (`totalCount` першої сторінки); інакше `null`. */
+  /** How many in total, if the server knows (`totalCount` of the first page); otherwise `null`. */
   readonly total?: number | null | undefined;
 }
 
 /**
- * W-3 (рішення PO 11.11): підвал переліку з нескінченною прокруткою — сторож, рядок стану (live-регіон), пауза,
- * відмова з «Повторити» і кнопка «Load more» (клавіатура, середовища без `IntersectionObserver`; `KIT.md` §6.5).
+ * W-3 (PO decision 11.11): footer of a list with infinite scroll — a sentinel, a status row (live region), a pause,
+ * a failure with "Retry" and a "Load more" button (keyboard, environments without `IntersectionObserver`; `KIT.md` §6.5).
  *
- * ⚠ Викликач ставить `key` = ключ видачі: новий фільтр — новий підвал (лічильник ланцюга з нуля).
+ * ⚠ The caller sets `key` = the result key: a new filter — a new footer (the chain counter from zero).
  */
 export function InfiniteListFooter({ pager, shown, total }: InfiniteListFooterProps): JSX.Element {
   const { sentinelRef, pause, loadMore } = useInfiniteScroll(pager, shown);
-  // ФВ-14.26: спінер лише після порогу (а не з першого кадру) — `usePendingLoading`.
+  // FR-14.26: the spinner only after the threshold (not from the first frame) — `usePendingLoading`.
   const loading = usePendingLoading(pager.isFetchingNextPage);
   const status = useRef<HTMLParagraphElement | null>(null);
   const [buttonFocused, setButtonFocused] = useState(false);
   const { hasNextPage } = pager;
 
-  // ⚠ Остання сторінка прибирає кнопку з-під фокуса клавіатури: фокус — на рядок стану, а не на `body`.
+  // ⚠ The last page removes the button from under keyboard focus: focus goes to the status row, not to `body`.
   useEffect(() => {
     if (!hasNextPage && buttonFocused) {
       status.current?.focus();

@@ -1,4 +1,4 @@
-/* Десяткові в таблицях і картках: табличні цифри, щоб розряди стояли одне під одним (людина 25.11). */
+/* Decimals in tables and cards: tabular digits so that digit places line up one under another (human 25.11). */
 .ecr-tabular {
   font-variant-numeric: tabular-nums;
 }

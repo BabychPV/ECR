@@ -5,15 +5,15 @@ import { logSuppressedDetail, problemText } from './problemText';
 import { t } from '@/shared/i18n';
 
 /**
- * Технічна подробиця — згорнута, під розгортанням (`X-04`, `X-27`).
+ * Technical detail - collapsed, under a disclosure (`X-04`, `X-27`).
  *
- * ⛔ Не на екрані поруч із поясненням. Сирий текст (`ex.Message` задачі,
- * `TypeError: …` рендера) — не для людини: він чужою мовою або мовою СУБД.
- * Але й не зникає: адміністратор, який розбирає збій, розгортає його і
- * копіює в звернення.
+ * ⛔ Not on the screen next to the explanation. Raw text (a task's `ex.Message`,
+ * a render's `TypeError: …`) is not for people: it is in a foreign language or the DB's language.
+ * But it does not vanish either: an administrator investigating a failure expands it and
+ * copies it into a request.
  *
- * ⚠ Рідний `<details>`: розгортання працює з клавіатури й читалкою без
- * жодного стану React, і його зміст не заважає, доки згорнутий.
+ * ⚠ A native `<details>`: expansion works from the keyboard and with a screen reader without
+ * any React state, and its content does not get in the way while collapsed.
  */
 export function TechnicalDetails({
   label,
@@ -35,20 +35,20 @@ export function TechnicalDetails({
 }
 
 /**
- * Показ помилки — **єдине місце** на весь застосунок.
+ * Error display - **the single place** in the whole app.
  *
- * ⛔ «Щось пішло не так» заборонено (`07-checkpoints`, Етап 6). Користувач
- * бачить **текст сервера**, стабільний код і ідентифікатор кореляції: перше
- * пояснює, що сталося, друге дає підтримці однозначну назву проблеми, третє —
- * єдиний спосіб знайти цей самий запит у серверному журналі.
+ * ⛔ «Something went wrong» is forbidden (`07-checkpoints`, Stage 6). The user
+ * sees the **server text**, a stable code and a correlation identifier: the first
+ * explains what happened, the second gives support an unambiguous name for the problem, the third is
+ * the only way to find this very request in the server log.
  *
- * ⚠ Компонент один і той самий для форм і для `<AsyncBoundary>`. Дві різні
- * подачі помилки означали б, що на одному екрані код показується, а на іншому
- * ні — і користувач не знав би, чого чекати. Раніше так і було: обгортка мала
- * власний варіант, а форми — цей.
+ * ⚠ The component is the same for forms and for `<AsyncBoundary>`. Two different
+ * presentations of an error would mean that on one screen the code is shown and on another
+ * it is not - and the user would not know what to expect. That is how it used to be: the wrapper had
+ * its own variant, and forms had this one.
  *
- * ⚠ Заголовок береться з каталогу, а не з коду: тут стояв літерал «Помилка»
- * українською — мовою, якої в системі немає взагалі (`D-95`: en, ru, kz).
+ * ⚠ The heading comes from the catalog, not from code: there used to be a literal «Error»
+ * in Ukrainian - a language that does not exist in the system at all (`D-95`: en, ru, kz).
  */
 export function ErrorAlert({
   error,
@@ -68,33 +68,33 @@ export function ErrorAlert({
     <Alert color="statusError" title={shown.title} role="alert">
       <Stack gap="xs">
         {/*
-          ⚠ Текст СЕРВЕРА, а не власний узагальнений: «не вдалося завантажити»
-          не каже нічого, а «період закрито» каже все.
+          ⚠ The SERVER text, not our own generalized one: «failed to load»
+          says nothing, while «period closed» says everything.
 
-          ✎ 2026-09-20, рішення людини: «українську прибрати — має бути
-          залежно від обраної мови». Тут стояв `apiError?.message`, тобто
-          `detail ?? title` БЕЗ розбору, якою мовою той `detail` написаний.
+          ✎ 2026-09-20, human decision: «remove Ukrainian - it must
+          depend on the chosen language». There used to be `apiError?.message` here, i.e.
+          `detail ?? title` WITHOUT checking which language that `detail` is written in.
 
-          ⛔ Тепер подробиця показується ЛИШЕ тоді, коли сервер позначив її
-          `messageKey` — тобто зібрав із каталогу мовою користувача. Інакше
-          рядка немає ЗОВСІМ (`D15-06`: елемент, для якого немає даних, не
-          малюється). Заглушка («подробиць немає») зайняла б місце й нічого
-          не сказала, а назва проблеми в заголовку вже є — і теж із каталогу.
+          ⛔ Now the detail is shown ONLY when the server marked it
+          with `messageKey` - i.e. composed it from the catalog in the user's language. Otherwise
+          there is NO line at all (`D15-06`: an element with no data is not
+          drawn). A stub («no details») would take up space and say nothing,
+          and the problem name in the heading is already there - also from the catalog.
         */}
         {shown.detail !== null && <Text size="sm">{shown.detail}</Text>}
 
         {apiError !== null && (
-          // ⚠ Код і кореляція показуються ЗАВЖДИ: з ними звернення в підтримку
-          // займає хвилину, без них — листування. Ідентифікатор генерує клієнт
-          // і надсилає заголовком, і це єдине, що зшиває скаргу з логом.
+          // ⚠ The code and correlation are ALWAYS shown: with them a support request
+          // takes a minute, without them - correspondence. The identifier is generated by the client
+          // and sent in a header, and it is the only thing that ties a complaint to the log.
           <Text size="xs">
             <Code>{apiError.problem.errorCode}</Code> <Code>{apiError.problem.correlationId}</Code>
           </Text>
         )}
 
-        {/* ⛔ Тупикових екранів не буває (`ФВ-14.24`). Без дії «повторити»
-            користувач має єдиний доступний хід — перезавантажити сторінку, і
-            саме так він і зробить. */}
+        {/* ⛔ There are no dead-end screens (`FV-14.24`). Without a «retry» action
+            the user has a single available move - reload the page, and
+            that is exactly what they will do. */}
         {onRetry !== undefined && (
           <Group gap="xs">
             <Button variant="default" onClick={onRetry}>

@@ -16,16 +16,16 @@ import {
 } from './windowApi';
 import { dayText, windowLastDay } from './windowModel';
 
-/** Найдовша причина, яку приймає сервер (`ProjectWindowSettingsHandlers.MaxReasonLength`). */
+/** Longest reason the server accepts (`ProjectWindowSettingsHandlers.MaxReasonLength`). */
 const ReasonMaxLength = 300;
 
-/** Ключ читання системних налаштувань вікна — ПОЗА префіксом `['projects']` (його інвалідує збереження). */
+/** Read key of the system window settings — OUTSIDE the `['projects']` prefix (saving invalidates it). */
 export const projectWindowDefaultKey = ['project-window-default'] as const;
 
 /**
- * Наслідки зміни типового — те, що порахував сервер (`POST /settings/project-window/preview`): проєкти «як у системі»,
- * вікно яких зсунеться; проєкти із завершеним роком, що збережуть своє вікно; шаблони, ширші за нове вікно свого проєкту
- * (тоді збереження відмовить).
+ * Consequences of changing the default — what the server computed (`POST /settings/project-window/preview`): "as in the system" projects
+ * whose window will shift; projects with a finished year that keep their window; templates wider than the new window of their project
+ * (then saving is refused).
  */
 function Preview({
   preview,
@@ -34,7 +34,7 @@ function Preview({
   readonly preview: ProjectWindowSettingsPreview;
   readonly zoneOf: (projectId: number) => string;
 }): JSX.Element {
-  // Кінець вікна сервер віддає виключною межею (UTC) — на екрані це останній день включно, датою майданчика проєкту.
+  // The server returns the window end as an exclusive boundary (UTC) — on screen it is the last day inclusive, as the project's site date.
   const lastDay = (projectId: number, endsAtUtc: string): string =>
     dayText(windowLastDay(endsAtUtc, zoneOf(projectId)) ?? endsAtUtc);
 
@@ -98,10 +98,10 @@ function Preview({
 }
 
 /**
- * ✎ project-window (етап 2, §5.3 п. 5; рішення 13.12 — глобальне `Project.Manage`): системне типове вікна проєктів —
- * число днів після кінця року, яке успадковують проєкти «як у системі», і перемикач автоматичного повторного відкриття
- * закритих місяців після кінця року. ОБОВ'ЯЗКОВА причина й перегляд наслідків живцем; шаблон, ширший за нове вікно свого
- * проєкту, вимикає «Save» (сервер однаково відмовив би `409 templateWindowWider`).
+ * ✎ project-window (stage 2, §5.3 item 5; decision 13.12 — global `Project.Manage`): the system default project window —
+ * the number of days after the year end inherited by "as in the system" projects, and the switch for automatically reopening
+ * closed months after the year end. A MANDATORY reason and a live consequence preview; a template wider than the new window of its
+ * project disables "Save" (the server would refuse with `409 templateWindowWider` anyway).
  */
 export function ProjectWindowDefaultDialog({
   opened,
@@ -117,7 +117,7 @@ export function ProjectWindowDefaultDialog({
     enabled: opened,
     staleTime: 0,
   });
-  // Пояс проєкту — з уже прочитаного переліку проєктів (дати кінця вікна показуються датою майданчика).
+  // The project's zone — from the already read project list (window end dates are shown as a site date).
   const projects = useQuery({ ...projectsQuery, enabled: opened });
   const zoneOf = (projectId: number): string =>
     projects.data?.items.find((project) => project.id === projectId)?.timeZoneId ?? 'UTC';
@@ -128,7 +128,7 @@ export function ProjectWindowDefaultDialog({
   const [reason, setReason] = useState('');
   const [filled, setFilled] = useState(false);
 
-  // Поля — зі збереженого при КОЖНОМУ відкритті (щойно воно прочитане); фонове перечитування набраного не стирає.
+  // Fields come from the stored values on EVERY opening (as soon as read); a background re-read does not erase what was typed.
   useEffect(() => {
     if (!opened) setFilled(false);
   }, [opened]);
@@ -144,7 +144,7 @@ export function ProjectWindowDefaultDialog({
   const max = saved?.maxOffsetDays;
   const daysValid =
     days !== null && Number.isInteger(days) && days >= min && (max === undefined || days <= max);
-  // Перегляд — після паузи в наборі, а не на кожну цифру.
+  // The preview — after a typing pause, not on every digit.
   const previewed = useDebouncedFilter(daysValid ? days : null);
   const settled = previewed === days;
 
@@ -157,14 +157,14 @@ export function ProjectWindowDefaultDialog({
   });
 
   const save = useMutation({
-    // Відмову показує банер діалогу — глобальний тост її не дублює.
+    // The refusal is shown by the dialog banner — the global toast does not duplicate it.
     meta: { handled: true },
     mutationFn: saveProjectWindowSettings,
     onSuccess: async (result) => {
-      // Відповідь уже несе нові налаштування — наступне відкриття не покаже старі числа.
+      // The response already carries the new settings — the next opening will not show the old numbers.
       queryClient.setQueryData(projectWindowDefaultKey, result.current);
       await Promise.all([
-        // Вікна проєктів «як у системі» зсунулись: перелік проєктів, шаблони проєктів і календарі.
+        // The windows of "as in the system" projects shifted: the project list, project templates and calendars.
         queryClient.invalidateQueries({ queryKey: projectsQuery.queryKey }),
         queryClient.invalidateQueries({ queryKey: ['periods'] }),
       ]);
@@ -267,12 +267,12 @@ export function ProjectWindowDefaultDialog({
               loading={saving}
               data-dialog-primary
               onClick={() => {
-                // ⛔ B149 (KIT §6.9): кнопка закритого `Modal` (~200 мс у DOM) нічого не міняє; і один запит за раз.
+                // ⛔ B149 (KIT §6.9): the button of a closed `Modal` (~200 ms in the DOM) changes nothing; and one request at a time.
                 if (!opened || save.isPending || disabledReason !== null || days === null) return;
                 save.mutate({
                   offsetDays: days,
                   reason: reason.trim(),
-                  // `null` — перемикач не чіпати: сервер не пише подію про те, що не змінилось.
+                  // `null` — leave the switch alone: the server does not write an event for what did not change.
                   yearEndAutoReopen: reopenChanged ? reopen : null,
                 });
               }}

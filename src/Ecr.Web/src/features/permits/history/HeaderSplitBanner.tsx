@@ -59,7 +59,7 @@ export function HeaderSplitBanner({ documentId, periodKey, tables, readOnly, onR
   return (
     <>
       {pending.length > 0 && (
-        // ✎ DOCUX L7 (пріоритет 5): «потрібен поділ рядків» — у рядку повідомлень; перелік рядків — у Status.
+        // ✎ DOCUX L7 (priority 5): "row split needed" — in the message line; the row list — in Status.
         <NoticeSlot
           id="header-split"
           priority={5}
@@ -78,7 +78,7 @@ export function HeaderSplitBanner({ documentId, periodKey, tables, readOnly, onR
           data-header-split-banner=""
           title={t('permits.header.bannerSplitTitle', {
             month: monthLabel,
-            // p3-1110: «1 rows» — кількість рядків узгодженою формою (`permits.headerRows.*`).
+            // p3-1110: "1 rows" — the row count in an agreed form (`permits.headerRows.*`).
             rowCount: formatCount(rowCount, 'permits.headerRows'),
             date: after === undefined ? '' : dottedDate(after.dayFrom),
           })}

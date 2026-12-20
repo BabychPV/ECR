@@ -14,18 +14,18 @@ import { lastCollectionItems } from './lastCollectionItems';
 import { exactDecimal } from './RawPointsTable';
 import { CellBindingBlock } from './CellBindingBlock';
 
-/** Вікно з графіком і точками — окремий лінивий чанк: відкривають його рідко, а секцію бачать у кожній комірці. */
+/** Window with the chart and points — a separate lazy chunk: it is opened rarely, while the section is seen in every cell. */
 const CellSourceModal = lazy(async () => ({ default: (await import('./CellSourceModal')).CellSourceModal }));
 
 /**
- * «Звідки це значення» (`D-463`) — секція вкладки Info інспектора документа для комірки, яку живить мапінг PI.
+ * «Where this value comes from» (`D-463`) — a section of the document inspector's Info tab for a cell fed by a PI mapping.
  *
- * ⛔ Доступ — рівно доступ до комірки: сервер відповідає тією самою 404, що й зріз, на все, чого людина не бачить,
- * і точки лише вікна ПЕРІОДУ цієї комірки. Клієнт нічого не вирішує сам: комірка без мапінгу дає порожній
- * перелік — і секції просто немає.
+ * ⛔ Access is exactly access to the cell: the server answers with the same 404 as the slice for anything the person does not see,
+ * and only points of the cell's PERIOD window. The client decides nothing itself: a cell without a mapping gives an empty
+ * list — and there is simply no section.
  *
- * ⚠ Запит — лише коли вкладка Info відкрита й комірка обрана (компонент монтується там), з кешем на комірку:
- * рух курсора туди-сюди не повторює запитів.
+ * ⚠ The request is made only when the Info tab is open and a cell is selected (the component is mounted there), with a per-cell cache:
+ * moving the cursor back and forth does not repeat requests.
  */
 export function CellSourceSection({ cell }: { readonly cell: CellRef }): JSX.Element | null {
   const query = useQuery({
@@ -35,10 +35,10 @@ export function CellSourceSection({ cell }: { readonly cell: CellRef }): JSX.Ele
     retry: false,
   });
 
-  // ⚠ Помилка й завантаження — без шуму: секція допоміжна, а відмова доступу тут означає «не показувати».
+  // ⚠ Error and loading are silent: the section is auxiliary, and an access refusal here means «do not show».
   if (query.data === undefined) return null;
 
-  // D-465: рядок події PI (`EF-…`) — подія й атрибут цієї колонки; мапінг збору — тег і згортка.
+  // D-465: a PI event row (`EF-…`) — the event and attribute of this column; collection mapping — tag and aggregation.
   return (
     <>
       {query.data.sources.length > 0 && <Sources cell={cell} view={query.data} />}
@@ -48,9 +48,9 @@ export function CellSourceSection({ cell }: { readonly cell: CellRef }): JSX.Ele
 }
 
 /**
- * «Звідки це значення» для комірки рядка події PI (`D-465`): подія (ID, назва, час у поясі проєкту з UTC), шаблон,
- * атрибут, прочитане з PI востаннє, що записав би синк, що в комірці, порівняння з причиною, стан зв'язку й
- * останній синк. Доступ — рівно доступ до комірки (сервер).
+ * «Where this value comes from» for a cell of a PI event row (`D-465`): the event (ID, name, time in the project zone with UTC), template,
+ * attribute, what was last read from PI, what the sync would write, what is in the cell, comparison with the reason, link state and
+ * last sync. Access is exactly access to the cell (server).
  */
 function EventSources({ items }: { readonly items: readonly CellEventSourceItem[] }): JSX.Element {
   return (
@@ -141,7 +141,7 @@ function Sources({ cell, view }: { readonly cell: CellRef; readonly view: CellSo
       <Text size="xs" c="dimmed" mb="xs">
         {t('cellSource.hint')}
       </Text>
-      {/* ✎ D-603: прив'язана комірка — проміжок вікна, значення PI проти комірки, ручне значення. */}
+      {/* ✎ D-603: a bound cell — the window span, the PI value against the cell, the manual value. */}
       {view.binding != null && (
         <Box mb="md">
           <CellBindingBlock binding={view.binding} unit={view.sources[view.sources.length - 1]?.targetUnitCode} />
@@ -216,8 +216,8 @@ function items(view: CellSourceView, source: CellSourceItem): KeyValueItem[] {
 }
 
 /**
- * Вікно згортки: для колонки місяця — назва місяця (D-462: колонка M3 річного періоду згортає лише березень), далі
- * точні межі в UTC-моментах; без вікна — «не комірка цього періоду».
+ * Aggregation window: for a month column — the month name (D-462: column M3 of an annual period aggregates only March), then
+ * exact bounds in UTC instants; without a window — «not a cell of this period».
  */
 function WindowLabel({ view }: { readonly view: CellSourceView }): JSX.Element {
   if (view.periodFromUtc == null || view.periodToUtc == null) {
@@ -240,7 +240,7 @@ function WindowLabel({ view }: { readonly view: CellSourceView }): JSX.Element {
   );
 }
 
-/** «Значення за правилом згортки» і що в комірці — лише те, що відомо з журналу змін самої комірки. */
+/** «Value by the aggregation rule» and what is in the cell — only what is known from the cell's own change log. */
 function foldItems(source: CellSourceItem): KeyValueItem[] {
   const fold = source.fold;
   if (fold == null) return [];
@@ -291,7 +291,7 @@ function ComparisonBadge({ fold }: { readonly fold: CellFoldView }): JSX.Element
   );
 }
 
-/** Літеральні `t(...)`: ключ зі змінної вимагав би запису в `EndpointCoverageTests.DynamicKeySites`. */
+/** Literal `t(...)`: a key from a variable would require an entry in `EndpointCoverageTests.DynamicKeySites`. */
 function comparisonText(comparison: string): string | null {
   switch (comparison) {
     case 'Match':

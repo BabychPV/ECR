@@ -12,12 +12,12 @@ vi.mock('@/api/client', async (importOriginal) => ({
 }));
 
 /**
- * Запит проблем розрахунку (AN-69): `sheetCopyId` іде в адресу лише для копії, оригінал його не шле; ключ кешу
- * розрізняє оригінал і копії, і лежить під префіксом документа-періоду (його скидає перерахунок).
+ * Calculation issues request (AN-69): `sheetCopyId` goes into the URL only for a copy, the original does not send it; the cache key
+ * distinguishes the original and copies, and lies under the document-period prefix (a recalculation resets it).
  *
- * Мутаційний доказ (виконано, відновлено): у `getCalculationIssues` слати `sheetCopyId` завжди (`null` -> `"null"`)
- * валить «оригінал без sheetCopyId»; прибрати `query.set('sheetCopyId', …)` валить «копія шле sheetCopyId»;
- * ключ без `sheetCopyId` валить «різні ключі».
+ * Mutation proof (done, restored): in `getCalculationIssues` sending `sheetCopyId` always (`null` -> `"null"`)
+ * breaks "original without sheetCopyId"; removing `query.set('sheetCopyId', …)` breaks "copy sends sheetCopyId";
+ * a key without `sheetCopyId` breaks "different keys".
  */
 let client: QueryClient;
 const wrapper = ({ children }: { children: ReactNode }): JSX.Element => (

@@ -24,11 +24,11 @@ import type { ScriptOutlineDto } from './types';
 const StaleMs = 5 * 60_000;
 
 /**
- * Дані для підказок редактора:
- *  • колонки таблиць — одним запитом `GET /api/v1/methodologies/script/tables?codes=`;
- *  • ЗАПАСНИЙ шлях (лише коли ендпоінт нічого не віддав чи впав): перелік шаблонів → чинні версії → структура версії;
- *  • метадані виразів діалекту `Methodology` (вбудовані функції, поля шапки).
- * Усе читається лише коли скрипт уже називає таблиці.
+ * Data for editor completion:
+ *  • table columns: one request `GET /api/v1/methodologies/script/tables?codes=`;
+ *  • FALLBACK path (only when the endpoint returned nothing or failed): template list → current versions → version structure;
+ *  • expression metadata of the `Methodology` dialect (built-in functions, header fields).
+ * Everything is read only when the script already names tables.
  */
 export function useScriptCompletionData(
   outline: ScriptOutlineDto | null,
@@ -48,12 +48,12 @@ export function useScriptCompletionData(
     () => inputTablesFromDtos(liveTablesQuery.data ?? []),
     [liveTablesQuery.data],
   );
-  // Запасний шлях вмикається, лише коли ендпоінт відповів порожньо або помилкою.
+  // The fallback path is enabled only when the endpoint answered empty or with an error.
   const needsFallback =
     wantsTables &&
     (liveTablesQuery.isError || (liveTablesQuery.isSuccess && liveTables.length === 0));
 
-  // ⛔ PSS-19c: усі шаблони (`templatesListQuery`): таблиця 101-го шаблону інакше не мала б підказок.
+  // ⛔ PSS-19c: all templates (`templatesListQuery`): the table of the 101st template would otherwise have no completion.
   const templates = useQuery({ ...templatesListQuery, enabled: needsFallback, staleTime: StaleMs });
 
   const toRead = useMemo(
@@ -110,13 +110,13 @@ export function useScriptCompletionData(
       }
     });
     return result;
-    // `structures` — новий масив на кожен рендер; залежимо від його даних.
+    // `structures` is a new array on every render; depend on its data.
   }, [live, ...structures.map((query) => query.data)]);
 
   const functions = metadata.data?.functions;
   const headers = metadata.data?.headers;
 
-  // ✎ hse400-direct-ref P1 (AC-5): шаблони-джерела DOCVALUE — з тих самих метаданих.
+  // ✎ hse400-direct-ref P1 (AC-5): DOCVALUE source templates come from the same metadata.
   const sourceTemplates = metadata.data?.sources;
 
   return useMemo(

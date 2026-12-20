@@ -18,20 +18,20 @@ import { ReasonModal } from '@/shared/ui/ReasonModal';
 import { StatusBadge } from '@/shared/ui/StatusBadge';
 import { recalculateImpacted, registryImpact, type RegistryImpactItem, type RegistryImpactResponse } from './api';
 
-/** Право, якого вимагає `POST …/recalculate-impacted` (`RecalculateImpactedHandler.Permission`). */
+/** The right required by `POST …/recalculate-impacted` (`RecalculateImpactedHandler.Permission`). */
 export const RecalculatePermission = 'Calculation.Recalculate';
 
-/** Код методології з позначки `methodology:<код>`; інша позначка — як є. */
+/** Methodology code from the `methodology:<code>` label; another label — as is. */
 export function viaLabel(via: string): string {
   return via.startsWith('methodology:') ? via.slice('methodology:'.length) : via;
 }
 
 /**
- * Чи опитувати задачу далі.
+ * Whether to keep polling the job.
  *
- * ⛔ Батько-розклад (P4) уже `Succeeded`, коли дочірні ще рахуються (`effectiveState = FannedOut`):
- * спільне правило `pollInterval` дивиться лише на `state` і зупинилося б на «виконано» замість
- * «ще не пораховано» — той самий дефект, який `JobsPage` уже пройшов.
+ * ⛔ The parent schedule (P4) is already `Succeeded` while the children are still computing (`effectiveState = FannedOut`):
+ * the shared `pollInterval` rule looks only at `state` and would stop at "done" instead of
+ * "not yet calculated" — the same defect `JobsPage` has already been through.
  */
 export function impactPollInterval(status: JobStatus | undefined): number | false {
   if (status === undefined) return PollMs;
@@ -42,15 +42,15 @@ export function impactPollInterval(status: JobStatus | undefined): number | fals
 }
 
 /**
- * Інтервал опитування запиту задачі з урахуванням відмови читання.
+ * Polling interval of the job query, taking a read refusal into account.
  *
- * ⛔ L9-41: відмова (`403` без права бачити задачу, `404`) лишає `data` порожнім, а
- * `impactPollInterval(undefined)` — «ще не прочитано, опитувати далі»: запит повторювався кожні
- * `PollMs` безкінечно, хоча картка вже каже «стан прочитати не вдалося».
+ * ⛔ L9-41: a refusal (`403` without the right to see the job, `404`) leaves `data` empty, and
+ * `impactPollInterval(undefined)` means "not read yet, keep polling": the request repeated every
+ * `PollMs` forever, although the card already says "could not read the state".
  *
- * ⚠ Зупиняє лише відмова клієнтського класу (`4xx`): вона не мине сама. Тимчасова (`5xx`, обрив
- * мережі) посеред задачі опитування не зупиняє — інакше прогрес замерзав би, а `onSettled` не
- * спрацьовував би ніколи (рев'ю AN-35, P3).
+ * ⚠ Only a client-class refusal (`4xx`) stops it: it will not pass by itself. A transient one (`5xx`, network
+ * drop) in the middle of a job does not stop polling — otherwise progress would freeze and `onSettled`
+ * would never fire (review AN-35, P3).
  */
 export function impactJobRefetchInterval(state: {
   readonly status: 'pending' | 'error' | 'success';
@@ -67,26 +67,26 @@ export function impactJobRefetchInterval(state: {
 }
 
 /**
- * Документ у ТОМУ періоді, який зачеплено.
+ * The document in THAT period which is affected.
  *
- * ⚠ Без `periodKey` сторінка документа відкрила б поточний період, а не той, чиї результати застаріли.
+ * ⚠ Without `periodKey` the document page would open the current period, not the one whose results became stale.
  */
 export function documentHref(item: Pick<RegistryImpactItem, 'documentId' | 'periodKey'>): string {
   return `/documents/${String(item.documentId)}?periodKey=${String(item.periodKey)}`;
 }
 
-/** Ключ запиту переліку зачеплених — окремий від даних довідника. */
+/** Query key of the affected list — separate from the registry data. */
 function impactKey(code: string): readonly unknown[] {
   return ['registry-impact', code];
 }
 
 /**
- * Стан поставленої задачі перерахунку: стан, прогрес, повідомлення й підсумок розкладу.
+ * State of the queued recalculation job: state, progress, message and the schedule summary.
  *
- * ⛔ «Стан прочитати не вдалося» — не «виконується»: без права бачити задачу (`GET /jobs/{id}` —
- * автор або `System.ViewHealth`) показуємо ідентифікатор і причину, а не вічний прогрес.
+ * ⛔ "Could not read the state" is not "running": without the right to see the job (`GET /jobs/{id}` —
+ * the author or `System.ViewHealth`) we show the identifier and the reason, not eternal progress.
  */
-/** Довше за перехід Mantine-модалки (≈200 мс): після нього повернення фокуса вже відбулося. */
+/** Longer than the Mantine modal transition (≈200 ms): after it the focus return has already happened. */
 const FocusAfterModalMs = 300;
 
 function ImpactJob({
@@ -109,20 +109,20 @@ function ImpactJob({
   const fan = status?.fanOut;
   const settled = status !== undefined && impactPollInterval(status) === false;
 
-  // ⛔ Перерахунок завершився (разом із дочірніми) — документи вже свіжі, і сервер їх більше не
-  // повертає. Без повторного читання перелік показував би вже перераховані документи як зачеплені.
+  // ⛔ The recalculation finished (together with the children) — the documents are already fresh, and the server no longer
+  // returns them. Without a re-read the list would show already recalculated documents as affected.
   useEffect(() => {
     if (settled) onSettled();
   }, [settled, onSettled]);
 
-  // ⛔ Після «Перерахувати» діалог причини закривається, а кнопка сторінки на час запиту `loading`
-  // (= `disabled`) — фокус падав на `<body>`, і про поставлену задачу читач не дізнавався. Тепер фокус — на
-  // заголовок картки задачі: він озвучується, і наступний `Tab` веде до посилання на задачу.
+  // ⛔ After "Recalculate" the reason dialog closes, and the page button is `loading` for the duration of the request
+  // (= `disabled`) — the focus fell to `<body>`, and the reader did not learn about the queued job. Now the focus goes to
+  // the job card heading: it is announced, and the next `Tab` leads to the link to the job.
   const heading = useRef<HTMLParagraphElement>(null);
 
-  // ⚠ Із затримкою: діалог причини (`ReasonModal`) повертає фокус на кнопку сторінки з власним таймером
-  // переходу, і при швидкій відповіді сервера цей таймер спрацьовував ПІСЛЯ фокуса на заголовку й
-  // забирав його назад (виявлено при зведенні з `dev/integration`, де діалог уже за `import()`).
+  // ⚠ With a delay: the reason dialog (`ReasonModal`) returns focus to the page button with its own transition
+  // timer, and with a fast server response this timer fired AFTER focus moved to the heading and
+  // took it back (found when merging with `dev/integration`, where the dialog is already behind `import()`).
   useEffect(() => {
     const timer = window.setTimeout(() => heading.current?.focus(), FocusAfterModalMs);
     return () => window.clearTimeout(timer);
@@ -160,7 +160,7 @@ function ImpactJob({
           </>
         )}
 
-        {/* ⚠ Екран черги відкривається лише з `System.ViewHealth`: посилання без права — шлях у 403. */}
+        {/* ⚠ The queue screen opens only with `System.ViewHealth`: a link without the right is a path to 403. */}
         {canOpenJobs && (
           <Anchor component={Link} to={`/admin/jobs?id=${encodeURIComponent(jobId)}`} size="sm">
             {t('registries.impact.openJob')}
@@ -172,16 +172,16 @@ function ImpactJob({
 }
 
 /**
- * Вплив правки довідника (RT-25, FEATURE-REGISTRY-TABLES §5.10): документи ВІДКРИТИХ періодів, чиї
- * результати пораховано методологією, що читає довідник, і постановка їх перерахунку.
+ * Impact of a registry edit (RT-25, FEATURE-REGISTRY-TABLES §5.10): documents of OPEN periods whose
+ * results are computed by a methodology that reads the registry, and queuing their recalculation.
  *
- * ⛔ Перерахунок ніколи не ставиться сам (`R-14`): одна правка складу — десятки збережень, а бюджет
- * прогону обмежений (`D-63`). Тому дія — кнопка людини з обов'язковою причиною.
+ * ⛔ A recalculation is never queued automatically (`R-14`): one composition edit is dozens of saves, and the run
+ * budget is limited (`D-63`). So the action is a person's button with a mandatory reason.
  *
- * ⛔ Закритих періодів тут немає і бути не може (`D-39`): сервер їх не повертає, а пропонувати
- * їх означало б обіцяти перерахунок, якого не буде.
+ * ⛔ There are no closed periods here and there cannot be (`D-39`): the server does not return them, and offering
+ * them would promise a recalculation that will not happen.
  *
- * ⚠ Нічого не обрано — перераховуються всі доступні (`documentIds: null`); обрано — лише вони.
+ * ⚠ Nothing selected — all available are recalculated (`documentIds: null`); something selected — only those.
  */
 export function RegistryImpactPage(): JSX.Element {
   const { code = '' } = useParams<{ code: string }>();
@@ -202,41 +202,41 @@ export function RegistryImpactPage(): JSX.Element {
     void client.invalidateQueries({ predicate: isCalculationResultsQuery });
   }, [client, code]);
 
-  // ⛔ L9-35: вибір живе довше за перелік — після перерахунку чи чужої правки обраний документ зникає
-  // з відповіді сервера, а його id лишався у `selected` і йшов у наступний запит (422). Тому і підпис
-  // кнопки, і тіло запиту рахують лише ті обрані, що є в поточному переліку.
+  // ⛔ L9-35: the selection lives longer than the list — after a recalculation or someone else's edit the selected document disappears
+  // from the server response, while its id stayed in `selected` and went into the next request (422). So both the button
+  // label and the request body count only those selected that are in the current list.
   const effective = [...selected]
     .filter((id) => impact.data?.items.some((item) => item.documentId === id) === true)
     .sort((a, b) => a - b);
 
-  // ⛔ «Нічого не обрано» (→ усі) і «обране зникло» — різні стани: друге ніколи не розширюється до
-  // перерахунку всіх зачеплених (бюджет прогону, D-63, R-14).
+  // ⛔ "Nothing selected" (→ all) and "the selection vanished" are different states: the latter never widens to
+  // recalculating all affected (run budget, D-63, R-14).
   const selectionGone = selected.size > 0 && effective.length === 0;
 
-  // ⚠ Поза діалогом причини зниклий вибір просто скидається: кнопка чесно каже «усі», і натиск на неї —
-  // свідомий вибір. Під відкритим діалогом — ні: там рішення приймає `onConfirm` нижче.
+  // ⚠ Outside the reason dialog a vanished selection is simply reset: the button honestly says "all", and pressing it is
+  // a deliberate choice. Under an open dialog it is not: there the decision is made by `onConfirm` below.
   useEffect(() => {
     if (selectionGone && !asking) setSelected(new Set());
   }, [selectionGone, asking]);
 
-  // L9-01: відмову постановки показує `ErrorAlert` нижче (`recalculate.error`) — без `handled` глобальна сітка
-  // додавала другий тост на ту саму відмову.
+  // L9-01: the queuing refusal is shown by `ErrorAlert` below (`recalculate.error`) — without `handled` the global net
+  // added a second toast for the same refusal.
   const recalculate = useMutation({
     meta: { handled: true },
     mutationFn: (reason: string) =>
       recalculateImpacted(code, { documentIds: selected.size === 0 ? null : effective, reason }),
     onSuccess: (accepted) => {
       setJobId(accepted.jobId);
-      // ⚠ Поставлені документи перераховуються й зникнуть із переліку: вибір не переживає постановку.
+      // ⚠ The queued documents are recalculated and will disappear from the list: the selection does not survive queuing.
       setSelected(new Set());
-      // ⚠ Перелік зачеплених і банер «довідник змінено» в панелі результатів читають кеш: без
-      // інвалідації вони показують стан ДО постановки перерахунку (RT-25). Ще раз — коли задача
-      // завершиться (`ImpactJob.onSettled`): лише тоді перераховані документи зникають із переліку.
+      // ⚠ The affected list and the "registry changed" banner in the results panel read the cache: without
+      // invalidation they show the state BEFORE queuing the recalculation (RT-25). Once more when the job
+      // finishes (`ImpactJob.onSettled`): only then do the recalculated documents disappear from the list.
       refreshAfterRecalculation();
     },
   });
 
-  // ⚠ Відмова постановки: фокус назад на кнопку (поруч із `ErrorAlert`), а не на `<body>`.
+  // ⚠ Queuing refusal: focus back to the button (next to `ErrorAlert`), not to `<body>`.
   const recalculateFocus = useFocusAfterBusy(recalculate.isPending);
 
   const canRecalculate = can(session.data, RecalculatePermission);
@@ -280,7 +280,7 @@ export function RegistryImpactPage(): JSX.Element {
           {t('registries.impact.hint')}
         </Text>
 
-        {/* ⛔ `L10`: відмова постановки видима з кодом і текстом сервера, а не тостом, що зникає. */}
+        {/* ⛔ `L10`: the queuing refusal is visible with the server code and text, not as a toast that disappears. */}
         <ErrorAlert error={recalculate.error} />
 
         {jobId !== null && (
@@ -303,7 +303,7 @@ export function RegistryImpactPage(): JSX.Element {
                 {t('registries.impact.count', { shown: page.items.length, total: page.total })}
               </Text>
 
-              {/* ⚠ Вибірка вперлась у стелю сервера: справжніх документів більше, ніж `total`. */}
+              {/* ⚠ The sample hit the server ceiling: there are more real documents than `total`. */}
               {page.truncated && (
                 <Alert color="statusWarning" data-impact-truncated="">
                   {t('registries.impact.truncated')}
@@ -364,8 +364,8 @@ export function RegistryImpactPage(): JSX.Element {
         onConfirm={(reason) => {
           setAsking(false);
 
-          // ⛔ Перелік перечитався, поки був відкритий діалог причини, і обраних документів у ньому вже
-          // немає: запит не йде, вибір скидається — кнопка тепер каже «усі», і це окреме рішення людини.
+          // ⛔ The list was re-read while the reason dialog was open, and the selected documents are no longer in it:
+          // the request is not sent, the selection is reset — the button now says "all", and that is a separate decision of the person.
           if (selectionGone) {
             setSelected(new Set());
             return;

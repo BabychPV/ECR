@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { specFromTable, addSource, setBoundary, type DatasetSourceSchema, type DatasetSpec } from '../draftModel';
 import { timelineLayout } from '../timelineLayout';
 
-/** Розкладка смуги часу: спільна вісь, закриті й відкриті межі, поділки років. */
+/** Timeline layout: shared axis, closed and open bounds, year ticks. */
 const schema: DatasetSourceSchema = {
   viewName: 'v',
   exists: true,
@@ -40,7 +40,7 @@ describe('timelineLayout', () => {
     const bars = timelineLayout(spec)?.bars ?? [];
     expect(bars[0]).toMatchObject({ left: 0, openStart: true, openEnd: false });
     expect(bars[1]).toMatchObject({ openStart: false, openEnd: true });
-    // Смуги стикуються без дірки й разом займають усю вісь.
+    // The bars adjoin without a gap and together occupy the whole axis.
     expect((bars[0]?.left ?? 0) + (bars[0]?.width ?? 0)).toBeCloseTo(bars[1]?.left ?? -1, 10);
     expect((bars[1]?.left ?? 0) + (bars[1]?.width ?? 0)).toBeCloseTo(1, 10);
   });

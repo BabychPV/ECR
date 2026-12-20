@@ -1,27 +1,27 @@
 import type { DocumentSummary } from '@/api/types';
 import { documentYearState } from './documentSheets';
 
-/** Стовпець подання «Board» (`UI-40`). */
+/** Column of the «Board» view (`UI-40`). */
 export type BoardColumnId = 'Draft' | 'PartlySubmitted' | 'Submitted' | 'Rework' | 'Approved' | 'NoApproval' | 'NoState';
 
 export interface BoardColumn<T> {
   readonly id: BoardColumnId;
-  /** Стани документа за рік (`documentYearState`), що падають у стовпець. */
+  /** Document per-year states (`documentYearState`) that fall into the column. */
   readonly states: readonly string[];
-  /** Стовпець «чекає уваги»: лічильник кольором лише тут і лише коли не нуль (KIT §1 п.3). */
+  /** «Needs attention» column: the counter is coloured only here and only when non-zero (KIT §1 item 3). */
   readonly attention: boolean;
   readonly items: readonly T[];
 }
 
 /**
- * Стовпці дошки — ті самі стани, що й лічильники над нею (`DocumentListSummaryStrip`, за рік):
+ * Board columns — the same states as the counters above it (`DocumentListSummaryStrip`, per year):
  * Draft · Partly submitted · Waiting for approval · Returned or rejected · Approved.
  *
- * ✎ b14 documents-board-yearly (людина 25.11: «4 Draft · 1 Partly submitted» над дошкою, а всі 5 карток — у «No state
- * for this period»): «частково подано» — власний стовпець, як і власне число на смузі; доти воно ховалося в чернетках.
+ * ✎ b14 documents-board-yearly (human 25.11: «4 Draft · 1 Partly submitted» above the board, while all 5 cards were in «No state
+ * for this period»): «partly submitted» is its own column, as it is its own number on the strip; before that it hid among drafts.
  *
- * ⚠ `Returned` у переліку станів лишається: стан, якого правило не знає, повертається як є, і сервер, що почне його
- * віддавати, потрапить у «Returned or rejected», а не в «без стану».
+ * ⚠ `Returned` stays in the list of states: a state the rule does not know is returned as is, and a server that starts
+ * returning it will land in «Returned or rejected», not in «no state».
  */
 const Columns: readonly Omit<BoardColumn<never>, 'items'>[] = [
   { id: 'Draft', states: ['Draft'], attention: false },
@@ -34,15 +34,15 @@ const Columns: readonly Omit<BoardColumn<never>, 'items'>[] = [
 type BoardSource = Pick<DocumentSummary, 'sheetStates' | 'workflowMode' | 'periodStates' | 'projectId'>;
 
 /**
- * Розкладає документи сторінки по стовпцях дошки, зберігаючи порядок переліку.
+ * Lays out the page documents into board columns, preserving the list order.
  *
- * ⛔ Стан — ЛИШЕ з відповіді сервера: `documentYearState` зводить стани періодів (`periodStates`, видимі аркуші, P1)
- * тим самим правилом, яким сервер рахує лічильники за рік — тож стовпець і число над ним кажуть одне.
+ * ⛔ State — ONLY from the server response: `documentYearState` folds period states (`periodStates`, visible sheets, P1)
+ * by the same rule by which the server computes year counters — so the column and the number above it say the same.
  *
- * @param startedOf розпочаті періоди проєкту (календар); `undefined` — календар ще в дорозі.
+ * @param startedOf started project periods (calendar); `undefined` — the calendar is still in flight.
  *
- * ⚠ Стовпець «без стану» лишається лише для стану, якого правило не знає (або рядка без станів зовсім): сховати такі
- * документи означало б сказати «їх немає»; тому він з'являється, лише коли в ньому щось є.
+ * ⚠ The «no state» column stays only for a state the rule does not know (or a row with no states at all): hiding such
+ * documents would mean saying «they do not exist»; so it appears only when there is something in it.
  */
 export function boardColumns<T extends BoardSource>(
   documents: readonly T[],
@@ -58,7 +58,7 @@ export function boardColumns<T extends BoardSource>(
     }),
   }));
 
-  // ✎ B147 (B75): «без погодження» — не чернетка й не «без стану»: власний стовпець, лише коли в ньому щось є.
+  // ✎ B147 (B75): «no approval» is neither a draft nor «no state»: its own column, only when there is something in it.
   const noApproval = documents.filter((document) => stateOf.get(document) === 'NoApproval');
   if (noApproval.length > 0) columns.push({ id: 'NoApproval', states: ['NoApproval'], attention: false, items: noApproval });
 
@@ -69,7 +69,7 @@ export function boardColumns<T extends BoardSource>(
   return columns;
 }
 
-/** Подання переліку документів в адресі (`?view=board`); усе інше — таблиця. */
+/** Document list view in the address (`?view=board`); everything else — the table. */
 export type DocumentsView = 'table' | 'board';
 
 export function parseDocumentsView(value: string | null): DocumentsView {

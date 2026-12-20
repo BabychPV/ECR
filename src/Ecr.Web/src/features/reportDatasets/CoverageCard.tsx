@@ -63,25 +63,25 @@ function levelLabel(level: DatasetCoverageItem['level']): string {
 }
 
 /**
- * Покриття (PLAN.md 6.2): чи встигає ДІЮЧА редакція набору за шаблонами — нова версія шаблону без джерела, нові чи
- * зниклі колонки таблиці. Друга частина, на вимогу, бо читає дані: місяці, де рядки є, а межі джерел їх у набір не
- * беруть («дані поза межею»).
+ * Coverage (PLAN.md 6.2): whether the ACTIVE dataset revision keeps up with the templates — a new template version without a source, new or
+ * vanished table columns. The second part, on demand, because it reads data: months where rows exist but the source bounds do not
+ * take them into the dataset («data outside the bound»).
  *
- * ⚠ Обидві частини — про опубліковану редакцію, не про чернетку на екрані: чернетку перевіряє «Check».
+ * ⚠ Both parts are about the published revision, not the draft on screen: the draft is checked by «Check».
  */
 export function CoverageCard({
   datasetId,
   spec,
 }: {
   readonly datasetId: number;
-  /** Опис ДІЮЧОЇ редакції: номери джерел у відповіді сервера — її, а не чернетки. */
+  /** Description of the ACTIVE revision: source numbers in the server response are its own, not the draft's. */
   readonly spec: DatasetSpec;
 }): JSX.Element {
   const coverage = useDatasetCoverage(datasetId, true);
   const outOfRange = useMutation({ mutationFn: () => fetchOutOfRangeRows(datasetId), meta: { handled: true } });
   const outOfRangeLoading = usePendingLoading(outOfRange.isPending);
   const nightly = useDatasetRangeCheck(datasetId);
-  // Ручна перевірка свіжіша за нічну: поки її результат є, нічний підсумок не показуємо.
+  // A manual check is fresher than the nightly one: while its result is present, the nightly summary is not shown.
   const manual = outOfRange.isPending ? undefined : outOfRange.data;
   const items = coverage.data ?? [];
 

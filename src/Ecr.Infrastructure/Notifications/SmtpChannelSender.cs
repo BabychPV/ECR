@@ -9,29 +9,29 @@ using Microsoft.EntityFrameworkCore;
 namespace Ecr.Infrastructure.Notifications;
 
 /// <summary>
-/// Доставка в канал <see cref="NotificationChannelKind.Smtp"/> поверх транспорту
-/// процесу (<see cref="INotificationSender"/>).
+/// Delivery to the <see cref="NotificationChannelKind.Smtp"/> channel over the process
+/// transport (<see cref="INotificationSender"/>).
 /// </summary>
 /// <remarks>
-/// ⛔ Доти SMTP-канал у матриці правил давав рядок <c>Failed</c> «відправника не
-/// зареєстровано»: чесно, але марно — правило на нього завести було можна, а
-/// дійти воно не могло нікуди.
+/// ⛔ Until then the SMTP channel in the rule matrix produced a <c>Failed</c> row "sender not
+/// registered": honest, but useless — a rule could be created for it, but
+/// it could not go anywhere.
 ///
-/// ⚠ Розподіл обов'язків тут не очевидний і названий навмисно. СЕРВЕР бере
-/// транспорт процесу (<c>Smtp:Host</c>, <c>Smtp:From</c>, секрет за іменем —
-/// `ФВ-6.11`), а КАНАЛ дає адресатів і заголовок. Окремий <c>SmtpClient</c> на
-/// канал означав би ще одне місце, де живуть облікові дані пошти, і саме туди
-/// їх поклали б відкритим текстом.
+/// ⚠ The division of duties here is not obvious and is named deliberately. The SERVER takes the
+/// process transport (<c>Smtp:Host</c>, <c>Smtp:From</c>, the secret by name —
+/// `FR-6.11`), while the CHANNEL provides recipients and a subject. A separate <c>SmtpClient</c> per
+/// channel would mean one more place where mail credentials live, and they
+/// would be put there in plain text.
 ///
-/// ✎ 2026-09-20: раніше цей абзац пояснював, чому відправник ІГНОРУЄ
-/// <c>settings.host</c> і <c>settings.port</c> каналу. Тепер ігнорувати нічого:
-/// контракт таких полів не має, а спроба їх зберегти — <c>422</c>
-/// (<c>NotificationChannelSettingsInput.NamesTransport</c>). Канали, записані
-/// до зміни, читаються далі: зайві члени старого JSON пропускаються.
+/// ✎ 2026-09-20: this paragraph used to explain why the sender IGNORES the channel's
+/// <c>settings.host</c> and <c>settings.port</c>. Now there is nothing to ignore:
+/// the contract has no such fields, and an attempt to save them is a <c>422</c>
+/// (<c>NotificationChannelSettingsInput.NamesTransport</c>). Channels written
+/// before the change are still read: extra members of the old JSON are skipped.
 ///
-/// ⚠ Канал без адресатів — це відмова, а не тиша: диспетчер перетворить її на
-/// рядок <c>Failed</c> із цим текстом, і в журналі доставок буде видно, ЩО саме
-/// налаштовано не до кінця.
+/// ⚠ A channel without recipients is a refusal, not silence: the dispatcher turns it into a
+/// <c>Failed</c> row with this text, and the delivery log will show WHAT exactly
+/// is not fully configured.
 /// </remarks>
 public sealed class SmtpChannelSender(
     INotificationSender transport, EcrDbContext? db = null, IUiStringCatalog? catalog = null,
@@ -41,7 +41,7 @@ public sealed class SmtpChannelSender(
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
-    /// <summary>Конверт причини відмови для журналу доставок (ключ каталогу + назва каналу).</summary>
+    /// <summary>An envelope of the failure reason for the delivery log (catalog key + channel name).</summary>
     private static string DeliveryError(string key, string channelName)
         => JobProgressMessageCodec.EncodeWithinLimit(
             new JobProgressMessageEnvelope(
@@ -60,8 +60,8 @@ public sealed class SmtpChannelSender(
 
         if (!transport.IsConfigured)
         {
-            // ⛔ T2-09: причина йде в журнал доставок один раз, без мови читача, — тож конверт «ключ + параметри»
-            // (читач резолвить його своєю мовою в `ListNotificationDeliveriesHandler`), а не зашитий український текст.
+            // ⛔ T2-09: the reason goes into the delivery log once, without the reader's language — so an "key + parameters" envelope
+            // (the reader resolves it in their language in `ListNotificationDeliveriesHandler`), not hard-coded Ukrainian text.
             throw new InvalidOperationException(DeliveryError("notifications.delivery.smtpNotConfigured", channel.Name));
         }
 
@@ -72,7 +72,7 @@ public sealed class SmtpChannelSender(
             .Select(r => r.Trim())
             .ToList();
 
-        // ⛔ Ліміт (проба) — на ВСІХ адресатів разом: спершу явні, решта — ролям (рев'ю ent6 S3).
+        // ⛔ The limit (probe) is on ALL recipients together: explicit ones first, the rest — to roles (review ent6 S3).
         var limit = message.RecipientLimit ?? int.MaxValue;
 
         if (recipients.Count > limit)
@@ -82,7 +82,7 @@ public sealed class SmtpChannelSender(
 
         var byRole = await RoleRecipientsAsync(channel, ct).ConfigureAwait(false);
 
-        // ⚠ Адреса, що вже є в явному переліку, у групу мови не потрапляє вдруге: людина отримує один лист.
+        // ⚠ An address already in the explicit list does not land in a language group a second time: a person receives one email.
         var explicitSet = recipients.ToHashSet(StringComparer.OrdinalIgnoreCase);
         var groups = byRole
             .Where(r => explicitSet.Add(r.Email))
@@ -96,7 +96,7 @@ public sealed class SmtpChannelSender(
                 DeliveryError("notifications.delivery.smtpNoRecipients", channel.Name));
         }
 
-        // Явні адреси — мовою каталогу за замовчуванням (мови одержувача система не знає).
+        // Explicit addresses — in the default catalog language (the system does not know the recipient's language).
         if (recipients.Count > 0)
         {
             await transport
@@ -114,7 +114,7 @@ public sealed class SmtpChannelSender(
         }
     }
 
-    /// <summary>Тема й тіло мовою одержувача; без локалізованого тексту чи каталогу — як є.</summary>
+    /// <summary>Subject and body in the recipient's language; without localized text or a catalog — as is.</summary>
     private async Task<(string Subject, string Body)> RenderAsync(
         NotificationMessage message, string language, CancellationToken ct)
     {
@@ -135,13 +135,13 @@ public sealed class SmtpChannelSender(
     }
 
     /// <summary>
-    /// Адресати за ролями каналу: активні користувачі з поштою, мова — з налаштування <c>language</c>
-    /// (інакше — каталог за замовчуванням). ⚠ <c>User.ReceivesAlerts</c> НЕ вимагається: роль обрав
-    /// адміністратор у каналі, прапорець — це вибір для старої черги <c>NotificationOutbox</c>.
+    /// Recipients by channel roles: active users with an email, the language — from the <c>language</c> setting
+    /// (otherwise — the default catalog). ⚠ <c>User.ReceivesAlerts</c> is NOT required: the role was chosen by the
+    /// administrator in the channel, the flag is a choice for the old <c>NotificationOutbox</c> queue.
     /// </summary>
     /// <remarks>
-    /// ✎ fx-workflow-mail-silent (16.12): носії ролі БЕЗ пошти не мовчать — один рядок журналу з числами (носіїв N, без
-    /// пошти M). Інакше канал «за ролями», де ні в кого немає адреси, виглядав як канал без адресатів.
+    /// ✎ fx-workflow-mail-silent (16.12): role holders WITHOUT email are not silent — one log row with numbers (holders N, without
+    /// email M). Otherwise a "by roles" channel where nobody has an address looked like a channel without recipients.
     /// </remarks>
     private async Task<List<(string Email, string Language)>> RoleRecipientsAsync(
         NotificationChannel channel, CancellationToken ct)
@@ -160,8 +160,8 @@ public sealed class SmtpChannelSender(
                 select new { u.Id, u.Email, Assignment = a })
             .AsNoTracking().ToListAsync(ct).ConfigureAwait(false);
 
-        // ✎ b27 (role-dates-mail): призначення, що ще/вже не діє, адресата не дає — те саме правило, що в профілі доступу
-        // (`RoleValidityCalendar`: доба в поясі проєкту області, межі включні).
+        // ✎ b27 (role-dates-mail): an assignment that is not yet/no longer in effect does not yield a recipient — the same rule as in the access profile
+        // (`RoleValidityCalendar`: a day in the project time zone of the scope, bounds inclusive).
         var calendar = await Security.RoleValidityZones.LoadAsync(db, (clock ?? new SystemClock()).UtcNow, ct).ConfigureAwait(false);
         var holders = rows
             .Where(r => calendar.IsEffective(r.Assignment))
@@ -196,8 +196,8 @@ public sealed class SmtpChannelSender(
         Microsoft.Extensions.Logging.ILogger logger, string channel, int holders, int withoutEmail)
         => RoleHoldersWithoutEmail(logger, channel, holders, withoutEmail, null);
 
-    /// <summary>Мова з налаштування <c>language</c> (JSON-рядок); немає чи зіпсоване — мова каталогу за замовчуванням.</summary>
-    /// <remarks>✎ D-451: спільне з адресними листами аркуша (<c>SheetWorkflowMailStore</c>) — одне правило мови адресата.</remarks>
+    /// <summary>Language from the <c>language</c> setting (a JSON string); missing or corrupted — the default catalog language.</summary>
+    /// <remarks>✎ D-451: shared with the sheet's addressed emails (<c>SheetWorkflowMailStore</c>) — one rule for the recipient's language.</remarks>
     internal static string LanguageOf(string? valueJson)
     {
         try
@@ -212,12 +212,12 @@ public sealed class SmtpChannelSender(
         }
     }
 
-    /// <summary>Несекретні параметри каналу; зіпсований JSON — порожні.</summary>
-    /// <param name="channel">Канал.</param>
+    /// <summary>Non-secret channel parameters; corrupted JSON — empty.</summary>
+    /// <param name="channel">Channel.</param>
     /// <remarks>
-    /// ⚠ Зіпсований <c>SettingsJson</c> тут НЕ ковтається мовчки, на відміну від
-    /// заголовка картки Teams: без адресатів відправляти нікуди, тому далі
-    /// спрацює перевірка порожнього переліку і канал отримає названу відмову.
+    /// ⚠ A corrupted <c>SettingsJson</c> is NOT silently swallowed here, unlike the
+    /// Teams card title: without recipients there is nowhere to send, so the check of the empty list
+    /// will fire next and the channel will get a named refusal.
     /// </remarks>
     private static NotificationChannelSettings SettingsOf(NotificationChannel channel)
     {
@@ -232,13 +232,13 @@ public sealed class SmtpChannelSender(
         }
     }
 
-    /// <summary>Тема листа: заголовок каналу попереду теми події.</summary>
-    /// <param name="settings">Параметри каналу.</param>
-    /// <param name="message">Повідомлення.</param>
+    /// <summary>Email subject: the channel title ahead of the event subject.</summary>
+    /// <param name="settings">Channel parameters.</param>
+    /// <param name="message">Message.</param>
     /// <remarks>
-    /// ⚠ Той самий <c>title</c>, що й у картці Teams. Окреме поле «префікс теми»
-    /// означало б два підписи одного каналу в різних транспортах — і рано чи
-    /// пізно вони розійшлися б.
+    /// ⚠ The same <c>title</c> as in the Teams card. A separate "subject prefix" field
+    /// would mean two captions for one channel in different transports — and sooner or
+    /// later they would diverge.
     /// </remarks>
     private static string SubjectOf(NotificationChannelSettings settings, NotificationMessage message)
         => string.IsNullOrWhiteSpace(settings.Title)

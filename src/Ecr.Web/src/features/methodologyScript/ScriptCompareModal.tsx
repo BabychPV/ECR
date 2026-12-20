@@ -15,15 +15,15 @@ export interface ScriptCompareModalProps {
   readonly opened: boolean;
   readonly onClose: () => void;
   readonly methodologyId: number;
-  /** Версія, що відкрита в редакторі («стало»). */
+  /** Version open in the editor ("new"). */
   readonly currentVersionId: number;
-  /** Поточний текст редактора (зі збереженим чи без). */
+  /** Current editor text (saved or not). */
   readonly currentText: string;
-  /** Усі версії методології. */
+  /** All versions of the methodology. */
   readonly versions: readonly MethodologyDraftVersionDto[];
 }
 
-/** Варіанти вибору: усі версії, крім відкритої. */
+/** Choice options: all versions except the open one. */
 export function compareChoices(
   versions: readonly MethodologyDraftVersionDto[],
   currentVersionId: number,
@@ -37,10 +37,10 @@ export function compareChoices(
 }
 
 /**
- * Порівняння тексту поточного скрипта з іншою версією (Monaco diff).
+ * Compares the current script text with another version (Monaco diff).
  *
- * ⚠ «Було» — збережений текст обраної версії; «стало» — те, що зараз у
- * редакторі, навіть незбережене: людина порівнює свою роботу, а не стан бази.
+ * ⚠ "Old" is the saved text of the selected version; "new" is what is in the
+ * editor right now, even unsaved: the person compares their own work, not the database state.
  */
 export function ScriptCompareModal(props: ScriptCompareModalProps): JSX.Element {
   const { opened, onClose, methodologyId, currentVersionId, currentText, versions } = props;

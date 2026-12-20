@@ -1,6 +1,6 @@
 import type { components } from '@/api/schema';
 
-/** Опис набору — те саме значення, що зберігає чернетка і несе файл `ecr-report-dataset.json`. */
+/** Dataset description — the same value the draft stores and the `ecr-report-dataset.json` file carries. */
 export type DatasetSpec = components['schemas']['ReportDatasetSpec'];
 export type DatasetColumnSpec = components['schemas']['DatasetColumnSpec'];
 export type DatasetSourceSpec = components['schemas']['DatasetSourceSpec'];
@@ -13,12 +13,12 @@ export type DatasetMapProposal = components['schemas']['DatasetMapProposal'];
 export type DatasetJoinSpec = components['schemas']['DatasetJoinSpec'];
 export type DatasetJoinKind = components['schemas']['ReportDatasetJoinKind'];
 
-/** Версія формату опису, яку пише редактор. */
+/** The description format version the editor writes. */
 export const DATASET_SPEC_SCHEMA = 1;
 
 /**
- * Звідки читає джерело: таблиця шаблону або — для форми `CalcSubject` («Зовнішній розрахунок», integ-calc-pi-3) — вʼюха
- * потоку розрахунку `rpt.cs_<Код>`; тоді коди шаблону, аркуша й таблиці порожні, а потік — `calcSubjectCode`.
+ * Where the source reads from: a template table or — for the `CalcSubject` form («External calculation», integ-calc-pi-3) — the view
+ * of the calculation flow `rpt.cs_<Code>`; then the template, sheet and table codes are empty, and the flow is `calcSubjectCode`.
  */
 export interface SourceRef {
   templateCode: string;
@@ -28,45 +28,45 @@ export interface SourceRef {
   calcSubjectCode?: string | null;
 }
 
-/** Потік розрахунку для джерела «Зовнішній розрахунок». */
+/** The calculation flow for the «External calculation» source. */
 export type DatasetCalcSubject = components['schemas']['DatasetCalcSubject'];
 
-/** Псевдонім приєднання шапки дозволу, яке редактор додає джерелу «Зовнішній розрахунок» з типом дозволу. */
+/** Alias of the permit header join that the editor adds to an «External calculation» source with a permit type. */
 export const CALC_PERMIT_JOIN_ALIAS = 'permit';
 
-/** Чи джерело читає потік розрахунку, а не таблицю шаблону. */
+/** Whether the source reads a calculation flow, not a template table. */
 export function isCalcSubjectSource(source: Pick<DatasetSourceSpec, 'shape'>): boolean {
   return source.shape === 'CalcSubject';
 }
 
-/** Посилання на джерело опису (для колонок вʼюхи й автомапінгу). */
+/** Reference to a description source (for view columns and auto-mapping). */
 export function sourceRefOf(source: DatasetSourceSpec): SourceRef {
   return isCalcSubjectSource(source)
     ? { templateCode: '', sheetCode: '', tableCode: '', shape: 'CalcSubject', calcSubjectCode: source.calcSubjectCode ?? '' }
     : { templateCode: source.templateCode, sheetCode: source.sheetCode, tableCode: source.tableCode, shape: source.shape };
 }
 
-/** Посилання на потік розрахунку як джерело. */
+/** Reference to a calculation flow as a source. */
 export function calcSubjectRef(code: string): SourceRef {
   return { templateCode: '', sheetCode: '', tableCode: '', shape: 'CalcSubject', calcSubjectCode: code };
 }
 
-/** Клітинка матриці: колонка набору × джерело. `source` — номер джерела з 1, як у зауваженнях перевірки. */
+/** A matrix cell: dataset column × source. `source` — the source number from 1, as in check remarks. */
 export interface CellRef {
   column: string;
   source: number;
 }
 
-/** Зауваження смуги часу: джерело-наступник перетинається з попередником, має з ним дірку або межа не закрита. */
+/** Timeline remark: the successor source overlaps the predecessor, has a gap with it or the bound is not closed. */
 export interface TimelineIssue {
   kind: 'overlap' | 'gap' | 'open';
-  /** Номер джерела-наступника (з 1). */
+  /** Successor source number (from 1). */
   source: number;
-  /** Номер попередника (з 1). */
+  /** Predecessor number (from 1). */
   previous: number;
 }
 
-/** Різниця контракту вʼюхи між діючою редакцією і чернеткою — те, що побачить автор звіту. */
+/** Difference of the view contract between the active revision and the draft — what the report author will see. */
 export interface ContractDiff {
   added: string[];
   removed: string[];
@@ -78,19 +78,19 @@ export interface ContractDiff {
 
 const CODE_PATTERN = /^[A-Za-z][A-Za-z0-9_]{0,99}$/;
 
-/** Код набору чи колонки: латинська літера, далі літери, цифри й «_». Службові імена з «_» на початку — не для колонок. */
+/** A dataset or column code: a Latin letter, then letters, digits and «_». Service names with «_» at the start are not for columns. */
 export function isValidCode(code: string): boolean {
   return CODE_PATTERN.test(code);
 }
 
-/** Порожній опис: колонки й джерела додають у редакторі. */
+/** An empty description: columns and sources are added in the editor. */
 export function emptySpec(code: string, name: Record<string, string>, consumer: string | null = null): DatasetSpec {
   return { schema: DATASET_SPEC_SCHEMA, code, name, description: null, consumer, columns: [], sources: [] };
 }
 
 /**
- * Джерело без меж і відповідностей. Для потоку розрахунку з типом дозволу (`permitTypeCode`) — одразу з приєднанням шапки
- * дозволу за `_PermitId` рядка потоку (`permit`): колонки дозволу автор бере з нього, у вʼюху воно потрапляє лише тоді.
+ * A source without bounds and mappings. For a calculation flow with a permit type (`permitTypeCode`) — immediately with the permit header
+ * join by the flow row's `_PermitId` (`permit`): the author takes the permit columns from it, and it gets into the view only then.
  */
 export function newSource(ref: SourceRef, permitTypeCode: string | null = null): DatasetSourceSpec {
   const calc = ref.shape === 'CalcSubject';
@@ -121,10 +121,10 @@ export function newSource(ref: SourceRef, permitTypeCode: string | null = null):
   };
 }
 
-/** Колонки проєкту вʼюхи потоку розрахунку (`rpt.cs_<Код>`): службові, хоч і без «_» (у наборі — `_ProjectId` / `_ProjectCode`). */
+/** Project columns of the calculation flow view (`rpt.cs_<Code>`): service, though without «_» (in the dataset — `_ProjectId` / `_ProjectCode`). */
 const CALC_PROJECT_COLUMNS: readonly string[] = ['ProjectId', 'ProjectCode'];
 
-/** Колонки вʼюхи джерела, які стають колонками набору: без службових (`_…`, у потоку ще `ProjectId` і `ProjectCode`) і супутніх. */
+/** Source view columns that become dataset columns: without service ones (`_…`, in a flow also `ProjectId` and `ProjectCode`) and accompanying ones. */
 export function dataColumns(schema: DatasetSourceSchema, shape: DatasetSourceShape = 'Wide'): DatasetSourceColumn[] {
   return schema.columns.filter(
     (column) =>
@@ -135,7 +135,7 @@ export function dataColumns(schema: DatasetSourceSchema, shape: DatasetSourceSha
   );
 }
 
-/** Набір «одна таблиця»: кожна колонка даних таблиці — колонка набору з тим самим кодом, змаплена один до одного. */
+/** A «one table» dataset: each table data column — a dataset column with the same code, mapped one to one. */
 export function specFromTable(
   code: string,
   name: Record<string, string>,
@@ -158,8 +158,8 @@ export function specFromTable(
 }
 
 function findKey(map: DatasetSourceSpec['map'], code: string): string | undefined {
-  // Зазвичай ключ записано тим самим регістром, що й код колонки: тоді перебір усіх ключів не потрібен. Матриця питає
-  // це для кожної клітинки на кожне малювання — на наборі з двох сотень колонок перебір давав десятки тисяч порівнянь.
+  // Usually the key is written in the same case as the column code: then iterating all keys is not needed. The matrix asks
+  // this for every cell on every render — on a dataset of two hundred columns the iteration gave tens of thousands of comparisons.
   if (Object.hasOwn(map, code)) {
     return code;
   }
@@ -168,7 +168,7 @@ function findKey(map: DatasetSourceSpec['map'], code: string): string | undefine
   return Object.keys(map).find((key) => key.toLowerCase() === wanted);
 }
 
-/** Відповідність клітинки; `undefined` — клітинку не заповнено. Коди колонок порівнюються без регістру, як на сервері. */
+/** Cell mapping; `undefined` — the cell is not filled. Column codes are compared case-insensitively, as on the server. */
 export function mapOf(spec: DatasetSpec, cell: CellRef): DatasetMapSpec | undefined {
   const source = spec.sources[cell.source - 1];
   if (!source) {
@@ -179,7 +179,7 @@ export function mapOf(spec: DatasetSpec, cell: CellRef): DatasetMapSpec | undefi
   return key === undefined ? undefined : source.map[key];
 }
 
-/** Ставить одну відповідність у кілька клітинок; `null` — очищує їх. */
+/** Sets one mapping into several cells; `null` — clears them. */
 export function setMap(spec: DatasetSpec, cells: readonly CellRef[], map: DatasetMapSpec | null): DatasetSpec {
   const sources = spec.sources.map((source, index) => {
     const mine = cells.filter((cell) => cell.source === index + 1);
@@ -205,7 +205,7 @@ export function setMap(spec: DatasetSpec, cells: readonly CellRef[], map: Datase
   return { ...spec, sources };
 }
 
-/** Клітинки без відповідності: колонка набору буде порожня для рядків цього джерела. */
+/** Cells without a mapping: the dataset column will be empty for the rows of this source. */
 export function unmappedCells(spec: DatasetSpec): CellRef[] {
   const result: CellRef[] = [];
   spec.sources.forEach((source, index) => {
@@ -218,18 +218,18 @@ export function unmappedCells(spec: DatasetSpec): CellRef[] {
   return result;
 }
 
-/** Чи є в наборі колонка з таким кодом (без регістру). */
+/** Whether the dataset has a column with this code (case-insensitive). */
 export function hasColumn(spec: DatasetSpec, code: string): boolean {
   const wanted = code.toLowerCase();
   return spec.columns.some((column) => column.code.toLowerCase() === wanted);
 }
 
-/** Додає колонку в кінець; колонку з наявним кодом не дублює. */
+/** Appends a column; does not duplicate a column with an existing code. */
 export function addColumn(spec: DatasetSpec, column: DatasetColumnSpec): DatasetSpec {
   return hasColumn(spec, column.code) ? spec : { ...spec, columns: [...spec.columns, column] };
 }
 
-/** Змінює колонку; зміна коду переносить її відповідності в усіх джерелах. */
+/** Changes a column; a code change carries its mappings over in all sources. */
 export function updateColumn(spec: DatasetSpec, code: string, patch: Partial<DatasetColumnSpec>): DatasetSpec {
   const current = spec.columns.find((column) => column.code === code);
   if (!current) {
@@ -258,7 +258,7 @@ export function updateColumn(spec: DatasetSpec, code: string, patch: Partial<Dat
   return { ...spec, columns, sources };
 }
 
-/** Прибирає колонку разом із її відповідностями. */
+/** Removes a column together with its mappings. */
 export function removeColumn(spec: DatasetSpec, code: string): DatasetSpec {
   const sources = spec.sources.map((source) => {
     const key = findKey(source.map, code);
@@ -273,8 +273,8 @@ export function removeColumn(spec: DatasetSpec, code: string): DatasetSpec {
 }
 
 /**
- * Прибирає кілька колонок разом з їхніми відповідностями за один прохід (а не N разів по `removeColumn`: на 500+
- * колонках це N копій усіх карт відповідностей). Коди порівнюються без регістру, як усюди в описі.
+ * Removes several columns together with their mappings in one pass (not N times via `removeColumn`: at 500+
+ * columns that is N copies of all mapping maps). Codes are compared case-insensitively, as everywhere in the description.
  */
 export function removeColumns(spec: DatasetSpec, codes: Iterable<string>): DatasetSpec {
   const drop = new Set<string>();
@@ -305,12 +305,12 @@ export function removeColumns(spec: DatasetSpec, codes: Iterable<string>): Datas
   return { ...spec, columns: spec.columns.filter((column) => !drop.has(column.code.toLowerCase())), sources };
 }
 
-/** Куди зсунути вибрані колонки: на одне місце чи до краю переліку. */
+/** Where to move the selected columns: by one place or to the edge of the list. */
 export type ColumnShift = 'up' | 'down' | 'start' | 'end';
 
 /**
- * Зсуває вибрані колонки разом, зберігаючи їхній взаємний порядок. «Вгору/вниз» — на одне місце (блок, що вже впирається
- * в край, стоїть), «на початок/в кінець» — стискає вибране до краю переліку.
+ * Moves the selected columns together, keeping their mutual order. «Up/down» — by one place (a block already against
+ * the edge stays), «to start/to end» — compresses the selection to the edge of the list.
  */
 export function moveColumns(spec: DatasetSpec, codes: Iterable<string>, shift: ColumnShift): DatasetSpec {
   const picked = new Set<string>();
@@ -351,7 +351,7 @@ export function moveColumns(spec: DatasetSpec, codes: Iterable<string>, shift: C
   return columns.every((column, at) => column === before[at]) ? spec : { ...spec, columns };
 }
 
-/** Переставляє колонку на місце `toIndex` (порядок колонок — порядок у вʼюсі). */
+/** Moves a column to position `toIndex` (the column order is the order in the view). */
 export function moveColumn(spec: DatasetSpec, code: string, toIndex: number): DatasetSpec {
   const from = spec.columns.findIndex((column) => column.code === code);
   if (from < 0) {
@@ -374,8 +374,8 @@ export function moveColumn(spec: DatasetSpec, code: string, toIndex: number): Da
 }
 
 /**
- * Додає джерело в кінець. Пропозиції автомапінгу стають відповідностями лише для колонок, яким сервер знайшов пару;
- * решта клітинок лишається незаповненою — їх видно в матриці.
+ * Appends a source. Auto-mapping suggestions become mappings only for columns for which the server found a pair;
+ * the other cells stay unfilled — they are visible in the matrix.
  */
 export function addSource(spec: DatasetSpec, source: DatasetSourceSpec, proposals: readonly DatasetMapProposal[] = []): DatasetSpec {
   const map = { ...source.map };
@@ -388,12 +388,12 @@ export function addSource(spec: DatasetSpec, source: DatasetSourceSpec, proposal
   return { ...spec, sources: [...spec.sources, { ...source, map }] };
 }
 
-/** Змінює властивості джерела (межі, підпис, наступництво). */
+/** Changes source properties (bounds, label, succession). */
 export function updateSource(spec: DatasetSpec, ordinal: number, patch: Partial<DatasetSourceSpec>): DatasetSpec {
   return { ...spec, sources: spec.sources.map((source, index) => (index + 1 === ordinal ? { ...source, ...patch } : source)) };
 }
 
-/** Прибирає джерело; посилання «продовжує джерело N» в інших джерелах зсуваються або знімаються. */
+/** Removes a source; «continues source N» references in other sources are shifted or cleared. */
 export function removeSource(spec: DatasetSpec, ordinal: number): DatasetSpec {
   const sources = spec.sources
     .filter((_, index) => index + 1 !== ordinal)
@@ -411,31 +411,31 @@ export function removeSource(spec: DatasetSpec, ordinal: number): DatasetSpec {
   return { ...spec, sources };
 }
 
-/** Чи схоже число на місяць `yyyymm` (ті самі межі, що приймає сервер). */
+/** Whether a number looks like a month `yyyymm` (the same bounds the server accepts). */
 export function isYearMonth(value: number): boolean {
   const month = value % 100;
   const year = Math.trunc(value / 100);
   return Number.isInteger(value) && year >= 1900 && year <= 2999 && month >= 1 && month <= 12;
 }
 
-/** Наступний місяць за `yyyymm`. */
+/** The next month after `yyyymm`. */
 export function nextYearMonth(value: number): number {
   return value % 100 === 12 ? (Math.trunc(value / 100) + 1) * 100 + 1 : value + 1;
 }
 
-/** Попередній місяць перед `yyyymm`. */
+/** The previous month before `yyyymm`. */
 export function previousYearMonth(value: number): number {
   return value % 100 === 1 ? (Math.trunc(value / 100) - 1) * 100 + 12 : value - 1;
 }
 
-/** Ставить межу джерела; `null` — межа відкрита. */
+/** Sets a source bound; `null` — the bound is open. */
 export function setBoundary(spec: DatasetSpec, ordinal: number, edge: 'from' | 'to', yearMonth: number | null): DatasetSpec {
   return updateSource(spec, ordinal, edge === 'from' ? { fromYearMonth: yearMonth } : { toYearMonth: yearMonth });
 }
 
 /**
- * Додає джерело-наступника: попередник закривається місяцем перед `fromYearMonth`, нове джерело починається з нього й
- * позначається наступником — так межі не перетнуться і не лишать дірки.
+ * Appends a successor source: the predecessor is closed by the month before `fromYearMonth`, the new source starts from it and
+ * is marked as a successor — so the bounds neither overlap nor leave a gap.
  */
 export function addSuccessor(
   spec: DatasetSpec,
@@ -448,7 +448,7 @@ export function addSuccessor(
   return addSource(closed, { ...source, fromYearMonth, succeeds: previous }, proposals);
 }
 
-/** Зауваження смуги часу — те саме правило, що перевіряє сервер для джерел-наступників. */
+/** Timeline remarks — the same rule the server checks for successor sources. */
 export function timelineIssues(spec: DatasetSpec): TimelineIssue[] {
   const result: TimelineIssue[] = [];
   spec.sources.forEach((next, index) => {
@@ -478,7 +478,7 @@ export function timelineIssues(spec: DatasetSpec): TimelineIssue[] {
   return result;
 }
 
-/** Що зміниться для автора звіту після публікації чернетки. Без діючої редакції всі колонки — нові. */
+/** What will change for the report author after publishing the draft. Without an active revision all columns are new. */
 export function contractDiff(published: DatasetSpec | null, draft: DatasetSpec): ContractDiff {
   const before = new Map((published?.columns ?? []).map((column) => [column.code.toLowerCase(), column]));
   const after = new Map(draft.columns.map((column) => [column.code.toLowerCase(), column]));
@@ -503,7 +503,7 @@ export function contractDiff(published: DatasetSpec | null, draft: DatasetSpec):
   };
 }
 
-/** Короткий напис відповідності для клітинки матриці. */
+/** A short mapping label for a matrix cell. */
 export function mapText(map: DatasetMapSpec | undefined): string {
   if (!map) {
     return '';
@@ -524,7 +524,7 @@ export function mapText(map: DatasetMapSpec | undefined): string {
   }
 }
 
-/** Розбирає файл опису: потрібен JSON-обʼєкт; решту перевіряє сервер тими самими правилами, що й чернетку. */
+/** Parses a description file: a JSON object is required; the rest is checked by the server with the same rules as the draft. */
 export function parseSpecText(text: string): DatasetSpec | null {
   try {
     const value: unknown = JSON.parse(text);
@@ -534,25 +534,25 @@ export function parseSpecText(text: string): DatasetSpec | null {
   }
 }
 
-/** Псевдонім вбудованого приєднання шапки документа: є в кожному джерелі без опису, власним приєднанням не займається. */
+/** Alias of the built-in document header join: present in every source without description, not managed as an own join. */
 export const HEADER_JOIN_ALIAS = 'header';
 
-/** Найбільше приєднань на джерело (та сама стеля, що на сервері). */
+/** The maximum joins per source (the same ceiling as on the server). */
 export const MAX_JOINS_PER_SOURCE = 6;
 
 const ALIAS_PATTERN = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 
-/** Псевдонім приєднання: латинська літера, далі літери, цифри й «_», до 64; `header` зарезервовано. */
+/** Join alias: a Latin letter, then letters, digits and «_», up to 64; `header` is reserved. */
 export function isValidJoinAlias(alias: string): boolean {
   return ALIAS_PATTERN.test(alias) && alias.toLowerCase() !== HEADER_JOIN_ALIAS;
 }
 
-/** Приєднання джерела (порожній перелік, якщо їх немає). */
+/** Source joins (an empty list if there are none). */
 export function joinsOf(spec: DatasetSpec, ordinal: number): DatasetJoinSpec[] {
   return spec.sources[ordinal - 1]?.joins ?? [];
 }
 
-/** Вільний псевдонім для нового приєднання: `join1`, `join2`… */
+/** A free alias for a new join: `join1`, `join2`… */
 export function nextJoinAlias(joins: readonly DatasetJoinSpec[]): string {
   const taken = new Set(joins.map((join) => join.alias.toLowerCase()));
   let n = joins.length + 1;
@@ -563,7 +563,7 @@ export function nextJoinAlias(joins: readonly DatasetJoinSpec[]): string {
   return `join${String(n)}`;
 }
 
-/** Додає приєднання в кінець; понад стелю — без змін. */
+/** Appends a join; beyond the ceiling — no change. */
 export function addJoin(spec: DatasetSpec, ordinal: number, join: DatasetJoinSpec): DatasetSpec {
   const joins = joinsOf(spec, ordinal);
   return joins.length >= MAX_JOINS_PER_SOURCE ? spec : updateSource(spec, ordinal, { joins: [...joins, join] });
@@ -583,8 +583,8 @@ function retargetMaps(source: DatasetSourceSpec, alias: string, next: string | n
 }
 
 /**
- * Змінює приєднання за місцем у переліку. Зміна псевдоніма переносить на нього відповідності, що брали колонки з цього
- * приєднання; зміна виду чи цілі скидає ключі — колонки іншої вʼюхи інші.
+ * Changes a join by position in the list. An alias change carries over to it the mappings that took columns from this
+ * join; a kind or target change resets the keys — columns of another view are different.
  */
 export function updateJoin(spec: DatasetSpec, ordinal: number, index: number, patch: Partial<DatasetJoinSpec>): DatasetSpec {
   const source = spec.sources[ordinal - 1];
@@ -599,7 +599,7 @@ export function updateJoin(spec: DatasetSpec, ordinal: number, index: number, pa
   return updateSource(spec, ordinal, { joins, map });
 }
 
-/** Прибирає приєднання разом із відповідностями, що брали з нього колонки (ті клітинки стають незаповненими). */
+/** Removes a join together with the mappings that took columns from it (those cells become unfilled). */
 export function removeJoin(spec: DatasetSpec, ordinal: number, index: number): DatasetSpec {
   const source = spec.sources[ordinal - 1];
   const current = source?.joins?.[index];
@@ -611,15 +611,15 @@ export function removeJoin(spec: DatasetSpec, ordinal: number, index: number): D
   return updateSource(spec, ordinal, { joins: joins.length === 0 ? null : joins, map: retargetMaps(source, current.alias, null) });
 }
 
-/** Скільки клітинок джерела беруть колонки з цього приєднання. */
+/** How many source cells take columns from this join. */
 export function joinUsage(spec: DatasetSpec, ordinal: number, alias: string): number {
   const source = spec.sources[ordinal - 1];
   return source ? Object.values(source.map).filter((item) => item.join === alias).length : 0;
 }
 
 /**
- * Колонки даних вʼюхи джерела, яких це джерело ще не читає: жодна клітинка джерела (колонка чи «перша непорожня»,
- * без приєднання) на них не посилається. Саме вони зʼявляються, коли таблиця шаблону росте новою версією.
+ * Data columns of the source view that this source does not read yet: no source cell (a column or «first non-empty»,
+ * without a join) references them. They appear when the template table grows with a new version.
  */
 export function unreadSourceColumns(spec: DatasetSpec, ordinal: number, schema: DatasetSourceSchema): DatasetSourceColumn[] {
   const source = spec.sources[ordinal - 1];
@@ -644,9 +644,9 @@ export function unreadSourceColumns(spec: DatasetSpec, ordinal: number, schema: 
 }
 
 /**
- * Додає в набір усі непрочитані колонки джерела: нова колонка набору з тим самим кодом і видом, змаплена на це
- * джерело один до одного. Якщо колонка з таким кодом у наборі вже є, заповнюється лише порожня клітинка цього джерела —
- * наявну відповідність не перезаписує. Клітинки інших джерел лишаються незаповненими й видні в матриці.
+ * Adds to the dataset all unread source columns: a new dataset column with the same code and kind, mapped to this
+ * source one to one. If a column with such a code already exists in the dataset, only the empty cell of this source is filled —
+ * an existing mapping is not overwritten. Cells of other sources stay unfilled and visible in the matrix.
  */
 export function addUnreadColumns(spec: DatasetSpec, ordinal: number, schema: DatasetSourceSchema): DatasetSpec {
   let next = spec;

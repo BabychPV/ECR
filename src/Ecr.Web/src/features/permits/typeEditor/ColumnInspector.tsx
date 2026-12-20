@@ -15,7 +15,7 @@ export interface ColumnInspectorProps {
   readonly column: PermitTypeColumn;
   readonly tables: readonly PermitTypeTable[];
   readonly editable: boolean;
-  /** Відмови копії; показуються ті, що стосуються цього стовпця. */
+  /** Copy refusals; those relating to this column are shown. */
   readonly problems: readonly DraftProblem[];
   readonly onChange: (next: PermitTypeColumn) => void;
   readonly onClose: () => void;
@@ -29,10 +29,10 @@ function withName(column: PermitTypeColumn, lang: string, value: string): Permit
 }
 
 /**
- * Інспектор стовпця (мокап: `fillAside`): назви EN/RU, код (лише читання), тип, джерело значень,
- * одиниця, група, «обовʼязковий», «частина ключа». Правка одразу йде в робочу копію; збереження —
- * на сервер окремо (`useTypeEditor`). Ключовий стовпець завжди обовʼязковий — перемикач
- * «Required» тоді вимкнений і показує «так».
+ * Column inspector (mockup: `fillAside`): EN/RU names, code (read-only), type, value source,
+ * unit, group, "required", "part of the key". An edit goes straight into the working copy; saving —
+ * to the server separately (`useTypeEditor`). A key column is always required — the "Required"
+ * switch is then disabled and shows "yes".
  */
 export function ColumnInspector({ table, column, tables, editable, problems, onChange, onClose }: ColumnInspectorProps): JSX.Element {
   const units = useUnits();

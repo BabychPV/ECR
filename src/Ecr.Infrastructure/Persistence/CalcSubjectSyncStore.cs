@@ -6,16 +6,16 @@ using Microsoft.EntityFrameworkCore;
 namespace Ecr.Infrastructure.Persistence;
 
 /// <summary>
-/// ✎ integ-calc-pi-1 (DESIGN calc-universal-pi §3): сховище синку потоку й збережених рядків.
+/// ✎ integ-calc-pi-1 (DESIGN calc-universal-pi §3): store of the stream sync and of the stored rows.
 /// </summary>
 /// <remarks>
-/// ⛔ <see cref="CommitSyncAsync"/> — ✎ PERF-4: короткі транзакції під стратегією повторів EF (намір «брудні» → пакети рядків →
-/// фінал з проблемами B69, станом і водяним знаком). Невдалий запис — водяний знак попередній, наступний синк перечитає ту саму
-/// дельту й зійдеться до того самого стану. Погоджені періоди читаються в кожній транзакції (review LOW-2).
+/// ⛔ <see cref="CommitSyncAsync"/> - ✎ PERF-4: short transactions under the EF retry strategy (intent "dirty" → row batches →
+/// final with B69 issues, state and watermark). A failed write leaves the previous watermark, the next sync re-reads the same
+/// delta and converges to the same state. Approved periods are read in every transaction (review LOW-2).
 /// </remarks>
-/// <param name="db">Контекст.</param>
-/// <param name="subjects">Сховище потоків.</param>
-/// <param name="windowDefaults">✎ project-window: системне типове зміщення вікна; <c>null</c> (тести) — 45.</param>
+/// <param name="db">Context.</param>
+/// <param name="subjects">Stream store.</param>
+/// <param name="windowDefaults">✎ project-window: system default window offset; <c>null</c> (tests) - 45.</param>
 public sealed class CalcSubjectSyncStore(EcrDbContext db, ICalcSubjectStore subjects, IProjectWindowDefaults? windowDefaults = null)
     : ICalcSubjectSyncStore, ICalcSubjectRowSource
 {
@@ -50,12 +50,12 @@ public sealed class CalcSubjectSyncStore(EcrDbContext db, ICalcSubjectStore subj
         };
     }
 
-    /// <summary>Звʼязки потоку з проєктами: періоди й пояси — з проєктів (живі), фільтри — за порядком.</summary>
-    /// <param name="subjectId">Потік.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <summary>Links of a stream to projects: periods and time zones come from the projects (live), filters - by order.</summary>
+    /// <param name="subjectId">Stream.</param>
+    /// <param name="ct">Cancellation.</param>
     public async Task<IReadOnlyList<CalcSubjectProjectLink>> ProjectsAsync(int subjectId, CancellationToken ct)
     {
-        // ✎ project-window: чинне зміщення вікна — COALESCE(власне, системне типове), типове прочитане раз на виклик.
+        // ✎ project-window: effective window offset - COALESCE(own, system default), the default read once per call.
         var systemDefault = await Application.Projects.ProjectWindowResolution
             .SystemOffsetDaysAsync(windowDefaults, ct).ConfigureAwait(false);
         var links = await (
@@ -91,11 +91,11 @@ public sealed class CalcSubjectSyncStore(EcrDbContext db, ICalcSubjectStore subj
         {
             Enforced = l.StreamEnforcement == Domain.Enums.StreamEnforcement.Enforced,
 
-            // ✎ project-window (етап 4c): архів і кінець вікна проєкту — з того самого резолвера, що й решта продукту. Кінець
-            // вікна рахується лише під новими правилами: під старими його ніхто не читає (і пояс старого запису не перевіряється).
+            // ✎ project-window (stage 4c): archive and window end of a project - from the same resolver as the rest of the product. The window
+            // end is computed only under the new rules: under the old ones nobody reads it (and the time zone of an old record is not checked).
             Archived = l.Status == Domain.Enums.ProjectStatus.Archived || l.IsArchiving,
 
-            // ✎ project-window (етап 4d, рішення 23-A): чернетка — її місяці «без проєкту», доки проєкт не активовано.
+            // ✎ project-window (stage 4d, decision 23-A): a draft - its months are "without a project" until the project is activated.
             Draft = l.Status == Domain.Enums.ProjectStatus.Draft,
             WindowEndsAtUtc = l.StreamEnforcement == Domain.Enums.StreamEnforcement.Enforced
                 ? Application.Projects.ProjectWindowResolver.Instance
@@ -110,8 +110,8 @@ public sealed class CalcSubjectSyncStore(EcrDbContext db, ICalcSubjectStore subj
     {
         var rows = await db.CalcSubjects.AsNoTracking()
             .Where(s => s.IsActive && s.SourceEntityId != null && s.ScheduleCron != null)
-            // fx-source-entity-active-toggle (огляд #1280): потік вимкненої сутності на старті не ставиться — кожен тик був би
-            // відмовою ECR-CALC-0409; увімкнення сутності поставить його саме.
+            // fx-source-entity-active-toggle (review #1280): the stream of a disabled entity is not scheduled at startup - every tick would be
+            // a refusal ECR-CALC-0409; enabling the entity will schedule it itself.
             .Where(s => db.SourceEntities.Any(e => e.Id == s.SourceEntityId && e.IsActive))
             .OrderBy(s => s.Id)
             .Select(s => new { s.Id, s.ScheduleCron })
@@ -165,30 +165,30 @@ public sealed class CalcSubjectSyncStore(EcrDbContext db, ICalcSubjectStore subj
 
     /// <inheritdoc />
     /// <remarks>
-    /// ✎ PERF-4 (аудит calc-perf): запис — КІЛЬКА коротких транзакцій замість однієї на всю дельту: (1) намір — змінені періоди
-    /// стають брудними ДО рядків; (2) пакети видалень і upsert по <see cref="Chunk"/> рядків — кожен у своїй транзакції; (3) фінал —
-    /// проблеми B69, стан, брудні/відкладені і водяний знак. Одна транзакція тримала X-блокування на всіх змінених рядках потоку
-    /// (до 200 тис.) і весь журнал до кінця: прогони, сторінки й звіти того самого потоку чекали весь запис, а великий журнал —
-    /// відкат на хвилини.
+    /// ✎ PERF-4 (calc-perf audit): the write is SEVERAL short transactions instead of one for the whole delta: (1) intent - changed periods
+    /// become dirty BEFORE the rows; (2) delete and upsert batches of <see cref="Chunk"/> rows - each in its own transaction; (3) final -
+    /// B69 issues, state, dirty/deferred and watermark. A single transaction held an X lock on all changed rows of the stream
+    /// (up to 200 thousand) and the whole log until the end: runs, pages and reports of the same stream waited for the whole write, and a large log meant
+    /// a rollback of minutes.
     /// <para>
-    /// ⛔ Чому перерваний запис безпечний. Водяний знак і підпис діапазону рухаються лише фіналом: наступний синк перечитає ту саму
-    /// дельту, уже записані рядки мають той самий хеш (<see cref="SyncPlan.Delta"/> — «без змін»), видалені вже не серед голів —
-    /// стан сходиться до того самого. Брудні періоди записано наміром ДО рядків: інакше період, чиї рядки встигли записатись, на
-    /// повторному синку виглядав би незмінним, і прогону йому ніхто б не поставив. Зайвий брудний період (збій до запису) коштує
-    /// лише зайвого прогону. Видалення приходять лише з повної ID-звірки (<see cref="SyncPlan.ReconcileIntervals"/>) — обрізаний чи
-    /// невдалий перелік ID сюди видалень не дає.
+    /// ⛔ Why an interrupted write is safe. The watermark and the range signature move only with the final: the next sync re-reads the same
+    /// delta, already written rows have the same hash (<see cref="SyncPlan.Delta"/> - "unchanged"), deleted ones are no longer among the heads -
+    /// the state converges to the same one. Dirty periods are written as an intent BEFORE the rows: otherwise a period whose rows managed to be written would look
+    /// unchanged on the repeated sync, and nobody would schedule a run for it. An extra dirty period (a failure before the write) costs
+    /// only an extra run. Deletes come only from a full ID reconciliation (<see cref="SyncPlan.ReconcileIntervals"/>) - a truncated or
+    /// failed ID list produces no deletes here.
     /// </para>
     /// <para>
-    /// ⚠ Між пакетами інші читачі бачать частково записану дельту (прогін, що стартував посеред синку, порахує суміш) — період уже
-    /// брудний, і після фіналу його прогін ставиться знову (новіший прогін заміщує старіший, <c>CompleteRunAsync</c>). Погоджені
-    /// періоди перечитуються в КОЖНІЙ транзакції (review LOW-2): період, погоджений посеред синку, далі отримує лише проблеми.
+    /// ⚠ Between batches other readers see a partially written delta (a run started in the middle of a sync will compute a mixture) - the period is already
+    /// dirty, and after the final its run is scheduled again (a newer run supersedes the older one, <c>CompleteRunAsync</c>). Approved
+    /// periods are re-read in EVERY transaction (review LOW-2): a period approved in the middle of a sync afterwards receives only issues.
     /// </para>
     /// </remarks>
     public async Task<CalcSubjectSyncCommit> CommitSyncAsync(CalcSubjectSyncWrite write, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(write);
 
-        // 1. Намір: брудні — до рядків (див. remarks).
+        // 1. Intent: dirty - before the rows (see remarks).
         if (write.ChangedPeriods is { Count: > 0 } changed)
         {
             await InTransactionAsync(
@@ -203,7 +203,7 @@ public sealed class CalcSubjectSyncStore(EcrDbContext db, ICalcSubjectStore subj
                 ct).ConfigureAwait(false);
         }
 
-        // 2. Пакети — кожен у своїй транзакції; повтор стратегії EF повторює лише свій пакет (запис за ключем — ідемпотентний).
+        // 2. Batches - each in its own transaction; an EF strategy retry repeats only its own batch (a write by key is idempotent).
         var conflicts = write.Conflicts.ToList();
         var deleted = 0;
         foreach (var keys in write.DeleteKeys.Chunk(Chunk))
@@ -218,7 +218,7 @@ public sealed class CalcSubjectSyncStore(EcrDbContext db, ICalcSubjectStore subj
             conflicts.AddRange(await InTransactionAsync(() => UpsertBatchAsync(write, batch, ct), ct).ConfigureAwait(false));
         }
 
-        // 3. Фінал: проблеми, стан і водяний знак — разом.
+        // 3. Final: issues, state and watermark - together.
         conflicts = [.. conflicts.GroupBy(c => c.RowKey, StringComparer.Ordinal).Select(g => g.First())];
         return await InTransactionAsync(
             async () =>
@@ -228,10 +228,10 @@ public sealed class CalcSubjectSyncStore(EcrDbContext db, ICalcSubjectStore subj
                 await ResolveStreamIssuesAsync(write, ct).ConfigureAwait(false);
                 var state = await StateAsync(write.SubjectId, ct).ConfigureAwait(false);
 
-                // review MED-1: брудні — у тій самій транзакції, що стан; знімаються лише після постановки прогону.
+                // review MED-1: dirty - in the same transaction as the state; cleared only after the run is scheduled.
                 var dirty = state.Dirty().Concat(write.ChangedPeriods ?? []).Where(p => !approved.Contains(p)).Distinct().Order().ToList();
 
-                // review MED-4: відкладені — погоджені періоди зі змінами джерела; знімаються, лише коли синк перечитав їх відкритими.
+                // review MED-4: deferred - approved periods with source changes; cleared only when the sync re-read them as open.
                 var resolved = (write.ResolvedDeferred ?? []).ToHashSet();
                 var deferred = state.Deferred().Where(p => !resolved.Contains(p))
                     .Concat(conflicts.Select(c => c.PeriodKey))
@@ -250,7 +250,7 @@ public sealed class CalcSubjectSyncStore(EcrDbContext db, ICalcSubjectStore subj
             ct).ConfigureAwait(false);
     }
 
-    /// <summary>Дія в ОДНІЙ транзакції під стратегією повторів EF (повтор — уся дія наново, з чистим трекером).</summary>
+    /// <summary>An action in ONE transaction under the EF retry strategy (a retry is the whole action anew, with a clean tracker).</summary>
     private Task<T> InTransactionAsync<T>(Func<Task<T>> action, CancellationToken ct)
         => db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
@@ -262,7 +262,7 @@ public sealed class CalcSubjectSyncStore(EcrDbContext db, ICalcSubjectStore subj
             return result;
         });
 
-    /// <summary>⛔ review LOW-2: погоджені — у поточній транзакції (план зроблено раніше; період міг стати погодженим між ними).</summary>
+    /// <summary>⛔ review LOW-2: approved ones - in the current transaction (the plan was made earlier; a period could become approved in between).</summary>
     private async Task<HashSet<int>> ApprovedInTransactionAsync(int subjectId, CancellationToken ct)
         => (await db.CalcSubjectPeriods
             .Where(p => p.CalcSubjectId == subjectId && p.Status == CalcSubjectPeriodStatus.Approved)
@@ -270,7 +270,7 @@ public sealed class CalcSubjectSyncStore(EcrDbContext db, ICalcSubjectStore subj
             .ToListAsync(ct)
             .ConfigureAwait(false)).ToHashSet();
 
-    /// <summary>Стан синку потоку (новий — доданий у трекер).</summary>
+    /// <summary>Sync state of the stream (a new one - added to the tracker).</summary>
     private async Task<CalcSubjectSyncState> StateAsync(int subjectId, CancellationToken ct)
     {
         var state = await db.CalcSubjectSyncStates.FirstOrDefaultAsync(s => s.CalcSubjectId == subjectId, ct).ConfigureAwait(false);
@@ -284,18 +284,18 @@ public sealed class CalcSubjectSyncStore(EcrDbContext db, ICalcSubjectStore subj
     }
 
     /// <summary>
-    /// ✎ project-window (етап 4c, §7.4): «заморожено» замість «погоджено» в перевірках запису — погоджені (прочитані в цій
-    /// транзакції) ∪ місяці, заморожені проєктами потоку (<see cref="CalcSubjectSyncWrite.Freeze"/>). Без заморожених
-    /// проєктом — ті самі погоджені, як доти.
+    /// ✎ project-window (stage 4c, §7.4): "frozen" instead of "approved" in write checks - approved (read in this
+    /// transaction) ∪ months frozen by the projects of the stream (<see cref="CalcSubjectSyncWrite.Freeze"/>). Without months frozen
+    /// by a project - the same approved ones as before.
     /// </summary>
     private static IReadOnlySet<int> Frozen(CalcSubjectSyncWrite write, HashSet<int> approved)
         => write.Freeze is { } freeze ? freeze.With(approved) : approved;
 
-    /// <summary>Розбіжність замороженого місяця, знайдена перевіркою запису (а не планом): причина — за тим, що заморозило.</summary>
+    /// <summary>Discrepancy of a frozen month found by the write check (not by the plan): the reason depends on what froze it.</summary>
     private static CalcSubjectSyncConflict? Conflict(CalcSubjectSyncWrite write, string rowKey, int periodKey, bool missing, HashSet<int> approved)
         => (write.Freeze ?? StreamFreeze.None).Classify(rowKey, periodKey, missing, approved.Contains(periodKey));
 
-    /// <summary>Пакет видалень: рядки заморожених (погоджених) періодів не видаляються — лише проблема (B69).</summary>
+    /// <summary>Delete batch: rows of frozen (approved) periods are not deleted - only an issue (B69).</summary>
     private async Task<(int Deleted, List<CalcSubjectSyncConflict> Conflicts)> DeleteBatchAsync(CalcSubjectSyncWrite write, string[] keys, CancellationToken ct)
     {
         var subjectId = write.SubjectId;
@@ -320,7 +320,7 @@ public sealed class CalcSubjectSyncStore(EcrDbContext db, ICalcSubjectStore subj
         return (deleted, conflicts);
     }
 
-    /// <summary>Пакет upsert: рядок погодженого періоду (новий чи старий період) не змінюється — лише проблема (B69).</summary>
+    /// <summary>Upsert batch: a row of an approved period (new or old period) is not changed - only an issue (B69).</summary>
     private async Task<List<CalcSubjectSyncConflict>> UpsertBatchAsync(CalcSubjectSyncWrite write, CalcSubjectRowWrite[] batch, CancellationToken ct)
     {
         var approvedOnly = await ApprovedInTransactionAsync(write.SubjectId, ct).ConfigureAwait(false);
@@ -392,12 +392,12 @@ public sealed class CalcSubjectSyncStore(EcrDbContext db, ICalcSubjectStore subj
         });
     }
 
-    /// <param name="message">Повідомлення синку.</param>
-    /// <param name="deferred">Відкладені місяці.</param>
-    /// <param name="withoutRun">Змін без прогону.</param>
+    /// <param name="message">Sync message.</param>
+    /// <param name="deferred">Deferred months.</param>
+    /// <param name="withoutRun">Changes without a run.</param>
     /// <param name="byWindow">
-    /// ✎ project-window (етап 4d): серед відкладених є місяці, заморожені ПРОЄКТОМ (вікно закрите) — текст узагальнено:
-    /// зміни застосуються після повернення місяця в роботу або продовження вікна. Без таких — текст як доти.
+    /// ✎ project-window (stage 4d): among the deferred there are months frozen by the PROJECT (window closed) - the text is generalized:
+    /// changes will apply after the month returns to work or the window is extended. Without such ones - the text as before.
     /// </param>
     private static string? Message(string? message, List<int> deferred, int withoutRun, bool byWindow)
     {
@@ -407,7 +407,7 @@ public sealed class CalcSubjectSyncStore(EcrDbContext db, ICalcSubjectStore subj
             parts.Add(message);
         }
 
-        // ⛔ review MED-4: не мовчки — відкладені зміни й проблеми без прогону називаються в стані синку.
+        // ⛔ review MED-4: not silently - deferred changes and issues without a run are named in the sync state.
         if (deferred.Count > 0)
         {
             var periods = string.Join(',', deferred);
@@ -426,10 +426,10 @@ public sealed class CalcSubjectSyncStore(EcrDbContext db, ICalcSubjectStore subj
     }
 
     /// <summary>
-    /// B69: зміна в погодженому періоді — проблема <see cref="CalculationIssue.SourceChangedAfterApprovalKind"/> до чинного
-    /// прогону періоду; той самий рядок × прогін не дублюється на кожному синку.
+    /// B69: a change in an approved period is an issue <see cref="CalculationIssue.SourceChangedAfterApprovalKind"/> against the current
+    /// run of the period; the same row × run is not duplicated on every sync.
     /// </summary>
-    /// <returns>Скільки змін не мають прогону, до якого прив'язати проблему (період відкладено, у стані синку названо).</returns>
+    /// <returns>How many changes have no run to attach an issue to (the period is deferred, named in the sync state).</returns>
     private async Task<int> AddConflictsAsync(CalcSubjectSyncWrite write, List<CalcSubjectSyncConflict> conflicts, CancellationToken ct)
     {
         if (conflicts.Count == 0)
@@ -437,8 +437,8 @@ public sealed class CalcSubjectSyncStore(EcrDbContext db, ICalcSubjectStore subj
             return 0;
         }
 
-        // ✎ project-window (етап 4c, §7.4): місяць, заморожений під новими правилами проєкту, — запис розбіжності потоку
-        // (без прогону). Закрите вікно — лише він; погоджений — ще й проблема прогону, як доти.
+        // ✎ project-window (stage 4c, §7.4): a month frozen under the new project rules is a stream discrepancy record
+        // (without a run). With a closed window - only that; an approved one - also a run issue, as before.
         await AddStreamIssuesAsync(write, conflicts, ct).ConfigureAwait(false);
         conflicts = [.. conflicts.Where(c => c.StreamIssueKind != CalcSubjectIssue.SourceChangedAfterWindowKind)];
 
@@ -462,7 +462,7 @@ public sealed class CalcSubjectSyncStore(EcrDbContext db, ICalcSubjectStore subj
         {
             if (!runs.TryGetValue(conflict.PeriodKey, out var runId))
             {
-                // Під новими правилами зміну без прогону вже записано розбіжністю потоку — вона не «без місця».
+                // Under the new rules a change without a run is already recorded as a stream discrepancy - it is not "homeless".
                 withoutRun += conflict.StreamIssueKind is null ? 1 : 0;
                 continue;
             }
@@ -481,8 +481,8 @@ public sealed class CalcSubjectSyncStore(EcrDbContext db, ICalcSubjectStore subj
     }
 
     /// <summary>
-    /// ✎ project-window (етап 4c, §7.4): розбіжності заморожених місяців — у <c>calc.CalcSubjectIssue</c>; той самий рядок ×
-    /// місяць × вид, доки запис не закрито, не дублюється на кожному синку.
+    /// ✎ project-window (stage 4c, §7.4): discrepancies of frozen months go into <c>calc.CalcSubjectIssue</c>; the same row ×
+    /// month × kind is not duplicated on every sync while the record is not closed.
     /// </summary>
     private async Task AddStreamIssuesAsync(CalcSubjectSyncWrite write, List<CalcSubjectSyncConflict> conflicts, CancellationToken ct)
     {
@@ -510,8 +510,8 @@ public sealed class CalcSubjectSyncStore(EcrDbContext db, ICalcSubjectStore subj
     }
 
     /// <summary>
-    /// ✎ project-window (етап 4c): місяць розморожено й перечитано відкритим (<see cref="CalcSubjectSyncWrite.ResolvedDeferred"/>)
-    /// — його відкриті розбіжності потоку закриваються.
+    /// ✎ project-window (stage 4c): the month was unfrozen and re-read as open (<see cref="CalcSubjectSyncWrite.ResolvedDeferred"/>)
+    /// - its open stream discrepancies are closed.
     /// </summary>
     private async Task ResolveStreamIssuesAsync(CalcSubjectSyncWrite write, CancellationToken ct)
     {

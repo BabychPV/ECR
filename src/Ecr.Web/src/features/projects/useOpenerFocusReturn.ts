@@ -1,17 +1,17 @@
 import { useCallback, useRef } from 'react';
 
 /**
- * Повернення фокуса тому, хто відкрив ЛІНИВИЙ діалог (`D-132`, WCAG 2.4.3).
+ * Returning focus to whoever opened a LAZY dialog (`D-132`, WCAG 2.4.3).
  *
- * ⛔ Mantine запам'ятовує, хто мав фокус, лише коли `opened` ЗМІНЮЄТЬСЯ на
- * `true` (`useFocusReturn` → `useDidUpdate`). Лінивий діалог монтується вже
- * відкритим, тож при першому відкритті запам'ятовувати нічого — і Escape
- * лишав фокус на `body` (`keyboardPath.spec.ts`, «модальний діалог тримає
- * фокус і Escape повертає його»). Тут відкривач фіксується в мить кліку і
- * отримує фокус назад після закриття — для першого й наступних відкриттів.
+ * ⛔ Mantine remembers who had focus only when `opened` CHANGES to
+ * `true` (`useFocusReturn` → `useDidUpdate`). A lazy dialog is mounted already
+ * open, so on first opening there is nothing to remember — and Escape
+ * left focus on `body` (`keyboardPath.spec.ts`, "a modal dialog keeps
+ * focus and Escape returns it"). Here the opener is recorded at the moment of the click and
+ * gets focus back after closing — for the first and later openings.
  *
- * ⚠ Ті самі 10 мс, що й у Mantine: фокус повертається вже після того, як
- * пастка фокуса діалогу знята.
+ * ⚠ The same 10 ms as in Mantine: focus returns after
+ * the dialog's focus trap is released.
  */
 export function useOpenerFocusReturn(): { remember: () => void; restore: () => void } {
   const opener = useRef<HTMLElement | null>(null);

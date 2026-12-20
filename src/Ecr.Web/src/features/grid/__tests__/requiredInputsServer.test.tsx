@@ -15,9 +15,9 @@ vi.mock('@/features/grid/DocumentGrid', () => ({
 }));
 
 /**
- * ✎ DOCUX L6-клієнт (контракт doc-ux-server `GET …/tables/{id}/required-inputs`): лічильник, F8 і «Submit» бачать порожні
- * обов'язкові входи ВСІХ рядків і ВСІХ таблиць аркуша (і тих, яких ще не змонтовано прокруткою); модель сітки бере той
- * самий перелік; після збереження рядка з переліку — перечитується; відмова подання через входи — не тост, а перехід.
+ * ✎ DOCUX L6-client (contract doc-ux-server `GET …/tables/{id}/required-inputs`): the counter, F8 and "Submit" see the empty
+ * required inputs of ALL rows and ALL tables of the sheet (including those not yet mounted by scrolling); the grid model takes the same
+ * list; after saving a row from the list — it is re-read; a submission refusal due to inputs — is not a toast but a jump.
  */
 function table(id: number): DocumentTableDto {
   return {
@@ -44,7 +44,7 @@ afterEach(() => {
 
 describe('required-inputs сервера', () => {
   it('незмонтовані таблиці аркуша — їхні порожні обов’язкові входи в обході аркуша (Submit, F8); обрізаний перелік — «не перевірено до кінця»', async () => {
-    // ✎ perf-missing-inputs-panel: ОДИН запит документа за період на всі таблиці (доти — по запиту на таблицю).
+    // ✎ perf-missing-inputs-panel: ONE document request per period for all tables (before — one request per table).
     const fetched: string[] = [];
     vi.stubGlobal(
       'fetch',
@@ -57,14 +57,14 @@ describe('required-inputs сервера', () => {
               { rowKey: 'r1', columnCode: 'FUEL', level: 'block', methodologies: ['M1'], message: 'm', derived: false },
               { rowKey: 'r9', columnCode: 'QTY', level: 'warn', methodologies: ['M2'], message: 'm', derived: false },
             ] },
-            // Стеля відповіді: перелік таблиці 8 обрізано — вона «перевірена не до кінця».
+            // Response ceiling: table 8's list is truncated — it is "not fully checked".
             { tableInstanceId: 8, total: 900, truncated: true, cells: [] },
           ] });
         }
         throw new Error(`unexpected ${url}`);
       }),
     );
-    // Спостерігача прокрутки немає — жодну таблицю не змонтовано.
+    // There is no scroll observer — no table is mounted.
     vi.stubGlobal('IntersectionObserver', class { observe(): void {} unobserve(): void {} disconnect(): void {} });
 
     render(
@@ -77,7 +77,7 @@ describe('required-inputs сервера', () => {
 
     await waitFor(() => expect(needsInputSummary()).toMatchObject({ count: 2, blocking: 1, unmountedTables: 1 }));
     expect(allNeedsInput().map((entry) => `${String(entry.table.tableInstanceId)}:${entry.cell.rowKey}:${entry.cell.level}`)).toEqual(['7:r1:block', '7:r9:warn']);
-    // Мутація «запит на таблицю назад» — червоне: запит один, і це запит документа, а не таблиці.
+    // Mutation "request per table back" — red: there is one request, and it is a document request, not a table one.
     expect(fetched.filter((url) => url.includes('required-inputs'))).toEqual(['/api/v1/documents/1/required-inputs?periodKey=202609']);
   });
 
@@ -134,10 +134,10 @@ describe('required-inputs сервера', () => {
     const client = new QueryClient();
     const options = { queryKey: requiredInputsKey(1, 7), queryFn: () => getRequiredInputsFromDocument(client, 1, 202609, 7) };
     await client.fetchQuery(options);
-    // Збережено рядок із переліку: `refreshRequiredInputsAfterSave` інвалідує лише таблицю.
+    // A row from the list was saved: `refreshRequiredInputsAfterSave` invalidates only the table.
     await client.invalidateQueries({ queryKey: requiredInputsKey(1, 7), exact: true });
     await client.fetchQuery(options);
-    // Відмова подання: `refreshAllRequiredInputs` інвалідує і документ.
+    // Submission refusal: `refreshAllRequiredInputs` invalidates the document too.
     await client.invalidateQueries({ queryKey: ['required-inputs', 1] });
     await client.fetchQuery(options);
     expect(fetched).toEqual([

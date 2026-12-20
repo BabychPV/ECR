@@ -160,7 +160,7 @@ public sealed class ReassignOrphanedEditAssignmentsHandler(
         if (!profile.AdministersAll)
         {
             throw new AccessDeniedException(
-                "ECR-AUTH-0403", $"Потрібне право {AccessProfile.AdministerAllPermission}.",
+                "ECR-AUTH-0403", $"Permission {AccessProfile.AdministerAllPermission} required.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-AUTH-0403.permission",

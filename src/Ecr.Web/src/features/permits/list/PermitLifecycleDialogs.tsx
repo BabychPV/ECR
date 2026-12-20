@@ -20,7 +20,7 @@ import {
   useRenewPermit,
 } from "./usePermits";
 
-/** Мінімальна довжина причини дострокового завершення: дзеркало сервера (`endReasonTooShort`, `{min}`). */
+/** Minimum length of the early-termination reason: a mirror of the server (`endReasonTooShort`, `{min}`). */
 export const MinEndReasonLength = 10;
 
 export interface PermitActionTarget {
@@ -29,7 +29,7 @@ export interface PermitActionTarget {
 }
 
 export interface PermitLifecycleDialogsProps {
-  /** Що підтверджується зараз; `null` — діалогів немає. */
+  /** What is being confirmed now; `null` — no dialogs. */
   readonly target: PermitActionTarget | null;
   readonly onClose: () => void;
 }
@@ -42,13 +42,13 @@ function range(item: PermitListItem): { from: string; to: string } {
 }
 
 /**
- * Діалоги життєвого циклу дозволу з переліку (макет `activate-permit`, `end-permit`, `renew-permit`; плюс
- * «Delete draft»): активація, дострокове завершення з причиною, поновлення, видалення чернетки. Одна дія за раз.
+ * Permit lifecycle dialogs from the list (mockup `activate-permit`, `end-permit`, `renew-permit`; plus
+ * "Delete draft"): activation, early termination with a reason, renewal, draft deletion. One action at a time.
  *
- * ⛔ Відмову сервера показує `showApiError` — текст береться з каталогу за `messageKey` (`4092` перетин, `4096`
- * стан не той, `4095` уже поновлено). Діалог при відмові лишається відкритим: людина бачить причину й не
- * губить введену причину завершення.
- * Поновлення веде на нову чернетку (як у макеті), решта лишається в переліку.
+ * ⛔ A server refusal is shown by `showApiError` — the text is taken from the catalog by `messageKey` (`4092` overlap, `4096`
+ * wrong state, `4095` already renewed). On refusal the dialog stays open: the person sees the reason and does not
+ * lose the entered termination reason.
+ * Renewal leads to a new draft (as in the mockup), the rest stay in the list.
  */
 export function PermitLifecycleDialogs({
   target,
@@ -64,7 +64,7 @@ export function PermitLifecycleDialogs({
   const activatePending = usePendingLoading(activate.isPending);
   const renewPending = usePendingLoading(renew.isPending);
   const removePending = usePendingLoading(remove.isPending);
-  // ⛔ Запобіжник від подвійного кліку - у ref, а не в isPending: другий клік приходить до перемальовування.
+  // ⛔ The double-click guard is in a ref, not in isPending: the second click arrives before the re-render.
   const busy = useRef(false);
   const once = (start: (settled: () => void) => void): void => {
     if (busy.current) return;
@@ -77,8 +77,8 @@ export function PermitLifecycleDialogs({
   const item = target?.item;
   const action = target?.action;
 
-  // P3-F2: діалог відкрито пунктом меню рядка, а пункт зникає разом із випадним списком. Після закриття (`target === null`)
-  // дозвіл уже невідомий, тож id пам'ятається; фокус повертається на «⋯» цього рядка.
+  // P3-F2: the dialog is opened by a row menu item, and the item disappears together with the dropdown. After closing (`target === null`)
+  // the permit is already unknown, so the id is remembered; focus returns to the "⋯" of this row.
   const lastId = useRef<number | null>(null);
   if (item !== undefined) lastId.current = item.id;
   const rowMenuButton = (): HTMLElement | null =>
@@ -96,7 +96,7 @@ export function PermitLifecycleDialogs({
           t("permits.list.activate.reads", {
             type: item === undefined ? "" : permitTypeName(item, lang),
             from,
-            // PUI-10: `{to}` закінчує речення - «г.» + крапка шаблону давали «г..» (ru).
+            // PUI-10: `{to}` ends the sentence - "г." + the template's period gave "г.." (ru).
             to: sentenceDate(to),
           }),
           { text: t("permits.list.activate.editable"), note: true },
@@ -141,7 +141,7 @@ export function PermitLifecycleDialogs({
                   showDone(t("permits.list.done.ended", { number }));
                   onClose();
                 },
-                // PUI-5: дозвіл, що почався сьогодні, достроково не завершити - причина в діалозі, людськими датами.
+                // PUI-5: a permit that started today cannot be terminated early - the reason is in the dialog, in human dates.
                 onError: (error) => {
                   const text = endDateOutOfRangeText(error);
                   if (text === null) showApiError(error);

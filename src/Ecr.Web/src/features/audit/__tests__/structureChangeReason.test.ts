@@ -2,12 +2,12 @@ import { describe, it, expect } from 'vitest';
 import { structureChangeReasonText } from '@/features/audit/structureChangeReason';
 
 /**
- * P3 живого проходу екрана джерел: причина зміни налаштувань збору в журналі
- * структурних змін була українською фразою сервера на будь-якому інтерфейсі.
- * Тепер сервер пише конверт `integrationAudit.*`, клієнт розгортає його ключем каталогу.
+ * P3 of the live pass of the sources screen: the collection settings change reason in the
+ * structure changes journal was a Ukrainian server phrase in any interface.
+ * Now the server writes the `integrationAudit.*` envelope, and the client expands it with a catalog key.
  *
- * ⚠ У тестах каталог не завантажено — `t` повертає сам ключ; тому доказ —
- * «показано ключ каталогу, а не сирий JSON і не українську».
+ * ⚠ The catalog is not loaded in tests — `t` returns the key itself; therefore the proof is
+ * «the catalog key is shown, not raw JSON and not Ukrainian».
  */
 describe('structureChangeReasonText', () => {
   it('конверт integrationAudit.* — ключ каталогу, не сирий JSON', () => {
@@ -32,7 +32,7 @@ describe('structureChangeReasonText', () => {
     'integrationAudit.rowWindowCreated',
     'integrationAudit.rowWindowChanged',
     'integrationAudit.rowWindowDeleted',
-    // D-603: прив'язка комірки до PI
+    // D-603: binding of a cell to PI
     'integrationAudit.cellBindingCreated',
     'integrationAudit.cellBindingChanged',
     'integrationAudit.cellBindingRemoved',
@@ -49,9 +49,9 @@ describe('structureChangeReasonText', () => {
     'integrationAudit.sourceEntityActivated',
     'integrationAudit.dataSourceCreated',
     'integrationAudit.dataSourceChanged',
-    // FP-7: «Перераховано рядків» більше не готова українська фраза на англійському інтерфейсі.
+    // FP-7: «Rows recalculated» is no longer a ready Ukrainian phrase in the English interface.
     'registryAudit.entryValidityRescanned',
-    // ✎ 25.11 (мова сервера, AC-2)
+    // ✎ 25.11 (server language, AC-2)
     'audit.reason.methodologyImported',
     'audit.reason.permitActivated',
     'audit.reason.permitDraftDeleted',
@@ -66,7 +66,7 @@ describe('structureChangeReasonText', () => {
     'audit.reason.flertMirrorProvisioned',
     'audit.reason.flertGasOwnedByEcr',
     'audit.reason.registryRelinked',
-    // ✎ fx-live-1214-texts AC-1: ключі, яких не було в розгортанні (журнал показував сирий JSON)
+    // ✎ fx-live-1214-texts AC-1: keys that were not in the deployment (the journal showed raw JSON)
     'integrationAudit.sourceColumnsChanged',
     'integrationAudit.sourceEntityReclassified',
     'registryAudit.airLimitsImport',

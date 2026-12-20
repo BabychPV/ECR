@@ -60,7 +60,7 @@ public sealed class DeleteProjectHandler(
 
         var userId = currentUser.UserId
                      ?? throw new AccessDeniedException(
-                         "ECR-AUTH-0401", "Анонімний запит не може видаляти проєкт.",
+                         "ECR-AUTH-0401", "An anonymous request cannot delete a project.",
                          new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.anonymousWrite" });
 
         // ⛔ ФВ-6.14: право — у ЦЬОМУ проєкті; Q-179: грант Manage на конкретний проєкт.
@@ -69,7 +69,7 @@ public sealed class DeleteProjectHandler(
         if (profile.LevelFor(ResourceKind.Project, projectId) < GrantLevel.Manage)
         {
             throw new AccessDeniedException(
-                "ECR-AUTH-0403", $"Немає гранта Manage на проєкт {projectId}.",
+                "ECR-AUTH-0403", $"No Manage grant on project {projectId}.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-AUTH-0403.noProjectManageGrant",

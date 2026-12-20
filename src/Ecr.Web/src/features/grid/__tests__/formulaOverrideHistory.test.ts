@@ -4,11 +4,11 @@ import { annotateOverrideHistory, historyWriteOf, type OverrideHistoryLookups } 
 import { UndoStack, type CellEdit } from '@/features/grid/undo';
 
 /**
- * ✎ D-461: Undo/Redo відтворюють СТАН комірки формули, а не лише число.
- * Undo заміни обчисленої комірки — повернення формули (`null`); Redo — те саме ручне значення з тією самою причиною;
- * Undo повернення формули — колишнє ручне значення з колишньою причиною.
+ * ✎ D-461: Undo/Redo restore the STATE of a formula cell, not just the number.
+ * Undo of a computed cell's override — returns the formula (`null`); Redo — the same manual value with the same reason;
+ * Undo of returning the formula — the former manual value with the former reason.
  *
- * Колонка F (формула дозволяє ручне), r1–r3 обчислені, r4 — ручне «old reason»; A — колонка вводу.
+ * Column F (the formula allows manual), r1–r3 computed, r4 — manual "old reason"; A — an input column.
  */
 function slice(): TableSliceDto {
   return {
@@ -41,7 +41,7 @@ function lookups(
   };
 }
 
-/** Що піде на сервер для кроків, які повернула історія (як `applyHistory`). */
+/** What goes to the server for the steps returned by history (as `applyHistory`). */
 function writes(edits: readonly CellEdit[] | null): Record<string, { value: unknown; reason: string | null }> {
   return Object.fromEntries((edits ?? []).map((edit) => [`${edit.rowKey}:${edit.columnCode}`, historyWriteOf(edit)]));
 }
@@ -72,9 +72,9 @@ describe('історія ручних значень замість формул
 
     expect(writes(history.undo())).toEqual({
       'r1:A': { value: '1', reason: null },
-      // повернення формули скасовано — колишнє ручне з колишньою причиною
+      // return of the formula undone — the former manual value with the former reason
       'r4:F': { value: '100', reason: 'old reason' },
-      // заміни скасовано — формула
+      // override undone — the formula
       'r3:F': { value: null, reason: null },
       'r2:F': { value: null, reason: null },
     });
@@ -87,7 +87,7 @@ describe('історія ручних значень замість формул
   });
 
   it('нова заміна поверх ще не збереженої ручної: Undo повертає попереднє незбережене з його причиною', () => {
-    // r1 вже має незбережене ручне 100 («first»), людина ставить 120 («second»).
+    // r1 already has an unsaved manual 100 ("first"), the person enters 120 ("second").
     const annotated = annotateOverrideHistory(
       slice(),
       [{ rowKey: 'r1', columnCode: 'F', before: '100', after: '120' }],

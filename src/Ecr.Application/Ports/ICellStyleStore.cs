@@ -5,33 +5,33 @@ using Ecr.Domain.ValueObjects;
 namespace Ecr.Application.Ports;
 
 /// <summary>
-/// Користувацьке оформлення комірок (<c>doc.CellStyle</c>): розріджена таблиця поза
+/// User cell styling (<c>doc.CellStyle</c>): a sparse table outside
 /// <c>doc.CellValue</c> (CELL-STYLE L3b).
 /// </summary>
 public interface ICellStyleStore
 {
     /// <summary>
-    /// Усе оформлення екземпляра таблиці за період — ОДИН запит, без відстеження змін
-    /// (для зрізу й експорту).
+    /// All styling of a table instance for a period — ONE query, without change tracking
+    /// (for the slice and export).
     /// </summary>
     /// <remarks>
-    /// ⚠ Рядки екземпляра беруться з <c>doc.TableRow</c> (ключ <c>PeriodKey</c> + <c>TableInstanceId</c>):
-    /// сирота без живого рядка в результат не потрапляє.
+    /// ⚠ Instance rows are taken from <c>doc.TableRow</c> (key <c>PeriodKey</c> + <c>TableInstanceId</c>):
+    /// an orphan without a live row does not appear in the result.
     /// </remarks>
     public Task<IReadOnlyList<CellStyle>> ReadInstanceAsync(
         long tableInstanceId, PeriodKey periodKey, CancellationToken ct);
 
-    /// <summary>Те саме для кількох екземплярів одного документа-періоду (експорт): екземпляр → оформлення.</summary>
+    /// <summary>The same for several instances of one document-period (export): instance → styling.</summary>
     public Task<IReadOnlyDictionary<long, IReadOnlyList<CellStyle>>> ReadInstancesAsync(
         IReadOnlyCollection<long> tableInstanceIds, PeriodKey periodKey, CancellationToken ct);
 
-    /// <summary>Наявні рядки оформлення цих рядків таблиці — З відстеженням (для зміни).</summary>
+    /// <summary>Existing styling rows of these table rows — WITH tracking (for modification).</summary>
     public Task<IReadOnlyList<CellStyle>> LoadForUpdateAsync(
         PeriodKey periodKey, IReadOnlyCollection<long> rowIds, CancellationToken ct);
 
     /// <summary>Додає новий рядок оформлення (зберігається разом зі зміною в транзакції).</summary>
     public void Add(CellStyle style);
 
-    /// <summary>Видаляє рядок оформлення (комірку скинуто).</summary>
+    /// <summary>Deletes a styling row (the cell was reset).</summary>
     public void Remove(CellStyle style);
 }

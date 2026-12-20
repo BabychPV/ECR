@@ -9,12 +9,12 @@ import { RegistryConstructorPage } from '@/pages/admin/RegistryConstructorPage';
 import { testTheme } from '@/test/render';
 
 /**
- * Вкладки конструктора довідника: що показується, що ховається і що пояснено.
+ * Registry constructor tabs: what is shown, what is hidden, and what is explained.
  *
- * ⚠ Каталог рядків не завантажений — підписи приходять ключами в `⟦…⟧`.
+ * âš  The string catalog is not loaded â€” labels arrive as keys in `âŸ¦â€¦âŸ§`.
  *
- * Мутаційні докази: прибрати `showMapping` — перший тест червоніє; прибрати `back` — другий;
- * прибрати `entryCount` зі сторінки — тест «Обов'язкове» червоніє.
+ * Mutation proofs: remove `showMapping` â€” the first test goes red; remove `back` â€” the second;
+ * remove `entryCount` from the page â€” the "Required" test goes red.
  */
 
 const Base: RegistryDefinitionDto = {
@@ -181,7 +181,7 @@ describe('RegistryConstructorPage: вкладки', () => {
       expect(screen.queryByRole('tab', { name: /registries\.tabMapping/ })).toBeNull();
       expect(screen.getByRole('tab', { name: /registries\.tabFields/ }).getAttribute('aria-selected')).toBe('true');
     });
-    // ⚠ Попередження React про `act` від фонових запитів не рахуємо — лише справжні помилки.
+    // âš  React `act` warnings from background requests are not counted â€” only real errors.
     const real = errors.mock.calls.filter((call) => !String(call[0]).includes('not wrapped in act'));
     expect(real).toEqual([]);
     errors.mockRestore();
@@ -199,7 +199,7 @@ describe('RegistryConstructorPage: обов\'язкове нове поле', ()
     show();
 
     const box = await openNewField();
-    // ⚠ Перелік довідників міг ще їхати: до його приходу прапорець вимкнений, потім — активний.
+    // âš  The registry list might still be loading: until it arrives the flag is disabled, then â€” active.
     await vi.waitFor(() => {
       expect(box.disabled).toBe(false);
     });

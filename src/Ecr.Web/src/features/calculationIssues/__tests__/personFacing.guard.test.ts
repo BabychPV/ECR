@@ -5,10 +5,10 @@ import { countByTable, issuesOfSheet } from '../calculationIssuesModel';
 import { buildDocumentIssues } from '@/features/documents/issues/documentIssuesModel';
 
 /**
- * ✎ integ-issues-freshness AC-2 — СТОРОЖ: «чи показувати проблему розрахунку людині» вирішує ОДНА функція
- * (`isPersonFacingIssue`), і її кличуть ОБИДВА споживачі: бейдж таблиці навігатора (`countByTable`) і Issues
- * (`buildDocumentIssues`). Пакет C змінить правило лише там. Підміна функції на «нічого не показувати» мусить погасити
- * обидва — якщо хтось знову відфільтрує по-своєму (чи не відфільтрує), тест червоніє.
+ * ✎ integ-issues-freshness AC-2 — GUARD: "whether to show a calculation issue to the person" is decided by ONE function
+ * (`isPersonFacingIssue`), and it is called by BOTH consumers: the navigator table badge (`countByTable`) and Issues
+ * (`buildDocumentIssues`). Package C will change the rule only there. Replacing the function with "show nothing" must silence
+ * both — if someone filters in their own way again (or does not filter), the test goes red.
  */
 vi.mock('@/features/calculationIssues/personFacing', () => ({ isPersonFacingIssue: () => false, RowInactiveIssueKind: 'RowInactive' }));
 

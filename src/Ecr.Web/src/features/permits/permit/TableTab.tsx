@@ -13,8 +13,8 @@ import { NewRowId, PanelParam } from './tableParams';
 import { usePermitRows, useTableFields } from './usePermitData';
 import './permit.css';
 
-// Шторка рядка й діалог вставки — важка частина екрана, а на першому показі їх немає: окремі чанки, що вантажаться,
-// лише коли їх відкрито (бюджет маршруту, D-132).
+// The row drawer and the paste dialog are the heavy part of the screen, and they are absent on first show: separate chunks that load
+// only when opened (route budget, D-132).
 const RowDrawer = lazy(() => import('./RowDrawer').then((module) => ({ default: module.RowDrawer })));
 const PasteDialog = lazy(() => import('./PasteDialog').then((module) => ({ default: module.PasteDialog })));
 
@@ -29,16 +29,16 @@ export interface TableTabProps {
 }
 
 /**
- * Вкладка однієї таблиці дозволу (мокап `tableTab()`): рядок підказки, «Add row» · «Paste from Excel…» ·
- * «Import file…», широка таблиця `PermitDefTable` з підсумком, шторка рядка в `?panel=`. Закінчений дозвіл (або
- * користувач без права запису) бачить таблицю й рядок лише для читання.
+ * Tab of one permit table (mockup `tableTab()`): hint line, "Add row" · "Paste from Excel…" ·
+ * "Import file…", the wide `PermitDefTable` table with a total, the row drawer in `?panel=`. A finished permit (or a
+ * user without write right) sees the table and row read-only.
  */
 export function TableTab({ permit, table, type, units, caps }: TableTabProps): JSX.Element {
   const fields = useTableFields(type, table.code, units);
   const { query, rows } = usePermitRows(table.registryCode, permit.id, fields, fields.length > 0);
   const [panel, setPanel] = useUrlState(PanelParam);
   const [paste, setPaste] = useState<'paste' | 'file' | null>(null);
-  // Лічильник перезбирає шторку «Save and add next»: та сама адреса `__new`, але форма має бути порожньою.
+  // The counter remounts the "Save and add next" drawer: the same `__new` address, but the form must be empty.
   const [drawerSerial, setDrawerSerial] = useState(0);
   const name = localName(table.nameL10n) || table.code;
   const columns = useMemo(() => fields.map((field) => field.column), [fields]);
@@ -56,8 +56,8 @@ export function TableTab({ permit, table, type, units, caps }: TableTabProps): J
   const readOnlyReason = caps.editRows ? undefined : t('permits.page.table.readOnlyReason');
   const tableRows: PermitRow[] = rows?.map((loaded) => loaded.row) ?? [];
 
-  // ⛔ U-6 (аудит 2026-11): `DisabledReason`, а не нативний `disabled` + `title`: недоступна кнопка лишається в порядку
-  // табуляції, читач чує причину (`aria-describedby` від `Hint`), клік гаситься.
+  // ⛔ U-6 (audit 2026-11): `DisabledReason`, not the native `disabled` + `title`: an unavailable button stays in the tab
+  // order, the reader hears the reason (`aria-describedby` from `Hint`), the click is swallowed.
   const reason = readOnlyReason ?? null;
 
   const tools = (

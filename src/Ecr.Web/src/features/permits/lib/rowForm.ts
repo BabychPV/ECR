@@ -1,10 +1,10 @@
-// Споживач: PM-07 (сторінки пермітів: рядок-форма, вставка з Excel, широка таблиця).
+// Consumer: PM-07 (permit pages: row form, paste from Excel, wide table).
 import { isEmptyCell, type PermitCellValue, type PermitColumn } from './columns';
 
 /**
- * Перевірка форми рядка таблиці перміта (PM-06). Дзеркало `save()` форми рядка мокапу
- * (`docs/design/permits/screens-permits.js`): спершу обовʼязкові, потім дубль складеного ключа.
- * Сервер перевіряє те саме; ця перевірка дає відповідь до відправки.
+ * Validation of the permit table row form (PM-06). A mirror of the mockup row form `save()`
+ * (`docs/design/permits/screens-permits.js`): required first, then a composite key duplicate.
+ * The server checks the same; this check gives the answer before sending.
  */
 
 export type RowValues = Readonly<Record<string, PermitCellValue>>;
@@ -15,21 +15,21 @@ export type RowFormErrors =
   | { readonly ok: false; readonly kind: 'duplicate'; readonly keyColumns: readonly string[] };
 
 /**
- * Обовʼязкові стовпці, що введені людиною, а не похідні: `derived` читається зі звʼязаного запису.
+ * Required columns entered by a person, not derived: `derived` is read from the linked entry.
  */
 export function requiredColumns(columns: readonly PermitColumn[]): PermitColumn[] {
   return columns.filter((column) => column.required === true && column.derived !== true);
 }
 
-/** Стовпці складеного ключа рядка. */
+/** Columns of the row composite key. */
 export function keyColumns(columns: readonly PermitColumn[]): PermitColumn[] {
   return columns.filter((column) => column.key === true);
 }
 
 /**
- * Значення ключа для порівняння: `null`/порожнє → `''`, інакше `String(...)` без крайніх пробілів.
- * ⚠ Мокап писав `String(v || '')`, і число `0` ставало `''` — два рядки з ключем `0` і порожнім
- * ключем вважалися б однаковими. Тут `0` лишається `'0'`, а `false` — `'false'`.
+ * Key value for comparison: `null`/empty → `''`, otherwise `String(...)` without surrounding spaces.
+ * ⚠ The mockup wrote `String(v || '')`, and the number `0` became `''` — two rows with key `0` and an empty
+ * key would be considered identical. Here `0` stays `'0'`, and `false` — `'false'`.
  */
 export function keyPart(value: PermitCellValue): string {
   return isEmptyCell(value) ? '' : String(value).trim();
@@ -40,13 +40,13 @@ function sameKey(keys: readonly PermitColumn[], a: RowValues, b: RowValues): boo
 }
 
 /**
- * Перевіряє введені значення рядка.
+ * Validates the entered row values.
  *
- * @param existing рядки таблиці цього перміта, що вже збережені
- * @param editing рядок, що редагується (посилання з `existing`): сам із собою не конфліктує
+ * @param existing table rows of this permit that are already saved
+ * @param editing the row being edited (a reference from `existing`): does not conflict with itself
  *
- * Обовʼязкові перевіряються першими й обривають перевірку (як у мокапі): дубль за ключем, у якому
- * ще не заповнені ключові поля, нічого не каже людині.
+ * Required are checked first and abort the check (as in the mockup): a key duplicate in which
+ * the key fields are not yet filled tells the person nothing.
  */
 export function validateRow(
   columns: readonly PermitColumn[],

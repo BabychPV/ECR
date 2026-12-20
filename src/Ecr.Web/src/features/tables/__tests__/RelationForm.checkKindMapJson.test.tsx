@@ -7,17 +7,17 @@ import { emptyDraft, type RelationDraft } from '../relation';
 import { testTheme } from '@/test/render';
 
 /**
- * Аудит-пас 8, lane7, п.12: форма зв'язку таблиць показувала «Column mapping»
- * повністю активним для КОЖНОГО `Kind`, включно з `Check`, чий власний
- * лейбл (`tables.kindCheck` — «a cross-table rule, no values move») прямо
- * каже, що переносити нічого. Фікс навмисно вузький — лише `Check`: для
- * решти п'яти видів (Mirror/Rollup/Reference/Cascade/Copy) жодне джерело
- * домену не документує, яке поле для них саме не застосовне (`Kind` там
- * сьогодні суто описовий).
+ * Audit pass 8, lane7, item 12: the table relation form showed «Column mapping»
+ * fully active for EVERY `Kind`, including `Check`, whose own
+ * label (`tables.kindCheck` — «a cross-table rule, no values move») directly
+ * says nothing is to be transferred. The fix is deliberately narrow — `Check` only: for
+ * the other five kinds (Mirror/Rollup/Reference/Cascade/Copy) no domain source
+ * documents which field is not applicable to them (`Kind` there
+ * is purely descriptive today).
  *
- * ⛔ Каталог рядків не завантажений (як і в `editor.test.tsx` поруч) —
- * підписи приходять ключами в `⟦…⟧`; перевіряється структура (disabled,
- * зміна опису), а не переклад.
+ * ⛔ The string catalog is not loaded (as in `editor.test.tsx` nearby) —
+ * labels arrive as keys in `⟦…⟧`; the structure is checked (disabled,
+ * description change), not the translation.
  */
 function Harness(): JSX.Element {
   const [draft, setDraft] = useState<RelationDraft>(emptyDraft());
@@ -59,8 +59,8 @@ describe('RelationForm: «Column mapping» для Kind=Check (аудит-пас 
     });
 
     const mapJson = screen.getByLabelText('⟦tables.mapJson⟧') as HTMLTextAreaElement;
-    // ⛔ Мутаційний доказ: з `disabled={disabled || isCheck}` зв'язок виду Check
-    // неможливо створити з веб-форми — сервер без `MapJson` дає `mapMissingField`.
+    // ⛔ Mutation proof: with `disabled={disabled || isCheck}` a relation of kind Check
+    // cannot be created from the web form — the server without `MapJson` gives `mapMissingField`.
     expect(mapJson.hasAttribute('disabled')).toBe(false);
     expect(screen.getByText('⟦tables.mapJsonCheckHint⟧')).toBeDefined();
     expect(screen.queryByText('⟦tables.mapJsonHint⟧')).toBeNull();

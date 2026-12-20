@@ -8,23 +8,23 @@ namespace Ecr.Application.Ports;
 /// і її типова колонка часу. ✎ fx-calc-streams-live-ready (AC-2): окремого читання ID сирої вʼюхи більше немає — ID-звірка
 /// йде тим самим запитом потоку, що й читання рядків (<c>CalcSubjectSyncHandler</c>).
 /// </summary>
-/// <remarks>⛔ Лише ЧИТАННЯ (<c>D-44</c>): адаптер виконує тільки <c>SELECT</c>.</remarks>
+/// <remarks>⛔ READ only (<c>D-44</c>): the adapter executes only <c>SELECT</c>.</remarks>
 public interface IExternalEventIdSource
 {
-    /// <summary>Транспорт, який реалізує адаптер.</summary>
+    /// <summary>Transport implemented by the adapter.</summary>
     public ExternalTransport Transport { get; }
 
     /// <summary>Колонка часу, за якою типово фільтрується вʼюха, коли потік не назвав власної.</summary>
     public string DefaultRangeColumn { get; }
 
     /// <summary>
-    /// Текст запиту рядків вʼюхи для <see cref="IExternalTableSource"/>: межі — <c>@PeriodStart</c> (включно) і
-    /// <c>@PeriodEnd</c> (виключно) за <paramref name="rangeColumn"/>; з <paramref name="modifiedColumn"/> — ще
-    /// <c>@Modified</c> (лише змінені після водяного знаку).
+    /// Text of the view-row query for <see cref="IExternalTableSource"/>: bounds — <c>@PeriodStart</c> (inclusive) and
+    /// <c>@PeriodEnd</c> (exclusive) by <paramref name="rangeColumn"/>; with <paramref name="modifiedColumn"/> — also
+    /// <c>@Modified</c> (only those changed after the watermark).
     /// </summary>
-    /// <param name="view">Ім'я вʼюхи.</param>
-    /// <param name="rangeColumn">Колонка часу.</param>
-    /// <param name="modifiedColumn">Колонка водяного знаку; <c>null</c> — без фільтра зміни.</param>
+    /// <param name="view">View name.</param>
+    /// <param name="rangeColumn">Time column.</param>
+    /// <param name="modifiedColumn">Watermark column; <c>null</c> — without a change filter.</param>
     public string ViewQuery(string view, string rangeColumn, string? modifiedColumn);
 
     /// <summary>
@@ -37,9 +37,9 @@ public interface IExternalEventIdSource
     /// ⛔ Ті самі рядки, що <see cref="ViewQuery"/> (той самий фільтр, без водяного знаку): інакше подія, якої немає в проєкції,
     /// вважалась би видаленою. Порядок рядків не потрібен.
     /// </remarks>
-    /// <param name="view">Ім'я вʼюхи.</param>
-    /// <param name="rangeColumn">Колонка часу.</param>
-    /// <param name="idColumn">Колонка ID подій потоку.</param>
+    /// <param name="view">View name.</param>
+    /// <param name="rangeColumn">Time column.</param>
+    /// <param name="idColumn">Stream event ID column.</param>
     public string? IdQuery(string view, string rangeColumn, string idColumn) => null;
 
     /// <summary>
@@ -48,10 +48,10 @@ public interface IExternalEventIdSource
     /// без інших умов. Для вʼюх подій AF це заголовок події без значень атрибутів — на порядки дешевше за повне читання.
     /// <c>null</c> — адаптер проби не вміє, синк читає кожен місяць повністю.
     /// </summary>
-    /// <param name="from">Таблиця (ланцюжок імен із запиту, перевірений розбором).</param>
-    /// <param name="rangeColumn">Колонка часу.</param>
-    /// <param name="idColumn">Колонка ID таблиці.</param>
-    /// <param name="modifiedColumn">Колонка часу зміни таблиці.</param>
+    /// <param name="from">Table (name chain from the query, verified by parsing).</param>
+    /// <param name="rangeColumn">Time column.</param>
+    /// <param name="idColumn">Table ID column.</param>
+    /// <param name="modifiedColumn">Table change time column.</param>
     public string? ProbeQuery(string from, string rangeColumn, string idColumn, string modifiedColumn) => null;
 
     /// <summary>
@@ -59,14 +59,14 @@ public interface IExternalEventIdSource
     /// запиту — лише колонки <paramref name="columns"/> і межі <c>@PeriodStart</c> (включно) / <c>@PeriodEnd</c> (виключно) колонки
     /// <paramref name="rangeColumn"/>, без інших умов. <c>null</c> — адаптер не вміє, гілки читаються джерелом по одній.
     /// </summary>
-    /// <param name="from">Таблиця (ланцюжок імен із запиту, перевірений розбором).</param>
-    /// <param name="rangeColumn">Колонка часу.</param>
-    /// <param name="columns">Колонки.</param>
+    /// <param name="from">Table (name chain from the query, verified by parsing).</param>
+    /// <param name="rangeColumn">Time column.</param>
+    /// <param name="columns">Columns.</param>
     public string? TableQuery(string from, string rangeColumn, IReadOnlyList<string> columns) => null;
 
     /// <summary>
-    /// ✎ integ-calc-streams-live (огляд #1118 LOW-3): чи перевизначено запит ключем налаштувань сервера (для потоку —
-    /// <c>Sql:CalcSubject:&lt;код&gt;</c>); тоді адаптер читає його, а не запит із визначення потоку. Типово — ні.
+    /// ✎ integ-calc-streams-live (review #1118 LOW-3): whether the query is overridden by a server settings key (for a stream —
+    /// <c>Sql:CalcSubject:&lt;code&gt;</c>); then the adapter reads it rather than the query from the stream definition. By default — no.
     /// </summary>
     /// <param name="dataSourceId">Джерело.</param>
     /// <param name="queryKey">Ключ налаштувань.</param>

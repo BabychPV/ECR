@@ -70,7 +70,7 @@ public sealed class ExportTemplatePackageHandler(
         var source = await reader.ReadAsync(templateVersionId, ct).ConfigureAwait(false)
             ?? throw new NotFoundException(
                 ErrorCodes.TemplateNotFound,
-                $"Версії шаблону {templateVersionId} не існує.",
+                $"Template version {templateVersionId} does not exist.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-TMPL-0404.templateVersion",

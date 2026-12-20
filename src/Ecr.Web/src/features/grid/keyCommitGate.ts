@@ -1,83 +1,83 @@
 /**
- * Серіалізація швидкого вводу з клавіатури в комірках сітки (T3-01, P2,
- * ризик псування даних).
+ * Serialization of fast keyboard input in grid cells (T3-01, P2,
+ * data corruption risk).
  *
- * ⛔ Дефект (тестувальник, прохід 3): послідовність `Enter, 1, Enter, Enter, 2,
- * Enter` без пауз склеювала значення (`R2.QTY = 12` замість 1 і 2,
- * `NAME = aaabbbccc`) і писала їх НЕ в ту комірку. З паузою ≥ 0,1 с усе
- * працювало; тригери — сканер штрих-кодів, макрос, автоввід.
+ * ⛔ Defect (tester, pass 3): the sequence `Enter, 1, Enter, Enter, 2,
+ * Enter` without pauses glued the values together (`R2.QTY = 12` instead of 1 and 2,
+ * `NAME = aaabbbccc`) and wrote them to the WRONG cell. With a pause of >= 0.1 s everything
+ * worked; triggers: barcode scanner, macro, auto-typing.
  *
- * ⛔ Першопричина (RevoGrid 4.11, `revogr-overlay-selection` +
- * `keyboard.service`): Enter у редакторі СИНХРОННО зберігає комірку й закриває
- * редактор, але фокус на наступний рядок переносить `focusNext()` →
- * `keyChangeSelection()`, який спершу чекає `timeout(RESIZE_INTERVAL + 30)`
- * (~70 мс). У цьому вікні фокус ще стоїть на ТІЙ САМІЙ комірці, а редактор уже
- * закритий — тож наступний Enter (режим «не редагування») відкриває редактор
- * знову на ній, і редактор показує щойно збережене значення; наступний символ
- * дописується до нього (`1` + `2` = `12`). Далі запізнілий «стрілка вниз»
- * переносить фокус, а решта вводу потрапляє вже не туди. Аналогічно редактор
- * після відкриття фокусує свій `<input>` лише через `await timeout()`, тож
- * символи, що прийшли до цього, губляться.
+ * ⛔ Root cause (RevoGrid 4.11, `revogr-overlay-selection` +
+ * `keyboard.service`): Enter in the editor SYNCHRONOUSLY saves the cell and closes the
+ * editor, but focus moves to the next row via `focusNext()` →
+ * `keyChangeSelection()`, which first waits `timeout(RESIZE_INTERVAL + 30)`
+ * (~70 ms). In this window focus is still on the SAME cell while the editor is already
+ * closed - so the next Enter (the "non-editing" mode) opens the editor
+ * again on it, and the editor shows the value just saved; the next character
+ * is appended to it (`1` + `2` = `12`). Then the late "arrow down"
+ * moves focus, and the rest of the input lands in the wrong place. Likewise, after opening, the editor
+ * focuses its `<input>` only after `await timeout()`, so
+ * characters that arrive before that are lost.
  *
- * ⚠ Виправлення — не друга копія логіки коміту (див. `keyboardCompat.ts`), а
- * ЧЕРГА клавіш у capture-фазі контейнера: щойно Enter/Tab зафіксував комірку
- * (або Enter/символ відкрив редактор), подальші клавіші затримуються й
- * відтворюються по порядку, коли RevoGrid завершив перехід (подія
- * `focuscell` / фокус на `<input>` редактора) або мине запасний термін. Так
- * кожне значення потрапляє у свою комірку, у порядку введення; звичайний
- * темп людини нічого не затримує — вікно відкривається лише після Enter/Tab.
+ * ⚠ The fix is not a second copy of the commit logic (see `keyboardCompat.ts`) but a
+ * key QUEUE in the container's capture phase: as soon as Enter/Tab has committed the cell
+ * (or Enter/a character has opened the editor), subsequent keys are held and
+ * replayed in order once RevoGrid has finished the transition (the
+ * `focuscell` event / focus on the editor's `<input>`) or a fallback timeout passes. This way
+ * each value lands in its own cell, in input order; normal human
+ * typing speed is not delayed - the window opens only after Enter/Tab.
  */
 
 import { isContainerRendered } from './containerRendered';
 import { isEnterKeyEvent } from './keyboardCompat';
 
-/** Запасний термін очікування кінця переходу фокуса (останній рядок — `focuscell` не буде). */
+/** Fallback timeout for the end of the focus transition (last row - there will be no `focuscell`). */
 export const CommitSettleMs = 250;
-/** Запасний термін очікування фокуса на `<input>` щойно відкритого редактора. */
+/** Fallback timeout for focus on the `<input>` of a just-opened editor. */
 export const OpenSettleMs = 200;
 /**
- * T5-01: стеля вікна. Запасні терміни вище - не «відпустити будь-що»: поки
- * перехід RevoGrid ЩЕ ТРИВАЄ (збережений редактор у DOM, або відкритий ще без
- * фокуса), вікно тримається далі, але не довше за цю стелю.
+ * T5-01: window ceiling. The fallback timeouts above do not "release anything": while
+ * the RevoGrid transition is STILL IN PROGRESS (saved editor in the DOM, or opened one not yet
+ * focused), the window stays held, but no longer than this ceiling.
  */
 export const MaxHoldMs = 1500;
-/** Крок перевірки кінця переходу, поки вікно відкрите. */
+/** Step for checking the end of the transition while the window is open. */
 const PollMs = 4;
 
 const EditWrapper = '.edit-input-wrapper';
 
 /**
- * A1-03: клавіші, що переводять фокус сітки через `keyChangeSelection` RevoGrid - тобто
- * з тією самою паузою ~70 мс (`timeout(RESIZE_INTERVAL + 30)`), що й після Enter.
+ * A1-03: keys that move grid focus through RevoGrid's `keyChangeSelection` - i.e.
+ * with the same ~70 ms pause (`timeout(RESIZE_INTERVAL + 30)`) as after Enter.
  */
 const NavKeys = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab']);
 const ArrowKeys = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 
-/** Типи `<input>`, де працює API виділення (`setRangeText`). */
+/** `<input>` types where the selection API works (`setRangeText`). */
 const TextLike = new Set(['text', 'search', 'url', 'tel', 'password']);
 
 function inEditor(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest(EditWrapper) !== null;
 }
 
-/** Подія з поля відкритого редактора комірки (light DOM RevoGrid спливає до обгортки сітки). */
+/** Event from the field of an open cell editor (RevoGrid light DOM bubbles up to the grid wrapper). */
 export function isInCellEditor(target: EventTarget | null): boolean {
   return inEditor(target);
 }
 
 function isPrintable(event: KeyboardEvent): boolean {
-  // Модифікаторні комбінації відсіяно раніше (`onKeyDown`), тут лише символ.
+  // Modifier combinations were filtered out earlier (`onKeyDown`); only a character here.
   return event.key.length === 1;
 }
 
 /**
- * AltGr-символ (`@`, `€`, `{`, `\`...). У браузері на Windows AltGr = ctrlKey +
- * altKey одночасно (T4-07), на інших ОС - `getModifierState('AltGraph')`.
- * Це ДРУКОВАНИЙ символ, а не ярлик: його треба ставити в чергу, як звичайну
- * літеру, інакше за < 30 мс після Enter він губиться.
+ * AltGr character (`@`, `€`, `{`, `\`...). In a browser on Windows AltGr = ctrlKey +
+ * altKey at once (T4-07), on other OSes - `getModifierState('AltGraph')`.
+ * This is a PRINTABLE character, not a shortcut: it must be queued like a regular
+ * letter, otherwise it is lost when it arrives < 30 ms after Enter.
  *
- * ⚠ Ctrl+Alt+літера на розкладці без AltGr (key збігається з літерою коду -
- * `KeyQ`/`q`, `Digit1`/`1`) лишається ярликом і не затримується.
+ * ⚠ Ctrl+Alt+letter on a layout without AltGr (key matches the letter of the code -
+ * `KeyQ`/`q`, `Digit1`/`1`) remains a shortcut and is not held.
  */
 function isAltGrChar(event: KeyboardEvent): boolean {
   if (event.key.length !== 1 || event.metaKey) return false;
@@ -94,7 +94,7 @@ interface QueuedKey {
   readonly target: EventTarget | null;
 }
 
-/** Стан затримки коміту контейнера сітки (для відкладення вставки, AN-39/L8-16). */
+/** State of the commit hold of the grid container (for deferring paste, AN-39/L8-16). */
 interface GateState {
   isCommitting(): boolean;
   afterSettled(run: () => void): void;
@@ -103,21 +103,21 @@ interface GateState {
 const gates = new WeakMap<HTMLElement, GateState>();
 
 /**
- * T5-03: сітка, з якою користувач працює зараз (останній `focuscell`/фокус/клавіша в ній). Після
- * фіксації DOM-фокус інколи лишається на `<body>` (живий Chromium: перший Enter після
- * завантаження), а RevoGrid однаково веде стрілки. Лише цій сітці стрілка з `<body>` відкриває
- * вікно «навігації» - інших сіток на сторінці (лінива сторінка документа - до 91 таблиці) вона
- * не стосується.
+ * T5-03: the grid the user is working with now (last `focuscell`/focus/key in it). After
+ * commit, DOM focus sometimes stays on `<body>` (live Chromium: first Enter after
+ * load), while RevoGrid still drives the arrows. Only for this grid does an arrow from `<body>` open
+ * the "navigation" window - other grids on the page (a lazy document page - up to 91 tables) are
+ * not affected.
  */
 let activeGrid: HTMLElement | null = null;
 
 /**
- * AN-39/L8-16: Ctrl+V за 70-250 мс після Enter (макрос, сканер) вставляв у ПОПЕРЕДНЮ комірку:
- * фокус ще не перейшов, а нативний `paste` не ставиться в чергу. Тут вставку відкладають
- * до кінця вікна коміту.
+ * AN-39/L8-16: Ctrl+V 70-250 ms after Enter (macro, scanner) pasted into the PREVIOUS cell:
+ * focus had not moved yet, and the native `paste` is not queued. Here the paste is deferred
+ * until the end of the commit window.
  *
- * @returns `true` - `run` відкладено й виконається після вікна; `false` - вікна немає,
- * викликач виконує вставку сам, одразу.
+ * @returns `true` - `run` is deferred and will execute after the window; `false` - no window,
+ * the caller performs the paste itself, immediately.
  */
 export function deferWhileCommitting(container: HTMLElement, run: () => void): boolean {
   const gate = gates.get(container);
@@ -129,19 +129,19 @@ export function deferWhileCommitting(container: HTMLElement, run: () => void): b
 }
 
 /**
- * T5-02 (T4-08 лишався): Ctrl+C у вікні коміту відкладається на рівні `document`, а не лише
- * через React-`onCopy` обгортки. Живий Chromium (Enter, Ctrl+C за 0-30 мс): коли редактор уже
- * знято з DOM, фокус на `<body>`, і `copy` летить у `<body>` - до обгортки він не доходить, а
- * RevoGrid нічого не кладе в буфер (там лишалось старе). Тут `copy` із `<body>` або з сітки,
- * поки вікно відкрите, скасовується (без `stopImmediatePropagation` решта слухачів
- * записала б старий вміст), а `run` виконується після вікна, коли виділення вже нове.
+ * T5-02 (T4-08 remained): Ctrl+C in the commit window is deferred at the `document` level, not only
+ * via the wrapper's React `onCopy`. Live Chromium (Enter, Ctrl+C within 0-30 ms): when the editor is already
+ * removed from the DOM, focus is on `<body>`, and `copy` fires on `<body>` - it never reaches the wrapper, and
+ * RevoGrid puts nothing into the clipboard (the old content stayed). Here `copy` from `<body>` or from the grid,
+ * while the window is open, is cancelled (without `stopImmediatePropagation` the other listeners
+ * would record the old content), and `run` executes after the window, when the selection is already new.
  *
- * ⚠ Копіювання з чужого поля поза сіткою (target не `<body>` і не в контейнері) не чіпаємо.
+ * ⚠ Copying from a foreign field outside the grid (target is not `<body>` and not in the container) is left alone.
  *
- * ⚠ Слухач НЕ змінює стан черги/вікна (лише читає `isCommitting`) і діє лише у вікні 'commit'
- * (і, з T5-03, у вікні «навігації» після стрілки).
- * Відомий вузький випадок: Ctrl+C, коли Enter ще в черзі й редактор не відкрито (`holding` =
- * 'open'), не відкладається - щоб не зачепити чергу клавіш (гейт `keyCommitGateLive`).
+ * ⚠ The listener does NOT change queue/window state (it only reads `isCommitting`) and acts only in the 'commit' window
+ * (and, since T5-03, in the "navigation" window after an arrow).
+ * Known narrow case: Ctrl+C while Enter is still queued and the editor is not open (`holding` =
+ * 'open') is not deferred - so as not to disturb the key queue (the `keyCommitGateLive` gate).
  */
 export function installCopyDefer(container: HTMLElement, run: () => void): () => void {
   const doc = container.ownerDocument;
@@ -162,44 +162,44 @@ export function installCopyDefer(container: HTMLElement, run: () => void): () =>
   return () => doc.removeEventListener('copy', onCopy, true);
 }
 
-/** Встановлює чергу клавіш на контейнері сітки; повертає функцію відписки. */
+/** Installs the key queue on the grid container; returns an unsubscribe function. */
 export function installKeyCommitGate(container: HTMLElement): () => void {
   const doc = container.ownerDocument;
   let holding: 'commit' | 'open' | 'nav' | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let queue: QueuedKey[] = [];
   let afterSettled: (() => void)[] = [];
-  // Стан поточного вікна (T5-01): коли відкрите, чи справді збережено комірку
-  // (`celledit`), чи був `focuscell`, чи RevoGrid почав відкривати редактор
-  // (`setedit`) і чи його обгортка вже з'являлась у DOM.
+  // State of the current window (T5-01): when it opened, whether the cell was actually saved
+  // (`celledit`), whether `focuscell` happened, whether RevoGrid started opening the editor
+  // (`setedit`) and whether its wrapper has already appeared in the DOM.
   let startedAt = 0;
   let saved = false;
   let focusSeen = false;
   let editRequested = false;
   let editorSeen = false;
-  // A1-03: скільки переходів стрілкою/Tab ще без `focuscell`.
+  // A1-03: how many arrow/Tab transitions are still without `focuscell`.
   let navPending = 0;
-  // A1-03: коли символ поза редактором почав відкривати редактор (його поле, що першим отримає
-  // фокус, - «набране»). Не прив'язано до вікна «відкриття»: його може відпустити запасний
-  // термін раніше, ніж `<input>` отримає фокус.
+  // A1-03: when a character outside the editor started opening the editor (its field, which receives focus first,
+  // is "typed-in"). Not tied to the "open" window: the fallback timeout may release it
+  // before the `<input>` gets focus.
   let typedOpenAt: number | null = null;
-  // A1-03: фіксація стрілкою - без переходу фокуса, вікно чекає лише закриття редактора.
+  // A1-03: commit by arrow - no focus transition, the window only waits for the editor to close.
   let inPlace = false;
-  // A1-03: власні синтетичні клавіші фіксації не мусять потрапити в чергу.
+  // A1-03: our own synthetic commit keys must not end up in the queue.
   let passing = false;
   /**
-   * A1-03: поля редактора, відкритого НАБОРОМ символу (як «режим вводу» Excel): стрілка в
-   * такому полі фіксує значення й переходить, а не рухає курсор. Відкритий Enter/F2/подвійним
-   * кліком (або поле, куди клацнули мишею) - стрілки, як і раніше, рухають курсор.
+   * A1-03: fields of an editor opened by TYPING a character (like Excel's "enter mode"): an arrow in
+   * such a field commits the value and moves on, rather than moving the cursor. An editor opened via Enter/F2/double
+   * click (or a field that was clicked with the mouse) - arrows move the cursor as before.
    */
   const typedEditors = new WeakSet<EventTarget>();
 
   gates.set(container, {
     /*
-     * ⛔ T5-03: Ctrl+V/Ctrl+C за 0-50 мс після стрілки (↓/↑ поза редактором) читали СТАРЕ
-     * виділення - фокус переходить лише через ~70 мс (`keyChangeSelection`), тож вставка лягала
-     * в попередню комірку, а в буфер ішла попередня. Вікно «навігації» (A1-03) відкладає їх так
-     * само, як вікно коміту. Вікно 'open' - ні: там виділення вже на місці.
+     * ⛔ T5-03: Ctrl+V/Ctrl+C 0-50 ms after an arrow (↓/↑ outside the editor) read the OLD
+     * selection - focus moves only after ~70 ms (`keyChangeSelection`), so the paste landed
+     * in the previous cell, and the previous one went to the clipboard. The "navigation" window (A1-03) defers them the same
+     * way as the commit window. The 'open' window does not: there the selection is already in place.
      */
     isCommitting: () => holding === 'commit' || holding === 'nav',
     afterSettled: (run) => {
@@ -214,9 +214,9 @@ export function installKeyCommitGate(container: HTMLElement): () => void {
     const active = document.activeElement;
     if (active instanceof HTMLInputElement && inEditor(active) && container.contains(active)) return active;
 
-    // ⛔ integ-fx-grid-freshness AC-4 (тестер A-15, CI b51): вікно «відкриття» відпустив запасний термін, а поле редактора
-    // ще без фокуса — Enter ішов на сітку, яка в режимі редагування його ігнорує, і редактор лишався відкритим. Клавіша для
-    // редактора — у його поле.
+    // ⛔ integ-fx-grid-freshness AC-4 (tester A-15, CI b51): the fallback timeout released the "open" window, but the editor field
+    // still had no focus - Enter went to the grid, which ignores it in edit mode, and the editor stayed open. The key for the
+    // editor - into its field.
     const editorInput = container.querySelector(`${EditWrapper} input`);
     if (editorInput instanceof HTMLInputElement) return editorInput;
 
@@ -231,8 +231,8 @@ export function installKeyCommitGate(container: HTMLElement): () => void {
     const event = new KeyboardEvent('keydown', { ...queued.init, bubbles: true, cancelable: true });
     target.dispatchEvent(event);
 
-    // ⚠ Синтетичний keydown символ у `<input>` не вводить — дописуємо самі,
-    // лише якщо ніхто не скасував подію й редактор уже має фокус.
+    // ⚠ A synthetic keydown does not enter a character into `<input>` - we append it ourselves,
+    // only if nobody cancelled the event and the editor already has focus.
     if (
       !event.defaultPrevented &&
       target instanceof HTMLInputElement &&
@@ -240,13 +240,13 @@ export function installKeyCommitGate(container: HTMLElement): () => void {
       TextLike.has(target.type) &&
       isPrintable(event)
     ) {
-      // AN-39/L8-04: `setRangeText` для date/number/... кидає InvalidStateError - решта
-      // черги «зависала» й відтворювалась у іншу комірку. Тому лише текстові типи й try.
+      // AN-39/L8-04: `setRangeText` for date/number/... throws InvalidStateError - the rest of the
+      // queue "hung" and was replayed into a different cell. Hence only text types and try.
       try {
         target.setRangeText(event.key, target.selectionStart ?? target.value.length, target.selectionEnd ?? target.value.length, 'end');
         target.dispatchEvent(new Event('input', { bubbles: true }));
       } catch {
-        // поле без API виділення: символ не дописуємо, черга триває
+        // field without the selection API: we do not append the character, the queue continues
       }
     }
   };
@@ -256,14 +256,14 @@ export function installKeyCommitGate(container: HTMLElement): () => void {
     timer = null;
     holding = null;
 
-    // Відтворення може знову відкрити вікно (Enter у редакторі) — тоді решта лишається в черзі.
+    // Replay may open the window again (Enter in the editor) - then the rest stays in the queue.
     while (queue.length > 0 && holding === null) {
       const next = queue.shift();
       if (next !== undefined) replay(next);
     }
 
-    // Вікно справді закрите (черга не відкрила нового) - відкладені вставки йдуть у вже
-    // новій комірці.
+    // The window is truly closed (the queue did not open a new one) - deferred pastes go into the already
+    // new cell.
     if (holding === null && afterSettled.length > 0) {
       const due = afterSettled;
       afterSettled = [];
@@ -272,47 +272,47 @@ export function installKeyCommitGate(container: HTMLElement): () => void {
   };
 
   /*
-   * ⛔ T5-01 (прохід 5, 50–80 мс, ≈4 %; відтворено на `/_key-commit-gate/document`
-   * під CPU ×4 - 3 з 200): запасний термін відпускав вікно, коли перехід
-   * RevoGrid ще ТРИВАВ. У `DocumentGrid` після фіксації перерендер (React-стан
-   * правки, рядок формули) тягне перехід за 250 мс: журнал - `celledit` R1 2659,
-   * `focuscell` 2835, старий `<input>` знову у фокусі 3124, відтворений Enter
-   * 3153 у НЬОГО - друга фіксація R1 і стрибок на R3 (R1=1, R2 порожньо, R3=2).
-   * Другий вид: вікно «відкриття» відпускалось, поки старий редактор ще в DOM,
-   * тож Enter, що відкриває R2, не ставив нового вікна, і символ після нього
-   * падав у сітку в режимі редагування - мовчки губився (1, порожньо, 3).
+   * ⛔ T5-01 (pass 5, 50–80 ms, ≈4 %; reproduced on `/_key-commit-gate/document`
+   * under CPU ×4 - 3 of 200): the fallback timeout released the window while the RevoGrid
+   * transition was STILL IN PROGRESS. In `DocumentGrid`, after commit the re-render (React state
+   * of the edit, formula bar) drags the transition out to 250 ms: log - `celledit` R1 2659,
+   * `focuscell` 2835, old `<input>` focused again 3124, replayed Enter
+   * 3153 into IT - a second commit of R1 and a jump to R3 (R1=1, R2 empty, R3=2).
+   * Second kind: the "open" window was released while the old editor was still in the DOM,
+   * so the Enter that opens R2 did not set a new window, and the character after it
+   * fell into the grid in edit mode - silently lost (1, empty, 3).
    *
-   * Тепер запасний термін відпускає вікно лише тоді, коли переходу справді
-   * кінець: для коміту - збережений редактор прибрано з DOM; для відкриття -
-   * редактор не відкривається або вже закритий. Інакше вікно тримається далі,
-   * до стелі `MaxHoldMs`.
+   * Now the fallback timeout releases the window only when the transition has truly
+   * ended: for commit - the saved editor is removed from the DOM; for open -
+   * the editor does not open or is already closed. Otherwise the window stays held,
+   * up to the `MaxHoldMs` ceiling.
    */
   const settled = (): boolean => {
     const elapsed = Date.now() - startedAt;
     if (elapsed >= MaxHoldMs) return true;
 
-    // ⛔ `focuscell` приходить раніше, ніж DOM-фокус повертається в сітку (живий журнал CPU ×4:
-    // focuscell 52074, `<body>` ще активний, focusin 52097): символ на `<body>` у цій щілині
-    // йшов повз чергу - редактор відкривався не «набраним» («204» замість «20» і «4»).
+    // ⛔ `focuscell` arrives earlier than DOM focus returns to the grid (live CPU ×4 log:
+    // focuscell 52074, `<body>` still active, focusin 52097): a character on `<body>` in this gap
+    // bypassed the queue - the editor opened not "typed-in" ("204" instead of "20" and "4").
     if (holding === 'nav') return elapsed >= CommitSettleMs || (navPending <= 0 && container.contains(doc.activeElement));
 
     if (holding === 'commit') {
       if (inPlace) return editorClosed();
 
-      // Enter не зберіг комірку (список без варіанта, редактор лишився відкритим) - як раніше.
+      // Enter did not save the cell (list without a variant, editor stayed open) - as before.
       if (!saved) return (focusSeen && editorClosed()) || elapsed >= CommitSettleMs;
 
-      // ⛔ T4-01: `focuscell` приходить РАНІШЕ, ніж RevoGrid прибирає старий
-      // редактор (журнал при інтервалі 50 мс: focuscell 1543 → focusin DIV 1545).
-      // Відтворений у цей момент Enter потрапляв у ще живий `<input>` попередньої
-      // комірки. Тож вікно закривається, лише коли редактора вже немає в DOM.
+      // ⛔ T4-01: `focuscell` arrives EARLIER than RevoGrid removes the old
+      // editor (log at 50 ms interval: focuscell 1543 → focusin DIV 1545).
+      // An Enter replayed at that moment hit the still-live `<input>` of the previous
+      // cell. So the window closes only when the editor is no longer in the DOM.
       return editorClosed() && (focusSeen || elapsed >= CommitSettleMs);
     }
 
     if (!editorClosed()) editorSeen = true;
     if (elapsed < OpenSettleMs) return false;
 
-    // Редактор відкривається (`setedit` був), але `<input>` ще без фокуса - чекаємо.
+    // The editor is opening (`setedit` happened) but the `<input>` has no focus yet - waiting.
     return !(editRequested && (!editorSeen || !editorClosed()));
   };
 
@@ -340,9 +340,9 @@ export function installKeyCommitGate(container: HTMLElement): () => void {
   const onKeyDown = (event: KeyboardEvent): void => {
     if (event.isComposing || passing) return;
 
-    // ⚠ Слухач стоїть на `document`: на час переходу редактор вже втратив фокус
-    // (`blur` при фіксації), а нового ще немає — клавіша йде в `<body>` і до
-    // контейнера не дійшла б узагалі, тобто губилась би мовчки.
+    // ⚠ The listener is on `document`: for the duration of the transition the editor has already lost focus
+    // (`blur` on commit) and the new one does not exist yet - the key goes to `<body>` and would not
+    // reach the container at all, i.e. it would be silently lost.
     const target = event.target;
     const key = isEnterKeyEvent(event) ? 'Enter' : event.key;
     const inside = target instanceof Node && container.contains(target);
@@ -350,16 +350,16 @@ export function installKeyCommitGate(container: HTMLElement): () => void {
     if (inside) activeGrid = container;
 
     /*
-     * ⛔ T5-03: стрілка з `<body>` (фокус не повернувся в сітку після фіксації) - RevoGrid
-     * переходить так само через ~70 мс, але вікна не було: Ctrl+C за 0 мс копіював СТАРУ комірку
-     * (живий Chromium, 1 з 8). Лише для активної сітки й лише стрілка без модифікаторів.
+     * ⛔ T5-03: an arrow from `<body>` (focus did not return to the grid after commit) - RevoGrid
+     * moves the same way after ~70 ms, but there was no window: Ctrl+C at 0 ms copied the OLD cell
+     * (live Chromium, 1 of 8). Only for the active grid and only an arrow without modifiers.
      */
     if (
       !inside &&
       detached &&
       holding === null &&
       activeGrid === container &&
-      // ⛔ N3-12: прихована (`display: none`) сітка лишалась «активною» і відкладала вставку/копіювання.
+      // ⛔ N3-12: a hidden (`display: none`) grid stayed "active" and deferred paste/copy.
       isContainerRendered(container) &&
       ArrowKeys.has(key) &&
       !(event.shiftKey || event.ctrlKey || event.metaKey || event.altKey)
@@ -370,10 +370,10 @@ export function installKeyCommitGate(container: HTMLElement): () => void {
     }
 
     /*
-     * ⛔ integ-fx-grid-freshness AC-4 (тестер A-15: Enter → ввід → Esc → ввід → Enter — редактор лишився відкритим і блокував
-     * кліки): Esc прибирає поле редактора разом із фокусом — далі DOM-фокус на `<body>`. Символ із `<body>` RevoGrid однаково
-     * відкриває редактор (слухач на документі), але вікна «відкриття» не було: Enter за ним приходив раніше за фокус поля, і
-     * сітка в режимі редагування його ігнорувала. Для активної сітки символ/Enter із `<body>` — як зсередини.
+     * ⛔ integ-fx-grid-freshness AC-4 (tester A-15: Enter → input → Esc → input → Enter - the editor stayed open and blocked
+     * clicks): Esc removes the editor field together with focus - DOM focus then goes to `<body>`. RevoGrid still opens
+     * the editor on a character from `<body>` (listener on the document), but there was no "open" window: the Enter after it arrived before the field got focus, and
+     * the grid in edit mode ignored it. For the active grid, a character/Enter from `<body>` is treated as from inside.
      */
     const openFromBody =
       !inside &&
@@ -386,20 +386,20 @@ export function installKeyCommitGate(container: HTMLElement): () => void {
       editorClosed();
     if (!inside && !openFromBody && !(holding !== null && detached)) return;
 
-    // ⛔ Модифікаторні комбінації (Ctrl/Meta/Alt+клавіша: C, V, Z, S, ...) не
-    // затримуємо ВЗАГАЛІ. Нативний `copy`/`paste` породжується дією за
-    // замовчуванням САМОГО keydown: `preventDefault` затриманої клавіші
-    // мовчки з'їдав Ctrl+C (доведено живим прогоном: без черги `copy` є,
-    // з чергою за 5 мс після Enter — немає), а синтетичне відтворення його не
-    // повертає. Вони не друкують символ, тож порядок вводу не змінюють.
-    // Виняток - AltGr-символ (T4-07): він друкується, тож стає в чергу.
+    // ⛔ Modifier combinations (Ctrl/Meta/Alt+key: C, V, Z, S, ...) are not
+    // held AT ALL. Native `copy`/`paste` is produced by the default action of the
+    // keydown ITSELF: `preventDefault` on a held key
+    // silently swallowed Ctrl+C (proven by a live run: without the queue `copy` is present,
+    // with the queue 5 ms after Enter - it is not), and synthetic replay does not
+    // bring it back. They do not print a character, so they do not change input order.
+    // Exception - AltGr character (T4-07): it is printed, so it is queued.
     const altGr = isAltGrChar(event);
     if (!altGr && (event.ctrlKey || event.metaKey || event.altKey)) return;
 
     /*
-     * A1-03: ще одна стрілка у вікні навігації, коли черга порожня, проходить одразу (RevoGrid
-     * рахує новий крок від фокуса ПІСЛЯ паузи, тож кроки не губляться) і подовжує вікно: інакше
-     * затиснута стрілка (автоповтор) відставала б від клавіатури на секунди.
+     * A1-03: another arrow in the navigation window when the queue is empty passes through immediately (RevoGrid
+     * counts the new step from focus AFTER the pause, so steps are not lost) and extends the window: otherwise
+     * a held arrow (auto-repeat) would lag behind the keyboard by seconds.
      */
     if (holding === 'nav' && queue.length === 0 && NavKeys.has(key) && !inEditor(target)) {
       navPending += 1;
@@ -416,9 +416,9 @@ export function installKeyCommitGate(container: HTMLElement): () => void {
           key,
           code: event.code,
           shiftKey: event.shiftKey,
-          // AltGr уже «використано» на складання символу: при відтворенні
-          // модифікатори знімаємо, щоб RevoGrid (isCopy/isPaste...) не прийняв
-          // символ за ярлик.
+          // AltGr has already been "used" to compose the character: on replay
+          // we strip the modifiers so that RevoGrid (isCopy/isPaste...) does not take the
+          // character for a shortcut.
           ctrlKey: altGr ? false : event.ctrlKey,
           altKey: altGr ? false : event.altKey,
           metaKey: event.metaKey,
@@ -442,15 +442,15 @@ export function installKeyCommitGate(container: HTMLElement): () => void {
       return;
     }
 
-    // Будь-яка інша клавіша поза редактором (F2, Enter, стрілка) - редактор уже не «набраний».
+    // Any other key outside the editor (F2, Enter, arrow) - the editor is no longer "typed-in".
     typedOpenAt = null;
 
     /*
-     * ⛔ A1-03: стрілка/Tab поза редактором переводить фокус лише через ~70 мс (на повільній
-     * машині - довше). Цифра, набрана раніше, відкривала редактор на СТАРІЙ комірці: живий
-     * Chromium, `ArrowDown, 2, 0, Enter` з паузою 0/20/50 мс - 5/5, 5/5, 3/5 збоїв («20» у R1
-     * або «2» у R1 і «0» у R2). Тож після неї - вікно «навігації» до `focuscell`.
-     * Shift+стрілка лише розширює діапазон (фокус на місці) - вікна не треба.
+     * ⛔ A1-03: an arrow/Tab outside the editor moves focus only after ~70 ms (on a slow
+     * machine - longer). A digit typed earlier opened the editor on the OLD cell: live
+     * Chromium, `ArrowDown, 2, 0, Enter` with a pause of 0/20/50 ms - 5/5, 5/5, 3/5 failures ("20" in R1
+     * or "2" in R1 and "0" in R2). So after it - a "navigation" window until `focuscell`.
+     * Shift+arrow only extends the range (focus stays) - no window needed.
      */
     if (NavKeys.has(key) && (key === 'Tab' || !event.shiftKey)) {
       hold('nav');
@@ -458,8 +458,8 @@ export function installKeyCommitGate(container: HTMLElement): () => void {
       return;
     }
 
-    // Редактор ще не відкритий: Enter або символ відкриє його, а фокус на
-    // `<input>` він отримає не одразу.
+    // The editor is not open yet: Enter or a character will open it, and focus
+    // on `<input>` it will not get immediately.
     if (container.querySelector(EditWrapper) === null && (key === 'Enter' || isPrintable(event))) {
       hold('open');
       if (key !== 'Enter') typedOpenAt = Date.now();
@@ -467,14 +467,14 @@ export function installKeyCommitGate(container: HTMLElement): () => void {
   };
 
   /*
-   * ⛔ A1-03 (приймання A1, збірка ecr-msi): «7», стрілка вниз, «20» давали «720» в одній
-   * комірці за БУДЬ-ЯКОЇ паузи (живий Chromium, 0/100/300/1000 мс - 8 з 8): стандартний
-   * редактор RevoGrid у режимі редагування віддає стрілки курсору `<input>`, а не сітці. Для
-   * користувача Excel це «режим вводу»: стрілка фіксує набране й переходить.
+   * ⛔ A1-03 (A1 acceptance, ecr-msi build): "7", arrow down, "20" gave "720" in one
+   * cell with ANY pause (live Chromium, 0/100/300/1000 ms - 8 of 8): the standard
+   * RevoGrid editor in edit mode gives arrows to the `<input>` cursor, not to the grid. For an
+   * Excel user this is "enter mode": an arrow commits what was typed and moves on.
    *
-   * Фіксація - тим самим шляхом, що Tab у редакторі (`TextEditor` зберігає з
-   * `preventFocus`), але БЕЗ коду клавіші Tab, тож RevoGrid нікуди не переходить; сама стрілка
-   * стає в чергу й відтворюється на сітці після закриття редактора - як звичайна навігація.
+   * Commit - by the same path as Tab in the editor (`TextEditor` saves with
+   * `preventFocus`), but WITHOUT the Tab key code, so RevoGrid does not move anywhere; the arrow itself
+   * is queued and replayed on the grid after the editor closes - like regular navigation.
    */
   const commitAndMove = (event: KeyboardEvent, key: string): void => {
     const input = event.target as HTMLElement;
@@ -484,9 +484,9 @@ export function installKeyCommitGate(container: HTMLElement): () => void {
 
     hold('commit');
     inPlace = true;
-    // ⚠ Tab без коду: `TextEditor` зберігає (`preventFocus`), а редактор лишається відкритим -
-    // фокус не переходив. Escape його закриває (`cancelChanges` після збереження нічого не
-    // відкочує: `preventSaveOnClose` уже стоїть). Обидві клавіші - повз чергу.
+    // ⚠ Tab without a code: `TextEditor` saves (`preventFocus`), but the editor stays open -
+    // focus did not move. Escape closes it (`cancelChanges` after saving rolls
+    // nothing back: `preventSaveOnClose` is already set). Both keys bypass the queue.
     passing = true;
     try {
       input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
@@ -494,8 +494,8 @@ export function installKeyCommitGate(container: HTMLElement): () => void {
     } finally {
       passing = false;
     }
-    // ⛔ На ПОЧАТОК черги: стрілка могла сама прийти з черги (набір без пауз, редактор ще без
-    // фокуса), і клавіші після неї вже там - у кінці вони б випередили перехід.
+    // ⛔ At the START of the queue: the arrow could itself have come from the queue (typing without pauses, editor still without
+    // focus), and the keys after it are already there - at the end they would overtake the transition.
     queue.unshift({ init: { key, code: event.code }, target: overlay() });
   };
 
@@ -506,10 +506,10 @@ export function installKeyCommitGate(container: HTMLElement): () => void {
       navPending -= 1;
       if (timer !== null) clearTimeout(timer);
       /*
-       * ⛔ T5-03: не відпускати СИНХРОННО в цьому слухачі. Він стоїть раніше за слухача
-       * виділення `DocumentGrid` (`trackSelection`), тож відкладена вставка/копіювання
-       * виконувалась ДО оновлення якоря й читала стару комірку (живий Chromium, ↓ і Ctrl+V за
-       * 0–40 мс: «42» у R1, 7 з 12). Наступна макрозадача - вже після всіх слухачів `focuscell`.
+       * ⛔ T5-03: do not release SYNCHRONOUSLY in this listener. It sits before the `DocumentGrid`
+       * selection listener (`trackSelection`), so a deferred paste/copy
+       * ran BEFORE the anchor was updated and read the old cell (live Chromium, ↓ and Ctrl+V within
+       * 0–40 ms: "42" in R1, 7 of 12). The next macrotask - after all `focuscell` listeners.
        */
       timer = setTimeout(tick, 0);
 
@@ -523,7 +523,7 @@ export function installKeyCommitGate(container: HTMLElement): () => void {
     tick();
   };
 
-  // Сигнали RevoGrid (події `revogr-edit`/`revogr-overlay-selection` спливають до контейнера).
+  // RevoGrid signals (the `revogr-edit`/`revogr-overlay-selection` events bubble up to the container).
   const onCellEdit = (): void => {
     if (holding === 'commit') saved = true;
   };
@@ -537,8 +537,8 @@ export function installKeyCommitGate(container: HTMLElement): () => void {
     const target = event.target;
     if (!inEditor(target)) return;
 
-    // Лише стандартний текстовий редактор (`<input>` прямо в обгортці): власні редактори
-    // (список, дата, одиниці) мають свої стрілки.
+    // Only the standard text editor (`<input>` directly in the wrapper): custom editors
+    // (list, date, units) have their own arrows.
     const typed = typedOpenAt !== null && Date.now() - typedOpenAt < MaxHoldMs;
     typedOpenAt = null;
     if (typed && target instanceof HTMLInputElement && target.parentElement?.matches(EditWrapper) === true) {
@@ -548,13 +548,13 @@ export function installKeyCommitGate(container: HTMLElement): () => void {
     if (holding === 'open') release();
   };
 
-  // Клік мишею в поле - «режим правки» Excel: стрілки знову рухають курсор.
+  // A mouse click in the field - Excel's "edit mode": arrows move the cursor again.
   const onPointerDown = (event: Event): void => {
     typedOpenAt = null;
     if (event.target !== null) typedEditors.delete(event.target);
   };
 
-  // Фокус або клік ПОЗА сіткою (не `<body>`) - сітка вже не активна.
+  // Focus or click OUTSIDE the grid (not `<body>`) - the grid is no longer active.
   const onOutside = (event: Event): void => {
     const target = event.target;
     if (activeGrid !== container || target === doc.body || target === doc.documentElement) return;

@@ -8,18 +8,18 @@ import { PageHeader } from '@/shared/ui/PageHeader';
 import { RouteAnnouncer } from '@/shared/ui/RouteAnnouncer';
 
 /**
- * Розширення шапки сторінки (директива №15, §2, Шар 2):
+ * Page header extension (directive №15, §2, Layer 2):
  * `badge`, `count`, `meta`, `back`, `primary`, `secondary[≤2]`, `more[]`.
  *
- * ⛔ Цей файл НЕ дублює чинних перевірок фокуса й оголошення — вони лежать у
- * `pages/__tests__/ChangePasswordPage.pageHeader.test.tsx` і лишилися без
- * жодної правки; саме це й було умовою прийняття розширення. Тут перевіряється
- * рівно те, чого раніше не було, плюс один сторож: що нові пропи не з'їли
- * фокус і оголошення (останній `describe`).
+ * ⛔ This file does NOT duplicate the existing focus and announcement checks - they live in
+ * `pages/__tests__/ChangePasswordPage.pageHeader.test.tsx` and stayed without
+ * any edit; that was the acceptance condition of the extension. Here exactly
+ * what did not exist before is checked, plus one guard: that the new props did not eat
+ * focus and announcement (the last `describe`).
  *
- * ⚠ Усі підписи приходять ПРОПАМИ. Ключів під них у серверному каталозі
- * (`09-seed.sql`) немає, а `t()` на неіснуючий ключ завалив би сторожа
- * `Кожен_рядок_якого_просить_клієнт_є_в_каталозі`.
+ * ⚠ All labels come as PROPS. There are no keys for them in the server catalog
+ * (`09-seed.sql`), and `t()` on a nonexistent key would fail the guard
+ * `Every_string_the_client_requests_is_in_the_catalog`.
  */
 function show(node: ReactNode): void {
   render(
@@ -32,23 +32,23 @@ function show(node: ReactNode): void {
 }
 
 /**
- * ⛔ Прогрів `React.lazy`, і без нього половина цього файлу була б
- * ХИБНОЗЕЛЕНОЮ.
+ * ⛔ A warm-up of `React.lazy`, and without it half of this file would be
+ * FALSE-GREEN.
  *
- * Меню «More» вантажиться за `import()` (бюджет `D-132`, див. коментар у
- * `PageHeader.tsx`), тобто в першому ж кадрі його немає НІКОЛИ — ні тоді,
- * коли воно не замовлене, ні тоді, коли замовлене. Перевірка «меню не
- * з'явилося» одразу після рендера в такому світі не перевіряє нічого:
- * вона зелена завжди. Перевірено на мутації — з `overflow` при ДВОХ
- * secondary вона лишалася зеленою.
+ * The "More" menu loads via `import()` (budget `D-132`, see the comment in
+ * `PageHeader.tsx`), i.e. in the very first frame it is NEVER there - neither when
+ * it is not requested, nor when it is requested. A check "the menu did not
+ * appear" right after render checks nothing in such a world:
+ * it is always green. Verified by mutation - with `overflow` at TWO
+ * secondary actions it stayed green.
  *
- * Після першого розв'язаного `import()` React запам'ятовує модуль, і всі
- * наступні рендери малюють меню СИНХРОННО. Тому один прогрівальний рендер
- * тут повертає решті тестів право стверджувати «є» і «немає» в тому самому
- * кадрі.
+ * After the first resolved `import()` React remembers the module, and all
+ * subsequent renders draw the menu SYNCHRONOUSLY. So one warm-up render
+ * here gives the remaining tests back the right to assert "present" and "absent" in the same
+ * frame.
  *
- * ⚠ Назва прогріву не повторює жодної іншої в файлі: `announceRoute`
- * дедуплікує за текстом.
+ * ⚠ The warm-up title does not repeat any other in the file: `announceRoute`
+ * deduplicates by text.
  */
 beforeAll(async () => {
   render(
@@ -63,8 +63,8 @@ beforeAll(async () => {
     </MantineProvider>,
   );
 
-  // ⚠ Чекаємо на КНОПКУ меню: пункти живуть у `Menu.Dropdown` і до відкриття
-  // в дереві їх немає взагалі.
+  // ⚠ We wait for the menu BUTTON: the items live in `Menu.Dropdown` and before opening
+  // they are not in the tree at all.
   await screen.findByRole('button', { name: 'Прогрів' });
   cleanup();
 });
@@ -85,10 +85,10 @@ describe('PageHeader: назва, значок, лічильник, поясне
   it('meta — окремий рядок пояснення, а не частина назви', () => {
     show(<PageHeader title="Документи" meta="Період січень 2026, 12 аркушів" />);
 
-    // ⛔ Мутаційний доказ на підміну: якби `meta` домалювалася в заголовок
-    // (найпростіший спосіб «зробити, щоб текст був на екрані»), доступне ім'я
-    // заголовка містило б її — і цей `getByRole` за точним іменем не знайшов
-    // би нічого.
+    // ⛔ Mutation proof by substitution: if `meta` were drawn into the heading
+    // (the simplest way to "get the text on screen"), the accessible name
+    // of the heading would contain it - and this `getByRole` by exact name would find
+    // nothing.
     expect(screen.getByRole('heading', { name: 'Документи' })).toBeDefined();
     expect(screen.getByText('Період січень 2026, 12 аркушів')).toBeDefined();
   });
@@ -101,18 +101,18 @@ describe('PageHeader: назва, значок, лічильник, поясне
   });
 
   /**
-   * ⛔ `D15-06`: елемент без даних не малюється.
+   * ⛔ `D15-06`: an element without data is not drawn.
    *
-   * ⚠ Перевіряється не «немає тексту», а немає ПОРОЖНІХ ВУЗЛІВ. Саме так це
-   * ламається насправді: обгортка `<Group>` під `badge`/`count` чи `<Stack>`
-   * під `meta`, намальована беззастережно, тексту не додає — вона додає
-   * відступ навколо нічого і збиває `justify="space-between"`, і помітити це
-   * можна лише очима на екрані.
+   * ⚠ What is checked is not "no text" but no EMPTY NODES. This is how it
+   * really breaks: a `<Group>` wrapper under `badge`/`count` or a `<Stack>`
+   * under `meta`, drawn unconditionally, adds no text - it adds
+   * padding around nothing and breaks `justify="space-between"`, and this can be noticed
+   * only by eye on the screen.
    *
-   * ⛔ Мутаційний доказ (обидва боки): зробіть у `PageHeader.tsx` обгортку
-   * `titleRow` безумовною (`<Group gap="xs">{headingNode}{badge}…</Group>`
-   * замість тернарного вибору) — цей тест падає зі списком порожніх вузлів,
-   * а всі інші лишаються зеленими. Приберіть перевірку `shown()` — так само.
+   * ⛔ Mutation proof (both sides): in `PageHeader.tsx` make the `titleRow`
+   * wrapper unconditional (`<Group gap="xs">{headingNode}{badge}…</Group>`
+   * instead of the ternary choice) - this test fails with a list of empty nodes,
+   * and all the others stay green. Remove the `shown()` check - the same.
    */
   it('без badge/count/meta/дій у шапці немає жодного порожнього вузла', () => {
     show(<PageHeader title="Документи" />);
@@ -126,9 +126,9 @@ describe('PageHeader: назва, значок, лічильник, поясне
   });
 
   it('порожній badge (умовний рендер викликача) теж не лишає обгортки', () => {
-    // ⚠ `badge={false}` — звичайний вигляд виклику `badge={isDraft && <…/>}`.
-    // Перевірка на `!== undefined` цього не ловить, і саме тому в компоненті
-    // стоїть `shown()`, а не порівняння з `undefined`.
+    // ⚠ `badge={false}` is the usual form of the call `badge={isDraft && <…/>}`.
+    // A check for `!== undefined` does not catch this, and that is why the component
+    // has `shown()`, not a comparison with `undefined`.
     show(<PageHeader title="Документи" badge={false} />);
 
     const host = screen.getByTestId('host');
@@ -147,9 +147,9 @@ describe('PageHeader: дії', () => {
 
     const button = screen.getByRole('button', { name: 'Створити' });
 
-    // ⚠ `L1` (одна головна дія на екран) перевіряється тестом ЕКРАНА по
-    // `data-variant="filled"`; атрибут з'являється лише від явного пропа, тому
-    // він і заданий явно в компоненті.
+    // ⚠ `L1` (one main action per screen) is checked by the SCREEN test via
+    // `data-variant="filled"`; the attribute appears only from an explicit prop, so
+    // it is set explicitly in the component.
     expect(button.getAttribute('data-variant')).toBe('filled');
 
     await userEvent.click(button);
@@ -171,12 +171,12 @@ describe('PageHeader: дії', () => {
 });
 
 /**
- * ⛔ Головна межа розширення, і доводиться саме вона: ДВІ другорядні дії
- * лишаються кнопками, ТРЕТЯ забирає з видноти всі три.
+ * ⛔ The main limit of the extension, and exactly it is proven: TWO secondary actions
+ * stay buttons, the THIRD takes all three out of view.
  *
- * ⚠ Обидва боки межі в одному описі навмисно: тест лише на «три — у меню»
- * лишився б зеленим і в компоненті, який ховає в меню взагалі все, а тест
- * лише на «дві — кнопки» — у тому, який не ховає нічого.
+ * ⚠ Both sides of the limit in one description on purpose: a test only for "three - in the menu"
+ * would stay green even in a component that hides everything in the menu, and a test
+ * only for "two - buttons" in one that hides nothing.
  */
 describe('PageHeader: межа secondary ≤ 2', () => {
   const exportAction = { label: 'Експорт', onClick: vi.fn() };
@@ -199,7 +199,7 @@ describe('PageHeader: межа secondary ≤ 2', () => {
     expect(screen.queryByRole('button', { name: 'Друк' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Архів' })).toBeNull();
 
-    // ⛔ І це не «третя поїхала»: на видноті рівно ОДНА кнопка — меню.
+    // ⛔ And this is not "the third moved": exactly ONE button is in view - the menu.
     expect(screen.getAllByRole('button')).toHaveLength(1);
     expect(screen.getByRole('button', { name: 'More' })).toBeDefined();
   });
@@ -229,18 +229,18 @@ describe('PageHeader: межа secondary ≤ 2', () => {
     const purge = vi.fn();
     show(<PageHeader title="Документи" secondary={two} more={[{ label: 'Очистити', onClick: purge }]} />);
 
-    // Обидві secondary — на видноті…
+    // Both secondary - in view…
     expect(screen.getByRole('button', { name: 'Експорт' })).toBeDefined();
 
-    // …а меню все одно є, бо в ньому `more`.
+    // …and the menu is there anyway, because it holds `more`.
     await userEvent.click(screen.getByRole('button', { name: 'More' }));
 
     await waitFor(() => {
       expect(screen.getByRole('menuitem', { name: 'Очистити' })).toBeDefined();
     });
 
-    // ⛔ І secondary в меню НЕ продубльовані: інакше та сама дія була б
-    // доступна двома шляхами одночасно.
+    // ⛔ And the secondary are NOT duplicated in the menu: otherwise the same action would be
+    // available in two ways at once.
     expect(screen.queryByRole('menuitem', { name: 'Експорт' })).toBeNull();
 
     await userEvent.click(screen.getByRole('menuitem', { name: 'Очистити' }));
@@ -256,10 +256,10 @@ describe('PageHeader: межа secondary ≤ 2', () => {
 });
 
 /**
- * ⛔ Сторож розширення: нові пропи не мають права коштувати фокуса й
- * оголошення. Чинні тести перевіряють це на шапці БЕЗ нових пропів —
- * тобто саме той шлях, яким розширення й могло б їх зламати, там не
- * проходить.
+ * ⛔ The extension guard: the new props have no right to cost focus and
+ * announcement. The existing tests check this on a header WITHOUT the new props -
+ * i.e. exactly the path through which the extension could break them does not
+ * pass there.
  */
 describe('PageHeader: фокус і оголошення переживають нові пропи', () => {
   it('із back/badge/meta/дій заголовок і далі бере фокус і оголошується', async () => {
@@ -268,10 +268,10 @@ describe('PageHeader: фокус і оголошення переживають 
         <MemoryRouter>
           <RouteAnnouncer />
           {/*
-            ⚠ Назва тут НЕ повторює жодної з попередніх у цьому файлі
-            навмисно: `announceRoute` дедуплікує за текстом у модульній
-            змінній, і повторна назва дала б порожню область оголошень —
-            тобто тест падав би не на своїй причині.
+            ⚠ The title here deliberately does NOT repeat any of the previous ones in this file
+            : `announceRoute` deduplicates by text in a module
+            variable, and a repeated title would give an empty announcement area -
+            i.e. the test would fail for the wrong reason.
           */}
           <PageHeader
             title="Зведення за IV квартал"

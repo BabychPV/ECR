@@ -1166,7 +1166,7 @@ public sealed class TemplateVersionsController(
     /// <summary>Поточний користувач; анонім сюди не доходить через [Authorize].</summary>
     private int UserId => currentUser.UserId
         ?? throw new Application.Errors.AccessDeniedException(
-            ErrorCodes.Unauthorized, "Сесія не містить користувача.",
+            ErrorCodes.Unauthorized, "The session contains no user.",
             new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.anonymousWrite" });
 }
 

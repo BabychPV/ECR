@@ -16,14 +16,14 @@ import { getPermitType } from '../api/typesApi';
 import { pickName } from '../typeEditor/dialogs/names';
 import { bindingsKey } from './bindingsKeys';
 
-// ⚠ Обидва — окремі чанки (бюджет маршруту `D-132`): майстер і перегляд потрібні лише після дії користувача.
+// ⚠ Both are separate chunks (route budget `D-132`): the wizard and the preview are needed only after a user action.
 const BindingWizard = lazy(async () => ({ default: (await import('./BindingWizard')).BindingWizard }));
 const BindingPreview = lazy(async () => ({ default: (await import('./BindingPreview')).BindingPreview }));
 
 export interface PermitBindingPanelProps {
   readonly templateVersionId: number;
   readonly table: TemplateTable;
-  /** Право `Template.Edit` і незаморожена версія — те саме, що відкриває решту правок структури. */
+  /** The `Template.Edit` right and a non-frozen version — the same that opens the rest of the structure edits. */
   readonly canEdit: boolean;
 }
 
@@ -50,12 +50,12 @@ function roleNote(role: string): string {
 }
 
 /**
- * Вкладка «Permit binding» таблиці аркуша в конструкторі версії шаблону (Permits, PM-11; макет: екран
- * `Sheet binding` — стрілка «аркуш › дозвіл», зіставлення стовпців, перегляд очима користувача).
+ * The «Permit binding» tab of a sheet table in the template version constructor (Permits, PM-11; mockup: screen
+ * `Sheet binding` — the «sheet › permit» arrow, column mapping, a preview through the user's eyes).
  *
- * ⚠ Прив'язка однієї таблиці: одна таблиця аркуша читає один дозвіл (сервер: `409 ECR-PRM-4101`), тож вкладка
- * показує або порожній стан із «Bind to a permit…», або наявну прив'язку з діями «Edit» і «Remove binding».
- * ⛔ Права: без `canEdit` (немає `Template.Edit` або версія опублікована) кнопок запису немає зовсім.
+ * ⚠ A binding of one table: one sheet table reads one permit (server: `409 ECR-PRM-4101`), so the tab
+ * shows either an empty state with «Bind to a permit…», or the existing binding with the «Edit» and «Remove binding» actions.
+ * ⛔ Rights: without `canEdit` (no `Template.Edit` or the version is published) there are no write buttons at all.
  */
 export function PermitBindingPanel({ templateVersionId, table, canEdit }: PermitBindingPanelProps): JSX.Element {
   const queryClient = useQueryClient();

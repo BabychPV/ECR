@@ -55,7 +55,7 @@ public sealed class GetCurrentUserHandler(
     {
         var userId = currentUser.UserId
                      ?? throw new AccessDeniedException(
-                         "ECR-AUTH-0401", "Сесія не містить користувача.",
+                         "ECR-AUTH-0401", "The session contains no user.",
                          new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.signInRequired" });
 
         // ⛔ V-06: під сеансом симуляції `access` (обгортка

@@ -2,19 +2,19 @@ import { t } from '@/shared/i18n';
 import { createListCellEditor, type ListOption } from './listCellEditor';
 
 /**
- * Редактор логічної комірки (`CellDataType.Bool`, `V-07`, `X-13`).
+ * Editor of a boolean cell (`CellDataType.Bool`, `V-07`, `X-13`).
  *
- * ⛔ `V-07`: доти `Bool` редагувався текстовим полем, а будь-який нерозпізнаний
- * текст ставав `false`. Перелік не дає ввести те, чого не існує.
+ * ⛔ `V-07`: until then `Bool` was edited with a text field, and any unrecognized
+ * text became `false`. A list does not let you enter what does not exist.
  *
- * ✎ `X-13`: перелік був `<select>` зі збереженням на `onChange` — перша стрілка
- * одразу зберігала й закривала редактор. Тепер це спільний редактор-список
- * (`listCellEditor.ts`): стрілки переміщують, Enter чи клік підтверджує, друк
- * `y`/`n` шукає «Yes»/«No». Підписи — власні ключі сітки, а не ключі екрана
- * порівняння версій, звідки їх доти позичали.
+ * ✎ `X-13`: the list was a `<select>` saving on `onChange` — the first arrow
+ * immediately saved and closed the editor. Now it is a shared list editor
+ * (`listCellEditor.ts`): arrows move, Enter or click confirms, typing
+ * `y`/`n` searches "Yes"/"No". The labels are the grid's own keys, not the keys of the
+ * version-comparison screen, from which they were borrowed until then.
  *
- * ⚠ Три варіанти, а не два: «не заповнювали» — окремий стан (`coerce`: порожнє
- * не стає `false`), і прапорець його не показав би.
+ * ⚠ Three options, not two: "not filled in" is a separate state (`coerce`: empty
+ * does not become `false`), and a checkbox would not show it.
  */
 export function createBoolCellEditor() {
   return createListCellEditor(() => ({ options: boolOptions() }), t('grid.boolEditorLabel'), (value) => {
@@ -33,10 +33,10 @@ function boolOptions(): readonly ListOption[] {
 }
 
 /**
- * Показ логічної комірки поза редагуванням: «Yes»/«No» мовою інтерфейсу.
+ * Display of a boolean cell outside editing: "Yes"/"No" in the interface language.
  *
- * ⚠ Значення, яке не є логічним (нерозпізнаний текст, що чекає відмови
- * сервера), показується як є — оператор має бачити, що саме ввів.
+ * ⚠ A value that is not boolean (unrecognized text awaiting server
+ * rejection) is shown as is — the operator must see what exactly they entered.
  */
 export function boolCellDisplay(value: unknown): string {
   const flag = boolOf(value);
@@ -46,7 +46,7 @@ export function boolCellDisplay(value: unknown): string {
   return value === null || value === undefined ? '' : String(value);
 }
 
-/** Логічне значення моделі; сітка може тримати і `true`, і `'true'`. */
+/** The model's boolean value; the grid may hold both `true` and `'true'`. */
 function boolOf(value: unknown): boolean | null {
   if (typeof value === 'boolean') return value;
   if (value === 'true') return true;

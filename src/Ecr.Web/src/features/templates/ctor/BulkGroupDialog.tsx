@@ -11,13 +11,13 @@ import { showDone } from '@/shared/ui/notify';
 import { t } from '@/shared/i18n';
 import { draftsOf, flatten } from '../headerGroupTree';
 
-/** Значення опції «— none —»: Mantine `Select` не тримає порожній рядок як вибране значення. */
+/** The value of the "— none —" option: Mantine `Select` does not hold an empty string as the chosen value. */
 export const NoGroup = 'none';
 
-/** Ключ відмови «вигляд версії змінили після читання» (`PatchPresentationHandler.StaleRevision`). */
+/** The refusal key "the version look was changed after reading" (`PatchPresentationHandler.StaleRevision`). */
 export const StaleRevisionMessageKey = 'err.ECR-TMPL-0409.presentationRevisionConflict';
 
-/** Тіло `PATCH …/presentation`: одна зміна `HeaderGroupId` на кожну вибрану колонку. */
+/** Body of `PATCH …/presentation`: one `HeaderGroupId` change per chosen column. */
 export function bulkGroupChanges(
   columns: readonly TemplateColumnDto[],
   groupId: string,
@@ -35,13 +35,13 @@ function isStale(error: unknown): boolean {
 }
 
 /**
- * «Edit selected…» вкладки Columns (план PERMITES §3, макет `?dialog=edit-selected`, KIT §6.5.1): призначити
- * вибраним колонкам групу заголовка або зняти її. Рішення людини 10.11 — **все або нічого**: ОДИН
- * `PATCH …/presentation` на всі колонки з `expectedPresentationRevision`; сервер або застосовує все, або нічого.
+ * "Edit selected…" of the Columns tab (PERMITES §3 plan, mockup `?dialog=edit-selected`, KIT §6.5.1): assign the
+ * chosen columns a heading group or remove it. The human decision of 10.11 — **all or nothing**: ONE
+ * `PATCH …/presentation` for all columns with `expectedPresentationRevision`; the server applies everything or nothing.
  *
- * ⚠ Відмови показуються В діалозі, діалог лишається відкритим: 409 (вигляд змінили з іншої вкладки) —
- * структуру перечитано, людина бачить свіжі групи й застосовує ще раз; `ECR-TMPL-4229` (група не підряд) —
- * текст сервера.
+ * ⚠ Refusals are shown IN the dialog, the dialog stays open: 409 (the look was changed from another tab) —
+ * the structure is re-read, the person sees the fresh groups and applies again; `ECR-TMPL-4229` (a non-consecutive group) —
+ * the server text.
  */
 export function BulkGroupDialog({
   templateVersionId,
@@ -58,7 +58,7 @@ export function BulkGroupDialog({
   readonly headerGroups: readonly TemplateHeaderGroupDto[] | undefined;
   readonly opened: boolean;
   readonly onClose: () => void;
-  /** Успіх: сторінка знімає вибір. */
+  /** Success: the page clears the selection. */
   readonly onApplied: () => void;
 }): JSX.Element {
   const queryClient = useQueryClient();
@@ -68,9 +68,9 @@ export function BulkGroupDialog({
   const groupIds = new Set(columns.map((column) => column.headerGroupId ?? null));
   const mixed = groupIds.size > 1;
   const current = groupIds.size === 1 ? [...groupIds][0] : null;
-  // Поле показує спільну групу вибраних; різні групи — порожньо, доки людина не вибере.
+  // The field shows the common group of the chosen ones; different groups — empty until the person chooses.
   const value = groupId ?? (mixed ? null : current == null ? NoGroup : String(current));
-  // ⛔ Нічого не змінилося — кнопка вимкнена: патч «тієї самої групи» писав би аудит змін, яких не було.
+  // ⛔ Nothing changed — the button is disabled: a patch of "the same group" would write an audit of changes that did not happen.
   const unchanged = !mixed && value === (current == null ? NoGroup : String(current));
 
   const options = [
@@ -103,7 +103,7 @@ export function BulkGroupDialog({
     onError: async (error) => {
       if (isStale(error)) {
         setStale(true);
-        // Перечитати структуру: нова ревізія й чужі зміни груп мають бути видні до повтору.
+        // Re-read the structure: the new revision and other people's group changes must be visible before a retry.
         await queryClient.invalidateQueries({ queryKey: queryKeys.templates.version(templateVersionId) });
       } else {
         setStale(false);
@@ -153,8 +153,8 @@ export function BulkGroupDialog({
           disabled={value === null || unchanged || columns.length === 0}
           loading={applyLoading}
           onClick={() => {
-            // ⛔ B149: спінер — лише через 100 мс, і поки `PATCH` летить чи версія перечитується, кнопка активна:
-            // другий клік слав той самий `PATCH` зі старою ревізією і отримував 409 після власного успіху.
+            // ⛔ B149: the spinner — only after 100 ms, and while the `PATCH` is flying or the version is re-read, the button is active:
+            // a second click sent the same `PATCH` with the old revision and got 409 after its own success.
             if (!opened || value === null || patch.isPending) return;
             patch.mutate(value);
           }}

@@ -26,30 +26,30 @@ import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { listStreams } from '../streamReads';
 
 /*
- * ✎ integ-pi-wizard-inline-create: форми «+ New …» — окремі чанки, вантажаться лише на клік (бюджет маршруту
- * ExternalCalculationsPage, D-132: майстер досяжний і звідти, через «Add input from PI»).
+ * ✎ integ-pi-wizard-inline-create: the "+ New …" forms are separate chunks, loaded only on click (route budget
+ * ExternalCalculationsPage, D-132: the wizard is reachable from there too, via "Add input from PI").
  */
 const NewStreamInline = lazy(async () => ({ default: (await import('./NewStreamInline')).NewStreamInline }));
 const NewRegistryInline = lazy(async () => ({ default: (await import('./NewRegistryInline')).NewRegistryInline }));
 import { columnWithRole, hasRole, roleLabel, type Destination, type WizardColumn } from './wizardModel';
 
-/** Ціль комірки для однієї Value-колонки (варіант C). */
+/** Cell target for one Value column (variant C). */
 export interface CellTarget {
   readonly rowKey: string | null;
   readonly columnDefId: number | null;
   readonly aggregation: 'Sum' | 'Avg';
 }
 
-/** Вибір кроку 3. */
+/** Step 3 choice. */
 export interface DestinationState {
   readonly kind: Destination;
-  /** A: потік зовнішнього розрахунку. */
+  /** A: external calculation stream. */
   readonly calcSubjectId: number | null;
-  /** B: довідник, поле довідника для кожної колонки (за ім'ям колонки), політика зникнення. */
+  /** B: reference, the reference field for each column (by column name), disappearance policy. */
   readonly registryDefId: number | null;
   readonly registryFields: Readonly<Record<string, number | null>>;
   readonly missingPolicy: RegistryMissingPolicy;
-  /** C: шаблон, версія, таблиця, ціль кожної Value-колонки. */
+  /** C: template, version, table, target of each Value column. */
   readonly templateId: number | null;
   readonly versionId: number | null;
   readonly tableId: number | null;
@@ -68,7 +68,7 @@ export const EmptyDestination: DestinationState = {
   cellTargets: {},
 };
 
-/** Чи вибір кроку 3 завершено. */
+/** Whether the step 3 choice is complete. */
 export function destinationReady(state: DestinationState, columns: readonly WizardColumn[]): boolean {
   switch (state.kind) {
     case 'Calc':
@@ -88,8 +88,8 @@ export function destinationReady(state: DestinationState, columns: readonly Wiza
 }
 
 /**
- * ✎ integ-pi-wizard-inline-create: «+ New stream» / «+ New registry» — пункт у полі вибору, який відкриває форму тут же, на
- * кроці 3. Пункт лишається в переліку за будь-якого пошуку.
+ * ✎ integ-pi-wizard-inline-create: "+ New stream" / "+ New registry" — an item in the choice field that opens the form right here, on
+ * step 3. The item stays in the list for any search.
  */
 const NewOption = '__new__';
 
@@ -101,23 +101,23 @@ const keepNewOption: OptionsFilter = ({ options, search }) => {
   );
 };
 
-/** Що майстер дає кроку 3 для вбудованого створення (без цього пунктів «+ New …» немає). */
+/** What the wizard gives step 3 for inline creation (without it there are no "+ New …" items). */
 export interface InlineCreate {
-  /** Код і назва з кроку 1 — підказка для коду й назви нового потоку чи довідника. */
+  /** Code and name from step 1 — a hint for the code and name of a new stream or reference. */
   readonly suggestedCode: string;
   readonly suggestedName: string;
-  /** Заводить сутність збору з колонками кроку 2 (новому потоку потрібна сутність-вхід). */
+  /** Creates a collection entity with the step 2 columns (a new stream needs an input entity). */
   readonly ensureEntity: () => Promise<number>;
 }
 
-/** Колонки з роллю Value — вони йдуть у комірки. */
+/** Columns with the Value role — they go into the cells. */
 export function valueColumns(columns: readonly WizardColumn[]): WizardColumn[] {
   return columns.filter((column) => column.selected && hasRole(column, 'Value'));
 }
 
 /**
- * Крок 3 «Where to write» (екран 4): три чіткі варіанти замість «Event mappings» / «bind a registry first». Клік по
- * картці міняє блок налаштувань під нею.
+ * Step 3 "Where to write" (screen 4): three clear variants instead of "Event mappings" / "bind a registry first". A click on the
+ * card changes the settings block under it.
  */
 export function StepDestination({
   dataSourceCode,
@@ -132,11 +132,11 @@ export function StepDestination({
   readonly columns: readonly WizardColumn[];
   readonly state: DestinationState;
   readonly onState: (state: DestinationState) => void;
-  /** «Add input from PI» зі сторінки потоку: варіант A з цим потоком, інші — недоступні. */
+  /** "Add input from PI" from the stream page: variant A with this stream, the others unavailable. */
   readonly lockedStream: number | null;
-  /** Вхід потоку — запис потоку (SRC-4): `Integration.Manage` і `Calculation.ManageSourceBinding`; без них A недоступний. */
+  /** A stream input is a stream write (SRC-4): `Integration.Manage` and `Calculation.ManageSourceBinding`; without them A is unavailable. */
   readonly canLinkStream: boolean;
-  /** ✎ integ-pi-wizard-inline-create: «+ New stream» і «+ New registry» тут же; без нього — лише вибір наявного. */
+  /** ✎ integ-pi-wizard-inline-create: "+ New stream" and "+ New registry" right here; without it — only choosing an existing one. */
   readonly inline?: InlineCreate | undefined;
 }): JSX.Element {
   const cards: readonly { kind: Destination; title: string; hint: string }[] = [
@@ -359,7 +359,7 @@ function RegistryBlock({
   readonly inline: InlineCreate | undefined;
 }): JSX.Element {
   const session = useSession();
-  // Ті самі права, що в конструкторі довідників: завести контейнер і одразу опублікувати опис.
+  // The same rights as in the registry constructor: create a container and publish the description at once.
   const canCreate = inline !== undefined && can(session.data, 'Registry.EditDefinition') && can(session.data, 'Registry.Publish');
   const [creating, setCreating] = useState(false);
   const registries = useQuery({
@@ -437,7 +437,7 @@ function RegistryBlock({
           </Table.Thead>
           <Table.Tbody>
             {columns
-              // Колонку Key зіставляє синк за зовнішнім ключем; показується лише з полем (ключове поле нового довідника).
+              // The Key column is matched by sync by the external key; shown only with a field (the key field of a new registry).
               .filter((column) => column.selected && (column.role !== 'Key' || (state.registryFields[column.name] ?? null) !== null))
               .map((column) => (
                 <Table.Tr key={column.name}>

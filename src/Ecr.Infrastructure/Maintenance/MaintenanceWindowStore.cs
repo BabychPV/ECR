@@ -10,30 +10,30 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Ecr.Infrastructure.Maintenance;
 
 /// <summary>
-/// ✎ project-window етап 7, порція 2 (P3): <see cref="IMaintenanceWindow"/> над рядком
-/// <see cref="MaintenanceWindowSettings.Key"/> у <c>sys_ecr.SystemSetting</c> з кешем на вузол <see cref="CacheLifetime"/>.
+/// ✎ project-window stage 7, portion 2 (P3): <see cref="IMaintenanceWindow"/> over the row
+/// <see cref="MaintenanceWindowSettings.Key"/> in <c>sys_ecr.SystemSetting</c> with a per-node cache of <see cref="CacheLifetime"/>.
 /// </summary>
 /// <remarks>
-/// ⚠ Читають ворота КОЖНОЇ задачі Quartz і КОЖНОГО claim черги (раз на інтервал опитування на цикл) — без кешу це
-/// запит на кожен тик. 5 с — межа, за яку зміна стану на іншому вузлі доходить до цього; на цьому вузлі запис стану
-/// скидає кеш (<see cref="Invalidate"/>).
+/// ⚠ Read by the gate of EVERY Quartz job and EVERY queue claim (once per polling interval per loop) — without a cache this is
+/// a query on every tick. 5 s is the bound within which a state change on another node reaches this one; on this node the state write
+/// resets the cache (<see cref="Invalidate"/>).
 /// <para>
-/// ⛔ Прострочення (<see cref="MaintenanceWindowStatus.ExpiresAtUtc"/>) звіряється з годинником на кожному читанні, і з
-/// кешу теж: стан, що прострочився між двома читаннями бази, не тримає паузу ще 5 с. Рядок із простроченим станом не
-/// видаляється — це робота диригента (<c>finally</c>, P7); тут він просто не діє, і про це один раз пишеться журнал.
+/// ⛔ Expiry (<see cref="MaintenanceWindowStatus.ExpiresAtUtc"/>) is checked against the clock on every read, including from
+/// the cache: a state that expired between two database reads does not hold the pause for another 5 s. A row with an expired state is not
+/// deleted — that is the conductor's job (<c>finally</c>, P7); here it simply has no effect, and a log entry is written about it once.
 /// </para>
 /// <para>
-/// ⛔ Збій читання бази — останнє відоме значення (з тією самою звіркою прострочення), без нього — «вікна немає»: база,
-/// що не відповідає, однаково не дасть задачам працювати, а вічна пауза через збій гірша.
+/// ⛔ A database read failure — the last known value (with the same expiry check), without it — "no window": a database
+/// that does not respond will not let jobs work anyway, and an eternal pause due to a failure is worse.
 /// </para>
 /// </remarks>
-/// <param name="scopes">Фабрика областей: одиночка не тримає контекст бази.</param>
-/// <param name="clock">Годинник.</param>
-/// <param name="logger">Журнал.</param>
+/// <param name="scopes">Scope factory: the singleton does not hold a database context.</param>
+/// <param name="clock">Clock.</param>
+/// <param name="logger">Log.</param>
 public sealed partial class MaintenanceWindowStore(
     IServiceScopeFactory scopes, IClock clock, ILogger<MaintenanceWindowStore>? logger = null) : IMaintenanceWindow
 {
-    /// <summary>Строк кешу на вузол.</summary>
+    /// <summary>Per-node cache lifetime.</summary>
     public static readonly TimeSpan CacheLifetime = TimeSpan.FromSeconds(5);
 
     private readonly ILogger log = logger ?? NullLogger<MaintenanceWindowStore>.Instance;
@@ -74,7 +74,7 @@ public sealed partial class MaintenanceWindowStore(
 
         lock (gate)
         {
-            // Значення, прочитане ДО скидання кешу, кеш не перекриває (але відповідь цьому викликачу — свіжа).
+            // A value read BEFORE the cache reset is not overridden by the cache (but the response to this caller is fresh).
             if (readGeneration == generation)
             {
                 cached = (true, status);
@@ -96,7 +96,7 @@ public sealed partial class MaintenanceWindowStore(
         }
     }
 
-    /// <summary>Прострочений стан = вікна немає; про прострочення — один рядок журналу на стан.</summary>
+    /// <summary>An expired state = no window; about the expiry — one log line per state.</summary>
     private MaintenanceWindowStatus? Effective(MaintenanceWindowStatus? status)
     {
         if (status is null || !status.IsExpiredAt(clock.UtcNow))
@@ -118,7 +118,7 @@ public sealed partial class MaintenanceWindowStore(
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<EcrDbContext>();
 
-        // ⚠ Таблиця поза моделлю EF (08-system-tables.sql), як і решта системних налаштувань.
+        // ⚠ The table is outside the EF model (08-system-tables.sql), like the rest of the system settings.
         var raw = await db.Database
             .SqlQuery<string?>($"SELECT Value AS [Value] FROM sys_ecr.SystemSetting WHERE [Key] = {MaintenanceWindowSettings.Key}")
             .FirstOrDefaultAsync(ct)

@@ -22,22 +22,22 @@ import {
 } from './registryDraft';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 
-/** Тіло `PUT …/definition/draft`: стан форми, причина й версія чернетки. */
+/** Body of `PUT …/definition/draft`: the form state, reason and the draft version. */
 export type SaveRegistryDraftBody = Parameters<typeof saveRegistryDraft>[1];
 
 /**
- * Чернетка опису довідника і публікація (`BE-24` крок 2).
+ * Registry description draft and publication (`BE-24` step 2).
  *
- * ⛔ Збереження і публікація — ДВІ дії, а не одна кнопка з підтвердженням.
- * Права на них різні (`Registry.EditDefinition` проти `Registry.Publish`), і
- * саме в цьому сенс кроку: описати зміну може той, хто розуміє довідник, а
- * випустити її в дію — той, хто відповідає за наслідки для вже збережених
- * записів. Одна кнопка «зберегти й опублікувати» звела б два рішення в одне й
- * віддала б обидва тому, хто має лише перше право.
+ * ⛔ Saving and publishing are TWO actions, not one button with a confirmation.
+ * The rights for them differ (`Registry.EditDefinition` vs `Registry.Publish`), and
+ * that is the point of the step: whoever understands the registry can describe a change, and
+ * whoever answers for the consequences for already stored entries can release it into effect.
+ * One "save and publish" button would merge two decisions into one and
+ * hand both to someone who has only the first right.
  *
- * ⛔ Прямий `PUT …/definition` звідси НЕ викликається. Він на сервері лишився,
- * але тепер вимагає обох прав одразу — тобто це «зберегти й одразу
- * опублікувати», окремий, свідомий шлях. Конструктор іде через чернетку.
+ * ⛔ The direct `PUT …/definition` is NOT called from here. It stayed on the server,
+ * but now requires both rights at once — i.e. it is "save and publish
+ * at once", a separate, deliberate path. The constructor goes through the draft.
  */
 export function RegistryDraftPanel({
   code,
@@ -50,28 +50,28 @@ export function RegistryDraftPanel({
   readonly code: string;
 
   /**
-   * Версія опису, З ЯКОГО збудовано форму сторінки (`definition.definitionVersion`).
+   * The description version FROM WHICH the page form was built (`definition.definitionVersion`).
    *
-   * ⛔ L9-36: іде в `If-Match` і збереження чернетки, і прямого «зберегти й опублікувати». Версія з
-   * відповіді ЧЕРНЕТКИ (`state.data.definitionVersion`) тут не годиться: вона перечитується після
-   * кожного збереження і може бути новішою за ту, з якої форма засіяна, — тоді сервер не побачив би,
-   * що опис змінили повз форму.
+   * ⛔ L9-36: goes into `If-Match` of both the draft save and the direct "save and publish". The version from the
+   * DRAFT response (`state.data.definitionVersion`) is not suitable here: it is re-read after
+   * every save and may be newer than the one the form was seeded from — then the server would not see
+   * that the description was changed bypassing the form.
    */
   readonly definitionVersion: number;
 
-  /** Повний стан форми; `null` — форма ще не готова до збереження. */
+  /** The full form state; `null` — the form is not ready to save yet. */
   readonly request: SaveRegistryDefinitionDto | null;
 
   readonly reason: string;
   readonly onReasonChange: (value: string) => void;
 
   /**
-   * Чернетку збережено — тіло, яке пішло на сервер, і версія, яку повернув сервер; викликається
-   * ДО перечитування чернетки.
+   * The draft was saved — the body that went to the server and the version the server returned; called
+   * BEFORE the draft is re-read.
    *
-   * ⛔ L9-39: перечитана чернетка засіває форму сторінки, а людина могла правити далі, поки
-   * запит їхав. Сторінка порівнює надіслане з поточною формою і не затирає новіших правок —
-   * але лише коли перечитано САМЕ збережене (версія та сама), а не новішу чернетку сусіда.
+   * ⛔ L9-39: the re-read draft seeds the page form, and the person could keep editing while the
+   * request was in flight. The page compares what was sent with the current form and does not overwrite newer edits —
+   * but only when exactly what was saved is re-read (the same version), not a newer draft of a neighbour.
    */
   readonly onSaved?: (sent: SaveRegistryDraftBody, savedRowVersion: string) => void;
 }): JSX.Element {
@@ -80,17 +80,17 @@ export function RegistryDraftPanel({
 
   const mayEdit = can(session.data, 'Registry.EditDefinition');
 
-  // ⛔ Окреме право, а не `mayEdit`: сервер перевіряє саме `Registry.Publish`
-  // (`PublishRegistryDefinitionHandler.Permission`), і кнопка, показана за
-  // правом правити, вела б редактора без права публікації у відому `403`.
+  // ⛔ A separate right, not `mayEdit`: the server checks exactly `Registry.Publish`
+  // (`PublishRegistryDefinitionHandler.Permission`), and a button shown by the
+  // right to edit would lead an editor without the publish right to a known `403`.
   const mayPublish = can(session.data, 'Registry.Publish');
 
   const state = useQuery({
     queryKey: registryDraftKey(code),
     queryFn: () => getRegistryDraft(code),
 
-    // ⚠ Те саме рішення, що й для опису: відповідь засіває ФОРМУ, і
-    // перечитування при поверненні фокуса стерло б недописане правило.
+    // ⚠ The same decision as for the description: the response seeds the FORM, and
+    // a re-read on focus return would erase an unfinished rule.
     refetchOnWindowFocus: false,
     staleTime: Number.POSITIVE_INFINITY,
   });
@@ -114,7 +114,7 @@ export function RegistryDraftPanel({
     },
   });
 
-  // ⚠ `ФВ-14.26`: спінер на кнопці — лише після 100 мс дії, не з першого кадру.
+  // ⚠ `FR-14.26`: the spinner on the button — only after 100 ms of the action, not from the first frame.
   const saveLoading = usePendingLoading(save.isPending);
 
   const publish = useMutation({
@@ -122,9 +122,9 @@ export function RegistryDraftPanel({
     mutationFn: () => publishRegistryDefinition(code, rowVersion ?? ''),
     onSettled: () => setConfirm(null),
     onSuccess: async (result) => {
-      // ⛔ Разом з описом — і ІСТОРІЯ: публікація пише в журнал структурних
-      // змін, і залишити вкладку історії на старому кеші означало б показати
-      // версію, якої вже немає, поруч із записом, якого ще немає.
+      // ⛔ Together with the description — the HISTORY too: publication writes to the structural change
+      // log, and leaving the history tab on the old cache would show
+      // a version that no longer exists next to an entry that does not exist yet.
       await queryClient.invalidateQueries({ queryKey: queryKeys.registries.definition(code) });
       await queryClient.invalidateQueries({ queryKey: queryKeys.registries.history(code) });
       await reload();
@@ -135,16 +135,16 @@ export function RegistryDraftPanel({
   const publishLoading = usePendingLoading(publish.isPending);
 
   /**
-   * Прямий `PUT …/definition` — «зберегти й одразу опублікувати».
+   * The direct `PUT …/definition` — "save and publish at once".
    *
-   * ⛔ Кнопка стоїть лише тоді, коли чернетки НЕМАЄ. Поруч із наявною
-   * чернеткою ця дія була б пасткою: вона підняла б версію опису повз
-   * чернетку, і та мовчки стала б непублікованою (`definitionDraftStale`) —
-   * тобто «швидкий шлях» ламав би роботу, яку хтось уже зберіг.
+   * ⛔ The button is present only when there is NO draft. Next to an existing
+   * draft this action would be a trap: it would raise the description version bypassing the
+   * draft, and the draft would silently become unpublishable (`definitionDraftStale`) —
+   * i.e. the "fast path" would break work someone has already saved.
    */
   const saveAndPublish = useMutation({
     meta: { handled: true },
-    // ⛔ `If-Match` — версія опису, з якого збудовано ФОРМУ (L9-36), а не з відповіді чернетки.
+    // ⛔ `If-Match` — the version of the description the FORM was built from (L9-36), not from the draft response.
     mutationFn: () =>
       saveAndPublishRegistryDefinition(code, {
         fields: request?.fields ?? [],
@@ -179,10 +179,10 @@ export function RegistryDraftPanel({
   const general = failures.find((error) => error !== null && draftConflictOf(error) === null) ?? null;
 
   /*
-   * ⛔ Поверх нерозв'язаного конфлікту версій нічого не шлемо: та сама версія
-   * дала б ту саму відмову. `stale` сюди НЕ входить — там версія чернетки
-   * правильна, розійшовся опублікований опис, і рішення «публікувати попри це
-   * чи спершу перезберегти» належить людині, а не формі.
+   * ⛔ We send nothing on top of an unresolved version conflict: the same version
+   * would give the same refusal. `stale` is NOT included — there the draft version
+   * is correct, the published description diverged, and the decision "publish despite this
+   * or re-save first" belongs to the person, not the form.
    */
   const blocked = conflict !== null && conflict.kind !== 'stale';
 
@@ -193,9 +193,9 @@ export function RegistryDraftPanel({
     saveAndPublish.reset();
     void reload();
 
-    // ⛔ L9-36: для БУДЬ-ЯКОГО конфлікту, а не лише `definitionChanged`. Чернетку сусіда (`changed`),
-    // її зникнення (`missing`) чи розбіжність версій (`stale`) спричиняє публікація, яка змінила й сам
-    // опис; без його перечитування наступний `If-Match` ніс би стару версію і знову дав би відмову.
+    // ⛔ L9-36: for ANY conflict, not only `definitionChanged`. A neighbour's draft (`changed`),
+    // its disappearance (`missing`) or a version mismatch (`stale`) is caused by a publication that also changed the
+    // description itself; without re-reading it the next `If-Match` would carry the old version and give a refusal again.
     if (conflict !== null) {
       void queryClient.invalidateQueries({ queryKey: queryKeys.registries.definition(code) });
     }
@@ -223,10 +223,10 @@ export function RegistryDraftPanel({
 
       {mayEdit && (
         <Group gap="xs" align="end">
-          {/* ⛔ Причина обов'язкова: опис довідника змінює те, як читаються ВЖЕ
-              збережені записи, і питання «чому тут з'явилося це поле» ставлять
-              через рік. У чернетці вона зберігається разом із вмістом і при
-              публікації їде в журнал. */}
+          {/* ⛔ The reason is mandatory: a registry description changes how ALREADY
+              stored entries are read, and the question "why did this field appear here" is asked
+              a year later. In a draft it is stored together with the content and on
+              publication goes into the log. */}
           <TextInput
             size="xs"
             miw={260}
@@ -254,8 +254,8 @@ export function RegistryDraftPanel({
             {t('registries.saveDraft')}
           </Button>
 
-          {/* ⛔ Лише без чернетки і лише з ОБОМА правами — рівно те, що
-              вимагає прямий `PUT …/definition` на сервері. */}
+          {/* ⛔ Only without a draft and only with BOTH rights — exactly what
+              the direct `PUT …/definition` on the server requires. */}
           {mayPublish && draft === null && (
             <Button
               variant="default"
@@ -268,10 +268,10 @@ export function RegistryDraftPanel({
             </Button>
           )}
 
-          {/* ⛔ Кнопок публікації і скасування немає, доки немає чернетки:
-              публікувати нема чого, скасовувати теж, і сервер відповів би
-              `404`. Кнопка, заздалегідь приречена на відмову, гірша за її
-              відсутність. */}
+          {/* ⛔ There are no publish and cancel buttons while there is no draft:
+              there is nothing to publish, nothing to cancel, and the server would answer
+              `404`. A button doomed to a refusal in advance is worse than its
+              absence. */}
           {draft !== null && (
             <Button
               variant="default"
@@ -338,14 +338,14 @@ export function RegistryDraftPanel({
 }
 
 /**
- * Текст відмови — рядок КАТАЛОГУ за `messageKey` сервера.
+ * The refusal text is a CATALOG string by the server's `messageKey`.
  *
- * ⚠ Не `problemText(error)`: речення в тілі відмови написане для серверного
- * боку, а каталог має ту саму думку мовою інтерфейсу з тими самими
- * підстановками (`D-95`).
+ * ⚠ Not `problemText(error)`: the sentence in the refusal body is written for the server
+ * side, while the catalog has the same thought in the interface language with the same
+ * substitutions (`D-95`).
  *
- * @param code Код довідника.
- * @param conflict Розібрана відмова.
+ * @param code The registry code.
+ * @param conflict The parsed refusal.
  */
 function conflictText(code: string, conflict: DraftConflict): string {
   if (conflict.kind === 'stale') {
@@ -368,13 +368,13 @@ function conflictText(code: string, conflict: DraftConflict): string {
 }
 
 /**
- * Причина відмови чернетки — ВЛАСНИМИ словами сервера, а не «не вдалося».
+ * The draft refusal reason — in the server's OWN words, not "failed".
  *
- * ⛔ Кожен із трьох станів веде до іншої наступної дії, і саме тому вони
- * розділені: `changed` і `missing` розв'язуються перечитуванням чернетки
- * (кнопка є), `stale` — ні (опублікований опис розійшовся з тим, від якого
- * чернетка відштовхується; чернетка лишається на екрані, і що з нею робити,
- * вирішує людина).
+ * ⛔ Each of the three states leads to a different next action, which is why they are
+ * separated: `changed` and `missing` are resolved by re-reading the draft
+ * (the button exists), `stale` — not (the published description diverged from the one the
+ * draft is based on; the draft stays on screen, and what to do with it is
+ * up to the person).
  */
 function DraftConflictNote({
   code,

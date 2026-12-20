@@ -41,7 +41,7 @@ public static class RecalculationGrantPolicy
         };
 
         throw new AccessDeniedException(
-            "ECR-AUTH-0403", $"Немає гранта {level} на проєкт {projectId}.",
+            "ECR-AUTH-0403", $"No {level} grant on project {projectId}.",
             new Dictionary<string, object?>
             {
                 ["messageKey"] = key,

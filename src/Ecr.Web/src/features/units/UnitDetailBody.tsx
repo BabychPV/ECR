@@ -14,18 +14,18 @@ import { problemText } from '@/shared/ui/problemText';
 import { getUnit, unitUsage } from './api';
 
 /**
- * Вміст шторки одиниці (UI-21; макет `screens-data.js` `/admin/units`,
+ * Contents of the unit drawer (UI-21; mockup `screens-data.js` `/admin/units`,
  * `drawer`: Dimension · Base unit · Conversion · Offset · Where used).
  *
- * ⚠ ЛІНИВИЙ чанк: шторка закрита за замовчуванням (`L2`), і її вміст не
- * повинен важити в маршруті переліку.
+ * ⚠ LAZY chunk: the drawer is closed by default (`L2`), and its content must not
+ * weigh on the list route.
  *
- * ⛔ Позначення, назва і «Where used» — лише з правом `Uom.EditCatalog`:
- * `GET /units/{id}` і `GET /units/{id}/usage` вимагають саме його
- * (`UnitUsageHandler`, `GetUnitHandler`). Без права ці частини НЕ малюються
- * (`D15-06`), а не показують відмову: людина без права нічого не зламала.
- * Перелік `GET /units` позначення й назви не віддає — TODO-контракт у листі
- * готовності (UnitRef.symbol/name, лічильник використань).
+ * ⛔ Symbol, name and "Where used" — only with the right `Uom.EditCatalog`:
+ * `GET /units/{id}` and `GET /units/{id}/usage` require exactly it
+ * (`UnitUsageHandler`, `GetUnitHandler`). Without the right these parts are NOT drawn
+ * (`D15-06`), rather than showing a refusal: a person without the right broke nothing.
+ * The `GET /units` list does not return symbol and name — a TODO contract in the
+ * readiness letter (UnitRef.symbol/name, usage counter).
  */
 export default function UnitDetailBody({
   unit,
@@ -68,8 +68,8 @@ export default function UnitDetailBody({
     { label: t('units.baseUnit'), value: isBase ? `${unit.code} (${t('units.base')})` : (baseCode ?? '') },
   );
 
-  // ⚠ «1 t = 1 000 kg» — формула з рядків сервера, без арифметики на клієнті:
-  // множник і є відповіддю, а зсув дописується окремо (лише температура).
+  // ⚠ "1 t = 1 000 kg" — a formula from server strings, without arithmetic on the client:
+  // the multiplier is the answer, and the offset is appended separately (temperature only).
   if (!isBase && baseCode !== null) {
     items.push({
       label: t('units.conversion'),

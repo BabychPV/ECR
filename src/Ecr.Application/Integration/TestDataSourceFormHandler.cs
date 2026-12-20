@@ -105,7 +105,7 @@ public sealed partial class TestDataSourceFormHandler(
 
         if (!DataSource.SupportsUserPassword(form.Transport))
         {
-            throw ListDataSourcesHandler.Invalid(TransportKey, "З тіла форми перевіряються лише PiSqlClient і Sql.");
+            throw ListDataSourcesHandler.Invalid(TransportKey, "Only PiSqlClient and Sql are checked from the form body.");
         }
 
         // L7: невідомий режим входу — відмова, а не «Windows за замовчуванням».

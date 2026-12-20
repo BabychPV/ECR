@@ -10,27 +10,27 @@ import { problemText } from './problemText';
 import './FormModal.css';
 
 /**
- * Оболонка діалогу з формою (G1, AC-1/AC-3 картки `integ-fx-ui-dialogs-fields`). Ті самі пропи, що в `Modal`, тож
- * заміна — один імпорт; додає:
- * - `Enter` у полі = основна дія (`dialogEnter.ts`; textarea — `Ctrl+Enter`);
- * - `Esc`, фон, хрестик із НЕзбереженим введеним → «Відкинути зміни?» (`dialogGuard.tsx`);
- * - висоту, що не зменшується, поки діалог відкритий: зниклий банер-підказка не тягне футер угору з-під курсора
- *   (B-02, «Save їде з-під курсора»);
- * - липкий футер `DialogFooter`: кнопки видно на 1366×768, навіть коли форма довша за екран (B-04, B-05).
+ * Form dialog shell (G1, AC-1/AC-3 of card `integ-fx-ui-dialogs-fields`). The same props as `Modal`, so
+ * replacing it is one import; adds:
+ * - `Enter` in a field = the primary action (`dialogEnter.ts`; textarea - `Ctrl+Enter`);
+ * - `Esc`, backdrop, close icon with UNSAVED input → «Discard changes?» (`dialogGuard.tsx`);
+ * - a height that does not shrink while the dialog is open: a vanished hint banner does not pull the footer up from under the cursor
+ *   (B-02, «Save slides out from under the cursor»);
+ * - a sticky `DialogFooter`: buttons are visible at 1366×768 even when the form is longer than the screen (B-04, B-05).
  *
- * ⚠ Висота — лише вгору і лише поки відкрито: діалог, що виріс (з'явилась помилка), не стрибає назад, коли вона
- * зникає; наступне відкриття міряє заново. Межа — висота екрана (`--modal-y-offset` Mantine), далі тіло прокручується.
+ * ⚠ Height only grows and only while open: a dialog that grew (an error appeared) does not jump back when it
+ * disappears; the next opening measures anew. The limit is the screen height (Mantine's `--modal-y-offset`), beyond that the body scrolls.
  */
 export type FormModalProps = ModalProps & {
-  /** Точна ознака незбереженого; без неї — «було введення в поля після відкриття». */
+  /** The exact unsaved flag; without it - «there was input in the fields after opening». */
   readonly dirty?: boolean | undefined;
 
-  /** `false` — без питання «Відкинути зміни?» (діалог без власних даних або зі своїм питанням, як `Wizard`). */
+  /** `false` - without the «Discard changes?» question (a dialog without own data or with its own question, like `Wizard`). */
   readonly guard?: boolean | undefined;
 
   /**
-   * ✎ fx-dialogs-lows (AC-2): зміна значення скидає «висоту лише вгору» — діалог може стиснутись, коли майстер перейшов
-   * на коротший крок. Без пропа висота, як і доти, не зменшується, поки діалог відкритий.
+   * ✎ fx-dialogs-lows (AC-2): a change of the value resets «height only grows» - the dialog may shrink when the wizard moved
+   * to a shorter step. Without the prop the height, as before, does not shrink while the dialog is open.
    */
   readonly resetKey?: string | number | undefined;
 };
@@ -44,8 +44,8 @@ export function FormModal({ dirty, guard = true, resetKey, onClose, opened, chil
   const given = (typeof classNames === 'object' && classNames !== null ? classNames : {}) as Record<string, unknown>;
 
   /*
-   * ⛔ Зворотний `ref`, а не ефект на `opened`: вміст `Modal` монтується на наступному кадрі переходу, тож ефект на
-   * відкриття ще не бачив би вузла. Прибирання (React 19) знімає спостерігача й мінімальну висоту.
+   * ⛔ A callback `ref`, not an effect on `opened`: the `Modal` content mounts on the next frame of the transition, so an effect on
+   * opening would not yet see the node. Cleanup (React 19) removes the observer and the min-height.
    */
   const ratchet = useCallback((node: HTMLDivElement | null) => {
     if (node === null) return undefined;
@@ -54,7 +54,7 @@ export function FormModal({ dirty, guard = true, resetKey, onClose, opened, chil
 
     let highest = 0;
     const observer = new ResizeObserver(() => {
-      // ⚠ `offsetHeight`, а не `getBoundingClientRect`: перехід відкриття масштабує вікно (`pop`).
+      // ⚠ `offsetHeight`, not `getBoundingClientRect`: the opening transition scales the window (`pop`).
       const height = content.offsetHeight;
       if (height <= highest) return;
       highest = height;
@@ -97,8 +97,8 @@ export function FormModal({ dirty, guard = true, resetKey, onClose, opened, chil
 }
 
 /**
- * Рядок кнопок діалогу: праворуч, основна — остання. У `FormModal` (і `ResizableModal`) — липкий унизу видимої
- * області й притиснутий до низу вікна; поза діалогом — звичайний `Group`.
+ * The dialog button row: on the right, the primary one last. In `FormModal` (and `ResizableModal`) - sticky at the bottom of the visible
+ * area and pushed to the bottom of the window; outside a dialog - an ordinary `Group`.
  */
 export type DialogFooterProps = GroupProps & { readonly children: ReactNode };
 
@@ -110,26 +110,26 @@ export function DialogFooter({ children, ...rest }: DialogFooterProps): JSX.Elem
   );
 }
 
-// ⚠ `DisabledReason` і `fieldProblem` живуть тут, а не окремими модулями: кожен окремий чанк — ще одне ім'я в карті
-// залежностей точки входу, а маршрути на межі бюджету D-132 (`DocumentPage` — у сотні байтів).
+// ⚠ `DisabledReason` and `fieldProblem` live here, not as separate modules: every separate chunk is one more name in the entry point's
+// dependency map, and routes are at the edge of the D-132 budget (`DocumentPage` - within hundreds of bytes).
 
 /**
- * Відмова сервера, яку показують БІЛЯ ПОЛЯ форми, а не тостом (AC-2 картки `integ-fx-ui-dialogs-fields`; тестер
- * 06.12: «помилки лише тостом після Save, тост перекриває підпис» — B-03, C-03, C-05).
+ * A server refusal shown NEXT TO A FORM FIELD, not as a toast (AC-2 of card `integ-fx-ui-dialogs-fields`; tester
+ * 06.12: «errors only as a toast after Save, the toast covers the label» - B-03, C-03, C-05).
  *
- * ⚠ Лише відмови про ВВЕДЕНЕ (`400`, `409`, `422`): «немає права», збій мережі чи `500` до поля не належать і
- * лишаються тостом (`showApiError`). `field` — розширення відповіді `field` (так сервер називає хибне поле:
- * `DataSourceHandlers`, `GasCompositionService`…), `null` — сервер поля не назвав; форма тоді ставить текст під
- * головне поле.
+ * ⚠ Only refusals about INPUT (`400`, `409`, `422`): «no permission», a network failure or `500` do not belong to a field and
+ * stay as a toast (`showApiError`). `field` is the `field` response extension (how the server names the faulty field:
+ * `DataSourceHandlers`, `GasCompositionService`…), `null` - the server did not name a field; the form then puts the text under the
+ * main field.
  */
 export interface FieldProblem {
   readonly field: string | null;
   readonly message: string;
 
-  /** Стабільний код відмови (`ECR-PWD-0422`…): форма за ним вирішує, під яке поле, коли сервер поля не назвав. */
+  /** Stable refusal code (`ECR-PWD-0422`…): the form uses it to decide which field to put it under when the server did not name one. */
   readonly code: string;
 
-  /** Ключ каталогу відмови (`err.ECR-USR-0422.emailInvalid`…) — точніша адреса поля, ніж код; `null` — немає. */
+  /** Refusal catalog key (`err.ECR-USR-0422.emailInvalid`…) - a more precise field address than the code; `null` - none. */
   readonly messageKey: string | null;
 }
 
@@ -151,24 +151,24 @@ export function fieldProblem(error: unknown): FieldProblem | null {
 }
 
 /**
- * Вимкнена кнопка з поясненням «чому» (AC-2 картки `integ-fx-ui-dialogs-fields`; A-18 «Next вимкнений без
- * підказки», A-26 «Reject вимкнена при порожній причині без підказки»; `08-ux.md`: «вимкнено — з поясненням чому»).
+ * A disabled button with a «why» explanation (AC-2 of card `integ-fx-ui-dialogs-fields`; A-18 «Next disabled without
+ * a hint», A-26 «Reject disabled with an empty reason without a hint»; `08-ux.md`: «disabled - with an explanation of why»).
  *
- * ⚠ Вимкнена кнопка не отримує ні наведення, ні фокуса, тож підказку несе обгортка: вона в порядку `Tab`, доки
- * кнопка вимкнена, і зникає, щойно причина знята (`reason = null`) — увімкнена кнопка підказки «чому ні» не має.
+ * ⚠ A disabled button gets neither hover nor focus, so the hint is carried by the wrapper: it is in the `Tab` order while
+ * the button is disabled, and disappears as soon as the reason is removed (`reason = null`) - an enabled button has no «why not» hint.
  */
 export function DisabledReason({
   reason,
   children,
 }: {
-  /** Чому кнопка вимкнена (уже перекладене) або `null` — кнопка доступна. */
+  /** Why the button is disabled (already translated) or `null` - the button is available. */
   readonly reason: string | null;
   readonly children: ReactElement;
 }): JSX.Element {
   const active = reason !== null && reason.length > 0;
 
-  // ⛔ Розмітка ОДНА в обох станах: умовна обгортка перемонтовувала б кнопку при кожному перемиканні (фокус і
-  // посилання на вузол губилися б — B145-зонд `closedDialogConfirm.test.tsx` тримає саме вузол кнопки).
+  // ⛔ The markup is ONE in both states: a conditional wrapper would remount the button on every toggle (focus and
+  // node references would be lost - the B145 probe `closedDialogConfirm.test.tsx` holds exactly the button node).
   return (
     <Hint label={active ? reason : ''} focusable={active} disabled={!active}>
       <span className="ecr-disabled-reason" data-disabled-reason={active ? '' : undefined}>

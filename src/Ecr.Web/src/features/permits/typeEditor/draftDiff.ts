@@ -2,8 +2,8 @@ import type { PermitTypeColumn, PermitTypeRule, PermitTypeTable } from '../api/t
 import type { TypeDraft } from './draftTypes';
 
 /*
- * Порівняння робочої копії з тим, що збережено на сервері (Permits, PM-08b): звідси «N unsaved
- * changes» у шапці й «чи є що зберігати». Чисте, без React.
+ * Comparison of the working copy with what is saved on the server (Permits, PM-08b): the source of "N unsaved
+ * changes" in the header and "is there anything to save". Pure, without React.
  */
 
 function sortKeys(_key: string, value: unknown): unknown {
@@ -16,7 +16,7 @@ function canon(value: unknown): string {
   return JSON.stringify(value, sortKeys);
 }
 
-/** Чи дві копії однакові за змістом (порядок ключів обʼєктів не важить, порядок масивів — важить). */
+/** /** Whether two copies are identical in content (the order of object keys does not matter, the order of arrays does). */
 export function sameDraft(a: TypeDraft, b: TypeDraft): boolean {
   return canon(a) === canon(b);
 }
@@ -67,8 +67,8 @@ function countTables(before: readonly PermitTypeTable[], after: readonly PermitT
 }
 
 /**
- * Скільки окремих правок між збереженим і поточним: додана/видалена/змінена таблиця, стовпець чи
- * перевірка — по одній; зміна порядку стовпців таблиці — одна. Нуль — копії однакові.
+ * How many separate edits between saved and current: an added/deleted/changed table, column or
+ * check — one each; a change of column order within a table — one. Zero — the copies are identical.
  */
 export function countChanges(saved: TypeDraft, current: TypeDraft): number {
   let count = 0;

@@ -1,14 +1,14 @@
 import { useSyncExternalStore, type JSX } from 'react';
 
 /**
- * ✎ perf-live-doc96 (бюджет маршруту D-132): пункти меню «More» документа (журнал, номер справи, перенос версії, доступ до
- * редагування, видалення) публікує лінивий `DocumentMenuActionsHost`, а читає рядок дій (`DocumentActionBar`, теж лінивий).
- * Сторінка документа цього сховища НЕ читає: інакше кожна публікація перемальовувала б її разом із хостом — по колу.
+ * ✎ perf-live-doc96 (route budget D-132): the document's "More" menu items (journal, case number, version transfer, edit
+ * access, delete) are published by the lazy `DocumentMenuActionsHost` and read by the action row (`DocumentActionBar`, also lazy).
+ * The document page does NOT read this store: otherwise every publication would re-render it together with the host — in a loop.
  *
- * ⛔ CI 48158453094 («Тести клієнта», воркер помер на `DocumentPage.yearCalcIssues`): хост публікує НОВІ елементи на кожен
- * свій рендер, і будити рядок дій щоразу — це коло «хост → рядок дій → … → хост», що їло CPU й купу без кінця. Тому
- * читачів будить лише зміна ВИДИМОГО (ключ, тип і прості пропси кожного пункту); свіжі замикання читач бере при
- * будь-якому своєму рендері — сховище завжди віддає останні опубліковані елементи.
+ * ⛔ CI 48158453094 ("Client tests", the worker died on `DocumentPage.yearCalcIssues`): the host publishes NEW elements on each
+ * of its renders, and waking the action row every time is a "host → action row → … → host" loop that ate CPU and heap endlessly. So
+ * readers are woken only by a change of the VISIBLE (key, type and simple props of each item); the reader takes fresh closures on
+ * any render of its own — the store always returns the latest published elements.
  */
 type Items = readonly (JSX.Element | null)[];
 
@@ -27,7 +27,7 @@ function typeName(type: unknown): string {
   return '?';
 }
 
-/** Видиме пункту: ключ, тип і прості пропси (рядки, числа, булеві; текст пункту — `children`-рядок). Функції — ні. */
+/** Visible part of an item: key, type and simple props (strings, numbers, booleans; item text — a `children` string). Functions — no. */
 function visibleOf(item: JSX.Element | null): string {
   if (item === null) return '-';
   const props = (item.props ?? {}) as Record<string, unknown>;
@@ -42,7 +42,7 @@ function visibleOf(item: JSX.Element | null): string {
   return `${String(item.key)}:${typeName(item.type)}{${simple.join(',')}}`;
 }
 
-/** Хост публікує свої пункти (нові елементи на кожен свій рендер); `null` — хост пішов. */
+/** The host publishes its items (new elements on each of its renders); `null` — the host is gone. */
 export function publishDocumentMenuItems(items: Items | null): void {
   current = items ?? empty;
   const next = current.map(visibleOf).join('|');
@@ -57,7 +57,7 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-/** Пункти меню «More» від хоста; поки він не завантажився — порожньо. */
+/** "More" menu items from the host; while it has not loaded — empty. */
 export function useDocumentMenuItems(): Items {
   useSyncExternalStore(subscribe, () => version, () => 0);
   return current;

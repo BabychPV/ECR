@@ -1,18 +1,18 @@
-/** Стан типу дозволу в DTO (`PermitTypeDto.status` / `PermitTypeListItemDto.status`). */
+/** Permit type state in the DTO (`PermitTypeDto.status` / `PermitTypeListItemDto.status`). */
 export const PermitTypeStatus = { Draft: 'Draft', Published: 'Published' } as const;
 
 /**
- * Тип ніколи не публікувався (`status = Draft`). Саме так сервер вирішує, чи можна видалити тип
- * (`DeletePermitTypeHandler`: не `Draft` → `ECR-PRM-4094`).
+ * The type was never published (`status = Draft`). This is how the server decides whether a type can be deleted
+ * (`DeletePermitTypeHandler`: not `Draft` → `ECR-PRM-4094`).
  *
- * ⛔ Не `version === 0`: для ніколи не опублікованого типу сервер віддає `version = 1` (майбутня перша),
- * тож номер версії не відрізняє чернетку від опублікованого.
+ * ⛔ Not `version === 0`: for a never-published type the server returns `version = 1` (the future first),
+ * so the version number does not distinguish a draft from a published one.
  */
 export function isNeverPublished(type: { readonly status: string }): boolean {
   return type.status === PermitTypeStatus.Draft;
 }
 
-/** Тип має опубліковану версію (відкрита чернетка нової версії статусу не змінює: лишається `Published`). */
+/** The type has a published version (an open draft of a new version does not change the status: it stays `Published`). */
 export function hasPublishedVersion(type: { readonly status: string }): boolean {
   return type.status === PermitTypeStatus.Published;
 }

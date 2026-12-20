@@ -10,25 +10,25 @@ import { testTheme } from '@/test/render';
 import { SearchLauncher } from '@/features/search/SearchLauncher';
 
 /**
- * Командна палітра з пошуком даних (BE-19): стани, групи, клавіатура, фокус.
+ * Command palette with data search (BE-19): states, groups, keyboard, focus.
  *
- * ⚠ Монтується через справжній `SearchLauncher` — тобто разом із лінивим
- * `import()` палітри, а не в обхід нього.
+ * ⚠ Mounted through the real `SearchLauncher` — that is, together with the lazy
+ * `import()` of the palette, not bypassing it.
  *
- * ⚠ Очікувані написи беруться тим самим `t()`, що й у компоненті: каталогу
- * в тесті немає, тож обидві сторони бачать `⟦ключ⟧`, і тест не залежить від
- * перекладу.
+ * ⚠ Expected labels are taken by the same `t()` as in the component: there is no
+ * catalog in the test, so both sides see `⟦key⟧`, and the test does not depend on
+ * the translation.
  *
- * ⛔ Модуль палітри прогрівається в `beforeAll`. Без цього ПЕРШИЙ тест файлу
- * платив за холодний `import()` усього графа палітри (`Modal`, `Combobox`,
- * `useRateLimitedSearch`…) усередині типової 1 с `findByRole('combobox')`.
- * Заміряно (2026-09-21): холодний імпорт — 180–260 мс у спокої й 1608 мс під
- * навантаженням, тобто довше за весь бюджет `findBy*`; повний `npm test` під
- * навантаженням падав тут 3 рази з 8, завжди на першому тесті й завжди
- * «Unable to find role="combobox"». Прогрів не обходить лінивість: палітра
- * й далі монтується через `lazy()` + `Suspense` справжнього `SearchLauncher`,
- * просто модуль уже обчислено. Те, що до першого відкриття він НЕ
- * обчислюється, стереже окремий `SearchLauncher.lazy.test.tsx`.
+ * ⛔ The palette module is warmed up in `beforeAll`. Without it the FIRST test of the file
+ * paid for the cold `import()` of the whole palette graph (`Modal`, `Combobox`,
+ * `useRateLimitedSearch`…) within the default 1 s `findByRole('combobox')`.
+ * Measured (2026-09-21): cold import — 180–260 ms at rest and 1608 ms under
+ * load, i.e. longer than the whole `findBy*` budget; the full `npm test` under
+ * load failed here 3 times out of 8, always on the first test and always with
+ * «Unable to find role="combobox"». The warm-up does not bypass laziness: the palette
+ * is still mounted through `lazy()` + `Suspense` of the real `SearchLauncher`,
+ * the module is just already evaluated. That it is NOT evaluated before the first
+ * opening is guarded by a separate `SearchLauncher.lazy.test.tsx`.
  */
 
 beforeAll(async () => {
@@ -51,7 +51,7 @@ function json(body: unknown): Response {
   });
 }
 
-/** Підміняє мережу; повертає запити до `/api/v1/search` у порядку надходження. */
+/** Replaces the network; returns requests to `/api/v1/search` in order of arrival. */
 function serve(reply: Reply): { terms: () => string[] } {
   const terms: string[] = [];
 
@@ -133,7 +133,7 @@ describe('палітра: пошук даних', () => {
 
     await user.type(input, 'Pe');
 
-    // Запит уже в мережі, відповіді ще немає.
+    // The request is already on the network, no response yet.
     await waitFor(() => expect(net.terms()).toEqual(['Pe']));
     expect(screen.getByRole('status').textContent).toBe(t('common.loading'));
     release(json([]));
@@ -197,7 +197,7 @@ describe('палітра: пошук даних', () => {
     expect(first.getAttribute('aria-selected')).toBe('true');
     expect(input.getAttribute('aria-activedescendant')).toBe(first.id);
 
-    // Вгору з першого — на останній (довідник), вниз з останнього — на перший.
+    // Up from the first — to the last (registry), down from the last — to the first.
     await user.keyboard('{ArrowUp}');
     expect(screen.getByRole('option', { name: /Fuel types/ }).getAttribute('aria-selected')).toBe(
       'true',
@@ -205,7 +205,7 @@ describe('палітра: пошук даних', () => {
     await user.keyboard('{ArrowDown}');
     expect(first.getAttribute('aria-selected')).toBe('true');
 
-    // Документ, документ → шаблон.
+    // Document, document → template.
     await user.keyboard('{ArrowDown}{ArrowDown}');
     const template = screen.getByRole('option', { name: /Emissions/ });
     expect(template.getAttribute('aria-selected')).toBe('true');
@@ -217,8 +217,8 @@ describe('палітра: пошук даних', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
-  // a11y (WCAG 2.4.11): фокус лишається в полі, тож прокрутку до активного
-  // пункту робить палітра — інакше стрілка вниз виводила виділення з виду.
+  // a11y (WCAG 2.4.11): focus stays in the field, so the palette scrolls to the active
+  // item — otherwise the down arrow moved the selection out of view.
   it('стрілка прокручує список до активного пункту', async () => {
     const scrolled: string[] = [];
     Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
@@ -271,8 +271,8 @@ describe('палітра: пошук даних', () => {
 describe('палітра: область результатів досяжна з клавіатури (batch-2-a, дефект 6)', () => {
   it('Tab із поля пошуку веде в область прокрутки — axe scrollable-region-focusable', async () => {
     /*
-     * ⛔ Мутаційний доказ: приберіть `tabIndex={0}` з `.ecr-palette-body` — варіанти мають
-     * `tabIndex={-1}`, тож Tab проскакує область, і обидва твердження падають.
+     * ⛔ Mutation proof: remove `tabIndex={0}` from `.ecr-palette-body` — the options have
+     * `tabIndex={-1}`, so Tab skips the area, and both assertions fail.
      */
     serve(() => json(Hits));
     mount();

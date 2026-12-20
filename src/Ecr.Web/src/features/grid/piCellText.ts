@@ -5,11 +5,11 @@ import { manualCellOf, type FormulaManualCell } from './formulaOverride';
 import { isPiManual, piSourceOf, type OverrideKind, type PiSourceCell } from './piCells';
 
 /**
- * ✎ D-603 (крок 7): тексти PI-комірок сітки — ЛІНИВИЙ модуль (`piCells.ts: loadPiText`), щоб не важчав чанк сітки.
- * ⚠ Кожен ключ — літералом: сторож каталогу розбирає лише так.
+ * ✎ D-603 (step 7): the texts of the grid's PI cells are a LAZY module (`piCells.ts: loadPiText`), so that the grid chunk does not get heavier.
+ * ⚠ Each key as a literal: the catalog guard parses only that way.
  */
 
-/** Назва згортки словами. */
+/** Name of the roll-up in words. */
 export function aggregationLabel(kind: string): string {
   switch (kind) {
     case 'Sum':
@@ -33,7 +33,7 @@ export function aggregationLabel(kind: string): string {
   }
 }
 
-/** Значення PI (decimal рядком) мовою інтерфейсу; нечислове — як є. */
+/** PI value (decimal as a string) in the interface language; non-numeric — as is. */
 function piNumber(value: string): string {
   const number = Number(value);
 
@@ -41,8 +41,8 @@ function piNumber(value: string): string {
 }
 
 /**
- * Підказка прив'язаної комірки: «Значення з PI: x (згортка, проміжок від – до, оновлено коли)», покриття — якщо відоме.
- * Значення ще немає — так і сказано (а не порожнеча без пояснення).
+ * Hint of a bound cell: "Value from PI: x (roll-up, interval from – to, updated when)", coverage — if known.
+ * No value yet — it says so (not an emptiness without explanation).
  */
 export function piSourceHint(source: PiSourceCell): string {
   const aggregation = aggregationLabel(source.aggregation);
@@ -59,7 +59,7 @@ export function piSourceHint(source: PiSourceCell): string {
   return source.percentGood === null ? hint : `${hint} ${t('grid.pi.coverage', { percent: piNumber(source.percentGood) })}`;
 }
 
-/** Підказка ручної комірки замість PI: «Ручне значення замість PI: причина, хто, коли». */
+/** Hint of a manual cell instead of PI: "Manual value instead of PI: reason, who, when". */
 export function piManualHint(cell: FormulaManualCell): string {
   return t('grid.pi.manualHint', {
     reason: cell.reason,
@@ -68,14 +68,14 @@ export function piManualHint(cell: FormulaManualCell): string {
   });
 }
 
-/** Підпис кнопки повернення для PI («Повернути значення з PI») і змішаного набору («обчислені значення»). */
+/** Label of the revert button for PI ("Revert to the PI value") and for a mixed set ("computed values"). */
 export function piRestoreLabel(kind: Exclude<OverrideKind, 'Formula'>, count: number): string {
   if (kind === 'Mixed') return t('grid.pi.restoreMixed', { count });
 
   return count > 1 ? t('grid.pi.restoreMany', { count }) : t('grid.pi.restore');
 }
 
-/** Комірка «з PI»: діюча прив'язка або ручне значення замість PI (позначка лишається й після зняття прив'язки). */
+/** A "from PI" cell: an active binding or a manual value instead of PI (the mark stays even after the binding is removed). */
 export function isPiCell(
   slice: Pick<TableSliceDto, 'sourceCells' | 'formulaOverride'>,
   rowKey: string,
@@ -84,7 +84,7 @@ export function isPiCell(
   return piSourceOf(slice, rowKey, columnCode) !== null || isPiManual(manualCellOf(slice, rowKey, columnCode));
 }
 
-/** Що замінює ручне значення в наборі комірок: лише формули, лише PI чи і те, і те. */
+/** What a manual value replaces in a set of cells: only formulas, only PI, or both. */
 export function overrideKindOf(
   slice: Pick<TableSliceDto, 'sourceCells' | 'formulaOverride'>,
   cells: readonly { rowKey: string; columnCode: string }[],

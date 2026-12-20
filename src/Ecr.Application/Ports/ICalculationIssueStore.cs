@@ -2,23 +2,23 @@
 namespace Ecr.Application.Ports;
 
 /// <summary>
-/// Поточні проблеми розрахунку (<c>calc.CalculationIssue</c>, AN-69): запис при завершенні прогону і читання для аркуша.
+/// Current calculation issues (<c>calc.CalculationIssue</c>, AN-69): written when a run completes and read for the sheet.
 /// </summary>
 /// <remarks>
-/// ⛔ Зберігаються ЛИШЕ поточні проблеми (рішення людини 28.10: лише останній результат): прохід
-/// (документ × період × таблиця × копія) замінює свої попередні рядки, а не додає до них.
+/// ⛔ ONLY the current issues are stored (human decision 28.10: only the latest result): a pass
+/// (document × period × table × copy) replaces its previous rows rather than adding to them.
 /// </remarks>
 public interface ICalculationIssueStore
 {
-    /// <summary>Вид проблеми «рядок без правила методології».</summary>
+    /// <summary>Issue kind "row without a methodology rule".</summary>
     public const string NoMatchingRule = "NoMatchingRule";
 
-    /// <summary>Вид проблеми «рядок відхилено правилом категорії» (L2-6): правило закрило рядок, ключа категорії немає.</summary>
+    /// <summary>Issue kind "row rejected by a category rule" (L2-6): the rule closed the row, but there is no category key.</summary>
     public const string CategoryRuleRejected = "CategoryRuleRejected";
 
     /// <summary>
-    /// Вид проблеми «рядок без значення» (AN-164): правило закрило рядок, але формулам бракує аргументів (немає комірки
-    /// чи вона порожня) — жодного результату. Колонки, які треба заповнити, виводить читання.
+    /// Issue kind "row without a value" (AN-164): the rule closed the row, but the formulas lack arguments (the cell is missing
+    /// or empty) — no result at all. The columns that need to be filled are derived by the read.
     /// </summary>
     public const string MissingInputs = "MissingInputs";
 
@@ -29,27 +29,27 @@ public interface ICalculationIssueStore
     public const string StepError = "StepError";
 
     /// <summary>
-    /// Вид проблеми «рядки відсіяно фільтром активності» (B66, D-425): один підсумок на таблицю з кількістю рядків.
+    /// Issue kind "rows filtered out by the activity filter" (B66, D-425): one summary per table with the row count.
     /// </summary>
     public const string RowInactive = "RowInactive";
 
     /// <summary>
-    /// Скільки проблем на таблицю зберігає один прохід; решта відсікається. Підсумок <see cref="RowInactive"/> (один на
-    /// таблицю) у стелю не входить і не відсікається (B66).
+    /// How many issues per table a single pass stores; the rest are cut off. The <see cref="RowInactive"/> summary (one per
+    /// table) does not count toward the ceiling and is not cut off (B66).
     /// </summary>
     public const int MaxPerTable = 1000;
 
     /// <summary>
     /// Замінює проблеми таблиць, які прохід прогону <paramref name="calculationRunId"/> перерахував.
     /// </summary>
-    /// <param name="calculationRunId">Прогін; його період — ключ проходу.</param>
-    /// <param name="evaluatedTableInstanceIds">Екземпляри таблиць, чиї рядки зіставлено з правилами (навіть без проблем).</param>
-    /// <param name="issues">Рядки без правила; їхні таблиці входять до <paramref name="evaluatedTableInstanceIds"/>.</param>
-    /// <param name="ct">Токен скасування.</param>
-    /// <returns>Скільки проблем відсічено стелею <see cref="MaxPerTable"/>.</returns>
+    /// <param name="calculationRunId">Run; its period is the pass key.</param>
+    /// <param name="evaluatedTableInstanceIds">Table instances whose rows were matched against rules (even without issues).</param>
+    /// <param name="issues">Rows without a rule; their tables are included in <paramref name="evaluatedTableInstanceIds"/>.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>How many issues were cut off by the <see cref="MaxPerTable"/> ceiling.</returns>
     /// <remarks>
-    /// Виконується в транзакції викликача (разом з перемиканням актуальності прогону): відкат не лишає напівзаміни.
-    /// Старі рядки видаляються одразу; нові лише додаються в контекст - їх зберігає викликач своїм <c>SaveChanges</c>.
+    /// Runs in the caller's transaction (together with switching the run's currency): a rollback leaves no half-replacement.
+    /// Old rows are deleted immediately; new ones are only added to the context — the caller saves them with its own <c>SaveChanges</c>.
     /// </remarks>
     public Task<int> ReplaceAsync(
         long calculationRunId,
@@ -58,28 +58,28 @@ public interface ICalculationIssueStore
         CancellationToken ct);
 
     /// <summary>
-    /// Видаляє поточні проблеми таблиць, у яких немає жодної активної прив'язки методики (AN-160).
+    /// Deletes the current issues of tables that have no active methodology binding (AN-160).
     /// </summary>
-    /// <param name="documentId">Лише цей документ; <c>null</c> - усі.</param>
-    /// <param name="periodKey">Лише цей період; <c>null</c> - усі.</param>
-    /// <param name="tableDefIds">Лише ці таблиці шаблону; <c>null</c> - усі; порожній набір - нічого.</param>
-    /// <param name="ct">Токен скасування.</param>
-    /// <returns>Скільки рядків видалено.</returns>
+    /// <param name="documentId">Only this document; <c>null</c> - all.</param>
+    /// <param name="periodKey">Only this period; <c>null</c> - all.</param>
+    /// <param name="tableDefIds">Only these template tables; <c>null</c> - all; an empty set - nothing.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>How many rows were deleted.</returns>
     /// <remarks>
-    /// Ідемпотентно й набором; виконується одразу, у транзакції викликача. Рядки таблиць, що мають хоч одну активну
-    /// прив'язку, не чіпає.
+    /// Idempotent and set-based; runs immediately, in the caller's transaction. Rows of tables that have at least one active
+    /// binding are not touched.
     /// </remarks>
     public Task<int> DeleteForUnboundTablesAsync(
         long? documentId, int? periodKey, IReadOnlyCollection<int>? tableDefIds, CancellationToken ct);
 
     /// <summary>
-    /// ✎ P-1124: проблеми, які прогін <paramref name="calculationRunId"/> НЕ перерахував (перенесені аркуші області, пропущені
-    /// подані/затверджені), переходять на нього з прогонів, які перемикання щойно зняло з актуальності.
+    /// ✎ P-1124: issues that run <paramref name="calculationRunId"/> did NOT recalculate (carried-over area sheets, skipped
+    /// submitted/approved ones) move to it from the runs that the switch has just made non-current.
     /// </summary>
-    /// <param name="calculationRunId">Новий актуальний прогін.</param>
-    /// <param name="supersededRunIds">Прогони, які перемикання зняло з актуальності.</param>
-    /// <param name="ct">Токен скасування.</param>
-    /// <returns>Скільки проблем перенесено.</returns>
+    /// <param name="calculationRunId">The new current run.</param>
+    /// <param name="supersededRunIds">Runs that the switch made non-current.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>How many issues were carried over.</returns>
     /// <remarks>
     /// ⛔ Проблема живе не довше за свій прогін (<c>FK_CIssue_Run</c>; прибирання прогону видаляє і його проблеми), а знятий
     /// з актуальності прогін прибирається одразу після коміту (D-560). Без переносу поточна проблема неперерахованої таблиці
@@ -101,10 +101,10 @@ public interface ICalculationIssueStore
         long documentId, int periodKey, long? sheetCopyId, CancellationToken ct);
 
     /// <summary>
-    /// ⚡ b31 issues-sql: проблеми кількох періодів ОДНИМ запитом (відповідь «за рік»: раніше — запит на місяць). Для кожного
-    /// переданого періоду — той самий перелік і порядок, що й <see cref="ListAsync"/>; період без проблем — порожній перелік.
+    /// ⚡ b31 issues-sql: issues of several periods in ONE query (the "by year" response: previously one query per month). For each
+    /// requested period — the same list and order as <see cref="ListAsync"/>; a period without issues — an empty list.
     /// </summary>
-    /// <remarks>Реалізація за замовчуванням — по запиту на період (тестові двійники).</remarks>
+    /// <remarks>The default implementation issues one query per period (test doubles).</remarks>
     public async Task<IReadOnlyDictionary<int, IReadOnlyList<CalculationIssueRow>>> ListForPeriodsAsync(
         long documentId, IReadOnlyCollection<int> periodKeys, long? sheetCopyId, CancellationToken ct)
     {

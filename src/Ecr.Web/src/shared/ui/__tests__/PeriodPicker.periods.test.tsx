@@ -4,8 +4,8 @@ import { PeriodPicker } from '@/shared/ui/PeriodPicker';
 import { renderWithMantine } from '@/test/render';
 
 /**
- * PERIODNAV: стрілка ‹ › ходить по ПЕРІОДАХ ПРОЄКТУ й вимикається на першому/останньому
- * (раніше з грудня 2026 вела в 202701, якого в проєкті немає -> `ECR-PRD-0422` і глухий кут).
+ * PERIODNAV: the ‹ › arrow walks over PROJECT PERIODS and is disabled at the first/last one
+ * (earlier from December 2026 it led to 202701, which does not exist in the project -> `ECR-PRD-0422` and a dead end).
  */
 
 afterEach(() => {
@@ -22,7 +22,7 @@ describe('PeriodPicker: періоди проєкту', () => {
     const onChange = vi.fn();
     renderWithMantine(<PeriodPicker value={202612} onChange={onChange} periods={project} />);
 
-    // ⛔ Мутація «ігнорувати periods» дає 202701 і кнопка активна.
+    // ⛔ The mutation «ignore periods» gives 202701 and the button is active.
     expect(next().disabled).toBe(true);
     expect(previous().disabled).toBe(false);
     fireEvent.click(next());

@@ -4,15 +4,15 @@ import { siteUntilText } from '@/shared/siteMoment';
 import { zoneCityName } from './zoneCityName';
 
 /**
- * Причина структурної зміни (`StructureChange.ChangeReason`) мовою інтерфейсу.
+ * The structural change reason (`StructureChange.ChangeReason`) in the interface language.
  *
- * ⛔ Зміни налаштувань збору (`IntegrationConfigAudit.Reason`) пишуть причину КОНВЕРТОМ
- * `{"k":"integrationAudit.…","p":{…}}`: у момент запису мова читача невідома, а готова
- * українська фраза на англійському інтерфейсі — P3 живого проходу екрана джерел.
+ * ⛔ Collection settings changes (`IntegrationConfigAudit.Reason`) write the reason as an ENVELOPE
+ * `{"k":"integrationAudit.…","p":{…}}`: at write time the reader's language is unknown, and a ready
+ * Ukrainian phrase in the English interface was P3 of the live pass of the sources screen.
  *
- * ⚠ Рядок, що не є конвертом (старі записи, причина, введена людиною), і конверт із
- * невідомим ключем повертаються як є: сирий рядок чесніший за вгаданий переклад.
- * Ключі — ЛІТЕРАЛАМИ, щоб сторож `EndpointCoverageTests` звіряв кожен із `09-seed.sql`.
+ * ⚠ A string that is not an envelope (old records, a reason typed by a person) and an envelope with an
+ * unknown key are returned as is: a raw string is more honest than a guessed translation.
+ * Keys — as LITERALS, so that the guard `EndpointCoverageTests` checks each against `09-seed.sql`.
  */
 export function structureChangeReasonText(raw: string): string {
   if (!raw.startsWith('{')) return raw;
@@ -34,8 +34,8 @@ export function structureChangeReasonText(raw: string): string {
 }
 
 /**
- * ✎ debt-1109 F13 (P3 A): пояс майданчика з конверта причини (`p.zone`, журнал «Reopen») — у ньому показується й
- * стовпець часу запису, щоб «коли» і «до …» стояли в одному часі. Немає конверта чи поля — `null` (пояс читача).
+ * ✎ debt-1109 F13 (P3 A): the site zone from the reason envelope (`p.zone`, the «Reopen» journal) — the record time
+ * column is shown in it too, so that «when» and «until …» stand in the same time. No envelope or field — `null` (the reader's zone).
  */
 export function structureChangeReasonZone(raw: string | null | undefined): string | null {
   if (raw === null || raw === undefined || !raw.startsWith('{')) return null;
@@ -75,7 +75,7 @@ function render(key: string, params: Record<string, string>): string | null {
       return t('integrationAudit.rowWindowChanged', params);
     case 'integrationAudit.rowWindowDeleted':
       return t('integrationAudit.rowWindowDeleted', params);
-    // D-603: прив'язка комірки місячної колонки до PI
+    // D-603: binding of a monthly column cell to PI
     case 'integrationAudit.cellBindingCreated':
       return t('integrationAudit.cellBindingCreated', params);
     case 'integrationAudit.cellBindingChanged':
@@ -94,15 +94,15 @@ function render(key: string, params: Record<string, string>): string | null {
       return t('integrationAudit.eventMapChanged', params);
     case 'integrationAudit.eventMapDeleted':
       return t('integrationAudit.eventMapDeleted', params);
-    // D-464: масове видалення зниклих у PI подій підтверджено вручну (`SyncSourceEventsHandler`).
+    // D-464: bulk deletion of events that vanished from PI confirmed manually (`SyncSourceEventsHandler`).
     case 'integrationAudit.sourceEventRemovalConfirmed':
       return t('integrationAudit.sourceEventRemovalConfirmed', params);
     case 'integrationAudit.registryPolicyChanged':
       return t('integrationAudit.registryPolicyChanged', params);
-    // PI-FLOW-C2: атрибут бізнес-ключа сутності збору (`SetSourceEntityKeyAttributeHandler`).
+    // PI-FLOW-C2: the business key attribute of a collection entity (`SetSourceEntityKeyAttributeHandler`).
     case 'integrationAudit.keyAttributeChanged':
       return t('integrationAudit.keyAttributeChanged', params);
-    // fx-source-entity-active-toggle: сутність збору вимкнено / ввімкнено (`SetSourceEntityActiveHandler`).
+    // fx-source-entity-active-toggle: a collection entity disabled / enabled (`SetSourceEntityActiveHandler`).
     case 'integrationAudit.sourceEntityDeactivated':
       return t('integrationAudit.sourceEntityDeactivated', params);
     case 'integrationAudit.sourceEntityActivated':
@@ -111,10 +111,10 @@ function render(key: string, params: Record<string, string>): string | null {
       return t('integrationAudit.dataSourceCreated', params);
     case 'integrationAudit.dataSourceChanged':
       return t('integrationAudit.dataSourceChanged', params);
-    // FP-7: зміна вікна дії запису довідника — скільки рядків перераховано (`SetEntryValidityHandler`).
+    // FP-7: change of a reference record validity window — how many rows were recalculated (`SetEntryValidityHandler`).
     case 'registryAudit.entryValidityRescanned':
       return t('registryAudit.entryValidityRescanned', params);
-    // ✎ fx-live-1214-texts AC-1: решта ключів сервера з каталогом — без них журнал показував сирий конверт.
+    // ✎ fx-live-1214-texts AC-1: the rest of the server keys with a catalog entry — without them the journal showed the raw envelope.
     case 'integrationAudit.sourceColumnsChanged':
       return t('integrationAudit.sourceColumnsChanged', params);
     case 'integrationAudit.sourceEntityReclassified':
@@ -137,7 +137,7 @@ function render(key: string, params: Record<string, string>): string | null {
       return t('registryAudit.naeExcelImport', params);
     case 'registryAudit.naeRootCreated':
       return t('registryAudit.naeRootCreated', params);
-    // ✎ 25.11 (мова сервера, AC-2): причини змін, які раніше писались українським текстом.
+    // ✎ 25.11 (server language, AC-2): change reasons that were previously written in Ukrainian text.
     case 'audit.reason.methodologyImported':
       return t('audit.reason.methodologyImported', params);
     case 'audit.reason.permitActivated':
@@ -148,10 +148,10 @@ function render(key: string, params: Record<string, string>): string | null {
       return t('audit.reason.permitRenewed', params);
     case 'audit.reason.projectCloned':
       return t('audit.reason.projectCloned', params);
-    // ✎ project-window (етап 5): проєкт наступного року створено переходом року (`ProjectSuccessorFactory`).
+    // ✎ project-window (stage 5): the next year's project was created by the year transition (`ProjectSuccessorFactory`).
     case 'audit.reason.projectRolledOver':
       return t('audit.reason.projectRolledOver', params);
-    // ✎ project-window (етап 7): позначка «заархівовано» (людиною / завданням) і повернення аркуша в очікування.
+    // ✎ project-window (stage 7): the «archived» marker (by a person / by a job) and returning a sheet to pending.
     case 'audit.reason.projectArchived':
       return t('audit.reason.projectArchived', params);
     case 'audit.reason.projectAutoArchived':
@@ -168,15 +168,15 @@ function render(key: string, params: Record<string, string>): string | null {
       return t('audit.reason.flertGasOwnedByEcr', params);
     case 'audit.reason.registryRelinked':
       return t('audit.reason.registryRelinked', params);
-    // F13-p213 (i5): місяць для одного документа — строк ISO.
-    // ✎ debt-1109 i4-P3: у часі МАЙДАНЧИКА (`zone` із конверта), як рядок вкладки Periods; старі записи без `zone` —
-    // у поясі читача, як і раніше.
+    // F13-p213 (i5): month for a single document — an ISO deadline.
+    // ✎ debt-1109 i4-P3: in SITE time (`zone` from the envelope), like the Periods tab row; old records without `zone` —
+    // in the reader's zone, as before.
     case 'document.reopen.audit.reopened': {
       const until = params['until'];
       const zone = params['zone'];
       const { zone: _zone, ...rest } = params;
-      // ✎ P-1124-4: час запису в журналі тепер у поясі ЧИТАЧА, а строк лишається часом майданчика (це строк, D-68) —
-      // тож строк несе назву поясу («… 23:59 (Atyrau)»), щоб два часи одного рядка не читалися як один.
+      // ✎ P-1124-4: the record time in the journal is now in the READER's zone, and the deadline stays in site time (it is a deadline, D-68) —
+      // so the deadline carries the zone name («… 23:59 (Atyrau)»), so that two times in one row are not read as one.
       const site = until === undefined || zone === undefined || zone.length === 0 ? null : siteUntilText(until, zone);
       return t('document.reopen.audit.reopened', {
         ...rest,
@@ -192,7 +192,7 @@ function render(key: string, params: Record<string, string>): string | null {
       return t('document.reopen.audit.closedExpired', params);
     case 'document.reopen.audit.closedReplaced':
       return t('document.reopen.audit.closedReplaced', params);
-    // i4: «Close now» на вкладці Periods — людина закрила виняток до строку.
+    // i4: «Close now» on the Periods tab — a person closed the exception before the deadline.
     case 'document.reopen.audit.closedManually':
       return t('document.reopen.audit.closedManually', params);
     default:

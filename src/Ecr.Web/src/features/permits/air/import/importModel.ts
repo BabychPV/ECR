@@ -10,21 +10,21 @@ import type {
 } from '../airTypes';
 
 /*
- * Модель майстра імпорту лімітів (NAE-план N5): чиста, без React. Тут живе все, що вирішує, чи можна рухатись далі:
- * побудова `request`, розв'язання відсутніх НАЕ, підтвердження заміни чужих дозволів, «застарілий» перегляд.
+ * Model of the limits import wizard (NAE plan N5): pure, no React. Everything that decides whether one can proceed lives here:
+ * building the `request`, resolving missing NAE, confirming replacement of other permits, the «stale» preview.
  */
 
 export type ImportStep = 'scope' | 'file' | 'mapping' | 'preview' | 'apply';
 export const ImportSteps: readonly ImportStep[] = ['scope', 'file', 'mapping', 'preview', 'apply'];
 
-/** Регіон без ділянок: код `-` (контракт). */
+/** Region without sections: code `-` (contract). */
 export const NoArea = '-';
 
 export type ResolutionChoice = 'unset' | 'skip' | 'create';
 
 export interface Resolution {
   readonly choice: ResolutionChoice;
-  /** Id вузла дерева (рядок); обов'язковий при `create`. */
+  /** Tree node id (string); required for `create`. */
   readonly createUnder: string;
 }
 
@@ -32,15 +32,15 @@ export const UnsetResolution: Resolution = { choice: 'unset', createUnder: '' };
 
 export interface ImportDraft {
   readonly file: File | null;
-  /** Значення пікера REGION (`scopeModel`): Registry — id запису, List — текст вибору, Text — введений текст. */
+  /** REGION picker value (`scopeModel`): Registry — record id, List — chosen text, Text — typed text. */
   readonly region: string;
-  /** Значення пікера AREA, так само; порожньо — без ділянки. */
+  /** AREA picker value, the same; empty — no section. */
   readonly area: string;
   readonly profileCode: string;
-  /** Редагована специфікація; `null` — працює збережений профіль як є. */
+  /** Editable specification; `null` — the saved profile works as is. */
   readonly spec: ImportSpec | null;
   readonly resolutions: Readonly<Record<string, Resolution>>;
-  /** Людина підтвердила заміну рядків ІНШИХ дозволів. */
+  /** The person confirmed replacement of rows of OTHER permits. */
   readonly confirmedReplace: boolean;
 }
 
@@ -54,12 +54,12 @@ export const EmptyDraft: ImportDraft = {
   confirmedReplace: false,
 };
 
-/** Код регіону/ділянки: без пробілів по краях, великими літерами (так їх зберігає дерево НАЕ). */
+/** Region/section code: no surrounding spaces, uppercase (as the NAE tree stores them). */
 export function normalizeCode(value: string): string {
   return value.trim().toLocaleUpperCase('en-US');
 }
 
-/** Порожня ділянка — «регіон без ділянок» (`-`). */
+/** An empty section — «region without sections» (`-`). */
 export function normalizeArea(value: string): string {
   const code = normalizeCode(value);
 
@@ -70,7 +70,7 @@ export function resolutionKey(missing: Pick<MissingReference, 'kind' | 'code'>):
   return `${missing.kind}|${missing.code}`;
 }
 
-/** Рішення людини → частина `resolutions` запиту; без вибору рядка немає. */
+/** Person's decision → part of the request `resolutions`; without a row choice there is none. */
 export function toRequestResolutions(
   missing: readonly MissingReference[],
   resolutions: Readonly<Record<string, Resolution>>,
@@ -92,7 +92,7 @@ export function toRequestResolutions(
   return out;
 }
 
-/** Відсутні, для яких рішення немає або воно неповне (`create` без вузла). */
+/** Missing ones with no decision or an incomplete one (`create` without a node). */
 export function unresolved(
   missing: readonly MissingReference[],
   resolutions: Readonly<Record<string, Resolution>>,
@@ -106,8 +106,8 @@ export function unresolved(
 }
 
 /**
- * Тіло `request`. Незбережена специфікація (`spec`) перемагає профіль. Регіон/ділянка сюди не входять: їх несуть
- * окремі поля форми (`scopeFormFields`, AIR-ON-AIR). `preview` — відбиток і рішення для `apply`; для `analyse` їх не передають.
+ * `request` body. An unsaved specification (`spec`) wins over the profile. Region/section are not part of it: they are carried by
+ * separate form fields (`scopeFormFields`, AIR-ON-AIR). `preview` — fingerprint and decisions for `apply`; for `analyse` they are not passed.
  */
 export function buildOptions(
   draft: ImportDraft,
@@ -162,7 +162,7 @@ function readable(file: File): Promise<boolean> {
   });
 }
 
-/** Крок «Файл» можна завершити: є файл `.xlsx` (область перевіряє крок «Регіон і ділянка», `scopeProblem`). */
+/** The «File» step can be completed: there is an `.xlsx` file (the scope is checked by the «Region and section» step, `scopeProblem`). */
 export function fileStepProblem(draft: ImportDraft): 'file' | 'extension' | null {
   if (draft.file === null) return 'file';
   if (!/\.xlsx$/i.test(draft.file.name)) return 'extension';
@@ -170,7 +170,7 @@ export function fileStepProblem(draft: ImportDraft): 'file' | 'extension' | null
   return null;
 }
 
-/** Власники, чиї рядки буде замінено, — `ownerKey` для `confirmedOtherOwners` (лише після підтвердження людини). */
+/** Owners whose rows will be replaced — `ownerKey` for `confirmedOtherOwners` (only after the person's confirmation). */
 export function confirmedOwnerKeys(preview: AirPreview, confirmed: boolean): readonly string[] {
   const { replace } = preview.preview;
 
@@ -179,7 +179,7 @@ export function confirmedOwnerKeys(preview: AirPreview, confirmed: boolean): rea
 
 export interface ApplyGate {
   readonly allowed: boolean;
-  /** Чого бракує (для підказки біля кнопки); порожньо, коли можна. */
+  /** What is missing (for the hint near the button); empty when allowed. */
   readonly reasons: readonly ('errors' | 'unresolved' | 'confirm' | 'stale')[];
 }
 
@@ -204,8 +204,8 @@ export function fileErrorIssues(issues: readonly ImportIssue[]): readonly Import
 }
 
 /**
- * Чи можна застосувати: сервер дозволяє (`canApply`: немає помилок), усі відсутні НАЕ розв'язані, заміна чужих
- * дозволів підтверджена, а перегляд свіжий (параметри не змінились після нього).
+ * Whether apply is possible: the server allows it (`canApply`: no errors), all missing NAE are resolved, replacement of other
+ * permits is confirmed, and the preview is fresh (parameters have not changed since it).
  *
  * ⚠ Pass 2 (07.11): «the file has errors» only for errors of the FILE. Undecided missing NAE are «unresolved»; decided ones
  * make the preview stale until it is run again. If the server still refuses (`canApply` false) with nothing else to explain it,
@@ -225,8 +225,8 @@ export function applyGate(preview: AirPreview, draft: ImportDraft, stale: boolea
 }
 
 /**
- * Підпис того, від чого залежить перегляд: файл, профіль/специфікація, регіон, ділянка, рішення. Інший підпис =
- * перегляд застарів і `apply` без нового перегляду відхилить сервер (`regPlanChanged`).
+ * Label of what the preview depends on: file, profile/specification, region, section, decisions. A different label =
+ * the preview is stale and `apply` without a new preview is rejected by the server (`regPlanChanged`).
  */
 export function previewSignature(draft: ImportDraft, missing: readonly MissingReference[]): string {
   const file = draft.file === null ? '' : `${draft.file.name}:${String(draft.file.size)}:${String(draft.file.lastModified)}`;
@@ -245,16 +245,16 @@ export function warningIssues(issues: readonly ImportIssue[]): readonly ImportIs
   return issues.filter((issue) => issue.severity === 'Warning');
 }
 
-/** Помилки першими, далі за рядком файлу: людина спершу бачить те, що блокує. */
+/** Errors first, then by file row: the person first sees what blocks. */
 export function sortIssues(issues: readonly ImportIssue[]): readonly ImportIssue[] {
   const rank = (issue: ImportIssue): number => (issue.severity === 'Error' ? 0 : 1);
 
   return [...issues].sort((a, b) => rank(a) - rank(b) || (a.row ?? 0) - (b.row ?? 0));
 }
 
-/* ───────────────────────── редактор відповідності (RegistryImportSpec) ───────────────────────── */
+/* ───────────────────────── mapping editor (RegistryImportSpec) ───────────────────────── */
 
-/** Варіанти заголовка розділяються `|`: так їх бачить і пише людина (макет). */
+/** Header variants are separated by `|`: this is how the person sees and writes them (mockup). */
 export function patternsToText(patterns: readonly string[] | undefined): string {
   return (patterns ?? []).join(' | ');
 }
@@ -270,7 +270,7 @@ export function specFields(spec: ImportSpec): readonly ImportFieldSpec[] {
   return spec.fields ?? [];
 }
 
-/** Замінює поле за індексом; решта специфікації не змінюється. */
+/** Replaces the field by index; the rest of the specification is unchanged. */
 export function withField(spec: ImportSpec, index: number, patch: Partial<ImportFieldSpec>): ImportSpec {
   const fields = specFields(spec).map((field, at) => (at === index ? { ...field, ...patch } : field));
 
@@ -371,7 +371,7 @@ export function specPending(current: ImportSpec | null, analysed: AnalysedSpec, 
   return canonical(now) !== canonical(read);
 }
 
-/** Специфікацію можна зберегти/аналізувати: у кожного поля є ім'я, імена унікальні. */
+/** The specification can be saved/analysed: every field has a name, names are unique. */
 export function specProblem(spec: ImportSpec): 'nameRequired' | 'nameDuplicate' | null {
   const seen = new Set<string>();
 
@@ -410,7 +410,7 @@ export interface ProfileSaveConflict {
   readonly kind: 'taken' | 'builtIn';
 }
 
-/** Код профілю для «Save as new»: латиниця, цифри, `_`; велика літера. */
+/** Profile code for «Save as new»: Latin letters, digits, `_`; uppercase letter. */
 export function profileCodeProblem(code: string): boolean {
   return !/^[A-Z][A-Z0-9_]{1,63}$/.test(code);
 }

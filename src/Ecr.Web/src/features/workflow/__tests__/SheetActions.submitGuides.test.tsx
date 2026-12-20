@@ -12,9 +12,9 @@ import { resetNotices } from '@/features/documents/notices/noticeStore';
 import { SheetActions, useSheetActions } from '../SheetActions';
 
 /**
- * ✎ DOCUX L9 (AC L9-1, рішення людини Q6): «Submit» із порожніми обов'язковими комірками — запиту немає й діалогу немає,
- * фокус (перехід) — на першу порожню, рамка 2 px, у рядку повідомлень «Cannot submit: N required cells empty · Go to next
- * (F8)»; заповнили все — повідомлення зникло, «Submit» знову питає підтвердження.
+ * ✎ DOCUX L9 (AC L9-1, human decision Q6): "Submit" with empty required cells — no request and no dialog,
+ * focus (navigation) goes to the first empty one, a 2 px frame, the message line shows «Cannot submit: N required cells empty · Go to next
+ * (F8)»; after everything is filled the message disappears, and "Submit" asks for confirmation again.
  */
 const CurrentUser = {
   denies: [],
@@ -160,7 +160,7 @@ describe('Submit guidance: відмова сервера через порожн
         const url = String(input);
         if (url.includes('/api/v1/me')) return json(CurrentUser);
         if (url.includes('/submit') && init?.method === 'POST') {
-          // Сервер знає й рядки, яких людина не правила: перелік після відмови їх приносить.
+          // The server knows rows the person did not edit either: the list after the refusal brings them.
           needs(2);
           return new Response(
             JSON.stringify({ status: 422, title: 't', errorCode: 'ECR-SUB-4221', messageKey: 'err.ECR-SUB-4221.validationBlocked', messages: [] }),
@@ -229,8 +229,8 @@ describe('b47: Submit недоступний, поки йде власний п�
     expect(await screen.findByRole('dialog')).toBeTruthy();
   });
 
-  // ✎ doc-head-a2 (вада 2): причина недоступності — коротко поруч із кнопкою: «Wait: recalculating N of M» (крок із calc-status),
-  // «Wait: queued, position N» у черзі; задача скінчилась — причини немає.
+  // ✎ doc-head-a2 (defect 2): the reason for unavailability — briefly next to the button: «Wait: recalculating N of M» (a step from calc-status),
+  // «Wait: queued, position N» in the queue; the job finished — no reason.
   it('waitText: «recalculating N of M» з кроку задачі; у черзі — позиція; без задачі — немає', async () => {
     function Probe(): JSX.Element {
       const model = useSheetActions({ documentId: 1, sheetDefId: 42, periodKey: 202601, state: 'Draft', lock: null });

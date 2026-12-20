@@ -10,8 +10,8 @@ import { SourceEventFrequency } from '../SourceEventFrequency';
 import { cronOfFrequency, EventFrequencies, frequencyOfCron } from '../eventFrequency';
 
 /**
- * Q-2 (людина 06.11): частота синку подій PI — налаштування в UI. Перевіряється ТІЛО запиту: розкладу немає — POST
- * увімкненого розкладу з вибраним cron; є — PUT лише cron зі збереженим станом/вікном і `If-Match` показаної версії.
+ * Q-2 (person 06.11): PI event sync frequency is a UI setting. The request BODY is checked: no schedule means POST
+ * of an enabled schedule with the chosen cron; if there is one, PUT of only the cron with the saved state/window and `If-Match` of the shown version.
  */
 
 const Strings: Record<string, string> = {

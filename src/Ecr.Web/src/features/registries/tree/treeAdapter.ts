@@ -3,17 +3,17 @@ import { localized } from '@/shared/i18n/localized';
 import type { RegistryLevel, RegistryTreeNode } from './treeApi';
 
 /**
- * Серверний вузол дерева -> вузол редактора.
+ * A server tree node -> an editor node.
  *
- * ⚠ Вузол «виведений», коли вимкнений або його вікно дійсності вже закрите (`validTo` - ПЕРШИЙ недійсний день,
- * тож `validTo <= сьогодні`). Дати - рядки `YYYY-MM-DD`, порівнюються як рядки: формат фіксований, а `Date` додав би часовий пояс.
- * Вузол, що ще не почав діяти (`validFrom` у майбутньому), НЕ виведений.
+ * ⚠ A node is "retired" when disabled or its validity window is already closed (`validTo` - the FIRST invalid day,
+ * so `validTo <= today`). Dates are `YYYY-MM-DD` strings, compared as strings: the format is fixed, while `Date` would add a time zone.
+ * A node that has not started yet (`validFrom` in the future) is NOT retired.
  */
 export function toTreeNodes(nodes: readonly RegistryTreeNode[], today: string): TreeNode[] {
   return nodes.map((node) => ({
     id: node.id,
     parentId: node.parentEntryId,
-    // NAE plan N2: джерело показується як «NaeCode · назва»; решта рівнів і довідників - лише назва.
+    // NAE plan N2: the source is shown as "NaeCode · name"; the other levels and registries - the name only.
     label: node.naeCode !== undefined && node.naeCode !== null && node.naeCode !== '' ? `${node.naeCode} · ${node.display}` : node.display,
     code: node.code,
     levelCode: node.levelCode,
@@ -24,7 +24,7 @@ export function toTreeNodes(nodes: readonly RegistryTreeNode[], today: string): 
   }));
 }
 
-/** Рівні сервера -> рівні редактора (назва мовою читача). */
+/** Server levels -> editor levels (the name in the reader's language). */
 export function toTreeLevels(levels: readonly RegistryLevel[]): TreeLevel[] {
   return [...levels]
     .sort((a, b) => a.ordinal - b.ordinal)

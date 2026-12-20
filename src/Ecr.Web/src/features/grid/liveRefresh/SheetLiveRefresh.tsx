@@ -115,11 +115,11 @@ export function useSheetLiveRefresh({ documentId, periodKey, tables }: SheetLive
   const change = changes.change;
   const banner = (
     <div className="ecr-live-host" role="status" aria-live="polite" aria-atomic="true" data-testid="sheet-live-host">
-      {/* ✎ DOCUX L7: чужий перехід стану й чужа зміна — у рядку повідомлень сторінки, не банерами. Пріоритет 5 (вище за
-          проблеми розрахунку): дані на екрані застаріли — людина має побачити це до наступної правки (RC b18).
-          ✎ e2e-stand RC b18 (liveStatus): чужий ПЕРЕХІД СТАНУ — пріоритет 4, вище за «Updated by …» (5). Правка A, помічена
-          попереднім опитуванням, публікувалась раніше з тим самим пріоритетом 5, і «Status changed by A: Submitted» ховалося за
-          «+1 more» — B не бачив, що аркуш тепер лише для читання й чекає його рішення. */}
+      {/* ✎ DOCUX L7: a foreign state transition and a foreign change go in the page message line, not as banners. Priority 5 (above
+          calculation problems): the data on screen is stale, and the person must see this before the next edit (RC b18).
+          ✎ e2e-stand RC b18 (liveStatus): a foreign STATE TRANSITION has priority 4, above "Updated by …" (5). Edit A, noticed by
+          the previous poll, was published earlier with the same priority 5, and "Status changed by A: Submitted" hid behind
+          "+1 more": B did not see that the sheet was now read-only and waiting for their decision. */}
       {status.notice !== null && (
         <NoticeSlot
           id={`live-status:${String(sheetDefId)}`}

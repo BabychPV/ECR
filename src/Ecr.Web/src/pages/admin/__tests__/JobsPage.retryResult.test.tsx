@@ -7,19 +7,19 @@ import { JobsPage } from '@/pages/admin/JobsPage';
 import { findRowOfState, openDrawerOf, rowOfState } from './jobsTestKit';
 
 /**
- * Перелік `RecentJobs` (`#/admin/jobs`): «Повторити» й посилання на файл
- * результату (`UX-09`, директива №11, T10 #40).
+ * `RecentJobs` list (`#/admin/jobs`): «Retry» and the link to the result
+ * file (`UX-09`, directive No. 11, T10 #40).
  *
- * ⛔ До цієї правки перелік показував лише «дивитись»/«скасувати» —
- * `JobRetry`/`JobResultLink` уже існували й стояли в шухляді «My tasks»
- * (`MyTasksDrawer.test.tsx`), але не в загальній таблиці задач. Той самий
- * критерій показу, ті самі компоненти `JobFacts`, той самий каталог рядків
- * (`jobs.restart`, `jobs.resultDownload`) — нових ключів це не додає.
+ * ⛔ Before this fix the list showed only «view»/«cancel» —
+ * `JobRetry`/`JobResultLink` already existed and stood in the «My tasks» drawer
+ * (`MyTasksDrawer.test.tsx`), but not in the general jobs table. The same
+ * display criterion, the same `JobFacts` components, the same string catalog
+ * (`jobs.restart`, `jobs.resultDownload`) — this adds no new keys.
  *
- * ⚠ S-2 (аудит 2026-11, `D-496`): `System.ViewHealth`, яке відкриває маршрут
- * `/admin/jobs`, повтору ЧУЖОЇ задачі вже не дає — потрібне `System.RunJob`
- * або власність (`isOwnJobOf`). Тут доводимо видимість за СТАНОМ, за правом і
- * власністю та коректність `resultUrl`; чиста функція `canRestartJob` — у
+ * ⚠ S-2 (audit 2026-11, `D-496`): `System.ViewHealth`, which opens the route
+ * `/admin/jobs`, no longer grants retry of ANOTHER user's job — `System.RunJob`
+ * or ownership (`isOwnJobOf`) is needed. Here we prove visibility by STATE, by right and by
+ * ownership, and the correctness of `resultUrl`; the pure function `canRestartJob` — in
  * `jobRetry.test.tsx`.
  */
 
@@ -53,9 +53,9 @@ const jobs: Record<string, unknown>[] = [
 ];
 
 /**
- * Профіль `/api/v1/me` (S-2 аудиту 2026-11, `D-496`): чужу чи системну задачу скасовує й повторює лише носій
- * `System.RunJob`; `System.ViewHealth` відкриває екран, але дає лише перегляд. Задачі цього файлу автора не
- * мають (`createdByUserId` відсутній → системні), якщо тест не задав його сам.
+ * Profile `/api/v1/me` (S-2 of audit 2026-11, `D-496`): another's or a system job is cancelled and retried only by the holder of
+ * `System.RunJob`; `System.ViewHealth` opens the screen but gives view only. Jobs in this file have no
+ * author (`createdByUserId` is absent → system), unless the test set it itself.
  */
 const MeUserId = 7;
 let permissions: string[] = ['System.ViewHealth', 'System.RunJob'];
@@ -76,7 +76,7 @@ function meResponse(): Response {
   );
 }
 
-/** Адреси, куди сторінка сходила методом POST. */
+/** Addresses the page went to with the POST method. */
 const posted: string[] = [];
 
 function mockFetch(): void {
@@ -143,16 +143,16 @@ describe('JobsPage: «Повторити» у шторці задачі', () => 
     const drawer = await openDrawerOf('Failed');
     fireEvent.click(await within(drawer).findByRole('button', { name: '⟦jobs.restart⟧' }));
 
-    // ⚠ Той самий привід, що в `cancelJob.test.tsx`: `#` у `jobId` починає
-    // фрагмент URL і мусить бути закодований.
+    // ⚠ The same reason as in `cancelJob.test.tsx`: `#` in `jobId` starts a
+    // URL fragment and must be encoded.
     await waitFor(() => expect(posted.length).toBe(1));
     expect(posted[0]).toBe('/api/v1/jobs/IRecalculationJob%23failed-1/restart');
     expect(posted[0]).not.toContain('#');
   });
 
   it('S-2: чужа й системна провалена задача з самим System.ViewHealth — кнопки «Повторити» немає', async () => {
-    // ⛔ Мутаційний доказ: поверніть `isOwnJob={false} hasRunJob` (старе «право має кожен, хто бачить екран») у
-    // `JobsPage.tsx` — кнопка з'явиться, а сервер відповість на неї `403` (`RestartJobHandler`, `System.RunJob`).
+    // ⛔ Mutation proof: restore `isOwnJob={false} hasRunJob` (the old «the right belongs to everyone who sees the screen») in
+    // `JobsPage.tsx` — the button will appear, and the server will answer it `403` (`RestartJobHandler`, `System.RunJob`).
     permissions = ['System.ViewHealth'];
     mockFetch();
     show();
@@ -177,12 +177,12 @@ describe('JobsPage: «Повторити» у шторці задачі', () => 
     show();
 
     /*
-     * ⛔ Мутаційний доказ: приберіть умову видимості (`canRestartJob` /
-     * `state === 'Failed'`) — і кнопка з'явиться в шторці `Running` та
-     * `Succeeded`, а цей тест впаде. Шторка `Failed` доводить, що кнопка
-     * взагалі рендериться.
+     * ⛔ Mutation proof: remove the visibility condition (`canRestartJob` /
+     * `state === 'Failed'`) — and the button will appear in the `Running` and
+     * `Succeeded` drawer, and this test will fail. The `Failed` drawer proves the button
+     * renders at all.
      */
-    // ⚠ Підвал шторки вже є: у `Running` — «Cancel job», у `Succeeded` — файл.
+    // ⚠ The drawer footer already exists: in `Running` — «Cancel job», in `Succeeded` — the file.
     const running = await openDrawerOf('Running');
     await within(running).findByRole('button', { name: '⟦jobs.cancel⟧' });
     expect(within(running).queryByRole('button', { name: '⟦jobs.restart⟧' })).toBeNull();
@@ -194,7 +194,7 @@ describe('JobsPage: «Повторити» у шторці задачі', () => 
     const failed = await openDrawerOf('Failed');
     expect(await within(failed).findByRole('button', { name: '⟦jobs.restart⟧' })).toBeTruthy();
 
-    // ⚠ У рядку переліку кнопок дій більше немає (UI-28).
+    // ⚠ The list row no longer has action buttons (UI-28).
     expect(within(rowOfState('Failed')).queryByRole('button', { name: '⟦jobs.restart⟧' })).toBeNull();
   });
 });
@@ -208,9 +208,9 @@ describe('JobsPage: посилання на файл результату у ш�
     const link = await within(drawer).findByRole('link', { name: '⟦jobs.resultDownload⟧' });
 
     /*
-     * ⛔ Мутаційний доказ: підставте замість `job.resultUrl` побудову адреси
-     * з інших полів (`documentId`, `message`) — і `href` перестане
-     * збігатися з тим, що віддав сервер.
+     * ⛔ Mutation proof: substitute for `job.resultUrl` an address built
+     * from other fields (`documentId`, `message`) — and `href` will stop
+     * matching what the server returned.
      */
     expect(link.getAttribute('href')).toBe('/api/v1/documents/42/export/abc-123');
   });

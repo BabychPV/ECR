@@ -20,21 +20,21 @@ export interface SheetAddress {
  * - ✎ D-449: "Awaiting approval" / "Returned" in My tasks — not awaited (not this page).
  */
 export async function refreshSheetWorkflow(client: QueryClient, documentId: number, at: SheetAddress): Promise<void> {
-  // speed-first-open (AC-1): `calculation-issues(-year)` лежать під тим самим префіксом, але від стану подання не залежать
-  // і найважчі (рік ≈ 4 с на сервері): `await` на них тримав розв'язання мутації (кнопка, тост «Submitted») ~7 с, а зріз
-  // чекав у черзі за ними. Їх так само інвалідують (перечитаються), але розв'язання мутації їх не чекає.
+  // speed-first-open (AC-1): `calculation-issues(-year)` lie under the same prefix, but do not depend on the submission state
+  // and are the heaviest (a year ≈ 4 s on the server): an `await` on them held the mutation resolution (button, "Submitted" toast) for ~7 s, and the slice
+  // waited in the queue behind them. They are invalidated just the same (re-read), but the mutation resolution does not wait for them.
   const summary = queryKeys.document.summary(documentId, at.periodKey);
   const issues = (heavy: boolean) => ({
     queryKey: summary,
     predicate: (query: { queryKey: readonly unknown[] }) => String(query.queryKey[3]).startsWith('calculation-issues') === heavy,
   });
   void client.invalidateQueries(issues(true));
-  // Цілі подання ІНШИХ аркушів (стани вкладок) від цієї дії не залежать — перечитуються без очікування.
+  // The submission targets of OTHER sheets (tab states) do not depend on this action — they are re-read without waiting.
   void client.invalidateQueries({
     queryKey: ['submission-target', documentId],
     predicate: (query) => query.queryKey[2] !== at.sheetDefId,
   });
-  // Три незалежні перечитування — паралельно (раніше — одне за одним: сума трьох черг замість найдовшої).
+  // Three independent re-reads — in parallel (before — one after another: the sum of three queues instead of the longest).
   await Promise.all([
     client.invalidateQueries(issues(false)),
     invalidateSlices(client, { documentId, periodKey: at.periodKey, sheetDefId: at.sheetDefId }),
@@ -42,6 +42,6 @@ export async function refreshSheetWorkflow(client: QueryClient, documentId: numb
   ]);
   void client.invalidateQueries({ queryKey: ['approval-queue'] });
   void client.invalidateQueries({ queryKey: ['returned-sheets'] });
-  // ✎ project-window (етап 6): «Завдання проєктів» (аркуші для архівації) теж міняє подання/погодження.
+  // ✎ project-window (stage 6): "Project tasks" (sheets for archiving) also changes with submission/approval.
   void client.invalidateQueries({ queryKey: ['project-tasks'] });
 }

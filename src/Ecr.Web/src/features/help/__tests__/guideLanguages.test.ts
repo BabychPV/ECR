@@ -3,9 +3,9 @@ import { helpSectionIds, loadHelpSections } from '../guideContent';
 import { documentTitle, parseMarkdown } from '../markdown';
 
 /**
- * ru і kz довідки — справжній переклад, а не копія англійської (b60: «/help/ru/index показує
- * англійський індекс»). Тест падає, якщо розділ ru/kz відсутній, порожній, збігається з en
- * або має англійський заголовок (тобто довідка мовчки «впала» б на en).
+ * The ru and kz help are a real translation, not a copy of English (b60: "/help/ru/index shows
+ * the English index"). The test fails if a ru/kz section is missing, empty, equals en
+ * or has an English title (i.e. the help would silently "fall" to en).
  */
 describe('Довідка: ru і kz не падають на англійську', () => {
   for (const lang of ['ru', 'kz'] as const) {

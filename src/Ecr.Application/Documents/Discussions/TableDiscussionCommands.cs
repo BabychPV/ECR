@@ -65,7 +65,7 @@ public sealed class TableDiscussionCommands(
         if (!chat.CanSeePeriod(request.PeriodKey))
         {
             throw TableDiscussionAccess.Forbidden(
-                "err.ECR-ACCS-0403.discussionPeriodForbidden", "Ваш доступ не охоплює цей період.");
+                "err.ECR-ACCS-0403.discussionPeriodForbidden", "Your access does not cover this period.");
         }
 
         Guid? clientId = request.ClientMessageId is { } given && given != Guid.Empty ? given : null;
@@ -175,19 +175,19 @@ public sealed class TableDiscussionCommands(
 
             if (message.IsDeleted)
             {
-                throw Rule("err.ECR-REQ-0422.discussionMessageDeleted", "Повідомлення видалено.");
+                throw Rule("err.ECR-REQ-0422.discussionMessageDeleted", "The message was deleted.");
             }
 
             if (message.AuthorUserId != chat.UserId)
             {
                 throw TableDiscussionAccess.Forbidden(
-                    "err.ECR-ACCS-0403.discussionEditForbidden", "Правити повідомлення може лише автор.");
+                    "err.ECR-ACCS-0403.discussionEditForbidden", "Only the author can edit a message.");
             }
 
             if (!message.IsWithinEditWindow(now))
             {
                 throw Rule(
-                    "err.ECR-REQ-0422.discussionEditWindowClosed", "Вікно правки закрито.",
+                    "err.ECR-REQ-0422.discussionEditWindowClosed", "The edit window is closed.",
                     new Dictionary<string, object?>
                     {
                         ["minutes"] = ((int)TableDiscussionMessage.EditWindow.TotalMinutes)
@@ -265,7 +265,7 @@ public sealed class TableDiscussionCommands(
             if (!own && !moderator)
             {
                 throw TableDiscussionAccess.Forbidden(
-                    "err.ECR-ACCS-0403.discussionDeleteForbidden", "Видалити може автор або модератор.");
+                    "err.ECR-ACCS-0403.discussionDeleteForbidden", "Only the author or a moderator can delete.");
             }
 
             var state = await store.LockStateAsync(documentId, chat.Key, chat.SheetCopyKey, innerCt).ConfigureAwait(false);

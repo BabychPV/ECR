@@ -7,18 +7,18 @@ import { SourcesPage } from '@/pages/admin/SourcesPage';
 import { statusTable } from '@/shared/ui/StatusBadge';
 
 /**
- * Провал збору перестає виглядати попередженням.
+ * A collection failure stops looking like a warning.
  *
- * ⛔ Дефект, зафіксований у самому наборі (`StatusBadge.statusTable`,
- * різновид `collectionRun`): сторінка фарбувала статус останнього прогону
- * тернаркою `status === 'Succeeded' ? 'statusSuccess' : 'statusWarning'`.
- * Тобто `Failed` — джерело не віддало НІЧОГО — і `Degraded` — віддало
- * частину — мали ОДИН колір. Оператор бачив жовте там, де даних немає
- * зовсім, і шукав би різницю лише в числі точок поруч.
+ * ⛔ A defect recorded in the suite itself (`StatusBadge.statusTable`,
+ * kind `collectionRun`): the page coloured the status of the last run
+ * with the ternary `status === 'Succeeded' ? 'statusSuccess' : 'statusWarning'`.
+ * That is, `Failed` — the source returned NOTHING — and `Degraded` — it returned
+ * a part — had ONE colour. The operator saw yellow where there is no data
+ * at all, and would look for the difference only in the number of points next to it.
  *
- * ⚠ Тон читається з розмітки бейджа (`data-status-tone`), а не з кольору CSS:
- * колір — наслідок тону через `toneFills`, і перевіряти його означало б
- * перевіряти Mantine, а не власне рішення. Контраст самих тонів уже стереже
+ * ⚠ The tone is read from the badge markup (`data-status-tone`), not from the CSS colour:
+ * the colour is a consequence of the tone via `toneFills`, and checking it would mean
+ * checking Mantine, not the decision itself. The contrast of the tones themselves is already guarded by
  * `shared/ui/__tests__/statusBadgeContrast.test.ts`.
  */
 function sourceWith(status: string, id: number) {
@@ -35,9 +35,9 @@ function sourceWith(status: string, id: number) {
 }
 
 /*
- * ⚠ Усі три стани переліку сервера ОДНОЧАСНО, в одній таблиці: тест на одному
- * `Failed` лишався б зеленим і тоді, коли всі три стани стали червоними
- * («полагодили» тернарку навпаки). Доказ — саме РОЗРІЗНЕННЯ.
+ * ⚠ All three states of the server list AT ONCE, in one table: a test on one
+ * `Failed` would stay green even when all three states became red
+ * (the ternary «fixed» the other way round). The proof is precisely the DISTINCTION.
  */
 const sources = [sourceWith('Succeeded', 1), sourceWith('Degraded', 2), sourceWith('Failed', 3)];
 
@@ -112,8 +112,8 @@ describe('SourcesPage: стан останнього збору', () => {
 
     await screen.findByText('Source 1');
 
-    // ⛔ Мутаційний доказ (RED до фіксу): тернарка давала `Failed` той самий
-    // `statusWarning`, що й `Degraded`, тобто тут стояло б `'warning'`.
+    // ⛔ Mutation proof (RED before the fix): the ternary gave `Failed` the same
+    // `statusWarning` as `Degraded`, i.e. `'warning'` would stand here.
     expect(toneOf('Failed')).toBe('danger');
 
     expect(toneOf('Degraded')).toBe('warning');
@@ -122,12 +122,12 @@ describe('SourcesPage: стан останнього збору', () => {
 
   it('стан, якого набір не знає, позначений як невідомий, а не мовчки перефарбований', async () => {
     /*
-     * ⛔ Не гіпотеза: статус прогону доходить до клієнта РЯДКОМ
-     * (`schema.d.ts`), тож новий стан сервера приїде без жодної скарги
-     * компілятора. Тернарка робила з будь-якого такого стану попередження —
-     * тобто новий `Aborted` роками виглядав би як «майже успіх» і ніде не
-     * лишав сліду. Набір натомість ставить `data-status-known="false"`, за
-     * яким його видно і в DOM, і в знімку.
+     * ⛔ Not a hypothesis: the run status reaches the client as a STRING
+     * (`schema.d.ts`), so a new server state will arrive without a single complaint from
+     * the compiler. The ternary turned any such state into a warning —
+     * i.e. a new `Aborted` would have looked like «almost success» for years and nowhere
+     * left a trace. The suite instead sets `data-status-known="false"`, by
+     * which it is visible both in the DOM and in the snapshot.
      */
     expect(statusTable.collectionRun['Aborted'], 'фікстура має бути СПРАВДІ невідомим станом').toBeUndefined();
 

@@ -32,8 +32,8 @@ interface ScopeInputProps {
 }
 
 /**
- * Одне поле області за видом колонки типу AIR: Registry — той самий пікер, що й у колонок-довідників (пошуковий
- * `Select`, підпис «назва (код)»); List — `Select` значень типу; Text — поле вводу.
+ * One scope field by AIR type column kind: Registry — the same picker as for reference columns (searchable
+ * `Select`, label "name (code)"); List — `Select` of type values; Text — an input field.
  */
 function ScopeInput({ field, options, label, description, value, error, onChange, autoFocus }: ScopeInputProps): JSX.Element {
   if (field.kind === ScopeKind.Text) {
@@ -95,8 +95,8 @@ function MissingRegistry({ field }: { readonly field: AirScopeField }): JSX.Elem
 }
 
 /**
- * Крок 1 «Регіон і ділянка» (як «Import Parameters» в Excel: номер дозволу, регіон, ділянка). Поля — колонки REGION і
- * AREA типу AIR (`GET /air-limits/scope-fields`); Area показується лише для регіону з ділянками й лише ділянки цього регіону.
+ * Step 1 "Region and site" (like "Import Parameters" in Excel: permit number, region, site). The fields are the REGION and
+ * AREA columns of the AIR type (`GET /air-limits/scope-fields`); Area is shown only for a region with sites and only the sites of this region.
  */
 export function ScopeStep({ permitNumber, fields, codes, failure, onRetry, draft, onChange, problem }: ScopeStepProps): JSX.Element {
   if (failure !== null && failure !== undefined) return <ErrorAlert error={failure} onRetry={onRetry} />;

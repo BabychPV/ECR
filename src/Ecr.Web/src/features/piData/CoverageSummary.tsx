@@ -6,15 +6,15 @@ import { t } from '@/shared/i18n';
 import type { RawCoverageView, RawInterval } from './api';
 import { lastCollectionItems } from './lastCollectionItems';
 
-/** Скільки прогалин назвати поіменно; решта — числом. */
+/** How many gaps to name individually; the rest as a number. */
 const ShownGaps = 10;
 
 /**
- * Покриття вікна збором (`D-463`): частка вікна, за яку збір відзвітував успіхом, прогалини і стан останнього
- * прогону.
+ * Window coverage by collection (`D-463`): the share of the window for which collection reported success, gaps, and the state of the last
+ * run.
  *
- * ⛔ «Немає точок» і «не збирали» — різні стани (ІНТ-3.3: ознака здоров'я — журнал покриття, а не тиша).
- * Порожній графік без цієї секції читався б як «датчик мовчав», хоча збір міг просто не запускатися.
+ * ⛔ «No points» and «not collected» are different states (INT-3.3: the health signal is the coverage journal, not silence).
+ * An empty chart without this section would read as «the sensor was silent», though collection may simply not have run.
  */
 export function CoverageSummary({ coverage }: { readonly coverage: RawCoverageView }): JSX.Element {
   const total = Date.parse(coverage.toUtc) - Date.parse(coverage.fromUtc);

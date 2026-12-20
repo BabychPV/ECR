@@ -4,15 +4,15 @@ using Ecr.Domain.Entities.Calculations;
 namespace Ecr.Application.Ports;
 
 /// <summary>
-/// ✎ integ-calc-pi-1 (AC-5): збережені вхідні рядки потоку (<c>calc.CalcSubjectSourceRow</c>) і правила методології — для
-/// прогону без звернення до джерела.
+/// ✎ integ-calc-pi-1 (AC-5): stored input rows of a stream (<c>calc.CalcSubjectSourceRow</c>) and methodology rules — for
+/// a run without calling the source.
 /// </summary>
 public interface ICalcSubjectRowSource
 {
-    /// <summary>Рядки потоку за період, упорядковані за ключем.</summary>
-    /// <param name="subjectId">Потік.</param>
-    /// <param name="periodKey">Період РРРРММ.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <summary>Rows of a stream for a period, ordered by key.</summary>
+    /// <param name="subjectId">Stream.</param>
+    /// <param name="periodKey">Period YYYYMM.</param>
+    /// <param name="ct">Cancellation.</param>
     public Task<IReadOnlyList<StoredCalcSubjectRow>> ReadRowsAsync(int subjectId, int periodKey, CancellationToken ct);
 
     /// <summary>Правила методології рядка за порядком.</summary>

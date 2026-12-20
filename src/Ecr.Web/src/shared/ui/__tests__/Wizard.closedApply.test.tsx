@@ -6,18 +6,18 @@ import { Wizard, type WizardStep } from '@/shared/ui/Wizard';
 import { keepMountedModalsTheme } from '@/test/keepMountedModals';
 
 /**
- * B145b: майстер, що вже ЗАКРИТИЙ (`opened = false`), але ще в DOM, дію не застосовує.
+ * B145b: a wizard that is already CLOSED (`opened = false`) but still in the DOM does not apply the action.
  *
- * ⛔ Дефект класу (той самий, що B145 у `ConfirmModal` / `ReasonModal`). `Wizard` стоїть на `Modal`, який
- * після `opened = false` лишається в DOM ~200 мс (анімація закриття). Власник у цю мить дію вже завершив
- * (`api.close()` після відповіді сервера) і зайнятість зняв, тож другий клік подвійного кліку по `Apply`
- * викликав `onApply` ВДРУГЕ — для майстрів «створити» це другий запит на створення. Захист — у самому
- * `Wizard` (корінь для всіх його користувачів): `apply` нічого не робить, коли майстер закритий.
+ * ⛔ A class defect (the same as B145 in `ConfirmModal` / `ReasonModal`). `Wizard` sits on `Modal`, which
+ * after `opened = false` stays in the DOM for ~200 ms (closing animation). By then the owner has already finished the action
+ * (`api.close()` after the server response) and cleared the busy state, so the second click of a double click on `Apply`
+ * called `onApply` a SECOND time - for "create" wizards that is a second create request. The guard is in
+ * `Wizard` itself (the root for all its users): `apply` does nothing when the wizard is closed.
  *
- * ⚠ Без залежності від часу. `Wizard` справжній; тема `keepMountedModalsTheme` лише лишає закритий
- * `Modal` у DOM назавжди. `isConnected` звіряється перед кожним кліком по закритому майстру.
+ * ⚠ No dependence on time. `Wizard` is real; the `keepMountedModalsTheme` theme only keeps the closed
+ * `Modal` in the DOM forever. `isConnected` is checked before each click on the closed wizard.
  *
- * Мутаційний доказ: прибрати `if (!opened) return;` з `apply` у `Wizard.tsx` → червоний
+ * Mutation proof: remove `if (!opened) return;` from `apply` in `Wizard.tsx` → red
  * (`expected "vi.fn()" to be called 1 times, but got 3 times`).
  */
 
@@ -59,7 +59,7 @@ describe('B145b: закритий майстер (ще в DOM) не застос
     fireEvent.click(button);
     expect(onApply).toHaveBeenCalledTimes(1);
 
-    // Власник закрив майстра: `opened = false`, кнопка `Apply` ще в DOM і не вимкнена.
+    // The owner closed the wizard: `opened = false`, the `Apply` button is still in the DOM and not disabled.
     view.rerender(wizard(false));
     expect(button.isConnected).toBe(true);
     expect(button).toHaveProperty('disabled', false);
@@ -67,7 +67,7 @@ describe('B145b: закритий майстер (ще в DOM) не застос
     fireEvent.click(button);
     expect(onApply).toHaveBeenCalledTimes(1);
 
-    // Відкрили знову (майстер починає з першого кроку) — застосування працює: захист не «залипає».
+    // Opened again (the wizard starts from the first step) - applying works: the guard does not "stick".
     view.rerender(wizard(true));
     fireEvent.click(screen.getByTestId('wizard-next'));
     const again = screen.getByTestId('wizard-apply');

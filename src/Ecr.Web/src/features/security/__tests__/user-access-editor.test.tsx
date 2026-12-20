@@ -7,17 +7,17 @@ import { UserAccessEditor } from '@/features/security/UserAccessEditor';
 import { testTheme } from '@/test/render';
 
 /**
- * Ролі наявного користувача (`Q-254`).
+ * Roles of an existing user (`Q-254`).
  *
- * ⛔ `assigned.error` не рендерився НІДЕ: невдалий запит ролей і користувач,
- * що справді не має жодної ролі, малювали ОДИН і той самий жовтий алерт
- * «ролей немає» — той самий клас дефекту, що й `A7-04` (порожній дашборд
- * здоров'я виглядав як здорова система).
+ * ⛔ `assigned.error` was rendered NOWHERE: a failed roles request and a user
+ * who truly has no role drew ONE and the same yellow alert
+ * "no roles" - the same class of defect as `A7-04` (an empty health
+ * dashboard looked like a healthy system).
  *
- * ✎ Тут `MultiSelect` підмінявся заглушником `() => null` через «зависання
- * Mantine під jsdom». Причина зависання знайдена й усунена (рекурсія
- * jsdom ↔ nwsapi на станових псевдокласах — коментар у `src/test/setup.ts`),
- * тож заглушник прибрано: рендериться справжній компонент.
+ * ✎ Here `MultiSelect` was replaced with a stub `() => null` because of "Mantine hanging
+ * under jsdom". The cause of the hang was found and eliminated (recursion
+ * jsdom ↔ nwsapi on state pseudo-classes - comment in `src/test/setup.ts`),
+ * so the stub was removed: the real component is rendered.
  */
 const user: UserView = {
   id: 7,
@@ -80,14 +80,14 @@ describe('Ролі наявного користувача', () => {
     );
     show();
 
-    // ⛔ Головне твердження: до виправлення тут малювався порожній alert
-    // «ролей немає» (той самий колір, що й для дійсно порожнього переліку),
-    // а помилка НІКУДИ не потрапляла.
+        // ⛔ Main assertion: before the fix an empty alert
+        // "no roles" was drawn here (the same color as for a genuinely empty list),
+        // while the error went NOWHERE.
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toContain('ECR-SYS-0503');
 
-    // Текст «ролей немає» — про ІНШИЙ стан (дійсна відсутність), і в
-    // помилковому стані показуватися не повинен.
+        // The text "no roles" is about a DIFFERENT state (a genuine absence), and in
+        // the error state it must not be shown.
     expect(screen.queryByText('⟦security.noRolesWarning⟧')).toBeNull();
   });
 
@@ -95,7 +95,7 @@ describe('Ролі наявного користувача', () => {
     respond([]);
     show();
 
-    // Порожній стан AsyncBoundary — заголовок/пояснення, БЕЗ role="alert".
+        // The AsyncBoundary empty state - a heading/explanation, WITHOUT role="alert".
     expect(await screen.findByText('⟦security.noRolesTitle⟧')).toBeDefined();
     expect(screen.queryByRole('alert')).toBeNull();
   });
@@ -104,10 +104,10 @@ describe('Ролі наявного користувача', () => {
     respond(['DataEntry']);
     show();
 
-    // ⛔ Ні помилки, ні «ролей немає» — форма (заглушена `MultiSelect`,
-    // див. коментар вище) отримала свої дані. `waitFor` (а не миттєва
-    // перевірка) — запит асинхронний, і твердженню треба дочекатися його
-    // завершення.
+        // ⛔ Neither an error nor "no roles" - the form (stubbed `MultiSelect`,
+        // see the comment above) received its data. `waitFor` (not an immediate
+        // check) - the request is asynchronous, and the assertion must wait for its
+        // completion.
     await waitFor(() => {
       expect(screen.queryByRole('alert')).toBeNull();
       expect(screen.queryByText('⟦security.noRolesWarning⟧')).toBeNull();

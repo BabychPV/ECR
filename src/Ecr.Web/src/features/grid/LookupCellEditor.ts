@@ -4,24 +4,24 @@ import { t } from '@/shared/i18n';
 import { createListCellEditor, type ListOption } from './listCellEditor';
 
 /**
- * Редактор комірки `CellDataType.Lookup` — пошук і вибір запису довідника
- * (директива `docs/build/directive-registry-lookup-and-cell-style.md`, PR A4;
+ * Editor of a `CellDataType.Lookup` cell — search and selection of a reference entry
+ * (directive `docs/build/directive-registry-lookup-and-cell-style.md`, PR A4;
  * `X-13`).
  *
- * ✎ `X-13`: тут стояв `<select>` зі збереженням на `onChange` — перша стрілка
- * вниз одразу зберігала сусідній запис і закривала редактор, а пошуку серед
- * тисяч записів не було. Тепер це спільний редактор-список
- * (`listCellEditor.ts`): стрілки лише переміщують, Enter чи клік підтверджує,
- * друк шукає за назвою й кодом.
+ * ✎ `X-13`: here stood a `<select>` saving on `onChange` — the first Down arrow
+ * immediately saved the neighboring entry and closed the editor, and there was no search among
+ * thousands of entries. Now it is the shared list editor
+ * (`listCellEditor.ts`): arrows only move, Enter or click confirms,
+ * typing searches by name and code.
  *
- * ⚠ Записи довідника НЕ запитуються тут: `DocumentGrid.tsx` уже завантажує їх
- * (`useQueries`, кеш за кодом довідника) і передає готовий масив. `null` —
- * довідник ще їде: редактор показує «завантаження», а не порожній перелік,
- * який читався б як «довідник не наповнили».
+ * ⚠ Reference entries are NOT requested here: `DocumentGrid.tsx` already loads them
+ * (`useQueries`, cache by reference code) and passes the ready array. `null` —
+ * the reference is still on its way: the editor shows "loading", not an empty list,
+ * which would read as "the reference was not filled".
  *
- * ⚠ У `save` іде РЯДОК ідентифікатора запису (`'5'`), порожній — очищення;
- * числом його робить `coerce(raw, 'Lookup')` (`edits.ts`), тобто той самий
- * шлях, що й решта правок.
+ * ⚠ `save` receives the entry identifier as a STRING (`'5'`), empty — clearing;
+ * `coerce(raw, 'Lookup')` (`edits.ts`) turns it into a number, i.e. the same
+ * path as the rest of the edits.
  */
 export function createLookupCellEditor(entries: readonly RegistryEntryDto[] | null) {
   return createListCellEditor(
@@ -31,16 +31,16 @@ export function createLookupCellEditor(entries: readonly RegistryEntryDto[] | nu
 }
 
 /**
- * Варіанти вибору довідника: «очистити» плюс по одному на запис.
+ * Reference choice options: "clear" plus one per entry.
  *
- * ⚠ Мемоїзація — за самим масивом записів (`WeakMap`): довідник на 50 000
- * записів не перебудовується у варіанти на кожне відкриття редактора.
+ * ⚠ Memoization is by the entries array itself (`WeakMap`): a reference of 50,000
+ * entries is not rebuilt into options on every editor open.
  */
 function lookupOptionsOf(entries: readonly RegistryEntryDto[]): readonly ListOption[] {
   const known = optionsCache.get(entries);
   if (known !== undefined) return known;
 
-  // ✎ Permits: піклер групи типів - «номер — тип» (`entryLabelsOf`); звичайний довідник - `display` як було.
+  // ✎ Permits: picker of a type group - "number — type" (`entryLabelsOf`); an ordinary reference - `display` as before.
   const labels = entryLabelsOf(entries);
   const built: ListOption[] = [
     { value: null, label: t('grid.listClear') },
@@ -54,26 +54,26 @@ function lookupOptionsOf(entries: readonly RegistryEntryDto[]): readonly ListOpt
 const optionsCache = new WeakMap<readonly RegistryEntryDto[], readonly ListOption[]>();
 
 /**
- * Ідентифікатор запису за кодом чи назвою — для вставки з Excel, де в комірці
- * стоїть `KZ` чи «Казахстан», а не номер запису.
+ * Entry identifier by code or name — for pasting from Excel, where the cell
+ * holds `KZ` or "Kazakhstan" rather than the entry number.
  *
- * ⚠ Лише ТОЧНИЙ збіг (без урахування регістру): вгадувати «схожий» запис при
- * вставці означало б мовчки підставити інший. Немає збігу — `null`, і
- * значення їде як є: сервер відповість `422`, комірка лишиться позначеною.
+ * ⚠ Only an EXACT match (case-insensitive): guessing a "similar" entry on
+ * paste would silently substitute another one. No match — `null`, and the
+ * value goes as is: the server answers `422`, the cell stays marked.
  */
 export function lookupIdOfText(text: string, entries: readonly RegistryEntryDto[]): number | null {
   const wanted = text.trim().toLowerCase();
   if (wanted.length === 0) return null;
 
-  // ⛔ C1-03: два `entries.find(...)` на КОЖНУ вставлену комірку — довідник на тисячі записів × вставка на
-  // тисячі комірок давали десятки мільйонів порівнянь у синхронному `onPaste`. Тепер індекс будується раз
-  // на масив записів (як `displayIndexOf`); правило те саме: код раніше за назву, перший запис виграє.
+  // ⛔ C1-03: two `entries.find(...)` per EVERY pasted cell — a reference of thousands of entries × a paste of
+  // thousands of cells gave tens of millions of comparisons in a synchronous `onPaste`. Now the index is built once
+  // per entries array (like `displayIndexOf`); the rule is the same: code before name, the first entry wins.
   const index = textIndexOf(entries);
 
   const exact = index.byCode.get(wanted) ?? index.byDisplay.get(wanted);
   if (exact !== undefined) return exact;
 
-  // Показ «143 — Aluminium oxide»: в Excel стоїть лише `143`. Частина до « — » — лише якщо збіг єдиний.
+  // Display "143 — Aluminium oxide": Excel has only `143`. The part before " — " counts only if the match is unique.
   const lead = index.byLead.get(wanted);
   return lead !== undefined && lead !== AMBIGUOUS ? lead : null;
 }
@@ -84,7 +84,7 @@ const LEAD_SEPARATOR = ' — ';
 interface TextIndex {
   readonly byCode: ReadonlyMap<string, number>;
   readonly byDisplay: ReadonlyMap<string, number>;
-  /** Частина показу до « — » → id; `AMBIGUOUS`, якщо таких записів кілька. */
+  /** The display part before " — " → id; `AMBIGUOUS` if there are several such entries. */
   readonly byLead: ReadonlyMap<string, number>;
 }
 
@@ -118,9 +118,9 @@ function textIndexOf(entries: readonly RegistryEntryDto[]): TextIndex {
 }
 
 /**
- * Поточний обраний запис комірки — число (`ValueRegistryEntryId`) або
- * рядкове представлення того самого числа (RevoGrid не гарантує, яким саме
- * типом прийде `value`).
+ * The cell's current selected entry — a number (`ValueRegistryEntryId`) or
+ * a string representation of the same number (RevoGrid does not guarantee which
+ * type `value` will arrive as).
  */
 function currentEntryId(value: unknown): number | null {
   if (typeof value === 'number') return Number.isFinite(value) ? value : null;
@@ -133,13 +133,13 @@ function currentEntryId(value: unknown): number | null {
 }
 
 /**
- * Показ значення `Lookup`-комірки поза редагуванням: `entry.Display`
- * (`DisplayL10n` мовою інтерфейсу), а не сирий `ValueRegistryEntryId`.
+ * Display of a `Lookup` cell's value outside editing: `entry.Display`
+ * (`DisplayL10n` in the interface language), not the raw `ValueRegistryEntryId`.
  *
- * ⚠ Запис, якого немає в переліку (видалили довідник, застарілий кеш) —
- * фолбек на сам ідентифікатор ТЕКСТОМ, а не порожній рядок і не помилка:
- * дані в комірці є, і ховати це від користувача означало б показувати
- * порожню комірку, у якій насправді щось лежить.
+ * ⚠ An entry that is not in the list (reference deleted, stale cache) —
+ * fallback to the identifier itself as TEXT, not an empty string and not an error:
+ * the cell has data, and hiding it from the user would mean showing
+ * an empty cell that actually holds something.
  */
 export function lookupCellDisplay(
   value: unknown,
@@ -149,17 +149,17 @@ export function lookupCellDisplay(
   const id = currentEntryId(value);
   if (id === null) return '';
 
-  // PS-P2: закритий запис немає в переліку на дату — його підпис («назва
-  // (закрито)») добирає `unlistedLookupEntries.ts`; без нього лишається id.
+  // PS-P2: a closed entry is not in the list for the date — its label ("name
+  // (closed)") is supplied by `unlistedLookupEntries.ts`; without it the id remains.
   return displayIndexOf(entries).get(id) ?? unlisted?.get(id) ?? String(id);
 }
 
 /**
- * Показ записів довідника за ідентифікатором (`CL-03`).
+ * Display of reference entries by identifier (`CL-03`).
  *
- * ⛔ Тут стояв `entries.find(...)` — на КОЖНУ `Lookup`-комірку кожного
- * перемальовування. Довідник замовника — це тисячі записів, тобто колонка на
- * 500 рядків коштувала мільйони порівнянь за кадр.
+ * ⛔ Here stood `entries.find(...)` — for EVERY `Lookup` cell on every
+ * redraw. The customer's reference is thousands of entries, so a column of
+ * 500 rows cost millions of comparisons per frame.
  */
 const displayCache = new WeakMap<readonly RegistryEntryDto[], ReadonlyMap<number, string>>();
 
@@ -167,7 +167,7 @@ function displayIndexOf(entries: readonly RegistryEntryDto[]): ReadonlyMap<numbe
   const known = displayCache.get(entries);
   if (known !== undefined) return known;
 
-  // ⚠ Перший запис виграє (як у `find()`) - це гарантує `entryLabelsOf`, який і є єдиним проходом по записах.
+  // ⚠ The first entry wins (as in `find()`) - guaranteed by `entryLabelsOf`, which is the single pass over entries.
   const index = entryLabelsOf(entries);
 
   displayCache.set(entries, index);

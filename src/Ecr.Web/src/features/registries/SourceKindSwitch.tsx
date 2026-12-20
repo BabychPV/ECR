@@ -5,21 +5,21 @@ import { t } from '@/shared/i18n';
 import { useRestoreFocus } from '@/shared/ui/useRestoreFocus';
 
 /*
- * ⚠ Діалог — лінивим чанком (D-132): `Checkbox`/`Select`/`Textarea` Mantine потрібні лише після
- * кліку. Кнопка лишається статичною — рядок дій шапки не зсувається, поки чанк їде. Діалог
- * змонтований завжди (у закритому стані він нічого не малює), тож чанк вантажиться разом зі
- * сторінкою.
+ * ⚠ The dialog is a lazy chunk (D-132): Mantine `Checkbox`/`Select`/`Textarea` are needed only after
+ * a click. The button stays static — the header action row does not shift while the chunk travels. The dialog is
+ * always mounted (in the closed state it draws nothing), so the chunk loads together with the
+ * page.
  *
- * ⛔ WCAG 2.4.3: відкривача (кнопку чи пункт «Ще») запам'ятовує `useRestoreFocus` тут, а не лише
- * `returnFocus` Mantine: клік раніше, ніж приїхав чанк, монтує діалог уже відкритим, Mantine
- * переходу `opened` false → true не бачить, і після закриття фокус падав на `BODY`.
+ * ⛔ WCAG 2.4.3: the opener (a button or the "More" item) is remembered by `useRestoreFocus` here, not only by
+ * Mantine's `returnFocus`: a click before the chunk arrives mounts the dialog already open, Mantine
+ * does not see the `opened` false → true transition, and after closing the focus fell to `BODY`.
  */
 const SourceKindSwitchDialog = lazy(async () => ({
   default: (await import('./SourceKindSwitchDialog')).SourceKindSwitchDialog,
 }));
 
 /**
- * Перемикання master-джерела **набором** довідників (`ФВ-13.10`, `ФВ-11.4`) — кнопка і діалог
+ * Switching the master source by a **set** of registries (`FR-13.10`, `FR-11.4`) — the button and the dialog
  * (`SourceKindSwitchDialog`).
  */
 export function SourceKindSwitch({
@@ -30,8 +30,8 @@ export function SourceKindSwitch({
   registries: RegistryDefDto[];
 
   /**
-   * Керований режим (REG-UI 3/3): `opened` задано — власної кнопки немає, діалог відкриває й
-   * закриває сторінка (пункт меню «Ще»). Без нього — кнопка й діалог разом, як було.
+   * Managed mode (REG-UI 3/3): `opened` is set — there is no own button, the dialog is opened and
+   * closes (the "More" menu item). Without it — the button and the dialog together, as it was.
    */
   opened?: boolean;
   onClose?: () => void;

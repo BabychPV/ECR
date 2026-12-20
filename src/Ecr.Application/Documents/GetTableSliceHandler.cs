@@ -210,7 +210,7 @@ public sealed class GetTableSliceHandler(
         if (!profile.HasInAnyProject("Document.View"))
         {
             throw new Errors.AccessDeniedException(
-                "ECR-AUTH-0403", "Потрібне право Document.View.",
+                "ECR-AUTH-0403", "Permission Document.View required.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-AUTH-0403.permission",
@@ -258,7 +258,7 @@ public sealed class GetTableSliceHandler(
                     // `ValidationRuleHandlers` (2026-09-23): «таблиці з таким Id
                     // немає в цій версії» — тому наявний ключ, а не новий.
                     ?? throw new Errors.NotFoundException(
-                        "ECR-TMPL-0404", $"Таблиці {instance.TableDefId} немає в структурі версії.",
+                        "ECR-TMPL-0404", $"Table {instance.TableDefId} is not in the version structure.",
                         new Dictionary<string, object?>
                         {
                             ["messageKey"] = "err.ECR-TMPL-0404.table",

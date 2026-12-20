@@ -6,26 +6,26 @@ import { scriptKeys } from './scriptQueryKeys';
 import type { ScriptValidationDto } from './types';
 
 /**
- * Жива перевірка тексту скрипта (`POST …/script/validate`) зі спокійною реакцією на межу частоти сервера (PSS-21).
+ * Live validation of the script text (`POST …/script/validate`) with a calm reaction to the server rate limit (PSS-21).
  *
- * Сервер пускає 120 перевірок за хвилину на користувача, понад це — `429 ECR-REQ-0429` з `Retry-After`. Це не
- * помилка тексту і не збій: межа минає сама. Тож перевірка СТАЄ НА ПАУЗУ на вказаний строк (рядок стану редактора
- * каже «перевірки на паузі, повтор через N с»), а потім сама перевіряє ПОТОЧНИЙ текст.
+ * The server allows 120 validations per minute per user, beyond that `429 ECR-REQ-0429` with `Retry-After`. This is not
+ * a text error or a failure: the limit passes by itself. So validation PAUSES for the stated time (the editor status line
+ * says "validation paused, retry in N s"), then validates the CURRENT text by itself.
  *
- * ⛔ Під час паузи запитів немає зовсім (`enabled: false`): набір нових символів мережу не чіпає, інакше кожна пауза
- * введення давала б ще одну `429` і пауза не закінчувалася б. Після паузи — рівно один запит поточним текстом.
+ * ⛔ During the pause there are no requests at all (`enabled: false`): typing new characters does not touch the network, otherwise every pause
+ * in typing would produce another `429` and the pause would never end. After the pause, exactly one request with the current text.
  *
- * ⚠ Строк показується одним числом, без щосекундного відліку: рядок стану — `aria-live`, і відлік читався б
- * екранним диктором щосекунди.
+ * ⚠ The time is shown as a single number, without a per-second countdown: the status line is `aria-live`, and a countdown would be read
+ * by the screen reader every second.
  */
 
-/** Код відмови межі частоти — той самий, що `ErrorCodes.TooManyRequests` на сервері. */
+/** Rate-limit refusal code: the same as `ErrorCodes.TooManyRequests` on the server. */
 export const ScriptCheckRateLimitCode = 'ECR-REQ-0429';
 
-/** Пауза, якщо сервер не надіслав (або надіслав нерозбірний) `Retry-After`. */
+/** Pause if the server did not send (or sent an unparsable) `Retry-After`. */
 export const ScriptCheckRetryDefaultSeconds = 5;
 
-/** Скільки секунд чекати, якщо відмова — саме межа частоти; інакше `null`. */
+/** How many seconds to wait if the refusal is exactly the rate limit; otherwise `null`. */
 export function scriptCheckPauseSeconds(error: unknown): number | null {
   if (!(error instanceof EcrApiError) || error.problem.errorCode !== ScriptCheckRateLimitCode) return null;
 
@@ -35,15 +35,15 @@ export function scriptCheckPauseSeconds(error: unknown): number | null {
 
 export interface ScriptValidation {
   readonly validation: UseQueryResult<ScriptValidationDto>;
-  /** Секунди паузи після `429`, поки вона триває; інакше `null`. */
+  /** Pause seconds after `429` while it lasts; otherwise `null`. */
   readonly pausedSeconds: number | null;
 }
 
 /**
- * @param methodologyId методологія;
- * @param versionId версія;
- * @param text текст після затримки введення — саме його перевіряємо;
- * @param enabled чи перевіряти взагалі (текст завантажено, версія — скрипт, текст не порожній).
+ * @param methodologyId the methodology;
+ * @param versionId the version;
+ * @param text text after the typing delay: exactly what we validate;
+ * @param enabled whether to validate at all (text loaded, version is a script, text not empty).
  */
 export function useScriptValidation(
   methodologyId: number,
@@ -66,7 +66,7 @@ export function useScriptValidation(
   const seconds = validation.isError ? scriptCheckPauseSeconds(validation.error) : null;
   const handledAt = useRef(0);
 
-  // Одна конкретна відмова — одна пауза (той самий `errorUpdatedAt` після паузи не ставить нової).
+  // One specific refusal is one pause (the same `errorUpdatedAt` does not start a new one after the pause).
   useEffect(() => {
     if (seconds === null || handledAt.current === validation.errorUpdatedAt) return;
 
@@ -74,7 +74,7 @@ export function useScriptValidation(
     setPause(seconds);
   }, [seconds, validation.errorUpdatedAt]);
 
-  // Після паузи запит знову дозволено: той самий ключ без даних react-query перепитує сам, новий — тим паче.
+  // After the pause the request is allowed again: the same key without data, react-query refetches by itself, and a new key even more so.
   useEffect(() => {
     if (pause === null) return undefined;
 

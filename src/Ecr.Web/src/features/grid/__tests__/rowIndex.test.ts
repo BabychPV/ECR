@@ -5,39 +5,39 @@ import { valueOf } from '../edits';
 import { lookupCellDisplay } from '../LookupCellEditor';
 
 /**
- * `CL-03` (`DIRECTIVE-14-ARCH.md` §3.5): у гарячих колбеках немає лінійного
- * пошуку.
+ * `CL-03` (`DIRECTIVE-14-ARCH.md` §3.5): no linear
+ * search in hot callbacks.
  *
- * ⛔ **Доказ — ЛІЧИЛЬНИК ЗВЕРНЕНЬ до масиву, а не час.** І це третя редакція
- * цього тесту; дві попередні впали, і обидві — не на дефекті:
+ * ⛔ **The proof is an ACCESS COUNTER on the array, not time.** And this is the third revision
+ * of this test; the two previous ones failed, both NOT on a defect:
  *
- * 1. `elapsed < 50 мс` — абсолютний поріг. Упав одразу (64.7 мс), бо на машині
- *    паралельно йшли інші прогони: він міряв завантаженість раннера.
- * 2. `indexed * 5 < linear` — відношення. Виглядало машинно-незалежним і теж
- *    упало на гейті: 78.7 проти 76.5, тобто **4.86× замість 5×**. Відношення
- *    вільне від швидкості машини, але не від її ПЛАНУВАЛЬНИКА: якщо між двома
- *    замірами процес витіснили, множник пливе.
+ * 1. `elapsed < 50 ms` — an absolute threshold. It failed at once (64.7 ms), because on the machine
+ *       other runs were going in parallel: it measured runner load.
+ * 2. `indexed * 5 < linear` — a ratio. It looked machine-independent and also
+ *       failed at the gate: 78.7 vs 76.5, i.e. **4.86× instead of 5×**. A ratio
+ *       is free of machine speed, but not of its SCHEDULER: if the process was preempted between two
+ *       measurements, the factor drifts.
  *
- * Предмет цього рядка плану — «лінійного пошуку в гарячому колбеку немає», і
- * це твердження **рахується, а не хронометрується**: масив загортається в
- * `Proxy`, який лічить звернення за індексом. Лінійний `find` торкається
- * ~N/2 елементів **на кожен** пошук; індекс проходить масив **один раз** і далі
- * не торкається взагалі. Числа відрізняються на три порядки й не залежать ні
- * від машини, ні від планувальника, ні від JIT.
+ * The subject of this plan line is "there is no linear search in a hot callback", and
+ * this assertion is **counted, not timed**: the array is wrapped in a
+ * `Proxy` that counts index accesses. A linear `find` touches
+ * ~N/2 elements **per** lookup; the index walks the array **once** and then
+ * does not touch it at all. The numbers differ by three orders of magnitude and depend neither
+ * on the machine, nor the scheduler, nor the JIT.
  *
- * ⚠ Обсяг лишився продуктивним: 30 000 комірок (вставка 500×60, штатний розмір
- * із `ФВ-9.16`) × 500 рядків = до 15 млн порівнянь у синхронному `onPaste`.
+ * ⚠ The volume stayed realistic: 30 000 cells (a 500×60 paste, the standard size
+ * from `FR-9.16`) × 500 rows = up to 15 million comparisons in a synchronous `onPaste`.
  */
 
-/** Масив, який лічить звернення за індексом. */
+/** An array that counts index accesses. */
 function counting<T>(items: readonly T[]): { readonly items: readonly T[]; readonly reads: () => number } {
   let reads = 0;
 
   const proxy = new Proxy(items, {
     get(target, property, receiver): unknown {
-      // ⚠ Лічимо лише доступ ЗА ІНДЕКСОМ. `length`, `find`, ітератор і решта
-      // властивостей — не звернення до елемента, і рахувати їх означало б
-      // порівнювати різні речі в двох гілках.
+      // ⚠ We count ONLY access BY INDEX. `length`, `find`, the iterator and other
+      // properties are not element accesses, and counting them would mean
+      // comparing different things in the two branches.
       if (typeof property === 'string' && /^\d+$/.test(property)) reads += 1;
 
       return Reflect.get(target, property, receiver);
@@ -51,13 +51,13 @@ const RowCount = 500;
 const ColumnCount = 60;
 
 /**
- * Скільки запитів робить КОНТРОЛЬНИЙ (лінійний) цикл.
+ * How many lookups the CONTROL (linear) loop makes.
  *
- * ⚠ Не 30 000: кожне звернення крізь `Proxy` коштує пастки, і лінійний пошук
- * на повному обсязі дав би мільйони пасток — тест не вклався б у таймаут (це
- * сталося буквально, 5 с). Контраст «N/2 на кожен запит» проти «N один раз»
- * видно вже на двох сотнях, а індексована гілка однаково проганяється на
- * повних 30 000.
+ * ⚠ Not 30 000: every access through a `Proxy` costs a trap, and a linear search
+ * at full volume would give millions of traps — the test would not fit the timeout (this
+ * literally happened, 5 s). The contrast "N/2 per lookup" vs "N once"
+ * is visible already at two hundred, while the indexed branch is still run over
+ * the full 30 000.
  */
 const ControlSample = 200;
 
@@ -103,7 +103,7 @@ function bigSlice(): TableSliceDto {
   } as TableSliceDto;
 }
 
-/** Рядок за позицією; кидає, а не віддає `undefined` (`noUncheckedIndexedAccess`). */
+/** Row by position; throws instead of returning `undefined` (`noUncheckedIndexedAccess`). */
 function rowAt(slice: TableSliceDto, index: number): RowDto {
   const row = slice.rows[index];
   if (row === undefined) throw new Error(`у зрізі немає рядка ${String(index)}`);
@@ -113,8 +113,8 @@ function rowAt(slice: TableSliceDto, index: number): RowDto {
 
 describe('CL-03 · знімок undo для вставки', () => {
   /**
-   * Індекс проходить масив рядків **один раз**, лінійний пошук — на кожен
-   * запит. Рахуємо звернення, не час (чому саме так — у шапці файлу).
+   * The index walks the row array **once**, the linear search — on every
+   * lookup. We count accesses, not time (why exactly so — see the file header).
    */
   it('індексований пошук торкається масиву один раз, лінійний — на кожен запит', () => {
     const slice = bigSlice();
@@ -125,17 +125,17 @@ describe('CL-03 · знімок undo для вставки', () => {
 
     expect(edits).toHaveLength(RowCount * ColumnCount);
 
-    // ⚠ Контроль іде ВИБІРКОЮ, а не повним обсягом: кожне звернення крізь
-    // `Proxy` коштує пастки, і лінійний пошук по всіх 30 000 запитів дав би
-    // ~7 млн пасток — тест не вклався б у таймаут. Твердження від цього не
-    // слабшає: контраст між «N/2 на кожен запит» і «N один раз» видно вже на
-    // двох сотнях.
-    // ⛔ Вибірка з КРОКОМ, а не перші N. Перша редакція брала `slice(0, 200)` —
-    // а `edits` побудовані рядок за рядком, тож усі двісті припадали на перші
-    // чотири рядки, і лінійний `find` знаходив їх на першому ж елементі: 940
-    // звернень замість очікуваних десятків тисяч. Тест це й показав, і це
-    // рівно те, заради чого лічильник і заведено: він ловить помилку в ЗАМІРІ,
-    // якої секундомір не побачив би взагалі.
+    // ⚠ The control uses a SAMPLE, not the full volume: every access through a
+    // `Proxy` costs a trap, and a linear search over all 30 000 lookups would give
+    // ~7 million traps — the test would not fit the timeout. The assertion does not
+    // weaken from this: the contrast between "N/2 per lookup" and "N once" is visible already at
+    // two hundred.
+    // ⛔ A sample with a STEP, not the first N. The first revision took `slice(0, 200)` —
+    // and `edits` are built row by row, so all two hundred fell into the first
+    // four rows, and the linear `find` found them at the very first element: 940
+    // accesses instead of the expected tens of thousands. The test showed this, and this is
+    // exactly what the counter was introduced for: it catches an error in the MEASUREMENT
+    // that a stopwatch would not see at all.
     const stride = Math.max(1, Math.floor(edits.length / ControlSample));
     const sample = edits.filter((_, index) => index % stride === 0).slice(0, ControlSample);
 
@@ -148,8 +148,8 @@ describe('CL-03 · знімок undo для вставки', () => {
       linearSum += Number(row?.cells[edit.columnCode] ?? 0);
     }
 
-    // ⚠ Результати звіряються на ТІЙ САМІЙ вибірці, інакше «менше звернень»
-    // можна отримати, просто нічого не знайшовши.
+    // ⚠ Results are compared on the SAME sample, otherwise "fewer accesses"
+    // can be obtained simply by finding nothing.
     let sampleSum = 0;
     for (const edit of sample) {
       sampleSum += Number(valueOf(controlSlice, edit.rowKey, edit.columnCode));
@@ -158,10 +158,10 @@ describe('CL-03 · знімок undo для вставки', () => {
     expect(sampleSum).toBeGreaterThan(0);
     expect(linearSum).toBe(sampleSum);
 
-    // ⛔ Головне твердження — на ПОВНОМУ обсязі: індекс будується один раз,
-    // тобто звернень рівно стільки, скільки рядків, скільки б запитів не було.
-    // Не «менше, ніж у контролі» — точне число, яке не пливе ні від машини,
-    // ні від планувальника, ні від JIT.
+    // ⛔ The main assertion is on the FULL volume: the index is built once,
+    // so there are exactly as many accesses as rows, however many lookups there are.
+    // Not "fewer than the control" — an exact number that drifts neither with the machine,
+    // nor the scheduler, nor the JIT.
     const indexed = counting(slice.rows);
     const indexedSlice = { ...slice, rows: indexed.items } as TableSliceDto;
 
@@ -173,8 +173,8 @@ describe('CL-03 · знімок undo для вставки', () => {
     expect(sum).toBeGreaterThan(0);
     expect(indexed.reads()).toBe(RowCount);
 
-    // А контроль на двохстах запитах уже торкнувся масиву на два порядки
-    // більше, ніж індекс на тридцяти тисячах.
+    // And the control on two hundred lookups already touched the array two orders of magnitude
+    // more than the index on thirty thousand.
     expect(control.reads()).toBeGreaterThan(RowCount * 20);
   });
 });
@@ -185,11 +185,11 @@ describe('CL-03 · мапа рядків і колонок', () => {
 
     expect(rowIndexOf(slice)).toBe(rowIndexOf(slice));
 
-    // Новий об'єкт-обгортка з ТИМИ САМИМИ рядками — та сама мапа.
+    // A new wrapper object with the SAME rows — the same map.
     expect(rowIndexOf({ ...slice })).toBe(rowIndexOf(slice));
 
-    // Нові рядки — нова мапа: інакше після збереження сітка показувала б
-    // старі значення.
+    // New rows — a new map: otherwise after saving the grid would show
+    // old values.
     const patched = { ...slice, rows: [...slice.rows] };
     expect(rowIndexOf(patched)).not.toBe(rowIndexOf(slice));
     expect(rowIndexOf(patched).get('R1')).toBe(rowAt(slice, 0));
@@ -228,18 +228,18 @@ describe('CL-03 · показ Lookup-комірки', () => {
   });
 
   /**
-   * ⛔ Той самий лічильник звернень, що й вище, і з тієї ж причини: час тут
-   * міряв би раннер. Контроль — `entries.find` на кожну комірку, тобто рівно
-   * те, що `CL-03` прибрав.
+   * ⛔ The same access counter as above, and for the same reason: time here
+   * would measure the runner. The control is `entries.find` per cell, i.e. exactly
+   * what `CL-03` removed.
    */
   it('мапа записів будується один раз, лінійний пошук — на кожну комірку', () => {
     const cells = RowCount * ColumnCount;
 
-    // Контроль — вибіркою, з тієї ж причини, що й вище: пастки `Proxy` на
-    // 30 000 × ~2500 звернень не вклалися б у таймаут.
-    // ⚠ Ідентифікатори беруться з КРОКОМ по всьому довіднику, а не підряд: 1…200
-    // лежать на початку масиву, і лінійний пошук знаходив би їх одразу — контроль
-    // виміряв би везіння з порядком, а не лінійність.
+    // The control is a sample, for the same reason as above: `Proxy` traps on
+    // 30 000 × ~2500 accesses would not fit the timeout.
+    // ⚠ Identifiers are taken with a STEP across the whole registry, not consecutively: 1…200
+    // lie at the start of the array, and a linear search would find them at once — the control
+    // would measure luck with the order, not linearity.
     const step = Math.max(1, Math.floor(entries.length / ControlSample));
 
     const control = counting(entries);

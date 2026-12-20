@@ -13,64 +13,64 @@ const DocumentVersionFilter = lazy(async () => ({
 }));
 
 /**
- * Фільтр «хто створив» — за `import()` (`D-132`): `Select` Mantine із пошуком важив ≈5 КБ gzip у чанку переліку
- * документів, що стояв на межі 250 КБ. Поки чанк летить, на його місці — заглушка тієї ж висоти (без стрибка ряду).
+ * The "who created" filter is loaded via `import()` (`D-132`): Mantine's `Select` with search weighed ≈5 KB gzip in the documents list
+ * chunk, which was at the 250 KB limit. While the chunk is in flight, a placeholder of the same height stands in its place (no row jump).
  */
 const DocumentOwnerFilter = lazy(async () => ({
   default: (await import('./DocumentOwnerFilter')).DocumentOwnerFilter,
 }));
 
 interface DocumentListFilterBarProps {
-  /** Обраний період (місяць); `null` — «усі місяці». */
+  /** Selected period (month); `null` — "all months". */
   readonly periodKey: number | null;
 
-  /** ✎ Period clarity (п. e): рік переліку за «All months» — фільтр стану діє за рік. `null` — стан недоступний. */
+  /** ✎ Period clarity (item e): the list's year under "All months" — the state filter works for the year. `null` — state unavailable. */
   readonly year?: number | null | undefined;
 
   readonly filters: DocumentListFilters;
 
-  /** Проєкти для фільтра (`UI-18`); порожньо — фільтр не малюється (проєктів немає або перелік ще в дорозі). */
+  /** Projects for the filter (`UI-18`); empty — the filter is not drawn (no projects or the list is still in flight). */
   readonly projects?: readonly { readonly id: number; readonly code: string }[] | undefined;
 
   /**
-   * Що поставити в КІНЕЦЬ того самого ряду — смуга лічильників етапів
-   * (`DocumentListSummaryStrip`). Рішення людини 2026-10-06: «тумблери і
-   * кількість — в один рядок», а не число над підписом окремою смугою.
+   * What to put at the END of the same row — the stage counter strip
+   * (`DocumentListSummaryStrip`). Human decision 2026-10-06: "toggles and
+   * count — in one row", not a number over a label as a separate strip.
    */
   readonly children?: ReactNode;
 
   /**
-   * Скільки рядків ПОТОЧНОЇ сторінки переліку вже позначені застарілими. Лічильник зведення живе в серверному
-   * кеші (TTL 45 с, без інвалідації) і може відставати від позначок у рядках: чіп «(0)» поруч зі застарілим
-   * документом суперечить сам собі. Рядки точні, тому вони — нижня межа числа в чіпі.
+   * How many rows of the CURRENT list page are already marked stale. The summary counter lives in the server
+   * cache (TTL 45 s, no invalidation) and may lag behind the marks in the rows: a "(0)" chip next to a stale
+   * document contradicts itself. The rows are exact, so they are a lower bound of the number in the chip.
    */
   readonly staleOnPage?: number | undefined;
 
-  /** ✎ D-450: ім'я обраної у фільтрі «Власник» людини, якщо воно вже є на сторінці переліку (див. `DocumentOwnerFilter`). */
+  /** ✎ D-450: name of the person chosen in the "Owner" filter, if they are already on the list page (see `DocumentOwnerFilter`). */
   readonly ownerName?: string | undefined;
 
-  /** Різні версії шаблону на завантаженій сторінці (для фільтра колонки «Version»); порожньо - поле не малюється. */
+  /** Distinct template versions on the loaded page (for the "Version" column filter); empty — the field is not drawn. */
   readonly versionOptions?: readonly string[] | undefined;
 }
 
 /**
- * Рядок фільтрів над переліком документів (`BE-09b`).
+ * Filter row above the documents list (`BE-09b`).
  *
- * ⚠ Не `shared/ui/FilterBar`: його перелік не вміє бути недоступним і не має
- * перемикача, а тут потрібні обидва. Будова ряду при цьому — спільна
- * (`FilterRow`/`FilterInline`): перемикачі стоять по центру поля «State», а не
- * на окремому відступі `mt="lg"`, що розходився з полем за іншого шрифту.
+ * ⚠ Not `shared/ui/FilterBar`: its list cannot be unavailable and has no
+ * toggle, but both are needed here. The row layout is nevertheless shared
+ * (`FilterRow`/`FilterInline`): the toggles stand at the center of the "State" field, not
+ * on a separate `mt="lg"` offset, which diverged from the field at a different font.
  *
- * ⛔ Без періоду фільтр стану НЕДОСТУПНИЙ, і причина написана ПІД рядом та
- * прив'язана до поля (`description`, прихований для ока, — див. `FilterHints`:
- * видимий опис під полем опустив би нижню межу лише цього поля й розсунув ряд). Тиха `422` на вибір стану — це
- * порожній екран без пояснення; сховане поле — функція, про яку не дізнаються.
+ * ⛔ Without a period the state filter is UNAVAILABLE, and the reason is written UNDER the row and
+ * bound to the field (`description`, hidden from the eye — see `FilterHints`:
+ * a visible description under the field would lower the bottom edge of only this field and push the row apart). A silent `422` on state selection is an
+ * empty screen without explanation; a hidden field is a feature nobody learns about.
  *
- * ✎ A-17 (P-1206-FULL-UI-PASS): `Select` Mantine без пошуку, а не рідний `<select>`: рідні списки стояли в одному ряду
- * з полями Mantine («Owner», «Version») і виглядали й відкривались інакше. Клавіатура й читалка — як у решти полів.
+ * ✎ A-17 (P-1206-FULL-UI-PASS): Mantine `Select` without search, not a native `<select>`: native lists stood in one row
+ * with Mantine fields ("Owner", "Version") and looked and opened differently. Keyboard and screen reader — as in the other fields.
  *
- * ⚠ Підписи станів — ті самі рядки `status.sheet.*`, що в бейджах таблиці й у
- * смузі лічильників: один стан — одне слово на всьому екрані.
+ * ⚠ State labels are the same `status.sheet.*` strings as in the table badges and in
+ * the counter strip: one state — one word on the whole screen.
  */
 export function DocumentListFilterBar({
   periodKey,
@@ -82,20 +82,20 @@ export function DocumentListFilterBar({
   ownerName,
   versionOptions = [],
 }: DocumentListFilterBarProps): JSX.Element {
-  // ✎ Period clarity: стан — за місяць або за рік; недоступний лише без обох.
-  // ✎ g4 (координатор 08.11): те саме для чіпа «Needs recalculation» — за роком він рахує й фільтрує рік.
+  // ✎ Period clarity: state — by month or by year; unavailable only without both.
+  // ✎ g4 (coordinator 08.11): the same for the "Needs recalculation" chip — by year it counts and filters the year.
   const noStateScope = periodKey === null && year === null;
-  // Той самий запит, що в смузі лічильників (`DocumentListSummaryStrip`): один ключ — один мережевий виклик.
+  // The same query as in the counter strip (`DocumentListSummaryStrip`): one key — one network call.
   const summaryStale = useDocumentListSummary(periodKey, undefined, filters.projectId, year).data?.staleResultsCount;
   const staleCount = summaryStale === undefined ? undefined : Math.max(summaryStale, staleOnPage);
-  // ⛔ Поле показує ВЛАСНЕ значення, а не адресу (`useFieldDraft`), як і `FilterBar`: кероване адресою
-  // воно губило літери, бо адреса оновлюється переходом і запізнюється.
+  // ⛔ The field shows its OWN value, not the address (`useFieldDraft`), like `FilterBar`: driven by the address
+  // it lost letters, because the address updates by navigation and lags.
   const search = useFieldDraft(filters.q);
 
   /*
-   * ⚠ Кожен підпис — окремим викликом із ЛІТЕРАЛАМИ: сторож каталогу
-   * (`EndpointCoverageTests`) розбирає `statusKey('sheet', 'Draft')` як ключ,
-   * а `statusKey('sheet', state)` у циклі — ні.
+   * ⚠ Each label by a separate call with LITERALS: the catalog guard
+   * (`EndpointCoverageTests`) parses `statusKey('sheet', 'Draft')` as a key,
+   * while `statusKey('sheet', state)` in a loop it does not.
    */
   const labels: Readonly<Record<DocumentStateFilter, string>> = {
     Draft: t(statusKey('sheet', 'Draft')),
@@ -103,7 +103,7 @@ export function DocumentListFilterBar({
     Submitted: t(statusKey('sheet', 'Submitted')),
     Approved: t(statusKey('sheet', 'Approved')),
     Rejected: t(statusKey('sheet', 'Rejected')),
-    // ✎ B147: той самий підпис, що в чипі документа «без погодження» (`NoApprovalChip`).
+    // ✎ B147: the same label as in the document's "no approval" chip (`NoApprovalChip`).
     NoApproval: t('workflow.noApproval'),
   };
 
@@ -115,8 +115,8 @@ export function DocumentListFilterBar({
   return (
     <>
       <FilterRow gap="lg" mb={noStateScope ? 'xs' : 'md'} data-document-filters="true">
-        {/* ✎ `UI-18` (макет: `FilterBar` — пошук · All projects · All states · Everyone's documents):
-            пошук іде в `q` сервера — по ключу й назві документа, а не лише по завантаженій сторінці. */}
+        {/* ✎ `UI-18` (mockup: `FilterBar` — search · All projects · All states · Everyone's documents):
+                search goes into the server's `q` — by document key and name, not only by the loaded page. */}
         <TextInput
           size="xs"
           miw={220}
@@ -150,9 +150,9 @@ export function DocumentListFilterBar({
           />
         )}
 
-        {/* ✎ Колонка «Version»: мультивибір УСІХ версій видимих документів (`GET /documents/template-versions`; поки
-            відповіді немає — версії завантаженої сторінки) + вже обрані з адреси, яких сервер більше не віддає, — щоб їх
-            було чим зняти. Фільтр серверний (`filters.versions` → `templateVersions`). */}
+        {/* ✎ "Version" column: multi-select of ALL versions of the visible documents (`GET /documents/template-versions`; until
+                there is a response — versions of the loaded page) + those already chosen from the address that the server no longer returns — so there
+                would be a way to clear them. The filter is server-side (`filters.versions` → `templateVersions`). */}
         {(versionOptions.length > 0 || filters.versions.length > 0) && (
           <Suspense fallback={<Skeleton height={50} width={160} data-version-filter-loading="" />}>
             <DocumentVersionFilter
@@ -178,10 +178,10 @@ export function DocumentListFilterBar({
           }}
         />
 
-        {/* ⚠ Підпис не обіцяє більше, ніж робить сервер: «лише мої» — це «створені
-            або подані мною» (`documents.filterMine`). Макет: «Everyone's documents» / «Only mine».
-            ✎ D-450 (рішення людини 24.10): ~~два варіанти `NativeSelect`~~ — плюс конкретна людина
-            (`owner=<id>`), з пошуком; перелік людей читається лише з відкриттям списку. */}
+        {/* ⚠ The label does not promise more than the server does: "only mine" means "created
+                or submitted by me" (`documents.filterMine`). Mockup: "Everyone's documents" / "Only mine".
+                ✎ D-450 (human decision 24.10): ~~two `NativeSelect` options~~ — plus a specific person
+                (`owner=<id>`), with search; the list of people is read only when the list is opened. */}
         <Suspense fallback={<Skeleton height={50} width={200} data-owner-filter-loading="" />}>
           <DocumentOwnerFilter
             owner={filters.owner}
@@ -194,9 +194,9 @@ export function DocumentListFilterBar({
         </Suspense>
 
         {/*
-         * ⚠ На відміну від фільтра стану — НЕ вимкнений без періоду
-         * (`noPeriod` тут не читається): сервер приймає `hasLateEdits` за
-         * будь-який період, так само, як позначку в самому рядку (`BE-09b`).
+         * ⚠ Unlike the state filter — NOT disabled without a period
+         * (`noPeriod` is not read here): the server accepts `hasLateEdits` for
+         * any period, just like the mark in the row itself (`BE-09b`).
          */}
         <FilterInline>
           <Switch
@@ -209,8 +209,8 @@ export function DocumentListFilterBar({
           />
         </FilterInline>
 
-        {/* ✎ 10.11 (слово людини): «Reopened months» поруч із «Late edits» — серверний `hasReopenedMonths` (адреса),
-            документи з місяцем, відкритим лише для них; як і «Late edits», не вимкнений без періоду. */}
+        {/* ✎ 10.11 (human's word): "Reopened months" next to "Late edits" — the server's `hasReopenedMonths` (address),
+                documents with a month reopened only for them; like "Late edits", not disabled without a period. */}
         <FilterInline>
           <Switch
             size="sm"
@@ -224,9 +224,9 @@ export function DocumentListFilterBar({
         </FilterInline>
 
         {/*
-         * ✎ RC14-D: чіп «Needs recalculation (N)» — `resultsStale=true`. Лічильник — `staleResultsCount` зі
-         * зведення (сервер вже виключив проєкти зі звуженим доступом читача). ✎ g4: за роком — зведення РОКУ і
-         * фільтр `resultsStale` з `year` (застарілий хоч в одному періоді року). Без періоду й без року вимкнений
+         * ✎ RC14-D: the "Needs recalculation (N)" chip — `resultsStale=true`. The counter — `staleResultsCount` from the
+         * summary (the server already excluded projects with the reader's narrowed access). ✎ g4: by year — the YEAR summary and
+         * the `resultsStale` filter with `year` (stale in at least one period of the year). Without a period and without a year disabled
          * (`ECR-REQ-0422.resultsStaleNeedsPeriod`).
          */}
         <FilterInline>
@@ -248,7 +248,7 @@ export function DocumentListFilterBar({
         {children}
       </FilterRow>
 
-      {/* Видима копія пояснення; читалка вже отримує його через поле. */}
+      {/* Visible copy of the explanation; the screen reader already gets it through the field. */}
       {noStateScope && (
         <Text size="xs" c="dimmed" mb="md" aria-hidden="true" data-document-filters-hint="">
           {t('documents.stateNeedsPeriod')}

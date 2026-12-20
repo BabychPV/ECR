@@ -9,10 +9,10 @@ import type { RoundedCell } from './rounding';
 import { isOpaqueRowKey } from './rowKeyText';
 
 /*
- * ⛔ Бюджет чанка сітки (`check-bundle-budget.mjs`): рідкісні діалоги сітки — округлені й відхилені комірки вставки,
- * підтвердження правки поза вікном доступу (`ФВ-2.16`, одиничне й пакетне) — ЛІНИВИЙ модуль. `DocumentGrid` монтує
- * його з першим відкриттям будь-якого з них і більше не знімає: закриття лишається анімацією Mantine, а закритий
- * діалог поводиться так само, як і до винесення (`closedDialogProbe`).
+ * ⛔ Grid chunk budget (`check-bundle-budget.mjs`): the grid's rare dialogs - rounded and rejected paste cells,
+ * confirmation of an edit outside the access window (`FR-2.16`, single and batch) - are a LAZY module. `DocumentGrid` mounts
+ * it on the first opening of any of them and never unmounts it: closing remains a Mantine animation, and a closed
+ * dialog behaves the same as before the extraction (`closedDialogProbe`).
  */
 export interface GridDialogsProps {
   readonly data: TableSliceDto | undefined;
@@ -57,7 +57,7 @@ export default function GridDialogs({
       </Modal>
 
       <Modal opened={rejected.length > 0} onClose={onCloseRejected} title={t('grid.rejectedTitle')}>
-        {/* T5-04: вступ відповідає причині; права й неоднозначне число не змішуються. */}
+        {/* T5-04: the intro matches the reason; rights and an ambiguous number are not mixed. */}
         {rejected.some((rejection) => rejection.kind === 'guard') && (
           <Text size="sm" mb="sm">
             {t('grid.rejectedHint')}
@@ -71,7 +71,7 @@ export default function GridDialogs({
         <List size="sm">
           {rejected.map((rejection) => (
             <List.Item key={cellKey(rejection.rowKey, rejection.columnCode)}>
-              {/* ✎ F13-p229: рядок без підпису (динамічний) — «row N», а не шістнадцятковий ключ (як банер відмови). */}
+              {/* ✎ F13-p229: a row without a label (dynamic) - "row N", not a hexadecimal key (like the rejection banner). */}
               {rowDisplayName(data, rejection.rowKey)} ·{' '}
               {data?.columns.find((column) => column.code === rejection.columnCode)?.header ?? rejection.columnCode} —{' '}
               {rejection.reason}
@@ -81,8 +81,8 @@ export default function GridDialogs({
       </Modal>
 
       {/*
-       * ⛔ `AllowWithConfirmation` (`ФВ-2.16`, `#43`). Закриття без кнопки (хрестик, `Esc`, клік поза) — СКАСУВАННЯ:
-       * значення ніколи не потрапляло в комірку (`onBeforeEdit` заблокував його синхронно).
+       * ⛔ `AllowWithConfirmation` (`FR-2.16`, `#43`). Closing without a button (cross, `Esc`, click outside) is a CANCEL:
+       * the value never reached the cell (`onBeforeEdit` blocked it synchronously).
        */}
       <Modal opened={confirmHint !== null} onClose={onCancelConfirm} title={t('grid.confirmTitle')}>
         <Text size="sm" mb="md">
@@ -96,7 +96,7 @@ export default function GridDialogs({
         </Group>
       </Modal>
 
-      {/* ⛔ `ФВ-2.16` для ПАКЕТНИХ правок: один діалог на пакет; закриття без кнопки — пакет не застосовано взагалі. */}
+      {/* ⛔ `ФВ-2.16` for BATCH edits: one dialog per batch; closing without a button - the batch is not applied at all. */}
       <Modal opened={batchCount !== null} onClose={onCancelBatch} title={t('grid.confirmTitle')}>
         <Text size="sm" mb="md">
           {t('grid.batchConfirmBody', { count: batchCount ?? 0 })}

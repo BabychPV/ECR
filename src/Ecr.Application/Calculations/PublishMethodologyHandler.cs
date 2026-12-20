@@ -43,7 +43,10 @@ public sealed class PublishMethodologyHandler(
     // ✎ hse400-direct-ref P2 (AC-14): шаблони-джерела для перевірки DOCVALUE; без нього (ручна збірка) — перевірки немає.
     ISourceDocumentValues? sourceDocuments = null,
     // ✎ no-hardcode PR3: ребра DOCVALUE версії (шаблон, таблиця, довідник R) у cfg.FormulaDependency.
-    IMethodologySourceReadStore? sourceReads = null) : IFormulaLinkRebuilder, IGoldenSetGate
+    IMethodologySourceReadStore? sourceReads = null,
+    // Template batch AC-3 (D-NEW 20.12): range recalculation after publish; absent (manual assembly, tests) — none.
+    ICalculationTrigger? recalculation = null,
+    Microsoft.Extensions.Logging.ILogger<PublishMethodologyHandler>? logger = null) : IFormulaLinkRebuilder, IGoldenSetGate
 {
     /// <summary>Ключ попередження: комбінації значень реальних рядків, яких не зачіпає жодне правило (ФВ-13.9).</summary>
     public const string CoverageGapsWarningKey = "publish.warning.ruleCoverageGaps";
@@ -119,7 +122,9 @@ public sealed class PublishMethodologyHandler(
         // Шлях формул нижче не змінений ні на рядок.
         if (version.Engine == MethodologyEngine.Script)
         {
-            return await PublishScriptAsync(methodology, version, changeReason, from, userId, ct).ConfigureAwait(false);
+            var scriptDiff = await PublishScriptAsync(methodology, version, changeReason, from, userId, ct).ConfigureAwait(false);
+            await QueueRangeRecalculationAsync(methodology, version, ct).ConfigureAwait(false);
+            return scriptDiff;
         }
 
         // ✎ P-1124-1 (24.11, «має бути тільки наш новий редакор»): формульна версія з вимкненим авторингом не
@@ -218,9 +223,10 @@ public sealed class PublishMethodologyHandler(
             },
             ct).ConfigureAwait(false);
 
-        // ⛔ Жодного перерахунку тут не планується. Закриті періоди не
-        // перераховуються автоматично НІКОЛИ (ФВ-9.7): інакше публікація
-        // методології заднім числом мовчки змінює подану звітність.
+        // D-NEW (human 20.12, template batch AC-3): the published version's range is recalculated — only the periods it is
+        // valid for, never closed periods (FV-9.7) and never approved sheets (B79): both rules live in RequestManyAsync.
+        await QueueRangeRecalculationAsync(methodology, version, ct).ConfigureAwait(false);
+
         // ⛔ Попередження йдуть тією самою відповіддю, що й diff. Окремий
         // канал (журнал, лист) означав би, що той, хто публікує, їх не
         // побачить — а 186 попереджень у логах не прочитає ніхто.
@@ -1927,6 +1933,12 @@ public sealed class PublishMethodologyHandler(
 
         return diff!;
     }
+
+    /// <summary>Template batch AC-3: queues the recalculation of the published version's range (never throws).</summary>
+    private Task<int> QueueRangeRecalculationAsync(Methodology methodology, MethodologyVersion version, CancellationToken ct)
+        => recalculation is null
+            ? Task.FromResult(0)
+            : MethodologyPublishRecalculation.EnqueueAsync(bindings, recalculation, logger, methodology, version, ct);
 
     private static MethodologyDescriptor Descriptor(Methodology methodology, MethodologyVersion version)
         => new(

@@ -4,7 +4,7 @@ import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { t } from '@/shared/i18n';
 import { BusinessKeyMaxLength } from './api';
 
-/** Стан форми тримає `useBusinessKeyChangeAction`; діалог лише малює його. */
+/** The form state is held by `useBusinessKeyChangeAction`; the dialog only draws it. */
 export interface BusinessKeyChangeDialogProps {
   readonly opened: boolean;
   readonly onClose: () => void;
@@ -12,22 +12,22 @@ export interface BusinessKeyChangeDialogProps {
   readonly onNewKeyChange: (value: string) => void;
   readonly reason: string;
   readonly onReasonChange: (value: string) => void;
-  /** `422 rekeyKeyInvalid` — під полем ключа. */
+  /** `422 rekeyKeyInvalid` — under the key field. */
   readonly keyError: string | null;
-  /** `422 rekeyReasonRequired` — під полем причини. */
+  /** `422 rekeyReasonRequired` — under the reason field. */
   readonly reasonError: string | null;
-  /** Решта відмов — банером під полями, форма лишається. */
+  /** Other refusals — as a banner under the fields, the form stays. */
   readonly bannerError: unknown;
   readonly canSubmit: boolean;
-  /** Мутація в польоті (`useMutation().isPending`). */
+  /** Mutation in flight (`useMutation().isPending`). */
   readonly isPending: boolean;
   readonly onConfirm: () => void;
 }
 
 /**
- * Діалог «Змінити номер справи» (ФВ-3.9) — окремим чанком (`D-132`): зміна ключа — рідкісна дія з
- * небезпечним правом, а `Textarea` з автовисотою й поле ключа сторінка документа несла б у чанку
- * маршруту для кожного, хто його відкрив. Логіка (права, мутація, розбір відмов) — у
+ * Dialog "Change case number" (FR-3.9) — as a separate chunk (`D-132`): changing the key is a rare action with a
+ * dangerous right, and an auto-height `Textarea` plus the key field would be carried by the document page in the route
+ * chunk for everyone who opened it. The logic (rights, mutation, refusal parsing) — in
  * `BusinessKeyChangeAction.tsx`.
  */
 export function BusinessKeyChangeDialog({
@@ -75,8 +75,8 @@ export function BusinessKeyChangeDialog({
             disabled={!canSubmit}
             loading={isPending}
             onClick={() => {
-              // ⛔ B149 (KIT §6.9): власник лишає діалог змонтованим, а `rekeyStale` закриває його — кнопка закритого
-              // `Modal` (~200 мс у DOM, поля на місці) слала б другий запит зміни ключа.
+              // ⛔ B149 (KIT §6.9): the owner keeps the dialog mounted, and `rekeyStale` closes it — the button of a closed
+              // `Modal` (~200 ms in the DOM, fields in place) would send a second key-change request.
               if (!opened || isPending) return;
               onConfirm();
             }}

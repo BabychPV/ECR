@@ -7,8 +7,8 @@ import { HealthPage, diagnostics } from '@/pages/admin/HealthPage';
 vi.mock('@/shared/ui/notify', () => ({ showDone: vi.fn(), showApiError: vi.fn() }));
 
 /**
- * ✎ B80 N6 (клієнт до N1): ворота зв'язки HSE400 → Land на сторінці «Здоров'я системи» — стан (`any` /
- * `approvedOnly`), затверджені місяці й попередження `hse400SourceWarning` з текстом за станом.
+ * ✎ B80 N6 (client ahead of N1): the HSE400 → Land link gate on the "System health" page — state (`any` /
+ * `approvedOnly`), approved months and the `hse400SourceWarning` warning with text by state.
  */
 const Facts = {
   productVersion: '1.4.2',
@@ -58,7 +58,7 @@ function show(): void {
 
 const banner = (): Element | null => document.querySelector('[data-testid="health-hse400-source-warning"]');
 
-/** Текст значення рядка фактів «Land: HSE400 source gate» (сусід мітки в парі ключ-значення). */
+/** The value text of the facts row "Land: HSE400 source gate" (the neighbor of the label in a key-value pair). */
 function sourceValue(): string {
   const label = screen.getByText('⟦health.facts.hse400Source⟧');
   const pair = label.parentElement;

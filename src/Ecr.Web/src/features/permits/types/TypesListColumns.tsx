@@ -12,8 +12,8 @@ import { typeEditorPath } from '../shell/permitPaths';
 import { categoryLabel, hasDraftChanges, tablesText, typeName, typeSubtitle } from './typesListModel';
 
 /**
- * Стан типу (макет: `v3` для опублікованого, `Draft changes` для типу зі змінами). Підпис — словом, а не
- * кольором (`ФВ-14.18`); нейтральний тон: колір у таблиці лише для того, що не так.
+ * Type state (mockup: `v3` for published, `Draft changes` for a type with changes). The label is a word, not
+ * a colour (`FR-14.18`); neutral tone: colour in the table only for what is wrong.
  */
 export function TypeStateBadge({ item }: { readonly item: PermitTypeListItem }): JSX.Element {
   const draft = hasDraftChanges(item);
@@ -35,9 +35,9 @@ export function TypeStateBadge({ item }: { readonly item: PermitTypeListItem }):
 }
 
 /**
- * Меню дій рядка (PA-U-02): «Delete type…» веде в редактор з відкритим діалогом (`?dialog=delete-type`),
- * бо підтвердження й виклик DELETE живуть там. Опублікований тип сервер не видаляє (`ECR-PRM-4094`):
- * пункт вимкнений, причина — у `title`. Клік не відкриває рядок.
+ * Row action menu (PA-U-02): "Delete type…" leads to the editor with the dialog open (`?dialog=delete-type`),
+ * because the confirmation and the DELETE call live there. The server does not delete a published type (`ECR-PRM-4094`):
+ * the item is disabled, the reason is in `title`. The click does not open the row.
  */
 function RowMenu({ item, onDelete }: { readonly item: PermitTypeListItem; readonly onDelete: (item: PermitTypeListItem) => void }): JSX.Element {
   const blocked = hasPublishedVersion(item);
@@ -58,10 +58,10 @@ function RowMenu({ item, onDelete }: { readonly item: PermitTypeListItem; readon
           <span aria-hidden="true">⋯</span>
         </ActionIcon>
       </Menu.Target>
-      {/* Меню в порталі, але React-події йдуть вгору по дереву до рядка: клік по меню не відкриває рядок. */}
+      {/* The menu is in a portal, but React events go up the tree to the row: a click on the menu does not open the row. */}
       <Menu.Dropdown onClick={(event) => event.stopPropagation()}>
-        {/* PA2-U-04: нативний `disabled` виймає пункт з клавіатури, а причина була лише в `title`. Тут пункт досяжний
-            (`aria-disabled`, клік нічого не робить), причина - видимо для читалки через `aria-describedby`. */}
+        {/* PA2-U-04: native `disabled` removes the item from the keyboard, and the reason was only in `title`. Here the item is reachable
+            (`aria-disabled`, click does nothing), the reason is visible to the screen reader via `aria-describedby`. */}
         <Menu.Item
           data-type-action="delete"
           color="statusError"
@@ -87,9 +87,9 @@ function RowMenu({ item, onDelete }: { readonly item: PermitTypeListItem; readon
 }
 
 /**
- * Стовпці переліку типів (макет `screens-permits.js`, семи не перевищено): Type · Category · Tables ·
- * Permits · Updated · State, плюс колонка дій, коли є право правити типи (`onDelete`). Назва типу —
- * посилання на редактор, тож рядок досяжний клавіатурою; клік по решті рядка веде туди ж (`onRowClick`).
+ * Type list columns (mockup `screens-permits.js`, seven not exceeded): Type · Category · Tables ·
+ * Permits · Updated · State, plus an actions column when there is the right to edit types (`onDelete`). The type name is
+ * a link to the editor, so the row is keyboard-reachable; a click on the rest of the row leads to the same place (`onRowClick`).
  */
 export function typeColumns(
   onDelete?: (item: PermitTypeListItem) => void,
@@ -111,7 +111,7 @@ export function typeColumns(
               size="sm"
               data-type-open={item.code}
               onClick={(event) => {
-                // Перехід робить саме посилання; без цього спрацював би ще й клік рядка.
+                // The navigation is done by the link itself; without this the row click would fire too.
                 event.stopPropagation();
               }}
             >
@@ -140,8 +140,8 @@ export function typeColumns(
       label: t('permits.types.col.permits'),
       num: true,
       sortValue: (item) => item.permitCount,
-      // PERMIT-USAGE: у скількох документах обрано дозволи типу — другим рядком, а не восьмою колонкою (`L5`, ≤ 7);
-      // ніде — рядка немає (D15-06), як і порожня клітинка «Used in documents» переліку дозволів.
+      // PERMIT-USAGE: in how many documents the type's permits are chosen — as a second line, not an eighth column (`L5`, ≤ 7);
+      // nowhere — no line (D15-06), like the empty "Used in documents" cell of the permit list.
       render: (item) => (
         <TwoLine
           primary={String(item.permitCount)}

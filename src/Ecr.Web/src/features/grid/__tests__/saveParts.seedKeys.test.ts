@@ -3,7 +3,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { readSeedSql } from '@/test/seedSql';
 
-/** PSS-17: ключі тоста збереження частинами — у коді літералом і в сіді трьома мовами з тими самими підстановками. */
+/** PSS-17: the save-toast keys in parts — in code as a literal and in the seed in three languages with the same substitutions. */
 
 const seed = readSeedSql();
 

@@ -2,12 +2,12 @@ import { t } from '@/shared/i18n';
 import type { DraftProblem } from './draftValidate';
 
 /**
- * Текст вади копії мовою користувача (Permits, PM-08b). Ключі — ті самі `err.ECR-PRM-0422.*`, що й у
- * відмові сервера, тож речення одне й те саме до і після `PUT`.
+ * Text of a copy defect in the user's language (Permits, PM-08b). The keys are the same `err.ECR-PRM-0422.*` as in the
+ * server refusal, so the sentence is the same before and after `PUT`.
  *
- * ⛔ Кожен ключ тут — ЛІТЕРАЛ: сторож `EndpointCoverageTests` не пускає `t(змінна)` і перевіряє кожен
- * літерал проти сіду. Тому не `t(problem.messageKey)`, а таблиця. Новий випадок у `draftValidate.ts` —
- * новий рядок тут (тест `problemText.test.ts` читає validator і падає, якщо рядка немає).
+ * ⛔ Every key here is a LITERAL: the guard `EndpointCoverageTests` does not allow `t(variable)` and checks every
+ * literal against the seed. So not `t(problem.messageKey)`, but a table. A new case in `draftValidate.ts` —
+ * a new row here (the test `problemText.test.ts` reads the validator and fails if the row is missing).
  */
 export function problemText(problem: DraftProblem): string {
   const p = problem.params;
@@ -67,7 +67,7 @@ export function problemText(problem: DraftProblem): string {
     case 'err.ECR-PRM-0422.noTables':
       return t('err.ECR-PRM-0422.noTables', p);
     default:
-      // Невідомий випадок показуємо ключем: порожній рядок нічого б не пояснив.
+      // An unknown case is shown by its key: an empty string would explain nothing.
       return problem.messageKey;
   }
 }

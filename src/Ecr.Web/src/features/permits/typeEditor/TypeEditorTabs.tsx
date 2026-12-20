@@ -10,31 +10,31 @@ import { useTypeEditorApi } from './editorContext';
 import { typeWithDraft } from './selection';
 import { StructureTab } from './StructureTab';
 
-// Тіла «Checks» і «Versions» не потрібні на першому показі (за замовчуванням — «Structure»):
-// окремі чанки, що вантажаться, лише коли вкладка активна (бюджет маршруту, D-132).
+// The "Checks" and "Versions" bodies are not needed on first show (by default — "Structure"):
+// separate chunks loaded only when the tab is active (route budget, D-132).
 const TypeChecksTab = lazy(() => import('./checks').then((module) => ({ default: module.TypeChecksTab })));
 const TypeVersionsTab = lazy(() => import('./versions').then((module) => ({ default: module.TypeVersionsTab })));
 
 export const EditorTabIds = ['structure', 'rules', 'versions'] as const;
 export type EditorTabId = (typeof EditorTabIds)[number];
 
-/** Вкладка з адреси; невідома — «Structure». */
+/** Tab from the address; unknown — "Structure". */
 export function readTab(params: URLSearchParams): EditorTabId {
   const value = params.get(EditorParams.tab);
   return (EditorTabIds as readonly string[]).includes(value ?? '') ? (value as EditorTabId) : 'structure';
 }
 
 /**
- * Вкладки конструктора (мокап: `E.Tabs` — Structure | Checks (N) | Versions, `?tab=`). «Structure»
- * справжня; тіла «Checks» і «Versions» — слоти PM-08c (`checks/`, `versions/`). Над вкладками —
- * відмови збереження й підказка для опублікованого типу.
+ * Builder tabs (mockup: `E.Tabs` — Structure | Checks (N) | Versions, `?tab=`). "Structure"
+ * is real; the "Checks" and "Versions" bodies are PM-08c slots (`checks/`, `versions/`). Above the tabs —
+ * save failures and a hint for a published type.
  */
 export function TypeEditorTabs(): JSX.Element {
   const api = useTypeEditorApi();
   const actions = useEditorActions();
   const [params, setParams] = useSearchParams();
   const { draft, editable, save, saveError } = api;
-  // Вкладки показують тип разом із правками, яких сервер ще не бачив; право — ПОТОЧНОГО користувача.
+  // The tabs show the type together with edits the server has not yet seen; the right is the CURRENT user's.
   const shown = useMemo(() => typeWithDraft(api.type, draft), [api.type, draft]);
   const mayEdit = useMayEditPermitTypes();
   const tab = readTab(params);

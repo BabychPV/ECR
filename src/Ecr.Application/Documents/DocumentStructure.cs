@@ -80,7 +80,7 @@ public static class DocumentStructure
         {
             throw new NotFoundException(
                 ErrorCodes.ProjectNotFound,
-                string.Create(CultureInfo.InvariantCulture, $"Проєкт {projectId} не знайдено."),
+                string.Create(CultureInfo.InvariantCulture, $"Project {projectId} not found."),
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-PRJ-0404.project",

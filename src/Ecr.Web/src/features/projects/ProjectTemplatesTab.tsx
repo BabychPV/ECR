@@ -3,12 +3,12 @@ import { useProjectTemplateApproval } from '@/features/approvalRoutes/ProjectTem
 import { ProjectTemplatesSection, type ProjectTemplateRules } from './ProjectTemplatesSection';
 
 /**
- * ✎ 24.11 (рішення людини «Одна таблиця шаблонів»): вкладка проєкту Templates — маршрут погодження проєкту одним
- * рядком і ОДНА таблиця шаблонів (версія, документи, погодження, «Edit exception», «Detach»), а під нею
- * «Add template». Раніше те саме було двома майже однаковими таблицями на одній вкладці Settings.
+ * ✎ 24.11 (human decision "One template table"): the project's Templates tab — the project approval route as one
+ * row and ONE template table (version, documents, approval, "Edit exception", "Detach"), and below it
+ * "Add template". Previously the same was two almost identical tables on one Settings tab.
  *
- * ⚠ `readOnly` — як і раніше для «Add template»/«Detach» (архів або немає `Project.Manage` + гранта Manage);
- * `managesProject` — погодження (рядок маршруту, колонка, виняток), як раніше розділи «Approval route» і
+ * ⚠ `readOnly` — as before for "Add template"/"Detach" (archive or no `Project.Manage` + Manage grant);
+ * `managesProject` — approval (the route row, column, exception), like the former "Approval route" sections and
  * «Templates: approval».
  */
 export function ProjectTemplatesTab({
@@ -20,7 +20,7 @@ export function ProjectTemplatesTab({
   readonly projectId: number;
   readonly readOnly: boolean;
   readonly managesProject: boolean;
-  /** ✎ project-window: правило шаблону на рядку (колонка й редактор); без нього таблиця — як до вікна проєкту. */
+  /** ✎ project-window: the template rule on a row (column and editor); without it the table is as before the project window. */
   readonly rules?: ProjectTemplateRules | undefined;
 }): JSX.Element {
   const approval = useProjectTemplateApproval(projectId, managesProject);

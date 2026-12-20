@@ -13,10 +13,10 @@ import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import type { TemplateTable } from './ctorModel';
 
 /**
- * ✎ R3 row-active-condition F2 (AC-1): «Rows excluded when» — правило таблиці версії шаблону: колонка статусу (лише
- * колонки-довідники), значення, при яких рядок РАХУЄТЬСЯ, «порожній статус = не рахується», «статус обов'язковий». Одне
- * правило читають розрахунок (legacy-методології без власного прапорця), обов'язкові входи, Issues і подання. Змінюється
- * лише в чернетці (`canEdit`); опублікована версія показує правило без правки — зміна йде новою версією.
+ * ✎ R3 row-active-condition F2 (AC-1): "Rows excluded when" — a template version table rule: the status column (registry
+ * columns only), the values at which a row IS COUNTED, "empty status = not counted", "status required". One
+ * rule is read by the calculation (legacy methodologies without their own flag), required inputs, Issues and submission. It is changed
+ * only in a draft (`canEdit`); a published version shows the rule without editing — a change goes by a new version.
  */
 export function RowExclusionEditor({
   templateVersionId,
@@ -52,8 +52,8 @@ export function RowExclusionEditor({
   const registries = useQuery({ queryKey: queryKeys.registries.list(), queryFn: fetchRegistries, enabled: registryId !== null });
   const registry = registries.data?.find((r) => r.id === registryId) ?? null;
   const registryCode = registry?.code ?? null;
-  // Темпоральний довідник віддає записи лише на дату (`asOf`, ECR-REQ-0422) — для правила шаблону беремо сьогодні (і для
-  // нетемпорального дата не заважає).
+  // A temporal registry returns entries only for a date (`asOf`, ECR-REQ-0422) — for a template rule we take today (and for
+  // a non-temporal one the date does not interfere).
   const asOf = new Date().toISOString().slice(0, 10);
   const entries = useQuery({
     queryKey: [...queryKeys.registries.entries(registryCode ?? ''), asOf] as const,

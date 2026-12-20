@@ -8,14 +8,14 @@ import { loadCatalog } from '@/shared/i18n';
 import { TemplateVersionPage } from '@/pages/admin/TemplateVersionPage';
 
 /**
- * Скрин людини (2026-09-23): поруч із заголовком «Template version 1» стояло
- * самотнє «r0» — сире `presentationRevision` без підпису. Це лічильник правок
- * презентаційного шару (кнопка «Appearance» на колонці, `ФВ-7.2`), і тепер він
- * підписаний тим самим словом, що й кнопка, і тим самим «revision», що й
- * сповіщення після правки (`version.patched`).
+ * Human's screenshot (2026-09-23): next to the heading "Template version 1" there was a
+ * lone "r0" - the raw `presentationRevision` without a label. It is the edit counter of
+ * the presentation layer (the "Appearance" button on a column, `FR-7.2`), and now it is
+ * labeled with the same word as the button, and the same "revision" as
+ * the notification after an edit (`version.patched`).
  *
- * ⛔ Мутаційний доказ: повернення `r{structure.data.presentationRevision}`
- * робить обидва твердження червоними.
+ * ⛔ Mutation proof: returning `r{structure.data.presentationRevision}`
+ * makes both assertions red.
  */
 
 const SeededStrings: Record<string, string> = {
@@ -113,8 +113,8 @@ describe('TemplateVersionPage — ревізія презентаційного 
 
     const label = await screen.findByText('Appearance revision 3');
 
-    // Стоїть у шапці сторінки, поруч із заголовком версії.
-    // ⛔ X-17: у заголовку — НОМЕР версії (`2.3`), а не її ідентифікатор (`1`).
+    // Located in the page header, next to the version heading.
+    // ⛔ X-17: the heading has the version NUMBER (`2.3`), not its identifier (`1`).
     const heading = await screen.findByRole('heading', { name: 'Template version 2.3' });
     const header = heading.closest('header') ?? heading.parentElement?.parentElement?.parentElement;
     expect(header?.contains(label)).toBe(true);

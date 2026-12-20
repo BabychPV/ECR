@@ -387,7 +387,7 @@ public sealed partial class SqlDataSource(
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxRows);
         if (!queryKey.StartsWith("Sql:", StringComparison.Ordinal))
         {
-            throw new ArgumentException($"Ключ запиту SQL-джерела має починатися з «Sql:»: {queryKey}.", nameof(queryKey));
+            throw new ArgumentException($"The SQL source query key must start with 'Sql:': {queryKey}.", nameof(queryKey));
         }
 
         var source = await store.FindDataSourceAsync(dataSourceId, ct).ConfigureAwait(false)

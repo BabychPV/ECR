@@ -8,31 +8,31 @@ import { RegistriesPage } from '../RegistriesPage';
 import { testTheme } from '@/test/render';
 
 /**
- * `UI-07`: вікно чинності запису довідника — читабельне на екрані, точне в
- * розмітці, і «діє безстроково» не прикидається «значення немає».
+ * `UI-07`: a registry entry's validity window â€” readable on screen, exact in
+ * the markup, and "valid indefinitely" does not pretend to be "no value".
  *
- * ⛔ Навіщо окремо від `shared/ui/__tests__/Timestamp.test.tsx`. Той доводить
- * поведінку КОМПОНЕНТА і лишиться зеленим, якщо жодна сторінка його не
- * викличе — рівно в цьому стані й прожив модуль `shared/format`: написаний,
- * протестований, без жодного продуктового споживача. Тут перевіряється інше
- * твердження: ЦЯ колонка ЦІЄЇ сторінки показує дати через набір.
+ * â›” Why separate from `shared/ui/__tests__/Timestamp.test.tsx`. That one proves
+ * the COMPONENT's behavior and would stay green if no page ever
+ * called it â€” which is exactly the state the `shared/format` module lived in: written,
+ * tested, with no product consumer. What is checked here is a different
+ * assertion: THIS column of THIS page shows dates through the kit.
  *
- * ⛔ Три твердження, і жодне не випливає з решти:
- *   1. видимий текст НЕ дорівнює сирому входу (`2024-01-01` → «Jan 1, 2024»);
- *   2. точне значення лишилося в розмітці (`<time dateTime>`) — тобто нічого
- *      не втрачено для копіювання, звірки й локатора e2e;
- *   3. порожня межа показується НЕ тире.
+ * â›” Three assertions, none of which follows from the rest:
+ *   1. the visible text does NOT equal the raw input (`2024-01-01` â†’ "Jan 1, 2024");
+ *   2. the exact value stayed in the markup (`<time dateTime>`) â€” so nothing
+ *      is lost for copying, reconciliation, and the e2e locator;
+ *   3. an empty bound is NOT shown as a dash.
  *
- * ⚠ Очікуваний текст береться з `shared/format`, а НЕ пишеться літералом:
- * літерал був би перевіркою версії ICU у Node і червонів би від оновлення
- * середовища, нічого не зламавши.
+ * âš  The expected text is taken from `shared/format`, NOT written as a literal:
+ * a literal would be a check of the ICU version in Node and would go red on an environment
+ * update without anything being broken.
  *
- * ⚠ Форми відповідей звірені з викликами сторінки, а не вгадані:
- * `apiFetch<RegistryDefDto[]>('/api/v1/registries')` і
- * `apiFetch<RegistryEntryDto[]>('…/entries')` — МАСИВИ, не `{ items: [...] }`.
- * Заглушка форми `{ items }` валить сторінку на `registries.data?.find is not
- * a function`, і набір падав би за таймаутом зовсім не з тієї причини, яку
- * перевіряє. Вибір довідника — через `useUrlState('code')`, тобто адреса
+ * âš  Response shapes are checked against the page's calls, not guessed:
+ * `apiFetch<RegistryDefDto[]>('/api/v1/registries')` and
+ * `apiFetch<RegistryEntryDto[]>('â€¦/entries')` are ARRAYS, not `{ items: [...] }`.
+ * A stub of the `{ items }` shape breaks the page with `registries.data?.find is not
+ * a function`, and the suite would fail by timeout for a completely different reason than the one it
+ * checks. The registry choice goes through `useUrlState('code')`, i.e. the address
  * `/admin/registries?code=UNITS`.
  */
 
@@ -69,13 +69,13 @@ const registry = {
   sourceKind: 'Master',
 };
 
-/** Початок вікна чинності — календарна дата (`Format: date`). */
+/** Start of the validity window â€” a calendar date (`Format: date`). */
 const ValidFrom = '2024-01-01';
 
-/** Кінець вікна чинності — теж календарна дата, не момент. */
+/** End of the validity window â€” also a calendar date, not a moment. */
 const ValidTo = '2025-01-01';
 
-/** Запис із обома межами: чинний рівно всередині вікна. */
+/** An entry with both bounds: valid exactly inside the window. */
 const Bounded = {
   id: 1,
   code: 'KG',
@@ -85,7 +85,7 @@ const Bounded = {
   validTo: ValidTo,
 };
 
-/** Той самий запис без обох меж: чинний від початку й безстроково. */
+/** The same entry without both bounds: valid from the start and indefinitely. */
 const Unbounded = {
   ...Bounded,
   id: 2,
@@ -133,7 +133,7 @@ function show(): void {
   );
 }
 
-/** Вузол `<time>` із точно цим `dateTime`. */
+/** The `<time>` node with exactly this `dateTime`. */
 function timeNode(iso: string): HTMLElement | null {
   return document.querySelector(`time[datetime="${iso}"]`);
 }
@@ -162,34 +162,34 @@ describe('RegistriesPage: вікно чинності запису довідн�
       expect(to?.textContent).toBe(formatDate(ValidTo));
 
       /*
-       * ⛔ Перша половина: видимий текст НЕ дорівнює сирому входу. Без неї
-       * набір лишився б зеленим на форматувальнику, що повертає вхід, —
-       * тобто саме на тому стані, який ця зміна й усуває (склейка рядком
-       * друкувала `2024-01-01` як є).
+       * â›” The first half: the visible text does NOT equal the raw input. Without it the suite
+       * would stay green on a formatter that returns its input â€”
+       * i.e. on exactly the state this change removes (string concatenation
+       * printed `2024-01-01` as is).
        */
       expect(from?.textContent).not.toBe(ValidFrom);
       expect(to?.textContent).not.toBe(ValidTo);
 
       /*
-       * ⛔ Друга половина: точне значення нікуди не діло́ся — воно лишилось
-       * у розмітці, придатне до копіювання, звірки й локатора e2e. Саме це
-       * твердження відрізняє обраний варіант від `formatDate()` всередині
-       * склейки: там текст теж став би читабельним, але точному значенню не
-       * було б ДЕ лишитись — рядок не має атрибутів.
+       * â›” The second half: the exact value did not go anywhere â€” it stayed
+       * in the markup, usable for copying, reconciliation, and the e2e locator. This
+       * assertion is what distinguishes the chosen option from `formatDate()` inside
+       * the concatenation: there the text would also become readable, but the exact value
+       * would have NOWHERE to stay â€” a string has no attributes.
        */
       expect(from?.getAttribute('title')).toBe(ValidFrom);
       expect(to?.getAttribute('title')).toBe(ValidTo);
 
       /*
-       * ⚠ `dateOnly`: контракт віддає обидві межі як `Format: date`, тобто
-       * години в даних немає взагалі. «12:00 AM» приписало б їй точність,
-       * якої сервер не надсилав.
+       * âš  `dateOnly`: the contract returns both bounds as `Format: date`, i.e.
+       * hour in the data at all. "12:00 AM" would attribute to it a precision
+       * the server never sent.
        */
       expect(from?.textContent).not.toMatch(/\d{1,2}:\d{2}/);
       expect(to?.textContent).not.toMatch(/\d{1,2}:\d{2}/);
 
-      // ⚠ Роздільник вікна не з'їдено розбиранням склейки: клітинка й далі
-      // читається одним діапазоном «Jan 1, 2024 — Jan 1, 2025».
+      // âš  The window separator was not eaten by parsing the concatenation: the cell still
+      // reads as a single range "Jan 1, 2024 â€” Jan 1, 2025".
       const cell = from?.closest('td');
       expect(cell?.textContent).toBe(
         `${formatDate(ValidFrom)} — ${formatDate(ValidTo)}`,
@@ -208,26 +208,26 @@ describe('RegistriesPage: вікно чинності запису довідн�
 
       const empties = document.querySelectorAll('[data-timestamp="none"]');
 
-      // Дві порожні межі — початок і кінець вікна чинності одного запису.
+      // Two empty bounds â€” the start and end of one entry's validity window.
       expect(empties).toHaveLength(2);
 
       /*
-       * ⛔ Саме це твердження і є предметом рішення: дефолт `Timestamp` —
-       * тире, і воно тут НЕ використане. Приберіть `fallback={Unbounded}` у
-       * `RegistriesPage.tsx` — обидві межі стануть тире, і цей `expect`
-       * почервоніє («expected '—' to be '…'»).
+       * â›” This very assertion is the subject of the decision: the `Timestamp` default is
+       * a dash, and it is NOT used here. Remove `fallback={Unbounded}` in
+       * `RegistriesPage.tsx` â€” both bounds become dashes, and this `expect`
+       * turns red ("expected 'â€”' to be 'â€¦'").
        *
-       * ⚠ `queryByText('—')` тут НЕ годиться як доказ: сусідня клітинка
-       * «батьківський запис» друкує тире власним `?? '—'`, і перевірка
-       * ловила б її замість меж вікна. Селектор за `data-timestamp` дивиться
-       * рівно на те, що намалював `Timestamp`.
+       * âš  `queryByText('â€”')` is NOT suitable as proof here: the neighboring cell
+       * "parent entry" prints a dash with its own `?? 'â€”'`, and the check
+       * would catch it instead of the window bounds. The selector by `data-timestamp` looks
+       * exactly at what `Timestamp` drew.
        */
       for (const node of empties) {
         expect(node.textContent).toBe('…');
       }
 
-      // Порожня межа — не `<time>`: моменту немає, і машинозчитуваного
-      // значення теж немає чому взятися.
+      // An empty bound is not a `<time>`: there is no moment, and a machine-readable
+      // value has nothing to come from either.
       expect(document.querySelector('time')).toBeNull();
     },
     SlowEnvTimeout,
@@ -236,7 +236,7 @@ describe('RegistriesPage: вікно чинності запису довідн�
   it(
     'D7: нетемпоральний довідник — без «… — …» у колонці, підпис «Fields» з кількістю',
     async () => {
-      // ⛔ Мутація: прибрати гілку `isTemporal !== true` у render колонки — з'являється «… — …».
+      // â›” Mutation: remove the `isTemporal !== true` branch in the column render â€” "â€¦ â€” â€¦" appears.
       mockFetch([Unbounded], { ...registry, isTemporal: false, fields: [{}, {}, {}] });
       show();
 

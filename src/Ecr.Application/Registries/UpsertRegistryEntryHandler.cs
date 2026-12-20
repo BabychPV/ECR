@@ -421,9 +421,9 @@ public sealed class UpsertRegistryEntryHandler(
             throw new BusinessRuleException(
                 "ECR-REG-0409",
                 $"Запис із кодом «{code.Value}» у цьому довіднику вже існує (Id {duplicate.Id}).",
-                // ⛔ Q-30x: узагальнений шлях ExceptionHandlingMiddleware
+                // ⛔ Q-30x: the generalized ExceptionHandlingMiddleware path
                 // (messageKey) — без нього подробиця доїжджала клієнту сирим
-                // українським реченням незалежно від мови інтерфейсу.
+                // Ukrainian sentence regardless of the UI language.
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-REG-0409.entryCodeTaken",

@@ -4,18 +4,18 @@ import { rawJobId } from '@/features/workflow/jobLabel';
 import { t } from '@/shared/i18n';
 
 /**
- * «Find a job by id» — друга дія екрана задач (UI-28).
+ * "Find a job by id" — the second action of the jobs screen (UI-28).
  *
- * ⚠ До UI-28 поле ідентифікатора стояло над журналом, і екран починався з
- * поля, а не з переліку. Макет (`screens-ops.js` `/admin/jobs`) поля не має
- * зовсім — задачу відкривають рядком. Але ідентифікатор і далі приходить
- * вставленим із чужого повідомлення («подивись, чому впало»), тож пошук за
- * ним лишився — діалогом із шапки, а не полем над таблицею.
+ * ⚠ Before UI-28 the identifier field stood above the journal, and the screen began with
+ * a field, not a list. The mockup (`screens-ops.js` `/admin/jobs`) has no field
+ * at all — a job is opened by a row. But the identifier still arrives
+ * pasted from someone else's message ("look at why it failed"), so the search by
+ * it stayed — as a dialog from the header, not a field above the table.
  *
- * ⚠ ЛІНИВИЙ чанк: діалог потрібен рідко.
+ * ⚠ A LAZY chunk: the dialog is rarely needed.
  *
- * ⛔ Enter у полі робить те саме, що кнопка: ідентифікатор найчастіше
- * вставляють, і природний наступний рух — Enter, не миша.
+ * ⛔ Enter in the field does the same as the button: the identifier is most often
+ * pasted, and the natural next move is Enter, not the mouse.
  */
 export default function FindJobModal({
   onPick,

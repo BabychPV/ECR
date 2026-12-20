@@ -9,17 +9,17 @@ import { SecurityPage } from '@/pages/admin/SecurityPage';
 import { withTestDefaults } from '@/test/render';
 
 /**
- * Таблиця користувачів (`Q-286`): заголовок «State» стояв над колонкою, що
- * насправді малює кнопку «Access», а справжні індикатори стану (разовий
- * пароль/блокування/bootstrap) сиділи в останній колонці зовсім БЕЗ
- * заголовка. Обидва ключі каталогу (`security.userState`, `security.access`)
- * уже існували — застосовані лише не до тих колонок.
+ * Users table (`Q-286`): the "State" header stood above a column that
+ * actually draws an "Access" button, while the real state indicators (one-time
+ * password/lock/bootstrap) sat in the last column with NO
+ * header at all. Both catalog keys (`security.userState`, `security.access`)
+ * already existed — they were just applied to the wrong columns.
  *
- * Тест рендерить справжню сторінку (вкладка `users` через адресу — так само,
- * як обирає її сам компонент, `useUrlState`) зі СПРАВЖНІМ каталогом рядків
- * (мокований `fetch`, ті самі значення, що сервер бере з `09-seed.sql`) і
- * одним користувачем з усіма трьома бейджами стану ввімкненими — щоб
- * перевірити не лише текст заголовка, а й те, що зміст ПІД ним відповідає.
+ * The test renders the real page (the `users` tab via the URL — the same way
+ * the component itself picks it, `useUrlState`) with a REAL string catalog
+ * (mocked `fetch`, the same values the server takes from `09-seed.sql`) and
+ * one user with all three state badges enabled — so as to
+ * check not only the header text but also that the content UNDER it matches.
  */
 
 const SeededStrings: Record<string, string> = {
@@ -75,10 +75,10 @@ function stubFetch(): void {
         });
       }
       if (url.includes('/me')) {
-        // ⛔ `useSession`/`can()` читає `.permissions` без захисту від
-        // `undefined` — відповідь мусить бути ОБ'ЄКТОМ очікуваної форми, а не
-        // порожнім масивом-заглушкою (інакше рендер падає до того, як
-        // дійде до таблиці, яку цей тест перевіряє).
+        // ⛔ `useSession`/`can()` reads `.permissions` without a guard against
+        // `undefined` — the response must be an OBJECT of the expected shape, not an
+        // empty array stub (otherwise the render fails before it
+        // reaches the table this test checks).
         return new Response(
           JSON.stringify({
             userId: 0,
@@ -90,9 +90,9 @@ function stubFetch(): void {
           { status: 200, headers: { 'Content-Type': 'application/json' } },
         );
       }
-      // roles/permissions — незалежні запити тієї самої сторінки (`SecurityPage`
-      // монтує їх безумовно), порожній список цілком годящий: ця картка їх не
-      // зачіпає.
+      // roles/permissions — independent requests of the same page (`SecurityPage`
+      // mounts them unconditionally), an empty list is perfectly fine: this card does not
+      // touch them.
       return new Response(JSON.stringify([]), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
@@ -140,10 +140,10 @@ describe('SecurityPage: заголовки таблиці користувачі
     const headerCells = within(headerRow as HTMLElement).getAllByRole('columnheader');
     const bodyCells = within(bodyRow as HTMLElement).getAllByRole('cell');
 
-    // ⛔ Мутаційний доказ: індекс колонки кнопки «Access» у ТІЛІ мусить
-    // збігатися з індексом заголовка «Access» у ШАПЦІ. Якщо ключі знову
-    // переплутати (повернути `security.userState` над цією колонкою), цей
-    // рядок впаде першим.
+    // ⛔ Mutation proof: the column index of the «Access» button in the BODY must
+    // match the index of the «Access» header in the HEAD. If the keys are mixed up
+    // again (return `security.userState` above this column), this
+    // line fails first.
     const accessColumnIndex = bodyCells.findIndex((cell) => cell.contains(accessButton));
     expect(accessColumnIndex).toBeGreaterThan(-1);
     expect(headerCells[accessColumnIndex]?.textContent).toBe('Access');
@@ -168,9 +168,9 @@ describe('SecurityPage: заголовки таблиці користувачі
     const stateColumnIndex = bodyCells.findIndex((cell) => cell.contains(mustChangeBadge));
     expect(stateColumnIndex).toBeGreaterThan(-1);
 
-    // ⛔ Раніше ця колонка мала `<Table.Th />` — без жодного тексту. Тест
-    // падає і на порожній заголовок, і на «State», що знову з'явився б над
-    // кнопкою «Access» замість цієї колонки.
+    // ⛔ This column used to have `<Table.Th />` — with no text at all. The test
+    // fails both on an empty header and on a «State» that would reappear above the
+    // «Access» button instead of this column.
     expect(headerCells[stateColumnIndex]?.textContent).toBe('State');
   });
 });

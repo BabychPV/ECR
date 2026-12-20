@@ -10,12 +10,12 @@ import { useCatalog } from '@/shared/i18n/useCatalog';
 import { language, loadCatalog, setLanguage, t } from '@/shared/i18n';
 
 /**
- * T4-05 (тестувальник, прохід №4, P2): зміна мови при брудній сторінці.
+ * T4-05 (tester, pass №4, P2): changing language on a dirty page.
  *
- * ⛔ Було: у таблиці відхилена сервером правка («Retry save»), меню → Қазақша — перемикач і
- * оболонка вже казахською, а вміст сторінки англійською (remount `AppLayout` чекає збереження,
- * T3-02), і жодного пояснення. Стало: спершу зберегти; не вдалося — мова НЕ змінюється, перемикач
- * лишається на поточній, а сповіщення каже зберегти чи скасувати зміни.
+ * ⛔ It was: in a table a server-rejected edit ("Retry save"), menu → Kazakh - the switcher and
+ * the shell were already in Kazakh, while the page content was in English (the `AppLayout` remount waits for the save,
+ * T3-02), and no explanation. Now: save first; if that fails - the language does NOT change, the switcher
+ * stays on the current one, and a notification says to save or cancel the changes.
  */
 function routes(): void {
   vi.stubGlobal(
@@ -74,13 +74,13 @@ afterEach(() => {
   setLanguage('en');
 });
 
-/** ✎ C-13: мова в меню — `SegmentedControl` (радіокнопки), а не рідний `<select>`. */
+/** ✎ C-13: the language in the menu is a `SegmentedControl` (radio buttons), not a native `<select>`. */
 async function chooseLanguage(name: string): Promise<void> {
   const group = await screen.findByLabelText('⟦profile.language⟧');
   fireEvent.click(within(group).getByRole('radio', { name }));
 }
 
-/** Підпис позначеної мови: перемикач показує правду, а не те, що клацнули. */
+/** The label of the selected language: the switcher shows the truth, not what was clicked. */
 async function checkedLanguage(): Promise<string> {
   const group = await screen.findByLabelText('⟦profile.language⟧');
   const checked = within(group)
@@ -100,8 +100,8 @@ describe('Перемикач мови й незбережений ввід (T4-0
 
     await chooseLanguage('Қазақша');
 
-    // ⛔ Мутація «прибрати перевірку брудного стану» (одразу `applyLanguage`) — сповіщення немає,
-    // мова стає `kz`: тест червоний.
+    // ⛔ The mutation "remove the dirty-state check" (call `applyLanguage` immediately) - no notification,
+    // the language becomes `kz`: the test is red.
     expect(await screen.findByText('⟦profile.languageUnsavedBlocked⟧')).toBeDefined();
     expect(flush).toHaveBeenCalledTimes(1);
     expect(language()).toBe('en');
@@ -122,8 +122,8 @@ describe('Перемикач мови й незбережений ввід (T4-0
 
     await chooseLanguage('Қазақша');
 
-    // ⛔ Мутація «прибрати .catch після flushUnsaved» — відмова лишається необробленою,
-    // сповіщення немає: тест червоний.
+    // ⛔ The mutation "remove .catch after flushUnsaved" - the rejection stays unhandled,
+    // no notification: the test is red.
     expect(await screen.findByText('⟦profile.languageUnsavedBlocked⟧')).toBeDefined();
     expect(language()).toBe('en');
     expect(await checkedLanguage()).toBe('English');

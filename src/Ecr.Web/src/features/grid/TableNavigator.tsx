@@ -14,37 +14,37 @@ import {
 import './tableNavigator.css';
 
 export interface TableNavigatorProps {
-  /** `id` панелі — на нього посилається перемикач (`aria-controls`). */
+  /** `id` of the panel — the toggle refers to it (`aria-controls`). */
   readonly id: string;
-  /** Усі таблиці аркуша зі станами, у порядку шаблону. */
+  /** All sheet tables with states, in template order. */
   readonly items: readonly TableTreeItem[];
   readonly selectedTableInstanceId: number | undefined;
-  /** Людина вибрала таблицю (клік, Enter, пробіл). */
+  /** The person picked a table (click, Enter, space). */
   readonly onSelect: (tableInstanceId: number) => void;
   readonly hidden?: boolean;
-  /** Кнопка «‹ Сховати» у шапці панелі (✎ ui-sheet-focus): без неї перемикач був лише іконкою в рядку таблиці. */
+  /** The "‹ Hide" button in the panel header (✎ ui-sheet-focus): without it the toggle was only an icon in the table row. */
   readonly onCollapse?: () => void;
-  /** AN-69: скільки рядків таблиці (за кодом) розрахунок не охопив жодним правилом; немає запису - позначки немає. */
+  /** AN-69: how many rows of the table (by code) the calculation did not cover with any rule; no entry - no mark. */
   readonly issueCounts?: ReadonlyMap<string, number>;
 }
 
-/** Назва таблиці мовою інтерфейсу; без перекладу — код. */
+/** Table name in the interface language; without a translation — the code. */
 export function tableName(table: DocumentTableDto): string {
   return localized(table.tableNameL10n) || table.tableCode;
 }
 
 /**
- * Дерево таблиць аркуша (`UI-22`, макет `docs/design/hybrid/screen-document.js`, `renderTree`).
+ * Sheet table tree (`UI-22`, mockup `docs/design/hybrid/screen-document.js`, `renderTree`).
  *
- * ⚠ Дерево ПЛАСКЕ: груп «1 Stationary combustion → 1.1 …» у `DocumentTableDto` немає (D15-06),
- * тож рядок — таблиця: крапка стану, номер, назва, лічильник помилок.
+ * ⚠ The tree is FLAT: groups like "1 Stationary combustion → 1.1 …" are absent from `DocumentTableDto` (D15-06),
+ * so a row is a table: state dot, number, name, error counter.
  *
- * ⛔ Клавіатура — шаблон WAI-ARIA «tree view»: у порядку Tab дерево — ОДНА зупинка (рухомий
- * `tabIndex`), стрілки/Home/End ходять рядками, Enter/пробіл вибирають. Інакше 91 рядок став би
- * 91 зупинкою між шапкою документа і сіткою — і прохід клавіатурою (`e2e/keyboardPath.spec.ts`)
- * перетворився б на 91 натискання Tab.
+ * ⛔ The keyboard follows the WAI-ARIA "tree view" pattern: in Tab order the tree is ONE stop (a roving
+ * `tabIndex`), arrows/Home/End move between rows, Enter/space select. Otherwise 91 rows would become
+ * 91 stops between the document header and the grid — and the keyboard walk (`e2e/keyboardPath.spec.ts`)
+ * would turn into 91 Tab presses.
  *
- * ⚠ Стан — не лише кольором: кожен рядок має текст стану в `aria-label` і в `title`.
+ * ⚠ State is not conveyed by color alone: each row has the state text in `aria-label` and in `title`.
  */
 export function TableNavigator({
   id,
@@ -57,7 +57,7 @@ export function TableNavigator({
 }: TableNavigatorProps): JSX.Element {
   const [query, setQuery] = useState('');
   const [errorsOnly, setErrorsOnly] = useState(false);
-  // Рядок, який тримає зупинку Tab, коли людина походила стрілками (ще не вибрала).
+  // The row that holds the Tab stop when the person moved with arrows (has not selected yet).
   const [activeId, setActiveId] = useState<number | null>(null);
   const tree = useRef<HTMLDivElement>(null);
 
@@ -68,12 +68,12 @@ export function TableNavigator({
   );
   const progress = useMemo(() => sheetProgress(items), [items]);
   const anyStatus = items.some((item) => item.state !== 'unknown');
-  // ⚠ `null` — лічильників немає (не перевіряли / роль їх не бачить): рядка зауважень немає.
+  // ⚠ `null` — no counters (not checked / the role does not see them): no findings row.
   const issues =
     progress.errors === null && progress.warnings === null ? null : (progress.errors ?? 0) + (progress.warnings ?? 0);
 
-  // ⚠ Зупинка Tab: рядок, куди людина дійшла стрілками, інакше вибрана таблиця, інакше перша
-  // показана. Вибрана, відсічена фільтром, зупинку не тримає — інакше Tab вів би в нікуди.
+  // ⚠ Tab stop: the row the person reached with arrows, otherwise the selected table, otherwise the first
+  // shown. A selected one cut off by the filter does not hold the stop — otherwise Tab would lead nowhere.
   const tabStop =
     shown.find((item) => item.table.tableInstanceId === activeId)?.table.tableInstanceId ??
     shown.find((item) => item.table.tableInstanceId === selectedTableInstanceId)?.table.tableInstanceId ??
@@ -142,7 +142,7 @@ export function TableNavigator({
         </div>
       )}
       <div className="ecr-tnav-progress">
-        {/* ⛔ Доки статусу немає, смуги й дробу немає: «0 із 91» про невідоме — неправда (`A7-28`). */}
+        {/* ⛔ While there is no status, there is no bar or fraction: "0 of 91" about the unknown is false (`A7-28`). */}
         {anyStatus && progress.total > 0 && (
           <>
             <Progress
@@ -151,7 +151,7 @@ export function TableNavigator({
               value={(progress.filled / progress.total) * 100}
               aria-label={t('grid.tree.tablesFilledSheet', { filled: progress.filled, total: progress.total })}
             />
-            {/* ✎ fx-sheet-header-ui (людина, live b89): рядок переноситься, а не виходить за панель на тулбар сітки; «· Issues: N» — одним шматком. */}
+            {/* ✎ fx-sheet-header-ui (person, live b89): the line wraps instead of overflowing the panel onto the grid toolbar; "· Issues: N" — as one piece. */}
             <div className="ecr-tnav-progress-line" data-testid="table-navigator-progress">
               <span>{t('grid.tree.tablesFilledSheet', { filled: progress.filled, total: progress.total })}</span>
               {issues !== null && issues > 0 && (
@@ -209,7 +209,7 @@ export function TableNavigator({
             const state = stateText(item);
             const selected = tableId === selectedTableInstanceId;
             const number = tableNumber(item.table, allTables);
-            // AN-69: рядки без правила методології - окремо від помилок перевірки; у назві рядка дерева теж.
+            // AN-69: rows without a methodology rule - separate from validation errors; in the tree row name too.
             const noRule = issueCounts?.get(item.table.tableCode) ?? 0;
             const noRuleText = noRule > 0 ? t('calculationIssues.badgeLabel', { count: noRule }) : null;
 
@@ -225,7 +225,7 @@ export function TableNavigator({
                 className="ecr-tnav-item"
                 data-tree-table={tableId}
                 data-state={item.state}
-                // ✎ integ-sheet-open-table AC-0: чи є в таблиці введені дані (крапка й текст стану кажуть те саме).
+                // ✎ integ-sheet-open-table AC-0: whether the table has entered data (the dot and the state text say the same).
                 data-has-data={item.filledCells === null ? undefined : item.filledCells > 0 ? 'true' : 'false'}
                 onClick={() => {
                   setActiveId(tableId);
@@ -242,7 +242,7 @@ export function TableNavigator({
                 <span className="ecr-tnav-name" aria-hidden="true">
                   {name}
                 </span>
-                {/* Макет: у рядку — лише число помилок; попередження — у тексті стану. */}
+                {/* Mockup: the row has only the error count; warnings are in the state text. */}
                 {noRule > 0 && (
                   <span className="ecr-tnav-norule" aria-hidden="true" title={noRuleText ?? undefined} data-testid="table-no-rule-badge">
                     {noRule}
@@ -262,7 +262,7 @@ export function TableNavigator({
   );
 }
 
-/** Стан таблиці словами — для читалки й підказки; колір лише дублює його. */
+/** Table state in words — for the reader and hint; color only duplicates it. */
 export function stateText(item: TableTreeItem): string {
   const words: Record<TableFillState, () => string> = {
     unknown: () => t('grid.tree.state.unknown'),
@@ -277,7 +277,7 @@ export function stateText(item: TableTreeItem): string {
   const base = words[item.state]();
   if (item.state === 'error') return base;
 
-  // ⛔ Невідомий лічильник — «—», не «0» (роль зі звуженим доступом або документ не перевіряли).
+  // ⛔ An unknown counter is "—", not "0" (a role with narrowed access or the document was not checked).
   if (item.state !== 'unknown' && item.errors === null) {
     return `${base}, ${t('grid.tree.state.error', { count: countText(null) })}`;
   }
@@ -287,7 +287,7 @@ export function stateText(item: TableTreeItem): string {
     : base;
 }
 
-/** Іконка контуром — набір макета (`kit.js`, `I`), без бібліотеки іконок у чанку. */
+/** Outline icon — the mockup set (`kit.js`, `I`), no icon library in the chunk. */
 export function Icon({ path, size = 16 }: { readonly path: string; readonly size?: number }): JSX.Element {
   return (
     <svg

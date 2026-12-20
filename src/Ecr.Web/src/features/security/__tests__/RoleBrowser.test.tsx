@@ -11,14 +11,14 @@ import type { PermissionCatalogItem, RoleView } from '@/api/types';
 import { withTestDefaults } from '@/test/render';
 
 /**
- * UI-37: ролі master-detail і «Compare roles» (макет `screens-ops.js`
+ * UI-37: roles master-detail and "Compare roles" (mockup `screens-ops.js`
  * `secRoles`).
  *
- * ⛔ Мутаційні докази:
- *  - `roleHas` лише за `permissions` → право, яке сервер назвав тільки в
- *    `dangerousPermissions`, показується «не надано» (червоний 2-й);
- *  - обрана роль не з `?role=` → у шапці перша роль (червоний 1-й);
- *  - «Only differences» не фільтрує → лишаються однакові рядки (червоний 4-й).
+ * ⛔ Mutation proofs:
+ *  - `roleHas` only by `permissions` → a right that the server named only in
+ *    `dangerousPermissions` is shown as "not granted" (2nd goes red);
+ *  - chosen role not from `?role=` → the header shows the first role (1st goes red);
+ *  - "Only differences" does not filter → identical rows remain (4th goes red).
  */
 
 const Strings: Record<string, string> = {
@@ -65,7 +65,7 @@ const Roles: RoleView[] = [
     isActive: true,
     isBuiltIn: true,
     permissions: ['Document.View'],
-    // ⚠ Лише тут, не в `permissions`: має читатися як «надано».
+    // ⚠ Only here, not in `permissions`: must read as "granted".
     dangerousPermissions: ['Document.Reopen'],
   },
   {
@@ -135,7 +135,7 @@ describe('RoleBrowser: одна роль (UI-37)', () => {
     await show('/admin/security?role=NightShift');
 
     expect(within(detail()).getByRole('heading', { level: 2 }).textContent).toBe('Night shift');
-    // Власна роль: пояснення «лише читання» і меню «More», без банера вбудованої.
+    // Own role: the "read-only" explanation and the "More" menu, without the built-in banner.
     expect(within(detail()).getByText('Permissions are set when the role is created.')).not.toBeNull();
     expect(within(detail()).getByRole('button', { name: 'More' })).not.toBeNull();
     expect(screen.queryByTestId('role-builtin-banner')).toBeNull();
@@ -159,7 +159,7 @@ describe('RoleBrowser: одна роль (UI-37)', () => {
     expect(reopen.getAttribute('data-granted')).toBe('true');
     expect(within(reopen).getByText('Dangerous')).not.toBeNull();
 
-    // Група без наданого згорнута, але підсумок видно.
+    // A group without granted rights is collapsed, but the summary is visible.
     const security = detail().querySelector<HTMLElement>('[data-permission-group="Security"]') as HTMLElement;
     const toggle = within(security).getByRole('button');
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
@@ -198,7 +198,7 @@ describe('RoleBrowser: порівняння ролей (UI-37)', () => {
 
     fireEvent.click(screen.getByRole('checkbox', { name: 'Only differences' }));
 
-    // Approver і Twin мають однакові права — відмінностей немає.
+    // Approver and Twin have identical rights — no differences.
     expect(await screen.findByTestId('role-matrix-identical')).not.toBeNull();
     expect(screen.queryByRole('table')).toBeNull();
   });

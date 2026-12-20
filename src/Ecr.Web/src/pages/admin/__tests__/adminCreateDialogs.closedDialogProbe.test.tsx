@@ -7,22 +7,22 @@ import { holdWrites, renderKeepMounted, settle } from '@/test/closedDialogProbe'
 import { gateReads, probeThreeWindows } from '@/test/stillOpenProbe';
 
 /**
- * B149, група «скидання після успіху → кнопка вимкнена»: діалоги створення на сторінках адміністрування
- * («New unit», «New template», «New methodology»), що закрилися (ще в DOM) або ще чекають перечитування
- * переліку, не створюють удруге.
+ * B149, group «reset after success → button disabled»: create dialogs on the administration pages
+ * («New unit», «New template», «New methodology») that have closed (still in the DOM) or are still waiting for the list
+ * to reload do not create a second time.
  *
- * Зонд на рівні СПРАВЖНЬОЇ сторінки (власник), запис тримає тест, перечитування переліку — ворота читань:
- * - UnitsPage «New unit» — вікно 2: `await invalidateQueries(units)`; `if (create.isPending) return` у
- *   обробнику (спінер `usePendingLoading` ще не ввімкнувся). Вікно 3: код/символ/назву/розмірність скинуто →
- *   `disabled`. ЗАКРИТО, один `POST /units`.
- * - TemplatesPage «New template» — вікно 2: `loading={create.isPending}` (вимкнена); вікно 3: код і назву
- *   скинуто → `disabled`. ЗАКРИТО, один `POST /templates`.
- * - MethodologiesPage «New methodology» — як «New unit»: `isPending` в обробнику, потім `disabled`. ЗАКРИТО,
- *   один `POST /methodologies`.
+ * The probe is at the level of the REAL page (the owner), the write is held by the test, the list reload is the reads gate:
+ * - UnitsPage «New unit» - window 2: `await invalidateQueries(units)`; `if (create.isPending) return` in
+ *   the handler (the `usePendingLoading` spinner has not turned on yet). Window 3: code/symbol/name/dimension reset →
+ *   `disabled`. CLOSED, one `POST /units`.
+ * - TemplatesPage «New template» - window 2: `loading={create.isPending}` (disabled); window 3: code and name
+ *   reset → `disabled`. CLOSED, one `POST /templates`.
+ * - MethodologiesPage «New methodology» - like «New unit»: `isPending` in the handler, then `disabled`. CLOSED,
+ *   one `POST /methodologies`.
  *
- * F13 (база 0c1ec8ad9): «заповнено, закрито БЕЗ запису (Escape)» було ВІДКРИТО на всіх трьох — діалоги змонтовані
- * завжди, «Cancel» форму не скидає, кнопка закритого `Modal` слала `POST`. Захист в обробниках (`!creating ||`); без
- * нього — червоний відповідний тест другого набору.
+ * F13 (base 0c1ec8ad9): «filled, closed WITHOUT saving (Escape)» was OPEN on all three - the dialogs are always
+ * mounted, «Cancel» does not reset the form, the button of the closed `Modal` sent a `POST`. The guard is in the handlers (`!creating ||`); without
+ * it - the corresponding test of the second suite is red.
  */
 
 function me(permissions: string[]): unknown {
@@ -50,7 +50,7 @@ interface Dialog {
   readonly read: (url: string) => unknown;
   readonly reply: unknown;
   readonly post: string;
-  /** Рендер сторінки, відкриття діалогу й заповнення: повертає кнопку запису. */
+  /** Render the page, open the dialog and fill it in: returns the save button. */
   readonly open: () => Promise<HTMLElement>;
 }
 
@@ -150,7 +150,7 @@ describe('B149: діалоги створення на сторінках адм
 
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
 
-    // ✎ G1 (тестер 06.12): Esc із введеним питає «Discard unsaved changes?» — тут відповідь «Discard».
+    // ✎ G1 (tester 06.12): Esc with input asks «Discard unsaved changes?» - here the answer is «Discard».
 
     discardIfAsked();
     await waitFor(() => {
@@ -163,7 +163,7 @@ describe('B149: діалоги створення на сторінках адм
   });
 });
 
-/** Оболонка діалогу (`dialogGuard.tsx`): після Esc із введеним — питання; «Discard» закриває вікно. */
+/** Dialog shell (`dialogGuard.tsx`): after Esc with input - a question; «Discard» closes the window. */
 function discardIfAsked(): void {
   const discard = screen.queryByTestId('dialog-discard-confirm');
   if (discard !== null) fireEvent.click(discard);

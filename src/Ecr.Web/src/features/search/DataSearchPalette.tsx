@@ -25,45 +25,45 @@ import { useRateLimitedSearch } from './useRateLimitedSearch';
 import './CommandPalette.css';
 
 /**
- * Командна палітра (UI-30): екрани, дії оболонки й пошук даних (BE-19).
- * Макет — `docs/design/hybrid/kit.js` `openPalette`, `index.html` `.palette`.
+ * Command palette (UI-30): screens, shell actions and data search (BE-19).
+ * Mockup — `docs/design/hybrid/kit.js` `openPalette`, `index.html` `.palette`.
  *
- * ⛔ Модуль вантажиться ЛИШЕ через `import()` із `SearchLauncher.tsx`. Він
- * живе в оболонці, тобто статичний імпорт ліг би в КОЖЕН маршрут бюджету
- * `D-132`, а `PipelinePage` уже біля межі.
+ * ⛔ The module is loaded ONLY via `import()` from `SearchLauncher.tsx`. It
+ * lives in the shell, so a static import would land in EVERY route of the
+ * `D-132` budget, and `PipelinePage` is already near the limit.
  *
- * ⚠ Зібрано на `Modal` + `TextInput` з `@mantine/core`, а не на
- * `@mantine/spotlight` і не на `Combobox`: випадний блок `Combobox` —
- * плаваючий шар, якому всередині діалогу нема де плавати, а ролі
- * `combobox`/`listbox`/`group`/`option` тут задані явно й перевіряються
- * тестом, а не довіряються бібліотеці.
+ * ⚠ Built on `Modal` + `TextInput` from `@mantine/core`, not on
+ * `@mantine/spotlight` and not on `Combobox`: the `Combobox` dropdown is
+ * a floating layer with nowhere to float inside a dialog, and the roles
+ * `combobox`/`listbox`/`group`/`option` are set explicitly here and verified
+ * by a test, not entrusted to the library.
  *
- * ⛔ Область видимості: екрани — лише ті, що в меню користувача (`groups` з
- * `AppLayout`); дані — лише те, що повернув `GET /api/v1/search`. Ні
- * лічильників, ні станів, ні власних запитів палітра не робить.
+ * ⛔ Scope: screens — only those in the user's menu (`groups` from
+ * `AppLayout`); data — only what `GET /api/v1/search` returned. The palette makes no
+ * counters, no states and no requests of its own.
  */
 
 /**
- * Затримка між останнім натисканням і запитом. Межу частоти сервера
- * (`ECR-REQ-0429`, 30 за 10 с) обробляє `useRateLimitedSearch`.
+ * Delay between the last keypress and the request. The server rate limit
+ * (`ECR-REQ-0429`, 30 per 10 s) is handled by `useRateLimitedSearch`.
  */
 export const SearchDebounceMs = 200;
 
 export interface DataSearchPaletteProps {
   readonly opened: boolean;
-  /** Закрито без переходу (Escape, тло, виконана дія) — фокус треба повернути. */
+  /** Closed without navigation (Escape, backdrop, an executed action) — focus must be returned. */
   readonly onClose: () => void;
-  /** Обрано екран чи збіг — далі фокусом керує перехід маршруту. */
+  /** A screen or match was chosen — focus is then managed by the route transition. */
   readonly onPicked: () => void;
-  /** Групи меню з пунктами, дозволеними цьому користувачеві (UI-12). */
+  /** Menu groups with items permitted to this user (UI-12). */
   readonly groups?: readonly PaletteScreenGroup[];
-  /** ✎ DOCUX: набране після Ctrl+K до того, як поле отримало фокус (`SearchLauncher`); дописується в поле при фокусі. */
+  /** ✎ DOCUX: text typed after Ctrl+K before the field got focus (`SearchLauncher`); appended to the field on focus. */
   readonly takeTyped?: () => string;
 }
 
 const NoGroups: readonly PaletteScreenGroup[] = [];
 
-/** Рядок переліку: екран, дія або збіг даних — з наскрізним номером. */
+/** List row: a screen, an action or a data match — with a continuous number. */
 interface Row {
   readonly id: string;
   readonly title: string;
@@ -81,7 +81,7 @@ interface Section {
   readonly rows: Row[];
 }
 
-/** Заголовок групи даних — ті самі написи, що в навігації. Ключі літералами. */
+/** Data group heading — the same labels as in navigation. Keys as literals. */
 function kindLabel(kind: SearchKind): string {
   switch (kind) {
     case 'document':
@@ -99,7 +99,7 @@ const KindIcon: Record<SearchKind, string> = {
   registry: 'registries',
 };
 
-/** Дії оболонки: тема, щільність, меню. Підпис каже, ЩО станеться. */
+/** Shell actions: theme, density, menu. The label says WHAT will happen. */
 function useShellActions(): CommandItem[] {
   const { setColorScheme } = useMantineColorScheme();
   const scheme = useComputedColorScheme('light', { getInitialValueInEffect: false });
@@ -181,8 +181,8 @@ export function DataSearchPalette({ opened, onClose, onPicked, groups = NoGroups
       commands.filter((item) => item.section === 'screens'),
     );
 
-    // ⚠ Дані — лише поки запит довгий для пошуку: застарілі збіги попереднього
-    // тексту після стирання не лишаються.
+    // ⚠ Data — only while the query is long enough for search: stale matches of the previous
+    // text do not remain after it is erased.
     const hits: readonly SearchHit[] = tooShort ? [] : (search.data ?? []);
     for (const kind of searchKinds) {
       const rows: Omit<Row, 'index'>[] = [];
@@ -212,8 +212,8 @@ export function DataSearchPalette({ opened, onClose, onPicked, groups = NoGroups
 
   const rows = useMemo(() => sections.flatMap((section) => section.rows), [sections]);
 
-  // Курсор прив'язаний до рядка, а не до номера: дані, що догрузилися, не
-  // зсувають обраний екран. Обраного рядка більше немає — курсор на першому.
+  // The cursor is bound to the row, not to the number: data that loaded later does not
+  // shift the chosen screen. The chosen row is gone — the cursor goes to the first.
   const [activeId, setActiveId] = useState<string | null>(null);
   const found = rows.findIndex((row) => row.id === activeId);
   const active = rows.length === 0 ? -1 : Math.max(found, 0);
@@ -238,15 +238,15 @@ export function DataSearchPalette({ opened, onClose, onPicked, groups = NoGroups
       void navigate(row.route);
       return;
     }
-    // Екран: перехід веде фокус сам. Дія: палітра закривається, фокус — назад.
+    // Screen: the transition drives focus itself. Action: the palette closes, focus goes back.
     if (row.id.startsWith('screen-')) onPicked();
     else onClose();
     row.run?.();
   };
 
-  // a11y (WCAG 2.4.11): фокус живе в полі (`aria-activedescendant`), тож
-  // прокрутку до активного пункту ніхто, крім нас, не зробить — без неї
-  // стрілка вниз уводила виділення за межу видимого списку.
+  // a11y (WCAG 2.4.11): focus lives in the field (`aria-activedescendant`), so
+  // nobody but us will scroll to the active item — without it
+  // the down arrow moved the selection beyond the visible list.
   const keyMove = (index: number): void => {
     moveTo(index);
     requestAnimationFrame(() => {
@@ -274,14 +274,14 @@ export function DataSearchPalette({ opened, onClose, onPicked, groups = NoGroups
 
   const showList = rows.length > 0;
 
-  // Рядок стану говорить лише про ПОШУК ДАНИХ; екрани й дії видно в переліку.
+  // The status line speaks only about DATA SEARCH; screens and actions are visible in the list.
   let status: JSX.Element | null = null;
   if (term.length === 0) {
     status = null;
   } else if (tooShort) {
     status = <Text size="sm">{t('search.minLength', { min: searchMinLength })}</Text>;
   } else if (waitSeconds !== null) {
-    // ⛔ Межа частоти — не «нічого не знайдено» і не аварія: непомітний рядок.
+    // ⛔ A rate limit is neither «nothing found» nor an outage: an unobtrusive line.
     status = (
       <Text size="sm" c="dimmed">
         {t('search.rateLimited', { seconds: waitSeconds })}
@@ -310,7 +310,7 @@ export function DataSearchPalette({ opened, onClose, onPicked, groups = NoGroups
       yOffset="10vh"
       padding={0}
       classNames={{ content: 'ecr-palette', header: 'ecr-palette-title', body: 'ecr-palette-main' }}
-      // ⚠ Фокус повертає `SearchLauncher`: лише він знає, чи закрито без вибору.
+      // ⚠ Focus is returned by `SearchLauncher`: only it knows whether it closed without a choice.
       returnFocus={false}
     >
       <TextInput
@@ -342,13 +342,13 @@ export function DataSearchPalette({ opened, onClose, onPicked, groups = NoGroups
       />
 
       {/*
-       * ⚠ `tabIndex={0}`: це область прокрутки, а варіанти — `tabIndex={-1}`
-       * (обираються стрілками через `aria-activedescendant`). Без зупинки табом
-       * людина з клавіатурою не прокрутила б довгий перелік, а axe дає
-       * `scrollable-region-focusable` (живий прогін batch-2-a, дефект 6).
+       * ⚠ `tabIndex={0}`: this is a scroll area, and the options are `tabIndex={-1}`
+       * (chosen with arrows via `aria-activedescendant`). Without a tab stop
+       * a keyboard user could not scroll a long list, and axe gives
+       * `scrollable-region-focusable` (live run batch-2-a, defect 6).
        */}
       <div className="ecr-palette-body" tabIndex={0}>
-        {/* ⛔ Відмова — не «нічого не знайдено»: це два різні твердження. */}
+        {/* ⛔ A refusal is not «nothing found»: these are two different statements. */}
         {!tooShort && failed && <ErrorAlert error={search.error} onRetry={retry} />}
 
         <div role="status" aria-live="polite">
@@ -391,7 +391,7 @@ export function DataSearchPalette({ opened, onClose, onPicked, groups = NoGroups
                       <Text size="sm" truncate>
                         {row.title}
                       </Text>
-                      {/* Група меню — одразу за назвою, як у макеті (`.pi small`). */}
+                      {/* Menu group — right after the name, as in the mockup (`.pi small`). */}
                       {row.hint !== '' && (
                         <Text size="xs" c="dimmed" truncate>
                           {row.hint}
@@ -432,7 +432,7 @@ function SearchGlyph(): JSX.Element {
   );
 }
 
-/** Дія — блискавка, як `bolt` у макеті. */
+/** Action — a lightning bolt, like `bolt` in the mockup. */
 function BoltGlyph(): JSX.Element {
   return (
     <svg width={16} height={16} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">

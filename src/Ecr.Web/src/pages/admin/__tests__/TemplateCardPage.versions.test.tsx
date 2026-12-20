@@ -11,25 +11,25 @@ import { testTheme } from '@/test/render';
 import { t } from '@/shared/i18n';
 
 /**
- * U-19 (UX-PASS 2026-09-23): сторінка шаблону знала менше, ніж рядок
- * переліку, з якого на неї прийшли.
+ * U-19 (UX-PASS 2026-09-23): the template page knew less than the row of the
+ * list from which it was reached.
  *
- * ⛔ Що доводиться:
- *  1. на картці є перелік версій, і кожна веде на СВОЮ структуру
- *     (`/admin/templates/:id/versions/:versionId`) — перехід перевіряється
- *     кліком, а не лише атрибутом `href`;
- *  2. окремого «← Templates» під шапкою немає — роль «назад» виконує хлібна
- *     крихта (`AppLayout`), і другий такий самий шлях поруч — дубль;
- *  3. «New version» — лише з правом `Template.Edit` (та сама перевірка
- *     `can(...)`, що в переліку): є з правом, немає без нього;
- *  4. нова версія клонується з ОСТАННЬОЇ — правило, яке раніше жило лише в
- *     `TemplatesPage` і тепер спільне (`NewTemplateVersionModal`).
+ * ⛔ What is proven:
+ *  1. the card has a list of versions, and each leads to ITS OWN structure
+ *     (`/admin/templates/:id/versions/:versionId`) — the transition is checked
+ *     by a click, not only by the `href` attribute;
+ *  2. there is no separate «← Templates» under the header — the role of «back» is played by the
+ *     breadcrumb (`AppLayout`), and a second identical path next to it is a duplicate;
+ *  3. «New version» — only with the `Template.Edit` permission (the same `can(...)`
+ *     check as in the list): present with the permission, absent without it;
+ *  4. a new version is cloned from the LATEST one — a rule that used to live only in
+ *     `TemplatesPage` and is now shared (`NewTemplateVersionModal`).
  *
- * Мутаційно перевірено (кожна → червоний):
- *  - прибрати `<TemplateVersionsSection …/>` з картки → пункт 1;
- *  - повернути `back={{ label: …, href: '/admin/templates' }}` у `PageHeader` → пункт 2;
- *  - `editable={editable}` → `editable={true}` на картці → пункт 3 (без права);
- *  - `cloneFrom={latest}` → `cloneFrom={null}` у секції → пункт 4.
+ * Verified by mutation (each → red):
+ *  - remove `<TemplateVersionsSection …/>` from the card → item 1;
+ *  - bring back `back={{ label: …, href: '/admin/templates' }}` in `PageHeader` → item 2;
+ *  - `editable={editable}` → `editable={true}` on the card → item 3 (without permission);
+ *  - `cloneFrom={latest}` → `cloneFrom={null}` in the section → item 4.
  */
 const Card = {
   code: 'TPL-EMIS',
@@ -41,8 +41,8 @@ const Card = {
 };
 
 /**
- * ⚠ Дві версії з РІЗНИМИ id, і остання — не перша: інакше мутація «клонувати
- * з першої» лишила б пункт 4 зеленим.
+ * ⚠ Two versions with DIFFERENT ids, and the latest is not the first: otherwise the mutation «clone
+ * from the first» would have left item 4 green.
  */
 const Versions = {
   items: [
@@ -102,7 +102,7 @@ function respond(permissions: readonly string[], card: typeof Card = Card): { ve
   return state;
 }
 
-/** Зонд сесії: «кнопки немає» без нього зелене й тоді, коли `/me` ще не приїхав. */
+/** Session probe: «there is no button» without it is green even when `/me` has not arrived yet. */
 function SessionProbe(): JSX.Element {
   const session = useSession();
 
@@ -180,7 +180,7 @@ describe('TemplateCardPage: версії шаблону і один «назад
         '/admin/templates/7/versions/12',
       );
 
-      // ✎ AC-14: технічний лічильник правок вигляду в переліку версій не показується (лишається в деталях версії).
+      // ✎ AC-14: the technical counter of view edits is not shown in the version list (it stays in the version details).
       expect(within(section).queryByText(t('version.presentationRevision', { revision: 3 }))).toBeNull();
       expect(section.textContent ?? '').not.toMatch(/·\s*r\d/);
 
@@ -191,8 +191,8 @@ describe('TemplateCardPage: версії шаблону і один «назад
   );
 
   it(
-    // ✎ b4b: макет картки (`screens-templates.js`, `back: Templates`, KIT §1.5) має
-    // «← Back to Templates» — D15-01: у вигляді правий макет. Посилання рівно ОДНЕ.
+    // ✎ b4b: the card mockup (`screens-templates.js`, `back: Templates`, KIT §1.5) has
+    // «← Back to Templates» — D15-01: in appearance the mockup is right. Exactly ONE link.
     '«← Back to Templates» — рівно одне посилання назад, на перелік',
     async () => {
       respond(['Template.Edit']);
@@ -219,7 +219,7 @@ describe('TemplateCardPage: версії шаблону і один «назад
       expect(items.map((item) => item.querySelector('a')?.textContent)).toEqual(['1.1.0.0', '1.0.0.0']);
       expect(items.map((item) => item.dataset['versionKind'])).toEqual(['draft', 'current']);
 
-      // Чернетка є → головна дія шапки веде в неї, а «New version» — другорядна.
+      // A draft exists → the main header action leads to it, and «New version» is secondary.
       const continueDraft = await screen.findByRole('link', { name: /templates\.continueDraft/ }, { timeout: Timeout });
       expect(continueDraft.getAttribute('href')).toBe('/admin/templates/7/versions/12');
       expect(within(section).getByRole('button', { name: /templates\.newVersion/ }).getAttribute('data-variant')).toBe('default');

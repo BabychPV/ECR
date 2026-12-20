@@ -5,14 +5,14 @@ import { UsageKindLabel } from '@/features/usage/UsageKindLabel';
 import { testTheme } from '@/test/render';
 
 /**
- * Спільна назва виду залежного (`usageKind.*`) для довідників і одиниць.
+ * Shared dependent kind name (`usageKind.*`) for lookups and units.
  *
- * ⚠ Каталог не завантажений: `t()` повертає ключ у `⟦…⟧`, тож перевіряється
- * саме ключ, який просить гілка.
+ * ⚠ The catalog is not loaded: `t()` returns the key in `⟦…⟧`, so exactly the key
+ * that the branch requests is checked.
  *
- * ⚠ Перелік — копія `UsageKinds.All` на сервері. Що він не відстає від сервера,
- * стереже `UsageKindCatalogTests` (архітектурні тести); тут — що кожна гілка
- * просить СВІЙ ключ, а не сусідній.
+ * ⚠ The list is a copy of `UsageKinds.All` on the server. That it does not lag behind the server is
+ * guarded by `UsageKindCatalogTests` (architecture tests); here — that each branch
+ * requests ITS OWN key, not a neighbour's.
  */
 const Kinds = [
   'templateColumn',
@@ -27,17 +27,17 @@ const Kinds = [
   'derivedUnit',
   'dimensionBase',
   'data',
-  // ФВ-8.14: «де використано» константи методики й колонки шаблону.
+  // FR-8.14: "where used" of a methodology constant and a template column.
   'templateFormula',
   'calculationBinding',
   'methodologyRule',
   'methodologyRequiredInput',
-  // HSE301 U2: прив'язка PI за вікном рядка — одиниця цілі або джерела.
+  // HSE301 U2: PI binding by row window — the target's or source's unit.
   'rowWindowMap',
-  // ФВ-8.14: правило валідації (колонка) і правило довідника (довідник).
+  // FR-8.14: validation rule (column) and lookup rule (lookup).
   'validationRule',
   'registryRule',
-  // ФВ-8.14: документ, де стоїть запис довідника.
+  // FR-8.14: a document where a lookup entry stands.
   'document',
 ] as const;
 

@@ -21,26 +21,26 @@ import { scriptMarkers } from './scriptMarkers';
 import type { ScriptDiagnosticDto } from './types';
 
 /**
- * Редактор скрипта методології на Monaco.
+ * Methodology script editor on Monaco.
  *
- * ⛔ Monaco вантажиться лише динамічно (`await import`), як у `ExpressionEditor`:
- * чанк важить сотні КБ gzip і не повинен потрапляти в чанк маршруту (`D-132`).
- * Уся логіка підказок, розмітки й токенізації — у чистих модулях поруч.
+ * ⛔ Monaco is loaded only dynamically (`await import`), as in `ExpressionEditor`:
+ * the chunk weighs hundreds of KB gzipped and must not end up in the route chunk (`D-132`).
+ * All completion, markup and tokenization logic lives in pure modules alongside.
  */
 
-/** Дані для підказок, що не залежать від курсора. */
+/** Completion data that does not depend on the cursor. */
 export type ScriptCompletionBase = Omit<ScriptCompletionContext, 'text' | 'offset'>;
 
 export interface ScriptEditorHandle {
-  /** Переходить до позиції (1-базові рядок і колонка) і фокусує редактор. */
+  /** Moves to a position (1-based line and column) and focuses the editor. */
   readonly reveal: (line: number, column: number) => void;
-  /** Замінює діапазон символів тексту (для «Редагувати як таблицю»). */
+  /** Replaces a character range of the text (for "Edit as table"). */
   readonly replaceRange: (start: number, end: number, text: string) => void;
-  /** Зміщення курсора в тексті. */
+  /** Cursor offset in the text. */
   readonly cursorOffset: () => number;
-  /** Фокус у редактор (курсор і виділення лишаються). */
+  /** Focuses the editor (cursor and selection are kept). */
   readonly focus: () => void;
-  /** Перерозкладка під нову рамку (вхід/вихід «на весь екран»). */
+  /** Re-layout for a new frame (entering/leaving "full screen"). */
   readonly layout: () => void;
 }
 
@@ -48,13 +48,13 @@ export interface ScriptEditorProps {
   readonly value: string;
   readonly onChange: (value: string) => void;
   readonly diagnostics: readonly ScriptDiagnosticDto[];
-  /** Читається у мить запиту підказок, тож може змінюватися без перестворення редактора. */
+  /** Read at the moment completion is requested, so it can change without recreating the editor. */
   readonly completion: () => ScriptCompletionBase;
-  /** ⛔ Обов'язковий: Monaco малює поле без підпису (ФВ-14.16). */
+  /** ⛔ Required: Monaco renders the field without a label (FR-14.16). */
   readonly ariaLabel: string;
   readonly height?: number | string;
   readonly onSave?: () => void;
-  /** Курсор перемістився: нове зміщення в тексті (для кнопки «Редагувати як таблицю»). */
+  /** Cursor moved: new offset in the text (for the "Edit as table" button). */
   readonly onCursorChange?: (offset: number) => void;
   readonly readOnly?: boolean;
   readonly ref?: Ref<ScriptEditorHandle>;
@@ -62,7 +62,7 @@ export interface ScriptEditorProps {
 
 type Editor = ReturnType<MonacoModule['editor']['create']>;
 
-/** Джерело підказок кожної живої моделі — за її `uri`. */
+/** Completion source of each live model, keyed by its `uri`. */
 const sources = new Map<string, () => ScriptCompletionBase>();
 const providerRegistered = new WeakSet<object>();
 
@@ -142,7 +142,7 @@ export function ScriptEditor(props: ScriptEditorProps): JSX.Element {
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
 
-  // Тексти, які редактор уже віддав батькові, але батько ще не повернув їх у `value` (друк швидший за рендер).
+  // Texts the editor has already handed to the parent but the parent has not yet returned in `value` (typing outpaces rendering).
   const emitted = useRef<string[]>([]);
   const valueRef = useRef(value);
   valueRef.current = value;
@@ -204,18 +204,18 @@ export function ScriptEditor(props: ScriptEditorProps): JSX.Element {
     [],
   );
 
-  // ── Створення редактора ───────────────────────────────────────────────────
+  // ── Editor creation ───────────────────────────────────────────────────────
   useEffect(() => {
     let disposed = false;
 
     void (async () => {
       try {
-        // ✎ P-1124-1: обидва чанки паралельно й спільним запитом із прогрівом сторінки версій.
+        // ✎ P-1124-1: both chunks in parallel and with a shared request with the versions page warm-up.
         const [expressions, monaco] = await loadScriptEditorModules();
         if (disposed || host.current === null) return;
 
-        // ⚠ Теми визначає лише `prepare` наявного модуля; виклик заодно реєструє
-        // мову виразів, яка тут не використовується, але нічого не коштує.
+        // ⚠ Themes are defined only by `prepare` of the existing module; the call also registers
+        // the expression language, which is unused here but costs nothing.
         expressions.prepare('Methodology', () => undefined);
 
         api.current = monaco;
@@ -276,10 +276,10 @@ export function ScriptEditor(props: ScriptEditorProps): JSX.Element {
       api.current = null;
       setReady(false);
     };
-    // Редактор створюється один раз; все змінне читається з ref.
+    // The editor is created once; everything mutable is read from refs.
   }, []);
 
-  // ── Зовнішня зміна тексту ─────────────────────────────────────────────────
+  // ── External text change ──────────────────────────────────────────────────
   useEffect(() => {
     const current = editor.current;
     if (current === null) return;
@@ -288,7 +288,7 @@ export function ScriptEditor(props: ScriptEditorProps): JSX.Element {
       return;
     }
 
-    // ⛔ `value` — відлуння того, що редактор сам щойно віддав (а друк уже пішов уперед): `setValue` стер би набране.
+    // ⛔ `value` is an echo of what the editor itself just handed over (while typing has moved on): `setValue` would wipe what was typed.
     const own = emitted.current.lastIndexOf(value);
     if (own !== -1) {
       emitted.current = emitted.current.slice(own + 1);
@@ -299,7 +299,7 @@ export function ScriptEditor(props: ScriptEditorProps): JSX.Element {
     current.setValue(value);
   }, [value, ready]);
 
-  // ── Діагностики ───────────────────────────────────────────────────────────
+  // ── Diagnostics ───────────────────────────────────────────────────────────
   useEffect(() => {
     const monaco = api.current;
     const model = editor.current?.getModel();
@@ -315,7 +315,7 @@ export function ScriptEditor(props: ScriptEditorProps): JSX.Element {
     );
   }, [diagnostics, ready]);
 
-  // ── Тема й режим читання ──────────────────────────────────────────────────
+  // ── Theme and read mode ───────────────────────────────────────────────────
   useEffect(() => {
     const monaco = api.current;
     if (monaco === null) return;

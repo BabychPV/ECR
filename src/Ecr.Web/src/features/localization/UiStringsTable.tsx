@@ -4,17 +4,17 @@ import { t } from '@/shared/i18n';
 import './uiStringsTable.css';
 
 interface UiStringsTableProps {
-  /** Ключі, що намальовано зараз (уже відфільтровані й обрізані порцією). */
+  /** Keys drawn right now (already filtered and cut to the batch). */
   visible: string[];
-  /** Чи є ще що домальовувати — тоді останнім рядком стоїть маячок. */
+  /** Whether there is more to draw — then the beacon stands as the last row. */
   hasMore: boolean;
   sentinel: Ref<HTMLDivElement>;
   strings: Record<string, string>;
   original: Record<string, string>;
   isDefault: boolean;
-  /** ✎ C-01: мова колонки «Translation» — у ній пишеться «Edit» і «Revert». */
+  /** ✎ C-01: the language of the «Translation» column — «Edit» and «Revert» are written in it. */
   lang: string;
-  /** ✎ C-01: ключі з перекладом, який записала людина («змінено», дія «Повернути стандартне»). */
+  /** ✎ C-01: keys with a translation written by a person («changed», the action «Restore default»). */
   customized: ReadonlySet<string>;
   editingKey: string | null;
   draft: string;
@@ -27,15 +27,15 @@ interface UiStringsTableProps {
 }
 
 /**
- * Таблиця каталогу рядків (`UiStringsPage`).
+ * Table of the string catalogue (`UiStringsPage`).
  *
- * ⛔ `memo` — частина виправлення живого дефекту (2026-09-24): друк у
- * «Filter by key» перерендерював цю таблицю (до 100 рядків × 4 комірки)
- * СИНХРОННО на кожен символ — максимум 227 мс на символ (dev). Тепер сторінка
- * фільтрує за `useDeferredValue`: термінове оновлення міняє лише поле вводу,
- * а ця таблиця — з незмінними пропсами — не рендериться, доки не прийде
- * відкладений рендер із новим фільтром. Тому всі пропси зі сторінки мають
- * бути стабільними (`useMemo`/`useCallback`).
+ * ⛔ `memo` — part of the fix of a live defect (2026-09-24): typing in
+ * «Filter by key» re-rendered this table (up to 100 rows × 4 cells)
+ * SYNCHRONOUSLY on every character — up to 227 ms per character (dev). Now the page
+ * filters with `useDeferredValue`: the urgent update changes only the input field,
+ * while this table — with unchanged props — does not render until the
+ * deferred render with the new filter arrives. So all props from the page must
+ * be stable (`useMemo`/`useCallback`).
  */
 export const UiStringsTable = memo(function UiStringsTable({
   visible,
@@ -63,7 +63,7 @@ export const UiStringsTable = memo(function UiStringsTable({
           <Table.Th>{t('uiStrings.original')}</Table.Th>
           <Table.Th>
             {t('uiStrings.translation')}
-            {/* ✎ C-01: мова, у яку пишеться «Edit» — видно в самій колонці, а не лише в селекторі зверху. */}
+            {/* ✎ C-01: the language «Edit» is written into — visible in the column itself, not only in the selector above. */}
             <Text component="span" size="xs" c="dimmed" ml="xs" data-testid="ui-strings-column-language">
               {lang}
             </Text>
@@ -76,16 +76,16 @@ export const UiStringsTable = memo(function UiStringsTable({
           const value = strings[key] ?? '';
           const source = original[key] ?? '';
 
-          // ⛔ Ознака «немає перекладу»: значення дослівно збігається з
-          // оригіналом. Сервер підміняє відсутній переклад мовою за
-          // замовчуванням, тому в каталозі порожнеча не видно ніколи —
-          // і саме тому неперекладений інтерфейс виглядає перекладеним.
+          // ⛔ The «no translation» sign: the value literally coincides with
+          // the original. The server substitutes a missing translation with the default
+          // language, so emptiness is never visible in the catalogue —
+          // and that is exactly why an untranslated interface looks translated.
           const untranslated = !isDefault && value === source;
 
           return (
             <Table.Tr key={key}>
-              {/* ⚠ `data-allow-dotted`: ключ каталогу тут — ДАНІ редактора,
-                  а не неперекладений напис (сторож `ФВ-14.9`, `D-138`). */}
+              {/* ⚠ `data-allow-dotted`: the catalogue key here is the editor's DATA,
+                  not an untranslated label (guard `ФВ-14.9`, `D-138`). */}
               <Table.Td data-allow-dotted>
                 <Text size="xs">{key}</Text>
               </Table.Td>
@@ -142,10 +142,10 @@ export const UiStringsTable = memo(function UiStringsTable({
                     <Button
                       size="xs"
                       variant="subtle"
-                      // ⚠ Поле відкривається з ПОРОЖНІМ значенням для
-                      // неперекладеного ключа: підставлений оригінал тут —
-                      // найлегший спосіб «перекласти» сотню рядків, натиснувши
-                      // «зберегти» сто разів.
+                      // ⚠ The field opens with an EMPTY value for
+                      // an untranslated key: a substituted original here is
+                      // the easiest way to «translate» a hundred rows by pressing
+                      // «save» a hundred times.
                       onClick={() => onEdit(key, untranslated ? '' : value)}
                     >
                       {t('uiStrings.edit')}
@@ -158,13 +158,13 @@ export const UiStringsTable = memo(function UiStringsTable({
           );
         })}
 
-        {/* ⛔ Маячок — ОСТАННІМ РЯДКОМ таблиці, а не сусіднім блоком:
-            `<div>` між `<tbody>` і `</table>` браузер викидає з таблиці
-            (foster parenting), і спостерігач стежив би за елементом, що
-            стоїть НЕ там, де здається в коді.
+        {/* ⛔ The beacon is the LAST ROW of the table, not a neighbouring block:
+            a `<div>` between `<tbody>` and `</table>` is thrown out of the table by the browser
+            (foster parenting), and the observer would watch an element that
+            stands NOT where it seems in the code.
 
-            ⚠ Рядок є ЛИШЕ доки є що домальовувати: інакше він лишався б
-            порожнім хвостом смугастої таблиці назавжди. */}
+            ⚠ The row exists ONLY while there is more to draw: otherwise it would stay
+            as an empty tail of the striped table forever. */}
         {hasMore && (
           <Table.Tr data-testid="ui-strings-sentinel">
             <Table.Td colSpan={4}>

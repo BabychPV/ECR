@@ -6,35 +6,35 @@ import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
 import { useSession } from '@/shared/session/useSession';
 
-/** Вид цілі Lookup, який визначає СЕРВЕР (`RegistryDefDto.kind`); поля немає — звичайний довідник. */
+/** The Lookup target kind, determined by the SERVER (`RegistryDefDto.kind`); no field — an ordinary registry. */
 export type LookupTargetKind = NonNullable<RegistryDefDto['kind']>;
 
 /**
- * Вид цілі за ознакою сервера.
+ * The target kind by the server flag.
  *
- * ⛔ НЕ за префіксом коду (`PRM_`/`PRMG_`): вид — відповідь сервера (`RegistryDefDto.kind`), а довідник, що випадково
- * зветься `PRM_…`, лишається довідником. Відсутнє поле (старий сервер, заглушка) — `Dictionary`.
+ * ⛔ NOT by the code prefix (`PRM_`/`PRMG_`): the kind is the server's answer (`RegistryDefDto.kind`), and a registry that happens
+ * to be called `PRM_…` stays a registry. A missing field (old server, stub) — `Dictionary`.
  */
 export function lookupTargetKind(registry: Pick<RegistryDefDto, 'kind'>): LookupTargetKind {
   return registry.kind ?? 'Dictionary';
 }
 
-/** Чи ціль належить групі «Permits» (шапка типу дозволу або група типів): її записи — дозволи. */
+/** Whether the target belongs to the "Permits" group (a permit type header or a type group): its entries are permits. */
 export function isPermitTarget(registry: Pick<RegistryDefDto, 'kind'>): boolean {
   return lookupTargetKind(registry) !== 'Dictionary';
 }
 
-/** Чи записи цілі читаються у ВІКНІ проєкту документа (`?documentId=`), а не на дату (`?asOf=`): шапка і група. */
+/** Whether the target entries are read in the document project WINDOW (`?documentId=`), not at a date (`?asOf=`): the header and the group. */
 export function usesDocumentWindow(registry: Pick<RegistryDefDto, 'kind'>): boolean {
   return isPermitTarget(registry);
 }
 
 /**
- * Запит цілей Lookup: звичайний перелік довідників ПЛЮС шапки опублікованих типів дозволів і групи типів.
+ * The Lookup targets query: the ordinary registry list PLUS the headers of published permit types and the type groups.
  *
- * ⛔ Окремий ключ і окремий запит: загальний `GET /api/v1/registries` ховає `PRM_*`/`PRMG_*` навмисно (перелік
- * «Довідники»), а конструктор шаблону (поле шапки, колонка) і піцкери документа адресують ціль за ідентифікатором.
- * Права ті самі: `Registry.View` і заборона на довідник.
+ * ⛔ A separate key and a separate request: the general `GET /api/v1/registries` hides `PRM_*`/`PRMG_*` deliberately (the
+ * "Registries" list), while the template constructor (header field, column) and the document pickers address the target by identifier.
+ * The rights are the same: `Registry.View` and the registry prohibition.
  */
 export function lookupTargetsQuery(): {
   queryKey: readonly unknown[];
@@ -47,8 +47,8 @@ export function lookupTargetsQuery(): {
 }
 
 /**
- * Цілі Lookup одного документа — для читача БЕЗ глобального `Registry.View` (заступник: право з ролі на проєкт документа
- * сервер знає, а `/me` не показує). Сервер віддає лише довідники цього документа, записи яких читач може обирати.
+ * Lookup targets of one document — for a reader WITHOUT a global `Registry.View` (a substitute: the right from the project role of the document
+ * the server knows, but `/me` does not show). The server returns only the registries of this document whose entries the reader may choose.
  */
 export function documentLookupTargetsQuery(documentId: number): ReturnType<typeof lookupTargetsQuery> {
   return {
@@ -58,10 +58,10 @@ export function documentLookupTargetsQuery(documentId: number): ReturnType<typeo
 }
 
 /**
- * Джерело цілей Lookup документа. `accessDocumentId` — документ, з проєкту якого береться право: його ж несуть запити
- * записів (`?accessDocumentId=`); `null` — право глобальне, запити й ключі кешу як були.
+ * The source of document Lookup targets. `accessDocumentId` — the document whose project the right is taken from: entry requests
+ * carry it too (`?accessDocumentId=`); `null` — the right is global, requests and cache keys as before.
  *
- * ⚠ Профіль ще не прочитано — як із глобальним правом (колишнє поводження): сторінка документа без профілю не малюється.
+ * ⚠ The profile is not read yet — treated as with the global right (the former behaviour): the document page is not drawn without a profile.
  */
 export function useLookupTargetsSource(documentId: number): {
   query: ReturnType<typeof lookupTargetsQuery>;
@@ -75,7 +75,7 @@ export function useLookupTargetsSource(documentId: number): {
     : { query: lookupTargetsQuery(), accessDocumentId: null };
 }
 
-/** Підпис цілі у списку вибору: «Назва (КОД)»; для шапки дозволу — «Permits: Назва (PRM_КОД)». */
+/** The target label in the choice list: "Name (CODE)"; for a permit header — "Permits: Name (PRM_CODE)". */
 export function lookupTargetLabel(registry: Pick<RegistryDefDto, 'code' | 'nameL10n' | 'kind'>): string {
   const name = localized(registry.nameL10n);
 
@@ -87,7 +87,7 @@ export function lookupTargetLabel(registry: Pick<RegistryDefDto, 'code' | 'nameL
 export interface LookupTargetOption {
   value: string;
   label: string;
-  /** Другий рядок опції (лише група типів дозволів): опис групи мовою користувача; без опису поля немає. */
+  /** The second row of an option (permit type group only): the group description in the user's language; without a description there is no field. */
   description?: string;
 }
 
@@ -99,8 +99,8 @@ export interface LookupTargetGroup {
 export type LookupTargetData = LookupTargetOption[] | LookupTargetGroup[];
 
 /**
- * Опція поточної цілі, якої немає в переліку. Відомості з `GET /registries/by-id/{id}` (`known`) дають назву і код (для
- * групи ще й опис; неактивна - з позначкою); без них (404/403 однаково, без пояснення чому - S18) лишається підпис з id.
+ * The option of the current target that is not in the list. The details from `GET /registries/by-id/{id}` (`known`) give the name and code (for
+ * a group also the description; an inactive one — with a mark); without them (404/403 alike, no explanation why - S18) the label with the id stays.
  */
 function unlistedOption(id: number, known: RegistryTargetDto | null): LookupTargetOption {
   if (known === null) return { value: String(id), label: t('registries.lookupTargetUnlisted', { id: String(id) }) };
@@ -118,7 +118,7 @@ function unlistedOption(id: number, known: RegistryTargetDto | null): LookupTarg
   return option;
 }
 
-/** Відомості про поточну ціль за id: лише коли її НЕМАЄ в переліку цілей; відмова (404/403) - `null`, без помилки. */
+/** Details of the current target by id: only when it is NOT in the target list; a refusal (404/403) - `null`, without an error. */
 export function unlistedTargetQuery(id: number): {
   queryKey: ReturnType<typeof queryKeys.registries.target>;
   queryFn: () => Promise<RegistryTargetDto | null>;
@@ -127,7 +127,7 @@ export function unlistedTargetQuery(id: number): {
 } {
   return {
     queryKey: queryKeys.registries.target(id),
-    // ⛔ 404 (немає або заборонено - та сама відповідь) і 403 не розкриваються: підпис лишається «Not in the list».
+    // ⛔ 404 (absent or forbidden - the same answer) and 403 are not disclosed: the label stays "Not in the list".
     queryFn: async () => {
       try {
         return await apiFetch<RegistryTargetDto>(`/api/v1/registries/by-id/${String(id)}`);
@@ -142,15 +142,15 @@ export function unlistedTargetQuery(id: number): {
 }
 
 /**
- * Дані `Select` вибору цілі Lookup: група «Permits» ПЕРШОЮ (шапки типів дозволів і групи типів — за `kind` сервера),
- * далі «Dictionaries».
+ * `Select` data for choosing a Lookup target: the "Permits" group FIRST (permit type headers and type groups — by the server `kind`),
+ * then "Dictionaries".
  *
- * ⚠ Без дозволів у відповіді (немає опублікованих типів або немає права) - плаский список довідників, як було:
- * порожня група не малюється. Це не помилка і не окреме повідомлення.
+ * ⚠ Without permits in the response (no published types or no right) - a flat list of registries, as before:
+ * an empty group is not drawn. This is not an error and not a separate message.
  *
- * ⚠ `currentId` - ПОТОЧНА ціль колонки/поля. Її може не бути в переліку (групу деактивовано, права немає, довідник
- * забрали): без опції `Select` показав би порожнє значення, і автор шаблону подумав би, що ціль не задано. Тоді в кінці
- * з'являється окрема опція з ідентифікатором - вона лишає значення видимим і не дає мовчки його втратити.
+ * ⚠ `currentId` - the CURRENT target of the column/field. It may be missing from the list (the group was deactivated, no right, the registry
+ * was removed): without an option `Select` would show an empty value, and the template author would think the target is not set. Then at the end
+ * a separate option with the identifier appears - it keeps the value visible and does not let it be lost silently.
  */
 export function lookupTargetSelectData(
   registries: readonly RegistryDefDto[],
@@ -184,8 +184,8 @@ export function lookupTargetSelectData(
 }
 
 /**
- * Відомості про поточну ціль, якої немає в переліку цілей (`GET /registries/by-id/{id}`). Запит ЛІНИВИЙ: лише коли
- * перелік уже приїхав, ціль задана і її в ньому немає; ціль у списку - жодного запиту. Відмова - `null` (підпис з id).
+ * Details of the current target that is not in the target list (`GET /registries/by-id/{id}`). The request is LAZY: only when
+ * the list has arrived, the target is set and it is not in it; a target in the list - no request. A refusal - `null` (label with the id).
  */
 export function useUnlistedTarget(currentId: number | null, targets: readonly RegistryDefDto[] | undefined): RegistryTargetDto | null {
   const outside = currentId !== null && targets !== undefined && !targets.some((registry) => registry.id === currentId);

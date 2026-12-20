@@ -3,54 +3,54 @@ import { isSliceKey, queryKeys, sliceAddressOf } from '@/api/queryKeys';
 import type { DocumentTableDto, TableSliceDto } from '@/api/types';
 
 /**
- * Адресна інвалідація зрізів (`CL-02`, `DIRECTIVE-14-ARCH.md` §3.5).
+ * Targeted slice invalidation (`CL-02`, `DIRECTIVE-14-ARCH.md` §3.5).
  *
- * ⛔ Що тут виправляється. Три місця —`ImportPanel`, `SheetActions`,
- * `PeriodsPage` — робили `invalidateQueries({ queryKey: ['table-slice'] })`,
- * тобто збіг за ПРЕФІКСОМ: під нього підпадає кожен змонтований зріз. На
- * документі чинного розміру це до 91 таблиці, і всі вони перезапитуються
- * одночасно — найважчим запитом системи, по одному на таблицю.
+ * ⛔ What is fixed here. Three places —`ImportPanel`, `SheetActions`,
+ * `PeriodsPage` — called `invalidateQueries({ queryKey: ['table-slice'] })`,
+ * i.e. a match by PREFIX: every mounted slice falls under it. On a
+ * document of the current size that is up to 91 tables, all refetched
+ * at once — the heaviest query in the system, one per table.
  *
- * ⚠ `refetchType` за замовчуванням — `'active'`, тобто перезапитуються лише
- * зрізи зі змонтованим спостерігачем. Це вже фільтр, але недостатній:
- * `SheetTables` монтує сітки за прокруткою і НЕ розмонтовує їх (там живуть
- * незбережені правки й історія Undo), тож «активних» на аркуші рівно стільки,
- * скільки таблиць людина проїхала.
+ * ⚠ `refetchType` defaults to `'active'`, i.e. only slices with a mounted
+ * observer are refetched. That is already a filter, but an insufficient one:
+ * `SheetTables` mounts grids on scroll and does NOT unmount them (unsaved
+ * edits and Undo history live there), so the number of "active" ones on a sheet is exactly
+ * as many tables as the person has scrolled past.
  *
- * **Що робить цей модуль.** Ділить зрізи надвоє:
- *   • у межах наміру (той самий документ/аркуш/період) — звичайна
- *     інвалідація з перезапитом активних;
- *   • решта — `refetchType: 'none'`: позначені застарілими, але без жодного
- *     запиту. Вони перечитаються самі, коли сітку змонтують наступного разу
- *     (перемикання аркуша розмонтовує сітки попереднього).
+ * **What this module does.** Splits slices in two:
+ *   • within the intent (the same document/sheet/period) — regular
+ *     invalidation with a refetch of the active ones;
+ *   • the rest — `refetchType: 'none'`: marked stale but with no
+ *     request at all. They are re-read on their own when the grid is next mounted
+ *     (switching sheets unmounts the previous sheet's grids).
  */
 
-// ✎ Бюджет D-132: політика кешу зрізів — у `./sliceCachePolicy` (її ставить `app/queryClient`, тобто вхідний чанк),
-// щоб решта цього модуля не їхала в кожен маршрут. Реекспорт — для наявних імпортів.
+// ✎ D-132 budget: the slice cache policy lives in `./sliceCachePolicy` (set by `app/queryClient`, i.e. the entry chunk),
+// so that the rest of this module is not shipped in every route. Re-export — for existing imports.
 export { applySliceCachePolicy } from './sliceCachePolicy';
 
-/** Куди дісталася зміна. */
+/** Where the change landed. */
 interface SliceScope {
-  /** Період; зрізи інших періодів перезапитувати нема причини. */
+  /** Period; there is no reason to refetch slices of other periods. */
   readonly periodKey: number;
 
-  /** Документ; `undefined` — намір ширший за документ (перерахунок проєкту). */
+  /** Document; `undefined` — the intent is wider than a document (project recalculation). */
   readonly documentId?: number;
 
-  /** Аркуш документа; `undefined` — усі аркуші документа. */
+  /** Document sheet; `undefined` — all sheets of the document. */
   readonly sheetDefId?: number;
 }
 
 /**
- * Екземпляри таблиць у межах наміру; `null` — перелік невідомий.
+ * Table instances within the intent; `null` — the list is unknown.
  *
- * ⚠ Перелік береться з УЖЕ прочитаного кеша (`['document-tables', …]`, той
- * самий ключ, що тримає `DocumentPage`), а не новим запитом: інвалідація не
- * має права сама ходити в мережу заради того, щоб вирішити, кого не питати.
+ * ⚠ The list is taken from the ALREADY read cache (`['document-tables', …]`, the
+ * same key that `DocumentPage` holds), not from a new request: invalidation
+ * has no right to hit the network itself just to decide whom not to ask.
  *
- * ⚠ Порожнього кеша достатньо, щоб чесно відповісти «не знаю» (`null`), і
- * тоді намір звужується лише періодом — стара поведінка в межах одного
- * періоду, не гірша за неї.
+ * ⚠ An empty cache is enough to honestly answer "don't know" (`null`), and
+ * then the intent narrows by period only — the old behaviour within one
+ * period, no worse than it.
  */
 function tablesInScope(client: QueryClient, scope: SliceScope): ReadonlySet<number> | null {
   if (scope.documentId === undefined) return null;
@@ -73,19 +73,19 @@ function tablesInScope(client: QueryClient, scope: SliceScope): ReadonlySet<numb
 }
 
 /**
- * Перезапитує зрізи в межах наміру; решту лише позначає застарілими.
+ * Refetches slices within the intent; only marks the rest stale.
  *
- * ⚠ Два виклики, а не один із `predicate`: `refetchType` задається на ВЕСЬ
- * виклик, і «перезапитати ці, але не ті» іншим способом не виражається.
+ * ⚠ Two calls rather than one with `predicate`: `refetchType` is set for the WHOLE
+ * call, and "refetch these but not those" cannot be expressed any other way.
  */
 export async function invalidateSlices(client: QueryClient, scope: SliceScope): Promise<void> {
   await invalidateScopes(client, [scope]);
 }
 
 /**
- * L3: перерахунок документа пише в КІЛЬКА періодів (задача формул одна на документ) - усі вони в наміру одним
- * проходом. ⚠ Не цикл по `invalidateSlices`: другий виклик позначав би зрізи першого періоду «застарілими без
- * перезапиту» (вони поза ЙОГО наміром) і перетирав би щойно початий перезапит.
+ * L3: recalculating a document writes to SEVERAL periods (one formula job per document) - all of them are in the intent in one
+ * pass. ⚠ Not a loop over `invalidateSlices`: the second call would mark the first period's slices "stale without
+ * refetch" (they are outside ITS intent) and wipe out the refetch just started.
  */
 export async function invalidateSlicesForPeriods(
   client: QueryClient,
@@ -99,16 +99,16 @@ export async function invalidateSlicesForPeriods(
 }
 
 /**
- * PERF-09: стан «одного польоту» інвалідації на клієнт запитів.
+ * PERF-09: the "single flight" state of invalidation per query client.
  *
- * ⛔ Що виправляється. `invalidateQueries` за замовчуванням має `cancelRefetch: true`: кожен новий виклик ОБРИВАЄ
- * запит зрізу, що вже летить, і шле такий самий знову. Сервер уже почав працювати над обірваним (≈ 20 послідовних
- * звернень до БД на зріз), тож N подій поспіль (завершення задачі, чужий перехід статусу, перерахунок, імпорт)
- * коштують серверу N повних зрізів на кожну видиму таблицю, а клієнту — жодного зайвого результату.
+ * ⛔ What is fixed. `invalidateQueries` has `cancelRefetch: true` by default: every new call ABORTS
+ * the slice request already in flight and sends the same one again. The server has already started working on the aborted one (≈ 20 sequential
+ * DB calls per slice), so N events in a row (job completion, someone else's status transition, recalculation, import)
+ * cost the server N full slices per visible table, and give the client no extra result.
  *
- * ⚠ Тепер: поки перезапит летить, нові наміри лише ЗАПИСУЮТЬСЯ, а після його завершення виконуються ОДНИМ
- * об'єднаним проходом. Тобто ≤ 2 запити на зріз на серію подій, і жодного відповіді «до події» під виглядом
- * свіжої: проход, який стартував ПІСЛЯ події, бачить її наслідки.
+ * ⚠ Now: while a refetch is in flight, new intents are only RECORDED, and after it finishes they are run in ONE
+ * merged pass. That is ≤ 2 requests per slice per event series, and no response "from before the event" passed off as
+ * fresh: a pass that started AFTER the event sees its effects.
  */
 interface Flight {
   running: boolean;
@@ -117,7 +117,7 @@ interface Flight {
 
 const flights = new WeakMap<QueryClient, Flight>();
 
-/** Наміри, відкладені, поки вкладка прихована: клієнт запитів → що перечитати, коли вкладка знову видима. */
+/** Intents deferred while the tab is hidden: query client → what to re-read when the tab is visible again. */
 const deferredWhileTabHidden = new Map<QueryClient, SliceScope[]>();
 
 function isTabHidden(): boolean {
@@ -125,8 +125,8 @@ function isTabHidden(): boolean {
 }
 
 /**
- * PERF-09: прихована вкладка не перечитує зрізи (до 91 запиту заради екрана, якого ніхто не бачить) — усі зрізи лише
- * стають застарілими, а наміри перечитуються ОДИН раз, коли вкладка знову видима.
+ * PERF-09: a hidden tab does not re-read slices (up to 91 requests for a screen nobody sees) — all slices just
+ * become stale, and the intents are re-read ONCE when the tab is visible again.
  */
 function deferWhileTabHidden(client: QueryClient, scopes: readonly SliceScope[]): Promise<void> {
   const known = deferredWhileTabHidden.get(client);
@@ -170,7 +170,7 @@ function invalidateScopes(client: QueryClient, scopes: readonly SliceScope[]): P
   return runInvalidate(client, scopes).finally(() => void drainFlight(client, current));
 }
 
-/** Виконує накопичені за час польоту наміри одним проходом; повторює, доки нові не припиняться. */
+/** Runs the intents accumulated during the flight in one pass; repeats until new ones stop. */
 async function drainFlight(client: QueryClient, flight: Flight): Promise<void> {
   while (flight.queued !== null) {
     const queued = flight.queued;
@@ -186,7 +186,7 @@ async function drainFlight(client: QueryClient, flight: Flight): Promise<void> {
 }
 
 async function runInvalidate(client: QueryClient, scopes: readonly SliceScope[]): Promise<void> {
-  // ⚠ Наміри з різних документів/аркушів одного періоду НЕ зливаються за періодом: кожен має свій перелік таблиць.
+  // ⚠ Intents from different documents/sheets of the same period are NOT merged by period: each has its own table list.
   const entries = scopes.map((scope) => ({ periodKey: scope.periodKey, ids: tablesInScope(client, scope) }));
 
   const inScope = (query: Query): boolean => {
@@ -198,13 +198,13 @@ async function runInvalidate(client: QueryClient, scopes: readonly SliceScope[])
     );
   };
 
-  // C1-01: у межах наміру перезапитуються лише ВИДИМІ зрізи. Приховані сітки режиму «одна
-  // таблиця» (`display: none` у `SheetTables`) лише позначаються застарілими й дочитуються самі,
-  // коли їх знову покажуть (`DocumentGrid`, ефект на `hidden`).
+  // C1-01: within the intent only VISIBLE slices are refetched. Hidden grids of the "single
+  // table" mode (`display: none` in `SheetTables`) are only marked stale and re-read on their own
+  // when shown again (`DocumentGrid`, effect on `hidden`).
   await client.invalidateQueries({ predicate: (query) => inScope(query) && !isHiddenSlice(query) });
 
-  // X2-05: прихований зріз, чию інвалідацію ПРОПУЩЕНО (перерахунок, імпорт) — єдиний, що
-  // його треба перечитати при показі; власне збереження теж лишає `isInvalidated`.
+  // X2-05: a hidden slice whose invalidation was SKIPPED (recalculation, import) is the only one
+  // that needs re-reading on show; the save itself also leaves `isInvalidated`.
   recordMissedWhileHidden(client);
 
   await client.invalidateQueries({
@@ -214,14 +214,14 @@ async function runInvalidate(client: QueryClient, scopes: readonly SliceScope[])
 }
 
 /**
- * LIVE-REFRESH B2/B3: перечитати РІВНО названі зрізи (кнопка «Refresh» аркуша, банер «Updated by …»).
+ * LIVE-REFRESH B2/B3: re-read EXACTLY the named slices (the sheet's "Refresh" button, the "Updated by …" banner).
  *
- * ⚠ Ті самі ключі кешу, що тримає `DocumentGrid`: перезапит без перезавантаження сторінки. Видимий
- * змонтований зріз перезапитується; прихований (`C1-01`) лише стає застарілим і дочитується при показі
- * (`takeMissedInvalidation`); незмонтований — застарілий, прочитає свіже сам при монтуванні.
+ * ⚠ The same cache keys that `DocumentGrid` holds: a refetch without reloading the page. A visible
+ * mounted slice is refetched; a hidden one (`C1-01`) only becomes stale and is re-read on show
+ * (`takeMissedInvalidation`); an unmounted one is stale and will read fresh data itself on mount.
  *
- * ⚠ Незбережені правки живуть НЕ в зрізі, а в `pendingStore` — перезапит їх не чіпає; комірка, яку
- * тим часом змінив хтось інший, іде чинним правилом конфлікту (`knownVersions.ts`, AN-39/L8-20).
+ * ⚠ Unsaved edits live NOT in the slice but in `pendingStore` — a refetch does not touch them; a cell that
+ * someone else changed in the meantime follows the current conflict rule (`knownVersions.ts`, AN-39/L8-20).
  */
 export async function refreshSlices(
   client: QueryClient,
@@ -249,15 +249,15 @@ export async function refreshSlices(
 }
 
 /**
- * Зрізи, чиї сітки змонтовані, але приховані (`C1-01`): ключ `tableInstanceId:periodKey` →
- * скільки прихованих спостерігачів його тримає.
+ * Slices whose grids are mounted but hidden (`C1-01`): key `tableInstanceId:periodKey` →
+ * how many hidden observers hold it.
  *
- * ⛔ Реєстр саме ПРИХОВАНИХ, а не видимих: зріз, про який ніхто нічого не заявив (інший
- * споживач, стек «усі таблиці», тест), лишається на старій поведінці — перезапитується. Помилка в
- * реєстрації може коштувати зайвого запиту, але не застарілих даних на екрані.
+ * ⛔ A registry of HIDDEN ones specifically, not visible ones: a slice nobody declared anything about (another
+ * consumer, the "all tables" stack, a test) keeps the old behaviour — it is refetched. A mistake in
+ * registration may cost an extra request, but not stale data on screen.
  *
- * ⚠ Лічильник, а не множина: дві сітки одного зрізу (теоретично) не мають знімати позначку одна
- * за одну.
+ * ⚠ A counter, not a set: two grids of one slice (theoretically) must not clear the mark for
+ * each other.
  */
 const hiddenSlices = new Map<string, number>();
 
@@ -266,13 +266,13 @@ function sliceId(tableInstanceId: number, periodKey: number): string {
 }
 
 /**
- * Приховані зрізи, яких торкнулася ЧУЖА інвалідація (`invalidateSlices`, `markSlicesStale`) — і
- * які ще не дочитані при показі (`X2-05`).
+ * Hidden slices touched by a FOREIGN invalidation (`invalidateSlices`, `markSlicesStale`) — and
+ * not yet re-read on show (`X2-05`).
  *
- * ⛔ `isInvalidated` зріз отримує й після КОЖНОГО власного збереження (`applyPatchLocally`
- * позначає його застарілим без запиту), тож за самою позначкою сітка, що знову стала видимою,
- * перечитувала найважчий `GET` системи, хоча нічого не пропустила. Пропущена інвалідація — лише
- * та, що пройшла тут, поки сітка була прихована.
+ * ⛔ A slice gets `isInvalidated` after EVERY own save too (`applyPatchLocally`
+ * marks it stale without a request), so by the mark alone a grid that became visible again
+ * re-read the heaviest `GET` in the system even though it had missed nothing. A missed invalidation is only
+ * one that passed through here while the grid was hidden.
  */
 const missedWhileHidden = new Set<string>();
 
@@ -283,7 +283,7 @@ function recordMissedWhileHidden(client: QueryClient): void {
   }
 }
 
-/** Чи пропущено інвалідацію зрізу, поки сітку було приховано; читання знімає позначку. */
+/** Whether the slice's invalidation was missed while the grid was hidden; reading clears the mark. */
 export function takeMissedInvalidation(tableInstanceId: number, periodKey: number): boolean {
   return missedWhileHidden.delete(sliceId(tableInstanceId, periodKey));
 }
@@ -296,9 +296,9 @@ function isHiddenSlice(query: Query): boolean {
 }
 
 /**
- * Позначає зріз прихованим; повертає функцію, що знімає позначку (для прибирання ефекту).
+ * Marks the slice hidden; returns a function that clears the mark (for effect cleanup).
  *
- * Прихований зріз не перезапитується інвалідацією `invalidateSlices`, а лише стає застарілим.
+ * A hidden slice is not refetched by `invalidateSlices`, only becomes stale.
  */
 export function markSliceHidden(tableInstanceId: number, periodKey: number): () => void {
   const id = sliceId(tableInstanceId, periodKey);
@@ -317,13 +317,13 @@ export function markSliceHidden(tableInstanceId: number, periodKey: number): () 
 }
 
 /**
- * Позначає застарілими ВСІ зрізи, не запитуючи жодного.
+ * Marks ALL slices stale without requesting any.
  *
- * ⚠ Для намірів, ширших за період: перерахунок усього проєкту (`periodKey:
- * null` у запиті) зачіпає будь-який документ будь-якого періоду, і чесного
- * звуження тут немає. Але й перезапитувати нема чого: екран, з якого його
- * ставлять, — адміністративний, жодної сітки на ньому не змонтовано, а ті, що
- * змонтують потім, прочитають свіже самі.
+ * ⚠ For intents wider than a period: recalculating the whole project (`periodKey:
+ * null` in the request) touches any document of any period, and there is no honest
+ * narrowing here. But there is nothing to refetch either: the screen it is
+ * started from is administrative, no grid is mounted on it, and those that
+ * mount later will read fresh data themselves.
  */
 export async function markSlicesStale(client: QueryClient): Promise<void> {
   recordMissedWhileHidden(client);
@@ -331,11 +331,11 @@ export async function markSlicesStale(client: QueryClient): Promise<void> {
 }
 
 /**
- * PERF-08: позначає зрізи документа за період застарілими БЕЗ перезапиту.
+ * PERF-08: marks the document's slices for the period stale WITHOUT a refetch.
  *
- * ⚠ Для випадку «слідкувач за задачею здався, а чи є сітка, що доведе справу, невідомо»: змонтована видима
- * сітка підхоплює задачу власним спостерігачем, а незмонтована прочитає свіже при монтуванні — на відміну від
- * `invalidateSlicesForPeriods` це не б'є по сервері 91 запитом заради задачі, яка, можливо, ще в черзі.
+ * ⚠ For the case "the job follower gave up, and it is unknown whether a grid exists that will finish the job": a mounted visible
+ * grid picks the job up with its own observer, and an unmounted one reads fresh data on mount — unlike
+ * `invalidateSlicesForPeriods` this does not hit the server with 91 requests for a job that may still be queued.
  */
 export async function markDocumentPeriodStale(client: QueryClient, documentId: number, periodKey: number): Promise<void> {
   const ids = tablesInScope(client, { documentId, periodKey });
@@ -351,11 +351,11 @@ export async function markDocumentPeriodStale(client: QueryClient, documentId: n
 }
 
 /**
- * ✎ fx-cell-commit-3-requests (коміт комірки ≤ 3 запити): видимі змонтовані зрізи документа за період — ті, що перечитала б
- * інвалідація по кінцю задачі правки. Їх `settle` прочитає на сервері разом із кінцем задачі (`…/settle?tables=`).
+ * ✎ fx-cell-commit-3-requests (cell commit ≤ 3 requests): visible mounted slices of the document for the period — those that
+ * invalidation would refetch at the end of the edit job. `settle` reads them on the server together with the job end (`…/settle?tables=`).
  *
- * ⚠ Порожньо (нічого не просити — по кінцю задачі перечитується, як доти), коли вкладка прихована, перелік таблиць документа
- * ще не прочитано або видимих зрізів більше за `max` (сервер віддає не більше; частина однаково дала б окремі запити).
+ * ⚠ Empty (request nothing — re-read at the job end as before) when the tab is hidden, the document's table list
+ * has not been read yet, or there are more visible slices than `max` (the server returns no more; some would give separate requests anyway).
  */
 export function visibleSlicesOf(client: QueryClient, documentId: number, periodKey: number, max: number): Map<number, number> {
   const found = new Map<number, number>();
@@ -373,17 +373,17 @@ export function visibleSlicesOf(client: QueryClient, documentId: number, periodK
 }
 
 /**
- * ✎ fx-cell-commit-3-requests: кінець задачі правки приніс зрізи, прочитані сервером ПІСЛЯ неї (`settle`), — вони стають у кеш
- * замість перезапиту (`invalidateSlicesForPeriods`). Повертає `false` (нічого не змінено — перечитати, як доти), якщо
- * отримане покриває НЕ всі видимі змонтовані зрізи записаних періодів або котрийсь із них саме читається (старіше читання,
- * що доїде пізніше, перезаписало б свіже).
+ * ✎ fx-cell-commit-3-requests: the edit job's end brought slices read by the server AFTER it (`settle`) — they go into the cache
+ * instead of a refetch (`invalidateSlicesForPeriods`). Returns `false` (nothing changed — re-read as before) if what was
+ * received does NOT cover all visible mounted slices of the written periods or one of them is being read right now (an older read
+ * arriving later would overwrite the fresh one).
  *
- * ⚠ Решта зрізів (приховані, незмонтовані, поза наміром) — як і в `runInvalidate`: застарілі без запиту.
+ * ⚠ The remaining slices (hidden, unmounted, outside the intent) — as in `runInvalidate`: stale without a request.
  *
- * ⛔ Огляд #1166 (MED, той самий клас, що `G1-01` у `applyPatchLocally`): запис БЕЗ задачі (текст якоря AN-142, додавання /
- * видалення рядка), закомічений між читанням сервера й відповіддю, у кеші вже є, а у відповіді `settle` — ні: її зріз
- * стер би значення чи рядок і відкотив `rowVersion` (наступна правка — `409`). Тому зріз, чиї дані в кеші змінилися після
- * запиту (`seen` — `dataUpdateCount` у мить запиту), з відповіді НЕ береться — перечитується, як доти.
+ * ⛔ Review #1166 (MED, same class as `G1-01` in `applyPatchLocally`): a write WITHOUT a job (AN-142 anchor text, row add /
+ * delete) committed between the server read and the response is already in the cache but not in the `settle` response: its slice
+ * would erase the value or row and roll back `rowVersion` (the next edit — `409`). So a slice whose cache data changed after the
+ * request (`seen` — `dataUpdateCount` at request time) is NOT taken from the response — it is re-read as before.
  */
 export function applyFreshSlices(
   client: QueryClient,
@@ -394,8 +394,8 @@ export function applyFreshSlices(
 ): boolean {
   if (isTabHidden()) return false;
   const all = [...new Set(periodKeys)].map((periodKey) => ({ periodKey, ids: tablesInScope(client, { documentId, periodKey }) }));
-  // ✎ ux-b48-commit-requests: період, чий перелік таблиць сторінка не читала (місяць документа «рік», записаний перерахунком), не має
-  // змонтованих зрізів — відповідь `settle` його не мусить покривати; мають видимий зріз без переліку — перечитати, як доти.
+  // ✎ ux-b48-commit-requests: a period whose table list the page did not read (a "year" document month written by recalculation) has no
+  // mounted slices — the `settle` response need not cover it; those with a visible slice but no list — re-read as before.
   const unknown = all.filter((scope) => scope.ids === null);
   const mounted = (periodKey: number): boolean =>
     client.getQueryCache().findAll({ predicate: (query) => sliceAddressOf(query.queryKey)?.periodKey === periodKey && query.isActive() }).length > 0;

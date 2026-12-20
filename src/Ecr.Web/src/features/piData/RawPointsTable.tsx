@@ -7,14 +7,14 @@ import { t } from '@/shared/i18n';
 import type { RawPointPage, RawPointView } from './api';
 
 /**
- * Таблиця сирих точок PI (`D-463`), новіші першими, сторінками за курсором сервера.
+ * Table of raw PI points (`D-463`), newest first, in pages by the server cursor.
  *
- * ⛔ «Показати ще» дочитує НАСТУПНУ сторінку (keyset за міткою часу), а не все вікно: рік щохвилини —
- * пів мільйона рядків, і таблиця тримає лише те, що людина справді догортала.
+ * ⛔ «Show more» reads the NEXT page (keyset by timestamp), not the whole window: a year per minute is
+ * half a million rows, and the table holds only what the person has actually scrolled to.
  *
- * ⚠ Число показується ДОСЛІВНО (рядок `decimal` із сервера, `exact`) без хвостових нулів масштабу сховища
- * (`decimal(34,16)`): це сире значення джерела в ЙОГО одиниці, і округлення сховало б саме ту різницю, заради
- * якої сюди дивляться.
+ * ⚠ The number is shown VERBATIM (the `decimal` string from the server, `exact`) without trailing zeros of the storage scale
+ * (`decimal(34,16)`): this is the raw source value in ITS unit, and rounding would hide exactly the difference
+ * people look here for.
  */
 export function RawPointsTable({
   queryKey,
@@ -83,7 +83,7 @@ export function RawPointsTable({
   );
 }
 
-/** Десятковий рядок без хвостових нулів дробу: `12.5000000000000000` → `12.5`, `3.0` → `3`. Значення не змінюється. */
+/** Decimal string without trailing fraction zeros: `12.5000000000000000` → `12.5`, `3.0` → `3`. The value does not change. */
 export function exactDecimal(value: string): string {
   return value.includes('.') ? value.replace(/0+$/, '').replace(/\.$/, '') : value;
 }

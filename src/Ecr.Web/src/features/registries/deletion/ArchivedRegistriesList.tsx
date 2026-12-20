@@ -6,9 +6,9 @@ import { t } from '@/shared/i18n';
 import { useArchivedRegistries } from './registryDeletion';
 
 /**
- * ✎ 29.11 (P-1129-REGDEL): архівовані довідники на сторінці «Довідники» — у загальному переліку (і в пікерах) їх
- * немає, тож повернути чи видалити їх можна лише звідси (посилання на опис довідника з панеллю «Архів і видалення»).
- * Рендерить сторінка лише з правом `Registry.Delete`; порожній перелік не малюється зовсім.
+ * ✎ 29.11 (P-1129-REGDEL): archived registries on the "Registries" page — they are not in the general list (nor in the pickers),
+ * so they can be restored or deleted only from here (a link to the registry description with the "Archive and deletion" panel).
+ * Rendered by the page only with the `Registry.Delete` right; an empty list is not drawn at all.
  */
 export function ArchivedRegistriesList(): JSX.Element | null {
   const archived = useArchivedRegistries(true);

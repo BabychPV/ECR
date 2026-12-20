@@ -4,18 +4,18 @@ import { describe, it, expect } from 'vitest';
 import { theme } from '../theme';
 
 /**
- * `Q15-01a`: IBM Plex дозволено — **лише самохостингом**.
+ * `Q15-01a`: IBM Plex is allowed — **only self-hosted**.
  *
- * ⛔ Умова замовника стосується не вигляду, а мережі, і саме її найлегше
- * втратити: один рядок `<link href="https://fonts.googleapis.com/…">` у
- * `index.html` виглядає як прискорення й нічого не ламає ні в типах, ні в
- * тестах, ні на екрані розробника. Наслідок побачив би лише оператор у
- * закритому контурі — порожнім шрифтом — і третя сторона, яка дізнавалася б
- * час і адресу кожного входу.
+ * ⛔ The customer's condition concerns not the look but the network, and it is the easiest
+ * to lose: a single `<link href="https://fonts.googleapis.com/…">` line in
+ * `index.html` looks like a speed-up and breaks nothing in the types, in the
+ * tests, or on the developer's screen. The consequence would be seen only by an operator in a
+ * closed network — as an empty font — and by a third party who would learn the
+ * time and address of every login.
  *
- * ⚠ Перевірки нижче свідомо різні за родом: дві читають ТЕМУ (що вибирає
- * браузер), дві — ДЖЕРЕЛА (звідки беруться файли), одна — самі підмножини
- * шрифта (чи є в ньому потрібні літери). Жодна не замінює іншу.
+ * ⚠ The checks below are deliberately of different kinds: two read the THEME (what the
+ * browser selects), two — the SOURCES (where the files come from), one — the font
+ * subsets themselves (whether the needed letters are in it). None replaces another.
  */
 
 const webRoot = path.resolve(process.cwd());
@@ -29,10 +29,10 @@ describe('Q15-01a: гарнітура інтерфейсу', () => {
     expect(theme.fontFamily ?? '').toMatch(/^"IBM Plex Sans"/);
 
     /*
-     * ⛔ `system-ui` — окрема умова відповіді, не залишок. `font-display: swap`
-     * означає, що ПЕРШИЙ кадр кожної сторінки малюється саме резервним стеком,
-     * доки `.woff2` іде мережею; стек із самого лише `IBM Plex Sans` дав би на
-     * цей час родовий `sans-serif` — тобто Times-подібний на частині систем.
+     * ⛔ `system-ui` is a separate condition of the response, not a leftover. `font-display: swap`
+     * means the FIRST frame of every page is drawn with the fallback stack,
+     * while the `.woff2` travels over the network; a stack of `IBM Plex Sans` alone would give the generic
+     * `sans-serif` for that time — i.e. Times-like on some systems.
      */
     expect(theme.fontFamily ?? '').toContain('system-ui');
     expect(theme.fontFamily ?? '').toMatch(/sans-serif$/);
@@ -50,12 +50,12 @@ describe('Q15-01a: гарнітура інтерфейсу', () => {
     expect(entry).toMatch(/@fontsource\/ibm-plex-mono\/400\.css/);
 
     /*
-     * ⛔ Жодного зовнішнього вузла шрифтів — ні в точці входу, ні в сторінці.
+     * ⛔ No external font host — neither in the entry point nor in the page.
      *
-     * ⚠ Шукається саме ПОСИЛАННЯ (`//вузол`), а не згадка імені: перша
-     * редакція шукала голий підрядок і впала на власному ж коментарі в
-     * `main.tsx`, який пояснює, ЧОМУ цього вузла тут немає. Сторож, що ловить
-     * пояснення замість факту, навчає прибирати пояснення.
+     * ⚠ What is searched for is precisely a LINK (`//host`), not a mention of the name: the first
+     * version searched for a bare substring and failed on its own comment in
+     * `main.tsx`, which explains WHY this host is absent here. A guard that catches
+     * an explanation instead of a fact teaches people to remove explanations.
      */
     for (const [name, source] of [
       ['src/main.tsx', entry],
@@ -81,13 +81,13 @@ describe('Q15-01a: гарнітура інтерфейсу', () => {
 
 describe('Q15-01a: казахські літери покриті підмножинами, а не надією', () => {
   /**
-   * Ә Ғ Қ Ң Ө Ұ Ү Һ І та їхні рядкові — окрема вимога відповіді замовника.
+   * Ә Ғ Қ Ң Ө Ұ Ү Һ І and their lowercase forms — a separate requirement from the customer's response.
    *
-   * ⛔ Не «кирилиця ж є». Підмножини Google/`@fontsource` ріжуть кирилицю
-   * НАДВОЄ: базова (`cyrillic`) не містить ані `Ә`, ані `Ғ`, ані `Қ` — вони
-   * лежать у `cyrillic-ext`, яку легко не підключити й не помітити, бо
-   * український і російський текст при цьому малюється бездоганно. Побачив би
-   * це лише казахський користувач — порожніми прямокутниками.
+   * ⛔ Not "Cyrillic is there anyway". The Google/`@fontsource` subsets cut Cyrillic
+   * IN HALF: the base one (`cyrillic`) contains neither `Ә`, nor `Ғ`, nor `Қ` — they
+   * live in `cyrillic-ext`, which is easy not to include and not to notice, because
+   * Ukrainian and Russian text is drawn flawlessly meanwhile. Only a Kazakh
+   * user would see it — as empty rectangles.
    */
   const Kazakh = [
     0x04d8, 0x04d9, // Ә ә
@@ -101,7 +101,7 @@ describe('Q15-01a: казахські літери покриті підмнож
     0x0406, 0x0456, // І і
   ];
 
-  /** Усі кодові точки, які оголошує хоч один `@font-face` цього файлу. */
+  /** All code points declared by at least one `@font-face` of this file. */
   function declaredRanges(css: string): readonly (readonly [number, number])[] {
     return [...css.matchAll(/unicode-range:\s*([^;]+);/g)].flatMap((match) =>
       (match[1] ?? '')
@@ -120,9 +120,9 @@ describe('Q15-01a: казахські літери покриті підмнож
             return [code, code] as const;
           }
 
-          // ⚠ Не `return []`: незнайома форма запису має ПАДАТИ, а не мовчки
-          // зменшувати покриття — інакше зміна формату фонтсорса зробила б цю
-          // перевірку зеленою і порожньою.
+          // ⚠ Not `return []`: an unfamiliar record form must FAIL, not silently
+          // reduce coverage — otherwise a change of the fontsource format would make this
+          // check green and empty.
           throw new Error(`незнайома форма unicode-range: «${part}»`);
         }),
     );

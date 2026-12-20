@@ -9,16 +9,16 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Notifications;
 
-/// <summary>Канали сповіщень поверх <see cref="EcrDbContext"/>.</summary>
+/// <summary>Notification channels over <see cref="EcrDbContext"/>.</summary>
 public sealed class NotificationStore(EcrDbContext db) : INotificationStore
 {
-    /// <summary>Стеля переліку: каналів — одиниці, але запит без межі не йде в базу взагалі.</summary>
+    /// <summary>List ceiling: channels are a handful, but a query without a bound does not go to the database at all.</summary>
     public const int MaxChannels = 200;
 
     /// <inheritdoc />
     /// <remarks>
-    /// ✎ fx-workflow-mail-silent (16.12): один агрегатний запит; службовий запис інтеграції не рахується (листів не
-    /// отримує). Пробіли як адреса — «без пошти».
+    /// ✎ fx-workflow-mail-silent (16.12): one aggregate query; the integration service record is not counted (it receives
+    /// no emails). Whitespace as an address — "no mail".
     /// </remarks>
     public async Task<NotificationMailAudience> MailAudienceAsync(CancellationToken ct)
     {
@@ -84,7 +84,7 @@ public sealed class NotificationStore(EcrDbContext db) : INotificationStore
         var rules = await db.NotificationRules.Where(r => r.ChannelId == channel.Id).ToListAsync(ct).ConfigureAwait(false);
         db.NotificationRules.RemoveRange(rules);
 
-        // ⚠ Явно, не каскадом: у моделі каскадів немає (Restrict скрізь).
+        // ⚠ Explicit, not a cascade: the model has no cascades (Restrict everywhere).
         db.NotificationChannelRoles.RemoveRange(
             await db.NotificationChannelRoles.Where(r => r.ChannelId == channel.Id).ToListAsync(ct).ConfigureAwait(false));
         db.NotificationChannels.Remove(channel);
@@ -92,11 +92,11 @@ public sealed class NotificationStore(EcrDbContext db) : INotificationStore
         return rules.Count;
     }
 
-    /// <summary>Стеля матриці: види подій × <see cref="MaxChannels"/> каналів.</summary>
+    /// <summary>Matrix ceiling: event kinds × <see cref="MaxChannels"/> channels.</summary>
     public static readonly int MaxRules =
         MaxChannels * Enum.GetValues<Ecr.Domain.Entities.Notifications.NotificationEventKind>().Length;
 
-    /// <summary>Стеля зв'язків «канал — роль»: 50 ролей на кожен із <see cref="MaxChannels"/> каналів.</summary>
+    /// <summary>Ceiling of "channel — role" links: 50 roles for each of <see cref="MaxChannels"/> channels.</summary>
     public const int MaxChannelRoles = MaxChannels * 50;
 
     /// <inheritdoc />
@@ -117,19 +117,19 @@ public sealed class NotificationStore(EcrDbContext db) : INotificationStore
         ArgumentNullException.ThrowIfNull(page);
         ArgumentNullException.ThrowIfNull(filter);
 
-        // ⚠ Курсор іде ВНИЗ (`Id < before`), бо й порядок спадний: журнал
-        // читають із кінця. Порожній курсор — `long.MaxValue`, а не 0: із нулем
-        // перша сторінка була б порожня завжди (той самий підводний камінь, що
-        // в `ConsistencyIssueReader`).
+        // ⚠ The cursor goes DOWN (`Id < before`), because the order is descending too: the log
+        // is read from the end. An empty cursor is `long.MaxValue`, not 0: with zero
+        // the first page would always be empty (the same pitfall as
+        // in `ConsistencyIssueReader`).
         var decoded = Cursor.Decode(page.Cursor);
         var before = decoded == 0 ? long.MaxValue : decoded;
 
-        // ⚠ Локальні змінні, а не поля запису у виразі: так умова стає
-        // параметром запиту, і план не залежить від того, чи фільтр заданий.
+        // ⚠ Local variables, not record fields in the expression: this way the condition becomes
+        // a query parameter, and the plan does not depend on whether the filter is set.
         var channelId = filter.ChannelId;
         var status = filter.Status;
 
-        // ⚠ Беремо на рядок більше за сторінку — це й є ознака «є ще», без COUNT.
+        // ⚠ We take one row more than the page — that is the "there is more" sign, without COUNT.
         var rows = await db.NotificationDeliveries.AsNoTracking()
             .Where(d => d.Id < before)
             .Where(d => channelId == null || d.ChannelId == channelId)
@@ -146,9 +146,9 @@ public sealed class NotificationStore(EcrDbContext db) : INotificationStore
                 d.Status,
                 d.Error,
 
-                // ⚠ Підзапит, а не `Join`: зовнішнього ключа на канал немає
-                // навмисно (журнал переживає видалення каналу), тож назва тут
-                // буває відсутня — і це не помилка даних.
+                // ⚠ A subquery, not a `Join`: there is deliberately no foreign key to the channel
+                // (the log survives channel deletion), so the name here
+                // may be absent — and that is not a data error.
                 ChannelName = db.NotificationChannels
                     .Where(c => c.Id == d.ChannelId).Select(c => c.Name).FirstOrDefault(),
             })
@@ -167,15 +167,15 @@ public sealed class NotificationStore(EcrDbContext db) : INotificationStore
     }
 }
 
-/// <summary>Секрет каналу під DataProtection з власним призначенням.</summary>
+/// <summary>A channel secret under DataProtection with its own purpose.</summary>
 /// <remarks>
-/// ⚠ Окремий purpose: блоб секрету не розшифрувати захисником cookie чи
-/// антифорджері, хоч кільце ключів спільне (<c>MI-01</c>).
+/// ⚠ A separate purpose: a secret blob cannot be decrypted by the cookie or
+/// antiforgery protector, even though the key ring is shared (<c>MI-01</c>).
 /// </remarks>
 public sealed class DataProtectionNotificationSecretProtector(IDataProtectionProvider provider)
     : INotificationSecretProtector
 {
-    /// <summary>Призначення захисника; ним же розшифровуватиме відправник (<c>BE-34</c>).</summary>
+    /// <summary>The protector purpose; the sender will decrypt with it as well (<c>BE-34</c>).</summary>
     public const string Purpose = "Ecr.Notifications.ChannelSecret.v1";
 
     private readonly IDataProtector _protector = provider.CreateProtector(Purpose);
@@ -184,7 +184,7 @@ public sealed class DataProtectionNotificationSecretProtector(IDataProtectionPro
     public byte[] Protect(string secret) => _protector.Protect(System.Text.Encoding.UTF8.GetBytes(secret));
 }
 
-/// <summary>Пароль SMTP: окреме призначення DataProtection, не те, що в секретів каналів.</summary>
+/// <summary>SMTP password: a separate DataProtection purpose, not the one for channel secrets.</summary>
 public sealed class SmtpPasswordProtector(IDataProtectionProvider provider) : ISmtpPasswordProtector
 {
     public const string Purpose = "Ecr.Smtp.Password.v1";
@@ -193,8 +193,8 @@ public sealed class SmtpPasswordProtector(IDataProtectionProvider provider) : IS
 
     public byte[] Protect(string password) => _protector.Protect(System.Text.Encoding.UTF8.GetBytes(password));
 
-    /// <summary>Розшифровує пароль; лише транспорт, ніколи API.</summary>
-    /// <param name="blob">Зашифрований блоб із <c>sys_ecr.SmtpSettings</c>.</param>
+    /// <summary>Decrypts the password; only the transport, never the API.</summary>
+    /// <param name="blob">The encrypted blob from <c>sys_ecr.SmtpSettings</c>.</param>
     public string Unprotect(byte[] blob) => System.Text.Encoding.UTF8.GetString(_protector.Unprotect(blob));
 }
 

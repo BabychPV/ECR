@@ -9,12 +9,12 @@ import { CellLegend } from '../CellLegend';
 import { legendEntries } from '../CellLegendList';
 
 /**
- * ✎ DOCUX (доповнення координатора 26.11): легенда позначок комірок не розходиться з сіткою — КОЖЕН клас стану з
- * `cell-states.css` має рядок легенди, і зразок малюється ТИМИ САМИМИ класами. Новий стан без рядка — тест червоний.
+ * ✎ DOCUX (coordinator addendum 26.11): the cell-mark legend does not diverge from the grid — EVERY state class from
+ * `cell-states.css` has a legend row, and the swatch is drawn with THE SAME classes. A new state without a row — the test is red.
  */
 const css = readFileSync(path.resolve(process.cwd(), 'src/shared/theme/cell-states.css'), 'utf8');
 
-/** Класи, що не є станом комірки: база, вирівнювання числа, база модифікаторів, підсилення того самого стану. */
+/** Classes that are not a cell state: base, number alignment, modifier base, reinforcement of the same state. */
 const NotStates = new Set(['ecr-cell', 'ecr-cell-numeric', 'ecr-cell-needs-input', 'ecr-cell-needs-input--strong']);
 
 const stateClasses = [...new Set([...css.matchAll(/\.(ecr-cell(?:--|-)[a-z][a-z-]*)/g)].map((match) => match[1] ?? ''))].filter(
@@ -44,8 +44,8 @@ describe('CellLegend', () => {
     }
   });
 
-  // ✎ DOCUX (живий прохід 27.11): довідка не закривалась клавішею Esc — фокус лишався на кнопці, а `closeOnEscape` Mantine
-  // слухає лише всередині вікна. Мутація: прибрати `usePopoverEscape` у `CellLegend` — червоний.
+  // ✎ DOCUX (live pass 27.11): the help did not close with the Esc key — focus stayed on the button, and Mantine's `closeOnEscape`
+  // listens only inside the window. Mutation: remove `usePopoverEscape` in `CellLegend` — red.
   it('Esc закриває довідку і повертає фокус на кнопку', async () => {
     render(
       <MantineProvider theme={testTheme}>
@@ -59,7 +59,7 @@ describe('CellLegend', () => {
     await waitFor(() => expect(document.querySelector('[data-grid-legend-list]')).not.toBeNull());
     expect(button.getAttribute('aria-expanded')).toBe('true');
 
-    // Фокус деінде (як у сітці): Esc однаково закриває.
+    // Focus elsewhere (as in the grid): Esc closes it all the same.
     button.blur();
     await user.keyboard('{Escape}');
     await waitFor(() => expect(document.querySelector('[data-grid-legend-list]')).toBeNull());

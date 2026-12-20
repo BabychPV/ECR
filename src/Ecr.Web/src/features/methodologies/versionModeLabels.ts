@@ -1,11 +1,11 @@
 import { t } from '@/shared/i18n';
 
 /**
- * ✎ DOCUX (огляд UI 27.11): режими версії методології словами. Перелік методологій показував сирі значення перелічень
- * («LEGACY · ERRORSONLY» — Badge ще й переводив їх у верхній регістр); тепер — «Legacy numbers · trace: errors only» і
- * пояснення кожного в підказці. Невідоме значення (новий режим сервера) — як є, не порожнеча.
+ * ✎ DOCUX (UI review 27.11): methodology version modes in words. The methodology list showed raw enum values
+ * ("LEGACY · ERRORSONLY" — the Badge also converted them to upper case); now — "Legacy numbers · trace: errors only" and
+ * an explanation of each in the hint. An unknown value (a new server mode) — as is, not blank.
  *
- * ⚠ Ключі — ЛІТЕРАЛАМИ (сторож каталогу розбирає лише так).
+ * ⚠ Keys are LITERALS (the catalogue guard parses only that way).
  */
 export function numericModeLabel(mode: string): string {
   switch (mode) {
@@ -68,7 +68,7 @@ export function calendarModeLabel(mode: string): string {
   }
 }
 
-/** «Legacy numbers · trace: errors only» і пояснення обох (підказка); `calendar` — лише там, де його показують. */
+/** "Legacy numbers · trace: errors only" and an explanation of both (hint); `calendar` — only where it is shown. */
 export function versionModes(version: { readonly numericMode: string; readonly traceLevel: string; readonly calendarMode?: string }): {
   readonly label: string;
   readonly hint: string;
@@ -82,8 +82,8 @@ export function versionModes(version: { readonly numericMode: string; readonly t
 }
 
 /**
- * B-16: коротка назва режиму для переліку методологій («Same as the old system»); повне «Legacy numbers · trace: errors only»
- * і пояснення — у підказці. Невідомий режим — як є.
+ * B-16: a short mode name for the methodology list ("Same as the old system"); the full "Legacy numbers · trace: errors only"
+ * and the explanation are in the hint. An unknown mode — as is.
  */
 export function versionBadge(version: { readonly numericMode: string; readonly traceLevel: string }): {
   readonly label: string;
@@ -100,13 +100,13 @@ export function versionBadge(version: { readonly numericMode: string; readonly t
   return { label, hint: full.hint.length === 0 ? full.label : `${full.label}. ${full.hint}` };
 }
 
-/** Назва методології в переліку: «Назва (CODE)», а коли назва — сам код (чи порожня; регістр не важить: «Common» = «COMMON»), код один раз. */
+/** The methodology name in the list: "Name (CODE)", and when the name is the code itself (or empty; case does not matter: "Common" = "COMMON"), the code once. */
 export function methodologyTitle(name: string, code: string): { readonly name: string; readonly code: string | null } {
   const trimmed = name.trim();
   return trimmed.length === 0 || trimmed.toLocaleLowerCase() === code.toLocaleLowerCase() ? { name: code, code: null } : { name: trimmed, code };
 }
 
-/** Чи підходить методологія під пошук (код або назва, без огляду на регістр). */
+/** Whether a methodology fits the search (code or name, case-insensitive). */
 export function methodologyMatches(query: string, name: string, code: string): boolean {
   const needle = query.trim().toLocaleLowerCase();
   return needle.length === 0 || code.toLocaleLowerCase().includes(needle) || name.toLocaleLowerCase().includes(needle);

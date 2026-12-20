@@ -17,13 +17,13 @@ import { createNaeRoot, type CreateNaeRootRequest, type NaeRootResult } from './
 export interface AddRegionModalProps {
   readonly opened: boolean;
   readonly onClose: () => void;
-  /** Вузол, який варто вибрати в дереві: найглибший із створених (район, якщо його просили). */
+  /** The node worth selecting in the tree: the deepest of the created ones (the district, if one was requested). */
   readonly onAdded: (nodeId: number, result: NaeRootResult) => void;
 }
 
 /**
- * ⚠ Сервер приймає в regionCode АНГЛІЙСЬКУ НАЗВУ регіону (`Atyrau`; верхній регістр і код вузла `R_ATYRAU` він
- * будує сам), а не код запису довідника: назву читаємо з картки запису, а не з `display` (це мова користувача).
+ * ⚠ The server accepts in regionCode the ENGLISH NAME of the region (`Atyrau`; it builds the upper case and the node code `R_ATYRAU`
+ * itself), not the code of the reference record: we read the name from the record card, not from `display` (that is the user's language).
  */
 async function englishName(regionRegistry: string, rowId: number, fallback: string): Promise<string> {
   if (rowId === 0) return fallback;
@@ -37,12 +37,12 @@ async function englishName(regionRegistry: string, rowId: number, fallback: stri
 const orNull = (value: string): string | null => (value.trim() === '' ? null : value.trim());
 
 /**
- * «Додати регіон» (структура НВ без AF): регіон із довідника регіонів (роль `air.region`, код — із сервера), за бажанням район і назви найглибшого вузла.
- * ⚠ Сторінка тягне діалог через `lazy()` (бюджет чанка маршруту, `D-132`).
+ * "Add region" (NAE structure without AF): a region from the region reference list (role `air.region`, code — from the server), optionally a district and names of the deepest node.
+ * ⚠ The page pulls the dialog through `lazy()` (route chunk budget, `D-132`).
  */
 export function AddRegionModal({ opened, onClose, onAdded }: AddRegionModalProps): JSX.Element {
   const queryClient = useQueryClient();
-  // ✎ no-hardcode-templates PR9: довідник регіонів — за роллю (код дає сервер), а не за кодом у коді.
+  // ✎ no-hardcode-templates PR9: the region reference list — by role (the code is given by the server), not by a code in the code.
   const systemCodes = useSystemRegistryCodes();
   const regionRegistry = systemRegistryCode(systemCodes.data, SystemRegistryRole.AirRegion);
   const regions = useLookupOptions(regionRegistry, '', null);
@@ -61,7 +61,7 @@ export function AddRegionModal({ opened, onClose, onAdded }: AddRegionModalProps
       createNaeRoot({ ...args.body, regionCode: await englishName(regionRegistry ?? '', args.rowId, args.fallback) }),
     onSuccess: async (result) => {
       showDone(result.created ? t('permits.nae.manual.added') : t('permits.nae.manual.existed'));
-      // Довідник міг з'явитися: визначення, рівні й дерево читаються заново.
+      // The reference list may have appeared: definition, levels and tree are read anew.
       await queryClient.invalidateQueries({ queryKey: queryKeys.registries.all() });
       onAdded(result.areaEntryId ?? result.regionEntryId, result);
     },
@@ -70,10 +70,10 @@ export function AddRegionModal({ opened, onClose, onAdded }: AddRegionModalProps
   const busy = usePendingLoading(create.isPending);
 
   const submit = (): void => {
-    // ⛔ B145b: один POST на відкриття. Зонд: діалог, що закрився, але лишився в дереві (власний `Modal` ще ~200 мс у
-    // DOM, регіон обраний, кнопка активна), слав другий `POST /nae-tree/roots` з тим самим тілом. Єдиний власник
-    // (`NaeStructurePage`) знімає діалог із дерева одразу — це другий шар, щоб захист не залежав від власника.
-    // ✎ PR9a огляд: без коду довідника регіонів (коди ще йдуть) запит пішов би на `/registries//entries/N`.
+    // ⛔ B145b: one POST per opening. Probe: a dialog that closed but stayed in the tree (its own `Modal` is still ~200 ms in the
+    // DOM, region selected, button active) sent a second `POST /nae-tree/roots` with the same body. The single owner
+    // (`NaeStructurePage`) removes the dialog from the tree at once — this is a second layer so the protection does not depend on the owner.
+    // ✎ PR9a review: without the region reference list code (the codes are still coming) the request would go to `/registries//entries/N`.
     if (!opened || create.isPending || regionRegistry === null) return;
 
     if (chosen === '') {

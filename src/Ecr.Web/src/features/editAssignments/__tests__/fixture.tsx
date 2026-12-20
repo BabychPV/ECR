@@ -3,10 +3,10 @@ import { makeSlice } from '../model';
 import type { AssignmentRecipient, AssignmentSlice, EditAssignment, EditAssignmentsList, MyEditAssignment } from '../types';
 
 /**
- * Мок сервера для тестів шторки «Доступ до редагування» (EA-5a).
+ * Server mock for the «Edit access» drawer tests (EA-5a).
  *
- * ⛔ Контракт — з `DESIGN-OWNER-EDIT-GRANTS-2026-10-11.md` §6; реального сервера ще немає, тож відповіді
- * тут — наші припущення про форму. Через тест іде той самий `apiFetch`, що й у продукті.
+ * ⛔ The contract — from `DESIGN-OWNER-EDIT-GRANTS-2026-10-11.md` §6; there is no real server yet, so the responses
+ * here are our assumptions about the shape. The same `apiFetch` as in the product goes through the test.
  */
 export interface Sent {
   readonly method: string;
@@ -144,7 +144,7 @@ export function mockServer(sent: Sent[], options: ServerOptions = {}): void {
         return method === 'DELETE' ? new Response(null, { status: 204 }) : jsonResponse({ ...January, id: 99 });
       }
 
-      // D-443: передача власника документа.
+      // D-443: document owner transfer.
       if (url.endsWith('/owner') && method === 'POST') {
         sent.push({ method, url, body });
         return jsonResponse({ documentId: DocumentId, ownerUserId: Number(body?.newOwnerUserId), ownerDisplayName: 'Koval', previousOwnerUserId: 1 });
@@ -155,7 +155,7 @@ export function mockServer(sent: Sent[], options: ServerOptions = {}): void {
   );
 }
 
-/** Рядок `GET /me/edit-assignments` у формі сервера (`MyEditAssignmentDto`). */
+/** Row of `GET /me/edit-assignments` in the server's shape (`MyEditAssignmentDto`). */
 export function myAssignment(
   overrides: Partial<Omit<MyEditAssignment, 'slice'>> & { readonly assignmentId: number; readonly documentId: number; readonly month?: number },
 ): MyEditAssignment {

@@ -2,26 +2,26 @@ import { useSyncExternalStore } from 'react';
 import { theme } from './theme';
 
 /**
- * Щільність подання (`ФВ-14.14`, `D-131`).
+ * View density (`FR-14.14`, `D-131`).
  *
- * ⚠ Дві, а не «налаштовуваний масштаб»: три значення довелося б перевіряти в
- * кожній таблиці, а користь від третього нульова. `compact` за замовчуванням —
- * це відповідь на «скільки рядків я бачу без прокручування», а не економія.
+ * ⚠ Two, not a "configurable scale": three values would have to be checked in
+ * every table, and the benefit of a third is zero. `compact` by default —
+ * that is an answer to "how many rows do I see without scrolling", not a saving.
  */
 export type Density = 'compact' | 'comfortable';
 
 const DensityKey = 'ecr.density';
 
 /**
- * Ім'я CSS-змінної висоти рядка — рівно те, що оголошує `tokens.css`.
+ * Name of the row-height CSS variable — exactly what `tokens.css` declares.
  *
- * ⚠ Константа, а не літерал на місці читання: змінну оголошує CSS, читає
- * TypeScript, і перевіряє тест. Три написання того самого рядка розійшлися б
- * мовчки — а наслідок «змінної немає» виглядає як «висота просто така».
+ * ⚠ A constant, not a literal at the read site: the variable is declared by CSS, read by
+ * TypeScript, and verified by a test. Three spellings of the same string would drift
+ * silently — and the consequence "no variable" looks like "the height is just that".
  */
 export const RowHeightVar = '--ecr-row-height';
 
-/** Висота рядка таблиці для щільності, у пікселях. */
+/** Table row height for a density, in pixels. */
 export function rowHeight(density: Density): number {
   const other = theme.other as { rowHeightCompact: number; rowHeightComfortable: number };
 
@@ -29,11 +29,11 @@ export function rowHeight(density: Density): number {
 }
 
 /**
- * Обрана щільність.
+ * Selected density.
  *
- * ⚠ Читання не падає ніколи: у приватному вікні і при заблокованих даних сайту
- * звернення до `localStorage` кидає виняток, і застосунок не піднявся б через
- * налаштування вигляду.
+ * ⚠ Reading never fails: in a private window and with blocked site data
+ * access to `localStorage` throws, and the app would not start because of
+ * a view setting.
  */
 export function density(): Density {
   try {
@@ -46,11 +46,11 @@ export function density(): Density {
 }
 
 /**
- * Щільність, яку користувач колись обирав сам; `null` — вибору не було.
+ * The density the user once chose themselves; `null` — there was no choice.
  *
- * ⚠ Окремо від `density()`: та повертає дефолт, і «обрав compact» від «нічого
- * не обирав» за нею не відрізнити — а від цього залежить, чи переносити
- * значення на сервер (`BE-20`).
+ * ⚠ Separate from `density()`: that returns the default, and "chose compact" cannot be told from "chose
+ * nothing" through it — and whether to transfer
+ * the value to the server depends on that (`BE-20`).
  */
 export function storedDensity(): Density | null {
   try {
@@ -62,14 +62,14 @@ export function storedDensity(): Density | null {
 }
 
 /**
- * Ті, кому треба знати про ВИБІР щільності (`BE-20`: синхронізація з сервером).
+ * Those who need to know about a density CHOICE (`BE-20`: synchronization with the server).
  *
- * ⚠ Реєстр, а не імпорт фічі: `shared` не знає, хто слухає (той самий прийом,
- * що й `shared/ui/unsavedSources`).
+ * ⚠ A registry, not a feature import: `shared` does not know who listens (the same technique
+ * as `shared/ui/unsavedSources`).
  */
 const chosenListeners = new Set<(value: Density) => void>();
 
-/** Підписує на вибір щільності; повертає відписку. */
+/** Subscribes to the density choice; returns an unsubscribe. */
 export function onDensityChosen(listener: (value: Density) => void): () => void {
   chosenListeners.add(listener);
 
@@ -78,56 +78,56 @@ export function onDensityChosen(listener: (value: Density) => void): () => void 
   };
 }
 
-/** Запам'ятовує вибір щільності. */
+/** Remembers the density choice. */
 export function setDensity(value: Density): void {
   try {
     globalThis.localStorage?.setItem(DensityKey, value);
   } catch {
-    // Налаштування вигляду — не привід ламати роботу.
+    // A view setting is no reason to break the work.
   }
 
   for (const notify of [...chosenListeners]) notify(value);
 }
 
-/** Ті, кому треба перемалюватися, коли щільність змінилася. */
+/** Those who need to repaint when the density changed. */
 const listeners = new Set<() => void>();
 
 /**
- * Застосовує щільність до документа.
+ * Applies the density to the document.
  *
- * ⛔ Через CSS-змінну, а не через перерендер кожної таблиці. Щільність зачіпає
- * геть усі подання; пропустити її в одному з п'ятнадцяти означало б, що екран
- * «майже» перемкнувся — і це помітно гірше, ніж якби не перемкнувся зовсім.
+ * ⛔ Via a CSS variable, not by re-rendering each table. Density affects
+ * absolutely all views; skipping it in one of fifteen would mean the screen
+ * "almost" switched — and that is noticeably worse than if it had not switched at all.
  *
- * ⛔ `UI-03`: тут стояв ЩЕ Й інлайновий запис `--ecr-row-height` на `<html>`
- * зі значення `rowHeight()`. Його прибрано навмисно, і це не спрощення. Інлайн
- * виграє каскад у будь-якому разі, тобто справжнім джерелом висоти було число
- * з `theme.ts`, а три змінні `tokens.css` лишалися декорацією: `--ecr-ctl-height`
- * і `--ecr-rail-item` перемикалися атрибутом, а `--ecr-row-height` — ні.
- * Наслідок гірший за неохайність: прибери оголошення з `tokens.css` — і нічого
- * не зміниться, тобто жоден тест не побачив би зниклої змінної.
+ * ⛔ `UI-03`: there was ALSO an inline write of `--ecr-row-height` on `<html>`
+ * from the `rowHeight()` value. It was removed deliberately, and this is not a simplification. Inline
+ * wins the cascade in any case, so the real source of the height was the number
+ * from `theme.ts`, and the three `tokens.css` variables remained decoration: `--ecr-ctl-height`
+ * and `--ecr-rail-item` were switched by the attribute, but `--ecr-row-height` was not.
+ * The consequence is worse than sloppiness: remove the declaration from `tokens.css` and nothing
+ * would change, i.e. no test would have seen the vanished variable.
  *
- * ⚠ Тепер джерело рівно одне — `tokens.css`, а `rowHeight()` лишається
- * запасним значенням для середовища, у яке таблицю стилів не завантажено
- * (модульний тест без `main.tsx`). Те, що ці два джерела не розходяться,
- * звіряє окремий тест, а не сподівання.
+ * ⚠ Now there is exactly one source — `tokens.css`, and `rowHeight()` remains
+ * a fallback value for an environment where the stylesheet is not loaded
+ * (a unit test without `main.tsx`). That the two sources do not diverge
+ * is checked by a separate test, not by hope.
  */
 export function applyDensity(value: Density): void {
   document.documentElement.dataset['ecrDensity'] = value;
 
-  // ⚠ Копія набору: підписник має право відписатися прямо з обробника
-  // (`useSyncExternalStore` робить саме це при розмонтуванні).
+  // ⚠ A copy of the set: a subscriber is allowed to unsubscribe right from the handler
+  // (`useSyncExternalStore` does exactly this on unmount).
   for (const notify of [...listeners]) notify();
 }
 
 /**
- * Висота рядка, ЯК ЇЇ ПОРАХУВАВ БРАУЗЕР; `null` — змінної немає зовсім.
+ * Row height AS THE BROWSER COMPUTED IT; `null` — there is no variable at all.
  *
- * ⛔ `null`, а не «розумний дефолт». Відсутня змінна і правильна висота — два
- * різні факти, і функція, яка на перший відповідає другим, робить перевірку
- * сліпою: тест міряв би число, яке сам собі й підказав. Рівно на цьому вже
- * обпікся `expectFocusRing` (різниця 0.00 % читалася як «кільце є»).
- * Запасне значення — рішення ВИКЛИКАЧА, і воно видно на місці виклику.
+ * ⛔ `null`, not a "reasonable default". A missing variable and a correct height are two
+ * different facts, and a function that answers the first with the second makes the check
+ * blind: the test would measure a number it prompted itself. `expectFocusRing`
+ * already got burned on exactly this (a 0.00 % difference read as "the ring is there").
+ * The fallback value is the CALLER's decision, and it is visible at the call site.
  */
 export function measuredRowHeight(): number | null {
   if (typeof document === 'undefined') return null;
@@ -147,39 +147,39 @@ function subscribeDensity(listener: () => void): () => void {
 }
 
 function rowHeightSnapshot(): number {
-  // ⚠ Запасне значення саме тут: у модульному тесті без `tokens.css` змінної
-  // немає, і сітка з `rowSize={NaN}` не намалювала б жодного рядка. У
-  // застосунку таблиця стилів є завжди (`main.tsx`), тож у продукті працює
-  // перша половина виразу.
+  // ⚠ The fallback value is right here: in a unit test without `tokens.css` there is no
+  // variable, and a grid with `rowSize={NaN}` would not draw a single row. In
+  // the app the stylesheet is always there (`main.tsx`), so in the product the
+  // first half of the expression works.
   return measuredRowHeight() ?? rowHeight(density());
 }
 
 /**
- * Висота рядка для компонента, що мусить перемалюватися при перемиканні.
+ * Row height for a component that must repaint on switching.
  *
- * ⛔ Потрібна не всім, а тим, хто бере висоту ЧИСЛОМ, а не CSS-ом: RevoGrid
- * рахує віртуалізацію сам і приймає `rowSize` пропом. Звичайна таблиця читає
- * ту саму змінну стилем і перемальовується браузером без участі React —
- * підписувати її на це було б зайвим рендером на кожному екрані.
+ * ⛔ Needed not by everyone but by those who take the height as a NUMBER rather than via CSS: RevoGrid
+ * computes virtualization itself and accepts `rowSize` as a prop. An ordinary table reads
+ * the same variable through style and is repainted by the browser without React —
+ * subscribing it to this would be an extra render on every screen.
  *
- * ⚠ Знімок — число (примітив), тому `useSyncExternalStore` не зациклиться на
- * порівнянні за посиланням.
+ * ⚠ The snapshot is a number (a primitive), so `useSyncExternalStore` will not loop on
+ * reference comparison.
  */
 export function useRowHeight(): number {
   return useSyncExternalStore(subscribeDensity, rowHeightSnapshot, rowHeightSnapshot);
 }
 
 /**
- * Обрана щільність — підписка, що сама перемальовує компонент.
+ * Selected density — a subscription that repaints the component by itself.
  *
- * ⚠ Той самий реєстр (`subscribeDensity`), що й у `useRowHeight()`: обидва
- * читають ту саму подію `applyDensity()`, лише знімок різний (значення проти
- * пікселів). Компонент, якому потрібне САМЕ значення (`Density`) —
- * перемикач у `UserMenu` — раніше не мав способу підписатися і замість
- * цього перечитував стан через форсований ремонт (`key={generation}`) від
- * батька: той хак розмонтовував усе піддерево `UserMenu` щоразу, коли
- * щільність приходила ззовні (сервер, `BE-20`), і губив відкритий стан
- * `Menu`. Ця підписка читає значення напряму, без ремонту.
+ * ⚠ The same registry (`subscribeDensity`) as in `useRowHeight()`: both
+ * read the same `applyDensity()` event, only the snapshot differs (the value versus
+ * pixels). A component that needs the VALUE itself (`Density`) —
+ * the switch in `UserMenu` — previously had no way to subscribe and instead
+ * re-read the state through a forced remount (`key={generation}`) from
+ * the parent: that hack unmounted the entire `UserMenu` subtree whenever
+ * the density arrived from outside (the server, `BE-20`), and lost the open state
+ * of `Menu`. This subscription reads the value directly, without a remount.
  */
 export function useDensity(): Density {
   return useSyncExternalStore(subscribeDensity, density, density);

@@ -8,8 +8,8 @@ import { toTreeLevels, toTreeNodes } from './treeAdapter';
 import { getRegistryHierarchy, getRegistryTree, moveRegistryEntry, retireRegistryEntry } from './treeApi';
 
 /**
- * Перечитує дерево, рівні й перелік записів довідника після зміни (перенос, виведення, збереження атрибутів вузла).
- * Спільна з формою атрибутів сторінки: зміна поза деревом теж мусить його оновити.
+ * Re-reads the tree, levels and the registry entry list after a change (move, retirement, saving node attributes).
+ * Shared with the page attribute form: a change outside the tree must refresh it too.
  */
 export async function invalidateRegistryTree(queryClient: QueryClient, registryCode: string): Promise<void> {
   await Promise.all([
@@ -20,15 +20,15 @@ export async function invalidateRegistryTree(queryClient: QueryClient, registryC
 }
 
 /**
- * Дані й дії редактора дерева ієрархічного довідника (NAE plan N1 -> `shared/ui/TreeEditor`).
+ * Data and actions of the hierarchical registry tree editor (NAE plan N1 -> `shared/ui/TreeEditor`).
  *
- * ⛔ `structuralSharing: false` на дереві - свідомо (урок `features/grid/sliceCache.ts`): `replaceEqualDeep` обходить
- * ВЕСЬ новий результат, щоб зберегти посилання, а дерево - це плаский список у десятки тисяч вузлів; кожен перезапит
- * (набір у пошуку!) заморожував би вкладку. Нова відповідь просто замінює стару; редактор усе одно індексує список заново.
+ * ⛔ `structuralSharing: false` on the tree is deliberate (a lesson of `features/grid/sliceCache.ts`): `replaceEqualDeep` walks
+ * the WHOLE new result to keep references, and the tree is a flat list of tens of thousands of nodes; every re-request
+ * (typing in search!) would freeze the tab. A new response simply replaces the old; the editor re-indexes the list anyway.
  *
- * ⚠ `placeholderData: keepPreviousData`: під час набору пошуку дерево не блимає порожнечею між запитами.
+ * ⚠ `placeholderData: keepPreviousData`: while typing a search the tree does not flicker with emptiness between requests.
  *
- * ⚠ Зміни мають `onError` (власне сповіщення про відмову): хук не показує помилку сам у рендері, тож подвійного тосту нема.
+ * ⚠ The changes have `onError` (their own refusal notification): the hook does not show the error itself in render, so there is no double toast.
  */
 export function useRegistryTree(registryCode: string): {
   readonly nodes: readonly TreeNode[];

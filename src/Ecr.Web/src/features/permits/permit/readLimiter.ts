@@ -1,6 +1,6 @@
 /**
- * Обмежувач паралелізму: не більше `max` завдань одночасно, решта чекає в черзі (FIFO). Звільнене місце передається
- * наступному в черзі без проміжку, тож ліміт не перевищується навіть між завершенням одного завдання й стартом іншого.
+ * Concurrency limiter: no more than `max` tasks at once, the rest wait in a queue (FIFO). A freed slot is handed
+ * to the next in the queue without a gap, so the limit is not exceeded even between one task finishing and another starting.
  */
 export function createLimiter(max: number): <T>(task: () => Promise<T>) => Promise<T> {
   let active = 0;
@@ -21,7 +21,7 @@ export function createLimiter(max: number): <T>(task: () => Promise<T>) => Promi
 }
 
 /**
- * Скільки запитів читання рядків реєстрів одночасно (пікери форми й вставки): стільки ж «робітників», як у скані
- * прив'язок (`useBindingsScan`, 4), - сторінка не тримає в польоті десятки запитів.
+ * How many registry row read requests at once (form pickers and paste): the same number of «workers» as in the
+ * binding scan (`useBindingsScan`, 4), - the page does not keep dozens of requests in flight.
  */
 export const PickerConcurrency = 4;

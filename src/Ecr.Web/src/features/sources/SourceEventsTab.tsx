@@ -17,20 +17,20 @@ import { SourceEventFrequency } from './SourceEventFrequency';
 import { SourceEventMapsPanel } from './SourceEventMapsPanel';
 import { SourceEventsTable } from './SourceEventsTable';
 
-/** Атрибут шаблоном подій не буває (ні атрибут елемента, ні шаблону, ні шаблону подій). */
+/** An attribute is never an event template (neither an element attribute, nor a template one, nor an event template one). */
 const AttributeKinds: ReadonlySet<string | null> = new Set(['Attribute', 'TemplateAttribute', 'EventTemplateAttribute']);
 
 /**
- * Форма мапінгу — за `import()`: сітка «колонка ↔ атрибут», редактор відповідностей і проба потрібні лише тому,
- * хто натиснув «Створити» чи «Змінити», а не кожному, хто відкрив вкладку.
+ * The mapping form is behind `import()`: the "column ↔ attribute" grid, the correspondence editor and the probe are needed only by
+ * whoever pressed "Create" or "Edit", not everyone who opened the tab.
  */
 const SourceEventMapModal = lazy(() =>
   import('./SourceEventMapModal').then((module) => ({ default: module.SourceEventMapModal })),
 );
 
 /**
- * Розділ «Прив'язки PI за вікном рядка» (HSE301 A1) — за `import()`: форма з сіткою колонок і перелік джерел
- * потрібні лише тому, хто відкрив вкладку; сторінка джерел, а тим паче документа, їх не обчислюють.
+ * The "PI bindings by row window" section (HSE301 A1) is behind `import()`: the form with the column grid and the source list are
+ * needed only by whoever opened the tab; the sources page, and even more so the document page, do not evaluate them.
  */
 const RowWindowMapsPanel = lazy(() =>
   import('./RowWindowMapsPanel').then((module) => ({ default: module.RowWindowMapsPanel })),
@@ -39,15 +39,15 @@ const RowWindowMapsPanel = lazy(() =>
 type Editing ={ readonly mode: 'create' } | { readonly mode: 'edit'; readonly map: SourceEventMap };
 
 /**
- * Вкладка «Події з PI» шухляди з'єднання (HSE301 A6, FEATURE-HSE301-VIEW §10.6): сутність-шаблон подій цього
- * з'єднання → її мапінги подій і таблиця подій із PI.
+ * The "PI events" tab of the connection drawer (HSE301 A6, FEATURE-HSE301-VIEW §10.6): the event-template entity of this
+ * connection → its event mappings and the table of events from PI.
  *
- * ⚠ Сутність = шаблон подій (`SourceEntity.Code` — ім'я шаблону з каталогу). Перелік сутностей — той самий запит
- * `['sources']`, що вкладка Entities.
+ * ⚠ Entity = event template (`SourceEntity.Code` is the template name from the catalog). The entity list is the same request
+ * `['sources']` as the Entities tab.
  *
- * ⛔ `canManage = false` — без створення, зміни, паузи, видалення й «Отримати з PI зараз»: кнопок НЕМАЄ, а не
- * вимкнені. Сама вкладка в шухляді зараз показується лише з `Integration.Manage`, бо перелік сутностей
- * (`GET /api/v1/sources`) вимагає саме його.
+ * ⛔ `canManage = false` means no create, change, pause, delete and "Fetch from PI now": the buttons are ABSENT, not
+ * disabled. The tab itself in the drawer is currently shown only with `Integration.Manage`, because the entity list
+ * (`GET /api/v1/sources`) requires exactly that.
  */
 export function SourceEventsTab({
   source,
@@ -58,8 +58,8 @@ export function SourceEventsTab({
   readonly canManage: boolean;
 
   /**
-   * Q-2: `Integration.EditSchedule` поза симуляцією — частота синку подій (розклад сутності). Без права поля НЕМАЄ:
-   * перелік розкладів сервер віддає лише з ним.
+   * Q-2: `Integration.EditSchedule` outside the simulation: event sync frequency (entity schedule). Without the right the field is ABSENT:
+   * the server returns the schedule list only with it.
    */
   readonly canEditSchedule?: boolean;
 }): JSX.Element {
@@ -71,8 +71,8 @@ export function SourceEventsTab({
     queryFn: () => apiFetch<SourceEntityStatus[]>('/api/v1/sources'),
   });
 
-  // ✎ PI-FLOW-A (`D-597`): шаблоном подій може бути лише сутність, яка не є атрибутом — колега людини 09.12 бачив тут
-  // `Name_En` («Event template» = атрибут елемента). Атрибут шаблоном подій не буває ніколи.
+  // ✎ PI-FLOW-A (`D-597`): only an entity that is not an attribute can be an event template; the person's colleague saw `Name_En` here on 09.12
+  // (an "Event template" = an element attribute). An attribute is never an event template.
   const own = useMemo(
     () =>
       (entities.data ?? []).filter(
@@ -127,12 +127,12 @@ export function SourceEventsTab({
       />
 
       {canEditSchedule && (
-        // ⚠ Нова сутність — нова форма: чернетка частоти однієї не переходить в іншу.
+        // ⚠ A new entity is a new form: one entity's frequency draft does not carry over to another.
         <SourceEventFrequency key={entity.id} sourceEntityId={entity.id} dataSource={source.code} />
       )}
 
-      {/* ⛔ «Не налаштовано» — інформаційний стан із текстом сервера (назва ключа налаштування), а не помилка
-          і не порожній перелік; таблиця подій, уже синхронізованих раніше, лишається видимою. */}
+      {/* ⛔ "Not configured" is an informational state with the server text (the setting key name), not an error
+          and not an empty list; the table of events already synchronized earlier stays visible. */}
       {notConfigured && (
         <Banner
           tone="info"
@@ -145,7 +145,7 @@ export function SourceEventsTab({
         <ErrorAlert error={templates.error} onRetry={() => void templates.refetch()} />
       )}
 
-      {/* PSS-19c / L4: документи дочитано лише до запобіжника — сказано прямо. */}
+      {/* PSS-19c / L4: documents were read only up to the safety limit, and this is said directly. */}
       <TruncatedListNote list={documentsPage.data} />
 
       <SourceEventMapsPanel

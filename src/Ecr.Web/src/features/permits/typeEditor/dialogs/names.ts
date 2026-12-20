@@ -3,10 +3,10 @@ import { DefaultLanguage, language } from '@/shared/i18n';
 import { displayName } from './ops';
 
 /**
- * Назва мовою користувача: його мова → англійська → перша наявна (`displayName`).
+ * Name in the user's language: their language → English → the first available (`displayName`).
  *
- * ⚠ Той самий ланцюг запасних варіантів, що в `shared/i18n/localized`, але для словника
- * `{ мова: текст }`, який віддає `PermitTypeDto` (там об'єкт-обгортка `{ values }`).
+ * ⚠ The same fallback chain as in `shared/i18n/localized`, but for the dictionary
+ * `{ language: text }` that `PermitTypeDto` returns (there it is a wrapper object `{ values }`).
  */
 export function pickName(names: Readonly<Record<string, string>>): string {
   const lang = language();
@@ -19,17 +19,17 @@ export function pickName(names: Readonly<Record<string, string>>): string {
   return displayName(names);
 }
 
-/** Одиниця для вибору у формі діалогу. */
+/** Unit to choose in the dialog form. */
 export interface UnitOption {
   readonly id: number;
   readonly code: string;
   readonly label: string;
 }
 
-/** Код одиниці «тис. м³», яку мокап ставить серії місяців (сід `thousand_m3`). */
+/** Code of the unit "thousand m³" that the mockup sets for month series (seed `thousand_m3`). */
 export const MonthSeriesUnitCode = 'thousand_m3';
 
-/** Одиниці для вибору: позначення мовою користувача, інакше код. */
+/** Units to choose: the designation in the user's language, otherwise the code. */
 export function toUnitOptions(units: readonly UnitRef[]): UnitOption[] {
   return units.map((unit) => ({
     id: unit.id,
@@ -38,7 +38,7 @@ export function toUnitOptions(units: readonly UnitRef[]): UnitOption[] {
   }));
 }
 
-/** Одиниця серії місяців; `null`, якщо в довіднику її немає. */
+/** Unit of a month series; `null` if it is not in the reference. */
 export function findMonthUnit(options: readonly UnitOption[]): UnitOption | null {
   return options.find((option) => option.code === MonthSeriesUnitCode) ?? null;
 }

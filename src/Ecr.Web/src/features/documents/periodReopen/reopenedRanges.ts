@@ -1,32 +1,32 @@
 import { formatMonthName, formatPeriodKey } from '@/shared/format';
 
-/** Діючий виняток «місяць відкрито для документа» (`reopenedPeriods` картки). */
+/** An active exception «month reopened for the document» (`reopenedPeriods` of the card). */
 export interface ReopenedMonth {
   readonly periodKey: number;
   readonly openUntil: string;
 }
 
-/** Діапазон суміжних місяців з ОДНАКОВИМ строком. */
+/** A range of adjacent months with the SAME deadline. */
 export interface ReopenedRange {
   readonly from: number;
   readonly to: number;
-  /** Строк словами в поясі майданчика (той самий текст для всіх місяців діапазону). */
+  /** Deadline in words in the site's time zone (the same text for all months of the range). */
   readonly until: string;
   /** «Jan–Sep 2026», «Sep 2026», «Dec 2025–Feb 2026». */
   readonly months: string;
 }
 
-/** Наступний місяць ключа `yyyyMM` (грудень → січень наступного року). */
+/** Next month of a `yyyyMM` key (December → January of the next year). */
 function nextMonth(periodKey: number): number {
   return periodKey % 100 === 12 ? (Math.trunc(periodKey / 100) + 1) * 100 + 1 : periodKey + 1;
 }
 
-/** Коротка назва місяця («Jan»): перші три літери повної назви мовою інтерфейсу. */
+/** Short month name («Jan»): the first three letters of the full name in the interface language. */
 function shortMonth(periodKey: number): string {
   return formatMonthName(periodKey % 100).slice(0, 3);
 }
 
-/** Підпис діапазону: один місяць — повна назва; у межах року — «Jan–Sep 2026»; через рік — «Dec 2025–Feb 2026». */
+/** Range label: one month — the full name; within a year — «Jan–Sep 2026»; across a year — «Dec 2025–Feb 2026». */
 export function rangeLabel(from: number, to: number): string {
   if (from === to) return formatPeriodKey(from);
   const fromYear = Math.trunc(from / 100);
@@ -38,12 +38,12 @@ export function rangeLabel(from: number, to: number): string {
 }
 
 /**
- * ✎ b14 doc-notices-compact (людина 25.11: «ці повідомлення багато забирають місця»): перевідкриті місяці — один чип у
- * шапці замість списку з 9 рядків. Суміжні місяці з ОДНАКОВИМ строком згортаються в діапазон; різні строки (або
- * розрив) — окремі діапазони, за зростанням місяця.
+ * ✎ b14 doc-notices-compact (human 25.11: «these messages take a lot of space»): reopened months — one chip in
+ * the header instead of a list of 9 rows. Adjacent months with the SAME deadline collapse into a range; different deadlines (or
+ * a gap) — separate ranges, in ascending month order.
  *
- * @param untilText строк словами (пояс майданчика); місяці з однаковим ТЕКСТОМ строку — один діапазон: людина бачить
- *   саме текст, і два моменти в межах однієї хвилини для неї один строк.
+ * @param untilText deadline in words (site time zone); months with the same deadline TEXT — one range: the person sees
+ *   the text, and two moments within one minute are one deadline for them.
  */
 export function reopenedRanges(
   periods: readonly ReopenedMonth[],

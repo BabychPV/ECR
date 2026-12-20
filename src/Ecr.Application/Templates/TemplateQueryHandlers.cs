@@ -32,7 +32,7 @@ public sealed class ListTemplatesHandler(
         {
             throw new BusinessRuleException(
                 ErrorCodes.RequestInvalid,
-                $"Розмір сторінки поза межами 1..{CursorRequest.MaxLimit}.",
+                $"Page size is outside 1..{CursorRequest.MaxLimit}.",
                 new Dictionary<string, object?>
                 {
                     // Наявний ключ, той самий патерн, що DocumentQueryHandlers/
@@ -65,14 +65,14 @@ public sealed class ListTemplatesHandler(
         var userId = currentUser.UserId
                      ?? throw new AccessDeniedException(
                          "ECR-AUTH-0401",
-                         "Потрібна автентифікація.",
+                         "Authentication required.",
                          new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.signInRequired" });
 
         var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
         if (!PermissionCheck.IsGranted(profile, permission))
         {
             throw new AccessDeniedException(
-                "ECR-AUTH-0403", $"Потрібне право {permission}.",
+                "ECR-AUTH-0403", $"Permission {permission} required.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-AUTH-0403.permission",
@@ -135,7 +135,7 @@ public sealed class ListTemplateVersionsHandler(
         {
             throw new BusinessRuleException(
                 ErrorCodes.RequestInvalid,
-                $"Розмір сторінки поза межами 1..{CursorRequest.MaxLimit}.",
+                $"Page size is outside 1..{CursorRequest.MaxLimit}.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-REQ-0422.pageSizeOutOfRange",
@@ -153,7 +153,7 @@ public sealed class ListTemplateVersionsHandler(
         {
             throw new NotFoundException(
                 ErrorCodes.TemplateNotFound,
-                $"Шаблон {templateId} не знайдено.",
+                $"Template {templateId} not found.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-TMPL-0404.template",

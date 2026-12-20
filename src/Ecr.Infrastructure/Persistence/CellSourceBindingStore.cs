@@ -9,16 +9,16 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Persistence;
 
-/// <summary>✎ D-603: реалізація <see cref="ICellSourceBindingStore"/> над <see cref="EcrDbContext"/>.</summary>
+/// <summary>✎ D-603: implementation of <see cref="ICellSourceBindingStore"/> over <see cref="EcrDbContext"/>.</summary>
 /// <remarks>
-/// ⚠ Читання — без відстеження й одним запитом (прив'язки таблиці з колонкою й мапінгом — JOIN, не N+1); фільтр
-/// <c>IsActive = 1</c> і <c>TableDefId</c> бере фільтрований <c>IX_CellSourceBinding_Table</c>.
+/// ⚠ Reading - without tracking and in one query (table bindings with the column and mapping - a JOIN, not N+1); the filter
+/// <c>IsActive = 1</c> and <c>TableDefId</c> is served by the filtered <c>IX_CellSourceBinding_Table</c>.
 /// </remarks>
 public sealed class CellSourceBindingStore(EcrDbContext db) : ICellSourceBindingStore
 {
     /// <summary>
-    /// Межа пар «пояс, стан» для поясу майданчика: поясів на установці одиниці, станів — п'ять; правилу досить знати,
-    /// чи пояс не чернеткових проєктів один.
+    /// Bound of the "time zone, state" pairs for the site time zone: there are a handful of time zones per installation, five states; the rule only needs to know
+    /// whether the time zone of the non-draft projects is a single one.
     /// </summary>
     private const int MaxZonePairs = 64;
 
@@ -91,8 +91,8 @@ public sealed class CellSourceBindingStore(EcrDbContext db) : ICellSourceBinding
         }
         catch (DbUpdateException ex) when (SqlConflict.ViolatesIndex(ex, "'UQ_CellSourceBinding_Cell'"))
         {
-            // ⛔ Перевірка обробника (TakenColumnsAsync) читає без блокування: дві одночасні прив'язки тієї самої комірки
-            // проходять її обидві, другу відбиває індекс — та сама відмова, що й у перевірки, а не голий 500.
+            // ⛔ The handler check (TakenColumnsAsync) reads without a lock: two simultaneous bindings of the same cell
+            // both pass it, the second is rejected by the index - the same refusal as the check gives, not a bare 500.
             foreach (var binding in bindings)
             {
                 db.Entry(binding).State = EntityState.Detached;
@@ -133,8 +133,8 @@ public sealed class CellSourceBindingStore(EcrDbContext db) : ICellSourceBinding
 
     /// <inheritdoc />
     public Task<string?> ProjectTimeZoneOfTableAsync(int tableDefId, CancellationToken ct)
-        // Пояс — властивість проєкту, не версії шаблону: беремо проєкти, у документах яких таблиця вже є
-        // (той самий шлях «таблиця → екземпляр → документ», яким пише синк). Жодного — null: обробник бере пояс майданчика.
+        // The time zone is a property of the project, not of the template version: we take the projects in whose documents the table already exists
+        // (the same "table → instance → document" path that the sync writes through). None - null: the handler takes the site time zone.
         => (from t in db.TableInstances.AsNoTracking().OriginalOnly()
             where t.TableDefId == tableDefId
             join d in db.Documents.AsNoTracking() on t.DocumentId equals d.Id
@@ -145,8 +145,8 @@ public sealed class CellSourceBindingStore(EcrDbContext db) : ICellSourceBinding
 
     /// <inheritdoc />
     /// <remarks>
-    /// ⚠ Прив'язка не видаляється, а знімається (як <c>DELETE /cell-bindings/{id}</c>): на неї можуть посилатися значення
-    /// й позначки. Знята прив'язка не копіюється в наступний клон і не читається синком.
+    /// ⚠ A binding is not deleted but deactivated (as in <c>DELETE /cell-bindings/{id}</c>): values
+    /// and marks may refer to it. A deactivated binding is not copied into the next clone and is not read by the sync.
     /// </remarks>
     public Task<int> DeactivateDetachedAsync(int templateVersionId, DateTime at, CancellationToken ct)
         => db.Database.ExecuteSqlAsync(
@@ -182,7 +182,7 @@ public sealed class CellSourceBindingStore(EcrDbContext db) : ICellSourceBinding
         return rows.Select(r => (r.TimeZoneId, r.Status)).ToList();
     }
 
-    /// <summary>Прив'язки з колонкою й мапінгом — одна проєкція для переліку й одного запису.</summary>
+    /// <summary>Bindings with the column and mapping - one projection for the list and for a single record.</summary>
     private IQueryable<BindingProjection> Rows(IQueryable<CellSourceBinding> bindings)
         => from b in bindings
            join c in db.ColumnDefs.AsNoTracking() on b.ColumnDefId equals c.Id

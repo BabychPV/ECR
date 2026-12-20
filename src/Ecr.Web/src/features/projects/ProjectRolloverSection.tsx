@@ -9,26 +9,26 @@ import { fetchProjectRollover, projectRolloverKey, type ProjectRolloverView } fr
 import { SettingRow } from './SettingRow';
 import { fetchRolloverRecipients, rolloverRecipientsKey } from './rollover/rolloverRecipientsApi';
 
-/* Діалоги — за `import()` (бюджет маршруту `D-132`): потрібні лише після кліку. */
+/* Dialogs are behind `import()` (route budget `D-132`): needed only after a click. */
 const ProjectRolloverDialog = lazy(async () => ({
   default: (await import('./ProjectRolloverDialogs')).ProjectRolloverDialog,
 }));
 const ProjectRolloverDefaultsDialog = lazy(async () => ({
   default: (await import('./ProjectRolloverDialogs')).ProjectRolloverDefaultsDialog,
 }));
-/* ✎ 15.12: редактор отримувачів — теж окремим чанком (таблиця, пошук), розділ без нього лишається легким. */
+/* ✎ 15.12: the recipients editor is also a separate chunk (table, search), the section stays light without it. */
 const RolloverRecipientsEditor = lazy(async () => ({
   default: (await import('./rollover/RolloverRecipientsEditor')).RolloverRecipientsEditor,
 }));
 
-/** «Увімкнено/вимкнено» для рядка налаштувань. */
+/** "Enabled/disabled" for a settings row. */
 const onOff = (enabled: boolean): string =>
   enabled ? t('projects.rollover.settings.on') : t('projects.rollover.settings.off');
 
-/** «Увімкнено/вимкнено» для чипа статусу. */
+/** "Enabled/disabled" for a status chip. */
 const chipOnOff = (enabled: boolean): string => (enabled ? t('projects.general.on') : t('projects.general.off'));
 
-/** Чинні значення переходу року на проєкті: «як у системі: …» або «власне: …». */
+/** Effective year rollover values on a project: "as in the system: …" or "own: …". */
 function RolloverRow({
   view,
   archived,
@@ -68,7 +68,7 @@ function RolloverRow({
   );
 }
 
-/** ✎ project-general-ui: отримувачі сповіщень — рядок зі зведенням; редактор відкривається діалогом (без змін у ньому). */
+/** ✎ project-general-ui: notification recipients — a summary row; the editor opens as a dialog (unchanged). */
 function RecipientsRow({ projectId }: { readonly projectId: number }): JSX.Element {
   const [asked, setAsked] = useState(false);
   const [opened, setOpened] = useState(false);
@@ -124,16 +124,16 @@ function RecipientsRow({ projectId }: { readonly projectId: number }): JSX.Eleme
 }
 
 /**
- * ✎ project-window (етап 5, §8.5 плану): розділ «Next-year project» вкладки General — чи створює система чернетку
- * наступного року сама і за скільки днів до кінця року (на проєкті або «як у системі»), дія зміни; для ГЛОБАЛЬНОГО
- * `Project.Manage` — ще й системні типові (головний перемикач, N і K), як системне типове вікна проєкту поруч.
+ * ✎ project-window (stage 5, §8.5 of the plan): the "Next-year project" section of the General tab — whether the system creates the next year
+ * draft itself and how many days before the year end (on the project or "as in the system"), the change action; for GLOBAL
+ * `Project.Manage` — also the system defaults (main switch, N and K), like the system default project window next to it.
  *
- * ⛔ `F-19`: налаштування проєкту читає й змінює лише `Project.Manage` з грантом Manage (`ProjectRolloverHandlers`);
- * системні — глобальне `Project.Manage` (`ProjectRolloverSettingsHandlers`). Без жодного — розділу немає.
- * ✎ етап 6 (15.12): під налаштуваннями проєкту — отримувачі сповіщень переходу року (`RolloverRecipientsEditor` з
- * `projectId`), за тим самим правом `Project.Manage` + грант Manage; для архівного проєкту — немає (як і дії зміни).
- * ✎ етап 7, порція 2 (P1): поруч із системними типовими — «Архів…» (перемикачі автопозначки й нічного перенесення,
- * `ArchiveSettingsDialog`), теж лише глобальному `Project.Manage`.
+ * ⛔ `F-19`: project settings are read and changed only by `Project.Manage` with the Manage grant (`ProjectRolloverHandlers`);
+ * the system ones — global `Project.Manage` (`ProjectRolloverSettingsHandlers`). With neither — there is no section.
+ * ✎ stage 6 (15.12): under the project settings — the year rollover notification recipients (`RolloverRecipientsEditor` with
+ * `projectId`), with the same right `Project.Manage` + Manage grant; none for an archived project (like the change actions).
+ * ✎ stage 7, portion 2 (P1): next to the system defaults — "Archive…" (switches for auto-mark and nightly transfer,
+ * `ArchiveSettingsDialog`), also only for global `Project.Manage`.
  */
 export function ProjectRolloverSection({
   project,
@@ -141,12 +141,12 @@ export function ProjectRolloverSection({
   canManageDefault = false,
 }: {
   readonly project: ProjectSummary;
-  /** `Project.Manage` + грант Manage на проєкт. */
+  /** `Project.Manage` + the Manage grant on the project. */
   readonly canManage: boolean;
-  /** Глобальне `Project.Manage`: показати дію «системні типові». */
+  /** Global `Project.Manage`: show the "system defaults" action. */
   readonly canManageDefault?: boolean;
 }): JSX.Element | null {
-  // Діалог монтується з першим відкриттям і лишається (повторне відкриття — без миготіння чанка).
+  // The dialog is mounted on first opening and stays (reopening — without the chunk flicker).
   const [projectAsked, setProjectAsked] = useState(false);
   const [projectOpened, setProjectOpened] = useState(false);
   const [defaultsAsked, setDefaultsAsked] = useState(false);

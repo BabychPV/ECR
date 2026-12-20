@@ -190,7 +190,7 @@ public sealed class PatchCellStylesHandler(
                         .FirstOrDefault(t => t.Id == instance.TableDefId)
                     ?? throw new NotFoundException(
                         "ECR-TMPL-0404",
-                        $"Таблиці {instance.TableDefId} немає в структурі версії {instance.TemplateVersionId}.",
+                        $"Table {instance.TableDefId} is not in the structure of version {instance.TemplateVersionId}.",
                         new Dictionary<string, object?>
                         {
                             ["messageKey"] = "err.ECR-TMPL-0404.table",

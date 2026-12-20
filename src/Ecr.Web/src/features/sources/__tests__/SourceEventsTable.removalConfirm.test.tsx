@@ -8,9 +8,9 @@ import { SourceEventsTable } from '@/features/sources/SourceEventsTable';
 import { testTheme } from '@/test/render';
 
 /**
- * D-464: прогін синку не видалив зниклі з PI події понад ліміт (`eventRemovalBlocked` завершеної задачі) — людина
- * бачить скільки і яка межа, а «Підтвердити видалення» після діалогу ставить синк із `?confirmRemoval=true`.
- * Без `Integration.Manage` (`canManage = false`) дії немає.
+ * D-464: a sync run did not delete events that disappeared from PI beyond the limit (`eventRemovalBlocked` of the finished job): the person
+ * sees how many and what the limit is, and "Confirm removal" after the dialog enqueues a sync with `?confirmRemoval=true`.
+ * Without `Integration.Manage` (`canManage = false`) there is no action.
  */
 configure({ asyncUtilTimeout: 10_000 });
 
@@ -102,7 +102,7 @@ describe('SourceEventsTable — ліміт масового видалення (
       )!,
     );
 
-    // ✎ Аудит 31.10 (G3): тіло несе рівно показане — мапінг 7, 57 кандидатів.
+    // ✎ Audit 31.10 (G3): the body carries exactly what was shown: mapping 7, 57 candidates.
     await waitFor(() =>
       expect(posts).toEqual(['', JSON.stringify({ confirmRemovals: [{ mapId: 7, candidates: 57 }] })]),
     );

@@ -5,20 +5,20 @@ import type { SheetDraft } from './sheet';
 /**
  * Звернення редактора аркушів (`ФВ-2.1`).
  *
- * ⛔ Перший вертикальний зріз авторства структури шаблону через API. До
- * цього `SheetDef`/`TableDef`/`ColumnDef` створював лише `Ecr.DataGen`
- * (генератор тестових даних), `RowDef` — лише тести: структуру шаблону не
- * можна було завести інакше, ніж написавши `INSERT` руками.
+ * ⛔ The first vertical slice of template structure authoring via the API. Before
+ * this `SheetDef`/`TableDef`/`ColumnDef` were created only by `Ecr.DataGen`
+ * (the test data generator), `RowDef` — only by tests: the template structure
+ * could not be created otherwise than by writing an `INSERT` by hand.
  *
  * ⚠ Аркуш адресується версією — так само, як зв'язки між таблицями (`
  * features/tables/api.ts`): правку приймає лише чернетка (`ФВ-7.1`).
  */
 
 /**
- * Записує аркуш; створює його, якщо коду ще немає.
+ * Writes a sheet; creates it if the code does not exist yet.
  *
- * ⚠ `PUT`, а не `POST`: адресою аркуша є його **код**, і задає його викликач
- * (`D2-147`), як і в зв'язку між таблицями. Створення й зміна — одна дія.
+ * ⚠ `PUT`, not `POST`: the sheet address is its **code**, and the caller sets it
+ * (`D2-147`), as in the relation between tables. Creating and changing are one action.
  */
 export function saveSheet(templateVersionId: number, draft: SheetDraft): Promise<SheetDto> {
   return apiFetch<SheetDto>(
@@ -39,7 +39,7 @@ export function deleteSheet(templateVersionId: number, code: string): Promise<vo
   );
 }
 
-/** Тіло запиту `PUT …/sheets/{code}`. */
+/** Body of the request `PUT …/sheets/{code}`. */
 function sheetBody(draft: SheetDraft): SaveSheetDefRequest {
   return {
     isCopyable: draft.isCopyable,

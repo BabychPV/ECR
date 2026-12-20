@@ -5,8 +5,8 @@ import { formatPeriodKey } from '@/shared/format';
 import { servePages, showPanel, SlowEnvTimeout } from './panels.infinite.helpers';
 
 /**
- * doc-flow-ui-polish AC-7 (аудит людською мовою): період події погодження — «January 2026», а не `202601`.
- * ⛔ Червоний без фіксу: комірка друкувала сире число `periodKey`.
+ * doc-flow-ui-polish AC-7 (audit in human language): the approval event period — «January 2026», not `202601`.
+ * ⛔ Red without the fix: the cell printed the raw number `periodKey`.
  */
 afterEach(() => {
   cleanup();

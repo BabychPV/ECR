@@ -7,19 +7,19 @@ import { loadCatalog } from '@/shared/i18n';
 import { JobsPage } from '@/pages/admin/JobsPage';
 
 /**
- * `U-09` для `/admin/jobs` — те саме правило, що встановлено в `U-08`: на
- * екрані одночасно видно рівно ОДИН порожній стан, той, що пояснює найближчу
- * перешкоду.
+ * `U-09` for `/admin/jobs` — the same rule that was established in `U-08`: on the
+ * screen exactly ONE empty state is visible at a time, the one explaining the nearest
+ * obstacle.
  *
- * ⛔ Було: «Enter a job id» (картка стеження) → прапорець «Only my jobs» →
- * «No jobs yet» (журнал). Фільтр між двома заглушками, і екран читається як
- * зламаний. Картка ПІДПОРЯДКОВАНА журналу: ідентифікатор беруть саме звідти
- * кнопкою «Watch», а на чистій базі його брати нізвідки.
+ * ⛔ It was: «Enter a job id» (watch card) → «Only my jobs» checkbox →
+ * «No jobs yet» (log). A filter between two placeholders, and the screen reads as
+ * broken. The card is SUBORDINATE to the log: the id is taken from there
+ * with the «Watch» button, and on a clean database there is nowhere to take it from.
  *
- * ⛔ Мутаційний доказ — прибрати `jobId !== null &&` перед `<AsyncBoundary>` у
- * `JobsPage.tsx`: перший випадок стає ЧЕРВОНИМ (два заголовки рівня 4).
- * Другий випадок стереже протилежний бік — картка ЗʼЯВЛЯЄТЬСЯ, щойно
- * ідентифікатор в адресі є; підміна умови на `false` робить червоним його.
+ * ⛔ Mutation proof — remove `jobId !== null &&` before `<AsyncBoundary>` in
+ * `JobsPage.tsx`: the first case turns RED (two level-4 headings).
+ * The second case guards the opposite side — the card APPEARS as soon as
+ * the id is in the address; substituting the condition with `false` turns it red.
  */
 
 const SeededStrings: Record<string, string> = {
@@ -73,10 +73,10 @@ function mockFetch(): void {
         return json({ languageCode: 'en', revision: 1, strings: SeededStrings });
       }
 
-      // ⚠ Порядок перевірок значущий: адреса переліку (`/api/v1/jobs?…`) і
-      // адреса однієї задачі (`/api/v1/jobs/{id}`) відрізняються саме
-      // сегментом після `jobs`, і зворотний порядок віддав би переліку
-      // картку однієї задачі.
+      // ⚠ The order of checks is significant: the list address (`/api/v1/jobs?…`) and
+      // the address of a single job (`/api/v1/jobs/{id}`) differ precisely
+      // segment after `jobs`, and the reverse order would return the single-job card
+      // for the list.
       if (/\/api\/v1\/jobs\/[^?]/.test(url)) return json(watched);
       if (url.includes('/api/v1/jobs')) return json([]);
 
@@ -99,7 +99,7 @@ function show(path: string): void {
   );
 }
 
-/** Заголовки екранів-заглушок: `EmptyState`/`ForbiddenState` — `Title order={4}`. */
+/** Placeholder screen headings: `EmptyState`/`ForbiddenState` — `Title order={4}`. */
 function emptyStateHeadings(): string[] {
   return screen.queryAllByRole('heading', { level: 4 }).map((node) => node.textContent ?? '');
 }
@@ -123,11 +123,11 @@ describe('JobsPage: рівно один порожній стан (U-09)', () =>
     ).toEqual(['No jobs yet']);
 
     /*
-     * ⛔ Текст не зник із продукту. ✎ UI-28: поле ідентифікатора переїхало з-над
-     * журналу в діалог «Find a job by id» (макет поля на екрані не має):
-     * «Enter a job id» — його плейсхолдер (атрибут, не текстовий вузол), а
-     * пояснення — `description` поля. Тому перевіряється ОБОЄ: заглушки з цим
-     * заголовком і поля на самому екрані немає, а в діалозі підказка — є.
+     * ⛔ The text did not disappear from the product. ✎ UI-28: the id field moved from above
+     * the log into the «Find a job by id» dialog (the mockup has no field on the screen):
+     * «Enter a job id» is its placeholder (an attribute, not a text node), and
+     * the explanation is the field's `description`. So BOTH are checked: no placeholders with this
+     * heading and no field on the screen itself, while the hint in the dialog exists.
      */
     expect(screen.queryByRole('heading', { name: 'Enter a job id' })).toBeNull();
     expect(screen.queryByRole('textbox', { name: /Job id/ })).toBeNull();
@@ -148,16 +148,16 @@ describe('JobsPage: рівно один порожній стан (U-09)', () =>
 
     show('/admin/jobs?id=watched-job-1');
 
-    // ⚠ Ідентифікатор НЕ у формі `IТипJob-guid`, тож `humanizeJobId` лишає
-    // його як є — картку видно за тим самим рядком, що в адресі.
+    // ⚠ The id is NOT in the form `ITypeJob-guid`, so `humanizeJobId` leaves
+    // it as is — the card is visible by the same string as in the address.
     await screen.findByText('watched-job-1');
 
-    // ✎ UI-28: старе посилання `?id=` відкриває шторку задачі.
-    // Шторка — це ДАНІ, а не заглушка: єдиний порожній стан на екрані далі
-    // журнальний, і жодного другого поруч із карткою не з'являється.
+    // ✎ UI-28: the old `?id=` link opens the job drawer.
+    // The drawer is DATA, not a placeholder: the only empty state on the screen is still
+    // the journal one, and no second one appears next to the card.
     //
-    // ⚠ На вузькому екрані (jsdom) шторка модальна, і сторінка під нею для
-    // дерева доступності прихована — тому рахуємо й приховані заголовки.
+    // ⚠ On a narrow screen (jsdom) the drawer is modal, and the page under it is
+    // hidden from the accessibility tree — so hidden headings are counted too.
     await waitFor(() =>
       expect(
         screen.queryAllByRole('heading', { level: 4, hidden: true }).map((node) => node.textContent ?? ''),

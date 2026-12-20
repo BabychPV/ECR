@@ -8,17 +8,17 @@ import { loadCatalog } from '@/shared/i18n';
 import { TemplateVersionPage } from '@/pages/admin/TemplateVersionPage';
 
 /**
- * Аудит-пас 8, lane7, п.11: опублікована версія коректно не дає редагувати
- * структуру, але ЄДИНЕ пояснення («Clone version» заморожує структуру…)
- * жило ЛИШЕ всередині діалогу клонування, який треба здогадатися відкрити.
- * Мітка `· Fixed` біля таблиці — про ІНШЕ (спосіб формування рядків, не стан
- * заморозки) і оманливо виглядала як пояснення.
+ * Audit pass 8, lane7, item 11: a published version correctly does not allow editing the
+ * structure, but the ONLY explanation ("Clone version" freezes the structure…)
+ * lived ONLY inside the clone dialog, which one has to guess to open.
+ * The `· Fixed` label next to a table is about something ELSE (the way rows are formed, not the freeze
+ * state) and misleadingly looked like an explanation.
  *
- * ⛔ Мутаційний доказ: банер зʼявляється РІВНО тоді, коли
- * `structure.data?.isEditable === false` (і є право `Template.Edit` —
- * банер про можливість редагування нічого не каже тому, хто редагувати не
- * може). Відкат до «банера немає взагалі» чи до «банер завжди видно»
- * зробить один із двох тестів нижче червоним.
+ * ⛔ Mutation proof: the banner appears EXACTLY when
+ * `structure.data?.isEditable === false` (and the `Template.Edit` permission is present -
+ * a banner about the possibility of editing says nothing to someone who cannot
+ * edit). Rolling back to "no banner at all" or to "banner always visible"
+ * will turn one of the two tests below red.
  */
 const SeededStrings: Record<string, string> = {
   'version.title': 'Template version',
@@ -154,7 +154,7 @@ describe('TemplateVersionPage: банер про заморожену струк
 
     renderPage();
 
-    // Дочекатися стабілізації запитів перш ніж стверджувати відсутність.
+    // Wait for the queries to settle before asserting absence.
     await screen.findByText('Publish');
     expect(
       screen.queryByText(

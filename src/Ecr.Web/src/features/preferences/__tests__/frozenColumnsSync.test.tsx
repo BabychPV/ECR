@@ -13,12 +13,12 @@ import {
 import { PreferencesQueryKey } from '../usePreferenceSync';
 import { MeQueryKey } from '@/shared/session/useSession';
 
-/** Поточний користувач тестів (власник кешу `localStorage`, `cacheUser.ts`). */
+/** Current test user (owner of the `localStorage` cache, `cacheUser.ts`). */
 const Me = 7;
 
 /**
- * Закріплені колонки: вибір користувача на ВИЗНАЧЕННЯ таблиці - ключ, кеш першого рендера,
- * пріоритет сервера, запис і видалення («Default» = немає ключа, `0` = свідоме «не закріплювати»).
+ * Frozen columns: the user's choice per table DEFINITION - key, first-render cache,
+ * server priority, write and delete («Default» = no key, `0` = a deliberate «do not freeze»).
  */
 
 vi.mock('@/features/preferences/api', () => ({

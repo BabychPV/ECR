@@ -8,11 +8,11 @@ import { ImportPanel } from '@/features/import/ImportPanel';
 import { testTheme } from '@/test/render';
 
 /**
- * ✎ D-461: перегляд імпорту КАЖЕ, що значення з книги ляже ручним замість формули (`replacesFormula`), а порожнє
- * значення в такій комірці поверне формулу. Позначка — словом (не лише кольором), пояснення — підказкою.
+ * ✎ D-461: the import review SAYS that the workbook value will land as manual instead of the formula (`replacesFormula`), and an empty
+ * value in such a cell will return the formula. The mark is a word (not only a colour), the explanation is a hint.
  *
- * ⚠ Відповідь прев'ю підмінено на рівні `fetch` (як `ImportPanelRounding.test.tsx`): предмет — показ готової
- * відповіді сервера.
+ * ⚠ The preview response is replaced at the `fetch` level (like `ImportPanelRounding.test.tsx`): the subject is showing a ready
+ * server response.
  */
 
 function mockPreview(preview: ImportPreview): void {
@@ -75,17 +75,17 @@ describe('ImportPanel: значення замість формули (D-461)', 
     const marks = [...document.querySelectorAll('[data-import-replaces-formula]')] as HTMLElement[];
     expect(marks.map((mark) => mark.getAttribute('data-import-replaces-formula'))).toEqual(['override', 'restore']);
 
-    // Словом, а не кольором; пояснення — підказкою.
+    // A word, not a colour; the explanation is a hint.
     expect(marks[0]!.textContent).toBe('⟦import.replacesFormula⟧');
     expect(marks[0]!.getAttribute('title')).toBe('⟦import.replacesFormulaHint⟧');
     expect(marks[1]!.textContent).toBe('⟦import.restoresFormula⟧');
     expect(marks[1]!.getAttribute('title')).toBe('⟦import.restoresFormulaHint⟧');
 
-    // Позначка стоїть у рядку своєї зміни.
+    // The mark stands in the row of its change.
     expect(marks[0]!.closest('tr')?.textContent).toContain('R1');
     expect(marks[1]!.closest('tr')?.textContent).toContain('R2');
 
-    // Заміна формули — не відмова: застосувати можна.
+    // A formula replacement is not a rejection: apply is possible.
     expect(screen.getByRole('button', { name: '⟦import.apply⟧' }).hasAttribute('disabled')).toBe(false);
   });
 });

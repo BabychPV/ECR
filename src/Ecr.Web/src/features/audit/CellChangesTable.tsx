@@ -15,15 +15,15 @@ import { formatDecimal, formatPeriodKey } from '@/shared/format';
 import './auditTable.css';
 
 /**
- * Таблиця журналу змін комірок у формі макета (`UI-38`, `docs/design/hybrid/screens-ops.js`
- * `/admin/audit`, вкладка «Data changes»): WHEN · WHO · DOCUMENT · CELL · WAS → BECOMES · ORIGIN · LATE.
+ * Cell change journal table in the mockup form (`UI-38`, `docs/design/hybrid/screens-ops.js`
+ * `/admin/audit`, «Data changes» tab): WHEN · WHO · DOCUMENT · CELL · WAS → BECOMES · ORIGIN · LATE.
  *
- * ⚠ Журнал читається як історія, а не як дамп: старе значення закреслене, нове — поруч за стрілкою,
- * для числа — Δ зі знаком (`screen-document.js`, колонка «Δ»); перше значення комірки позначене «new».
- * Джерело — піктограмою І словом (піктограма сама не читається ні оком новачка, ні читалкою).
+ * ⚠ The journal reads as a history, not a dump: the old value is struck through, the new one is next to it after an arrow,
+ * for a number — a signed Δ (`screen-document.js`, the «Δ» column); the first value of a cell is marked «new».
+ * The source — as an icon AND a word (an icon alone is read neither by a newcomer's eye nor by a screen reader).
  *
- * ⛔ Закреслення читалка не озвучує, тож «Was»/«Becomes» стоять у прихованому для ока тексті:
- * інакше «12 15» у комірці не відрізнити від «15 12».
+ * ⛔ A screen reader does not announce strikethrough, so «Was»/«Becomes» sit in text hidden from the eye:
+ * otherwise «12 15» in a cell cannot be told from «15 12».
  */
 
 export type CellChange = CellChangePage['items'][number];
@@ -31,8 +31,8 @@ export type CellChange = CellChangePage['items'][number];
 export { auditValueText, rowText };
 
 /**
- * Δ для показу: зі знаком «+» для зростання, мовою інтерфейсу; `null` — не число або немає «було».
- * Нульова різниця теж показується («0»): переписане те саме значення — факт, який журнал і фіксує.
+ * Δ for display: signed with «+» for growth, in the interface language; `null` — not a number or there is no «was».
+ * A zero difference is shown too («0»): an overwritten identical value is a fact, and the journal records it.
  */
 export function auditDeltaText(change: Pick<CellChange, 'oldValue' | 'newValue' | 'columnDataType'>): string | null {
   const type = change.columnDataType;
@@ -46,7 +46,7 @@ export function auditDeltaText(change: Pick<CellChange, 'oldValue' | 'newValue' 
   return delta.startsWith('-') || delta === '0' ? shown : `+${shown}`;
 }
 
-/** Документ: людська назва → бізнес-ключ → номер (документа вже немає). */
+/** Document: human name → business key → number (the document no longer exists). */
 function documentText(change: CellChange): string {
   const name = localized(change.documentNameL10n);
 
@@ -58,7 +58,7 @@ function documentText(change: CellChange): string {
   return t('audit.documentGone', { id: change.documentId });
 }
 
-/** Колонка: заголовок мовою інтерфейсу, код — поруч; без запису — номер. */
+/** Column: heading in the interface language, code next to it; with no record — the number. */
 function columnText(change: CellChange): string {
   const header = localized(change.columnHeaderL10n);
   const code = change.columnCode ?? null;
@@ -68,31 +68,31 @@ function columnText(change: CellChange): string {
   return code ?? t('audit.columnGone', { id: change.columnDefId });
 }
 
-/** Походження зміни: піктограма + слово макета (`ORIGIN_LABEL`/`ORIGIN_ICON`). */
+/** Change origin: icon + mockup word (`ORIGIN_LABEL`/`ORIGIN_ICON`). */
 const OriginIcons: Readonly<Record<string, string>> = {
   UserEdit: 'M4 20l4-1L19 8l-3-3L5 16z',
-  // ✎ D-442: правка погоджувача — олівець із галочкою: та сама правка людини, позначена погодженням.
+  // ✎ D-442: approver's edit — a pencil with a check mark: the same human edit, marked by the approval.
   ApproverEdit: 'M4 20l4-1L15 8l-3-3L1 16zM14 18l2.5 2.5L21 16',
   Import: 'M12 16V4M7 9l5-5 5 5M4 20h16',
-  // ✎ AN-114: імпорт, що свідомо перезаписав пізнішу чужу правку, — та сама
-  // стрілка імпорту, назва з каталогу каже решту.
+  // ✎ AN-114: an import that deliberately overwrote a later edit by someone else — the same
+  // import arrow, the catalog name says the rest.
   ImportOverwrite: 'M12 16V4M7 9l5-5 5 5M4 20h16',
   Recalculation: 'M18 7V5H6l7 7-7 7h12v-2',
   Migration:
     'M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3',
-  // ✎ D-461: ручне значення замість формули — олівець правки людини (причина стоїть поруч словами);
-  // повернення формули — знак перерахунку. Назва з каталогу каже решту.
+  // ✎ D-461: a manual value instead of a formula — the human edit pencil (the reason stands next to it in words);
+  // restoring the formula — the recalculation sign. The catalog name says the rest.
   FormulaOverride: 'M4 20l4-1L19 8l-3-3L5 16z',
   FormulaRestored: 'M18 7V5H6l7 7-7 7h12v-2',
-  // ✎ D-603: ручне значення замість PI — той самий олівець; повернення до PI — знак перерахунку.
+  // ✎ D-603: a manual value instead of PI — the same pencil; return to PI — the recalculation sign.
   SourceOverride: 'M4 20l4-1L19 8l-3-3L5 16z',
   SourceRestored: 'M18 7V5H6l7 7-7 7h12v-2',
-  // ✎ C-1 (D-475): помилка розрахунку — трикутник зі знаком оклику; усунення — галочка. Причина — у полі причини.
+  // ✎ C-1 (D-475): calculation error — a triangle with an exclamation mark; resolution — a check mark. The reason is in the reason field.
   CalcError: 'M12 3 2 21h20zM12 10v5M12 18v.5',
   CalcErrorResolved: 'M5 12l5 5 9-9',
 };
 
-/** Назва походження мовою інтерфейсу; невідоме серверу значення показується як є (журнал — доказ). */
+/** Origin name in the interface language; a value unknown to the server is shown as is (the journal is evidence). */
 export function originLabel(origin: string): string {
   return origin in OriginIcons ? t(`audit.originLabel.${origin}`) : origin;
 }
@@ -119,7 +119,7 @@ function Glyph({ d, size = 12 }: { readonly d: string; readonly size?: number })
   );
 }
 
-/** «Було → стало · Δ» (`ops-arrow` макета: моноширинно, старе закреслене й приглушене). */
+/** «Was → became · Δ» (`ops-arrow` of the mockup: monospaced, the old value struck through and muted). */
 function WasBecomes({ change }: { readonly change: CellChange }): JSX.Element {
   const first = change.oldValue === null || change.oldValue === undefined;
   const delta = auditDeltaText(change);
@@ -173,17 +173,17 @@ function Origin({ origin }: { readonly origin: string }): JSX.Element {
 const OverwritePath = 'M4 12a8 8 0 0 1 14-5.3M20 4v4h-4M20 12a8 8 0 0 1-14 5.3M4 20v-4h4';
 
 /**
- * ✎ D-447: «перезаписав чужу правку» — окремий прапорець журналу (`aud.CellChange.IsOverwrite`). Звичайний
- * перезапис і так видно з походження (`ImportOverwrite`), тож позначка — лише там, де походження інше
- * (правка погоджувача, `ApproverEdit`): двох однакових позначок в одному рядку не буває.
+ * ✎ D-447: «overwrote someone else's edit» — a separate journal flag (`aud.CellChange.IsOverwrite`). An ordinary
+ * overwrite is already visible from the origin (`ImportOverwrite`), so the marker is only where the origin is different
+ * (approver's edit, `ApproverEdit`): two identical markers never appear in one row.
  */
 export function showsOverwriteMark(change: Pick<CellChange, 'isOverwrite' | 'origin'>): boolean {
   return change.isOverwrite && change.origin !== 'ImportOverwrite';
 }
 
 /**
- * ✎ D-461: причина зміни (`reason`) — під походженням, коли вона є. Довга причина людини (до 1000 символів)
- * обрізається двома рядками; повний текст — у підказці. Слово «Причина» — прихованим текстом для читалки.
+ * ✎ D-461: the change reason (`reason`) — under the origin, when there is one. A long human reason (up to 1000 characters)
+ * is truncated to two lines; the full text is in the tooltip. The word «Reason» is hidden text for the screen reader.
  */
 function Reason({ reason }: { readonly reason: string | null | undefined }): ReactNode {
   const text = cellChangeReasonText(reason);
@@ -230,14 +230,14 @@ function OriginCell({ change }: { readonly change: CellChange }): JSX.Element {
 function Late({ change }: { readonly change: CellChange }): ReactNode {
   return (
     <Group gap="xs" wrap="nowrap">
-      {/* ⚠ Пізня правка — у пільговому строку після кінця періоду (`D-70`); пояснювати доводиться саме її. */}
+      {/* ⚠ Late edit — within the grace period after the period end (`D-70`); it is this one that needs explaining. */}
       {change.isLateEdit && (
         <Group gap="xs" wrap="nowrap" c="var(--ecr-warning)" fz="sm" fw={500} title={t('audit.lateHint')} data-audit-late="">
           <Glyph d={ClockPath} />
           <span>{t('audit.lateMark')}</span>
         </Group>
       )}
-      {/* ФВ-2.16 / D-239: правка за політикою Warn поза вікном доступу. */}
+      {/* ФВ-2.16 / D-239: an edit under the Warn policy outside the access window. */}
       {change.isOutOfWindow && (
         <Badge size="xs" color="statusWarning" variant="outline">
           {t('audit.outOfWindow')}
@@ -248,9 +248,9 @@ function Late({ change }: { readonly change: CellChange }): ReactNode {
 }
 
 /**
- * ⛔ Окремий `memo`-компонент: набір у полях фільтра перемальовує сторінку на кожну клавішу, і 100
- * рядків таблиці разом із нею давали затримку друку до 117 мс (`R-18`). Сторінка відповіді від React
- * Query стабільна за посиланням — таблиця малюється лише тоді, коли приходять нові дані.
+ * ⛔ A separate `memo` component: typing in the filter fields redraws the page on every key, and 100
+ * table rows along with it caused typing lag up to 117 ms (`R-18`). The response page from React
+ * Query is reference-stable — the table is redrawn only when new data arrives.
  */
 export const CellChangesTable = memo(function CellChangesTable({
   items,
@@ -258,7 +258,7 @@ export const CellChangesTable = memo(function CellChangesTable({
   onSort,
 }: {
   readonly items: readonly CellChange[];
-  /** Порядок видачі (серверний); заголовки «Changed at» і «By user» його перемикають через `onSort`. */
+  /** Server-side sort order; the «Changed at» and «By user» headings toggle it through `onSort`. */
   readonly sort?: AuditSort;
   readonly onSort?: (next: AuditSort) => void;
 }): JSX.Element {
@@ -287,12 +287,12 @@ export const CellChangesTable = memo(function CellChangesTable({
         {items.map((change, index) => (
           <Table.Tr key={`${change.documentId}:${change.rowKey}:${change.columnDefId}:${index}`}>
             <Table.Td data-audit-time-cell="">
-              {/* ⛔ Не сирий рядок: точне значення лишається в `dateTime`/`title`.
-                  ✎ P-1124-4: місцевий час читача, 24 год, одним рядком (`AuditChangedAt`). */}
+              {/* ⛔ Not the raw string: the exact value stays in `dateTime`/`title`.
+                  ✎ P-1124-4: the reader's local time, 24 h, on one line (`AuditChangedAt`). */}
               <Text span ff="monospace" fz="sm">
                 <AuditChangedAt value={change.changedAt} />
               </Text>
-              {/* НФ-8.9.6 / D-247: рядок із архіву аудиту — позначка джерела, значення й межі читання ті самі. */}
+              {/* НФ-8.9.6 / D-247: a row from the audit archive — source marker, value and read bounds are the same. */}
               {change.fromArchive && (
                 <Badge
                   ml="xs"
@@ -306,14 +306,14 @@ export const CellChangesTable = memo(function CellChangesTable({
                 </Badge>
               )}
             </Table.Td>
-            {/* ⛔ `R-18`: імена з сервера, а не «user 3». Номер — підказкою: фільтри стоять на ньому.
-                AN-115: перерахунок/інтеграція/міграція — «Система», хто запустив — у підказці. */}
+            {/* ⛔ `R-18`: names from the server, not «user 3». The number goes in the tooltip: filters rely on it.
+                AN-115: recalculation/integration/migration — «System», who launched it — in the tooltip. */}
             <Table.Td title={cellAuthorHint(change)} data-audit-author="">
               {cellAuthorName(change)}
             </Table.Td>
             <Table.Td>
-              {/* Макет: верхній рядок — комірка, нижній — документ (там «· sheet › table»: серверу
-                  бракує назв аркуша/таблиці, TODO-контракт BE-16 у листі UI-38). */}
+              {/* Mockup: the top line is the cell, the bottom one is the document (there «· sheet › table»: the server
+                  lacks sheet/table names, TODO contract BE-16 in the UI-38 letter). */}
               <TwoLine
                 title={`#${String(change.documentId)} · ${change.rowKey} · #${String(change.columnDefId)}`}
                 primary={`${rowText(change)} · ${columnText(change)}`}

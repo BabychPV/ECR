@@ -498,7 +498,7 @@ internal static class EntityFieldMapLifecycle
         => currentUser.UserId
            ?? throw new AccessDeniedException(
                ErrorCodes.Unauthorized,
-               "Потрібна автентифікація.",
+               "Authentication required.",
                new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.signInRequired" });
 
     /// <summary>DTO мапінгу для відповіді — та сама форма, що й на створенні.</summary>

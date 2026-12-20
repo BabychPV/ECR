@@ -4,16 +4,16 @@ import { Link } from 'react-router-dom';
 import { t } from '@/shared/i18n';
 import { consistencyFindingParams } from './consistencyFindingText';
 
-/** Посилання з знахідки на її місце. */
+/** Links from a finding to its place. */
 export interface FindingLink {
-  /** Куди. */
+  /** Where to. */
   readonly to: string;
 
-  /** Підпис мовою інтерфейсу. */
+  /** Label in the interface language. */
   readonly label: string;
 }
 
-/** Ціле додатне число з підстановки, інакше `null` (`—`, порожньо, сміття). */
+/** A positive integer from a substitution, otherwise `null` (`—`, empty, junk). */
 function positive(value: string | undefined): number | null {
   if (value === undefined || !/^\d+$/.test(value)) return null;
   const number = Number(value);
@@ -21,11 +21,11 @@ function positive(value: string | undefined): number | null {
 }
 
 /**
- * Посилання знахідки: документ за період і методологія — з підстановок конверта (`documentId` + `period`/`periodKey`,
- * `methodologyId`). Знахідка без них (структура шаблону, архів) — без посилань.
+ * Finding links: the document for the period and the methodology — from the envelope substitutions (`documentId` + `period`/`periodKey`,
+ * `methodologyId`). A finding without them (template structure, archive) — has no links.
  *
- * ⚠ Права тут не перевіряються: сторінка документа й методології самі відмовлять тому, хто їх не бачить; журнал
- * лише називає місце, яке вже стоїть у тексті знахідки.
+ * ⚠ Rights are not checked here: the document and methodology pages themselves refuse whoever cannot see them; the journal
+ * only names the place that is already in the finding text.
  */
 export function findingLinks(message: string): readonly FindingLink[] {
   const params = consistencyFindingParams(message);
@@ -52,7 +52,7 @@ export function findingLinks(message: string): readonly FindingLink[] {
   return links;
 }
 
-/** Посилання знахідки рядком; клік не відкриває шторку рядка. */
+/** A finding link as a row; a click does not open the row drawer. */
 export function FindingLinks({ message }: { readonly message: string }): JSX.Element | null {
   const links = findingLinks(message);
   if (links.length === 0) return null;

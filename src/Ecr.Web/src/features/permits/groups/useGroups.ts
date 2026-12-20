@@ -12,30 +12,30 @@ import {
   type UpdatePermitGroupRequest,
 } from './groupsApi';
 
-/** Ключі кешу екрана «Groups». Власні, щоб не чіпати спільний `queryKeys.ts`. */
+/** Cache keys of the «Groups» screen. Own, so as not to touch the shared `queryKeys.ts`. */
 export const groupsKeys = {
   all: ['permits', 'groups'] as const,
   list: ['permits', 'groups', 'list'] as const,
 };
 
-/** Перелік груп: ОДИН запит (`GET /permit-groups`), у відповіді вже склад і токен кожної. */
+/** Group list: ONE request (`GET /permit-groups`), the response already has the composition and token of each. */
 export function usePermitGroups() {
   return useQuery<PermitGroupDto[]>({ queryKey: groupsKeys.list, queryFn: listPermitGroups });
 }
 
-/** Скидає перелік груп і цілі Lookup шаблону: склад, назва, опис та активність групи видимі в обох. */
+/** Resets the group list and the template's Lookup targets: composition, name, description and group activity are visible in both. */
 function useInvalidateGroups(): (code?: string) => Promise<void> {
   const client = useQueryClient();
 
   return async (code) => {
     await Promise.all([
-      // Піклер групи (записи `PRMG_<код>`, свіжість 5 хв): склад змінився - відкритий документ не має показувати старий.
+      // Group picker (records `PRMG_<code>`, freshness 5 min): the composition changed - an open document must not show the old one.
       ...(code === undefined ? [] : [client.invalidateQueries({ queryKey: queryKeys.registries.entries(`PRMG_${code}`) })]),
       client.invalidateQueries({ queryKey: groupsKeys.all }),
-      // Цілі Lookup (шапки + групи) читає `lookupTargetsQuery`: назва, опис і активність групи видимі й там.
+      // Lookup targets (headers + groups) are read by `lookupTargetsQuery`: the group name, description and activity are visible there too.
       client.invalidateQueries({ queryKey: queryKeys.registries.lookupTargets() }),
-      // «Unlisted» поточна ціль (`GET /registries/by-id/{id}`, свіжість 5 хв): назва/опис/активність групи змінились -
-      // відкрите поле шапки чи колонки не має показувати старі. Префікс - усі id (група в запиті може бути будь-яка).
+      // «Unlisted» current target (`GET /registries/by-id/{id}`, freshness 5 min): the group name/description/activity changed -
+      // an open header or column field must not show the old ones. Prefix - all ids (the group in the request may be any).
       client.invalidateQueries({ queryKey: ['registries', 'target'] }),
     ]);
   };

@@ -64,6 +64,10 @@ public sealed partial class MethodologyScriptEndToEndTests
         await SaveTextAsync(u.Author, a, $"rows from {s.TableCode};\noutput OUT_A : t = row.{s.ValueColumn} * 2;").ConfigureAwait(true);
         await AddGoldenAsync(u.Author, a, s, rowIndex: 0, value: 10m, extra: [], expected: """{"OUT_A":20}""").ConfigureAwait(true);
         await PublishAsync(u.Publisher, a).ConfigureAwait(true);
+
+        // Template batch AC-3 (D-NEW): the publish queues the recalculation of the version's range for this document — let it
+        // finish first, so every job checked below is one this test's own steps caused.
+        await DrainDocumentJobsAsync(app, u.Worker, s).ConfigureAwait(true);
         await RecalculateAsync(app, u.Worker, s).ConfigureAwait(true);
         Assert.Equal(20m, await SliceValueAsync(u.Worker, s, 0, "OUT_A").ConfigureAwait(true));
 
@@ -100,6 +104,15 @@ public sealed partial class MethodologyScriptEndToEndTests
                .ConfigureAwait(true))
         {
             Assert.Equal(HttpStatusCode.OK, validated.StatusCode);
+        }
+
+        // Template batch AC-3: the publish above recalculated its range, the other month included (it was open then) — the edit
+        // must add no run of it, so the count is taken right before the edit.
+        int otherRunsBefore;
+        await using (var db = s.Builder.CreateContext())
+        {
+            otherRunsBefore = await db.CalculationRuns.AsNoTracking()
+                .CountAsync(r => r.DocumentId == s.Document.DocumentId && r.PeriodKey == other).ConfigureAwait(true);
         }
 
         var editedAt = DateTime.UtcNow;
@@ -157,8 +170,8 @@ public sealed partial class MethodologyScriptEndToEndTests
             Assert.Contains(details, d => d.Contains("ClosedPeriod", StringComparison.Ordinal)
                                           && d.Contains(s.PeriodKey.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal));
 
-            // Інший закритий місяць того самого документа не рахувався.
-            Assert.Equal(0, await db.CalculationRuns.AsNoTracking()
+            // Інший закритий місяць того самого документа не рахувався (правкою: жодного нового прогону).
+            Assert.Equal(otherRunsBefore, await db.CalculationRuns.AsNoTracking()
                 .CountAsync(r => r.DocumentId == s.Document.DocumentId && r.PeriodKey == other).ConfigureAwait(true));
         }
 
@@ -173,6 +186,40 @@ public sealed partial class MethodologyScriptEndToEndTests
         Assert.False(status.GetProperty("resultsStale").GetBoolean(), status.ToString());
         Assert.Empty(status.GetProperty("activeJobs").EnumerateArray());
         Assert.Equal(JsonValueKind.Null, status.GetProperty("lastFailure").ValueKind);
+    }
+
+    /// <summary>
+    /// Waits until no recalculation job of the stand's document is queued or running — by the same view the test asserts at
+    /// its end (calc-status activeJobs: it also lists the debounced per-period cascade jobs of the Quartz queue, whose rows
+    /// carry the target in the job id, not in TargetKey) and by the job rows of the document.
+    /// </summary>
+    private static async Task DrainDocumentJobsAsync(EcrApiFactory app, HttpClient reader, Stand s)
+    {
+        var prefix = $"IRecalculationJob~doc{s.Document.DocumentId.ToString(CultureInfo.InvariantCulture)}-";
+        var until = DateTime.UtcNow + Deadline;
+        while (true)
+        {
+            var status = await JsonAsync(
+                await reader.GetAsync(new Uri(
+                    $"/api/v1/documents/{s.Document.DocumentId}/calc-status?periodKey={s.PeriodKey}", UriKind.Relative)).ConfigureAwait(false),
+                HttpStatusCode.OK).ConfigureAwait(false);
+            var active = status.GetProperty("activeJobs").EnumerateArray().Select(j => j.GetProperty("jobId").GetString()).ToList();
+            await using var db = s.Builder.CreateContext();
+            var live = await db.JobProgresses.AsNoTracking()
+                .Where(p => (p.TargetKey!.StartsWith(prefix) || p.JobId.StartsWith(prefix))
+                            && (p.State == "Queued" || p.State == "Running"))
+                .Select(p => p.JobId)
+                .ToListAsync().ConfigureAwait(false);
+            if (active.Count == 0 && live.Count == 0)
+            {
+                return;
+            }
+
+            Assert.True(
+                DateTime.UtcNow < until,
+                $"Jobs of the document did not finish: {string.Join(", ", active.Concat(live).Distinct())}\n{app.ErrorsText}");
+            await Task.Delay(200).ConfigureAwait(false);
+        }
     }
 
     private static async Task<List<(string State, int? CreatedBy)>> AutoJobsAsync(Stand s, int periodKey)

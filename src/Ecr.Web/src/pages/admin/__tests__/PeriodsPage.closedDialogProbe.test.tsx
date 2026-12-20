@@ -6,12 +6,12 @@ import { holdWrites, renderKeepMounted } from '@/test/closedDialogProbe';
 import { gateReads, probeThreeWindows } from '@/test/stillOpenProbe';
 
 /**
- * B149, група «null-захист в обробнику»: «Reopen period», що закрився (ще в DOM) або ще чекає перечитування,
- * не відкриває період удруге.
+ * B149, group "null guard in the handler": a "Reopen period" that has closed (still in the DOM) or is still waiting for a re-read
+ * does not reopen the period a second time.
  *
- * Зонд на СПРАВЖНІЙ сторінці (власник): вікно 2 — `await refresh()` (проєкти, потім календар), діалог
- * відкритий, `loading={reopenPeriod.isPending}` (вимкнена); вікно 3 — `reopening === null` → обробник нічого
- * не шле (причина в стані лишається, тож кнопка НЕ вимкнена — тримає саме null-захист). ЗАКРИТО, один
+ * Probe on the REAL page (owner): window 2 — `await refresh()` (projects, then the calendar), the dialog
+ * is open, `loading={reopenPeriod.isPending}` (disabled); window 3 — `reopening === null` → the handler sends nothing
+ * (the reason stays in the state, so the button is NOT disabled — exactly the null guard holds). CLOSED, one
  * `POST /api/v1/periods/42/reopen`.
  */
 

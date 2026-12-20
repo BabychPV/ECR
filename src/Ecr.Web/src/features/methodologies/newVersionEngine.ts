@@ -1,29 +1,29 @@
 import type { MethodologyDraftVersionDto } from '@/api/types';
 
 /**
- * Версії методології на екрані після виведення формульного рушія з інтерфейсу.
+ * Methodology versions on screen after the formula engine was removed from the interface.
  *
- * ✎ 24.11, рішення людини: «має бути тільки наш новий редактор». Робочі версії — лише версії-скрипти: їх показує
- * таблиця версій, їх відкриває редактор скрипта, лише вони бувають джерелом копії. Версії формульного рушія лишаються
- * лише в базі (на них посилаються минулі прогони) — в інтерфейсі їх немає.
+ * ✎ 24.11, human decision: "there must be only our new editor". Working versions are only script versions: they are shown by
+ * the versions table, opened by the script editor, and only they can be a copy source. Formula engine versions remain
+ * only in the database (past runs refer to them) — they are not in the interface.
  *
- * ⛔ Нова версія — завжди `Script`, і клієнт шле рушій явно: пропущений рушій сервер колись читав як `Formulas`.
+ * ⛔ A new version is always `Script`, and the client sends the engine explicitly: a missing engine the server once read as `Formulas`.
  */
 export const NewVersionEngine = 'Script' as const;
 
 type VersionFacts = Pick<MethodologyDraftVersionDto, 'id' | 'engine' | 'status' | 'effectiveFrom'>;
 
-/** Версія-скрипт: «Відкрити» веде в редактор скрипта. */
+/** A script version: "Open" leads to the script editor. */
 export function opensScriptEditor(version: Pick<MethodologyDraftVersionDto, 'engine'> | undefined): boolean {
   return version?.engine === 'Script';
 }
 
-/** Робочі версії — лише скрипти, у тому самому порядку, що й у переліку сервера. */
+/** Working versions are only scripts, in the same order as in the server list. */
 export function scriptVersions<T extends VersionFacts>(versions: readonly T[]): T[] {
   return versions.filter((version) => opensScriptEditor(version));
 }
 
-/** Сьогоднішня дата `YYYY-MM-DD` за місцевим часом — у тій самій формі, що `effectiveFrom` контракту. */
+/** Today's date `YYYY-MM-DD` in local time — in the same form as the contract's `effectiveFrom`. */
 export function todayIso(now: Date = new Date()): string {
   const month = String(now.getMonth() + 1).padStart(2, '0');
   const day = String(now.getDate()).padStart(2, '0');
@@ -32,8 +32,8 @@ export function todayIso(now: Date = new Date()): string {
 }
 
 /**
- * Поточна версія-скрипт: та, якою рахують сьогодні (опублікована з найпізнішою `effectiveFrom` ≤ сьогодні); якщо такої
- * немає — найновіша чернетка-скрипт; інакше — найновіша версія-скрипт. Формульна версія поточною не буває ніколи.
+ * Current script version: the one used for calculation today (published with the latest `effectiveFrom` ≤ today); if there is
+ * none — the newest script draft; otherwise — the newest script version. A formula version is never current.
  */
 export function currentScriptVersion<T extends VersionFacts>(versions: readonly T[], today: string): T | undefined {
   const scripts = scriptVersions(versions);
@@ -52,8 +52,8 @@ export function currentScriptVersion<T extends VersionFacts>(versions: readonly 
 }
 
 /**
- * Версія, режими якої показує форма: найновіша чернетка-скрипт (її режими можна правити), а без неї — поточна версія
- * (на читання). Формульна — ніколи.
+ * The version whose modes the form shows: the newest script draft (its modes can be edited), and without one — the current version
+ * (read-only). A formula one — never.
  */
 export function modesVersion<T extends VersionFacts>(versions: readonly T[], current: T | undefined): T | undefined {
   const draft = scriptVersions(versions)

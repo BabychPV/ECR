@@ -1,12 +1,12 @@
 /**
- * ✎ g3 (макет `projects-documents-1108.html`, `.ms` / `CELL`): стан клітинки смуги 12 місяців — ОДНЕ з п'яти
- * значень легенди (Open · Submitted · Approved · Locked · Not open yet) плюс «Returned» для повернутого.
+ * ✎ g3 (mockup `projects-documents-1108.html`, `.ms` / `CELL`): the state of a 12-month strip cell — ONE of five
+ * legend values (Open · Submitted · Approved · Locked · Not open yet) plus "Returned" for a returned one.
  *
- * ⛔ Корінь дефекту «смуга малює лише порожні рамки»: клітинка брала тільки стан ПОГОДЖЕННЯ документа за місяць
- * (`periodStates`), а в ньому відкритий, заблокований і ще не відкритий місяць — однаково `Draft` (сервер віддає
- * `Scheduled`-місяці як `Draft`), і `Draft` має той самий тон, що й `Approved`. Тож у році, де майже все — чернетки,
- * 12 клітинок рядка виглядали однаково й нічого не казали. Тепер неподаний місяць бере стан ПЕРІОДУ з календаря
- * проєкту (`GET /projects/{id}/periods`): відкритий, заблокований чи ще не відкритий.
+ * ⛔ Root of the defect "the strip draws only empty frames": a cell took only the document's APPROVAL state for the month
+ * (`periodStates`), and in it an open, locked and not-yet-open month are all `Draft` (the server returns
+ * `Scheduled` months as `Draft`), and `Draft` has the same tone as `Approved`. So in a year where almost everything is drafts,
+ * the 12 cells of a row looked identical and told nothing. Now an unsubmitted month takes the PERIOD state from the project
+ * calendar (`GET /projects/{id}/periods`): open, locked or not yet open.
  */
 export type StripCell =
   | 'open'
@@ -21,27 +21,27 @@ export type StripCell =
   | 'unknown';
 
 /**
- * Стан клітинки з (стан погодження документа за місяць, стан періоду проєкту, чи діє виняток «місяць відкрито для
- * ЦЬОГО документа»).
+ * Cell state from (the document's approval state for the month, the project period state, whether the exception "month opened for
+ * THIS document" applies).
  *
- * ✎ 10.11 (слово людини): закритий місяць, відкритий для одного документа (`reopenedPeriods` рядка переліку), — стан
- * «reopened» лише в рядку цього документа; решта документів місяця лишаються «locked». Стан погодження документа
- * (подано / затверджено / повернуто) важливіший: виняток лише замінює стан ПЕРІОДУ.
+ * ✎ 10.11 (human's word): a closed month opened for one document (`reopenedPeriods` of the list row) — the state
+ * "reopened" only in this document's row; the other documents of the month stay "locked". The document's approval state
+ * (submitted / approved / returned) is more important: the exception only replaces the PERIOD state.
  */
 export function stripCell(documentState: string | null, periodState: string | null, reopened = false): StripCell {
   if (documentState === 'Approved') return 'approved';
   if (documentState === 'Submitted' || documentState === 'PartlySubmitted') return 'submitted';
   if (documentState === 'Rejected') return 'returned';
   if (reopened) return 'reopened';
-  // ✎ B147 (B75): версія шаблону за місяць без подання й затвердження — «без погодження», а не стан періоду (чернетка
-  // такого місяця нічого не каже). Виняток «відкрито для документа» важить більше: він про те, чи можна вводити.
+  // ✎ B147 (B75): a template version for a month without submission and approval — "no approval", not the period state (a draft
+  // of such a month says nothing). The exception "opened for the document" weighs more: it is about whether input is possible.
   if (documentState === 'NoApproval') return 'noApproval';
 
   switch (periodState) {
     case 'Open':
       return 'open';
-    // ✎ F13 g3 (09.11): Grace — окремий стан «Late (flagged)», як на вкладці Periods (перевідкритий місяць — теж
-    // Grace); доти смуга казала «Open», а Periods — «Late».
+    // ✎ F13 g3 (09.11): Grace — a separate state "Late (flagged)", as on the Periods tab (a reopened month is also
+    // Grace); before, the strip said "Open" while Periods said "Late".
     case 'Grace':
       return 'late';
     case 'Closed':
@@ -54,8 +54,8 @@ export function stripCell(documentState: string | null, periodState: string | nu
 }
 
 /**
- * Порядок легенди — як у макеті (O, S, A, L, N), «Late» одразу за «Open», ✎ 10.11 «Reopened for this document» одразу за
- * «Locked» і «Returned» наприкінці.
+ * Legend order — as in the mockup (O, S, A, L, N), "Late" right after "Open", ✎ 10.11 "Reopened for this document" right after
+ * "Locked" and "Returned" at the end.
  */
 export const StripLegend: readonly StripCell[] = [
   'open',
@@ -66,6 +66,6 @@ export const StripLegend: readonly StripCell[] = [
   'reopened',
   'notOpen',
   'returned',
-  // ✎ B147: «без погодження» — останнім, поза станами погодження.
+  // ✎ B147: "no approval" — last, outside the approval states.
   'noApproval',
 ];

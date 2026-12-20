@@ -7,7 +7,7 @@ export interface NoticeAction {
   readonly label: string;
   readonly run: () => void;
   readonly testId?: string;
-  /** Клавіша дії для читалки (`aria-keyshortcuts`), напр. `F8`. */
+  /** Action key for the screen reader (`aria-keyshortcuts`), e.g. `F8`. */
   readonly keys?: string;
 }
 
@@ -17,13 +17,13 @@ interface NoticeRowProps {
   readonly actions?: readonly NoticeAction[];
   readonly onDismiss?: () => void;
   readonly testId?: string;
-  /** Додаткові `data-*` рядка (тести й інструменти: стан, таблиці). */
+  /** Extra `data-*` of the row (tests and tools: state, tables). */
   readonly data?: Readonly<Record<`data-${string}`, string>>;
 }
 
 /**
- * ✎ DOCUX L7: ОДИН рядок повідомлення (32 px): знак тону, текст (обрізається, повністю — у підказці), головна дія,
- * хрестик, якщо повідомлення можна закрити. Колір — лише разом із знаком і словом (`!` / `i`).
+ * ✎ DOCUX L7: ONE notice row (32 px): a tone sign, text (truncated, in full — in the hint), the main action,
+ * a cross if the notice can be dismissed. Colour — only together with the sign and the word (`!` / `i`).
  */
 export function NoticeRow({ tone, text, actions = [], onDismiss, testId, data }: NoticeRowProps): JSX.Element {
   return (

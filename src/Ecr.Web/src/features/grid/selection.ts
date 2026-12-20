@@ -1,33 +1,33 @@
 /**
- * Поточне виділення RevoGrid — у термінах індексів зрізу (аудит §10.1).
+ * Current RevoGrid selection - in terms of slice indices (audit §10.1).
  *
- * ⛔ Модуль існує тому, що до аудиту виділення НЕ ЧИТАВ ніхто: `onPaste`
- * передавав у `planPaste` жорстко закодований якір `{ rowIndex: 0, columnIndex:
- * 0 }`, а `onCopy` серіалізував `data.rows.map(...)` — усю таблицю. Оператор
- * клацав рядок 50, колонку «C3», вставляв блок з Excel — і значення лягали з
- * рядка 1, колонки 1, мовчки перезаписуючи чужі, уже коректні дані; Ctrl+C
- * після виділення двох комірок віддавав у буфер тисячі.
+ * ⛔ The module exists because before the audit NOBODY READ the selection: `onPaste`
+ * passed a hard-coded anchor `{ rowIndex: 0, columnIndex:
+ * 0 }` to `planPaste`, and `onCopy` serialized `data.rows.map(...)` - the whole table. An operator
+ * would click row 50, column "C3", paste a block from Excel - and the values landed from
+ * row 1, column 1, silently overwriting other, already correct data; Ctrl+C
+ * after selecting two cells put thousands into the clipboard.
  *
- * ⛔ Слухачі DOM, а не пропси React, і це не стиль. `focuscell` і `setrange`
- * оголошені на `revogr-overlay-selection` — компоненті ВСЕРЕДИНІ тіньового
- * дерева `revo-grid`, — тож у типах кореневого елемента (`JSX.RevoGrid`,
- * звідки React-обгортка бере свої пропси) відповідних `onFocuscell`/`onSetrange`
- * НЕМАЄ взагалі. Обидві події оголошені `bubbles: true, composed: true`
- * (перевірено в `@revolist/revogrid/dist/collection/.../revogr-overlay-selection.js`),
- * тобто виходять із тіньового дерева і доходять до нашого контейнера — тим
- * самим шляхом, яким уже працює нормалізація Enter (`keyboardCompat.ts`).
+ * ⛔ DOM listeners, not React props, and this is not a style choice. `focuscell` and `setrange`
+ * are declared on `revogr-overlay-selection` - a component INSIDE the shadow
+ * tree of `revo-grid` - so the root element types (`JSX.RevoGrid`,
+ * where the React wrapper takes its props from) have no `onFocuscell`/`onSetrange`
+ * at all. Both events are declared `bubbles: true, composed: true`
+ * (verified in `@revolist/revogrid/dist/collection/.../revogr-overlay-selection.js`),
+ * i.e. they leave the shadow tree and reach our container - by the same
+ * path that already works for Enter normalization (`keyboardCompat.ts`).
  *
- * ⛔ І синхронно. `getFocused()`/`getSelectedRange()` кореневого елемента
- * віддають ОБІЦЯНКИ, а `onCopy` не може чекати: після завершення обробника
- * `event.clipboardData` більше не приймає запис. Тому виділення відслідковується
- * наперед, а не питається в момент копіювання.
+ * ⛔ And synchronously. `getFocused()`/`getSelectedRange()` of the root element
+ * return PROMISES, and `onCopy` cannot wait: after the handler finishes
+ * `event.clipboardData` no longer accepts writes. So the selection is tracked
+ * ahead of time rather than queried at copy time.
  *
- * ⚠ Чистий модуль поруч із `clipboard.ts`/`undo.ts` і з тієї самої причини:
- * розбір події можна перевірити без DOM веб-компонента, а логіку, схована в
- * колбеку RevoGrid, перевірялася б лише через нього — тобто ніколи.
+ * ⚠ A pure module next to `clipboard.ts`/`undo.ts` and for the same reason:
+ * event parsing can be tested without the web component's DOM, while logic hidden in a
+ * RevoGrid callback would be testable only through it - i.e. never.
  */
 
-/** Прямокутник виділення в індексах зрізу; межі включні. */
+/** Selection rectangle in slice indices; bounds are inclusive. */
 interface SelectionRange {
   readonly fromRow: number;
   readonly toRow: number;
@@ -35,56 +35,56 @@ interface SelectionRange {
   readonly toColumn: number;
 }
 
-/** Що саме зараз обрано в сітці. */
+/** What is currently selected in the grid. */
 export interface GridSelection {
   /**
-   * Якірна комірка — та, від якої розкладається вставка.
+   * Anchor cell - the one paste is laid out from.
    *
-   * ⛔ Це ВЕРХНІЙ ЛІВИЙ кут виділення, а не комірка фокуса, і різниця
-   * видима: виділяючи мишею (чи Shift+↑) знизу вгору, оператор лишає фокус у
-   * комірці, з якої ПОЧАВ, тобто в нижньому кінці діапазону. Вставити від неї
-   * означало б піти вниз від видимого виділення — не туди, куди вказує
-   * позначене на екрані. Excel вставляє від кута; тут так само.
+   * ⛔ This is the TOP-LEFT corner of the selection, not the focus cell, and the difference is
+   * visible: when selecting with the mouse (or Shift+↑) bottom to top, the operator leaves focus in
+   * the cell they STARTED from, i.e. at the bottom end of the range. Pasting from it
+   * would go down from the visible selection - not where the highlight
+   * on screen points. Excel pastes from the corner; so do we.
    */
   readonly anchor: { readonly rowIndex: number; readonly columnIndex: number };
 
-  /** Виділений прямокутник; для однієї комірки — вироджений у неї. */
+  /** Selected rectangle; for a single cell - degenerate to it. */
   readonly range: SelectionRange;
 }
 
-/** Якір за замовчуванням: кут таблиці. */
+/** Default anchor: the table corner. */
 export const TableCornerAnchor = { rowIndex: 0, columnIndex: 0 } as const;
 
-/** Ціле невід'ємне число або `null`. */
+/** Non-negative integer or `null`. */
 function indexOf(value: unknown): number | null {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : null;
 }
 
 /**
- * Чи стосується подія ЗВИЧАЙНОГО тіла таблиці.
+ * Whether the event concerns the REGULAR table body.
  *
- * ⛔ Індекси в подіях закріплених рядків/колонок відлічуються від СВОЄЇ
- * секції, не від зрізу. Ця сітка закріплень не використовує, але прийняти
- * таку подію як звичайну означало б записати вставку в рядок з тим самим
- * номером у зовсім іншій секції — саме той клас дефекту, який §10.1 і
- * описує, лише глибше.
+ * ⛔ Indices in pinned row/column events are counted from their OWN
+ * section, not from the slice. This grid does not use pins, but accepting
+ * such an event as a regular one would write the paste into the row with the same
+ * number in a completely different section - exactly the class of defect §10.1
+ * describes, only deeper.
  */
 function isMainRowViewport(detail: { rowType?: unknown }): boolean {
   return detail.rowType === undefined || detail.rowType === 'rgRow';
 }
 
 /**
- * Індекс колонки в `x` події -> ГЛОБАЛЬНИЙ індекс колонки сітки.
+ * Column index in the event's `x` -> GLOBAL grid column index.
  *
- * ⛔ Закріплені колонки (`pin: 'colPinStart'`, `frozenColumns.ts`) живуть у власному в'юпорті, і `x`
- * події відлічується від ПОЧАТКУ ЦЬОГО в'юпорту: `colPinStart` -> `x`, `rgCol` -> `x + pinnedStart`
- * (закріплені колонки - перші, тож прокручувана частина починається після них). Без зсуву клік по
- * третій прокручуваній колонці при двох закріплених вказував би на першу - і вставка лягала б у
- * колонки лівіше за видимі.
+ * ⛔ Pinned columns (`pin: 'colPinStart'`, `frozenColumns.ts`) live in their own viewport, and the event's `x`
+ * is counted from the START OF THAT viewport: `colPinStart` -> `x`, `rgCol` -> `x + pinnedStart`
+ * (pinned columns come first, so the scrollable part starts after them). Without the shift a click on the
+ * third scrollable column with two pinned would point at the first - and the paste would land in
+ * columns left of the visible ones.
  *
- * ⚠ `colPinEnd` не використовується: подія з нього - `null`, як і раніше.
+ * ⚠ `colPinEnd` is not used: an event from it is `null`, as before.
  *
- * @returns `null`, якщо в'юпорт не підтримується або `x` не індекс.
+ * @returns `null` if the viewport is unsupported or `x` is not an index.
  */
 export function globalColumnOf(colType: unknown, x: unknown, pinnedStart: number): number | null {
   const index = indexOf(x);
@@ -95,7 +95,7 @@ export function globalColumnOf(colType: unknown, x: unknown, pinnedStart: number
   return null;
 }
 
-/** Куди йти за глобальним індексом колонки: в'юпорт і `x` усередині нього. */
+/** Where to go for a global column index: the viewport and `x` inside it. */
 export function viewportOfColumn(
   globalColumn: number,
   pinnedStart: number,
@@ -108,11 +108,11 @@ export function viewportOfColumn(
 }
 
 /**
- * В'юпорт колонок, з якого прийшла подія, за її шляхом у DOM (`colPinStart`/`rgCol`/`colPinEnd`).
+ * The column viewport the event came from, by its DOM path (`colPinStart`/`rgCol`/`colPinEnd`).
  *
- * ⚠ `setrange` не несе `colType`, зате випромінюється з `revogr-overlay-selection` ВСЕРЕДИНІ
- * `revogr-viewport-scroll.<colType>`. `null` - шлях недоступний (закрите тіньове дерево) або
- * не містить в'юпорту; тоді трекер бере в'юпорт останнього `focuscell`.
+ * ⚠ `setrange` does not carry `colType`, but is emitted from `revogr-overlay-selection` INSIDE
+ * `revogr-viewport-scroll.<colType>`. `null` - the path is unavailable (closed shadow tree) or
+ * contains no viewport; then the tracker takes the viewport of the last `focuscell`.
  */
 export function viewportOfEvent(event: Event): 'colPinStart' | 'rgCol' | 'colPinEnd' | null {
   for (const node of event.composedPath()) {
@@ -126,7 +126,7 @@ export function viewportOfEvent(event: Event): 'colPinStart' | 'rgCol' | 'colPin
   return null;
 }
 
-/** Нормалізує пару кутів у прямокутник із включними межами. */
+/** Normalizes a pair of corners into a rectangle with inclusive bounds. */
 function rangeOf(x: number, y: number, x1: number, y1: number): SelectionRange {
   return {
     fromRow: Math.min(y, y1),
@@ -137,9 +137,9 @@ function rangeOf(x: number, y: number, x1: number, y1: number): SelectionRange {
 }
 
 /**
- * Розбирає `detail` події `focuscell` (`ApplyFocusEvent & FocusRenderEvent`).
+ * Parses the `detail` of a `focuscell` event (`ApplyFocusEvent & FocusRenderEvent`).
  *
- * @returns `null`, якщо подія не про тіло таблиці або не несе координат.
+ * @returns `null` if the event is not about the table body or carries no coordinates.
  */
 export function selectionOfFocusEvent(detail: unknown, pinnedStart = 0): GridSelection | null {
   if (typeof detail !== 'object' || detail === null) return null;
@@ -157,9 +157,9 @@ export function selectionOfFocusEvent(detail: unknown, pinnedStart = 0): GridSel
   const y = indexOf(event.focus?.y);
   if (x === null || y === null) return null;
 
-  // ⚠ `end` — протилежний кут виділення; його може не бути (звичайний клік),
-  // і тоді діапазон вироджується у саму комірку. Діапазон RevoGrid не перетинає межу
-  // в'юпортів (в кожного в'юпорту своє виділення), тож `end` - у тому ж в'юпорті, що й `focus`.
+  // ⚠ `end` is the opposite corner of the selection; it may be missing (a plain click),
+  // and then the range degenerates into the cell itself. A RevoGrid range does not cross the viewport
+  // boundary (each viewport has its own selection), so `end` is in the same viewport as `focus`.
   const x1 = globalColumnOf(event.colType, event.end?.x, pinnedStart) ?? x;
   const y1 = indexOf(event.end?.y) ?? y;
   const range = rangeOf(x, y, x1, y1);
@@ -168,12 +168,12 @@ export function selectionOfFocusEvent(detail: unknown, pinnedStart = 0): GridSel
 }
 
 /**
- * Розбирає `detail` події `setrange` (`RangeArea & { type }`).
+ * Parses the `detail` of a `setrange` event (`RangeArea & { type }`).
  *
- * ⚠ `detail` НЕ несе `colType` (лише `type` - тип РЯДКІВ), тож в'юпорт передається окремо: трекер
- * бере його з шляху події (`viewportOfEvent`).
+ * ⚠ `detail` does NOT carry `colType` (only `type` - the ROW type), so the viewport is passed separately: the tracker
+ * takes it from the event path (`viewportOfEvent`).
  *
- * @returns `null`, якщо подія не несе повного прямокутника.
+ * @returns `null` if the event does not carry a full rectangle.
  */
 export function selectionOfRangeEvent(
   detail: unknown,
@@ -192,26 +192,26 @@ export function selectionOfRangeEvent(
 
   const range = rangeOf(x, y, x1, y1);
 
-  // ⚠ Якір — кут прямокутника: далі вставка розкладається саме від нього, і
-  // «вставити у виділене» має починатися там, де виділене починається.
+  // ⚠ The anchor is the rectangle's corner: paste is laid out from it, and
+  // "paste into the selection" must start where the selection starts.
   return { anchor: { rowIndex: range.fromRow, columnIndex: range.fromColumn }, range };
 }
 
 /**
- * Підписується на події виділення сітки в межах контейнера.
+ * Subscribes to the grid's selection events within the container.
  *
- * @param node Контейнер, у якому живе `<RevoGrid>`.
- * @param report Викликається на кожну зміну виділення.
- * @param pinnedStart Скільки колонок закріплено зліва НА МОМЕНТ події (читається щоразу: вибір
- * користувача змінюється, а слухачі ставляться один раз).
- * @returns Відписка.
+ * @param node Container that hosts `<RevoGrid>`.
+ * @param report Called on every selection change.
+ * @param pinnedStart How many columns are pinned on the left AT THE TIME OF THE EVENT (read each time: the user's
+ * choice changes, while listeners are attached once).
+ * @returns Unsubscribe.
  */
 export function trackSelection(
   node: HTMLElement,
   report: (selection: GridSelection) => void,
   pinnedStart: () => number = () => 0,
 ): () => void {
-  // Останній в'юпорт, у якому був фокус: запасний, якщо шлях події `setrange` його не назвав.
+  // Last viewport that had focus: a fallback if the `setrange` event path did not name one. */
   let lastColType: unknown = 'rgCol';
 
   const onFocus = (event: Event): void => {
@@ -238,19 +238,19 @@ export function trackSelection(
 }
 
 /**
- * Комірка, у якій ЗАРАЗ фокус, — у термінах індексів того, що отримала сітка
- * (`UI-08`, рядок формули).
+ * The cell that has focus RIGHT NOW - in terms of indices of what the grid received
+ * (`UI-08`, formula bar).
  *
- * ⛔ Це не `GridSelection.anchor`. Якір — верхній лівий кут виділення, бо від
- * нього розкладається вставка; рядок формули ж показує АКТИВНУ комірку, як в
- * Excel. Виділяючи Shift+↑ знизу вгору, оператор лишає фокус у нижньому кінці
- * діапазону — якір там указує на іншу комірку, і рядок формули показував би
- * вираз не тієї колонки, у якій стоїть курсор.
+ * ⛔ This is not `GridSelection.anchor`. The anchor is the top-left corner of the selection, because paste
+ * is laid out from it; the formula bar, however, shows the ACTIVE cell, as in
+ * Excel. When selecting with Shift+↑ bottom to top, the operator leaves focus at the bottom end of the
+ * range - the anchor points to a different cell there, and the formula bar would show the
+ * expression of a column other than the one the cursor is in.
  *
- * ⚠ `columnIndex` — індекс серед колонок, які ОТРИМАЛА сітка, а не серед
- * `slice.columns`: коли є колонка підпису рядка, вона перша й зсуває решту на
- * одиницю. Зіставлення індексу з колонкою зрізу робить `formulaBar.ts` за
- * самим масивом `ColumnRegular[]`, а не арифметикою по зсуву.
+ * ⚠ `columnIndex` is the index among the columns the grid RECEIVED, not among
+ * `slice.columns`: when a row label column exists, it is first and shifts the rest by
+ * one. Mapping the index to a slice column is done by `formulaBar.ts` against
+ * the `ColumnRegular[]` array itself, not by offset arithmetic.
  */
 export interface FocusedCell {
   readonly rowIndex: number;
@@ -258,14 +258,14 @@ export interface FocusedCell {
 }
 
 /**
- * Розбирає `detail` події `focuscell` у комірку фокуса.
+ * Parses the `detail` of a `focuscell` event into the focus cell.
  *
- * ⚠ Свідомо окремо від `selectionOfFocusEvent`, а не нове поле в
- * `GridSelection`: те значення читають `onPaste`/`onCopy` із `ref`, і воно
- * навмисно НЕ викликає перемальовування. Фокус, навпаки, має доїжджати до
- * React — але лише до рядка формули (`focusStore.ts`), не до всієї сітки.
+ * ⚠ Deliberately separate from `selectionOfFocusEvent`, not a new field in
+ * `GridSelection`: that value is read by `onPaste`/`onCopy` from a `ref`, and it
+ * deliberately does NOT trigger a redraw. Focus, on the contrary, must reach
+ * React - but only the formula bar (`focusStore.ts`), not the whole grid.
  *
- * @returns `null`, якщо подія не про тіло таблиці або не несе координат.
+ * @returns `null` if the event is not about the table body or carries no coordinates.
  */
 export function focusedCellOfEvent(detail: unknown, pinnedStart = 0): FocusedCell | null {
   if (typeof detail !== 'object' || detail === null) return null;
@@ -282,13 +282,13 @@ export function focusedCellOfEvent(detail: unknown, pinnedStart = 0): FocusedCel
 }
 
 /**
- * Підписується на зміну комірки фокуса в межах контейнера.
+ * Subscribes to focus cell changes within the container.
  *
- * ⛔ Лише `focuscell`. `setrange` координат фокуса не несе взагалі
- * (`{x, y, x1, y1}` — це прямокутник), тож прийняти його кут за активну
- * комірку означало б посунути рядок формули туди, куди курсор не ставав.
+ * ⛔ `focuscell` only. `setrange` carries no focus coordinates at all
+ * (`{x, y, x1, y1}` is a rectangle), so taking its corner for the active
+ * cell would move the formula bar to where the cursor never stood.
  *
- * @returns Відписка.
+ * @returns Unsubscribe.
  */
 export function trackFocusedCell(
   node: HTMLElement,
@@ -308,12 +308,12 @@ export function trackFocusedCell(
 }
 
 /**
- * Обрізає виділення по справжніх межах зрізу.
+ * Clamps the selection to the real slice bounds.
  *
- * ⛔ Обов'язково: сітка могла показувати більше рядків, ніж лишилося після
- * перечитування зрізу (рядок видалили в іншій вкладці), і виділення
- * переживає перемальовування. Серіалізувати `undefined` як порожній рядок
- * означало б покласти в буфер комірки, яких немає.
+ * ⛔ Mandatory: the grid could show more rows than remained after the
+ * slice re-read (a row deleted in another tab), and the selection
+ * survives redraws. Serializing `undefined` as an empty string
+ * would put cells that do not exist into the clipboard.
  */
 export function clampSelection(
   range: SelectionRange,

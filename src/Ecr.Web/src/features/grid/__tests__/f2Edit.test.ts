@@ -3,12 +3,12 @@ import { installF2Edit, isOpenEditorF2 } from '../f2Edit';
 import { installKeyCommitGate } from '../keyCommitGate';
 
 /**
- * A2: F2 у сітці документа відкриває редактор поточної комірки.
+ * A2: F2 in the document grid opens the editor of the current cell.
  *
- * ⚠ Справжній RevoGrid у jsdom не монтується, тож тут перевіряється контракт `f2Edit.ts`: F2
- * поза редактором ДО черги вводу (`document`, capture) і до RevoGrid доходить як Enter (той
- * самий шлях відкриття і та сама перевірка права `canEdit()`), а поле відкритого після F2
- * редактора отримує курсор у кінці. Живий RevoGrid - `e2e/gridF2Live.spec.ts`.
+ * ⚠ The real RevoGrid is not mounted in jsdom, so what is checked here is the `f2Edit.ts` contract: F2
+ * outside the editor BEFORE the input queue (`document`, capture) and reaches RevoGrid as Enter (the same
+ * opening path and the same `canEdit()` right check), and the field of the editor opened after F2
+ * gets the caret at the end. The live RevoGrid is `e2e/gridF2Live.spec.ts`.
  */
 let container: HTMLElement;
 let cell: HTMLElement;
@@ -26,7 +26,7 @@ function press(target: EventTarget, init: KeyboardEventInit): KeyboardEvent {
   return event;
 }
 
-/** Як RevoGrid: редактор - `<input>` в обгортці `.edit-input-wrapper`. */
+/** Like RevoGrid: the editor is an `<input>` in a `.edit-input-wrapper` wrapper. */
 function openEditor(value: string): HTMLInputElement {
   const wrapper = document.createElement('div');
   wrapper.className = 'edit-input-wrapper';
@@ -47,7 +47,7 @@ beforeEach(() => {
   container.appendChild(cell);
   document.body.appendChild(container);
   seen = [];
-  // Читач після `f2Edit` - як черга вводу і RevoGrid (обидва слухають `document`).
+  // The reader after `f2Edit` - like the input queue and RevoGrid (both listen on `document`).
   document.addEventListener('keydown', recordKeys, true);
   cleanup = [installF2Edit(container), () => document.removeEventListener('keydown', recordKeys, true)];
 });
@@ -133,7 +133,7 @@ describe('F2 і черга вводу (T3-01/A1-03)', () => {
     press(cell, { key: 'F2' });
     const typed = press(cell, { key: '5' });
 
-    // Черга тримає вікно «відкриття»: символ відкладено до фокуса поля редактора.
+    // The queue holds an "opening" window: the character is deferred until the editor field gets focus.
     expect(typed.defaultPrevented).toBe(true);
   });
 
@@ -144,7 +144,7 @@ describe('F2 і черга вводу (T3-01/A1-03)', () => {
     press(cell, { key: 'F3' });
     const typed = press(cell, { key: '5' });
 
-    // '5' сам відкриває редактор (символ) - сам він не відкладається.
+    // '5' itself opens the editor (a character) - it is not deferred itself.
     expect(typed.defaultPrevented).toBe(false);
   });
 });

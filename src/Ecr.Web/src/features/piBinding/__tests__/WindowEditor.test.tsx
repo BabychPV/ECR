@@ -46,10 +46,10 @@ function presetRadio(preset: string): HTMLInputElement {
 }
 
 /**
- * ✎ D-603 крок 8: прев'ю вікна — один `POST window-preview` на зміну (усі 12 місяців однією відповіддю), а серія
- * швидких змін дає ОДИН запит після паузи, а не по запиту на кожну.
+ * ✎ D-603 step 8: window preview — one `POST window-preview` per change (all 12 months in one response), and a series
+ * of quick changes gives ONE request after the pause, not a request per change.
  *
- * Мутаційний доказ: `useDebouncedValue(value, …)` → просто `value` у `WindowEditor` дає 4 запити замість 2.
+ * Mutation proof: `useDebouncedValue(value, …)` → plain `value` in `WindowEditor` gives 4 requests instead of 2.
  */
 describe('features/piBinding/WindowEditor', () => {
   beforeEach(() => {
@@ -81,7 +81,7 @@ describe('features/piBinding/WindowEditor', () => {
     // ✎ integ-pi-binding-next AC-4: the first change of a series goes at once (`leading`, no flash of the old window), the middle
     // one ("custom") does not, the last one goes after the pause.
     await waitFor(() => expect(previewCellWindow).toHaveBeenCalledTimes(3), { timeout: PreviewDebounceMs * 5 });
-    // Ще одна пауза — і жодного запізнілого запиту на проміжні вікна.
+    // Another pause — and no late request for intermediate windows.
     await new Promise((resolve) => setTimeout(resolve, PreviewDebounceMs * 2));
     expect(previewCellWindow).toHaveBeenCalledTimes(3);
     expect(previewCellWindow.mock.calls[2]![0].window).toEqual(MonthEndWindow);

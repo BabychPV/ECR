@@ -1,41 +1,41 @@
 import { apiFetch, EcrApiError } from '@/api/client';
 import type { components } from '@/api/schema';
 
-/** B80 N5 (D-554): вплив затвердження / повернення аркуша-джерела на залежні документи; тип — зі згенерованої схеми. */
+/** B80 N5 (D-554): the impact of approving / returning a source sheet on dependent documents; the type is from the generated schema. */
 export type SourceImpact = components['schemas']['SourceImpactDto'];
 
-/** Підтвердження впливу, що йде разом із дією (`confirmedImpact`). */
+/** The impact confirmation that goes together with the action (`confirmedImpact`). */
 export type ConfirmedImpact = Omit<components['schemas']['ConfirmedImpactRequest'], 'recalculateApproved'> & {
-  /** ✎ Рішення 19.11: «й затверджені» (право на сервері); немає — як без галочки. */
+  /** ✎ Decision 19.11: "and approved" (a server permission); absent - as without the tick. */
   readonly recalculateApproved?: boolean;
 };
 
 export type SourceImpactAction = 'approve' | 'reopen' | 'edit';
 
-/** Аркуші-джерела, для яких людина вже відмовилась від нагадування про правку в цій сесії (`документ:аркуш`). */
+/** Source sheets for which the person has already declined the edit reminder in this session (`document:sheet`). */
 const suppressedEditNotices = new Set<string>();
 
-/** ✎ Рішення 19.11: «не питати до кінця сесії для цього аркуша» — сесія = життя сторінки. */
+/** ✎ Decision 19.11: "do not ask until the end of the session for this sheet" - session = the page lifetime. */
 export function suppressEditNotice(documentId: number, sheetDefId: number): void {
   suppressedEditNotices.add(`${String(documentId)}:${String(sheetDefId)}`);
 }
 
-/** Чи людина вже відмовилась від нагадування про правку цього аркуша в цій сесії. */
+/** Whether the person has already declined the edit reminder of this sheet in this session. */
 export function isEditNoticeSuppressed(documentId: number, sheetDefId: number): boolean {
   return suppressedEditNotices.has(`${String(documentId)}:${String(sheetDefId)}`);
 }
 
-/** Лише для тестів: скидає відмови від нагадувань. */
+/** For tests only: resets the reminder refusals. */
 export function resetEditNoticeSuppression(): void {
   suppressedEditNotices.clear();
 }
 
-/** Відповідь `POST …/source-impact/recalculate-approved`; тип — зі згенерованої схеми. */
+/** The answer of `POST …/source-impact/recalculate-approved`; the type is from the generated schema. */
 export type RecalculateApprovedResult = components['schemas']['RecalculateApprovedDependentsResult'];
 
 /**
- * ✎ Рішення 19.11: адміністратор явно просить перерахувати й ЗАТВЕРДЖЕНІ залежні (після збереження правок). Право, причину й
- * відбиток перевіряє сервер; відмова — виняток `EcrApiError` (403 / 422 / 409).
+ * ✎ Decision 19.11: an administrator explicitly asks to recalculate the APPROVED dependents too (after saving the edits). The permission, reason and
+ * fingerprint are checked by the server; a refusal is an `EcrApiError` exception (403 / 422 / 409).
  */
 export function recalculateApprovedDependents(
   documentId: number,
@@ -47,17 +47,17 @@ export function recalculateApprovedDependents(
     `/api/v1/documents/${String(documentId)}/source-impact/recalculate-approved`,
     {
       method: 'POST',
-      // ✎ Місяці правки — ті самі, з якими людина бачила вплив (інакше відбиток не збігся б).
+      // ✎ The edit months are the same ones with which the person saw the impact (otherwise the fingerprint would not match).
       body: JSON.stringify({ sheetDefId: at.sheetDefId, periodKey: at.periodKey, hash, reason, ...(at.months === undefined ? {} : { months: at.months }) }),
     },
   );
 }
 
 /**
- * Вплив дії над аркушем-джерелом. Копія аркуша залежних не годує — запиту немає (`null`).
+ * The impact of an action on a source sheet. A sheet copy does not feed dependents - no request (`null`).
  *
- * ⚠ Збій запиту НЕ блокує дію: сервер однаково вимагає підтвердження (`409`), і клієнт тоді показує діалог за відмовою
- * (`impactRefusal`). Тому помилка тут — `null`, а не виняток.
+ * ⚠ A request failure does NOT block the action: the server requires confirmation anyway (`409`), and the client then shows the dialog on refusal
+ * (`impactRefusal`). So the error here is `null`, not an exception.
  */
 export async function fetchSourceImpact(
   documentId: number,
@@ -65,7 +65,7 @@ export async function fetchSourceImpact(
     readonly sheetDefId: number;
     readonly periodKey: number;
     readonly sheetCopyId: number | null;
-    /** ✎ Місяці (1–12) місячних колонок правки — лише для `edit`; немає — сервер вважає увесь рік. */
+    /** ✎ Months (1–12) of the monthly edit columns - only for `edit`; absent - the server assumes the whole year. */
     readonly months?: readonly number[] | undefined;
   },
   action: SourceImpactAction,
@@ -85,12 +85,12 @@ export async function fetchSourceImpact(
 }
 
 /**
- * ✎ D-5: місяці (періоди-власники), яких стосуються незбережені правки. Річна сторінка пише правки в зріз ПЕРІОДУ СТОРІНКИ
- * (якір, 202601), а місяць кодується КОЛОНКОЮ (`M05`): сервер маршрутизує комірку місячної колонки в період цього місяця
- * (`PatchCellsHandler.MonthRouting`), решту — у якір. Тут те саме правило, що й у чипа стану місяця в сітці
- * (`monthColumnsOf`): колонка, яку `submission-target.monthColumns` знає, дає свій `periodKey`; інша — період зрізу.
+ * ✎ D-5: the months (owner periods) the unsaved edits concern. The yearly page writes edits into the slice of the PAGE PERIOD
+ * (the anchor, 202601), while the month is encoded by the COLUMN (`M05`): the server routes a monthly-column cell into the period of that month
+ * (`PatchCellsHandler.MonthRouting`), the rest into the anchor. Here is the same rule as in the month state chip in the grid
+ * (`monthColumnsOf`): a column known to `submission-target.monthColumns` gives its own `periodKey`; any other - the slice period.
  *
- * ⚠ Зріз правок не знає `tableDefId` (лише `tableInstanceId`), тож колонка шукається за кодом серед місячних колонок аркуша.
+ * ⚠ The edit slice does not know `tableDefId` (only `tableInstanceId`), so the column is looked up by code among the monthly columns of the sheet.
  */
 export function editedPeriods(
   slices: readonly { readonly periodKey: number; readonly edits: readonly { readonly columnCode: string }[] }[],
@@ -108,9 +108,9 @@ export function editedPeriods(
 }
 
 /**
- * ✎ Місяці (1–12) незбережених правок за МІСЯЧНИМИ колонками аркуша (`submission-target.monthColumnCodes` — факт шаблону, є й у
- * річному проєкті HSE400, де `monthColumns` порожні). Хоч одна правка не в місячній колонці (річне значення, код, рядок) —
- * `undefined`: місяці правки невідомі, сервер покаже увесь рік — так само, як його порахує каскад (D-572).
+ * ✎ Months (1–12) of the unsaved edits by the sheet's MONTHLY columns (`submission-target.monthColumnCodes` - a template fact, present also in the
+ * yearly HSE400 project, where `monthColumns` are empty). If at least one edit is not in a monthly column (a yearly value, a code, a row) -
+ * `undefined`: the edit months are unknown, the server will show the whole year - the same as the cascade will calculate it (D-572).
  */
 export function editedMonths(
   slices: readonly { readonly edits: readonly { readonly columnCode: string }[] }[],
@@ -131,7 +131,7 @@ export function editedMonths(
   return months.size > 0 ? [...months].sort((a, b) => a - b) : undefined;
 }
 
-/** Відмова сервера через вплив на залежні (`ECR-SRC-0409` / `ECR-SRC-0422`)? Тоді діалог впливу відкривається за відмовою. */
+/** A server refusal because of the impact on dependents (`ECR-SRC-0409` / `ECR-SRC-0422`)? Then the impact dialog opens on the refusal. */
 export function impactRefusal(error: unknown): string | null {
   if (!(error instanceof EcrApiError)) return null;
   const code = error.problem.errorCode;

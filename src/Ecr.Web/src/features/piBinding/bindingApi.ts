@@ -2,35 +2,35 @@ import { apiFetch } from '@/api/client';
 import type { components } from '@/api/schema';
 
 /**
- * Клієнт API прив'язок комірки місячної колонки до PI (`ext.CellSourceBinding`, D-603 крок 3).
+ * API client for bindings of a monthly-column cell to PI (`ext.CellSourceBinding`, D-603 step 3).
  *
- * ⚠ Лише функції й типи, без інтерфейсу: екран прив'язки (`BindingModal`, `WindowEditor`) — окремий крок плану.
+ * ⚠ Only functions and types, no UI: the binding screen (`BindingModal`, `WindowEditor`) is a separate plan step.
  *
- * ⛔ Кожна адреса записана ПОВНІСТЮ одним літералом: сторож `Кожна_дія_сервера_має_споживача_в_інтерфейсі` шукає
- * літерал `/api/v1/…`.
+ * ⛔ Each address is written IN FULL as a single literal: the guard `Кожна_дія_сервера_має_споживача_в_інтерфейсі` looks for
+ * the `/api/v1/…` literal.
  *
- * ⚠ Межі вікна на рік рахує сервер (`window-preview`) тим самим правилом, що й синк: клієнт логіку не дублює.
+ * ⚠ Window bounds for the year are computed by the server (`window-preview`) by the same rule as the sync: the client does not duplicate the logic.
  */
 
-/** Прив'язка комірки з кодом і місяцем колонки, тегом, згорткою, вікном і `rowVersion`. */
+/** Cell binding with column code and month, tag, aggregation, window and `rowVersion`. */
 export type CellBinding = components['schemas']['CellBindingDto'];
 
-/** Вікно комірки: календарний місяць або власні межі (зсув місяця, день, година), кінець виключно. */
+/** Cell window: a calendar month or custom bounds (month shift, day, hour), end exclusive. */
 export type CellWindow = components['schemas']['CellWindowDto'];
 
-/** Межі вікна для 12 місяців року. */
+/** Window bounds for the 12 months of the year. */
 export type CellWindowPreview = components['schemas']['CellWindowPreviewDto'];
 
-/** Результат прив'язки рядка (або пробного запуску). */
+/** Result of binding a row (or a dry run). */
 export type CreateCellBindingsResult = components['schemas']['CreateCellBindingsResult'];
 
-/** Прив'язка кількох місячних колонок одного рядка до одного тега (`dryRun` — лише перевірити). */
+/** Binding several monthly columns of one row to one tag (`dryRun` — check only). */
 export type CreateCellBindingsRequest = components['schemas']['CreateCellBindingsCommand'];
 
-/** Зміна згортки, вікна й дозволу ручного значення; `rowVersion` — оптимістичне блокування. */
+/** Change of aggregation, window and manual-value permission; `rowVersion` — optimistic locking. */
 export type UpdateCellBindingRequest = components['schemas']['UpdateCellBindingCommand'];
 
-/** Запит меж вікна на рік; `tableDefId` — пояс проєкту таблиці. */
+/** Request for window bounds for the year; `tableDefId` — the time zone of the table's project. */
 export type CellWindowPreviewRequest = components['schemas']['CellWindowPreviewRequest'];
 
 /** ✎ integ-pi-binding-next AC-1: whether the table's cells can be bound (Q-17 cannot) and the server's explanation key. */
@@ -41,12 +41,12 @@ export function fetchCellBindingSupport(tableDefId: number): Promise<CellBinding
   return apiFetch<CellBindingSupport>(`/api/v1/tables/${tableDefId}/cell-binding-support`);
 }
 
-/** Чинні прив'язки таблиці шаблону. */
+/** Current bindings of a template table. */
 export function fetchCellBindings(tableDefId: number): Promise<CellBinding[]> {
   return apiFetch<CellBinding[]>(`/api/v1/tables/${tableDefId}/cell-bindings`);
 }
 
-/** Прив'язує колонки рядка (`201`) або показує, що вийшло б (`dryRun`, `200`). */
+/** Binds the row's columns (`201`) or shows what would result (`dryRun`, `200`). */
 export function createCellBindings(request: CreateCellBindingsRequest): Promise<CreateCellBindingsResult> {
   return apiFetch<CreateCellBindingsResult>('/api/v1/cell-bindings', {
     method: 'POST',
@@ -55,7 +55,7 @@ export function createCellBindings(request: CreateCellBindingsRequest): Promise<
   });
 }
 
-/** Змінює прив'язку. */
+/** Changes a binding. */
 export function updateCellBinding(id: number, request: UpdateCellBindingRequest): Promise<CellBinding> {
   return apiFetch<CellBinding>(`/api/v1/cell-bindings/${id}`, {
     method: 'PUT',
@@ -64,14 +64,14 @@ export function updateCellBinding(id: number, request: UpdateCellBindingRequest)
   });
 }
 
-/** Знімає прив'язку; значення PI й ручні значення лишаються. */
+/** Removes a binding; PI values and manual values stay. */
 export function deactivateCellBinding(id: number): Promise<void> {
   return apiFetch<void>(`/api/v1/cell-bindings/${id}`, {
     method: 'DELETE',
   });
 }
 
-/** Межі вікна для 12 місяців року (місцевий час і UTC) у поясі проєкту таблиці. */
+/** Window bounds for the 12 months of the year (local time and UTC) in the time zone of the table's project. */
 export function previewCellWindow(request: CellWindowPreviewRequest): Promise<CellWindowPreview> {
   return apiFetch<CellWindowPreview>('/api/v1/cell-bindings/window-preview', {
     method: 'POST',
@@ -80,16 +80,16 @@ export function previewCellWindow(request: CellWindowPreviewRequest): Promise<Ce
   });
 }
 
-/** ✎ D-603 крок 10: межі «Перевести на прив'язку» (рівно одне), вибрані мапінги й пробний запуск. */
+/** ✎ D-603 step 10: bounds of «Convert to binding» (exactly one), chosen mappings and a dry run. */
 export type ConvertLegacyMapsRequest = components['schemas']['ConvertLegacyMapsCommand'];
 
-/** Підсумок переводу: рядок на мапінг (прив'язка або відмова з ключем каталогу). */
+/** Conversion summary: a row per mapping (a binding or a refusal with a catalog key). */
 export type ConvertLegacyMapsResult = components['schemas']['ConvertLegacyMapsResult'];
 
-/** Підсумок одного мапінгу поля на комірку. */
+/** Summary of one field-to-cell mapping. */
 export type LegacyMapConversionRow = components['schemas']['FieldMapConversionRowDto'];
 
-/** Переводить мапінги поля на одну комірку на прив'язки (`dryRun` — лише показує, що вийшло б). */
+/** Converts mappings of a field to one cell into bindings (`dryRun` — only shows what would result). */
 export function convertLegacyMaps(request: ConvertLegacyMapsRequest): Promise<ConvertLegacyMapsResult> {
   return apiFetch<ConvertLegacyMapsResult>('/api/v1/cell-bindings/convert-legacy', {
     method: 'POST',

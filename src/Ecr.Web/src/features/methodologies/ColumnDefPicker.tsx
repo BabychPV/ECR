@@ -8,30 +8,30 @@ import { localized } from '@/shared/i18n/localized';
 import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 
-/** Затримка між останнім натисканням і запитом пошуку. */
+/** Delay between the last keystroke and the search request. */
 const ColumnSearchDebounceMs = 300;
 
-/** Скільки колонок просимо в сервера на один запит. */
+/** How many columns we ask the server for per request. */
 const ColumnSearchLimit = 50;
 
 /**
- * Підпис колонки у виборі: «Назва (КОД) · АРКУШ/ТАБЛИЦЯ».
+ * Column label in the picker: "Name (CODE) · SHEET/TABLE".
  *
- * ✎ 24.11 (UI-прохід редактора скрипта): код у дужках — лише коли назва від нього відрізняється. Колонка без
- * перекладу заголовка (або з заголовком, що дорівнює коду) давала «Agent (Agent) · …» — той самий текст двічі.
+ * ✎ 24.11 (UI pass of the script editor): the code in parentheses — only when the name differs from it. A column without
+ * a translated title (or with a title equal to the code) gave "Agent (Agent) · …" — the same text twice.
  */
 export function columnDefLabel(column: ColumnDefSearchResultDto): string {
   const header = localized(column.headerL10n).trim();
-  // ⚠ Порівняння ТОЧНЕ: «Emission (EMISSION)» лишається — регістр коду важливий для скрипта (`row.EMISSION`).
+  // ⚠ The comparison is EXACT: "Emission (EMISSION)" stays — the case of the code matters for the script (`row.EMISSION`).
   const name = header === '' || header === column.code ? column.code : `${header} (${column.code})`;
 
   return `${name} · ${column.sheetCode}/${column.tableCode}`;
 }
 
 /**
- * Підпис уже збереженої колонки з того, що знає рядок переліку (L9-40): код
- * колонки й (для прив'язки) код таблиці; без коду — ідентифікатор, як і в
- * самому переліку.
+ * Label of an already saved column from what the list row knows (L9-40): the column code
+ * and (for a binding) the table code; without a code — the identifier, as in
+ * the list itself.
  */
 export function savedColumnLabel(
   columnDefId: number,
@@ -48,38 +48,38 @@ interface ColumnDefPickerProps {
   readonly description: string;
   readonly disabled: boolean;
 
-  /** Обрана колонка; `0` — ще не обрано. */
+  /** The selected column; `0` — not selected yet. */
   readonly value: number;
   readonly onChange: (columnDefId: number) => void;
 
   /**
-   * Підпис обраної колонки, коли її немає серед знайденого (`savedColumnLabel`).
+   * Label of the selected column when it is not among the found ones (`savedColumnLabel`).
    *
-   * ⛔ L9-40: при правці збереженого рядка `value` — ідентифікатор колонки, а
-   * серед перших `ColumnSearchLimit` типового пошуку її майже ніколи немає;
-   * без варіанта з таким `value` Mantine показував ПОРОЖНЄ поле, наче колонку
-   * не обрано.
+   * ⛔ L9-40: when editing a saved row `value` is the column identifier, and
+   * among the first `ColumnSearchLimit` of a typical search it is almost never there;
+   * without an option with such a `value` Mantine showed an EMPTY field, as if no column
+   * were selected.
    */
   readonly currentLabel?: string | undefined;
 }
 
 /**
- * Вибір колонки для прив'язки й обов'язкового входу методології — пошуком на
- * СЕРВЕРІ (F-03, четвертий раунд UX).
+ * Column picker for a binding and for a required input of a methodology — by search on the
+ * SERVER (F-03, fourth UX round).
  *
- * ⛔ Доти перелік вантажився ОДИН раз (`limit=200`) і фільтрувався в браузері:
- * на стенді 5991 колонка, і потрібна (`EMISSION`) у перші 200 просто не
- * потрапляла — прив'язку неможливо було зробити з інтерфейсу. Тепер кожен
- * введений текст (після паузи `ColumnSearchDebounceMs`) іде в
- * `GET /column-defs/search?q=…`, а сервер фільтрує в SQL до обмеження.
+ * ⛔ Until then the list was loaded ONCE (`limit=200`) and filtered in the browser:
+ * on the stand there are 5991 columns, and the needed one (`EMISSION`) simply did not
+ * make it into the first 200 — the binding could not be made from the interface. Now every
+ * typed text (after the pause `ColumnSearchDebounceMs`) goes to
+ * `GET /column-defs/search?q=…`, and the server filters in SQL before the limit.
  *
- * ⚠ F-28: запит живе в ЦЬОМУ компоненті, а він монтується лише у відкритому
- * діалозі. Доти пошук ішов із самої панелі — щоразу, навіть у публікатора без
- * `Template.View`, і кожне відкриття сторінки лишало в консолі `403`.
+ * ⚠ F-28: the request lives in THIS component, and it is mounted only in an open
+ * dialog. Before, the search went from the panel itself — every time, even for a publisher without
+ * `Template.View`, and every page open left a `403` in the console.
  *
- * ⚠ Фільтр Mantine вимкнено (`filter` повертає все): перелік уже відфільтрував
- * сервер, а другий, клієнтський фільтр за іншим правилом (підпис замість коду й
- * перекладів) ховав би частину знайденого.
+ * ⚠ The Mantine filter is disabled (`filter` returns everything): the list was already filtered by the
+ * server, and a second, client-side filter by a different rule (label instead of code and
+ * translations) would hide part of what was found.
  */
 export function ColumnDefPicker({
   label,
@@ -92,9 +92,9 @@ export function ColumnDefPicker({
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState<ColumnDefSearchResultDto | null>(null);
 
-  // ⚠ Після вибору Mantine кладе в поле пошуку ПІДПИС обраної колонки. Шукати
-  // за ним на сервері не можна — підпис складений клієнтом і не збігається ні з
-  // кодом, ні з заголовком; тоді перелік показує типовий набір.
+  // ⚠ After selection Mantine puts the LABEL of the selected column into the search field. Searching
+  // by it on the server is not allowed — the label is composed by the client and matches neither the
+  // code nor the title; then the list shows the typical set.
   const selectedLabel = selected === null ? null : columnDefLabel(selected);
   const typed = search === selectedLabel ? '' : search.trim();
   const [query] = useDebouncedValue(typed, ColumnSearchDebounceMs);
@@ -129,7 +129,7 @@ export function ColumnDefPicker({
       label={label}
       description={description}
       searchable
-      // ⛔ Enter на підсвіченому чинному значенні не знімає його (за замовчуванням Mantine знімає).
+      // ⛔ Enter on a highlighted current value does not clear it (by default Mantine clears it).
       allowDeselect={false}
       disabled={disabled}
       value={value === 0 ? null : String(value)}

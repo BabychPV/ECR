@@ -733,10 +733,10 @@ public sealed partial class LoginHandler(
     internal static BusinessRuleException Locked(User user)
         => user.IsLockedByAdministrator
             ? new BusinessRuleException(
-                "ECR-AUTH-0423", "Обліковий запис заблоковано адміністратором.",
+                "ECR-AUTH-0423", "The account is blocked by an administrator.",
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0423.lockedByAdministrator" })
             : new BusinessRuleException(
-                "ECR-AUTH-0423", "Обліковий запис тимчасово заблоковано після невдалих спроб входу.",
+                "ECR-AUTH-0423", "The account is temporarily locked after failed sign-in attempts.",
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0423.lockedAfterFailures" });
 
     /// <summary>Відмова входу: ім'я або пароль не підійшли (`U-01`).</summary>

@@ -2,39 +2,39 @@
 import type { components } from '@/api/schema';
 
 /**
- * Канал сповіщень. ⛔ Секрету тут немає й не буде — лише `hasSecret`.
+ * Notification channel. ⛔ There is no secret here and never will be — only `hasSecret`.
  *
- * ⚠ `transportFromConfiguration` — `true` для пошти: сервер, порт, TLS і
- * адресу відправника задають налаштування застосунку, і полів під них у каналі
- * немає (рішення 2026-09-20). Екран має сказати це словами, а не лишити
- * порожнє місце.
+ * ⚠ `transportFromConfiguration` — `true` for email: the server, port, TLS and
+ * sender address are set by the application settings, and the channel has no
+ * fields for them (decision 2026-09-20). The screen must say this in words, not leave an
+ * empty place.
  *
- * ⚠ `transportConfigured` — чи є каналу чим доставляти: пошта — чи налаштовано
- * SMTP процесу (порожній `Smtp:Host` → `false`), Teams — те саме, що `hasSecret`.
+ * ⚠ `transportConfigured` — whether the channel has anything to deliver with: email — whether the process
+ * SMTP is configured (empty `Smtp:Host` → `false`), Teams — the same as `hasSecret`.
  */
 export type NotificationChannel = components['schemas']['NotificationChannelView'];
-/** Те, що канал справді зберігає: адресати й підпис. */
+/** What the channel actually stores: recipients and signature. */
 export type NotificationChannelSettings = components['schemas']['NotificationChannelSettings'];
 /**
- * Те, що приймає `POST`/`PUT`. ⛔ `host`/`port`/`useTls`/`from` названі в схемі
- * рівно для того, щоб бути відхиленими: `422 ECR-REQ-0422`
- * (`notificationChannelTransportFromConfiguration`). Не надсилати.
+ * What `POST`/`PUT` accepts. ⛔ `host`/`port`/`useTls`/`from` are named in the schema
+ * exactly so that they are rejected: `422 ECR-REQ-0422`
+ * (`notificationChannelTransportFromConfiguration`). Do not send.
  */
 export type NotificationChannelSettingsInput = components['schemas']['NotificationChannelSettingsInput'];
 type CreateNotificationChannelBody = components['schemas']['CreateNotificationChannelRequest'];
 type UpdateNotificationChannelBody = components['schemas']['UpdateNotificationChannelRequest'];
-/** `ok: false` — відповідь каналу, а не помилка запиту; `messageKey` — ключ каталогу, якщо причина відома. */
+/** `ok: false` — the channel's answer, not a request error; `messageKey` — the catalog key, if the reason is known. */
 type NotificationTestResult = components['schemas']['NotificationTestResult'];
 
 /*
- * ⛔ Адреси записані повністю, а не збираються з помічника — той самий прийом,
- * що й `features/units/api.ts`: сторож
- * `Кожна_дія_сервера_має_споживача_в_інтерфейсі` шукає літерал `/api/v1/…`
- * разом із методом поруч.
+ * ⛔ Addresses are written out in full, not assembled from a helper — the same technique
+ * as `features/units/api.ts`: the guard
+ * `Кожна_дія_сервера_має_споживача_в_інтерфейсі` looks for the literal `/api/v1/…`
+ * with the method next to it.
  *
- * ⚠ Екрана `/admin/notifications` (рішення 2.3 директиви №15) ще НЕМАЄ — модуль
- * поки має єдиного споживача, власний тест. Так сказано навмисно: коментар, що
- * обіцяє неіснуючий екран, дорожчий за відсутній.
+ * ⚠ The `/admin/notifications` screen (decision 2.3 of directive №15) does NOT exist yet — the module
+ * has a single consumer for now, its own test. This is said deliberately: a comment that
+ * promises a nonexistent screen costs more than a missing one.
  */
 
 function json(body: unknown): RequestInit {
@@ -42,18 +42,18 @@ function json(body: unknown): RequestInit {
 }
 
 /**
- * Ключ кешу React Query для {@link listNotificationChannels}.
+ * React Query cache key for {@link listNotificationChannels}.
  *
- * ⛔ Єдиний спільний ключ, а не одне визначення на споживача: `ChannelsPanel`,
- * `RulesMatrixPanel` і будь-хто ще, хто прочитає перелік каналів, мусять
- * інвалідувати РІВНО той самий запис кешу, який читають інші. До фіксу
- * `ChannelsPanel` читав і інвалідував `['notification-channels']`, а
- * `RulesMatrixPanel` — власний `['notifications', 'channels']`: різний ВМІСТ
- * ключа означає різний запис кешу React Query (збіг за вмістом масиву, а не
- * за посиланням, тут не рятує — вміст був різний). Мутація каналу в
- * `ChannelsPanel` (створення/редагування/видалення) інвалідувала лише свій
- * запис, і `RulesMatrixPanel` лишався зі старими даними, доки щось інше не
- * форсувало ремаунт (наприклад, `F5`).
+ * ⛔ A single shared key, not one definition per consumer: `ChannelsPanel`,
+ * `RulesMatrixPanel` and anyone else who reads the channel list must
+ * invalidate EXACTLY the same cache entry the others read. Before the fix
+ * `ChannelsPanel` read and invalidated `['notification-channels']`, while
+ * `RulesMatrixPanel` used its own `['notifications', 'channels']`: a different CONTENT of the
+ * key means a different React Query cache entry (matching by array content, not
+ * by reference, does not help here — the content was different). A channel mutation in
+ * `ChannelsPanel` (create/edit/delete) invalidated only its own
+ * entry, and `RulesMatrixPanel` stayed with old data until something else
+ * forced a remount (for example, `F5`).
  */
 export const NotificationChannelsKey = ['notifications', 'channels'] as const;
 
@@ -72,14 +72,14 @@ export function updateNotificationChannel(
   return apiFetch<NotificationChannel>(`/api/v1/notifications/channels/${id}`, { method: 'PUT', ...json(body) });
 }
 
-/** Видаляє канал разом із його правилами; журнал доставок лишається. */
+/** Deletes the channel together with its rules; the delivery log stays. */
 export function deleteNotificationChannel(id: number): Promise<void> {
   return apiFetch<void>(`/api/v1/notifications/channels/${id}`, { method: 'DELETE' });
 }
 
 /**
- * Замінює секрет (пароль SMTP або URL вебхука Teams); `null` — прибирає.
- * Недозволений хост вебхука — `422 ECR-REQ-0422` (`webhookUrlNotAllowed`).
+ * Replaces the secret (SMTP password or Teams webhook URL); `null` — removes it.
+ * A disallowed webhook host gives `422 ECR-REQ-0422` (`webhookUrlNotAllowed`).
  */
 export function replaceNotificationChannelSecret(id: number, secret: string | null): Promise<NotificationChannel> {
   return apiFetch<NotificationChannel>(`/api/v1/notifications/channels/${id}/secret`, {
@@ -92,20 +92,20 @@ export function testNotificationChannel(id: number): Promise<NotificationTestRes
   return apiFetch<NotificationTestResult>(`/api/v1/notifications/channels/${id}/test`, { method: 'POST' });
 }
 
-/** Клітинка матриці «подія × канал». */
+/** A cell of the "event × channel" matrix. */
 export type NotificationRule = components['schemas']['NotificationRuleView'];
-/** `eventKinds` — УСІ види подій; клітинка без правила порожня, а не відсутня. */
+/** `eventKinds` — ALL event kinds; a cell without a rule is empty, not absent. */
 export type NotificationRuleMatrix = components['schemas']['NotificationRuleMatrix'];
-/** Рядок журналу доставок. ⛔ Ні секрету, ні тіла повідомлення тут немає. */
+/** A delivery log row. ⛔ Neither a secret nor the message body is here. */
 export type NotificationDelivery = components['schemas']['NotificationDeliveryView'];
 export type NotificationDeliveryPage = components['schemas']['PagedResultOfNotificationDeliveryView'];
 
 /**
- * Ключ кешу React Query для {@link getNotificationRules}.
+ * React Query cache key for {@link getNotificationRules}.
  *
- * ⚠ Спільний з тієї ж причини, що й {@link NotificationChannelsKey}: матриця правил і панель
- * шаблонів (`NotificationTemplatesPanel`, «хто отримає») читають ту саму матрицю, і збереження
- * матриці мусить оновити рівно той запис кешу, з якого панель шаблонів бере адресатів.
+ * ⚠ Shared for the same reason as {@link NotificationChannelsKey}: the rules matrix and the
+ * templates panel (`NotificationTemplatesPanel`, "who receives") read the same matrix, and saving the
+ * matrix must refresh exactly the cache entry from which the templates panel takes its recipients.
  */
 export const NotificationRulesKey = ['notifications', 'rules'] as const;
 
@@ -114,26 +114,26 @@ export function getNotificationRules(): Promise<NotificationRuleMatrix> {
 }
 
 /**
- * Замінює матрицю цілком: клітинка, якої немає в `rules`, зникає.
- * Ідемпотентно — та сама матриця двічі дає той самий стан.
+ * Replaces the matrix entirely: a cell that is not in `rules` disappears.
+ * Idempotent — the same matrix twice gives the same state.
  */
 export function replaceNotificationRules(rules: NotificationRule[]): Promise<NotificationRuleMatrix> {
   return apiFetch<NotificationRuleMatrix>('/api/v1/notifications/rules', { method: 'PUT', ...json({ rules }) });
 }
 
-/** Підсумок спроби доставки — рівно значення переліку сервера. */
+/** Outcome of a delivery attempt — exactly the values of the server enum. */
 type NotificationDeliveryStatus = NonNullable<NotificationDelivery['status']>;
 
-/** Необов'язкове звуження журналу; поле без значення — «будь-яке». */
+/** Optional log narrowing; a field without a value means "any". */
 interface NotificationDeliveryFilter {
   channelId?: number;
   status?: NotificationDeliveryStatus;
 }
 
 /**
- * Журнал доставок, новіші першими; `limit` — 1..200.
- * Фільтри звужують ЗАПИТ: сторінка лишається повною, а не обрізаною після вибірки.
- * Невідомий `status` сервер відхиляє `422 ECR-REQ-0422`, а не мовчки показує все.
+ * Delivery log, newest first; `limit` — 1..200.
+ * Filters narrow the REQUEST: the page stays full, not trimmed after the selection.
+ * An unknown `status` is rejected by the server with `422 ECR-REQ-0422`, rather than silently showing everything.
  */
 export function listNotificationDeliveries(
   limit = 50,
@@ -149,14 +149,14 @@ export function listNotificationDeliveries(
 }
 
 /**
- * Налаштування SMTP, задані адміністратором (`D-263`). ⛔ Пароля тут немає й не буде — лише `hasPassword`.
- * `source` каже, звідки транспорт береться зараз: `database`, `configuration` (процес, `Smtp:*`) або `none`.
+ * SMTP settings set by the administrator (`D-263`). ⛔ There is no password here and never will be — only `hasPassword`.
+ * `source` says where the transport currently comes from: `database`, `configuration` (process, `Smtp:*`) or `none`.
  */
 export type SmtpSettings = components['schemas']['SmtpSettingsView'];
-/** Те, що приймає `PUT`. Порожній `password` — не змінювати збережений. */
+/** What `PUT` accepts. An empty `password` — do not change the stored one. */
 export type SmtpSettingsInput = components['schemas']['SmtpSettingsInput'];
 
-/** Ключ кешу React Query для налаштувань SMTP. */
+/** React Query cache key for the SMTP settings. */
 export const SmtpSettingsKey = ['notifications', 'smtp'] as const;
 
 export function getSmtpSettings(): Promise<SmtpSettings> {
@@ -167,39 +167,39 @@ export function saveSmtpSettings(body: SmtpSettingsInput): Promise<SmtpSettings>
   return apiFetch<SmtpSettings>('/api/v1/notifications/smtp', { method: 'PUT', ...json(body) });
 }
 
-/** Пробний лист на `to` через ефективні налаштування; `ok: false` — відповідь, а не помилка запиту. */
+/** A test email to `to` via the effective settings; `ok: false` — an answer, not a request error. */
 export function testSmtpSettings(to: string): Promise<NotificationTestResult> {
   return apiFetch<NotificationTestResult>('/api/v1/notifications/smtp/test', { method: 'POST', ...json({ to }) });
 }
 
-/** Рядок адміністративного переліку каталогу: еталон і значення мовою як є в базі (`null` — немає). */
+/** A row of the administrative catalog list: the reference and the language value as is in the database (`null` — none). */
 export type UiStringRawRow = components['schemas']['UiStringRawRow'];
 type UiStringListResponse = components['schemas']['UiStringListResponse'];
 type UiStringRevisionResponse = components['schemas']['UiStringRevisionResponse'];
 type SetUiStringRequest = components['schemas']['SetUiStringRequest'];
 
 /**
- * Ключ кешу сирого переліку мови. ⚠ Префікс `['ui-strings']` — той самий, що інвалідує редактор
- * рядків (`UiStringsPage`): правка шаблону там і тут — це один і той самий рядок каталогу.
+ * Cache key of the raw language list. ⚠ The `['ui-strings']` prefix is the same one that invalidates the
+ * strings editor (`UiStringsPage`): editing a template there and here is one and the same catalog string.
  */
 export const notificationTemplateStringsKey = (lang: string) => ['ui-strings', 'raw', lang] as const;
 
 /**
- * Рядки мови БЕЗ підміни мовою за замовчуванням (`System.ManageLocalization`).
+ * Language strings WITHOUT substitution by the default language (`System.ManageLocalization`).
  *
- * ⛔ Не каталог `GET /ui-strings/{lang}`: там відсутній переклад уже підмінений англійським і
- * виглядає як переклад — шаблон, якого казахською немає, показався б «заповненим».
+ * ⛔ Not the catalog `GET /ui-strings/{lang}`: there a missing translation is already replaced by English and
+ * looks like a translation — a template that has no Kazakh version would show as "filled in".
  */
 export function listUiStringsRaw(lang: string): Promise<UiStringListResponse> {
   return apiFetch<UiStringListResponse>(`/api/v1/ui-strings?lang=${encodeURIComponent(lang)}`);
 }
 
 /**
- * Записує текст шаблону сповіщення (рядок каталогу). Порожнє значення для мови перекладу — «зняти
- * переклад» (лист піде мовою за замовчуванням). Плейсхолдери, що не збігаються з еталоном, сервер
- * відхиляє `422` (`placeholderMismatch`).
+ * Writes the notification template text (a catalog string). An empty value for a translation language means "remove the
+ * translation" (the message will go in the default language). Placeholders that do not match the reference are
+ * rejected by the server with `422` (`placeholderMismatch`).
  *
- * ⚠ Область `Private`: шаблони сповіщень бачить лише той, хто увійшов (`D-114`).
+ * ⚠ The `Private` scope: notification templates are seen only by someone who is signed in (`D-114`).
  */
 export function setNotificationTemplateString(
   lang: string,

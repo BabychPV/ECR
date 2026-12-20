@@ -7,21 +7,21 @@ import { showApiError, showDone } from '@/shared/ui/notify';
 import { t } from '@/shared/i18n';
 import { createRegistry } from './api';
 
-/** Поле форми заведення довідника, якого може бракувати для надсилання. */
+/** A field of the registry creation form that may be missing for sending. */
 type MissingRegistryField = 'code' | 'name';
 
-/** Ключ напису для кожного бракуючого поля — той самий, що й у `label` полів нижче. */
+/** The label key for each missing field — the same as in the `label` of the fields below. */
 export const RegistryFieldLabelKey: Record<MissingRegistryField, string> = {
   code: 'registries.code',
   name: 'registries.name',
 };
 
 /**
- * Чого формі заведення довідника бракує, щоб її можна було надіслати.
+ * What the registry creation form lacks to be sent.
  *
- * ⛔ Чиста функція з тієї самої причини, що й `createProjectMissingFields`: з
- * однієї перевірки йдуть дві обіцянки — вимкнена кнопка і рядок
- * `StillNeeded`, — і вони не мають розійтися.
+ * ⛔ A pure function for the same reason as `createProjectMissingFields`: from
+ * one check come two promises — a disabled button and the line
+ * `StillNeeded` — and they must not diverge.
  */
 export function createRegistryMissingFields(form: {
   code: string;
@@ -36,18 +36,18 @@ export function createRegistryMissingFields(form: {
 }
 
 /**
- * Заведення довідника з нуля (директива №11, T4).
+ * Creating a registry from scratch (directive №11, T4).
  *
- * ⛔ U-18: до цього діалог жив усередині `RegistriesPage` і мав ІНШИЙ
- * контракт, ніж «New project»: кнопка підтвердження підписана «New registry»
- * (як і заголовок, і кнопка, що його відкрила — три однакові написи, жоден не
- * каже, що станеться), вимкнена без пояснення, поля не позначені, а «Cancel»
- * не було зовсім. Тепер — той самий контракт, що й у `CreateProjectModal`:
- * обов'язкові поля з `required`, рядок `StillNeeded`, «Cancel» і «Save».
+ * ⛔ U-18: before this the dialog lived inside `RegistriesPage` and had a DIFFERENT
+ * contract from "New project": the confirm button was labelled "New registry"
+ * (like the heading and the button that opened it — three identical labels, none
+ * says what will happen), disabled without explanation, fields not marked, and there was no "Cancel"
+ * at all. Now — the same contract as in `CreateProjectModal`:
+ * required fields with `required`, the `StillNeeded` line, "Cancel" and "Save".
  *
- * ⚠ «Save», а не «Create»: у продукті підтвердження форм підписане
- * `common.save` (23 використання, `common.create` не існує), і саме так уже
- * підписаний «New project».
+ * ⚠ "Save", not "Create": in the product form confirmations are labelled
+ * `common.save` (23 uses, `common.create` does not exist), and that is how
+ * "New project" is already labelled.
  */
 export function CreateRegistryModal({
   opened,
@@ -104,8 +104,8 @@ export function CreateRegistryModal({
           onChange={(event) => setName(event.currentTarget.value)}
         />
 
-        {/* ⛔ Рішення приймається ОДИН РАЗ при заведенні: змінити його для
-            довідника з даними означало б перетлумачити вже введені записи. */}
+        {/* ⛔ The decision is made ONCE at creation: changing it for a
+            registry with data would reinterpret already entered entries. */}
         <Checkbox
           label={t('registries.temporalField')}
           description={t('registries.temporalFieldHint')}
@@ -124,8 +124,8 @@ export function CreateRegistryModal({
           disabled={missingFields.length > 0}
           loading={create.isPending}
           onClick={() => {
-            // ⛔ B149 (KIT §6.9): власник тримає діалог змонтованим, закриття форму не скидає — кнопка закритого `Modal`
-            // (~200 мс у DOM) заводила довідник уже після «Cancel».
+            // ⛔ B149 (KIT §6.9): the owner keeps the dialog mounted, closing does not reset the form — the button of a closed `Modal`
+            // (~200 ms in the DOM) created the registry after "Cancel".
             if (!opened || create.isPending) return;
             create.mutate();
           }}

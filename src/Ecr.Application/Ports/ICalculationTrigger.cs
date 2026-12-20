@@ -4,13 +4,13 @@ using Ecr.Domain.ValueObjects;
 namespace Ecr.Application.Ports;
 
 /// <summary>
-/// Автоматичний перерахунок методологій документа за період після того, як
-/// у його комірки лягли нові дані без участі людини (HSE301 §4.5, V-5 → <c>D-174</c>).
+/// Automatic recalculation of a document's methodologies for a period after
+/// new data landed in its cells without human involvement (HSE301 §4.5, V-5 → <c>D-174</c>).
 /// </summary>
 /// <remarks>
-/// ⛔ Порт існує, щоб постановка автоперерахунку жила в ОДНОМУ місці. Викликачі —
-/// <c>MaterializeCollectedDataJob</c> (A4), далі <c>RowWindowFetchJob</c> (A1) і
-/// синхронізація подій (A5b).
+/// ⛔ The port exists so that enqueueing an auto-recalculation lives in ONE place. Callers are
+/// <c>MaterializeCollectedDataJob</c> (A4), then <c>RowWindowFetchJob</c> (A1) and
+/// event synchronization (A5b).
 /// <para>
 /// ⚠ Власної дедуплікації тригер НЕ має: задача ставиться маркером
 /// (<see cref="IRecalculationJob"/>) зі сталою ціллю на «документ × період»
@@ -20,33 +20,33 @@ namespace Ecr.Application.Ports;
 /// задача не переривається, нова стає ПІСЛЯ неї.
 /// </para>
 /// <para>
-/// ⛔ Кликати ОДИН раз на прогін задачі-викликача, а не на сутність, поле чи
-/// комірку: навіть зі злиттям виклик у циклі — зайві звернення до бази, а
-/// <see cref="IBackgroundJobScheduler.EnqueueExclusiveAsync{TJob}"/> тут узагалі
-/// заборонено — він витісняє виконуваний перерахунок гарячого документа.
+/// ⛔ Call ONCE per run of the caller job, not per entity, field or
+/// cell: even with merging, a call in a loop is extra database round-trips, and
+/// <see cref="IBackgroundJobScheduler.EnqueueExclusiveAsync{TJob}"/> is forbidden here altogether —
+/// it displaces a running recalculation of a hot document.
 /// </para>
 /// </remarks>
 public interface ICalculationTrigger
 {
     /// <summary>
-    /// Чи постановка йде в ПОТОЧНУ транзакцію контексту викликача (черга в базі,
-    /// <see cref="IBackgroundJobScheduler.EnlistsInCallerTransaction"/>, MI-02 (в)).
+    /// Whether enqueueing goes into the CURRENT transaction of the caller's context (a database queue,
+    /// <see cref="IBackgroundJobScheduler.EnlistsInCallerTransaction"/>, MI-02 (c)).
     /// </summary>
     /// <remarks>
-    /// ⛔ F2-04 (аудит R11): <c>true</c> — постановку роблять ВСЕРЕДИНІ транзакції, що змінила дані (видалення
-    /// рядків подій), останнім оператором: збій відкочує й дані, а закомічене завжди має задачу. <c>false</c>
-    /// (Quartz у пам'яті) — задача стартує раніше за коміт і прочитала б старі дані, тож ставити треба ПІСЛЯ
-    /// коміту. Типово <c>false</c> — поведінка, що була до F2-04.
+    /// ⛔ F2-04 (audit R11): <c>true</c> — enqueueing is done INSIDE the transaction that changed the data (deletion of
+    /// event rows), as the last statement: a failure rolls back the data too, and what is committed always has a job. <c>false</c>
+    /// (in-memory Quartz) — the job starts before the commit and would read old data, so enqueue AFTER the
+    /// commit. Default <c>false</c> — the behavior that existed before F2-04.
     /// </remarks>
     public bool EnlistsInCallerTransaction => false;
 
     /// <summary>
-    /// Ставить перерахунок документа за період після збору PI чи синхронізації подій, якщо в період можна писати.
-    /// ✎ B83: як і залежні (B63) — пропускаються лише затверджені аркуші, подані перераховуються з позначкою.
+    /// Enqueues a document recalculation for a period after a PI collection or event sync, if the period is writable.
+    /// ✎ B83: like dependents (B63) — only approved sheets are skipped, submitted ones are recalculated with a mark.
     /// </summary>
-    /// <param name="documentId">Документ, у комірки якого записано нові дані.</param>
-    /// <param name="periodKey">Період запису.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="documentId">Document whose cells received new data.</param>
+    /// <param name="periodKey">Period of the write.</param>
+    /// <param name="ct">Cancellation token.</param>
     /// <returns>
     /// Ідентифікатор поставленої задачі; <c>null</c> — задачу не поставлено: період
     /// не знайдено, він ще <c>Scheduled</c>, закритий, проєкт архівований (B97) або затверджено всі аркуші.
@@ -54,15 +54,15 @@ public interface ICalculationTrigger
     public Task<string?> RequestAsync(long documentId, PeriodKey periodKey, CancellationToken ct);
 
     /// <summary>
-    /// ✎ integ-calc-trigger-batch (D-118, пакет): <see cref="RequestAsync(long, PeriodKey, CancellationToken)"/> для багатьох
-    /// пар «документ × період» одним викликом — пакет синку PI, відкриття періоду проєкту. Які пари ставляться і з чим —
-    /// те саме, що поштучно (B79/B83: лише затверджені не перераховуються); відрізняється лише ЯК читаються дані рішення:
-    /// сталою кількістю звернень на пакет, а не на документ.
+    /// ✎ integ-calc-trigger-batch (D-118, batch): <see cref="RequestAsync(long, PeriodKey, CancellationToken)"/> for many
+    /// "document × period" pairs in one call — a PI sync batch, opening a project period. Which pairs are enqueued and with what —
+    /// the same as one by one (B79/B83: only approved ones are not recalculated); only HOW the decision data is read differs:
+    /// a constant number of round-trips per batch, not per document.
     /// </summary>
-    /// <param name="targets">Пари; повтори зливаються (черга однаково злила б їх в одну задачу).</param>
-    /// <param name="ct">Токен скасування.</param>
-    /// <returns>Поставлені задачі за парою; пари без задачі — відсутні.</returns>
-    /// <remarks>Типова реалізація — поштучно (фейки тестів); справжня — <c>CalculationTrigger</c>.</remarks>
+    /// <param name="targets">Pairs; duplicates are merged (the queue would merge them into one job anyway).</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Enqueued jobs by pair; pairs without a job are absent.</returns>
+    /// <remarks>The default implementation is one by one (test fakes); the real one is <c>CalculationTrigger</c>.</remarks>
     public async Task<IReadOnlyDictionary<CalculationTarget, string>> RequestManyAsync(
         IReadOnlyCollection<CalculationTarget> targets, CancellationToken ct)
     {
@@ -93,8 +93,8 @@ public interface ICalculationTrigger
         => Task.FromResult<string?>(null);
 
     /// <summary>
-    /// ✎ M5 (D-442, рішення людини 26.11): те саме з аркушами, які правив погоджувач поточного кроку, — автоперерахунок не
-    /// ставить їм позначки «перераховано після подання».
+    /// ✎ M5 (D-442, human decision 26.11): the same with the sheets edited by the approver of the current step — auto-recalculation does not
+    /// put "recalculated after submission" marks on them.
     /// </summary>
     /// <param name="documentId">Документ правки.</param>
     /// <param name="periodKey">Період правки.</param>
@@ -106,8 +106,8 @@ public interface ICalculationTrigger
         => RequestAfterEditAsync(documentId, periodKey, ct);
 
     /// <summary>
-    /// ✎ P-1201-LIMITS (рішення людини 01.12): те саме для правки АДМІНІСТРАТОРА в закритому періоді — рахується без
-    /// перевідкриття лише цей документ і період; архів і «затверджено все» відмовляють, як завжди.
+    /// ✎ P-1201-LIMITS (human decision 01.12): the same for an ADMINISTRATOR edit in a closed period — only this document and period are calculated without
+    /// reopening; archive and "all approved" refuse, as always.
     /// </summary>
     /// <param name="documentId">Документ правки.</param>
     /// <param name="periodKey">Закритий період правки.</param>
@@ -153,8 +153,8 @@ public interface ICalculationTrigger
         => RequestAsync(documentId, periodKey, ct);
 
     /// <summary>
-    /// B63: ставить перерахунок документа, ЗАЛЕЖНОГО від зміненого довідника чи документа-джерела (RT-25, HSE400 3b,
-    /// FLERT F6) — пропускаються лише затверджені аркуші, подані перераховуються з позначкою для погоджувача.
+    /// B63: enqueues a recalculation of a document DEPENDENT on a changed registry or source document (RT-25, HSE400 3b,
+    /// FLERT F6) — only approved sheets are skipped, submitted ones are recalculated with a mark for the approver.
     /// </summary>
     /// <param name="documentId">Залежний документ.</param>
     /// <param name="periodKey">Період.</param>
@@ -163,13 +163,13 @@ public interface ICalculationTrigger
     /// Ідентифікатор задачі; <c>null</c> — період не знайдено, <c>Scheduled</c>, закритий, проєкт архівований (B97)
     /// або затверджено всі аркуші.
     /// </returns>
-    /// <remarks>Типова реалізація — як <see cref="RequestAsync(long, PeriodKey, CancellationToken)"/> (для фейків тестів); справжня — <c>CalculationTrigger</c>.</remarks>
+    /// <remarks>The default implementation — as <see cref="RequestAsync(long, PeriodKey, CancellationToken)"/> (for test fakes); the real one is <c>CalculationTrigger</c>.</remarks>
     public Task<string?> RequestDependentsAsync(long documentId, PeriodKey periodKey, CancellationToken ct)
         => RequestAsync(documentId, periodKey, ct);
 
     /// <summary>
-    /// B179 L2: те саме, що <see cref="RequestDependentsAsync(long, PeriodKey, CancellationToken)"/>, але з ланкою
-    /// ланцюжка джерел: перерахунок споживача, що сам є джерелом, понесе її далі (стеля
+    /// B179 L2: the same as <see cref="RequestDependentsAsync(long, PeriodKey, CancellationToken)"/>, but with a link
+    /// of the source chain: the recalculation of a consumer that is itself a source will carry it further (the ceiling
     /// <see cref="RegistryImpactRecalculationRequest.MaxHops"/>).
     /// </summary>
     /// <param name="documentId">Залежний документ.</param>
@@ -182,9 +182,9 @@ public interface ICalculationTrigger
         => RequestDependentsAsync(documentId, periodKey, ct);
 
     /// <summary>
-    /// B80 N5 (D-554, рішення людини 19.11): те саме, що
-    /// <see cref="RequestDependentsAsync(long, PeriodKey, int, CancellationToken)"/>, але з ЯВНИМ перекриттям
-    /// адміністратора: перераховуються й ЗАТВЕРДЖЕНІ аркуші. Право на перекриття перевіряє ендпоінт, що його ввімкнув.
+    /// B80 N5 (D-554, human decision 19.11): the same as
+    /// <see cref="RequestDependentsAsync(long, PeriodKey, int, CancellationToken)"/>, but with an EXPLICIT override
+    /// by an administrator: APPROVED sheets are recalculated too. The right to override is checked by the endpoint that enabled it.
     /// </summary>
     /// <param name="documentId">Залежний документ.</param>
     /// <param name="periodKey">Період.</param>
@@ -198,24 +198,24 @@ public interface ICalculationTrigger
         => RequestDependentsAsync(documentId, periodKey, sourceHop, ct);
 
     /// <summary>
-    /// ✎ PERF-06 (<c>D-566</c>): чи тригер ставить каскад від правки документа-джерела ОДНІЄЮ задачею на документ-споживач і
-    /// рік з об'єднанням періодів (<see cref="RequestSourceCascadeAsync"/>); <c>false</c> — поперіодно
-    /// (<see cref="RequestDependentsAsync(long, PeriodKey, int, CancellationToken)"/>), як до D-566.
+    /// ✎ PERF-06 (<c>D-566</c>): whether the trigger enqueues the cascade from an edit of a source document as ONE job per consumer document and
+    /// year with the periods merged (<see cref="RequestSourceCascadeAsync"/>); <c>false</c> — period by period
+    /// (<see cref="RequestDependentsAsync(long, PeriodKey, int, CancellationToken)"/>), as before D-566.
     /// </summary>
-    /// <remarks>Типово <c>false</c> (фейки тестів); справжній тригер — за чергою (<see cref="IBackgroundJobScheduler.MergesCascadePeriods"/>).</remarks>
+    /// <remarks>Default <c>false</c> (test fakes); the real trigger — depends on the queue (<see cref="IBackgroundJobScheduler.MergesCascadePeriods"/>).</remarks>
     public bool CoalescesCascadePeriods => false;
 
     /// <summary>
-    /// ✎ PERF-06b (<c>D-572</c>): чи власний перерахунок річного/квартального джерела несе місяці правки (злиття — об'єднанням).
+    /// ✎ PERF-06b (<c>D-572</c>): whether the own recalculation of a yearly/quarterly source carries the edit months (merging — by union).
     /// </summary>
-    /// <remarks>Типово <c>false</c> (фейки тестів); справжній тригер — за чергою (<see cref="IBackgroundJobScheduler.MergesSourceMonths"/>).</remarks>
+    /// <remarks>Default <c>false</c> (test fakes); the real trigger — depends on the queue (<see cref="IBackgroundJobScheduler.MergesSourceMonths"/>).</remarks>
     public bool CarriesSourceMonths => false;
 
     /// <summary>
-    /// ✎ PERF-06 (<c>D-566</c>, рішення людини 22.11): каскад від правки документа-джерела B179 — ОДНА задача на документ-споживач
-    /// і рік, що рахує лише <paramref name="periodKeys"/> (періоди, які читають змінені місяці джерела) і пізніші місяці, що
-    /// читають їхні обчислені числа. Постановки за вікно каскаду (<c>CalculationTrigger.CascadeDebounce</c>) зливаються з
-    /// ОБ'ЄДНАННЯМ періодів; ланцюжок, що вже йде, дописує нові періоди, не повертаючись на перший місяць.
+    /// ✎ PERF-06 (<c>D-566</c>, human decision 22.11): the B179 cascade from an edit of a source document — ONE job per consumer document
+    /// and year, which calculates only <paramref name="periodKeys"/> (the periods that read the changed source months) and later months that
+    /// read their calculated numbers. Enqueues within the cascade window (<c>CalculationTrigger.CascadeDebounce</c>) are merged with a
+    /// UNION of periods; a chain that is already running appends new periods without going back to the first month.
     /// </summary>
     /// <param name="documentId">Документ-споживач.</param>
     /// <param name="year">Календарний рік періодів.</param>
@@ -257,6 +257,6 @@ public sealed record SourceCascadeEnqueued(string? JobId, IReadOnlyList<int> Per
 /// B80 N5 (D-554): явне перекриття «перерахувати також затверджені залежні» — лише адміністратор з правом
 /// <c>Calculation.RecalculateApprovedDependents</c>; причина обов'язкова й іде в журнал записів аркушів.
 /// </summary>
-/// <param name="UserId">Хто ввімкнув перекриття.</param>
-/// <param name="Reason">Причина (не порожня).</param>
+/// <param name="UserId">Who enabled the override.</param>
+/// <param name="Reason">Reason (not empty).</param>
 public sealed record ApprovedRecalculationOverride(int UserId, string Reason);

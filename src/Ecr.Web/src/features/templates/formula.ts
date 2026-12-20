@@ -2,47 +2,47 @@ import type { components } from '@/api/schema';
 import type { ExpressionDialect } from '@/api/types';
 
 /**
- * DTO псевдоніми для формул (`W5.3`).
+ * DTO aliases for formulas (`W5.3`).
  *
- * ⛔ Не в `@/api/types.ts` навмисно: цей зріз працює у власному переліку
- * файлів (`FormulaDefHandlers.cs`, `formulaApi.ts`, `formula.ts`,
- * `FormulaEditor.tsx`), поки два сусідні зрізи (`TableDef`+`ColumnDef`,
- * `RowDef`) паралельно доповнюють ту саму структуру версії в ізольованих
- * робочих копіях. `@/api/types.ts` — спільний файл: правка в ньому одразу
- * трьома зрізами одночасно означала б конфлікт злиття там, де жодної
- * СПРАВЖНЬОЇ суперечності немає — просто три різні додавання в той самий
- * список псевдонімів. Пряме посилання на `components['schemas'][...]` тут —
- * той самий підхід, яким сам `@/api/types.ts` називає типи (D-137
- * дозволяє псевдонім, а не забороняє йому жити поза цим файлом), лише без
- * спільної точки, за яку довелося б змагатися.
+ * ⛔ Not in `@/api/types.ts` deliberately: this slice works in its own list of
+ * files (`FormulaDefHandlers.cs`, `formulaApi.ts`, `formula.ts`,
+ * `FormulaEditor.tsx`), while two neighbouring slices (`TableDef`+`ColumnDef`,
+ * `RowDef`) extend the same version structure in parallel in isolated
+ * working copies. `@/api/types.ts` is a shared file: an edit in it by
+ * three slices at once would mean a merge conflict where there is no
+ * REAL contradiction — just three different additions to the same
+ * alias list. A direct reference to `components['schemas'][...]` here is
+ * the same approach by which `@/api/types.ts` itself names types (D-137
+ * allows an alias, and does not forbid it to live outside this file), only without
+ * a shared point to compete for.
  */
 export type FormulaDto = components['schemas']['FormulaDto'];
 type SaveFormulaDefRequest = components['schemas']['SaveFormulaDefRequest'];
 export type FormulaScope = components['schemas']['FormulaScope'];
 
 /**
- * Чернетка формули в редакторі (`W5.3`).
+ * The formula draft in the editor (`W5.3`).
  *
- * ⚠ Ціль (`tableDefId`, `scope`, `target`) НЕ входить у форму: її визначає
- * колонка чи рядок, на якому відкрили редактор, а не людина. Це відрізняє
- * формулу від аркуша (`SheetDraft`), де код таки вводить людина: у формули
- * власної ідентичності немає взагалі (`FormulaDefHandlers.cs`) — нею є сама
- * ціль.
+ * ⚠ The target (`tableDefId`, `scope`, `target`) is NOT part of the form: it is determined by
+ * the column or row the editor was opened on, not by the person. This distinguishes
+ * a formula from a sheet (`SheetDraft`), where the code is indeed entered by the person: a formula
+ * has no identity of its own at all (`FormulaDefHandlers.cs`) — the identity is the
+ * target itself.
  */
 export interface FormulaDraft {
-  /** Таблиця, якій належить ціль. */
+  /** The table the target belongs to. */
   readonly tableDefId: number;
-  /** `Column` чи `Row`. */
+  /** `Column` or `Row`. */
   readonly scope: FormulaScope;
-  /** `ColumnDefId` числом текстом при `Column`; `RowKey` при `Row`. */
+  /** `ColumnDefId` as a number as text for `Column`; `RowKey` for `Row`. */
   readonly target: string;
   readonly dialect: ExpressionDialect;
   readonly expression: string;
-  /** Чи вже існує формула на цій цілі — визначає підпис форми. */
+  /** Whether a formula already exists on this target — determines the form label. */
   readonly isNew: boolean;
 }
 
-/** Порожня чернетка нової формули на вказаній цілі. */
+/** An empty draft of a new formula on the given target. */
 export function emptyFormulaDraft(
   tableDefId: number,
   scope: FormulaScope,
@@ -59,18 +59,18 @@ export function emptyFormulaDraft(
 }
 
 /**
- * Чернетка з наявної формули — для правки.
+ * A draft from an existing formula — for editing.
  *
- * ⚠ Приймає лише `dialect`/`expression`, а не повний `FormulaDto` —
- * навмисне звуження (не `Pick<FormulaDto, …>`): виклик іде і з реального
- * `FormulaDto` (`saveFormula`/`formulaApi.ts`), і з
- * `TemplateColumnDto`/`TemplateRowDto` (`GET …/structure`), де решта полів
+ * ⚠ Accepts only `dialect`/`expression`, not the full `FormulaDto` —
+ * a deliberate narrowing (not `Pick<FormulaDto, …>`): the call comes both from the real
+ * `FormulaDto` (`saveFormula`/`formulaApi.ts`) and from
+ * `TemplateColumnDto`/`TemplateRowDto` (`GET …/structure`), where the other fields
  * `FormulaDto` (`Id`, `TableDefId`, `Scope`, `ColumnDefId`, `RowDefId`)
- * просто відсутні — адресу цілі й так передають `tableDefId`/`scope`/
- * `target` параметрами вище. Фікс дефекту 2026-09-23: кнопка "Formula" при
- * повторному відкритті діалогу на колонці/рядку зі збереженою формулою
- * завжди будувала `emptyFormulaDraft`, тому редактор показував порожній
- * вираз, хоча сервер зберіг його ще при першому `PUT` (`FormulaEditor.tsx`
+ * are simply absent — the target address is passed anyway by the `tableDefId`/`scope`/
+ * `target` parameters above. A fix of the 2026-09-23 defect: the "Formula" button on
+ * reopening the dialog on a column/row with a saved formula
+ * always built `emptyFormulaDraft`, so the editor showed an empty
+ * expression, although the server had saved it at the first `PUT` (`FormulaEditor.tsx`
  * → `TemplateVersionPage.tsx`).
  */
 export function draftOfFormula(
@@ -89,21 +89,21 @@ export function draftOfFormula(
   };
 }
 
-/** Тіло запиту `PUT …/formulas/{scope}/{target}`. */
+/** Body of the request `PUT …/formulas/{scope}/{target}`. */
 export function formulaBody(draft: FormulaDraft): SaveFormulaDefRequest {
   return { dialect: draft.dialect, expression: draft.expression };
 }
 
-/** Що саме заважає зберегти чернетку. */
+/** What exactly prevents saving the draft. */
 export type FormulaBlocker = 'Expression';
 
 /**
- * Чому чернетку ще не можна зберегти; `null` — можна.
+ * Why the draft cannot be saved yet; `null` — it can.
  *
- * ⛔ Не копія серверної перевірки виразу: та йде через
- * `ExpressionEditor`/`POST /expressions/validate` і звіряє СИНТАКСИС і
- * посилання. Тут лише порожнеча — надсилати запит заради «поле не заповнене»
- * означало б чекати мережу там, де відповідь відома одразу.
+ * ⛔ Not a copy of the server expression check: that one goes through
+ * `ExpressionEditor`/`POST /expressions/validate` and checks SYNTAX and
+ * references. Here is only emptiness — sending a request for "the field is not filled"
+ * would mean waiting for the network where the answer is known at once.
  */
 export function whyCannotSaveFormula(draft: FormulaDraft): FormulaBlocker | null {
   if (draft.expression.trim().length === 0) return 'Expression';

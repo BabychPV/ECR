@@ -5,21 +5,21 @@ import { formatDateOnly, parseDateOnly } from '@/shared/format';
 import { t } from '@/shared/i18n';
 import { lookbackCapped, MaxLookbackDays, type ReadEvery } from './wizardModel';
 
-/** Вибір кроку 4. */
+/** Step 4 choice. */
 export interface ScheduleState {
   readonly every: ReadEvery;
-  /** «Завантажити історію з» — дата `yyyy-mm-dd`. */
+  /** "Load history from" — a `yyyy-mm-dd` date. */
   readonly historyFrom: string;
 }
 
-/** Перше число поточного року — як у макеті (01.01.2026). */
+/** The first day of the current year — as in the layout (01.01.2026). */
 export function defaultSchedule(now: Date = new Date()): ScheduleState {
   return { every: 'Hourly', historyFrom: `${String(now.getFullYear())}-01-01` };
 }
 
 /**
- * Крок 4 «Schedule and check» (екран 5): частота читання, з якої дати брати історію, що з погодженими місяцями і
- * перерахунком; праворуч — пробне читання (`testRead`, нічого не зберігає).
+ * Step 4 "Schedule and check" (screen 5): read frequency, the date from which to take history, what happens to approved months and
+ * recalculation; on the right — the probe read (`testRead`, stores nothing).
  */
 export function StepSchedule({
   state,

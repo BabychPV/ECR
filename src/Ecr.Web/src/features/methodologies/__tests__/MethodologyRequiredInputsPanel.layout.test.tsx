@@ -6,13 +6,13 @@ import { loadCatalog } from '@/shared/i18n';
 import { testTheme } from '@/test/render';
 
 /**
- * ✎ fx-live-b88-meds AC-1 / AC-U (тестер b88: методологія 2/156, «Required columns» при 1366 — сторінка 1533 px, чипи UNATTACHED
- * обрізані). Правило для БУДЬ-ЯКОЇ методології: обидві таблиці панелі (вимоги й виведені входи) лежать у власному контейнері
- * прокрутки (широка таблиця не розтягує сторінку), а підпис колонки з чипом переноситься, а не обрізається.
- * Геометрію (scrollWidth ≤ ширини вікна при 1366 і 1600) міряє e2e `methodologyScript.spec.ts`.
+ * ✎ fx-live-b88-meds AC-1 / AC-U (tester b88: methodology 2/156, "Required columns" at 1366: the page is 1533 px, UNATTACHED chips
+ * clipped). The rule for ANY methodology: both panel tables (requirements and derived inputs) lie in their own scroll
+ * container (a wide table does not stretch the page), and the column label with the chip wraps instead of being clipped.
+ * The geometry (scrollWidth ≤ window width at 1366 and 1600) is measured by the e2e `methodologyScript.spec.ts`.
  *
- * ⛔ Мутаційний доказ: прибрати `Table.ScrollContainer` навколо будь-якої таблиці або повернути `wrap="nowrap"` у комірці
- * колонки — червоний відповідний випадок.
+ * ⛔ Mutation proof: remove `Table.ScrollContainer` around any table or restore `wrap="nowrap"` in the column
+ * cell and the corresponding case goes red.
  */
 const Strings: Record<string, string> = {
   'methodologies.requiredInputs': 'Required input columns',
@@ -65,7 +65,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-// AC-U: дві різні методології (інші id і коди), одне правило.
+// AC-U: two different methodologies (other ids and codes), one rule.
 describe.each([
   { methodologyId: 2, versionId: 156, column: 'Land_Measure_Fuel' },
   { methodologyId: 7, versionId: 31, column: 'OtherMethod_Input' },

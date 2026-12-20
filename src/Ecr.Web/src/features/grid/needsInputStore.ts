@@ -5,12 +5,12 @@ import { isTypingOrDialogTarget, needsInputStepKey } from './shortcutKey';
 import { showDone } from '@/shared/ui/notify';
 import { t } from '@/shared/i18n';
 
-// Стан і підписки живуть у `needsInputState` (лёгкий для маршруту документа); тут — той самий API + обхід.
+// State and subscriptions live in `needsInputState` (light for the document route); here — the same API + traversal.
 export * from './needsInputState';
 
 /**
- * Позиція курсора в обході: таблиця, у якій курсор ставили останнім, і його комірка; `null` — курсора ніде немає.
- * `from` — таблиця, з тулбару якої натиснули ‹ › (без курсора в ній — обхід від її початку).
+ * Cursor position in the traversal: the table where the cursor was last placed, and its cell; `null` — there is no cursor anywhere.
+ * `from` — the table whose toolbar ‹ › was pressed (without a cursor in it — traversal from its start).
  */
 function cursor(from?: { readonly tableInstanceId: number; readonly periodKey: number }): {
   readonly table: NeedsInputTable;
@@ -31,8 +31,8 @@ function cursor(from?: { readonly tableInstanceId: number; readonly periodKey: n
 }
 
 /**
- * Перейти до наступної (`1`) / попередньої (`-1`) порожньої обов'язкової комірки аркуша. Після останньої в таблиці —
- * перша наступної таблиці; після останньої на аркуші — нічого (`false`, той, хто кликав, каже «більше немає»).
+ * Go to the next (`1`) / previous (`-1`) empty required cell of the sheet. After the last in a table —
+ * the first of the next table; after the last on the sheet — nothing (`false`, the caller says "no more").
  */
 export function stepNeedsInput(
   step: 1 | -1,
@@ -64,7 +64,7 @@ export function stepNeedsInput(
   return true;
 }
 
-/** Перша порожня обов'язкова комірка аркуша (Submit веде сюди); `false` — таких немає. */
+/** The first empty required cell of the sheet (Submit leads here); `false` — there are none. */
 export function goToFirstNeedsInput(month: number | null = null): boolean {
   const first = allNeedsInput().find((entry) => inMonth(entry, month));
   if (first === undefined) return false;
@@ -80,8 +80,8 @@ export function goToFirstNeedsInput(month: number | null = null): boolean {
 }
 
 /**
- * F8 / Shift+F8 — ОДИН обробник на сторінку, хоч сіток на аркуші десятки: ставить перша сітка, знімає остання.
- * ⚠ Не з поля вводу, редактора комірки чи діалогу (`isTypingOrDialogTarget`): набір у редакторі ще не зафіксовано.
+ * F8 / Shift+F8 — ONE handler per page, even though there are dozens of grids on a sheet: the first grid sets it, the last removes it.
+ * ⚠ Not from an input field, cell editor or dialog (`isTypingOrDialogTarget`): typing in the editor is not yet committed.
  */
 let keyUsers = 0;
 

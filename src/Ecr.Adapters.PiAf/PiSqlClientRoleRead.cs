@@ -201,7 +201,7 @@ public sealed partial class PiSqlClientDataSource
         }
 
         var key = roles.ColumnOf(SourceColumnRole.Key)
-                  ?? throw new ArgumentException("Читання за ролями потребує колонки Key.", nameof(roles));
+                  ?? throw new ArgumentException("Reading by roles requires a Key column.", nameof(roles));
         var start = roles.ColumnOf(SourceColumnRole.Start)
                     ?? throw new ArgumentException("Події читаються за роллю Start.", nameof(roles));
         var end = roles.ColumnOf(SourceColumnRole.End);

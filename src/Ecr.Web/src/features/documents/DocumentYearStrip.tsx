@@ -13,19 +13,19 @@ type DocumentPeriodState = components['schemas']['DocumentPeriodState'];
 type DocumentReopenedPeriod = components['schemas']['DocumentReopenedPeriod'];
 
 /**
- * ✎ 10.11: строк винятку «місяць відкрито для документа» — у поясі МАЙДАНЧИКА (той самий `siteUntilText`, що рядок
- * місяця «Проєкти → Періоди» і банер документа); поки календар не прийшов — пояс браузера.
+ * ✎ 10.11: the exception term "month opened for the document" — in the SITE time zone (the same `siteUntilText` as the
+ * month row of "Projects → Periods" and the document banner); until the calendar arrives — the browser time zone.
  */
 function reopenedUntilText(value: string, zone: string | null | undefined): string {
   if (zone === null || zone === undefined || zone === '') return formatDateTime(value);
   return siteUntilText(value, zone) ?? formatDateTime(value);
 }
 
-/** Місяців у смузі року — завжди 12 (людина 07.11: «12-month strip»). */
+/** Months in the year strip — always 12 (human 07.11: "12-month strip"). */
 const Months = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const;
 
 /**
- * Підпис стану клітинки — ЛІТЕРАЛАМИ ключів (сторож каталогу `EndpointCoverageTests` читає літерали).
+ * Cell state caption — as LITERALS of keys (the catalog guard `EndpointCoverageTests` reads literals).
  */
 export function stripCellLabel(cell: StripCell): string {
   switch (cell) {
@@ -45,7 +45,7 @@ export function stripCellLabel(cell: StripCell): string {
       return t('documents.strip.reopened');
     case 'notOpen':
       return t('documents.strip.notOpen');
-    // ✎ B147: той самий підпис, що в чипі документа «без погодження» (`NoApprovalChip`).
+    // ✎ B147: the same caption as in the "no approval" document chip (`NoApprovalChip`).
     case 'noApproval':
       return t('workflow.noApproval');
     default:
@@ -53,7 +53,7 @@ export function stripCellLabel(cell: StripCell): string {
   }
 }
 
-/** Знак у клітинці (не лише колір): ✓ затверджено, ✕ — повернуто, ! — пізні правки; замок — заблоковано (SVG, не емодзі). */
+/** Mark in a cell (not only colour): ✓ approved, ✕ — returned, ! — late edits; lock — locked (SVG, not emoji). */
 const Marks: Readonly<Partial<Record<StripCell, string>>> = { approved: '✓', returned: '✕', late: '!', noApproval: '–' };
 
 function LockMark(): JSX.Element {
@@ -65,7 +65,7 @@ function LockMark(): JSX.Element {
   );
 }
 
-/** ✎ 10.11: відкритий замок — «Reopened for this document» (знак, не лише колір; дужка піднята й відведена вбік). */
+/** ✎ 10.11: open lock — "Reopened for this document" (a mark, not only colour; the shackle is raised and moved aside). */
 function OpenLockMark(): JSX.Element {
   return (
     <svg width="9" height="9" viewBox="0 0 12 12" aria-hidden="true" focusable="false" data-mark="open-lock">
@@ -90,9 +90,9 @@ function CellBox({ cell, current = false }: { readonly cell: StripCell; readonly
 }
 
 /**
- * ✎ Period clarity (людина 07.11, п. e) + ✎ g3 (макет 08.11): смуга 12 місяців року в рядку документа. Клітинка —
- * посилання, що відкриває документ на цьому місяці (`/documents/{id}?periodKey=…`), з `aria-label`
- * «March 2026: Locked» — стан не лише кольором. Стан — `stripCell` (погодження документа + стан періоду проєкту).
+ * ✎ Period clarity (human 07.11, item e) + ✎ g3 (mockup 08.11): a 12-month strip of the year in the document row. A cell is
+ * a link that opens the document on this month (`/documents/{id}?periodKey=…`), with `aria-label`
+ * "March 2026: Locked" — the state not only by colour. The state is `stripCell` (document approval + project period state).
  */
 export function DocumentYearStrip({
   documentId,
@@ -106,9 +106,9 @@ export function DocumentYearStrip({
   readonly businessKey: string;
   readonly year: number;
   readonly periodStates: readonly DocumentPeriodState[] | null | undefined;
-  /** Календар проєкту документа; `undefined` — ще не приїхав (неподані місяці — «unknown»). */
+  /** Calendar of the document's project; `undefined` — not arrived yet (unsubmitted months — "unknown"). */
   readonly calendar: PeriodCalendarDto | undefined;
-  /** ✎ 10.11: діючі винятки «місяць відкрито для ЦЬОГО документа» (`reopenedPeriods` рядка переліку). */
+  /** ✎ 10.11: active exceptions "month opened for THIS document" (`reopenedPeriods` of the list row). */
   readonly reopenedPeriods?: readonly DocumentReopenedPeriod[] | null | undefined;
 }): JSX.Element {
   const byKey = new Map((periodStates ?? []).map((entry) => [entry.periodKey, entry.state]));
@@ -148,7 +148,7 @@ export function DocumentYearStrip({
   );
 }
 
-/** Заголовок колонки смуги: перші літери місяців над клітинками (як `.ms.hd` у макеті). */
+/** Strip column header: first letters of the months above the cells (like `.ms.hd` in the mockup). */
 export function DocumentYearStripHeader({ year }: { readonly year: number }): JSX.Element {
   return (
     <span className="ecr-year-strip-head">
@@ -164,7 +164,7 @@ export function DocumentYearStripHeader({ year }: { readonly year: number }): JS
   );
 }
 
-/** Легенда смуги під фільтрами (рядок g3: «з легендою»). */
+/** Strip legend under the filters (row g3: "with a legend"). */
 export function DocumentYearStripLegend(): JSX.Element {
   return (
     <div className="ecr-year-strip-legend" role="group" aria-label={t('documents.strip.legend')} data-year-strip-legend="">

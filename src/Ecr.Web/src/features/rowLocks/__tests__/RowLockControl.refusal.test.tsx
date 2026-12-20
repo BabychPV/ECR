@@ -10,20 +10,20 @@ import { testTheme } from '@/test/render';
 import { RowLockControl } from '../RowLockControl';
 
 /**
- * ✎ B139 (F13, пункт b): відмова сервера на блокування (`POST …/row-locks` → 403/409) і на зняття
- * (`DELETE …/row-locks/{id}` → 403) — людина бачить причину (`showApiError`), діалог лишається відкритим із
- * введеним, кнопкою можна скористатися знову; перелік тримає рядок блокування, «Зняти» знову доступна.
+ * ✎ B139 (F13, item b): a server refusal to lock (`POST …/row-locks` → 403/409) and to unlock
+ * (`DELETE …/row-locks/{id}` → 403) — the person sees the reason (`showApiError`), the dialog stays open with the
+ * input, the button can be used again; the list keeps the lock row, «Unlock» is available again
  *
- * ⛔ Мутації (`useRowLocks.ts`): прибрати `onError` в `useCreateRowLocks` — червоніють обидва тести діалогу
- * («showApiError не викликано»); прибрати `onError` в `useReleaseRowLock` — червоніє тест переліку.
+ * ⛔ Mutations (`useRowLocks.ts`): remove `onError` in `useCreateRowLocks` — both dialog tests go red
+ * («showApiError not called»); remove `onError` in `useReleaseRowLock` — the list test goes red.
  */
 vi.mock('@/shared/ui/notify', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/ui/notify')>()),
   showApiError: vi.fn(),
 }));
 
-// ⚠ Діалог і перелік — `lazy()`-чанки (тягнуть `@mantine/dates`): прогріти до тестів, щоб перше відкриття не
-// залежало від швидкості імпорту під навантаженням (та сама причина, що в `RowLockControl.test.tsx`).
+// ⚠ The dialog and the list are `lazy()` chunks (they pull `@mantine/dates`): warm them up before the tests so the first open does not
+// depend on import speed under load (the same reason as in `RowLockControl.test.tsx`).
 beforeAll(async () => {
   await Promise.all([import('../RowLockDialog'), import('../RowLocksPanel')]);
 }, 120_000);
@@ -158,14 +158,14 @@ describe('RowLockControl: відмова сервера (B139, F13 b)', () => {
     const shown = vi.mocked(showApiError).mock.calls[0]?.[0] as { problem?: { status?: number } } | undefined;
     expect(shown?.problem?.status).toBe(refusal.status);
 
-    // Діалог не закрився, введене на місці.
+    // The dialog did not close, the input is in place.
     expect(screen.getByRole('dialog')).toBe(dialog);
     expect(dialog.textContent).toContain('Boiler 1');
     expect(from.value).toBe('2026-11-10');
     expect(to.value).toBe('2026-11-20');
     expect(note.value).toBe('Annual audit');
 
-    // Кнопкою можна скористатися знову: другий запит іде.
+    // The button can be used again: the second request goes.
     await waitFor(() => expect(usable(save)).toBe(true));
     fireEvent.click(save);
     await waitFor(() => expect(sent).toHaveLength(2));
@@ -185,7 +185,7 @@ describe('RowLockControl: відмова сервера (B139, F13 b)', () => {
     const shown = vi.mocked(showApiError).mock.calls[0]?.[0] as { problem?: { status?: number } } | undefined;
     expect(shown?.problem?.status).toBe(403);
 
-    // Перелік відкритий, рядок блокування на місці.
+    // The list is open, the lock row is in place.
     expect(screen.getByRole('dialog').querySelector('[data-row-lock-item="5"]')).not.toBeNull();
     expect(screen.getByText('Boiler 2')).toBeTruthy();
 

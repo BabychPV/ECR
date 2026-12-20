@@ -2,35 +2,35 @@ import { t } from '@/shared/i18n';
 import type { CellWindow } from './bindingApi';
 
 /**
- * ✎ D-603 крок 8: пресети вікна комірки ↔ `CellWindowDto`.
+ * ✎ D-603 step 8: cell window presets ↔ `CellWindowDto`.
  *
- * ⚠ Клієнт лише ЗБИРАЄ специфікацію: межі на рік рахує сервер (`window-preview`) тим самим правилом, що й синк
- * (`CellWindowRule`). Тут немає жодної дати — тільки поля специфікації.
+ * ⚠ The client only ASSEMBLES the specification: year bounds are computed by the server (`window-preview`) by the same rule as the sync
+ * (`CellWindowRule`). There is no date here — only specification fields.
  *
- * ⚠ День `0` у специфікації — останній день місяця (`CellWindowSpec.Point`), `−k` — за k днів до останнього
- * (k ≤ 27); кінець вікна — виключно.
+ * ⚠ Day `0` in the specification is the last day of the month (`CellWindowSpec.Point`), `−k` — k days before the last
+ * (k ≤ 27); the window end is exclusive.
  */
 
-/** Пресет вікна в редакторі. */
+/** Window preset in the editor. */
 export type WindowPreset = 'calendar' | 'shift' | 'monthEnd' | 'custom';
 
 export const WindowPresets: readonly WindowPreset[] = ['calendar', 'shift', 'monthEnd', 'custom'];
 
-/** День межі зсунутого місяця за замовчуванням: «з 26 попереднього по 25 поточного». */
+/** Default boundary day of a shifted month: «from the 26th of the previous to the 25th of the current». */
 export const DefaultShiftDay = 26;
 
-/** Найбільше N у пресеті «N днів до кінця місяця»: межа — день `1 − N` ≥ −27 (у лютому звичайного року — 1-ше). */
+/** Largest N in the «N days to month end» preset: the boundary is day `1 − N` ≥ −27 (in February of a common year — the 1st). */
 export const MaxDaysBeforeEnd = 28;
 
-/** N за замовчуванням — «закривається за день до кінця місяця» (день `0`). */
+/** Default N — «closes one day before month end» (day `0`). */
 export const DefaultDaysBeforeEnd = 1;
 
-/** День специфікації для межі «за N днів до кінця місяця» (опівночі): `1 − N`; N = 1 — останній день (`0`). */
+/** Specification day for the «N days before month end» boundary (at midnight): `1 − N`; N = 1 — the last day (`0`). */
 export function dayOfDaysBeforeEnd(n: number): number {
   return 1 - n;
 }
 
-/** Календарний місяць колонки; решту полів сервер для `CalendarMonth` ігнорує — вони лише «чесні». */
+/** Calendar month of the column; the server ignores the other fields for `CalendarMonth` — they are only «honest». */
 export const CalendarWindow: CellWindow = {
   kind: 'CalendarMonth',
   startMonthOffset: 0,
@@ -41,12 +41,12 @@ export const CalendarWindow: CellWindow = {
   endHour: 0,
 };
 
-/** Зсунутий місяць: з дня `day` попереднього місяця до дня `day` поточного (виключно) — тобто по `day − 1` включно. */
+/** Shifted month: from day `day` of the previous month to day `day` of the current one (exclusive) — i.e. through `day − 1` inclusive. */
 export function shiftWindow(day: number = DefaultShiftDay): CellWindow {
   return { kind: 'Custom', startMonthOffset: -1, startDay: day, startHour: 0, endMonthOffset: 0, endDay: day, endHour: 0 };
 }
 
-/** N пресета «N днів до кінця місяця» окремо для початку (у попередньому місяці) і кінця (у поточному). */
+/** N of the «N days to month end» preset separately for the start (in the previous month) and the end (in the current one). */
 export interface DaysBeforeEnd {
   readonly start: number;
   readonly end: number;
@@ -55,8 +55,8 @@ export interface DaysBeforeEnd {
 export const DefaultMonthEnd: DaysBeforeEnd = { start: DefaultDaysBeforeEnd, end: DefaultDaysBeforeEnd };
 
 /**
- * «N днів до кінця місяця» (✎ D-603): початок — опівночі за `start` днів до кінця попереднього місяця, кінець
- * (виключно) — опівночі за `end` днів до кінця поточного. N = 1…28; N = 1 — останній день місяця.
+ * «N days to month end» (✎ D-603): the start is midnight `start` days before the end of the previous month, the end
+ * (exclusive) is midnight `end` days before the end of the current one. N = 1…28; N = 1 — the last day of the month.
  */
 export function monthEndWindow({ start, end }: DaysBeforeEnd = DefaultMonthEnd): CellWindow {
   return {
@@ -70,10 +70,10 @@ export function monthEndWindow({ start, end }: DaysBeforeEnd = DefaultMonthEnd):
   };
 }
 
-/** Закриття за день до кінця місяця (N = 1 з обох боків): з останнього дня попереднього місяця до останнього поточного. */
+/** Closing one day before month end (N = 1 on both sides): from the last day of the previous month to the last of the current. */
 export const MonthEndWindow: CellWindow = monthEndWindow();
 
-/** Вікно, яке дає пресет; `custom` бере поточне вікно як основу (лише вид — `Custom`). */
+/** The window a preset gives; `custom` takes the current window as a base (only the kind — `Custom`). */
 export function windowOfPreset(
   preset: WindowPreset,
   current: CellWindow,
@@ -92,20 +92,20 @@ export function windowOfPreset(
   }
 }
 
-/** Пресет вікна з параметрами пресетів (для правки наявної прив'язки). */
+/** Window preset with preset parameters (for editing an existing binding). */
 export interface PresetState {
   readonly preset: WindowPreset;
   readonly shiftDay: number;
   readonly monthEnd: DaysBeforeEnd;
 }
 
-/** N межі «за N днів до кінця місяця» з дня специфікації; день поза `−27…0` — `null`. */
+/** N of the «N days before month end» boundary from a specification day; a day outside `−27…0` — `null`. */
 function daysBeforeEndOf(day: number): number | null {
   const n = 1 - day;
   return n >= 1 && n <= MaxDaysBeforeEnd ? n : null;
 }
 
-/** Пресет, яким можна описати вікно (для правки наявної прив'язки); не впізнане — `custom`. */
+/** The preset that can describe the window (for editing an existing binding); unrecognized — `custom`. */
 export function presetOf(window: CellWindow): PresetState {
   const base = { shiftDay: DefaultShiftDay, monthEnd: DefaultMonthEnd };
   if (window.kind === 'CalendarMonth') return { ...base, preset: 'calendar' };
@@ -134,7 +134,7 @@ export function sameWindow(a: CellWindow, b: CellWindow): boolean {
   );
 }
 
-/** Короткий підпис вікна для переліку прив'язок. */
+/** Short window label for the binding list. */
 export function windowSummary(window: CellWindow): string {
   const { preset, shiftDay, monthEnd } = presetOf(window);
   switch (preset) {

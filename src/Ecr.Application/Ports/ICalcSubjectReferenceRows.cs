@@ -2,8 +2,8 @@
 namespace Ecr.Application.Ports;
 
 /// <summary>
-/// ✎ calc-pi-2b: збережені рядки довідкових потоків розрахунку (<c>calc.CalcSubjectSourceRow</c>) для <c>STREAMVALUE</c> —
-/// модуль скрипта читає їх раз на прив'язку, до обчислення (діалект виразів синхронний).
+/// ✎ calc-pi-2b: stored rows of the reference streams of a calculation (<c>calc.CalcSubjectSourceRow</c>) for <c>STREAMVALUE</c> —
+/// the script module reads them once per binding, before computing (the expression dialect is synchronous).
 /// </summary>
 public interface ICalcSubjectReferenceRows
 {

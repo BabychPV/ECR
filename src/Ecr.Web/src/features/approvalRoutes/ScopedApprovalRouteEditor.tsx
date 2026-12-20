@@ -31,18 +31,18 @@ import {
 import { RestartConfirm } from './RestartConfirm';
 
 /**
- * ✎ B155 (варіант C): маршрут погодження ОБЛАСТІ — шаблон в усіх проєктах, виняток проєкту для шаблону або
- * типовий маршрут майданчика.
+ * ✎ B155 (variant C): the approval route of a SCOPE — a template in all projects, a project exception for a template, or
+ * the site's default route.
  *
- * Показує власні кроки або успадковані (`effectiveSteps`) із позначкою джерела; підказку, що загальний `Approver`
- * теж затверджує кожен крок маршруту шаблону; «лише читання» без `canEdit`; і «маршрут не діє», коли найновіша
- * версія шаблону без подання й затвердження (`workflowModeNone`, B75).
+ * Shows its own steps or inherited ones (`effectiveSteps`) with a source label; a hint that the general `Approver`
+ * also approves every step of the template route; "read-only" without `canEdit`; and "route not in effect" when the newest
+ * template version has no submission and approval (`workflowModeNone`, B75).
  *
- * ⛔ Збереження — у два кроки: спершу `preview` (скільки поданих аркушів зміна поверне на перший крок), і лише
- * потім `PUT`. Є що перезапускати — `PUT` іде тільки після підтвердження людини.
+ * ⛔ Saving is two steps: first `preview` (how many submitted sheets the change will return to the first step), and only
+ * then `PUT`. If there is something to restart, `PUT` goes only after the person confirms.
  *
- * ⛔ Редагування відкривається лише з ЗАВАНТАЖЕНОГО маршруту: `PUT` — повна заміна (порожній набір прибирає власний
- * маршрут), і чернетка, засіяна з невдалого запиту, мовчки стерла б наявний маршрут (те саме, що
+ * ⛔ Editing opens only from a LOADED route: `PUT` is a full replacement (an empty set removes the own
+ * route), and a draft seeded from a failed request would silently wipe the existing route (the same as
  * `ApprovalRouteEditor.tsx`).
  */
 export function ScopedApprovalRouteEditor({
@@ -50,7 +50,7 @@ export function ScopedApprovalRouteEditor({
   onSaved,
 }: {
   readonly scope: ApprovalRouteScope;
-  /** Після успішного збереження (наприклад, згорнути рядок у налаштуваннях проєкту). */
+  /** After a successful save (for example, to collapse the row in project settings). */
   readonly onSaved?: (() => void) | undefined;
 }): JSX.Element {
   const queryClient = useQueryClient();
@@ -61,8 +61,8 @@ export function ScopedApprovalRouteEditor({
     queryFn: async () => normalizeRoute(await fetchScopedApprovalRoute(scope)),
   });
 
-  // ⚠ Читач із самим `Template.View` прав на ролі не має: відмова тут не ламає показу (назви — «Роль #id»), лише
-  // редагування, яке йому однаково недоступне.
+  // ⚠ A reader with only `Template.View` has no rights to roles: a refusal here does not break the display (names — "Role #id"), only
+  // editing, which is unavailable to them anyway.
   const roles = useQuery({
     queryKey: approverRolesKey,
     queryFn: async () => normalizeList<ApproverRoleDto>(await fetchApproverRoles()),
@@ -74,8 +74,8 @@ export function ScopedApprovalRouteEditor({
   const [confirm, setConfirm] = useState<{ roleIds: number[]; impact: ApprovalRouteImpactDto } | null>(null);
 
   /*
-   * ⛔ B145b: другий клік, поки попередній запит у дорозі, не шле другого `preview`/`PUT`. `isPending` мутації
-   * оновлюється лише з наступним рендером — ref закриває і клік у той самий такт.
+   * ⛔ B145b: a second click while the previous request is in flight sends no second `preview`/`PUT`. The mutation's `isPending`
+   * updates only with the next render — the ref also covers a click in the same tick.
    */
   const inFlight = useRef(false);
 
@@ -92,7 +92,7 @@ export function ScopedApprovalRouteEditor({
       await invalidateAfterRouteChange(queryClient);
       onSaved?.();
     },
-    // ⚠ Відмова (`422 ECR-DOC-0422`, `404 ECR-SEC-0404`, `403`…) — текстом сервера; чернетка лишається для виправлення.
+    // ⚠ A refusal (`422 ECR-DOC-0422`, `404 ECR-SEC-0404`, `403`…) — shown as the server's text; the draft stays for correction.
     onError: (error) => {
       setConfirm(null);
       showApiError(error);
@@ -106,7 +106,7 @@ export function ScopedApprovalRouteEditor({
     mutationFn: (roleIds: number[]) => previewScopedApprovalRoute(scope, roleIds),
     onSuccess: (impact, roleIds) => {
       if (impact.total > 0) {
-        // Рішення за людиною: запит відпущено, `PUT` — лише з підтвердження.
+        // The decision is the person's: the request is released, `PUT` — only after confirmation.
         inFlight.current = false;
         setConfirm({ roleIds, impact });
         return;
@@ -123,7 +123,7 @@ export function ScopedApprovalRouteEditor({
   const busy = preview.isPending || replace.isPending;
 
   function submit(roleIds: number[]): void {
-    // ⛔ Лише з відкритого редагування над підтвердженим маршрутом і без запиту в дорозі.
+    // ⛔ Only from open editing over a confirmed route and with no request in flight.
     if (!editing || inFlight.current || busy || route.data === undefined || route.error !== null) return;
     if (stepsProblem(roleIds) !== null) return;
 
@@ -233,7 +233,7 @@ export function ScopedApprovalRouteEditor({
                   ) : (
                     <Stack gap="xs" aria-label={t('approvalRoutes.draftLabel')} role="list" data-testid="approval-route-draft">
                       {draft.map((roleId, index) => (
-                        // Порядок кроків і є маршрутом, тож ключ — позиція: та сама роль законно стоїть на різних кроках.
+                        // The order of steps is the route, so the key is the position: the same role legitimately stands at different steps.
                         <Group key={`${String(index)}:${String(roleId)}`} gap="xs" role="listitem">
                           <Badge variant="light">{index + 1}</Badge>
                           <Text size="sm" style={{ flex: 1 }}>
@@ -305,7 +305,7 @@ export function ScopedApprovalRouteEditor({
                         {t('approvalRoutes.removeOwn')}
                       </Button>
                     )}
-                    {/* ⛔ Заблоковано, доки маршрут не підтверджено (див. шапку), набір порушує правила або не змінився. */}
+                    {/* ⛔ Blocked until the route is confirmed (see the header), the set breaks the rules or is unchanged. */}
                     <Button
                       loading={busy}
                       disabled={route.isPending || route.error !== null || draftProblem !== null || unchanged}

@@ -7,12 +7,12 @@ import { JobsPage } from '@/pages/admin/JobsPage';
 import { testTheme } from '@/test/render';
 
 /**
- * Фонові задачі: стани журналу задач і картки стеження (`ФВ-14.22`).
+ * Background jobs: states of the job log and the watch card (`FR-14.22`).
  *
- * ⚠ Порожній журнал уже стереже `JobsPage.singleEmptyState.test.tsx` (U-09).
- * Тут — решта: відмова (500/403) і запит у дорозі НЕ виглядають як «задач
- * ще не було», а невідомий ідентифікатор картки — помилка з кодом, а не
- * вічний прогрес.
+ * ⚠ The empty log is already guarded by `JobsPage.singleEmptyState.test.tsx` (U-09).
+ * Here — the rest: a failure (500/403) and a request in flight do NOT look like «no jobs
+ * yet», and an unknown card id is an error with a code, not
+ * eternal progress.
  */
 configure({ asyncUtilTimeout: 10_000 });
 
@@ -46,7 +46,7 @@ function serve(plan: Plan): void {
     vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
 
-      // ⚠ Спершу картка (`/api/v1/jobs/{id}`), потім перелік (`/api/v1/jobs?…`).
+      // ⚠ First the card (`/api/v1/jobs/{id}`), then the list (`/api/v1/jobs?…`).
       if (/\/api\/v1\/jobs\/[^?]/.test(url)) return (plan.job ?? never)();
       if (url.includes('/api/v1/jobs')) return plan.list();
 
@@ -120,7 +120,7 @@ describe('JobsPage — стани картки стеження', () => {
     show('/admin/jobs?id=missing-job');
 
     await alertWithCode('ECR-JOB-0404');
-    // Журнал свій стан тримає окремо — і він саме «порожньо», не «вантажиться».
+    // The log keeps its state separately — and it is exactly «empty», not «loading».
     expect(await screen.findByText('⟦jobs.recentEmpty⟧')).toBeTruthy();
     expect(screen.queryByRole('status')).toBeNull();
   });
@@ -129,7 +129,7 @@ describe('JobsPage — стани картки стеження', () => {
     serve({ list: () => ok([]), job: never });
     show('/admin/jobs?id=slow-job');
 
-    // Журнал відповів — отже, єдиний «status» на екрані належить картці.
+    // The log answered — so the only «status» on the screen belongs to the card.
     expect(await screen.findByText('⟦jobs.recentEmpty⟧')).toBeTruthy();
     expect((await screen.findByRole('status')).getAttribute('aria-busy')).toBe('true');
     expect(screen.queryByRole('heading', { name: '⟦jobs.pick⟧' })).toBeNull();

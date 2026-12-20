@@ -5,20 +5,20 @@ import { PeriodPicker } from '@/shared/ui/PeriodPicker';
 import { renderWithMantine } from '@/test/render';
 
 /**
- * «Period»: поки поле у фокусі, у ньому РІВНО набране — зовнішній `value` у
- * нього не пише.
+ * "Period": while the field is in focus, it holds EXACTLY what was typed - the external `value` does not
+ * write into it.
  *
- * ⛔ Живий стенд (2026-09-24, `drop-repro.mjs`, 5 з 5): на `/` Ctrl+A, Delete і
- * набір `202608` давали в полі `202608202609`. Автовибір періоду дописав
- * `202609` у поле, в якому людина вже друкувала, — а поле його прийняло, бо
- * чернетка «застарівала» зі зміною `value`. Тут це відтворено без сторінки:
- * між натисканнями `value` змінюється ззовні (відлуння адреси `null`, потім
- * «автовибір» `202609`, потім запізніле відлуння проміжного значення).
+ * ⛔ Live stand (2026-09-24, `drop-repro.mjs`, 5 of 5): on `/` Ctrl+A, Delete and
+ * typing `202608` gave `202608202609` in the field. The period autoselect appended
+ * `202609` to a field the person was already typing in - and the field accepted it, because
+ * the draft "went stale" when `value` changed. Here this is reproduced without the page:
+ * between keystrokes `value` changes from outside (the URL echo `null`, then
+ * the "autoselect" `202609`, then a late echo of an intermediate value).
  *
- * ⛔ Мутаційний доказ (перевірено): у `useFieldDraft.ts` замінити
- * `if (!focused) setValue(external)` на `setValue(external)` — тобто
- * повернути запис зовнішнього значення в поле під час набору — червоніють
- * обидва перші випадки (у полі `202609…`/`202512`, а не набране).
+ * ⛔ Mutation proof (verified): in `useFieldDraft.ts` replace
+ * `if (!focused) setValue(external)` with `setValue(external)` - i.e.
+ * restore writing the external value into the field while typing - both
+ * first cases go red (the field has `202609…`/`202512`, not what was typed).
  */
 
 afterEach(() => {
@@ -38,13 +38,13 @@ describe('PeriodPicker: зовнішній value не перебиває наб�
     await user.clear(input);
     expect(onChange.mock.calls).toEqual([[null]]);
 
-    // Відлуння адреси (`null`), а за ним — автовибір поточного періоду.
+    // The URL echo (`null`), followed by the autoselect of the current period.
     rerender(<PeriodPicker value={null} onChange={onChange} />);
     rerender(<PeriodPicker value={202609} onChange={onChange} />);
     expect(input.value).toBe('');
 
     await user.type(input, '2026');
-    // Запізніле зовнішнє значення посеред набору.
+    // A late external value in the middle of typing.
     rerender(<PeriodPicker value={202512} onChange={onChange} />);
     await user.type(input, '08');
 
@@ -59,16 +59,16 @@ describe('PeriodPicker: зовнішній value не перебиває наб�
     const input = periodInput();
 
     await user.type(input, '202608', { initialSelectionStart: 0, initialSelectionEnd: input.value.length });
-    // Відлуння ще не долетіло, зате долетіло «щось старе» ззовні.
+    // The echo has not arrived yet, but "something old" has arrived from outside.
     rerender(<PeriodPicker value={202511} onChange={onChange} />);
     expect(input.value).toBe('202608');
 
-    // Поза фокусом поле показує людську назву набраного ключа (не «202511» із запізнілого value).
+    // Out of focus the field shows the human name of the typed key (not "202511" from the late value).
     fireEvent.blur(input);
     expect(input.value).toBe('August 2026');
     expect(onChange.mock.calls).toEqual([[202608]]);
 
-    // А тепер адреса наздогнала — те саме значення, поле без змін.
+    // And now the URL caught up - the same value, the field unchanged.
     rerender(<PeriodPicker value={202608} onChange={onChange} />);
     expect(input.value).toBe('August 2026');
   });
@@ -80,7 +80,7 @@ describe('PeriodPicker: зовнішній value не перебиває наб�
       rerender(<PeriodPicker value={202610} onChange={vi.fn()} />);
     });
 
-    // Назва мовою інтерфейсу в самому полі; технічного ключа на екрані немає.
+    // The name in the interface language in the field itself; there is no technical key on screen.
     expect(periodInput().value).toBe('October 2026');
     expect(screen.queryByText('202610')).toBeNull();
   });

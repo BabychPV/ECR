@@ -8,9 +8,9 @@ import { resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
- * D-1 / CL-01 (DoD): після правки комірки — нуль `GET` зрізу, поки задача
- * перерахунку йде, і рівно ОДИН, коли вона завершилась. Без нього обчислені
- * колонки лишалися старими до F9, хоча статус казав «Recalculated».
+ * D-1 / CL-01 (DoD): after a cell edit - zero slice `GET`s while the recalculation
+ * job is running, and exactly ONE when it has finished. Without it the computed
+ * columns stayed old until F9, although the status said "Recalculated".
  */
 
 vi.mock('@revolist/react-datagrid', () => ({
@@ -106,7 +106,7 @@ describe('DocumentGrid: зріз після перерахунку (D-1, CL-01)'
     show();
 
     await waitFor(() => expect(calls.slices()).toBe(2));
-    // Даємо часу на зайвий перезапит, якщо він є.
+    // Give time for an extra refetch, if there is one.
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(calls.slices()).toBe(2);
   });

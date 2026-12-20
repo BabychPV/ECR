@@ -8,15 +8,15 @@ import { resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
- * P2 (2026-10-01): вставка `12<TAB>8` в C3, коли сусідня C4 — read-only. Наш
- * `onPaste` відхиляв батч («Nothing from this paste was saved»), а нативна
- * вставка RevoGrid (слухач `paste` на `document`, `defaultPrevented` не
- * перевіряє) паралельно зберігала C3 через `afteredit` → `applyRangeEdit`.
+ * P2 (2026-10-01): paste `12<TAB>8` into C3 when the neighbouring C4 is read-only. Our
+ * `onPaste` rejected the batch ("Nothing from this paste was saved"), while RevoGrid's native
+ * paste (a `paste` listener on `document`, it does not check `defaultPrevented`)
+ * in parallel saved C3 via `afteredit` → `applyRangeEdit`.
  *
- * ⛔ Нативну вставку гасить `beforepasteapply`. НЕ `beforepaste`: обгортка
- * react-datagrid не підписується на подію, назва якої збігається з DOM-подією
- * `onbeforepaste` (`isCoveredByReact`), тож `onBeforepaste` мовчки не діє
- * (відтворено в браузері). Тест тримає саме ім'я пропа.
+ * ⛔ The native paste is suppressed by `beforepasteapply`. NOT `beforepaste`: the react-datagrid
+ * wrapper does not subscribe to an event whose name matches the DOM event
+ * `onbeforepaste` (`isCoveredByReact`), so `onBeforepaste` silently does nothing
+ * (reproduced in the browser). The test holds exactly the prop name.
  */
 const props: { current: Record<string, unknown> } = { current: {} };
 
@@ -99,12 +99,12 @@ describe('DocumentGrid: нативна вставка RevoGrid погашена'
 
     const stub = await screen.findByTestId('revogrid-stub');
 
-    // Подія, яку шле `revogr-clipboard`: bubbles + composed + cancelable.
+    // The event sent by `revogr-clipboard`: bubbles + composed + cancelable.
     const event = new CustomEvent('beforepasteapply', { bubbles: true, composed: true, cancelable: true });
     fireEvent(stub, event);
 
     expect(event.defaultPrevented).toBe(true);
-    // Мовчки-неробочий проп: обгортка його не підписує.
+    // A silently non-working prop: the wrapper does not subscribe to it.
     expect(props.current.onBeforepaste).toBeUndefined();
   });
 });

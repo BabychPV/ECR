@@ -1,19 +1,19 @@
 /**
- * Частота синку подій PI (Event Frames) — Q-2, рішення людини 06.11: «це має бути параметр налаштування в UI».
+ * PI event sync frequency (Event Frames): Q-2, person's decision 06.11: "this must be a setting parameter in the UI".
  *
- * ⚠ Частота — це той самий розклад збору сутності (`ext.CollectionSchedule`, cron Quartz), що й на вкладці «Розклад»;
- * тут лише набір меж 5 хв … 24 год замість вільного cron: повна звірка за період важча за добірку нових, тож частіше за
- * 5 хв не треба, а рідше за добу — дані запізнюються на день. Cron поза набором показується як «Інший» і не
- * затирається, доки людина сама не вибере частоту.
+ * ⚠ The frequency is the same collection schedule of the entity (`ext.CollectionSchedule`, Quartz cron) as on the "Schedule" tab;
+ * here only a set of bounds 5 min … 24 h instead of a free cron: a full reconciliation over a period is heavier than a pick of new ones, so more often than
+ * 5 min is not needed, and less often than a day means data lags by a day. A cron outside the set is shown as "Other" and is not
+ * overwritten until the person chooses a frequency.
  */
 export interface EventFrequency {
-  /** Ключ варіанта (і значення `Select`); підпис — `frequencyLabel` у `SourceEventFrequency.tsx` (літерали ключів). */
+  /** Option key (and `Select` value); the label is `frequencyLabel` in `SourceEventFrequency.tsx` (key literals). */
   readonly value: string;
-  /** Вираз cron Quartz (6 полів). */
+  /** Quartz cron expression (6 fields). */
   readonly cron: string;
 }
 
-/** Типова частота нового шаблону подій — щогодини (дзеркало `CreateSourceEventMapHandler.DefaultEventSyncCron`). */
+/** Default frequency of a new event template: hourly (mirror of `CreateSourceEventMapHandler.DefaultEventSyncCron`). */
 export const DefaultEventFrequency = 'PT1H';
 
 export const EventFrequencies: readonly EventFrequency[] = [
@@ -27,13 +27,13 @@ export const EventFrequencies: readonly EventFrequency[] = [
   { value: 'P1D', cron: '0 0 0 * * ?' },
 ];
 
-/** Значення варіанта для cron розкладу; `null` — cron поза набором (заданий на вкладці «Розклад»). */
+/** Option value for a schedule cron; `null` means a cron outside the set (set on the "Schedule" tab). */
 export function frequencyOfCron(cron: string): string | null {
   const normalized = cron.trim().replace(/\s+/g, ' ');
   return EventFrequencies.find((item) => item.cron === normalized)?.value ?? null;
 }
 
-/** Cron варіанта; невідоме значення — `undefined`. */
+/** Option cron; an unknown value is `undefined`. */
 export function cronOfFrequency(value: string): string | undefined {
   return EventFrequencies.find((item) => item.value === value)?.cron;
 }

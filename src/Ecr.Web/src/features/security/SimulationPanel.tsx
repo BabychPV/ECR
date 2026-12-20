@@ -10,54 +10,54 @@ import { showApiError, showDone } from '@/shared/ui/notify';
 import { t } from '@/shared/i18n';
 
 /**
- * Де зберігається ідентифікатор сеансу симуляції.
+ * Where the simulation session identifier is stored.
  *
- * ⛔ У `sessionStorage`, а не в стані компонента: завершити сеанс треба з
- * шапки застосунку, а починають його з екрана безпеки — це різні дерева
- * компонентів. І не в `localStorage`: сеанс належить цій вкладці й цьому
- * входу, а не машині.
+ * ⛔ In `sessionStorage`, not in component state: the session must be ended from
+ * the application header, while it is started from the security screen - these are different component
+ * trees. And not in `localStorage`: the session belongs to this tab and this
+ * sign-in, not to the machine.
  *
- * ⚠ Сам факт симуляції клієнт не вигадує — його віддає `/me`
- * (`isSimulation`). Тут лише **номер**, потрібний, щоб сеанс завершити:
+ * ⚠ The client does not invent the fact of simulation itself - `/me` returns it
+ * (`isSimulation`). Here is only the **number** needed to end the session:
  * `DELETE /security/simulation?sessionId=…`.
  */
 const SessionKey = 'ecr.simulation.sessionId';
 
-/** Читає збережений номер сеансу; `null` — сховище недоступне або порожнє. */
+/** Reads the stored session number; `null` - the storage is unavailable or empty. */
 function storedSessionId(): string | null {
   try {
     return globalThis.sessionStorage?.getItem(SessionKey) ?? null;
   } catch {
-    // Приватний режим і політики браузера роблять сховище недоступним. Це не
-    // причина ламати екран: без номера кнопка завершення просто не з'явиться.
+        // Private mode and browser policies make the storage unavailable. This is not
+        // a reason to break the screen: without a number the end button simply will not appear.
     return null;
   }
 }
 
-/** Запам'ятовує або забуває номер сеансу. */
+/** Remembers or forgets the session number. */
 function rememberSession(id: string | null): void {
   try {
     if (id === null) globalThis.sessionStorage?.removeItem(SessionKey);
     else globalThis.sessionStorage?.setItem(SessionKey, id);
   } catch {
-    // Те саме: без сховища симуляція працює, лише завершити її доведеться
-    // виходом із системи.
+        // The same: without storage the simulation works, it will only have to be ended
+        // by signing out.
   }
 }
 
 /**
- * Початок сеансу «подивитися чужими правами» (`ФВ-6.16`).
+ * Start of a "view with someone else's permissions" session (`FR-6.16`).
  *
- * ⛔ До аудиту цієї дії в інтерфейсі не було зовсім, хоча бадж «дивлюся
- * чужими правами» у шапці вже малювався. Тобто система вміла показати стан,
- * у який не могла увійти (`A7-39`).
+ * ⛔ Before the audit this action was absent from the interface entirely, although the badge "viewing
+ * with someone else's permissions" in the header was already being drawn. That is, the system could show a state
+ * it could not enter (`A7-39`).
  *
- * ⛔ Сеанс — **лише читання**: будь-який запис під симуляцією відхиляється
- * `EditDenyReason.SimulationReadOnly`, навіть із правом `Manage` (`ФВ-6.16a`).
- * Це не обмеження інтерфейсу, а правило сервера.
+ * ⛔ The session is **read only**: any write under simulation is rejected with
+ * `EditDenyReason.SimulationReadOnly`, even with the `Manage` permission (`FR-6.16a`).
+ * This is not an interface restriction but a server rule.
  *
- * ⚠ Причина обов'язкова і пишеться в аудит ОДРАЗУ, до видачі профілю: без
- * запису «подивитися очима» стало б способом безслідно переглянути чужі дані.
+ * ⚠ The reason is required and is written to the audit IMMEDIATELY, before the profile is issued: without
+ * the record, "viewing through their eyes" would become a way to browse someone else's data without a trace.
  */
 export function StartSimulationButton({ userId }: { userId: number }): JSX.Element {
   const queryClient = useQueryClient();
@@ -73,16 +73,16 @@ export function StartSimulationButton({ userId }: { userId: number }): JSX.Eleme
     onSuccess: async (session) => {
       rememberSession(String(session.sessionId));
 
-      // ⚠ Профіль перечитується негайно: саме він вмикає бадж у шапці і
-      // звужує права. Без цього адміністратор далі бачив би свої кнопки.
+            // ⚠ The profile is re-read immediately: it is what turns on the badge in the header and
+            // narrows the permissions. Without it the administrator would keep seeing their own buttons.
       await queryClient.invalidateQueries({ queryKey: MeQueryKey });
 
       setAsking(false);
       showDone(t('security.simulationStarted'));
 
-      // ⚠ На головну (V-06): екран безпеки, з якого почали, суб'єкт зазвичай
-      // бачити не має — і лишитися на ньому означало б одразу показати
-      // сторінку відмови замість того, що бачить сам суб'єкт.
+            // ⚠ To the home page (V-06): the security screen from which we started is usually
+            // not visible to the subject - and staying on it would mean immediately showing
+            // the refusal page instead of what the subject sees.
       await navigate('/');
     },
     onError: showApiError,
@@ -109,23 +109,23 @@ export function StartSimulationButton({ userId }: { userId: number }): JSX.Eleme
 }
 
 /**
- * Завершення власного сеансу симуляції.
+ * Ending one's own simulation session.
  *
- * ⚠ Кнопка живе поруч із баджем у шапці: саме там користувач помічає, що
- * дивиться чужими правами, і саме там має бути вихід. Чужий сеанс завершити
- * не можна — сервер відповість 403, бо обрив чужого сеансу псує чужий аудит.
+ * ⚠ The button lives next to the badge in the header: that is where the user notices that they
+ * are viewing with someone else's permissions, and that is where the exit must be. Someone else's session cannot
+ * be ended - the server will answer 403, because cutting someone else's session corrupts someone else's audit.
  */
 export function EndSimulationButton({
   sessionId: fromProfile,
 }: {
-  /** Сеанс цього входу з `/me` (V-06); `null` — сервер його не назвав. */
+    /** The session of this sign-in from `/me` (V-06); `null` - the server did not name it. */
   sessionId?: number | null;
 }): JSX.Element | null {
   const queryClient = useQueryClient();
 
-  // ⛔ V-06: номер — із `/me`, а не лише з `sessionStorage` цієї вкладки.
-  // Сеанс належить входу (cookie), тож завершити його можна з будь-якої
-  // вкладки, де стоїть банер. Сховище лишається запасним варіантом.
+    // ⛔ V-06: the number comes from `/me`, not only from this tab's `sessionStorage`.
+    // The session belongs to the sign-in (cookie), so it can be ended from any
+    // tab where the banner is shown. The storage remains a fallback.
   const sessionId = fromProfile != null ? String(fromProfile) : storedSessionId();
 
   const end = useMutation({
@@ -141,9 +141,9 @@ export function EndSimulationButton({
     onError: showApiError,
   });
 
-  // ⛔ Без номера сеансу кнопки немає: вона гарантовано дала б відмову.
-  // Після V-06 так буває лише зі старим сервером, що номера в `/me` не віддає;
-  // вихід із системи тоді лишається чесним способом завершити сеанс.
+    // ⛔ Without a session number there is no button: it would be guaranteed to give a refusal.
+    // After V-06 this happens only with an old server that does not return the number in `/me`;
+    // signing out then remains an honest way to end the session.
   if (sessionId === null) return null;
 
   return (

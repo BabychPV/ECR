@@ -3,16 +3,16 @@ import { fetchEventTemplates, probeSourceEvents } from '@/features/sources/sourc
 import { fetchPiElementPaths, fetchPiObjectColumns, piObjectKeys, previewPiObject, type PiObjectPreviewRequest } from '../piObjectsApi';
 
 /*
- * Запити майстра: кроки 1 і 2 читають ті самі ключі, тож перегляд і колонки, прочитані на кроці 1, крок 2 бере з кешу.
- * ⚠ `retry: false`: PI — інтерактивний вибір; 503 джерела показується одразу з «повторити», а не через ~20 с повторів.
+ * Wizard queries: steps 1 and 2 read the same keys, so the preview and columns read in step 1 are taken by step 2 from the cache.
+ * ⚠ `retry: false`: PI is an interactive choice; a source 503 is shown at once with "retry", not after ~20 s of retries.
  */
 
-/** Перші 5 рядків вʼюхи (від найновішого). */
+/** The first 5 rows of a view (newest first). */
 export function viewPreviewRequest(view: string): PiObjectPreviewRequest {
   return { view, sql: null, rows: 5, fromUtc: null, toUtc: null };
 }
 
-/** Перші 5 рядків власного запиту (вікно — останній 31 день, як на сервері за замовчуванням). */
+/** The first 5 rows of a custom query (the window — the last 31 days, as on the server by default). */
 export function sqlPreviewRequest(sql: string): PiObjectPreviewRequest {
   return { view: null, sql, rows: 5, fromUtc: null, toUtc: null };
 }
@@ -44,7 +44,7 @@ export function eventTemplatesQuery(dataSourceId: number) {
   } as const;
 }
 
-/** 5 останніх подій шаблону. */
+/** The 5 latest events of a template. */
 export function latestEventsQuery(dataSourceId: number, template: string) {
   return {
     queryKey: ['data-sources', dataSourceId, 'probe-events', template, 5] as const,
@@ -54,7 +54,7 @@ export function latestEventsQuery(dataSourceId: number, template: string) {
   } as const;
 }
 
-/** Атрибути шаблону елементів — вузол каталогу `?template=<ім'я>`. */
+/** Attributes of an element template — a catalog node `?template=<name>`. */
 export function templateNodeQuery(dataSourceId: number, template: string) {
   const path = `?template=${template}`;
 
@@ -66,12 +66,12 @@ export function templateNodeQuery(dataSourceId: number, template: string) {
   } as const;
 }
 
-/** Скільки атрибутів шаблону показує перевірка на реальних значеннях (сервер приймає до 20). */
+/** How many template attributes the check on real values shows (the server accepts up to 20). */
 export const TemplatePreviewAttributes = 6;
 
 /**
- * ✎ all1217-pi-data-flow: поточні значення атрибутів шаблону елементів — тим самим запитом за шаблоном, яким читатиме
- * збір. Обраний атрибут — першим; обраний елемент — лише його рядок.
+ * ✎ all1217-pi-data-flow: current values of element template attributes — by the same template query by which
+ * collection will read. The chosen attribute — first; the chosen element — only its row.
  */
 export function templatePreviewRequest(
   template: string,
@@ -81,7 +81,7 @@ export function templatePreviewRequest(
   return { view: null, sql: null, rows: 5, fromUtc: null, toUtc: null, template, attributes: [...attributes], elementId };
 }
 
-/** Шляхи ієрархії AF обраного елемента. */
+/** AF hierarchy paths of the chosen element. */
 export function elementPathsQuery(dataSourceId: number, elementId: string) {
   return {
     queryKey: piObjectKeys.elementPaths(dataSourceId, elementId),

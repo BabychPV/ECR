@@ -231,7 +231,7 @@ public sealed class SourceDeleteHandler(
 
         var live = await store.FindLiveAsync(kind, id, ct).ConfigureAwait(false)
                    ?? throw new NotFoundException(
-                       ErrorCodes.SourceEntityNotFound, $"Об'єкта {kind} {id} у кошику немає.",
+                       ErrorCodes.SourceEntityNotFound, $"Object {kind} {id} is not in the trash.",
                        new Dictionary<string, object?> { ["messageKey"] = SourceDeleteKeys.NotFound, ["id"] = id.ToString(CultureInfo.InvariantCulture) });
         var now = clock.UtcNow;
         if (!live.CanRestore && !(live.State == SourceDeletionState.Deleted && now < live.PurgeAfter))
@@ -325,7 +325,7 @@ public sealed class SourceDeleteHandler(
     private async Task<SourceDeletionScope> ScopeAsync(SourceDeletionKind kind, int id, CancellationToken ct)
         => await store.ResolveScopeAsync(kind, id, ct).ConfigureAwait(false)
            ?? throw new NotFoundException(
-               ErrorCodes.SourceEntityNotFound, $"Об'єкта {kind} {id} немає.",
+               ErrorCodes.SourceEntityNotFound, $"Object {kind} {id} does not exist.",
                new Dictionary<string, object?> { ["messageKey"] = SourceDeleteKeys.NotFound, ["id"] = id.ToString(CultureInfo.InvariantCulture) });
 
     private static NotFoundException Deleted(SourceDeletionKind kind, int id)

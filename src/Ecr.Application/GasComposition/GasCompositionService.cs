@@ -285,7 +285,7 @@ public sealed partial class GasCompositionService(
                 if (references.Total > 0)
                 {
                     throw GasCompositionRules.Rule(ErrorCodes.RegistryEntryInUse, StreamReferencedKey,
-                        $"Потік {stream.StreamId} не видаляється: на нього посилаються дані ({references.Total}).",
+                        $"Stream {stream.StreamId} cannot be deleted: data refers to it ({references.Total}).",
                         ("streamId", stream.StreamId.ToString(CultureInfo.InvariantCulture)),
                         ("references", references.Total.ToString(CultureInfo.InvariantCulture)));
                 }
@@ -509,7 +509,7 @@ public sealed partial class GasCompositionService(
                 if (!SameCase(request.From, to) && versions.Any(v => SameCase(v.CaseName, to)))
                 {
                     throw GasCompositionRules.Rule(ErrorCodes.RegistryEntryInUse, CaseNameTakenKey,
-                        $"Кейс «{to}» у цьому потоці вже є.", ("caseName", to));
+                        $"Case '{to}' already exists in this stream.", ("caseName", to));
                 }
 
                 await RequireUnlockedAsync(ids, timeline.Select(v => GasCompositionRules.AffectedByEdit(v.Slot)), tx).ConfigureAwait(false);
@@ -635,13 +635,13 @@ public sealed partial class GasCompositionService(
             }
 
             throw GasCompositionRules.Rule(ErrorCodes.RegistrySwitchInOpenPeriod, TextFieldKey,
-                $"Поле «{field}» обов'язкове.", ("field", field), ("max", max.ToString(CultureInfo.InvariantCulture)));
+                $"Field '{field}' is required.", ("field", field), ("max", max.ToString(CultureInfo.InvariantCulture)));
         }
 
         if (text.Length > max)
         {
             throw GasCompositionRules.Rule(ErrorCodes.RegistrySwitchInOpenPeriod, TextFieldKey,
-                $"Поле «{field}» довше за {max} символів.", ("field", field), ("max", max.ToString(CultureInfo.InvariantCulture)));
+                $"Field '{field}' is longer than {max} characters.", ("field", field), ("max", max.ToString(CultureInfo.InvariantCulture)));
         }
 
         return text;
@@ -668,7 +668,7 @@ public sealed partial class GasCompositionService(
         if (streams.Any(s => s.Id != exceptId && s.IsOnshore == isOnshore && string.Equals(s.Name?.Trim(), name, StringComparison.OrdinalIgnoreCase)))
         {
             throw GasCompositionRules.Rule(ErrorCodes.RegistryEntryInUse, StreamNameTakenKey,
-                $"Потік «{name}» ({(isOnshore ? "суша" : "море")}) уже є.", ("name", name));
+                $"Stream '{name}' ({(isOnshore ? "onshore" : "offshore")}) already exists.", ("name", name));
         }
     }
 
@@ -754,7 +754,7 @@ public sealed partial class GasCompositionService(
         var code = error.MessageKey.StartsWith("err.ECR-REG-0409", StringComparison.Ordinal) || error.MessageKey.Contains("4092", StringComparison.Ordinal)
             ? ErrorCodes.RegistryEntryInUse
             : ErrorCodes.RegistrySwitchInOpenPeriod;
-        throw new BusinessRuleException(code, $"Запис відхилено: {error.MessageKey} ({error.Field}).", details);
+        throw new BusinessRuleException(code, $"Write rejected: {error.MessageKey} ({error.Field}).", details);
     }
 
     private static NotFoundException StreamNotFound(long id) => NotFound(StreamNotFoundKey, $"Потоку {id} немає.", id);
