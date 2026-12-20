@@ -9,10 +9,10 @@ import { formatPeriodKey } from '@/shared/format/periodKey';
 import { testTheme } from '@/test/render';
 
 /**
- * ✎ B155 (варіант C): редактор маршруту області (тут — шаблон 7 в усіх проєктах).
+ * ✎ B155 (variant C): the scope route editor (here — template 7 in all projects).
  *
- * ⛔ Перевіряються ЗАПИТИ, а не лише вигляд: тіло `preview`/`PUT`, їх кількість і порядок. «Кнопка є» не доводить,
- * що `PUT` іде лише після підтвердження, а другий клік не шле другої повної заміни маршруту.
+ * ⛔ REQUESTS are checked, not just the appearance: the `preview`/`PUT` body, their count and order. "The button exists" does not prove
+ * that `PUT` goes only after confirmation and that a second click does not send a second full route replacement.
  */
 configure({ asyncUtilTimeout: 10_000 });
 
@@ -68,7 +68,7 @@ function json(body: unknown, status = 200): Response {
   });
 }
 
-/** Стенд запитів: маршрут, ролі, preview і PUT; записує метод, адресу й тіло кожного запиту. */
+/** Request stand: route, roles, preview and PUT; records the method, URL and body of every request. */
 function serve(options: {
   route?: () => Promise<Response>;
   impact?: ApprovalRouteImpactDto;
@@ -115,7 +115,7 @@ const previews = (calls: Call[]): Call[] => calls.filter((call) => call.method =
 async function startEditing(): Promise<void> {
   fireEvent.click(await screen.findByRole('button', { name: '⟦approvalRoutes.edit⟧' }));
   await screen.findByTestId('approval-route-editor');
-  // Ролі приїхали — поле вибору кроку змонтоване.
+  // Roles arrived — the step selection field is mounted.
   await screen.findByLabelText(/workflow\.routeAddStep/);
 }
 
@@ -296,7 +296,7 @@ describe('ScopedApprovalRouteEditor — збереження (варіант C)'
 
     const consequences = await screen.findByTestId('confirm-consequences');
     expect(previews(calls).map((call) => call.body)).toEqual([{ roleIds: [11, 12] }]);
-    // ⛔ Головне: доки людина не підтвердила, заміни маршруту немає.
+    // ⛔ Main point: until the person confirms, there is no route replacement.
     expect(puts(calls)).toEqual([]);
 
     const lines = within(consequences).getAllByRole('listitem').map((item) => item.textContent);
@@ -306,9 +306,9 @@ describe('ScopedApprovalRouteEditor — збереження (варіант C)'
       '⟦approvalRoutes.restartTruncated (count=2)⟧',
     ]);
     expect(screen.getByRole('dialog', { name: '⟦approvalRoutes.restartTitle (total=5)⟧' })).toBeDefined();
-    // ✎ B155-names: рядок переліку — назви, а не ідентифікатори; немає назви — код (проєкт P2, документ DOC-202);
-    // копія — показувана назва «Contract 2» і окремий ключ із позначкою копії.
-    // Мутація: повернути `project: sheet.projectId` — перший рядок показує «1», тест червоний.
+    // ✎ B155-names: the list row shows names, not identifiers; no name — the code (project P2, document DOC-202);
+    // a copy — the displayed name "Contract 2" and a separate key with the copy mark.
+    // Mutation: return `project: sheet.projectId` — the first row shows "1", the test is red.
     expect(
       within(screen.getByTestId('approval-route-restart-sheets'))
         .getAllByRole('listitem')
@@ -430,7 +430,7 @@ describe('ScopedApprovalRouteEditor — збереження (варіант C)'
     fireEvent.click(saveButton());
 
     await waitFor(() => expect(puts(calls)).toHaveLength(1));
-    // Дати другому ланцюжку (якби він був) час дійти до сервера.
+    // Give a second chain (if there were one) time to reach the server.
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(previews(calls)).toHaveLength(1);
     expect(puts(calls)).toHaveLength(1);

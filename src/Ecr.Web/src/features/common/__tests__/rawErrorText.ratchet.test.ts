@@ -3,33 +3,33 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 /**
- * Храповик сирих текстів відмови на клієнті (`ФВ-14.9a`, `Q-341`).
+ * Ratchet of raw failure texts on the client (`ФВ-14.9a`, `Q-341`).
  *
- * ⛔ Предмет. `EcrApiError.message` — це `detail ?? title` БЕЗ розбору мови:
- * для відмови без `messageKey` це речення розробника українською — мовою, якої
- * в продукті немає (`D-95`: en, ru, kz). Показувати можна лише те, що пропустив
+ * ⛔ Subject. `EcrApiError.message` is `detail ?? title` WITHOUT language handling:
+ * for a failure without `messageKey` it is a developer's sentence in Ukrainian — a language that
+ * the product does not have (`D-95`: en, ru, kz). Only what passed may be shown
  * `problemText` (`ErrorAlert`, `showApiError`, `problemText(…).detail`).
- * Серверну половину боргу стереже `MessageKeyRatchetTests` (Architecture);
- * ця — клієнтська: місця, де екран бере текст відмови ПОВЗ розбір.
+ * The server half of the debt is guarded by `MessageKeyRatchetTests` (Architecture);
+ * this one is client-side: places where a screen takes the failure text AROUND the handling.
  *
- * ⚠ Чому перелік файлів із числом, а не заборона. Частина входжень законна:
- * технічна подробиця під розгортанням (`RenderErrorScreen`), сам розбір
- * (`problemText`), повідомлення ПЕРЕВІРКИ, яке сервер уже віддав мовою
- * користувача. Заборона зробила б їх усіх червоними; перелік фіксує замір і
- * не дає йому рости. Перевірка йде В ОБИДВА БОКИ, як у серверного сторожа:
- * число, яке стало меншим, теж червоне — борг звужується лише записом.
+ * ⚠ Why a list of files with a number, not a ban. Some occurrences are legitimate:
+ * a technical detail under a disclosure (`RenderErrorScreen`), the handling itself
+ * (`problemText`), a CHECK message that the server already returned in the
+ * user's language. A ban would make them all red; the list fixes the measurement and
+ * does not let it grow. The check goes BOTH WAYS, like the server guard:
+ * a number that became smaller is also red — the debt narrows only by an entry.
  *
- * ⚠ Сито текстове і грубе свідомо: воно рахує `<щось>error.message`,
- * `<щось>Error.message` і `String(<щось>error)` у коді без коментарів. Воно
- * не бачить деструктуризації (`const { message } = error`) — це межа заміру,
- * названа тут, а не прихована.
+ * ⚠ The sieve is textual and coarse deliberately: it counts `<something>error.message`,
+ * `<something>Error.message` and `String(<something>error)` in code without comments. It
+ * does not see destructuring (`const { message } = error`) — this is the measurement's limit,
+ * named here, not hidden.
  */
 
-/** Замір: файл (від `src/`) → скільки входжень дозволено. */
+/** Measurement: file (from `src/`) → how many occurrences are allowed. */
 const Ledger: Readonly<Record<string, number>> = {
-  // Технічна подробиця під розгортанням — не для читання, для звернення.
+  // A technical detail under a disclosure — not for reading, for reporting.
   'app/RenderErrorScreen.tsx': 1,
-  // Сам розбір: `suppressed` іде в діагностику, не на екран.
+  // The handling itself: `suppressed` goes to diagnostics, not to the screen.
   'shared/ui/problemText.ts': 1,
 };
 
@@ -47,7 +47,7 @@ function sources(dir: string): string[] {
   });
 }
 
-/** Код без коментарів: згадка дефекту в поясненні — не дефект. */
+/** Code without comments: a mention of the defect in an explanation is not a defect. */
 function codeOf(file: string): string {
   return readFileSync(file, 'utf8')
     .replace(/\/\*[\s\S]*?\*\//g, '')

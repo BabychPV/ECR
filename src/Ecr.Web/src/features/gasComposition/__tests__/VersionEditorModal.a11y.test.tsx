@@ -7,8 +7,8 @@ import type { GasComponent, GasVersion } from '../api';
 import { VersionEditorModal } from '../VersionEditorModal';
 
 /**
- * Доступність редактора версії складу газу в обох темах (людина 25.11: числові поля — `DecimalInput`, читабельне
- * подання з точним у підказці). Значення — з живої копії (ТК-7 (700-701) зима): 16 знаків, `4.013E-13`.
+ * Accessibility of the gas composition version editor in both themes (human 25.11: numeric fields — `DecimalInput`, a readable
+ * display with the exact value in the hint). Values — from a live copy (TK-7 (700-701) winter): 16 digits, `4.013E-13`.
  */
 vi.mock('@/shared/i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/i18n')>()),

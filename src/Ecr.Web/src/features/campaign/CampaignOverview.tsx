@@ -30,33 +30,33 @@ import { statusKey, toneFills } from '@/shared/ui/StatusBadge';
 import { useDebouncedFilter } from '@/shared/ui/useDebouncedFilter';
 import './campaign.css';
 
-/** За який період зводити кампанію; `null` — період не обрано. */
+/** The period for which to summarize the campaign; `null` — no period selected. */
 interface CampaignOverviewProps {
   readonly periodKey: number | null;
 }
 
-/** Невідоме або приховане значення (R-1) — ніколи не нуль. */
+/** An unknown or hidden value (R-1) — never zero. */
 const Dash = '—';
 
 /**
- * Огляд звітної кампанії періоду — макет ★ (`docs/design/hybrid/campaign`): вердикт із трьох фактів, смуга потоку
- * аркушів, липка шапка (чипи, пошук, проєкт, групування) і документи, що потребують уваги, у секціях.
+ * Overview of the period's reporting campaign — mockup ★ (`docs/design/hybrid/campaign`): a verdict of three facts, the sheet
+ * flow band, a sticky header (chips, search, project, grouping) and the documents that need attention, in sections.
  *
- * ⛔ Лічильники й перелік — по ВСІХ проєктах періоду, а не лише по тих, на які в користувача є грант (`Q15-07`):
- * доступ дає окреме право `Report.ViewCampaign`. Вибір проєкту в шапці — фільтр людини, а не межа грантів.
+ * ⛔ Counters and the list are over ALL projects of the period, not only those on which the user has a grant (`Q15-07`):
+ * access is given by the separate right `Report.ViewCampaign`. The project choice in the header is the person's filter, not a grant boundary.
  *
- * ✎ F-6: вибраний проєкт і пошук задають ОБСЯГ — підсумки сервера (вердикт, чипи, смуга, «не показано», найближчий
- * день) описують саме його, і рядок під шапкою (`ScopeNote`) це називає. Перелік `projects` сервер віддає повним:
- * вибір проєкту, заголовки секцій і «у періоді немає документів» (сума `projects[].documents`, а не `totals`, — інакше
- * пошук без збігів сховав би шапку разом із полем пошуку).
+ * ✎ F-6: the selected project and the search set the SCOPE — the server totals (verdict, chips, band, "not shown", nearest
+ * day) describe exactly it, and the row under the header (`ScopeNote`) says so. The `projects` list is returned in full by the server:
+ * the project choice, section headings and "no documents in the period" (the sum of `projects[].documents`, not `totals`, — otherwise
+ * a search with no matches would hide the header together with the search field).
  *
- * ⛔ Підсумки, класи, строки, «хто має діяти» й порядок рахує СЕРВЕР (`GET /api/v1/campaign/documents`). Клієнт
- * нічого не додає й не пересортовує: у нього лише сторінка, і сума по ній брехала б.
+ * ⛔ Totals, classes, deadlines, "who must act" and order are computed by the SERVER (`GET /api/v1/campaign/documents`). The client
+ * adds nothing and does not re-sort: it has only a page, and a sum over it would lie.
  *
- * ⛔ `L10`: помилка → очікування → дані (`AsyncBoundary`). Відмова сервера не малює ні нулів, ні «нічого не потребує
- * уваги».
+ * ⛔ `L10`: error → pending → data (`AsyncBoundary`). A server refusal draws neither zeros nor "nothing needs
+ * attention".
  *
- * ⛔ R-1: читач, від якого частину аркушів сховано, отримує `null` у станозалежних полях — на екрані «—», ніколи 0.
+ * ⛔ R-1: a reader from whom part of the sheets is hidden gets `null` in state-dependent fields — "—" on screen, never 0.
  */
 export function CampaignOverview({ periodKey }: CampaignOverviewProps): JSX.Element {
   const [filter, setFilter] = useState<CampaignDocumentFilter>('Attention');
@@ -70,7 +70,7 @@ export function CampaignOverview({ periodKey }: CampaignOverviewProps): JSX.Elem
 
   return (
     <AsyncBoundary<CampaignDocuments>
-      // ⚠ Вимкнений запит (періоду немає) у TanStack Query теж `isPending`.
+      // ⚠ A disabled query (no period) in TanStack Query is also `isPending`.
       isPending={periodKey !== null && query.isPending}
       error={query.error}
       data={data}
@@ -151,8 +151,8 @@ export function CampaignOverview({ periodKey }: CampaignOverviewProps): JSX.Elem
 }
 
 /**
- * ✎ F-6: що саме рахують числа нижче — період, вибраний проєкт, пошук (той, що вже пішов на сервер, після затримки
- * вводу). Ключі — літералами (сторож каталогу).
+ * ✎ F-6: what exactly the numbers below count — the period, the selected project, the search (the one that has already gone to the server, after the debounce of
+ * input). Keys — literals (catalog guard).
  */
 function ScopeNote({
   periodKey,
@@ -181,9 +181,9 @@ function ScopeNote({
   );
 }
 
-/* ------------------------------------------------------------------ вердикт */
+/* ------------------------------------------------------------------ verdict */
 
-/** Факт вердикту: підпис, велике значення, пояснення. Червоне — лише проблема й лише коли вона є (`L3`). */
+/** A verdict fact: label, large value, explanation. Red — only a problem and only when there is one (`L3`). */
 function Fact({
   id,
   label,
@@ -209,9 +209,9 @@ function Fact({
 }
 
 /**
- * Три факти: «Behind», наступний останній день, «Approved».
+ * Three facts: "Behind", the next last day, "Approved".
  *
- * ⚠ «Behind» = прострочені + під ризиком — ті самі числа, що на чипах (числа, що повторюються, збігаються).
+ * ⚠ "Behind" = overdue + at risk — the same numbers as on the chips (repeated numbers match).
  */
 function Verdict({ page }: { readonly page: CampaignDocuments }): JSX.Element {
   const { totals, atRiskDays } = page;
@@ -252,7 +252,7 @@ function Verdict({ page }: { readonly page: CampaignDocuments }): JSX.Element {
   );
 }
 
-/** Пояснення факту «Approved»: скільки потрібних аркушів подано. */
+/** Explanation of the "Approved" fact: how many required sheets are submitted. */
 function approvedSub(totals: CampaignDocumentTotals): string {
   const { sheetsTotal, sheetsWaived, sheetsSubmitted, sheetsApproved } = totals;
   if (sheetsTotal === null || sheetsWaived === null || sheetsSubmitted === null || sheetsApproved === null) {
@@ -265,7 +265,7 @@ function approvedSub(totals: CampaignDocumentTotals): string {
   });
 }
 
-/** Кілька проєктів: найближчий ще не минулий останній день. */
+/** Several projects: the nearest last day that has not yet passed. */
 function NextLastDay({ page, hidden }: { readonly page: CampaignDocuments; readonly hidden: boolean }): JSX.Element {
   const next = page.nextDeadline;
   const params = next === null ? {} : { projects: next.projectCodes.join(', '), documents: next.documents };
@@ -286,7 +286,7 @@ function NextLastDay({ page, hidden }: { readonly page: CampaignDocuments; reado
   );
 }
 
-/** Один проєкт: його останній день і скільки документів ще не затверджено. */
+/** One project: its last day and how many documents are still not approved. */
 function SingleLastDay({ project }: { readonly project: CampaignProjectRow }): JSX.Element {
   const notApproved = project.approved === null ? null : project.documents - project.approved;
 
@@ -309,14 +309,14 @@ function SingleLastDay({ project }: { readonly project: CampaignProjectRow }): J
   );
 }
 
-/** «сьогодні» / «лишилось N дн.» / «N дн. тому». */
+/** "today" / "N days left" / "N days ago". */
 function relative(daysLeft: number): string {
   if (daysLeft === 0) return t('campaign.att.today');
 
   return daysLeft > 0 ? t('campaign.att.daysLeft', { days: daysLeft }) : t('campaign.att.daysAgo', { days: -daysLeft });
 }
 
-/* ------------------------------------------------------------------ шапка-фільтр */
+/* ------------------------------------------------------------------ filter header */
 
 interface FiltersProps {
   readonly page: CampaignDocuments;
@@ -330,7 +330,7 @@ interface FiltersProps {
   readonly onGrouping: (grouping: CampaignGrouping) => void;
 }
 
-/** Чип: серверний фільтр із лічильником; тон — лише коли лічильник > 0 (`L3`). */
+/** A chip: a server filter with a counter; tone — only when the counter is > 0 (`L3`). */
 interface ChipDef {
   readonly id: CampaignDocumentFilter;
   readonly label: string;
@@ -396,7 +396,7 @@ function Filters({
 
   return (
     <Stack gap="xs">
-      {/* ⛔ R-1: класи невідомі — чипів немає взагалі (сервер фільтр класу не застосує, `filterApplied = false`). */}
+      {/* ⛔ R-1: classes unknown — no chips at all (the server will not apply the class filter, `filterApplied = false`). */}
       {totals.attention !== null && (
         <Group gap="xs" role="group" aria-label={t('campaign.att.filtersLabel')} data-testid="campaign-chips">
           {chipDefs(totals, page.atRiskDays).map((chip) => {
@@ -491,11 +491,11 @@ function Filters({
   );
 }
 
-/* ------------------------------------------------------------------ смуга потоку */
+/* ------------------------------------------------------------------ flow band */
 
 const Stages: readonly SheetStage[] = ['Rejected', 'Draft', 'Submitted', 'Approved'];
 
-/** Слово стану аркуша — той самий рядок, що бейдж (`status.sheet.*`). Ключі — літералами (сторож каталогу). */
+/** The sheet state word — the same string as the badge (`status.sheet.*`). Keys — literals (catalog guard). */
 function stageLabel(stage: SheetStage): string {
   switch (stage) {
     case 'Rejected':
@@ -509,7 +509,7 @@ function stageLabel(stage: SheetStage): string {
   }
 }
 
-/** Підпис «у кого» етапу. Ключі — літералами (сторож каталогу). */
+/** The stage's "whose turn" label. Keys — literals (catalog guard). */
 function stageWho(stage: SheetStage): string {
   switch (stage) {
     case 'Rejected':
@@ -524,10 +524,10 @@ function stageWho(stage: SheetStage): string {
 }
 
 /**
- * «Де потрібні аркуші»: смуга й етапи-кнопки. Клік по етапу — серверний фільтр документів, у яких є аркуші цього стану;
- * повторний клік повертає типовий чип.
+ * "Where sheets are needed": a band and stage buttons. A click on a stage — a server filter of documents that have sheets in this state;
+ * a repeated click returns the default chip.
  *
- * ⚠ Слова станів — ті самі рядки, що бейдж стану аркуша (`status.sheet.*`). Червоний — лише відхилені й лише > 0.
+ * ⚠ State words — the same strings as the sheet state badge (`status.sheet.*`). Red — only rejected and only > 0.
  */
 function FlowBar({
   totals,
@@ -624,14 +624,14 @@ function FlowBar({
   );
 }
 
-/** R-1: класи й стани приховані — пояснення замість нулів. */
+/** R-1: classes and states are hidden — an explanation instead of zeros. */
 function HiddenBlock(): JSX.Element {
   return (
     <Banner tone="info" testId="campaign-hidden" title={t('campaign.att.hiddenTitle')} text={t('campaign.att.hiddenHint')} />
   );
 }
 
-/* ------------------------------------------------------------------ перелік */
+/* ------------------------------------------------------------------ list */
 
 function DocumentList({
   page,
@@ -661,7 +661,7 @@ function DocumentList({
 
   const groups = groupRows(page, grouping);
   const multi = page.projects.length > 1;
-  // Один проєкт і групування проєктом — без заголовка секції: контекст проєкту вже у вердикті.
+  // One project and grouping by project — no section header: the project context is already in the verdict.
   const headless = grouping === 'project' && !multi;
 
   return (
@@ -685,7 +685,7 @@ function DocumentList({
   );
 }
 
-/** Лівий край секції: червоний, якщо є прострочені, жовтий — під ризиком (`L3`). */
+/** Section left edge: red if there are overdue ones, yellow — at risk (`L3`). */
 function sectionTone(group: CampaignGroup): string {
   if (group.overdue > 0) return 'bad';
   if (group.atRisk > 0) return 'warn';
@@ -776,13 +776,13 @@ function Kv({ label, children }: { readonly label: string; readonly children: Re
   );
 }
 
-/* ------------------------------------------------------------------ колонки */
+/* ------------------------------------------------------------------ columns */
 
 /**
- * Колонки рядка документа.
+ * Document row columns.
  *
- * ⚠ Сортування колонок вимкнено: порядок «спершу найгірші» — серверний, а клієнт має лише сторінку; пересортована
- * сторінка видавала б себе за весь перелік.
+ * ⚠ Column sorting is disabled: the "worst first" order is the server's, while the client has only a page; a re-sorted
+ * page would pass itself off as the whole list.
  */
 function columns(periodKey: number | null, showProject: boolean): readonly DataTableColumn<CampaignDocumentRow>[] {
   return [
@@ -843,7 +843,7 @@ function DocumentName({
   );
 }
 
-/** Підпис класу уваги. Ключі — літералами. */
+/** Attention class label. Keys — literals. */
 function attentionLabel(attention: CampaignAttention): string {
   switch (attention) {
     case 'Overdue':
@@ -878,7 +878,7 @@ function AttentionBadge({ attention }: { readonly attention: CampaignAttention }
   );
 }
 
-/** «Чому»: факти зі станів аркушів; відхилені — червоним. R-1 — «—». */
+/** "Why": facts from sheet states; rejected — in red. R-1 — "—". */
 function Why({ row }: { readonly row: CampaignDocumentRow }): JSX.Element {
   if (row.draft === null || row.submitted === null || row.rejected === null || row.approved === null) {
     return <Text span>{Dash}</Text>;
@@ -925,7 +925,7 @@ function Why({ row }: { readonly row: CampaignDocumentRow }): JSX.Element {
   );
 }
 
-/** Хто має діяти: імена й роль (B2). */
+/** Who must act: names and role (B2). */
 function NextStep({ row }: { readonly row: CampaignDocumentRow }): JSX.Element {
   const step = row.nextStep;
   if (step === null || step.actor === 'None') return <Text span>{Dash}</Text>;
@@ -944,9 +944,9 @@ function NextStep({ row }: { readonly row: CampaignDocumentRow }): JSX.Element {
 }
 
 /**
- * «Open document» або вимкнене «No access» з причиною (B4).
+ * "Open document" or a disabled "No access" with a reason (B4).
  *
- * ⛔ Без права відкрити кнопка не веде на 403: право кампанії — не грант проєкту (`Q15-07`).
+ * ⛔ Without the right to open, the button does not lead to a 403: the campaign right is not a project grant (`Q15-07`).
  */
 function OpenAction({
   row,
@@ -985,9 +985,9 @@ function OpenAction({
   );
 }
 
-/* ------------------------------------------------------------------ згорнуте */
+/* ------------------------------------------------------------------ collapsed */
 
-/** «Not shown: N on track · M approved — Show on track / Show all». Лише на типовому чипі. */
+/** "Not shown: N on track · M approved — Show on track / Show all". Only on the default chip. */
 function FoldedNote({
   page,
   filter,

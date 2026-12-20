@@ -2,56 +2,56 @@ import type { MappingPreview, SourceEntityStatus } from '@/api/types';
 import type { CollectionSchedule } from '@/features/integration/scheduleApi';
 
 /**
- * Модель конвеєра даних однієї сутності джерела (`ФВ-14.3`, область 9;
+ * Data pipeline model of one source entity (`ФВ-14.3`, area 9;
  * `B21` §7, `B22` §2).
  *
- * ⚠ Кроки — ті, що система СПРАВДІ виконує для сутності, а не сім
- * декларативних операцій `B22` (`source → join → filter → group → compute →
- * script → emit`): декларативного конвеєра на сервері немає (`BE-21c` не
- * визначено, `D-235`). Тому тут п'ять кроків, і кожен спирається на наявний
- * ендпоінт: з'єднання → розклад → збір → мапінг → запис у документ.
+ * ⚠ The steps are those the system REALLY performs for an entity, not the seven
+ * declarative operations of `B22` (`source → join → filter → group → compute →
+ * script → emit`): there is no declarative pipeline on the server (`BE-21c` is not
+ * defined, `D-235`). So there are five steps here, and each relies on an existing
+ * endpoint: connection → schedule → collection → mapping → write to the document.
  *
- * ⛔ Функція чиста й винесена з подання навмисно: «який крок звужує набір до
- * нуля» — це і є вимога `B21` §7, і вона має перевірятися тестом, а не оглядом
- * екрана.
+ * ⛔ The function is pure and separated from the view deliberately: "which step narrows the set to
+ * zero" is exactly the `B21` §7 requirement, and it must be checked by a test, not by reviewing
+ * the screen.
  */
 export type PipelineStepKey = 'source' | 'schedule' | 'collect' | 'map' | 'emit';
 
 /**
- * Стан кроку.
+ * Step state.
  *
- * - `ok` — крок пропускає дані далі;
- * - `zero` — ПЕРШИЙ крок, на якому набір став порожнім (підсвічується);
- * - `idle` — після кроку `zero`: даних сюди не дійшло, власної вини кроку немає;
- * - `warn` — крок працює, але є що перевірити (розкладу немає, прогін
- *   `Degraded`, точки лишаються сирими за свідомим вибором `RawOnly`);
- * - `off` — крок вимкнено людиною (сутність неактивна, розклад вимкнено);
- * - `error` — крок зламаний (останній прогін `Failed`, розклад не поставлено);
- * - `syncing` — ✎ all1217-pi-data-flow: дані ще йдуть (синк потоку виконується) — замість `idle` «дані не доходять».
+ * - `ok` — the step passes data on;
+ * - `zero` — the FIRST step at which the set became empty (highlighted);
+ * - `idle` — after the `zero` step: no data reached here, the step itself is not at fault;
+ * - `warn` — the step works, but there is something to check (no schedule, run
+ *   `Degraded`, points stay raw by the deliberate `RawOnly` choice);
+ * - `off` — the step was turned off by a person (entity inactive, schedule disabled);
+ * - `error` — the step is broken (last run `Failed`, schedule not set);
+ * - `syncing` — ✎ all1217-pi-data-flow: data is still flowing (the stream sync is running) — instead of `idle` "data does not arrive".
  */
 export type PipelineStepState = 'ok' | 'zero' | 'idle' | 'warn' | 'off' | 'error' | 'syncing';
 
-/** Один крок конвеєра. */
+/** One pipeline step. */
 export interface PipelineStep {
   readonly key: PipelineStepKey;
   readonly state: PipelineStepState;
 
-  /** Скільки реальних точок вікна перегляду виходить із кроку; `null` — крок не рахує точок. */
+  /** How many real points of the preview window come out of the step; `null` — the step counts no points. */
   readonly points: number | null;
 }
 
-/** Вхід моделі: те, що сторінка вже прочитала з наявних ендпоінтів. */
+/** Model input: what the page has already read from existing endpoints. */
 export interface PipelineInput {
   readonly entity: SourceEntityStatus;
 
-  /** Розклад сутності: `null` — розкладу немає; `undefined` — перелік ще не прочитано чи відмовлено. */
+  /** The entity's schedule: `null` — no schedule; `undefined` — the list is not yet read or was refused. */
   readonly schedule: CollectionSchedule | null | undefined;
 
-  /** Перегляд мапінгу на реальних рядках; `undefined` — ще не прочитано. */
+  /** Mapping preview on real rows; `undefined` — not yet read. */
   readonly preview: MappingPreview | undefined;
 }
 
-/** Розклад сутності з переліку розкладів її з'єднання. */
+/** The entity's schedule from the schedule list of its connection. */
 export function scheduleOf(
   schedules: readonly CollectionSchedule[] | undefined,
   sourceEntityId: number,
@@ -61,14 +61,14 @@ export function scheduleOf(
   return schedules.find((row) => row.sourceEntityId === sourceEntityId) ?? null;
 }
 
-/** Точки вікна, що лягають під ДІЮЧІ мапінги (призупинений значень не пише). */
+/** Window points that fall under EFFECTIVE mappings (a paused one writes no values). */
 export function mappedPoints(preview: MappingPreview): number {
   return preview.fields
     .filter((field) => field.isActive)
     .reduce((sum, field) => sum + field.pointCount, 0);
 }
 
-/** Точки вікна, що доходять до комірки документа (`Materialized`). */
+/** Window points that reach a document cell (`Materialized`). */
 export function emittedPoints(preview: MappingPreview): number {
   return preview.fields
     .filter((field) => field.isActive && field.outcome === 'Materialized')
@@ -76,10 +76,10 @@ export function emittedPoints(preview: MappingPreview): number {
 }
 
 /**
- * Точки, які діючі мапінги свідомо лишають сирими (`RawOnly`, `D-118`).
+ * Points that the effective mappings deliberately leave raw (`RawOnly`, `D-118`).
  *
- * ⚠ Це вибір людини, а не дефект: такі точки не йдуть у документ, але
- * «звуженням до нуля» крок запису через них не вважається.
+ * ⚠ This is a person's choice, not a defect: such points do not go into the document, but
+ * the write step is not considered "narrowed to zero" because of them.
  */
 function rawOnlyPoints(preview: MappingPreview): number {
   return preview.fields
@@ -96,8 +96,8 @@ function sourceState(entity: SourceEntityStatus): PipelineStepState {
 }
 
 function scheduleState(schedule: CollectionSchedule | null | undefined): PipelineStepState {
-  // ⚠ Непрочитаний перелік — не «розкладу немає»: сказати «немає» на місці
-  // відмови означало б запропонувати створити другий розклад поверх наявного.
+  // ⚠ An unread list is not "no schedule": saying "none" in place of
+  // a refusal would mean suggesting to create a second schedule on top of the existing one.
   if (schedule === undefined) return 'ok';
   if (schedule === null) return 'warn';
   if (schedule.lastError !== null) return 'error';
@@ -107,11 +107,11 @@ function scheduleState(schedule: CollectionSchedule | null | undefined): Pipelin
 }
 
 /**
- * Кроки конвеєра зі станом і кількістю точок після кожного.
+ * Pipeline steps with state and the number of points after each.
  *
- * ⛔ Підсвічується лише ПЕРШИЙ крок, де набір став порожнім. Наступні
- * позначаються `idle`: підсвітити всі три означало б сказати людині «зламано
- * три місця», коли причина одна — і шукати її почнуть не там.
+ * ⛔ Only the FIRST step where the set became empty is highlighted. The following ones
+ * are marked `idle`: highlighting all three would tell the person "broken in
+ * three places" when the cause is one — and they would start looking in the wrong place.
  */
 export function pipelineSteps({ entity, schedule, preview }: PipelineInput): PipelineStep[] {
   const steps: PipelineStep[] = [
@@ -119,9 +119,9 @@ export function pipelineSteps({ entity, schedule, preview }: PipelineInput): Pip
     { key: 'schedule', state: scheduleState(schedule), points: null },
   ];
 
-  // ⚠ Неактивну сутність сервер не переглядає (перегляд мапінгу бере лише
-  // активні, інакше 404): даних до кроків 3–5 не доходить — причина вже
-  // названа на кроці 1 («Off»), тож решта — `idle`, а не помилка.
+  // ⚠ The server does not preview an inactive entity (mapping preview takes only
+  // active ones, otherwise 404): no data reaches steps 3–5 — the reason is already
+  // named at step 1 ("Off"), so the rest are `idle`, not an error.
   if (!entity.isActive) {
     return [
       ...steps,
@@ -156,7 +156,7 @@ export function pipelineSteps({ entity, schedule, preview }: PipelineInput): Pip
     } else if (step.points > 0) {
       state = 'ok';
     } else if ((step.raw ?? 0) > 0) {
-      // Усе дійшло до запису, але лишається сирим за вибором людини.
+      // Everything reached the write, but stays raw by the person's choice.
       state = 'warn';
     } else {
       state = 'zero';
@@ -169,7 +169,7 @@ export function pipelineSteps({ entity, schedule, preview }: PipelineInput): Pip
   return steps;
 }
 
-/** Крок, що звузив набір до нуля; `null` — дані доходять до кінця. */
+/** The step that narrowed the set to zero; `null` — data reaches the end. */
 export function narrowingStep(steps: readonly PipelineStep[]): PipelineStepKey | null {
   return steps.find((step) => step.state === 'zero')?.key ?? null;
 }

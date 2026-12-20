@@ -3,12 +3,12 @@ import { apiFetch } from '@/api/client';
 import { ConsistencyIssuesKey } from '@/features/jobs/useConsistencyRun';
 
 /**
- * Коди задачі перевірки узгодженості в черзі: нічний розклад ставить конкретний клас, ручний запуск — порт
- * (`ConsistencyCheckJob` remarks), тож «остання перевірка» — свіжіша з двох.
+ * Codes of the consistency check job in the queue: the nightly schedule sets a specific class, a manual run — a port
+ * (`ConsistencyCheckJob` remarks), so the "last check" is the fresher of the two.
  */
 const CheckJobCodes = ['Ecr.Infrastructure.Jobs.ConsistencyCheckJob', 'Ecr.Application.Ports.IConsistencyCheckJob'];
 
-/** Найсвіжіший `updatedAt` серед відповідей переліку задач; `null` — немає жодного успішного прогону. */
+/** The latest `updatedAt` among the job list responses; `null` — no successful run. */
 export function latestCheckTime(lists: readonly unknown[]): string | null {
   let latest: string | null = null;
 
@@ -26,13 +26,13 @@ export function latestCheckTime(lists: readonly unknown[]): string | null {
 }
 
 /**
- * Момент останньої УСПІШНОЇ перевірки узгодженості (рішення людини 12.11: журнал — знімок на момент перевірки,
- * тож екран мусить казати, на який момент).
+ * The moment of the last SUCCESSFUL consistency check (human decision 12.11: the journal is a snapshot at the check moment,
+ * so the screen must say which moment).
  *
- * ⚠ З переліку задач (`GET /api/v1/jobs?code=…&state=Succeeded&limit=1`, право `System.ViewHealth` — те саме, що
- * відкриває екран), без нового поля в контракті. Записи прогресу мають ретенцію: коли їх уже прибрано, рядка
- * «остання перевірка» немає, а не вигаданий час. Ключ — під `ConsistencyIssuesKey`, тож успішний «Run check now»
- * оновлює і його.
+ * ⚠ From the job list (`GET /api/v1/jobs?code=…&state=Succeeded&limit=1`, right `System.ViewHealth` — the same one that
+ * opens the screen), without a new field in the contract. Progress records have retention: when they are already removed, there is no
+ * "last check" row, rather than an invented time. The key is under `ConsistencyIssuesKey`, so a successful "Run check now"
+ * refreshes it too.
  */
 export function useLastConsistencyCheck(): string | null {
   const query = useQuery({

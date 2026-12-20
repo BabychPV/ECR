@@ -4,11 +4,11 @@ import { describe, expect, it } from 'vitest';
 import { readSeedSql } from '@/test/seedSql';
 
 /**
- * ✎ B155: усе, що екрани маршрутів просять у `t()` під `approvalRoutes.*`, заведено в сіді трьома мовами (en —
- * `features/CATALOG-en-base.sql`, ru/kz — `00-prelude.sql`), рівно по разу, з однаковими підстановками; en без
- * кирилиці, ru/kz перекладені.
+ * ✎ B155: everything the route screens request via `t()` under `approvalRoutes.*` is registered in the seed in three languages (en —
+ * `features/CATALOG-en-base.sql`, ru/kz — `00-prelude.sql`), exactly once, with identical substitutions; en has no
+ * Cyrillic, ru/kz are translated.
  *
- * ⚠ Ключі джерела (`approvalRoutes.source.*`) складаються в коді рядком-шаблоном — тому перелічені тут явно.
+ * ⚠ The source keys (`approvalRoutes.source.*`) are composed in code by a template string — so they are listed here explicitly.
  */
 const webRoot = process.cwd();
 const seed = readSeedSql();

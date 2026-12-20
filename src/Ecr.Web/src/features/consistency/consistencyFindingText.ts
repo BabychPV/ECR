@@ -1,30 +1,30 @@
 import { humanRowKeyParams } from '@/features/grid/rowKeyText';
 import { t } from '@/shared/i18n';
 
-/** Текст знахідки для показу та ознака, чи він перекладений каталогом. */
+/** Finding text for display and a flag whether it was translated by the catalog. */
 export interface FindingText {
-  /** Що показати. */
+  /** What to show. */
   readonly text: string;
 
   /**
-   * `true` — текст з каталогу мовою інтерфейсу; `false` — сирий текст, як його записала задача (знахідки до
-   * перекладу, невідомий ключ): лише під такими екран лишає підпис «текст не перекладається».
+   * `true` — text from the catalog in the interface language; `false` — raw text as the job recorded it (findings before
+   * translation, an unknown key): only under those does the screen keep the note "text is not translated".
    */
   readonly translated: boolean;
 }
 
 /**
- * Текст знахідки перевірки узгодженості (`aud.ConsistencyIssue.Message`) мовою інтерфейсу.
+ * Text of a consistency check finding (`aud.ConsistencyIssue.Message`) in the interface language.
  *
- * ⛔ Аудит live 12.11: англійський інтерфейс показував українські службові речення задачі («Рішення людини 28.10…»).
- * Тепер `ConsistencyCheckJob` пише КОНВЕРТ `{"k":"consistency.finding.<RULE>","p":{…}}` (той самий, що й у
- * `itg.JobProgress.Message`), а переклад — тут.
+ * ⛔ Live audit 12.11: the English interface showed the job's Ukrainian service sentences ("Human decision 28.10…").
+ * Now `ConsistencyCheckJob` writes an ENVELOPE `{"k":"consistency.finding.<RULE>","p":{…}}` (the same as in
+ * `itg.JobProgress.Message`), and the translation is here.
  *
- * ⚠ Рядок, що НЕ є конвертом (знахідки, записані до цього, і ті, що пише процедура архівації), повертається як є —
- * іншого тексту в базі немає. Так само конверт із ключем, якого цей файл не знає: сирий рядок чесніший за вгаданий
- * переклад.
+ * ⚠ A string that is NOT an envelope (findings recorded before this, and those written by the archiving procedure) is returned as is —
+ * there is no other text in the database. Likewise an envelope with a key this file does not know: a raw string is more honest than a guessed
+ * translation.
  *
- * ⚠ Ключі — ЛІТЕРАЛАМИ, а не `t(envelope.k)`: так сторож `EndpointCoverageTests` бачить кожен і звіряє його з сідом.
+ * ⚠ Keys are LITERALS, not `t(envelope.k)`: this way the `EndpointCoverageTests` guard sees each one and checks it against the seed.
  */
 export function consistencyFindingText(raw: string): FindingText {
   const envelope = decode(raw);
@@ -71,11 +71,11 @@ function render(key: string, params: Record<string, string>): string | null {
       return t('consistency.finding.UNSOURCED_FORMULA_COLUMN', params);
     case 'consistency.finding.NON_CURRENT_RUN_ROWS':
       return t('consistency.finding.NON_CURRENT_RUN_ROWS', params);
-    // ✎ B80 N4: затверджений місяць споживача, чиє джерело змінилося. Сід має ОДИН текст на обидві причини
-    // (`reason`: `notApproved` | `reapproved`) — «більше не затверджено або затверджено повторно пізніше».
+    // ✎ B80 N4: an approved month of a consumer whose source changed. The seed has ONE text for both reasons
+    // (`reason`: `notApproved` | `reapproved`) — "no longer approved or approved again later".
     case 'consistency.finding.STALE_APPROVED_DEPENDENT':
       return t('consistency.finding.STALE_APPROVED_DEPENDENT', params);
-    // ✎ 24.11 (аудит «Consistency issues»): правила результатів розрахунку й методологій.
+    // ✎ 24.11 (audit "Consistency issues"): rules of calculation results and methodologies.
     case 'consistency.finding.CALC_RESULT_VERSION_NOT_EFFECTIVE':
       return t('consistency.finding.CALC_RESULT_VERSION_NOT_EFFECTIVE', params);
     case 'consistency.finding.CALC_RESULT_VERSION_NOT_EFFECTIVE_APPROVED':
@@ -100,8 +100,8 @@ function render(key: string, params: Record<string, string>): string | null {
 }
 
 /**
- * Підстановки конверта знахідки (`documentId`, `period`, `methodologyId`…) — для посилань із журналу на місце знахідки;
- * `null` — не конверт (старий текст).
+ * Substitutions of the finding envelope (`documentId`, `period`, `methodologyId`…) — for links from the journal to the finding's place;
+ * `null` — not an envelope (old text).
  */
 export function consistencyFindingParams(raw: string): Readonly<Record<string, string>> | null {
   const envelope = decode(raw);

@@ -4,26 +4,26 @@ import type { components } from '@/api/schema';
 import { t } from '@/shared/i18n';
 import { ruleLabel } from './consistencyRules';
 
-/** Підсумок одного правила останнього прогону (`GET /consistency/summary` → `lastRun.checks`). */
+/** Summary of one rule of the last run (`GET /consistency/summary` → `lastRun.checks`). */
 export type ConsistencyCheckTally = components['schemas']['ConsistencyCheckTally'];
 
 interface ChecksPerformedProps {
-  /** Правила останнього завершеного прогону в порядку сервера. */
+  /** Rules of the last completed run in server order. */
   readonly checks: readonly ConsistencyCheckTally[];
 
-  /** Код правила з фільтра сторінки; `null` — усі. */
+  /** Rule code from the page filter; `null` — all. */
   readonly active: string | null;
 
-  /** Клік по правилу — фільтр журналу за ним (повторний клік знімає фільтр). */
+  /** A click on a rule — filters the journal by it (a repeated click clears the filter). */
   readonly onSelect: (ruleCode: string | null) => void;
 }
 
 /**
- * «Перевірки останнього прогону»: кожне правило — людською назвою, з кількістю знахідок.
+ * "Checks of the last run": each rule by its human name, with the number of findings.
  *
- * ⛔ Аудит 24.11: «0 / 0 / 0» на смузі не казали, ЩО саме перевірено, і людина не могла відрізнити «перевірка нічого
- * не знайшла» від «перевірка нічого не дивилась». Тепер видно кожне правило проходу: знайдено N, пропущено (умова
- * вимкнена) чи перевірено частково (уперлося в стелю — старі знахідки правила не видаляються).
+ * ⛔ Audit 24.11: "0 / 0 / 0" in the band did not say WHAT exactly was checked, and a person could not tell "the check found
+ * nothing" from "the check looked at nothing". Now every rule of the pass is visible: found N, skipped (condition
+ * disabled) or checked partially (hit the ceiling — the rule's old findings are not deleted).
  */
 export function ChecksPerformed({ checks, active, onSelect }: ChecksPerformedProps): JSX.Element {
   const headingId = useId();
@@ -61,7 +61,7 @@ export function ChecksPerformed({ checks, active, onSelect }: ChecksPerformedPro
   );
 }
 
-/** Стан правила: пропущено / частково / кількість знахідок. */
+/** Rule state: skipped / partial / number of findings. */
 function CheckState({ check }: { readonly check: ConsistencyCheckTally }): JSX.Element {
   if (check.skipped) {
     return (

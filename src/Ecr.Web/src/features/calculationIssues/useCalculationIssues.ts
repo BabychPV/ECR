@@ -2,17 +2,17 @@ import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { EcrApiError } from '@/api/client';
 import { calculationIssuesKey, calculationIssuesYearKey, getCalculationIssues, type CalculationIssues } from './api';
 
-/** Невидимий документ (`404`): проблем для нього не показують зовсім - ні списку, ні помилки. */
+/** An invisible document (`404`): no issues are shown for it at all - neither a list nor an error. */
 export function isNotFound(error: unknown): boolean {
   return error instanceof EcrApiError && error.problem.status === 404;
 }
 
 /**
- * Проблеми розрахунку активного аркуша: `sheetCopyId` - копія (`null` - оригінал).
+ * Calculation issues of the active sheet: `sheetCopyId` - a copy (`null` - the original).
  *
- * Запит читання, не мутація: помилка тут не сповіщає глобально, її малює споживач (панель) або мовчки
- * ігнорує (позначка в дереві). `404` не повторюється. Той самий ключ читають панель сторінки й дерево таблиць -
- * це один запит.
+ * A read request, not a mutation: an error here does not notify globally; the consumer (panel) draws it or silently
+ * ignores it (a mark in the tree). `404` is not retried. The page panel and the table tree read the same key -
+ * it is one request.
  */
 export function useCalculationIssues(
   documentId: number,
@@ -27,8 +27,8 @@ export function useCalculationIssues(
 }
 
 /**
- * ✎ W15z M4: проблеми ВСІХ місяців року документа «рік» (`year=true`) — один запит на якорі року; `enabled = false`
- * (інша розкладка чи адреса ще не на якорі) — запиту немає.
+ * ✎ W15z M4: issues of ALL months of the "year" document's year (`year=true`) — one request on the year anchor; `enabled = false`
+ * (another layout or the URL is not yet on the anchor) — no request.
  */
 export function useYearCalculationIssues(
   documentId: number,

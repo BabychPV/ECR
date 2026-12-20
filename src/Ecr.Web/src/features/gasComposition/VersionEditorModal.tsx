@@ -23,16 +23,16 @@ import {
 import { componentName } from './componentNames';
 
 /**
- * Ширини числових колонок (людина 25.11, LIVE: «поля обрізають значення»). Без фокуса поле показує ≤ 7 значущих
- * (`5.231989`, `4.013E-13`); на фокусі — повний рядок `decimal(20,16)` (до 21 знака), для нього й ширина.
+ * Widths of numeric columns (human 25.11, LIVE: "fields cut off the values"). Without focus the field shows ≤ 7 significant
+ * digits (`5.231989`, `4.013E-13`); on focus — the full `decimal(20,16)` string (up to 21 characters), and the width is for that.
  */
 const MolPctWidth = 200;
 const PreviousWidth = 130;
 
-/** Порядок груп компонентів у редакторі (як у FLERT/HYSYS: інерти, вуглеводні, ароматика, сірка, інше). */
+/** Order of component groups in the editor (as in FLERT/HYSYS: inerts, hydrocarbons, aromatics, sulfur, other). */
 const GroupOrder = ['inert', 'hydrocarbon', 'aromatic', 'sulphur', 'other'] as const;
 
-/** Підпис групи — ключі літералами (сторож каталогу бачить кожен). */
+/** Group label — keys as literals (the catalog guard sees each one). */
 const GroupLabel: Record<(typeof GroupOrder)[number], () => string> = {
   inert: () => t('gasComposition.editor.group.inert'),
   hydrocarbon: () => t('gasComposition.editor.group.hydrocarbon'),
@@ -41,13 +41,13 @@ const GroupLabel: Record<(typeof GroupOrder)[number], () => string> = {
   other: () => t('gasComposition.editor.group.other'),
 };
 
-/** Що редагується. */
+/** What is being edited. */
 export type VersionEditorTarget =
-  /** Нова версія наявного кейсу (значення — копія попередньої). */
+  /** A new version of an existing case (values — a copy of the previous). */
   | { readonly kind: 'new'; readonly caseName: string; readonly copyFrom: GasVersion | undefined }
-  /** Перша версія нового кейсу. */
+  /** The first version of a new case. */
   | { readonly kind: 'newCase' }
-  /** Наявна версія; `previous` — для порівняння; `readOnly` — замкнена або без права змін. */
+  /** An existing version; `previous` — for comparison; `readOnly` — closed or without the right to change. */
   | {
       readonly kind: 'edit';
       readonly caseName: string;
@@ -74,15 +74,15 @@ function splitDate(value: string | undefined): [number, number] {
   return [year ?? new Date().getFullYear(), month ?? 1];
 }
 
-/** Значення в полі вводу: рядок `decimal` сервера як є (повна точність, `DecimalAsStringJsonConverter`). */
+/** Value in the input field: the server's `decimal` string as is (full precision, `DecimalAsStringJsonConverter`). */
 function asText(value: string | null | undefined): string {
   return value ?? '';
 }
 
 /**
- * Розбір поля: порожнє — `null`; нечисло — `undefined` (помилка); інакше — нормалізований рядок `decimal` (крапка,
- * без пробілів). ⚠ Рядок, а не `Number`: незмінене значення FLERT `decimal(20,16)` має повернутися на сервер тим самим.
- * Експонента (`1e-9`) приймається — розгортається зсувом коми в той самий десятковий (картка number-format-consistent).
+ * Field parsing: empty — `null`; not a number — `undefined` (error); otherwise — a normalized `decimal` string (a dot,
+ * without spaces). ⚠ A string, not `Number`: an unchanged FLERT `decimal(20,16)` value must return to the server the same.
+ * An exponent (`1e-9`) is accepted — expanded by shifting the point into the same decimal (card number-format-consistent).
  */
 function parse(text: string): string | null | undefined {
   const trimmed = text.trim();
@@ -91,16 +91,16 @@ function parse(text: string): string | null | undefined {
 }
 
 /**
- * Редактор версії складу газу (D-NEW): місяць дії, властивості (T, ρ, MW, Z), компоненти мол.% групами з живою Σ і
- * колонкою «Попередня» (порівняння з попередньою версією, змінене виділено). Σ поза 100 ± 0.5 зберігається лише з явним
- * підтвердженням — те саме правило, що на сервері.
+ * Gas composition version editor (D-NEW): effective month, properties (T, ρ, MW, Z), components mol.% in groups with a live Σ and
+ * a "Previous" column (comparison with the previous version, changes highlighted). Σ outside 100 ± 0.5 is saved only with explicit
+ * confirmation — the same rule as on the server.
  *
- * ⚠ Дата — місяць і рік двома списками, а не календар: версія діє з 1-го числа місяця (сервер відмовляє інакше), тож
- * вибір дня був би вибором, якого немає.
+ * ⚠ The date — month and year as two lists, not a calendar: a version takes effect on the 1st of the month (the server refuses otherwise), so
+ * choosing a day would be a choice that does not exist.
  */
 export function VersionEditorModal({ streamId, target, components, onClose, onSaved }: Props): JSX.Element | null {
   if (target === null) return null;
-  // ⚠ `key` — новий стан форми на кожну ціль (інакше значення попередньої версії лишалися б у полях).
+  // ⚠ `key` — a new form state for each target (otherwise the previous version's values would remain in the fields).
   const key = target.kind === 'edit' ? `edit-${String(target.version.id)}` : target.kind === 'new' ? `new-${target.caseName}` : 'new-case';
   return <Editor key={key} streamId={streamId} target={target} components={components} onClose={onClose} onSaved={onSaved} />;
 }
@@ -359,7 +359,7 @@ function Editor({ streamId, target, components, onClose, onSaved }: Props & { re
                     </Table.Td>
                     {previous !== undefined && (
                       <Table.Td ta="end" c="dimmed" w={PreviousWidth}>
-                        {/* Поруч із полями вводу — те саме правило: без розділювача тисяч. */}
+                        {/* Next to the input fields — the same rule: no thousands separator. */}
                         <DecimalText value={before} grouping="never" data-testid="gas-previous-value" />
                       </Table.Td>
                     )}

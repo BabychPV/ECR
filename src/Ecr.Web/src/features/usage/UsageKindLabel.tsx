@@ -3,19 +3,19 @@ import { Code } from '@mantine/core';
 import { t } from '@/shared/i18n';
 
 /**
- * Людська назва виду залежного об'єкта (`UsageItemDto.kind`) — спільна для
- * обох «де використано»: довідника (`BE-24`) і одиниці (`BE-15`).
+ * Human name of the dependent object kind (`UsageItemDto.kind`) — shared by
+ * both "where used" views: lookups (`BE-24`) and units (`BE-15`).
  *
- * ⚠ Перелік — рівно `UsageKinds.All` на сервері (`Ecr.Application/Common/UsageKinds.cs`).
- * Що кожен вид має тут гілку, а в сіді — рядок, стереже
- * `UsageKindCatalogTests`: новий вид на сервері без назви — червоне з його ім'ям.
+ * ⚠ The list is exactly `UsageKinds.All` on the server (`Ecr.Application/Common/UsageKinds.cs`).
+ * That each kind has a branch here and a row in the seed is guarded by
+ * `UsageKindCatalogTests`: a new kind on the server without a name — red with its name.
  *
- * ⚠ Ключі — літерали в кожній гілці, а не шаблон із `kind`: так їх бачить
- * сторож каталогу (`EndpointCoverageTests`) і вимагає рядок сіду.
+ * ⚠ Keys are literals in each branch, not a template from `kind`: this is how the
+ * catalog guard (`EndpointCoverageTests`) sees them and requires a seed row.
  *
- * ⛔ Невідоме значення (новий вид на сервері раніше за клієнт) — сире значення
- * в `Code`, а не порожньо й не вигадана назва: людина має бачити, ЩО саме
- * залежить від об'єкта, навіть якщо назви ще немає.
+ * ⛔ An unknown value (a new kind on the server before the client) — the raw value
+ * in `Code`, not empty and not an invented name: a person must see WHAT exactly
+ * depends on the object, even if there is no name yet.
  */
 export function UsageKindLabel({ kind }: { kind: string }): JSX.Element {
   switch (kind) {

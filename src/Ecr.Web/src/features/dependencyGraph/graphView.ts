@@ -1,47 +1,47 @@
 import type { components } from '@/api/schema';
 
-/** Граф залежностей документів (`GET /api/v1/dependency-graph`, `B179 L4`). */
+/** Document dependency graph (`GET /api/v1/dependency-graph`, `B179 L4`). */
 export type DependencyGraph = components['schemas']['DependencyGraphDto'];
 
-/** Ребро графа з доказами. */
+/** A graph edge with evidence. */
 export type DependencyEdge = components['schemas']['DependencyEdgeDto'];
 
-/** Доказ ребра. */
+/** Edge evidence. */
 export type DependencyEvidence = components['schemas']['DependencyEvidenceDto'];
 
-/** Згорнуте ребро «документ-джерело → документ-споживач» зі зв'язкою. */
+/** A collapsed "source document → consumer document" edge with its link. */
 export type TemplateLink = components['schemas']['DependencyTemplateLinkDto'];
 
-/** Зауваження побудови графа. */
+/** Graph construction remark. */
 export type DependencyDiagnostic = components['schemas']['DependencyDiagnosticDto'];
 
 /**
- * Методологія, через яку споживач читає дані джерела.
+ * The methodology through which the consumer reads the source's data.
  *
- * `direct` — методологія сама читає документ-джерело напряму (`DOCVALUE`); інакше вона читає РЕЗУЛЬТАТИ іншої методології
- * (`via` — її код), яка читає документ-джерело, — транзитивно.
+ * `direct` — the methodology itself reads the source document directly (`DOCVALUE`); otherwise it reads the RESULTS of another methodology
+ * (`via` — its code) that reads the source document — transitively.
  */
 export interface MethodologyVia {
   readonly code: string;
   readonly direct: boolean;
   readonly via: string | null;
-  /** Коди формул/скрипта методології, що читають документ-джерело (докази ребра documentReference). */
+  /** Codes of the methodology's formulas/script that read the source document (evidence of the documentReference edge). */
   readonly formulas: readonly string[];
 }
 
-/** Один споживач документа-джерела: звідки читає, як це доведено. */
+/** One consumer of the source document: where it reads from, how this is proven. */
 export interface ReadLink {
   readonly link: TemplateLink;
   readonly sourceCode: string;
-  /** Докази читання формулами шаблону (з обмеженням сервера; скільки всього — `formulaTotal`). */
+  /** Evidence of reading by template formulas (limited by the server; how many in total — `formulaTotal`). */
   readonly formulaEvidence: readonly DependencyEvidence[];
   readonly formulaTotal: number;
   readonly methodologies: readonly MethodologyVia[];
 }
 
 /**
- * PI-FLOW-B (`D-600`): сутність збору, що пише в таблиці шаблону (ребро `collects`), з джерелом і доказами (мапінги:
- * «таблиця.колонка ← поле», мапи подій).
+ * PI-FLOW-B (`D-600`): a collection entity that writes into a template's tables (a `collects` edge), with a source and evidence (mappings:
+ * "table.column ← field", event maps).
  */
 export interface CollectedFrom {
   readonly entityId: number;
@@ -52,31 +52,31 @@ export interface CollectedFrom {
   readonly details: readonly string[];
 }
 
-/** Шаблон на рівні графа. */
+/** A template at a graph level. */
 export interface TemplateView {
   readonly id: number;
   readonly code: string;
   readonly level: number;
   readonly onCycle: boolean;
-  /** Коди шаблонів-споживачів, що читають цей шаблон напряму (`DOCVALUE`). */
+  /** Codes of consumer templates that read this template directly (`DOCVALUE`). */
   readonly consumerCodes: readonly string[];
   readonly reads: readonly ReadLink[];
-  /** PI-FLOW-B: сутності збору, що пишуть у таблиці шаблону. */
+  /** PI-FLOW-B: collection entities that write into the template's tables. */
   readonly collectedFrom: readonly CollectedFrom[];
 }
 
-/** Рівень порядку обчислення. */
+/** Level of calculation order. */
 export interface LevelView {
   readonly level: number;
   readonly templates: readonly TemplateView[];
 }
 
-/** Цикл шаблонів кодами. */
+/** A template cycle by codes. */
 export interface CycleView {
   readonly codes: readonly string[];
 }
 
-/** Модель екрана «Граф залежностей». */
+/** Model of the "Dependency graph" screen. */
 export interface GraphView {
   readonly levels: readonly LevelView[];
   readonly cycles: readonly CycleView[];
@@ -87,8 +87,8 @@ export interface GraphView {
 }
 
 /**
- * ✎ hse400-direct-ref P2: «довідник» споживача, що читає документ-джерело напряму, — довідника немає, є функція `DOCVALUE`
- * (те саме написання, що `SourceDocumentForms.Name` сервера).
+ * ✎ hse400-direct-ref P2: the consumer's "lookup" that reads the source document directly — there is no lookup, there is the `DOCVALUE` function
+ * (the same spelling as the server's `SourceDocumentForms.Name`).
  */
 export const DIRECT_REFERENCE = 'DOCVALUE';
 
@@ -96,9 +96,9 @@ const byCode = (a: { readonly code: string }, b: { readonly code: string }): num
   a.code.localeCompare(b.code, 'en', { sensitivity: 'base' });
 
 /**
- * Методології, через які шаблон `consumerId` читає документ-джерело: прямі (читають документ) і транзитивні
- * (читають результати методології, що читає документ). Обхід ребер `documentReference → methodology` і
- * `methodology → methodology` (читання результатів) вшир; доказ прямого читання — коди формул ребра.
+ * Methodologies through which template `consumerId` reads the source document: direct (read the document) and transitive
+ * (read the results of a methodology that reads the document). A breadth-first walk of the edges `documentReference → methodology` and
+ * `methodology → methodology` (reading results); evidence of direct reading — the codes of the edge's formulas.
  */
 function methodologiesInto(
   graph: DependencyGraph,
@@ -108,7 +108,7 @@ function methodologiesInto(
 ): MethodologyVia[] {
   const direct = new Map<number, string[]>();
   for (const edge of graph.edges) {
-    // ✎ hse400-direct-ref P2: методологія читає документ шаблону-джерела напряму (`DOCVALUE`).
+    // ✎ hse400-direct-ref P2: a methodology reads the source template's document directly (`DOCVALUE`).
     const readsDocument =
       edge.kind === 'documentReference' &&
       edge.fromKind === 'template' &&
@@ -162,8 +162,8 @@ function methodologiesInto(
 }
 
 /**
- * PI-FLOW-B (`D-600`): сутності збору, що пишуть у шаблон, — функція за `templateId`. ✎ fx-low-followups-1312 (огляд #1092 LOW):
- * мапи вузлів і джерел будуються ОДИН раз на граф, а не на кожен шаблон (раніше `buildGraphView` перебирав усі вузли й ребра N разів).
+ * PI-FLOW-B (`D-600`): collection entities that write into a template — a function by `templateId`. ✎ fx-low-followups-1312 (review #1092 LOW):
+ * maps of nodes and sources are built ONCE per graph, not per template (before, `buildGraphView` iterated all nodes and edges N times).
  */
 export function collectedIndex(graph: DependencyGraph): (templateId: number) => CollectedFrom[] {
   const entities = new Map(graph.nodes.filter((n) => n.kind === 'sourceEntity').map((n) => [n.id, n] as const));
@@ -198,16 +198,16 @@ export function collectedIndex(graph: DependencyGraph): (templateId: number) => 
   return (templateId) => byTemplate.get(templateId) ?? [];
 }
 
-/** PI-FLOW-B (`D-600`): сутності збору, що пишуть у шаблон `templateId` (ребра `collects` сутність → шаблон). */
+/** PI-FLOW-B (`D-600`): collection entities that write into template `templateId` (`collects` edges entity → template). */
 export function collectedInto(graph: DependencyGraph, templateId: number): CollectedFrom[] {
   return collectedIndex(graph)(templateId);
 }
 
 /**
- * Модель екрана з відповіді сервера.
+ * Screen model from the server response.
  *
- * ⚠ Рівні — рівно ті, що віддав сервер (`TemplateGraphOrder`): клієнт порядку не переобчислює. Шаблон, якого немає в
- * жодному рівні (граф урізано), на екран не потрапляє — урізання показує окремий рядок (`truncated`).
+ * ⚠ Levels are exactly those the server returned (`TemplateGraphOrder`): the client does not recompute the order. A template that is in
+ * no level (the graph was trimmed) does not reach the screen — the trimming is shown by a separate row (`truncated`).
  */
 export function buildGraphView(graph: DependencyGraph): GraphView {
   const templates = new Map<number, string>();
@@ -231,7 +231,7 @@ export function buildGraphView(graph: DependencyGraph): GraphView {
           const reads = graph.templateDependencies
             .filter((d) => d.consumerTemplateId === id)
             .map((link): ReadLink => {
-              // ✎ hse400-direct-ref P2: докази формул — пряме читання документа (`DOCVALUE`).
+              // ✎ hse400-direct-ref P2: formula evidence — direct reading of the document (`DOCVALUE`).
               const formulaEdges = graph.edges.filter(
                 (e) =>
                   e.toKind === 'template' &&

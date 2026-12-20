@@ -2,11 +2,11 @@ import type { DocumentSource } from './api';
 import type { GraphView, ReadLink, TemplateView } from './graphView';
 
 /**
- * Модель схеми (макет A): які шаблони стоять у колонках, які — у компактній групі «Без зв'язків», стрілки й шляхи для
- * підсвічування.
+ * Diagram model (mockup A): which templates stand in the columns, which in the compact "No links" group, arrows and paths for
+ * highlighting.
  */
 
-/** Зв'язок «джерело → споживач» на схемі. */
+/** A "source → consumer" link on the diagram. */
 export interface DiagramLink {
   readonly key: string;
   readonly sourceId: number;
@@ -15,9 +15,9 @@ export interface DiagramLink {
 }
 
 export interface DiagramModel {
-  /** Шаблони зі зв'язками — у колонках за рівнем. */
+  /** Templates with links — in columns by level. */
   readonly linked: readonly TemplateView[];
-  /** Шаблони без жодного зв'язку — компактною групою. */
+  /** Templates without any link — a compact group. */
   readonly unlinked: readonly TemplateView[];
   readonly links: readonly DiagramLink[];
   readonly byId: ReadonlyMap<number, TemplateView>;
@@ -52,7 +52,7 @@ export function buildDiagramModel(view: GraphView): DiagramModel {
   };
 }
 
-/** Шлях через вузол: усі його предки й нащадки (транзитивно) і ребра між ними. */
+/** Path through a node: all its ancestors and descendants (transitively) and the edges between them. */
 export interface PathHighlight {
   readonly nodes: ReadonlySet<number>;
   readonly links: ReadonlySet<string>;
@@ -81,24 +81,24 @@ export function pathThrough(links: readonly DiagramLink[], id: number): PathHigh
     }
   };
 
-  // Униз (споживачі) і вгору (джерела) окремо: брати «сусідів сусідів» в обидва боки означало б підсвітити пів схеми.
+  // Downward (consumers) and upward (sources) separately: taking "neighbours of neighbours" both ways would highlight half the diagram.
   walk(true);
   walk(false);
 
   return { nodes, links: keys };
 }
 
-/** Шлях через стрілку: її кінці й саме ребро. */
+/** Path through an arrow: its ends and the edge itself. */
 export function pathOfLink(link: DiagramLink): PathHighlight {
   return { nodes: new Set([link.sourceId, link.consumerId]), links: new Set([link.key]) };
 }
 
-/** Що показують пігулки вузла. */
+/** What the node pills show. */
 export interface NodeFacts {
   readonly isSource: boolean;
   readonly isConsumer: boolean;
   readonly source: DocumentSource | undefined;
-  /** Унікальні обсяги читання споживача (`ReadLink.link`). */
+  /** Unique read scopes of the consumer (`ReadLink.link`). */
   readonly scopes: readonly ReadLink['link'][];
   readonly viaFormula: boolean;
   readonly viaMethodology: boolean;
@@ -125,7 +125,7 @@ export function nodeFacts(template: TemplateView, source: DocumentSource | undef
   };
 }
 
-/** Рядки пігулок вузла: джерело (1–2) і споживач (0–1). */
+/** Node pill rows: source (1–2) and consumer (0–1). */
 export function pillRows(facts: NodeFacts): number {
   const sourceRows = facts.isSource ? (facts.source === undefined ? 1 : 2) : 0;
 

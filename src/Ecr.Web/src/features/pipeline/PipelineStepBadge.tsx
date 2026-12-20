@@ -4,17 +4,17 @@ import type { PipelineStepState } from '@/features/pipeline/pipelineSteps';
 import { t } from '@/shared/i18n';
 
 /**
- * Бейдж стану кроку конвеєра — ЛОКАЛЬНИЙ, а не `shared/ui/StatusBadge`.
+ * The pipeline step state badge is LOCAL, not `shared/ui/StatusBadge`.
  *
- * ⚠ Стан кроку обчислює КЛІЄНТ (`pipelineSteps.ts`), це не член `enum`
- * сервера, тож до таблиці `kind × state` спільного бейджа він не належить; а
- * `shared/ui/**` — гарячий файл, який ця задача не чіпає. Токени кольору — ті
- * самі `statusWarning`/`statusError` теми, що й у `CollectionRunStateBadge`.
+ * ⚠ The step state is computed by the CLIENT (`pipelineSteps.ts`), it is not a server `enum`
+ * member, so it does not belong to the shared badge's `kind × state` table; and
+ * `shared/ui/**` is a hot file that this task does not touch. The color tokens are the
+ * same `statusWarning`/`statusError` of the theme as in `CollectionRunStateBadge`.
  *
- * ⛔ Зеленого тону немає (`KIT.md` §1.3): нормальний стан нейтральний.
+ * ⛔ There is no green tone (`KIT.md` §1.3): the normal state is neutral.
  *
- * ⛔ Підпис — літеральними `t(...)` у кожній гілці: сторож
- * `EndpointCoverageTests` бачить ключ зі змінної як динамічний виклик.
+ * ⛔ The label — literal `t(...)` in each branch: the guard
+ * `EndpointCoverageTests` sees a key from a variable as a dynamic call.
  */
 function stateLabel(state: PipelineStepState): string {
   switch (state) {

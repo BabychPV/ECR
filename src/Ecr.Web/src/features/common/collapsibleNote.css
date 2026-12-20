@@ -1,4 +1,4 @@
-/* ✎ fg6: пояснення — компактне (≤ ~2 рядки), згортається; кольори — лише токени набору. */
+/* ✎ fg6: the note is compact (≤ ~2 lines), collapsible; colors — only the kit's tokens. */
 .ecr-note {
   max-width: 880px;
 }
