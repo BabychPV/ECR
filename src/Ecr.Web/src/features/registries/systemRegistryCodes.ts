@@ -3,9 +3,9 @@ import { apiFetch } from '@/api/client';
 import type { components } from '@/api/schema';
 
 /**
- * ✎ no-hardcode-templates PR9: коди системних довідників приходять із сервера за роллю (`GET /registries/system-codes`):
- * довідник із роллю в базі, інакше — код, з яким його створить провізія. Клієнт знає лише ролі (функції застосунку), не коди
- * довідників замовника.
+ * ✎ no-hardcode-templates PR9: system registry codes come from the server by role (`GET /registries/system-codes`):
+ * a registry with the role in the database, otherwise — the code the provisioning will create it with. The client knows only roles (application functions), not the
+ * customer's registry codes.
  */
 export const SystemRegistryRole = {
   GasStream: 'gas.stream',
@@ -18,12 +18,12 @@ export const SystemRegistryRole = {
 
 export type SystemRegistryRoleName = (typeof SystemRegistryRole)[keyof typeof SystemRegistryRole];
 
-/** Роль → код. */
+/** Role → code. */
 export type SystemRegistryCodes = ReadonlyMap<string, string>;
 
 type SystemRegistryCodeDto = components['schemas']['SystemRegistryCodeDto'];
 
-/** Ключ кешу: у домені `registries`, тож збереження опису довідника (скидання `registries`) перечитує й коди. */
+/** The cache key: in the `registries` domain, so saving a registry description (resetting `registries`) re-reads the codes too. */
 export const systemRegistryCodesKey = ['registries', 'systemCodes'] as const;
 
 export async function fetchSystemRegistryCodes(): Promise<SystemRegistryCodes> {
@@ -32,7 +32,7 @@ export async function fetchSystemRegistryCodes(): Promise<SystemRegistryCodes> {
   return new Map(rows.map((row) => [row.role, row.code]));
 }
 
-/** Коди системних довідників (рідко змінюються — без перечитування на фокусі вікна). */
+/** System registry codes (rarely change — no re-read on window focus). */
 export function useSystemRegistryCodes() {
   return useQuery({
     queryKey: systemRegistryCodesKey,
@@ -42,7 +42,7 @@ export function useSystemRegistryCodes() {
   });
 }
 
-/** Код довідника з роллю; `null` — коди ще не завантажено або ролі немає. */
+/** The registry code with a role; `null` — codes are not loaded yet or there is no role. */
 export function systemRegistryCode(codes: SystemRegistryCodes | undefined, role: SystemRegistryRoleName): string | null {
   return codes?.get(role) ?? null;
 }
