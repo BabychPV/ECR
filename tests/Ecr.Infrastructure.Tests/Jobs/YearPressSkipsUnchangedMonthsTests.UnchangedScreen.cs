@@ -174,4 +174,52 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
 
         Assert.Equal([202603], (await PressAsync(builder, document, screen: 202603, Press.AddMinutes(5))).Steps);
     }
+
+    /// <summary>
+    /// fx-s1 review LOW: the reader pass that DOES change March's numbers is not marked unchanged — the next press wakes the
+    /// later readers (its own March step reproduces the pass's numbers, so only the pass can wake them).
+    /// </summary>
+    /// <remarks>MUTATION: mark the reader pass without checking the result change — red, the press stays at March.</remarks>
+    [Fact]
+    public async Task Прохід_читача_зі_зміною_чисел_будить_пізніших_на_наступному_натисканні()
+    {
+        var (builder, document) = await ArrangeAsync();
+        await CrossReadAsync(document, kind: 5, offset: 3);
+
+        Assert.Equal([202603], (await PressAsync(builder, document, screen: 202603, Press)).Steps);
+
+        _valueShift = 1;
+        await using (var host = NewHost())
+        {
+            await Scheduler(host).EnqueueCoalescedAsync<IRecalculationJob>(
+                RecalculateDocumentHandler.TargetOf(document.DocumentId, new PeriodKey(202603)),
+                new { document.DocumentId, PeriodKey = 202603, TriggeredByUserId = Presser, ForeignOwnerPass = true },
+                CancellationToken.None, Presser);
+            var steps = new List<int>();
+            Assert.True(await StepAsync(builder, host, Press.AddMinutes(1), steps, null));
+            Assert.Equal([202603], steps);
+        }
+
+        Assert.Equal(
+            [202603, 202604, 202605, 202606],
+            (await PressAsync(builder, document, screen: 202603, Press.AddMinutes(5))).Steps);
+    }
+
+    /// <summary>
+    /// fx-s1 review MED (1000 users): the owner fan-out skips the job document's periods whose run reproduced the previous
+    /// numbers; other documents and unmarked periods keep their scope.
+    /// </summary>
+    /// <remarks>MUTATION: <c>ChangedOwnerScope</c> returns the scope unchanged — red.</remarks>
+    [Fact]
+    public void Незмінений_період_власника_не_ставить_проходів_читачам()
+    {
+        var scope = new Dictionary<long, int[]> { [96] = [202601, 202602], [98] = [202601] };
+
+        var changed = RecalculationJob.ChangedOwnerScope(scope, 96, new HashSet<int> { 202601 });
+
+        Assert.Equal([202602], changed[96]);
+        Assert.Equal([202601], changed[98]);
+        Assert.Same(scope, RecalculationJob.ChangedOwnerScope(scope, 96, new HashSet<int>()));
+        Assert.Equal([202601, 202602], scope[96]);
+    }
 }
