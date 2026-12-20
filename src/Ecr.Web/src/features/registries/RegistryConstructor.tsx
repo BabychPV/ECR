@@ -33,26 +33,26 @@ import { RegistryFieldForm } from './RegistryFieldForm';
 import './registryConstructor.css';
 
 /**
- * Поля довідника (`ФВ-8.3`, `ФВ-8.12`).
+ * Registry fields (`ФВ-8.3`, `ФВ-8.12`).
  *
- * ⛔ НАЯВНІ поля показуються, а не правляться, і це рішення (`D2-202`). Код,
- * тип і ключовість наявного поля перетлумачують уже збережені значення: код —
- * те, чим на поле посилаються вирази і мапінг; тип — те, як читається колонка
- * `dic.RegistryValue`; ключовість входить у бізнес-ключ запису. Форма, яка
- * дає їх змінити, обіцяє те, чого сервер не робить (`SaveRegistryDefinitionHandler.ApplyFields`
- * відхиляє розбіжність коду й типу для наявного `id` окремим повідомленням).
+ * ⛔ EXISTING fields are shown, not edited, and that is a decision (`D2-202`). The code,
+ * type and key-ness of an existing field reinterpret already stored values: the code is
+ * what expressions and mapping refer to the field by; the type is how the column
+ * `dic.RegistryValue` is read; key-ness enters the record's business key. A form that
+ * lets them be changed promises what the server does not do (`SaveRegistryDefinitionHandler.ApplyFields`
+ * rejects a code/type mismatch for an existing `id` with a separate message).
  *
- * ⚠ ДОДАВАННЯ нового поля — інша дія, і D2-202 її не забороняє: сервер уже
- * розрізняє «нове» від «правки наявного» за `id === null`
- * (`RegistryFieldSaveDto`), рівно як і для правил нижче. До цього фіксу
- * інтерфейс просто не мав кнопки, що ним скористалася б — довідник, заведений
- * через `/admin/registries`, не міг отримати жодного поля, а без ключового
- * поля сервер відмовляє зберегти будь-яку зміну опису взагалі
- * (`ECR-REG-0422`, «залишився б без жодного ключового поля»).
+ * ⚠ ADDING a new field is a different action, and D2-202 does not forbid it: the server already
+ * tells "new" from "edit of an existing" by `id === null`
+ * (`RegistryFieldSaveDto`), exactly as for the rules below. Before this fix the
+ * UI simply had no button that would use it — a registry created
+ * through `/admin/registries` could not get a single field, and without a key
+ * field the server refuses to save any change of the description at all
+ * (`ECR-REG-0422`, "would be left without any key field").
  *
- * ⚠ Ознака «ключове» показана явно: саме за ключовими полями звужується
- * доступ (`RoleAssignment.ScopeJson`), і адміністратор, який не бачить, які
- * поля ключові, не може пояснити, чому область прав виглядає саме так.
+ * ⚠ The "key" flag is shown explicitly: it is the key fields that narrow
+ * access (`RoleAssignment.ScopeJson`), and an administrator who cannot see which
+ * fields are key cannot explain why the rights scope looks the way it does.
  */
 export function RegistryFields({
   definition,
@@ -71,23 +71,23 @@ export function RegistryFields({
   readonly definition: RegistryDefinitionDto;
   readonly canEdit: boolean;
 
-  /** Нові поля, додані в цьому сеансі — ще не збережені (`FieldDraft`). */
+  /** New fields added in this session — not saved yet (`FieldDraft`). */
   readonly newFields: readonly FieldDraft[];
 
-  /** Довідники для вибору цілі поля типу `Lookup` — код і назва. */
+  /** Registries to choose the target of a `Lookup` field from — code and name. */
   readonly registryOptions: readonly { value: string; label: string }[];
 
-  /** Одиниці виміру (`GET /api/v1/units`) для поля `Int`/`Decimal` і для підпису наявних полів. */
+  /** Units of measure (`GET /api/v1/units`) for an `Int`/`Decimal` field and for the labels of existing fields. */
   readonly unitOptions?: readonly { value: string; label: string }[];
 
   /**
-   * Скільки записів у довіднику (`RegistryDefDto.entryCount`); `0` — нове поле може бути обов'язковим,
-   * `null`/невідомо — ні (сервер відхиляє обов'язкове нове поле, коли записи є).
+   * How many entries are in the registry (`RegistryDefDto.entryCount`); `0` — a new field may be required,
+   * `null`/unknown — no (the server rejects a required new field when entries exist).
    */
   readonly entryCount?: number | null;
-  /** Рівні ієрархічного довідника (код і назва); порожньо - довідник плаский: колонки й вибору рівня немає. */
+  /** Levels of a hierarchical registry (code and name); empty - the registry is flat: no column and no level choice. */
   readonly levelOptions?: readonly { value: string; label: string }[];
-  /** Правки рівня наявних полів, ще не збережені. */
+  /** Level edits of existing fields, not saved yet. */
   readonly levelEdits?: LevelEdits;
   readonly onChangeLevel?: (fieldId: number, levelCode: string) => void;
   readonly onAddField: () => void;
@@ -98,8 +98,8 @@ export function RegistryFields({
   const mayBeRequired = entryCount === 0;
   const hasLevels = levelOptions.length > 0;
 
-  // ⚠ Ціль посилання й одиниця показуються назвою, а не числовим ідентифікатором: число нічого не
-  // каже тому, хто не тримає в голові таблицю довідників. Перелік ще їде — лишається число.
+  // ⚠ The link target and the unit are shown by name, not by a numeric id: a number says nothing
+  // to someone who does not keep the registry table in their head. The list is still loading — the number stays.
   const nameOf = (options: readonly { value: string; label: string }[], id: number | null): string =>
     id === null ? '—' : (options.find((option) => option.value === String(id))?.label ?? String(id));
 
@@ -110,10 +110,10 @@ export function RegistryFields({
           {t('registries.tabFields')}
         </Title>
 
-        {/* ⛔ Це і є фікс: до нього на всій сторінці конструктора не було
-            жодного контролю, що додавав поле, — на відміну від сусідньої
-            вкладки `RegistryRules`, у якої «Додати правило» працює навіть
-            при нулі правил. */}
+        {/* ⛔ This is the fix: before it, on the whole constructor page there was not
+            a single control that added a field — unlike the neighbouring
+            `RegistryRules` tab, where "Add rule" works even
+            with zero rules. */}
         {canEdit && (
           <Button
             ref={focus.addButton}
@@ -128,7 +128,7 @@ export function RegistryFields({
         )}
       </Group>
 
-      {/* Вступ «що таке поле» потрібен лише порожньому довіднику; далі він лише займає місце. */}
+      {/* The "what is a field" intro is needed only by an empty registry; later it only takes space. */}
       {definition.fields.length === 0 && (
         <Text size="xs" c="dimmed">
           {t('registries.fieldForm.intro')}
@@ -149,8 +149,8 @@ export function RegistryFields({
           </Table.Tr>
         </Table.Thead>
         <Table.Tbody>
-          {/* ⚠ Без цього рядка довідник без полів — це голі заголовки таблиці,
-              що читаються як «ще вантажиться». */}
+          {/* ⚠ Without this row a registry without fields is bare table headings
+              that read as "still loading". */}
           {definition.fields.length === 0 && newFields.length === 0 && (
             <Table.Tr data-registry-fields-empty="">
               <Table.Td colSpan={hasLevels ? 8 : 7}>
@@ -190,8 +190,8 @@ export function RegistryFields({
         </Table.Tbody>
       </Table>
 
-      {/* ⚠ Лише НОВІ поля — форма редагована. Наявне поле в таблиці вище лишається текстом, не
-          інпутом: D2-202 стосується саме їх. */}
+      {/* ⚠ Only NEW fields — the form is editable. An existing field in the table above stays text, not
+          an input: D2-202 concerns exactly them. */}
       {newFields.map((draft, index) => (
         <RegistryFieldForm
           key={`new-${index}`}
@@ -222,12 +222,12 @@ export function RegistryFields({
 }
 
 /**
- * Зв'язки довідника (`ФВ-8.4`).
+ * Registry relations (`ФВ-8.4`).
  *
- * ⚠ Зв'язки **обчислені**, а не оголошені: таблиці `cfg.RegistryRelationDef`
- * у схемі немає (`Q-027`). Тому підпис говорить про те, що є в даних, а не
- * про те, що хтось задумав: `Association` із нулем зв'язків тут не з'явиться
- * взагалі, і це чесніше за порожній рядок «налаштовано, але не заповнено».
+ * ⚠ Relations are **computed**, not declared: the table `cfg.RegistryRelationDef`
+ * does not exist in the schema (`Q-027`). So the label speaks of what is in the data, not
+ * of what someone intended: an `Association` with zero relations will not appear here
+ * at all, which is more honest than an empty row "configured but not filled".
  */
 export function RegistryRelations({
   definition,
@@ -237,14 +237,14 @@ export function RegistryRelations({
   onChangeLink,
 }: {
   readonly definition: RegistryDefinitionDto;
-  /** ФВ-8.12: чи можна міняти ціль посилання (`Registry.EditDefinition`). */
+  /** ФВ-8.12: whether the link target may be changed (`Registry.EditDefinition`). */
   readonly canEdit?: boolean;
   readonly registryOptions?: readonly { readonly value: string; readonly label: string }[];
   readonly linkEdits?: LinkEdits;
   readonly onChangeLink?: (fieldId: number, target: number | null) => void;
 }): JSX.Element {
-  // ФВ-8.12 (ent5 P3-6): не-ключові поля `Lookup` БЕЗ цілі зв'язку не мають — їх немає в
-  // `relations`, а значить, після «зняти зв'язок» і збереження повернути ціль було б ніде.
+  // ФВ-8.12 (ent5 P3-6): non-key `Lookup` fields WITHOUT a link target have no relation — they are not in
+  // `relations`, so after "remove the link" and saving there would be nowhere to bring the target back from.
   const unlinked = definition.fields.filter(
     (f) => f.dataType === 'Lookup' && f.lookupRegistryDefId === null && !f.isScopeField
       && !definition.relations.some((r) => r.fieldCode === f.code),
@@ -257,8 +257,8 @@ export function RegistryRelations({
           {t('registries.tabRelations')}
         </Title>
         <Text c="dimmed">{t('registries.noRelations')}</Text>
-        {/* ⚠ Власної кнопки «додати зв'язок» немає навмисно: зв'язок — наслідок поля типу
-            `Lookup`. Без цього рядка порожня вкладка читалась як «функцію не доробили». */}
+        {/* ⚠ There is deliberately no own "add relation" button: a relation is a consequence of a `Lookup`
+            field. Without this row an empty tab read as "the feature was not finished". */}
         <Text size="xs" c="dimmed">
           {t('registries.tabHint.relationsEmpty')}
         </Text>
@@ -298,8 +298,8 @@ export function RegistryRelations({
               <Table.Td>{relation.fieldCode ?? '—'}</Table.Td>
               <Table.Td>
                 {(() => {
-                  // ⚠ Правиться лише посилання/ієрархія наявного НЕключового поля: композиція й
-                  // асоціація незмінні, ключ — частина бізнес-ключа. Сервер відмовить і інакше.
+                  // ⚠ Only the link/hierarchy of an existing NON-key field is edited: composition and
+                  // association are immutable, the key is part of the business key. The server would refuse otherwise too.
                   const field = definition.fields.find((f) => f.code === relation.fieldCode);
                   if (
                     !canEdit || onChangeLink === undefined || field === undefined
@@ -309,9 +309,9 @@ export function RegistryRelations({
                     return relation.targetRegistryCode ?? relation.linkKind ?? '—';
                   }
                   const current = field.id in linkEdits ? linkEdits[field.id] : relation.targetRegistryDefId;
-                  // ⛔ AN-94 (L5-08): сервер НЕ віддає ні Id, ні код ЗАБОРОНЕНОГО довідника-цілі — обидва `null`, хоча
-                  // зв'язок є (рядок `relations` буває лише для поля з ціллю). Це не «ціль не задано» (давні поля без
-                  // цілі — окремі рядки `unlinked` нижче): міняти нічого, а підпис «оберіть довідник» збрехав би.
+                  // ⛔ AN-94 (L5-08): the server does NOT return the Id or the code of a FORBIDDEN target registry — both `null`, although
+                  // a relation exists (a `relations` row exists only for a field with a target). This is not "target not set" (old fields without
+                  // a target are separate `unlinked` rows below): there is nothing to change, and the label "choose a registry" would lie.
                   if (
                     !(field.id in linkEdits)
                     && relation.targetRegistryDefId === null
@@ -323,8 +323,8 @@ export function RegistryRelations({
                       </Text>
                     );
                   }
-                  // ⚠ Перелік довідників ще їде або не прочитався: без опції поточної цілі `Select`
-                  // показав би «—», тобто «зв'язку немає», хоча він є.
+                  // ⚠ The registry list is still loading or was not read: without the current target option `Select`
+                  // would show "—", i.e. "no relation", although there is one.
                   const known = current == null || registryOptions.some((o) => o.value === String(current));
                   const options = known
                     ? registryOptions
@@ -337,8 +337,8 @@ export function RegistryRelations({
                             : `#${String(current)}`,
                         },
                       ];
-                  // ⚠ Поле Lookup без цілі (давні дані до ent6 R1): без підпису вибір лишався
-                  // порожнім і без пояснення. Підпис — вимкнена опція, обрати її знову не можна.
+                  // ⚠ A Lookup field without a target (old data before ent6 R1): without a label the choice stayed
+                  // empty and unexplained. The label is a disabled option, it cannot be chosen again.
                   const missing = current === null || current === undefined;
                   return (
                     <Select
@@ -347,9 +347,9 @@ export function RegistryRelations({
                       aria-label={t('registries.relationTargetFor', { field: field.code })}
                       error={missing}
                       value={missing ? '' : String(current)}
-                      // ⛔ ent6 R1: «—» (зняти ціль) тут немає: поле Lookup без цілі приймало запис
-                      // БУДЬ-ЯКОГО довідника, і сервер такий стан не приймає (`lookupTargetUnknown`).
-                      // `options` = перелік + поточна ціль, якщо перелік її ще не містить.
+                      // ⛔ ent6 R1: there is no "—" (remove the target) here: a Lookup field without a target accepted an entry of
+                      // ANY registry, and the server does not accept such a state (`lookupTargetUnknown`).
+                      // `options` = the list + the current target, if the list does not contain it yet.
                       data={
                         missing
                           ? [{ value: '', label: t('registries.relationTargetMissing'), disabled: true }, ...options]
@@ -402,16 +402,16 @@ export function RegistryRelations({
 }
 
 /**
- * Редактор правил довідника — **чотири види** (`H-10`).
+ * Registry rules editor — **four kinds** (`H-10`).
  *
- * ⛔ Вид правила обирається лише при створенні: параметри і предикат означають
- * для кожного виду різне, і зміна виду при збережених параметрах дала б
- * правило, синтаксично ціле і таке, що перевіряє не те. Сервер це відхиляє;
- * форма не показує вибору там, де його немає.
+ * ⛔ The rule kind is chosen only at creation: the parameters and predicate mean
+ * something different for each kind, and changing the kind with saved parameters would give
+ * a rule that is syntactically whole and checks something else. The server rejects this;
+ * the form does not show a choice where there is none.
  *
- * ⚠ Вимкнене правило лишається у списку. Правило, що колись діяло, — єдине
- * пояснення того, чому наявні записи виглядають саме так, і сховати його
- * означало б лишити адміністратора без відповіді.
+ * ⚠ A disabled rule stays in the list. A rule that once applied is the only
+ * explanation of why existing entries look the way they do, and hiding it
+ * would leave the administrator without an answer.
  */
 export function RegistryRules({
   rules,
@@ -446,8 +446,8 @@ export function RegistryRules({
         )}
       </Group>
 
-      {/* ⛔ Підпис називає число «чотири» прямо: перелік, у якому хтось
-          побачить п'ятий вид, і є той дефект, від якого стереже `H-10`. */}
+      {/* ⛔ The label names the number "four" directly: a list in which someone
+          sees a fifth kind is exactly the defect `H-10` guards against. */}
       <Text size="xs" c="dimmed">
         {t('registries.rulesHint')}
       </Text>
@@ -525,15 +525,15 @@ export function RegistryRules({
 }
 
 /**
- * Мапінг: звідки береться значення поля (`ФВ-8.11`).
+ * Mapping: where the field value comes from (`ФВ-8.11`).
  *
- * ⛔ Тільки читання. Мапінг заводять на екрані джерела, де поруч є перелік
- * тегів; тут він потрібен, щоб відповісти на питання «звідки береться це
- * поле» — без нього поле, яке наповнює зовнішня система, виглядає як звичайне,
- * а правити його марно.
+ * ⛔ Read-only. A mapping is created on the source screen, where a list of
+ * tags is next to it; here it is needed to answer the question "where does this
+ * field come from" — without it a field filled by an external system looks ordinary,
+ * and editing it is pointless.
  *
- * ⚠ Показані ОБИДВІ одиниці: розбіжність між одиницею джерела і цільовою —
- * «найчастіше джерело мовчазних розбіжностей у числах» (`ФВ-16.9`).
+ * ⚠ BOTH units are shown: a mismatch between the source unit and the target one is
+ * "the most frequent source of silent discrepancies in numbers" (`ФВ-16.9`).
  */
 export function RegistryMappings({
   definition,
@@ -586,25 +586,25 @@ export function RegistryMappings({
 }
 
 /**
- * Історія опису довідника (`ФВ-8.12`).
+ * Registry description history (`ФВ-8.12`).
  *
- * ⛔ Показується ПРИЧИНА, а не діагностичний diff. Питання, на яке цей екран
- * відповідає, — «чому тут з'явилося це поле», і відповідь на нього пише автор
- * зміни, а не система. Знімки `oldJson`/`newJson` лишаються в журналі для
- * розслідування, але на екрані вони витіснили б єдине, що читається.
+ * ⛔ The REASON is shown, not a diagnostic diff. The question this screen
+ * answers is "why did this field appear here", and the answer is written by the author
+ * of the change, not by the system. The `oldJson`/`newJson` snapshots stay in the log for
+ * investigation, but on screen they would crowd out the only thing that is readable.
  *
- * ⚠ Автор показується ІМ'ЯМ, а не голим `changedByUserId` (сиблінг-виправлення
- * до того, що вже пропущено в `AuditPage.tsx`): число саме по собі не
- * відповідає на «хто це зробив» нікому, крім того, хто тримає в голові
- * таблицю користувачів. Мапу `userId → displayName` будує сторінка
- * (`RegistryConstructorPage.tsx`, окремий запит `/api/v1/users`) — цей
- * компонент лишається чистим і не знає, звідки мапа взялася.
+ * ⚠ The author is shown by NAME, not by a bare `changedByUserId` (a sibling fix
+ * to what was already skipped in `AuditPage.tsx`): a number by itself
+ * answers "who did this" to nobody except whoever keeps the
+ * user table in their head. The `userId → displayName` map is built by the page
+ * (`RegistryConstructorPage.tsx`, a separate `/api/v1/users` request) — this
+ * component stays pure and does not know where the map came from.
  *
- * ⛔ Порожня мапа НЕ падає і не ховає рядок: право читати перелік
- * користувачів (`Security.ManageUsers`) — ІНШЕ право за `Registry.View`, і
- * глядач без нього однаково має побачити ЦЕЙ запис історії — просто без
- * імені автора, з голим ідентифікатором і бейджем «нерозв'язано». Те саме —
- * коли користувача видалили і його немає в першій сторінці переліку.
+ * ⛔ An empty map does NOT crash and does not hide the row: the right to read the user
+ * list (`Security.ManageUsers`) is a DIFFERENT right from `Registry.View`, and
+ * a viewer without it must still see THIS history entry — just without
+ * the author name, with a bare identifier and an "unresolved" badge. The same applies
+ * when the user was deleted and is not on the first page of the list.
  */
 export function RegistryHistory({
   entries,
@@ -613,16 +613,16 @@ export function RegistryHistory({
 }: {
   readonly entries: readonly RegistryHistoryEntryDto[];
 
-  /** Мапа `userId → displayName` — будує сторінка з відповіді `/api/v1/users`. */
+  /** Map `userId → displayName` — built by the page from the `/api/v1/users` response. */
   readonly userNames: ReadonlyMap<number, string>;
 
   /**
-   * Чи запит переліку користувачів уже ЗАВЕРШИВСЯ (успіхом або відмовою, у
-   * т.ч. `403`).
+   * Whether the user list request has already FINISHED (with success or refusal, including
+   * `403`).
    *
-   * ⚠ Доки він ще триває, бейдж «нерозв'язано» НЕ показуємо: мапа порожня і
-   * під час завантаження теж, і без цього прапорця бейдж спалахнув би на мить
-   * навіть у того, хто МАЄ право, — і одразу зник, щойно відповідь прийде.
+   * ⚠ While it is still running, we do NOT show the "unresolved" badge: the map is empty
+   * during loading too, and without this flag the badge would flash for a moment
+   * even for someone who HAS the right — and vanish as soon as the response arrives.
    */
   readonly usersResolved: boolean;
 }): JSX.Element {
@@ -655,19 +655,19 @@ export function RegistryHistory({
         <Table.Tbody>
           {entries.map((entry) => (
             <Table.Tr key={`${entry.changedAt}:${entry.operation}`}>
-              {/* ⚠ БЕЗ `dateOnly`: `changedAt` — МОМЕНТ зміни в UTC
-                  (`RegistryHistoryEntryDto`, `Format: date-time`), і година
-                  тут не декорація. Питання, на яке дивляться в цій колонці, —
-                  «яка з двох правок опису була пізніша»; календарний день на
-                  нього не відповідає, бо правки опису довідника лягають
-                  пачками в один день.
+              {/* WITHOUT `dateOnly`: `changedAt` is the MOMENT of the change in UTC
+                  (`RegistryHistoryEntryDto`, `Format: date-time`), and the hour
+                  here is not decoration. The question asked of this column is
+                  "which of the two description edits was later"; a calendar day does not
+                  answer it, because registry description edits come
+                  in batches within one day.
 
-                  ⚠ `precise` теж НЕ поставлено: секунда тут нічого не
-                  вирішує — ключ рядка й так `changedAt:operation`, а дві
-                  правки в одну хвилину відрізняються операцією і причиною, а
-                  не секундою. Зайва точність на екрані читається як
-                  важливість (див. `TimestampProps.precise`). Точне значення
-                  нікуди не діло́ся — воно в `dateTime`. */}
+                  ⚠ `precise` is NOT set either: the second decides
+                  nothing here — the row key is `changedAt:operation` anyway, and two
+                  edits within one minute differ by operation and reason, not
+                  by the second. Extra precision on screen reads as
+                  importance (see `TimestampProps.precise`). The exact value
+                  is not lost — it is in `dateTime`. */}
               <Table.Td>
                 <Timestamp value={entry.changedAt} />
               </Table.Td>
@@ -689,8 +689,8 @@ export function RegistryHistory({
 }
 
 /**
- * Одна клітинка автора запису історії — ім'я, або голий ідентифікатор і
- * бейдж, коли ім'я нерозв'язне (`RegistryHistory` вище).
+ * One cell of the history entry author — the name, or a bare identifier and
+ * a badge when the name is unresolved (`RegistryHistory` above).
  */
 function HistoryAuthor({
   userId,
@@ -704,9 +704,9 @@ function HistoryAuthor({
   const name = userNames.get(userId);
   if (name !== undefined) return <>{name}</>;
 
-  // Запит переліку користувачів ще триває: показати голий ідентифікатор БЕЗ
-  // бейджа — інакше «нерозв'язано» спалахнуло б на мить у кожного, у кого
-  // право є.
+  // The user list request is still running: show the bare identifier WITHOUT
+  // the badge — otherwise "unresolved" would flash for a moment for everyone who
+  // has the right.
   if (!usersResolved) return <>{userId}</>;
 
   return (

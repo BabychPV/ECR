@@ -6,35 +6,35 @@ import { saveBlob } from '@/shared/download/saveBlob';
 import { registryExportErrorText } from './exportError';
 
 /**
- * Чи сервер уже вміє `?includeChildren=true` (частини композиції, ФВ-8.16).
+ * Whether the server already supports `?includeChildren=true` (composition parts, ФВ-8.16).
  *
- * ⚠ `true`: серверний `GET /registries/{code}/export?includeChildren=true` у вершині
- * `dev/integration` (`65f70ec0`, контракт `98ae5eb8`). CSV із частинами — ZIP (`01-БАТЬКО.csv`…),
- * XLSX — аркуш на довідник; ім'я файлу — з `Content-Disposition`, запасне для ZIP — `.zip`.
+ * ⚠ `true`: the server `GET /registries/{code}/export?includeChildren=true` is at the tip of
+ * `dev/integration` (`65f70ec0`, contract `98ae5eb8`). CSV with parts is a ZIP (`01-PARENT.csv`…),
+ * XLSX — a sheet per registry; the file name — from `Content-Disposition`, the fallback for ZIP — `.zip`.
  */
 export const IncludeChildrenAvailable = true;
 
 export interface RegistryExportMenuProps {
   readonly registryCode: string;
-  /** Бізнес-дата чинності `yyyy-MM-dd`; `null` — сервер візьме сьогодні (UTC). */
+  /** Business effective date `yyyy-MM-dd`; `null` — the server takes today (UTC). */
   readonly asOf: string | null;
 
   /**
-   * Керований режим (REG-UI 3/3): `opened` задано — замість кнопки з випадним вікном діалог, який
-   * відкриває й закриває сторінка (пункт меню «Ще»). Без нього — як було.
+   * Managed mode (REG-UI 3/3): `opened` is set — instead of a button with a popup, a dialog that
+   * the page opens and closes (the "More" menu item). Without it — as it was.
    */
   readonly opened?: boolean;
   readonly onClose?: () => void;
 }
 
 /**
- * «Експорт» довідника (RT-16): CSV (приймає назад імпорт) або XLSX, записи чинні на `asOf`.
+ * "Export" of a registry (RT-16): CSV (import accepts it back) or XLSX, entries valid at `asOf`.
  *
- * ⚠ `export default` — вимога `React.lazy()`: меню вантажиться окремим чанком, у сторінку
- * потрапляє лише обгортка.
+ * ⚠ `export default` is a `React.lazy()` requirement: the menu loads as a separate chunk, only the wrapper
+ * gets into the page.
  *
- * ⛔ `fetch` → blob → завантаження, а не посилання: відмову (`403`, `422` стелі) людина бачить
- * реченням тут-таки, а не сирим JSON у новій вкладці.
+ * ⛔ `fetch` → blob → download, not a link: the person sees a refusal (`403`, a `422` ceiling)
+ * as a sentence right here, not as raw JSON in a new tab.
  */
 export default function RegistryExportMenu({
   registryCode,
@@ -107,7 +107,7 @@ export default function RegistryExportMenu({
     </Stack>
   );
 
-  // Керований режим: діалог без власної кнопки (пункт меню «Ще» на сторінці).
+  // Managed mode: a dialog without its own button (the "More" menu item on the page).
   if (controlled) {
     return (
       <Modal opened={opened} onClose={() => setOpened(false)} title={t('registries.export.button')} size="sm">
