@@ -5,130 +5,130 @@ using Ecr.Domain.Enums;
 namespace Ecr.Application.Ports;
 
 /// <summary>
-/// Сховище керування передачами місяця (EA-C): читання й зміна <c>doc.EditAssignment</c> із
-/// блокуванням рядка для переходів станів.
+/// Store for managing month handovers (EA-C): reading and changing <c>doc.EditAssignment</c> with
+/// a row lock for state transitions.
 /// </summary>
 /// <remarks>
-/// ⚠ НЕ те, що читає рішення про запис комірки (<c>AccessDecisionService</c>, EA-2): це порт
-/// ЛЮДСЬКИХ дій (передати, заповнити, валідувати, повернути, зняти).
-/// ⛔ Усі методи «ForUpdate» — лише всередині <see cref="IUnitOfWork.ExecuteInTransactionAsync"/>:
-/// блокування <c>UPDLOCK</c> тримається до коміту, і саме воно робить «перевірив стан — змінив»
-/// атомарним (і серіалізує «Заповнено» з повторною перевіркою запису під гейтом, EA-2).
+/// ⚠ NOT what the cell-write decision reads (<c>AccessDecisionService</c>, EA-2): this is a port
+/// HUMAN actions (hand over, fill, validate, return, withdraw).
+/// ⛔ All "ForUpdate" methods — only inside <see cref="IUnitOfWork.ExecuteInTransactionAsync"/>:
+/// the <c>UPDLOCK</c> lock is held until commit, and it is what makes "checked the state — changed it"
+/// atomic (and serializes "Filled" with the re-check of the write under the gate, EA-2).
 /// </remarks>
 public interface IEditAssignmentManagementStore
 {
-    /// <summary>Документ як посилання для авторизації; <c>null</c> — документа немає.</summary>
+    /// <summary>Document as a reference for authorization; <c>null</c> — no such document.</summary>
     public Task<EditAssignmentDocumentRef?> FindDocumentAsync(long documentId, CancellationToken ct);
 
     /// <summary>
-    /// D-443: рядок документа (відстежуваний) під <c>UPDLOCK, ROWLOCK</c> — для передачі власника. Викликається
-    /// ВСЕРЕДИНІ транзакції; немає — <c>null</c>.
+    /// D-443: document row (tracked) under <c>UPDLOCK, ROWLOCK</c> — for the owner handover. Called
+    /// INSIDE a transaction; none — <c>null</c>.
     /// </summary>
     public Task<Document?> FindDocumentForOwnerChangeAsync(long documentId, CancellationToken ct);
 
     /// <summary>
-    /// ✎ BL-3: скільки аркушів документа (за будь-який період, копії включно) зараз ПОДАНО (<c>Submitted</c>). Викликається
-    /// ВСЕРЕДИНІ транзакції передачі власника: стани документа читаються під <c>UPDLOCK, HOLDLOCK</c> до коміту, тож
-    /// подання, що прийде одночасно з передачею, чекатиме її коміту й не проскочить між перевіркою і зміною власника.
+    /// ✎ BL-3: how many document sheets (for any period, copies included) are currently SUBMITTED (<c>Submitted</c>). Called
+    /// INSIDE the owner handover transaction: document states are read under <c>UPDLOCK, HOLDLOCK</c> until commit, so a
+    /// submission that arrives simultaneously with the handover will wait for its commit and will not slip between the check and the owner change.
     /// </summary>
     public Task<int> CountSubmittedSheetsForOwnerChangeAsync(long documentId, CancellationToken ct);
 
     /// <summary>
-    /// Блокує рядок документа (<c>UPDLOCK</c>) до коміту транзакції; <c>false</c> — документа вже немає.
-    /// Створення/зміна передачі йде під цим блокуванням: видалення документа (воно бере те саме)
-    /// не може проскочити між перевіркою і вставкою (аудит P2).
+    /// Locks the document row (<c>UPDLOCK</c>) until the transaction commits; <c>false</c> — the document no longer exists.
+    /// Creating/changing a handover goes under this lock: document deletion (which takes the same one)
+    /// cannot slip between the check and the insert (audit P2).
     /// </summary>
     public Task<bool> LockDocumentAsync(long documentId, CancellationToken ct);
 
     /// <summary>
-    /// Блокує рядки виконавців передачі (<c>UPDLOCK</c>) до коміту. Викликається одразу після взяття рядка
-    /// передачі: порядок блокувань structure → header → sheet-edit → assignment → recipients (EA-B).
+    /// Locks the handover assignee rows (<c>UPDLOCK</c>) until commit. Called right after taking the handover
+    /// row: lock order structure → header → sheet-edit → assignment → recipients (EA-B).
     /// </summary>
     public Task LockRecipientsAsync(long assignmentId, CancellationToken ct);
 
     /// <summary>
-    /// Обмежує очікування блокувань у поточній транзакції (<c>SET LOCK_TIMEOUT</c>): вичерпане очікування
-    /// <c>UnitOfWork</c> перекладає в <c>409 ECR-DOC-4091</c> замість висіння до <c>CommandTimeout</c>.
+    /// Limits waiting for locks in the current transaction (<c>SET LOCK_TIMEOUT</c>): an exhausted wait is
+    /// translated by <c>UnitOfWork</c> into <c>409 ECR-DOC-4091</c> instead of hanging until <c>CommandTimeout</c>.
     /// </summary>
     public Task LimitLockWaitAsync(CancellationToken ct);
 
-    /// <summary>Чи є передача цього зрізу (читання без блокування).</summary>
+    /// <summary>Whether there is a handover of this slice (read without a lock).</summary>
     public Task<bool> SliceExistsAsync(long documentId, string sliceKey, CancellationToken ct);
 
-    /// <summary>Передача документа за ключем зрізу — з блокуванням, відстежується; <c>null</c>, якщо немає.</summary>
+    /// <summary>Document handover by slice key — with a lock, tracked; <c>null</c> if none.</summary>
     public Task<EditAssignment?> FindBySliceKeyForUpdateAsync(long documentId, string sliceKey, CancellationToken ct);
 
-    /// <summary>Користувачі за ідентифікаторами (нескасовані й вимкнені); відсутні в результаті не повертаються.</summary>
+    /// <summary>Users by identifiers (not deleted and disabled); those absent are not returned in the result.</summary>
     public Task<IReadOnlyDictionary<int, EditAssignmentUserRef>> GetUsersAsync(
         IReadOnlyCollection<int> userIds, CancellationToken ct);
 
-    /// <summary>Пошук активних користувачів за частиною імені/логіну; без email і SID.</summary>
+    /// <summary>Search of active users by part of name/login; without email and SID.</summary>
     public Task<IReadOnlyList<EditAssignmentUserRef>> SearchCandidatesAsync(string query, int skip, int take, CancellationToken ct);
 
     /// <summary>
-    /// Передачі, пов'язані з користувачем: як виконавця (рядки виконавця) і як власника
-    /// (делегатор або автор документа). Лише рядки, що стосуються самого користувача.
+    /// Handovers related to a user: as an assignee (assignee rows) and as an owner
+    /// (delegator or document author). Only rows that concern the user themselves.
     /// </summary>
     public Task<IReadOnlyList<MyEditAssignmentRow>> ListMineAsync(
         int userId, long? documentId, CancellationToken ct);
 
     /// <summary>
-    /// ✎ P-1129-ACCESS (AC-12): те саме плюс передачі, що ЧЕКАЮТЬ погодження (усі виконавці надіслали), у проєктах
-    /// <paramref name="reviewedProjectIds"/> — для суперкористувача погодження; рядки з <c>IsOwnerOf = false</c>.
+    /// ✎ P-1129-ACCESS (AC-12): the same plus handovers that are AWAITING approval (all assignees have sent), in projects
+    /// <paramref name="reviewedProjectIds"/> — for the approval superuser; rows with <c>IsOwnerOf = false</c>.
     /// </summary>
-    /// <param name="userId">Користувач.</param>
-    /// <param name="documentId">Документ; <c>null</c> — усі.</param>
-    /// <param name="reviewedProjectIds">Проєкти режиму власника, де користувач погоджує будь-що.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="userId">User.</param>
+    /// <param name="documentId">Document; <c>null</c> — all.</param>
+    /// <param name="reviewedProjectIds">Owner-mode projects where the user approves anything.</param>
+    /// <param name="ct">Cancellation token.</param>
     public Task<IReadOnlyList<MyEditAssignmentRow>> ListMineAsync(
         int userId, long? documentId, IReadOnlyCollection<int> reviewedProjectIds, CancellationToken ct)
         => ListMineAsync(userId, documentId, ct);
 }
 
-/// <summary>Документ для перевірки прав керування передачами.</summary>
-/// <param name="Id">Документ.</param>
-/// <param name="ProjectId">Проєкт.</param>
-/// <param name="BusinessKey">Бізнес-ключ (для листів і «Моїх задач»).</param>
-/// <param name="CreatedByUserId">Автор документа («власник»).</param>
-/// <param name="ProjectStatus">Стан проєкту (архів — лише читання).</param>
-/// <param name="IsArchiving">Проєкт архівується.</param>
+/// <summary>Document for checking handover management rights.</summary>
+/// <param name="Id">Document.</param>
+/// <param name="ProjectId">Project.</param>
+/// <param name="BusinessKey">Business key (for emails and "My tasks").</param>
+/// <param name="CreatedByUserId">Document author ("owner").</param>
+/// <param name="ProjectStatus">Project state (archive — read only).</param>
+/// <param name="IsArchiving">The project is being archived.</param>
 public sealed record EditAssignmentDocumentRef(
     long Id, int ProjectId, string BusinessKey, int CreatedByUserId, ProjectStatus ProjectStatus, bool IsArchiving);
 
-/// <summary>Користувач для відображення в передачі (без SID і без даних автентифікації).</summary>
-/// <param name="Id">Ідентифікатор.</param>
-/// <param name="DisplayName">Відображуване ім'я.</param>
-/// <param name="Email">Адреса для листа; може бракувати.</param>
-/// <param name="IsActive">Не вимкнений.</param>
+/// <summary>User for display in a handover (without SID and without authentication data).</summary>
+/// <param name="Id">Identifier.</param>
+/// <param name="DisplayName">Display name.</param>
+/// <param name="Email">Address for the email; may be missing.</param>
+/// <param name="IsActive">Not disabled.</param>
 /// <param name="IsWindowsAccount">
-/// Доменний (AD) обліковий запис: його групи з токена сесії невідомі, тож «не бачить документ» за профілем без
-/// груп для нього — лише «невідомо» (P-02).
+/// Domain (AD) account: its groups from the session token are unknown, so "does not see the document" by a profile without
+/// groups for it is only "unknown" (P-02).
 /// </param>
 public sealed record EditAssignmentUserRef(
     int Id, string DisplayName, string? Email, bool IsActive, bool IsWindowsAccount = false);
 
-/// <summary>Рядок «Моїх задач»: передача з позиції користувача.</summary>
-/// <param name="AssignmentId">Передача.</param>
-/// <param name="DocumentId">Документ.</param>
-/// <param name="ProjectId">Проєкт (для перевірки видимості).</param>
-/// <param name="DocumentKey">Бізнес-ключ документа.</param>
-/// <param name="SheetCode">Код аркуша зрізу.</param>
-/// <param name="TableCode">Код таблиці зрізу.</param>
-/// <param name="MonthNumber">Місяць зрізу.</param>
-/// <param name="PeriodKey">Період зрізу.</param>
-/// <param name="IsExclusive">Ексклюзивна.</param>
-/// <param name="Note">Інструкція виконавцям.</param>
-/// <param name="DelegatedByUserId">Хто передав.</param>
-/// <param name="DelegatedByDisplayName">Ім'я того, хто передав.</param>
-/// <param name="ValidationStatus">Валідація зрізу.</param>
-/// <param name="MyStatus">Стан самого користувача як виконавця; <c>null</c> — не виконавець.</param>
-/// <param name="MyReturnReason">Причина повернення (лише для себе).</param>
-/// <param name="MyStatusChangedAt">Коли змінився власний стан.</param>
-/// <param name="IsOwnerOf">Користувач — делегатор або автор документа.</param>
-/// <param name="RecipientCount">Кількість виконавців (без імен).</param>
-/// <param name="FilledCount">Скільки виконавців заповнили.</param>
-/// <param name="Version">Версія передачі (для <c>baseVersion</c>).</param>
-/// <param name="Level">Рівень учасника (D-443): «мені на заповнення» й «очікує валідації» — лише <c>Write</c>.</param>
+/// <summary>"My tasks" row: a handover from the user's position.</summary>
+/// <param name="AssignmentId">Handover.</param>
+/// <param name="DocumentId">Document.</param>
+/// <param name="ProjectId">Project (for the visibility check).</param>
+/// <param name="DocumentKey">Document business key.</param>
+/// <param name="SheetCode">Sheet code of the slice.</param>
+/// <param name="TableCode">Table code of the slice.</param>
+/// <param name="MonthNumber">Month of the slice.</param>
+/// <param name="PeriodKey">Period of the slice.</param>
+/// <param name="IsExclusive">Exclusive.</param>
+/// <param name="Note">Instruction to the assignees.</param>
+/// <param name="DelegatedByUserId">Who handed over.</param>
+/// <param name="DelegatedByDisplayName">Name of whoever handed over.</param>
+/// <param name="ValidationStatus">Validation of the slice.</param>
+/// <param name="MyStatus">The user's own state as an assignee; <c>null</c> — not an assignee.</param>
+/// <param name="MyReturnReason">Return reason (for themselves only).</param>
+/// <param name="MyStatusChangedAt">When the own state changed.</param>
+/// <param name="IsOwnerOf">The user is the delegator or the document author.</param>
+/// <param name="RecipientCount">Number of assignees (without names).</param>
+/// <param name="FilledCount">How many assignees filled it.</param>
+/// <param name="Version">Handover version (for <c>baseVersion</c>).</param>
+/// <param name="Level">Participant level (D-443): "to fill for me" and "awaiting validation" — only <c>Write</c>.</param>
 public sealed record MyEditAssignmentRow(
     long AssignmentId,
     long DocumentId,
@@ -153,11 +153,11 @@ public sealed record MyEditAssignmentRow(
     GrantLevel Level = GrantLevel.Write)
 {
     /// <summary>
-    /// ✎ P-1129-ACCESS (3a): власник документа (<c>Document.CreatedByUserId</c>) — видимість рядка в режимі власника;
-    /// <c>null</c> — невідомий (у режимі власника — закрито).
+    /// ✎ P-1129-ACCESS (3a): document owner (<c>Document.CreatedByUserId</c>) — row visibility in owner mode;
+    /// <c>null</c> — unknown (in owner mode — closed).
     /// </summary>
     public int? DocumentOwnerUserId { get; init; }
 
-    /// <summary>✎ P-1129-ACCESS (AC-12): строк дії передачі (UTC); <c>null</c> — безстроково.</summary>
+    /// <summary>✎ P-1129-ACCESS (AC-12): handover validity period (UTC); <c>null</c> — indefinite.</summary>
     public DateTime? ExpiresAt { get; init; }
 }

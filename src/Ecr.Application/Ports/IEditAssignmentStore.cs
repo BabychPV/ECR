@@ -5,18 +5,18 @@ using Ecr.Domain.Enums;
 namespace Ecr.Application.Ports;
 
 /// <summary>
-/// Передача виконавця користувачу в «Мої задачі» (<c>GET /me/edit-assignments</c>): лише ЙОГО рядок,
-/// без імен інших виконавців (R9).
+/// Assignee's handover to the user in "My tasks" (<c>GET /me/edit-assignments</c>): only THEIR row,
+/// without the names of other assignees (R9).
 /// </summary>
-/// <param name="AssignmentId">Передача.</param>
-/// <param name="DocumentId">Документ.</param>
-/// <param name="Slice">Зріз передачі.</param>
-/// <param name="Status">Стан користувача як виконавця.</param>
-/// <param name="ReturnReason">Причина повернення (лише для <c>Returned</c>).</param>
-/// <param name="Note">Інструкція власника.</param>
-/// <param name="DelegatedByUserId">Хто передав.</param>
-/// <param name="ExpiresAt">Термін дії (UTC).</param>
-/// <param name="StatusChangedAt">Коли стан змінювався востаннє (UTC).</param>
+/// <param name="AssignmentId">Handover.</param>
+/// <param name="DocumentId">Document.</param>
+/// <param name="Slice">Handover slice.</param>
+/// <param name="Status">User's state as an assignee.</param>
+/// <param name="ReturnReason">Return reason (only for <c>Returned</c>).</param>
+/// <param name="Note">Owner's instruction.</param>
+/// <param name="DelegatedByUserId">Who handed over.</param>
+/// <param name="ExpiresAt">Validity deadline (UTC).</param>
+/// <param name="StatusChangedAt">When the state last changed (UTC).</param>
 public sealed record EditAssignmentTaskRow(
     long AssignmentId,
     long DocumentId,
@@ -28,67 +28,67 @@ public sealed record EditAssignmentTaskRow(
     DateTime? ExpiresAt,
     DateTime StatusChangedAt);
 
-/// <summary>Факти передач документа для повторної перевірки запису під блокуванням (EA-B).</summary>
-/// <param name="OwnerUserId">Автор документа.</param>
-/// <param name="Facts">Передачі документа з погляду користувача.</param>
+/// <summary>Document handover facts for re-checking a write under a lock (EA-B).</summary>
+/// <param name="OwnerUserId">Document author.</param>
+/// <param name="Facts">Document handovers from the user's point of view.</param>
 public sealed record EditAssignmentGateFacts(
     int OwnerUserId, IReadOnlyList<Ecr.Application.Security.EditAssignmentFact> Facts);
 
 /// <summary>
-/// Сховище передач зрізу (EA-1, <c>doc.EditAssignment*</c>). Усі методи — всередині
-/// <see cref="IUnitOfWork.ExecuteInTransactionAsync"/> там, де вони пишуть; збереження — через
+/// Slice handover store (EA-1, <c>doc.EditAssignment*</c>). All methods — inside
+/// <see cref="IUnitOfWork.ExecuteInTransactionAsync"/> where they write; saving — via
 /// <see cref="IUnitOfWork.SaveChangesAsync"/>.
 /// </summary>
 /// <remarks>
-/// ⛔ Вибірка конкретної передачі — завжди за ПАРОЮ <c>(DocumentId, Id)</c> (T7, IDOR): чужа передача
-/// чи передача іншого документа дає <c>null</c>, а не 403 (одна відповідь «не знайдено»).
+/// ⛔ Selecting a specific handover is always by the PAIR <c>(DocumentId, Id)</c> (T7, IDOR): someone else's handover
+/// or a handover of another document gives <c>null</c>, not 403 (a single "not found" answer).
 /// </remarks>
 public interface IEditAssignmentStore
 {
-    /// <summary>Усі передачі документа з виконавцями (відстежувані).</summary>
+    /// <summary>All document handovers with assignees (tracked).</summary>
     public Task<IReadOnlyList<EditAssignment>> ListByDocumentAsync(long documentId, CancellationToken ct);
 
-    /// <summary>Передача за парою <c>(documentId, assignmentId)</c> з виконавцями (відстежувана); немає — <c>null</c>.</summary>
+    /// <summary>Handover by the pair <c>(documentId, assignmentId)</c> with assignees (tracked); none — <c>null</c>.</summary>
     public Task<EditAssignment?> FindAsync(long documentId, long assignmentId, CancellationToken ct);
 
     /// <summary>
-    /// Те саме, але рядок передачі береться під <c>UPDLOCK, ROWLOCK</c>: для переходів станів і повторної
-    /// перевірки під sheet-gate (EA-2). Викликається ВСЕРЕДИНІ транзакції.
+    /// The same, but the handover row is taken under <c>UPDLOCK, ROWLOCK</c>: for state transitions and the re-check
+    /// under the sheet gate (EA-2). Called INSIDE a transaction.
     /// </summary>
     public Task<EditAssignment?> FindForUpdateAsync(long documentId, long assignmentId, CancellationToken ct);
 
-    /// <summary>Передача за канонічним ключем зрізу (upsert ідемпотентний); немає — <c>null</c>.</summary>
+    /// <summary>Handover by the canonical slice key (upsert is idempotent); none — <c>null</c>.</summary>
     public Task<EditAssignment?> FindBySliceKeyAsync(long documentId, string sliceKey, CancellationToken ct);
 
-    /// <summary>Скільки передач у документа (ліміт <see cref="EditAssignment.MaxPerDocument"/>).</summary>
+    /// <summary>How many handovers the document has (limit <see cref="EditAssignment.MaxPerDocument"/>).</summary>
     public Task<int> CountByDocumentAsync(long documentId, CancellationToken ct);
 
     /// <summary>
-    /// Факти передач документа для САМОГО користувача під спільними <c>REPEATABLEREAD, ROWLOCK</c> (EA-B): повторна
-    /// перевірка передачі в транзакції запису, під блокуванням аркуша. Переходи станів чекають
-    /// завершення цієї транзакції; відкликання/«Заповнено», зафіксовані раніше, видно тут.
-    /// Викликається ВСЕРЕДИНІ транзакції.
+    /// Document handover facts for the user THEMSELVES under shared <c>REPEATABLEREAD, ROWLOCK</c> (EA-B): re-check
+    /// of the handover in the write transaction, under the sheet lock. State transitions wait for
+    /// this transaction to finish; withdrawals/"Filled" committed earlier are visible here.
+    /// Called INSIDE a transaction.
     /// </summary>
-    /// <param name="documentId">Документ.</param>
-    /// <param name="userId">Хто пише.</param>
-    /// <param name="ct">Токен скасування.</param>
-    /// <returns>Автор документа й факти; порожній список — передач немає.</returns>
+    /// <param name="documentId">Document.</param>
+    /// <param name="userId">Who writes.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Document author and facts; an empty list — no handovers.</returns>
     public Task<EditAssignmentGateFacts> ReadFactsForGateAsync(long documentId, int userId, CancellationToken ct);
 
-    /// <summary>Додає нову передачу в контекст (запис — <see cref="IUnitOfWork.SaveChangesAsync"/>).</summary>
+    /// <summary>Adds a new handover to the context (the write is <see cref="IUnitOfWork.SaveChangesAsync"/>).</summary>
     public void Add(EditAssignment assignment);
 
-    /// <summary>Видаляє передачу разом із виконавцями (зняття передачі).</summary>
+    /// <summary>Deletes a handover together with assignees (withdrawing the handover).</summary>
     public void Remove(EditAssignment assignment);
 
     /// <summary>
-    /// «Мої задачі»: передачі користувача як виконавця у вказаних станах. Лише його рядки; передачі
-    /// документів, які користувач не бачить, відсіює викликач (<c>SeesDocumentsOf</c>).
+    /// "My tasks": the user's handovers as an assignee in the given states. Only their rows; handovers
+    /// of documents the user does not see are filtered out by the caller (<c>SeesDocumentsOf</c>).
     /// </summary>
-    /// <param name="userId">Виконавець.</param>
-    /// <param name="statuses">Потрібні стани.</param>
-    /// <param name="documentId">Звузити до документа; <c>null</c> — усі.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="userId">Assignee.</param>
+    /// <param name="statuses">Required states.</param>
+    /// <param name="documentId">Narrow to a document; <c>null</c> — all.</param>
+    /// <param name="ct">Cancellation token.</param>
     public Task<IReadOnlyList<EditAssignmentTaskRow>> ListTasksAsync(
         int userId,
         IReadOnlyCollection<EditAssignmentRecipientStatus> statuses,
@@ -96,28 +96,28 @@ public interface IEditAssignmentStore
         CancellationToken ct);
 }
 
-/// <summary>Сховище наборів виконавців власника (EA-1, <c>doc.EditorSet*</c>).</summary>
-/// <remarks>⛔ Вибірка — завжди за парою <c>(OwnerUserId, Id)</c>: чужий набір — <c>null</c> (T7).</remarks>
+/// <summary>Store of owner assignee sets (EA-1, <c>doc.EditorSet*</c>).</summary>
+/// <remarks>⛔ Selection is always by the pair <c>(OwnerUserId, Id)</c>: someone else's set — <c>null</c> (T7).</remarks>
 public interface IEditorSetStore
 {
-    /// <summary>Набори власника з членами (відстежувані), за назвою.</summary>
+    /// <summary>Owner sets with members (tracked), by name.</summary>
     public Task<IReadOnlyList<EditorSet>> ListByOwnerAsync(int ownerUserId, CancellationToken ct);
 
-    /// <summary>Набір за парою <c>(ownerUserId, setId)</c> з членами; чужий чи відсутній — <c>null</c>.</summary>
+    /// <summary>Set by the pair <c>(ownerUserId, setId)</c> with members; someone else's or missing — <c>null</c>.</summary>
     public Task<EditorSet?> FindAsync(int ownerUserId, int setId, CancellationToken ct);
 
-    /// <summary>Скільки наборів у власника (ліміт <see cref="EditorSet.MaxPerOwner"/>).</summary>
+    /// <summary>How many sets the owner has (limit <see cref="EditorSet.MaxPerOwner"/>).</summary>
     public Task<int> CountByOwnerAsync(int ownerUserId, CancellationToken ct);
 
-    /// <summary>Чи є в власника набір із такою назвою (без урахування регістру — за колацією бази).</summary>
+    /// <summary>Whether the owner has a set with this name (case-insensitive — by the database collation).</summary>
     public Task<bool> NameExistsAsync(int ownerUserId, string name, int? exceptSetId, CancellationToken ct);
 
-    /// <summary>Додає набір у контекст.</summary>
+    /// <summary>Adds a set to the context.</summary>
     public void Add(EditorSet set);
 
     /// <summary>
-    /// Видаляє набір із членами і обнуляє <c>AppliedSetId</c> у передачах, що на нього посилались
-    /// (<c>ON DELETE SET NULL</c> вимкнено конвенцією бази).
+    /// Deletes a set with members and nulls <c>AppliedSetId</c> in the handovers that referred to it
+    /// (<c>ON DELETE SET NULL</c> is disabled by the database convention).
     /// </summary>
     public Task RemoveAsync(EditorSet set, CancellationToken ct);
 }
