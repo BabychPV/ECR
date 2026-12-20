@@ -49,7 +49,7 @@ public sealed record CollectionEntityNode(int Id, int SourceId, SourceEntityKind
 /// <summary>Where a collection entity writes.</summary>
 public enum CollectTarget : byte
 {
-    /// <summary>Template table column.</summary>
+    /// <summary>Колонка таблиці шаблону.</summary>
     Template = 0,
 
     /// <summary>Довідник.</summary>

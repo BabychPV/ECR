@@ -480,16 +480,16 @@ public static class JobListKinds
 /// <param name="Percent">Progress in percent.</param>
 /// <param name="UpdatedAt">Moment of the last update in UTC.</param>
 /// <param name="StartedAt">
-/// Moment of enqueueing, and after the start — the moment the job STARTED in UTC
-/// (<c>JobProgress.Begin</c> overwrites it). The enqueue moment is <paramref name="CreatedAt"/>.
+/// Момент постановки в чергу, а після старту — момент СТАРТУ задачі в UTC
+/// (<c>JobProgress.Begin</c> перезаписує його). Момент постановки — <paramref name="CreatedAt"/>.
 /// </param>
 /// <param name="Attempt">Attempt number from 1; <c>null</c> — not started yet (BE-08).</param>
 /// <param name="CorrelationId">Correlation with the log and the enqueuing request (BE-08).</param>
 /// <param name="CreatedByDisplayName">Author name; <c>null</c> — a system job (BE-08).</param>
 /// <param name="Message">
-/// Progress message in the reader's language (BE-08). The string catalog is loaded
-/// ONCE for the whole list (<c>JobProgressMessageResolver.ResolveManyAsync</c>),
-/// not for every row.
+/// Повідомлення прогресу мовою читача (BE-08). Каталог рядків вантажиться
+/// ОДИН раз на весь перелік (<c>JobProgressMessageResolver.ResolveManyAsync</c>),
+/// а не на кожен рядок.
 /// </param>
 /// <param name="CreatedAt">First enqueue, UTC; <c>null</c> — a schedule (BE-08).</param>
 /// <param name="ErrorCode">Error catalog code of the failure (BE-08).</param>
@@ -500,15 +500,15 @@ public static class JobListKinds
 /// </param>
 /// <param name="ResultUrl">As <see cref="JobStatus.ResultUrl"/> (UX-09).</param>
 /// <param name="CreatedByUserId">
-/// Author Id; <c>null</c> — a system job. The visibility is the same as that of
-/// <paramref name="CreatedByDisplayName"/> — the client decides whether to show "Retry".
+/// Id автора; <c>null</c> — системна задача. Видимість та сама, що й
+/// <paramref name="CreatedByDisplayName"/> — клієнт вирішує показ «Повторити».
 /// </param>
 /// <param name="EffectiveState">
-/// Derived state for the operator (<c>SucceededWithErrors</c> — a notification digest without
-/// any send, <c>JobCompletionWarning</c>); <c>null</c> — same as <c>State</c>.
+/// Похідний стан для оператора (<c>SucceededWithErrors</c> — дайджест сповіщень без
+/// жодної відправки, <c>JobCompletionWarning</c>); <c>null</c> — як <c>State</c>.
 /// </param>
 /// <param name="ProjectId">
-/// Project of the job: for a document job — the project of its document, for a project recalculation — from the target; <c>null</c> — unknown.
+/// Проєкт задачі: документної — проєкт її документа, перерахунку проєкту — з цілі; <c>null</c> — не відомо.
 /// </param>
 /// <param name="ProjectCode">Code of the same project; <c>null</c> — unknown.</param>
 /// <param name="FanOutParentJobId">Fan-out parent if the job is a child (P4); otherwise <c>null</c>.</param>
@@ -518,10 +518,10 @@ public static class JobListKinds
 /// <param name="QueuePosition">✎ PERF-10: place in the recalculation queue (as <see cref="JobStatus.QueuePosition"/>).</param>
 /// <param name="EstimatedStartAt">✎ PERF-10: estimated start (as <see cref="JobStatus.EstimatedStartAt"/>).</param>
 /// <param name="DocumentKey">
-/// ✎ AC-7: business key of the job's document (<c>doc.Document.BusinessKey</c>) — "My jobs" names the document the same way
-/// as the document list, not "Document 96"; <c>null</c> — not a document job or the document was deleted.
+/// ✎ AC-7: бізнес-ключ документа задачі (<c>doc.Document.BusinessKey</c>) — «Мої задачі» називають документ так само,
+/// як перелік документів, а не «Document 96»; <c>null</c> — не документна задача або документ видалено.
 /// </param>
-/// <param name="DocumentNameL10n">✎ AC-7: human name of the same document; <c>null</c> — not set.</param>
+/// <param name="DocumentNameL10n">✎ AC-7: людська назва того самого документа; <c>null</c> — не задана.</param>
 public sealed record JobSummary(
     string JobId,
     string JobCode,
@@ -555,9 +555,9 @@ public sealed record JobSummary(
 /// <param name="Failed24h">How many jobs failed in the last day.</param>
 /// <param name="Succeeded24h">How many jobs succeeded in the last day.</param>
 /// <param name="AvgStartLatencyMs">
-/// Average delay between enqueue and first start (ms) for jobs that started
-/// on the first attempt in the last day; <c>null</c> — there are none. Retries are not counted:
-/// their interval contains the retry pause, not queue waiting.
+/// Середня затримка між постановкою і першим стартом (мс) для задач, що стартували
+/// з першої спроби за останню добу; <c>null</c> — таких немає. Повтори не враховуються:
+/// їхній інтервал містить паузу ретраю, а не очікування черги.
 /// </param>
 public sealed record JobsSummary(
     int Running, int Queued, int Failed24h, int Succeeded24h, long? AvgStartLatencyMs);
@@ -583,49 +583,49 @@ public interface IJobProgress
 /// <param name="Attempt">Attempt number from 1; <c>null</c> — not started yet (BE-08).</param>
 /// <param name="CorrelationId">Correlation with the log and the enqueuing request (BE-08).</param>
 /// <param name="MaxAttempts">
-/// How many attempts the job has in total: the first + automatic retries (BE-08);
-/// <c>null</c> — the state is not from the journal (<c>Unknown</c>/<c>Unavailable</c>).
+/// Скільки спроб задача має загалом: перша + автоматичні ретраї (BE-08);
+/// <c>null</c> — стан не з журналу (<c>Unknown</c>/<c>Unavailable</c>).
 /// </param>
 /// <param name="CreatedAt">First enqueue, UTC; <c>null</c> — a schedule (BE-08).</param>
 /// <param name="ErrorCode">Error catalog code of the failure (BE-08).</param>
 /// <param name="DocumentId">Document of the job; <c>null</c> — not a document job (BE-08).</param>
 /// <param name="ResultUrl">
-/// Relative API path to the result file (export workbook) — only for
-/// <c>Succeeded</c> with a file and a reader with <c>Document.Export</c>; otherwise <c>null</c> (UX-09).
+/// Відносний шлях API до файлу результату (книга експорту) — лише для
+/// <c>Succeeded</c> з файлом і читача з <c>Document.Export</c>; інакше <c>null</c> (UX-09).
 /// </param>
 /// <param name="CreatedByUserId">
-/// Author Id; <c>null</c> — a system job. Filled in by <c>GetJobStatusHandler</c>:
-/// the body is seen only by the author or an owner of <c>System.ViewHealth</c>.
+/// Id автора; <c>null</c> — системна задача. Заповнює <c>GetJobStatusHandler</c>:
+/// тіло бачить лише автор або власник <c>System.ViewHealth</c>.
 /// </param>
 /// <param name="FanOut">
-/// Summary of the child jobs fanned out by this one (P4); <c>null</c> — no children.
-/// Filled in by <c>GetJobStatusHandler</c>.
+/// Підсумок дочірніх задач, розкладених цією (P4); <c>null</c> — дочірніх немає.
+/// Заповнює <c>GetJobStatusHandler</c>.
 /// </param>
 /// <param name="EffectiveState">
 /// Derived state for the operator: <c>FannedOut</c> / <c>Succeeded</c> /
 /// <c>SucceededWithErrors</c>; <c>null</c> — same as <see cref="State"/>.
 /// </param>
 /// <param name="WrittenCount">
-/// How many cells a <c>Succeeded</c> formula recalculation wrote after an edit (<c>0</c> — nothing,
-/// the client does not re-read slices); <c>null</c> — another job, not finished yet, or the number is unknown
-/// (AN-108 / P2-02, <c>FormulaRecalcOutcome</c>). Filled in by <c>GetJobStatusHandler</c>.
+/// Скільки комірок записав <c>Succeeded</c> перерахунок формул після правки (<c>0</c> — нічого,
+/// клієнт не перечитує зрізи); <c>null</c> — інша задача, ще не завершена або число невідоме
+/// (AN-108 / P2-02, <c>FormulaRecalcOutcome</c>). Заповнює <c>GetJobStatusHandler</c>.
 /// </param>
 /// <param name="WrittenPeriods">
-/// L3: periods (<c>yyyyMM</c>, ascending) where a <c>Succeeded</c> formula recalculation of the document really wrote
-/// cells (there is one formula job per document, L2). <c>null</c> — unknown (old envelope, another job, nothing
-/// written): the client re-reads the edited period, as before. Filled in by <c>GetJobStatusHandler</c>.
+/// L3: періоди (<c>yyyyMM</c>, за зростанням), де <c>Succeeded</c> перерахунок формул документа справді записав
+/// комірки (задача формул одна на документ, L2). <c>null</c> — невідомо (старий конверт, інша задача, нічого не
+/// записано): клієнт перечитує період правки, як раніше. Заповнює <c>GetJobStatusHandler</c>.
 /// </param>
 /// <param name="EventRemovalBlocked">
-/// D-464: a <c>Succeeded</c> event sync did NOT delete events that disappeared from PI, because there are more of them than the "full reconciliation" limit — how many
-/// and what the limit is; the client shows "Confirm deletion". <c>null</c> — another job, not finished, or without the block
-/// (<c>SourceEventSyncOutcome</c>). Filled in by <c>GetJobStatusHandler</c>.
+/// D-464: <c>Succeeded</c> синк подій НЕ видалив зниклі з PI події, бо їх більше за ліміт «повної звірки» — скільки
+/// і яка межа; клієнт показує «Підтвердити видалення». <c>null</c> — інша задача, не завершена чи без блокування
+/// (<c>SourceEventSyncOutcome</c>). Заповнює <c>GetJobStatusHandler</c>.
 /// </param>
 /// <param name="QueuePosition">
-/// ✎ PERF-10 (D-564c): a <c>Queued</c> job of the recalculation lane (database queue) — how many jobs will be taken earlier, plus one;
-/// <c>null</c> — another state, lane or Quartz mode. Filled in by <c>GetJobStatusHandler</c> (<see cref="IJobQueuePosition"/>).
+/// ✎ PERF-10 (D-564c): <c>Queued</c> задача лейна перерахунку (черга в базі) — скільки задач буде взято раніше, плюс один;
+/// <c>null</c> — інший стан, лейн чи режим Quartz. Заповнює <c>GetJobStatusHandler</c> (<see cref="IJobQueuePosition"/>).
 /// </param>
 /// <param name="EstimatedStartAt">
-/// ✎ PERF-10: ESTIMATED start (UTC) — median step over a day × steps ahead ÷ slots; <c>null</c> — nothing to estimate from.
+/// ✎ PERF-10: ОРІЄНТОВНИЙ старт (UTC) — медіана кроку за добу × кроки попереду ÷ місця; <c>null</c> — оцінити нема з чого.
 /// </param>
 public sealed record JobStatus(
     string JobId,
@@ -666,8 +666,8 @@ public interface IJobIdentity
 /// <param name="Succeeded">Succeeded.</param>
 /// <param name="Failed">Failed or cancelled.</param>
 /// <param name="SkippedSheets">
-/// ✎ UAT recalc-progress: how many approved sheets the child jobs skipped (sum of <c>skipped</c> in their
-/// <c>jobs.recalcSheetLog</c> summaries); the numbers of those sheets are unchanged.
+/// ✎ UAT recalc-progress: скільки затверджених аркушів дочірні задачі пропустили (сума <c>skipped</c> їхніх
+/// підсумків <c>jobs.recalcSheetLog</c>); числа цих аркушів не змінено.
 /// </param>
 /// <remarks>
 /// ⛔ The parent job finishes when the children are only FANNED OUT — that is not

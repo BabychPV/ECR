@@ -49,7 +49,7 @@ public sealed class CredentialsUnreadableException(string code)
         $"Збережений пароль джерела «{code}» не читається: введіть його заново.",
         new Dictionary<string, object?> { ["messageKey"] = MessageKey, ["code"] = code })
 {
-    /// <summary>Catalog key.</summary>
+    /// <summary>Ключ каталогу.</summary>
     public const string MessageKey = "err.ECR-INT-0502.credentialsUnreadable";
 }
 
@@ -65,7 +65,7 @@ public sealed class CredentialsRejectedException(string code)
         $"Джерело «{code}» уже відхилило збережений пароль: до заміни пароля з'єднання не відкривається.",
         new Dictionary<string, object?> { ["messageKey"] = MessageKey, ["code"] = code })
 {
-    /// <summary>Catalog key.</summary>
+    /// <summary>Ключ каталогу.</summary>
     public const string MessageKey = "err.ECR-INT-0502.credentialsRejected";
 }
 

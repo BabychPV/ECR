@@ -114,7 +114,7 @@ public sealed record StructureChangeRecord(
     Domain.Enums.ChangeClass ChangeClass, string Operation,
     string? OldJson, string? NewJson, string? ChangeReason, int ChangedByUserId, string? CorrelationId);
 
-/// <summary>Security event.</summary>
+/// <summary>Подія безпеки.</summary>
 public sealed record SecurityEventRecord(
     DateTime ChangedAt, string EventType, int? TargetUserId, int? TargetRoleId,
     string? DetailsJson, int ChangedByUserId, string? CorrelationId);

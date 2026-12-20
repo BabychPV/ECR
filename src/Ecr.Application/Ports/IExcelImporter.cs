@@ -54,10 +54,10 @@ public interface IExcelImporter
 /// <param name="TableCode">Table (as the preview conflict refusal's <c>tableCode</c>).</param>
 /// <param name="RowKey">Row (as the preview conflict refusal's <c>rowKey</c>).</param>
 /// <param name="TableInstanceId">
-/// ✎ B27: table instance (as the preview conflict refusal's <c>tableInstanceId</c>) — WHICH sheet copy
-/// is overwritten. The same table with the same row key sits on "Vessel 1" and "Vessel 2", and without an instance
-/// the mark of one row overwrote all copies. <c>null</c> — a pre-B27 client: the old behaviour (all instances
-/// with this table and row), so the application does not break in the middle of an update.
+/// ✎ B27: екземпляр таблиці (як <c>tableInstanceId</c> відмови-конфлікту перегляду) — ЯКИЙ аркуш-копія
+/// перезаписується. Та сама таблиця з тим самим ключем рядка стоїть на «Vessel 1» і «Vessel 2», і без екземпляра
+/// позначка одного рядка перезаписувала всі копії. <c>null</c> — клієнт до B27: колишня поведінка (усі екземпляри
+/// з цими таблицею й рядком), щоб застосування не ламалося посеред оновлення.
 /// </param>
 /// <remarks>
 /// ⚠ A list of rows, not a flag for the whole import: consent is given for WHAT the
@@ -72,21 +72,21 @@ public sealed record ImportOverwriteRow(string TableCode, string RowKey, long? T
 /// <param name="Rejected">Cells that will be rejected, with a reason.</param>
 /// <param name="Conflicts">Cells changed by another user after opening.</param>
 /// <param name="Overwritable">
-/// ✎ AN-114 (D-338). Cells of rows changed by someone after the workbook export
-/// (in <paramref name="Rejected"/> they are the same, as a refusal
-/// <c>err.ECR-CELL-0409.importRowChangedSinceExport</c>): <c>OldValue</c> — the current
-/// (someone else's) value, <c>NewValue</c> — the value from the workbook. Applied only for
-/// rows named in <c>ImportApplyRequest.OverwriteRows</c>. ⛔ AN-118: only
-/// cells that the person changed in the workbook relative to the export; those that stayed as
-/// they were at export do not get here — someone else's newer value in them
-/// stays.
+/// ✎ AN-114 (D-338). Комірки рядків, змінених кимось після експорту книги
+/// (у <paramref name="Rejected"/> вони ж — відмовою
+/// <c>err.ECR-CELL-0409.importRowChangedSinceExport</c>): <c>OldValue</c> — чинне
+/// (чуже) значення, <c>NewValue</c> — значення з книги. Застосовуються лише для
+/// рядків, названих у <c>ImportApplyRequest.OverwriteRows</c>. ⛔ AN-118: лише
+/// комірки, які людина в книзі змінила відносно експорту; ті, що лишились як
+/// були при вивантаженні, сюди не потрапляють — чуже новіше значення в них
+/// лишається.
 /// </param>
 /// <param name="Warnings">
-/// ✎ AN-118 (R1-02). Keys of warnings about the workbook as a whole (catalog D-95) that
-/// do not forbid applying, but that the person must see before it:
-/// <c>import.outdatedWorkbook</c> — the workbook was exported before the map started
-/// to carry row versions and cell fingerprints, so values that were not touched in it
-/// may bring back newer values of others. <c>null</c> — no warnings.
+/// ✎ AN-118 (R1-02). Ключі попереджень про книгу загалом (каталог D-95), які
+/// не забороняють застосування, але людина має їх бачити до нього:
+/// <c>import.outdatedWorkbook</c> — книгу вивантажено до того, як карта почала
+/// нести версії рядків і відбитки комірок, тож значення, яких у ній не
+/// чіпали, можуть повернути новіші чужі. <c>null</c> — попереджень немає.
 /// </param>
 public sealed record ImportPreview(
     string PreviewToken,
@@ -102,15 +102,15 @@ public sealed record ImportPreview(
 /// <param name="OldValue">Current value; <c>null</c> — empty.</param>
 /// <param name="NewValue">Value from the file; <c>null</c> — empty.</param>
 /// <param name="TableCode">
-/// Table of the change. ⛔ `V-10`: in the 91 template tables the row keys and column codes
-/// are THE SAME (<c>R1</c>/<c>C1</c>), so without a table a list row does not say
-/// WHERE exactly the number will change. <c>null</c> only in a plan saved before this
-/// fix.
+/// Таблиця зміни. ⛔ `V-10`: у 91 таблиці шаблону ключі рядків і коди колонок
+/// ОДНАКОВІ (<c>R1</c>/<c>C1</c>), тож без таблиці рядок переліку не каже,
+/// ДЕ саме зміниться число. <c>null</c> лише в плані, збереженому до цієї
+/// правки.
 /// </param>
 /// <param name="TableNameL10n">Назва таблиці мовами каталогу — для показу.</param>
 /// <param name="RoundedFrom">
-/// Number from the file BEFORE rounding to the column's `Scale` (FR-9.16b); <c>null</c> — it was not
-/// rounded. <c>NewValue</c> is already rounded: it is what will be written.
+/// Число з файлу ДО округлення до `Scale` колонки (ФВ-9.16b); <c>null</c> — не
+/// округлювалось. <c>NewValue</c> — вже округлене: саме воно буде записано.
 /// </param>
 public sealed record ImportChange(
     string RowKey,
@@ -122,16 +122,16 @@ public sealed record ImportChange(
     object? RoundedFrom = null)
 {
     /// <summary>
-    /// ✎ D-461: "the formula will be replaced" — the value will land as a MANUAL VALUE INSTEAD OF A FORMULA (the formula allows it, the
-    /// user has the <c>Document.OverrideFormula</c> right); the log reason — "Excel import". <c>NewValue = null</c> in
-    /// such a cell — the formula is restored.
+    /// ✎ D-461: «буде замінено формулу» — значення ляже як РУЧНЕ ЗНАЧЕННЯ ЗАМІСТЬ ФОРМУЛИ (формула дозволяє, у
+    /// користувача є право <c>Document.OverrideFormula</c>); причина журналу — «Excel import». <c>NewValue = null</c> у
+    /// такій комірці — повернення формули.
     /// </summary>
     public bool ReplacesFormula { get; init; }
 
     /// <summary>
-    /// ✎ B20 (F13 #829, C-3): displayed name of the sheet copy in the catalog languages ("Vessel 1", "Vessel 2" —
-    /// <c>SheetCopyNaming</c>) when the sheet's group has copies: the same table lies on each copy, and the table name
-    /// alone does not say WHICH sheet will change. <c>null</c> — a sheet without copies (the table name is enough).
+    /// ✎ B20 (F13 #829, C-3): показувана назва аркуша-копії мовами каталогу («Vessel 1», «Vessel 2» —
+    /// <c>SheetCopyNaming</c>), коли в групі аркуша є копії: та сама таблиця лежить на кожній копії, і назва таблиці
+    /// сама не каже, ЯКИЙ аркуш зміниться. <c>null</c> — аркуш без копій (досить назви таблиці).
     /// </summary>
     public Ecr.Domain.ValueObjects.LocalizedText? SheetNameL10n { get; init; }
 
@@ -157,9 +157,9 @@ public sealed record ImportChange(
 /// in the grid's grey-cell hint.
 /// </param>
 /// <param name="ExcelCell">
-/// Address of the workbook cell (<c>B3</c>) holding the rejected value (P3);
-/// for a value outside the table rows (`V-10`) — its only landmark.
-/// <c>null</c> — a whole-table refusal.
+/// Адреса комірки книги (<c>B3</c>), у якій стоїть відхилене значення (P3);
+/// для значення поза рядками таблиці (`V-10`) — єдиний її орієнтир.
+/// <c>null</c> — відмова цілої таблиці.
 /// </param>
 public sealed record ImportRejection(
     string RowKey,

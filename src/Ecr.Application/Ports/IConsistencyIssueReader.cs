@@ -7,15 +7,15 @@ namespace Ecr.Application.Ports;
 /// <param name="DetectedAt">Detection moment in UTC.</param>
 /// <param name="Severity">Severity: 1 information, 2 warning, 3 error.</param>
 /// <param name="RuleCode">
-/// Rule code: <c>ORPHANED_CELL</c> (a cell references a missing registry
-/// entry; <c>doc.CellValue</c>, severity 2), <c>BROKEN_FK</c> (a row references
-/// a missing table instance; <c>doc.TableRow</c>, severity 3),
-/// <c>ARCHIVE_CHECKSUM</c> (archive and source checksums did not match;
-/// <c>itg.ArchiveRun</c>, severity 3), <c>UNBOUND_CALCULATED_COLUMN</c> (a
-/// <c>Calculated</c> column of a live project's version without an active methodology binding;
-/// <c>cfg.ColumnDef</c>, severity 2), <c>UNSOURCED_FORMULA_COLUMN</c> (a
-/// <c>Formula</c> column of a published or retired version without a template formula
-/// and without an active methodology binding; <c>cfg.ColumnDef</c>, severity 2).
+/// Код правила: <c>ORPHANED_CELL</c> (комірка посилається на відсутній запис
+/// довідника; <c>doc.CellValue</c>, вага 2), <c>BROKEN_FK</c> (рядок посилається
+/// на відсутній екземпляр таблиці; <c>doc.TableRow</c>, вага 3),
+/// <c>ARCHIVE_CHECKSUM</c> (контрольні суми архіву й джерела не збіглися;
+/// <c>itg.ArchiveRun</c>, вага 3), <c>UNBOUND_CALCULATED_COLUMN</c> (колонка
+/// <c>Calculated</c> версії живого проєкту без чинної прив'язки методології;
+/// <c>cfg.ColumnDef</c>, вага 2), <c>UNSOURCED_FORMULA_COLUMN</c> (колонка
+/// <c>Formula</c> опублікованої або виведеної з обігу версії без формули шаблону
+/// й без чинної прив'язки методології; <c>cfg.ColumnDef</c>, вага 2).
 /// </param>
 /// <param name="EntityType">Type of the affected entity: <c>doc.CellValue</c>, <c>doc.TableRow</c>…</param>
 /// <param name="EntityId">Identifier of the affected entity.</param>
@@ -23,12 +23,12 @@ namespace Ecr.Application.Ports;
 /// Текст знахідки, як його записала задача.
 /// </param>
 /// <param name="ResolvedAt">
-/// Moment when the finding was closed; <c>null</c> — it is still current.
+/// Момент, коли знахідку закрили; <c>null</c> — вона ще актуальна.
 /// </param>
-/// <param name="ResolvedByUserId">Who closed it; <c>null</c> — nobody.</param>
+/// <param name="ResolvedByUserId">Хто закрив; <c>null</c> — ніхто.</param>
 /// <param name="Where">
-/// Location of the finding in the structure (document, sheet, table, row, column) — CODES only.
-/// <c>null</c> — the location is unknown or the reader cannot see it (see <c>GetConsistencyIssuesHandler</c>).
+/// Місце знахідки в структурі (документ, аркуш, таблиця, рядок, колонка) — лише КОДИ.
+/// <c>null</c> — місце невідоме або читач його не бачить (див. <c>GetConsistencyIssuesHandler</c>).
 /// </param>
 /// <param name="PeriodKey">
 /// Period of the finding by document row (<c>doc.CellValue</c>, <c>doc.TableRow</c>); <c>null</c> — a finding without a period
@@ -176,8 +176,8 @@ public sealed record ConsistencyIssuePage(
 /// <param name="Total">Total (another severity, if one appears, goes only here).</param>
 /// <param name="LastDetectedAt">Moment of the newest finding in UTC; <c>null</c> — the log is empty.</param>
 /// <param name="LastRun">
-/// ✎ 24.11: the last COMPLETED check run with the list of rules and the number of findings of each — the screen shows
-/// WHAT was checked, not just "0 findings"; <c>null</c> — there have been no completed runs yet.
+/// ✎ 24.11: останній ЗАВЕРШЕНИЙ прогін перевірки з переліком правил і кількістю знахідок кожного — екран показує,
+/// ЩО перевірено, а не лише «0 знахідок»; <c>null</c> — завершених прогонів ще не було.
 /// </param>
 public sealed record ConsistencySummary(
     int Info, int Warnings, int Errors, int Total, DateTime? LastDetectedAt, ConsistencyLastRun? LastRun = null);

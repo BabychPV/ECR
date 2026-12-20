@@ -20,30 +20,30 @@ namespace Ecr.Application.Ports;
 /// <param name="SheetCount">How many sheets are in the composition.</param>
 /// <param name="SheetStates">Workflow state: sheet → status.</param>
 /// <param name="NameL10n">
-/// Human-readable document name in the catalog languages; <c>null</c> — not set
-/// (the "human-readable document name" directive). Shown ALONGSIDE
-/// <paramref name="BusinessKey"/>, not instead of it.
+/// Людське ім'я документа мовами каталогу; <c>null</c> — не задано
+/// (директива "людське ім'я документа"). Показується ПОРУЧ із
+/// <paramref name="BusinessKey"/>, не замість нього.
 /// </param>
 /// <param name="ModifiedAt">Last change (UTC); <c>null</c> — the read path does not carry it.</param>
 /// <param name="ModifiedByDisplayName">Who changed it; <c>null</c> — the user no longer exists.</param>
 /// <param name="ErrorCount">
-/// Errors from the LAST saved check summary for the period (<c>BE-09</c>).
-/// ⛔ <c>null</c> — the document was not checked for this period (or the period is not
-/// set); this is NOT zero: "0 remarks" under an unchecked document is the same
-/// untruth as <c>A7-28</c>.
+/// Помилки з ОСТАННЬОГО збереженого підсумку перевірки за період (<c>BE-09</c>).
+/// ⛔ <c>null</c> — документ за цей період не перевіряли (або період не
+/// задано); це НЕ нуль: «0 зауважень» під неперевіреним документом — та сама
+/// неправда, що <c>A7-28</c>.
 /// </param>
-/// <param name="WarningCount">Warnings from the same place; <c>null</c> — by the same rule.</param>
+/// <param name="WarningCount">Попередження звідти ж; <c>null</c> — за тим самим правилом.</param>
 /// <param name="HasLateEdits">
-/// Whether the log has edits marked <c>IsLateEdit</c> (<c>D-70</c>) — for the period,
-/// if given, otherwise for any (<c>BE-09b</c>).
+/// Чи є в журналі правки з позначкою <c>IsLateEdit</c> (<c>D-70</c>) — за період,
+/// якщо його задано, інакше за будь-який (<c>BE-09b</c>).
 /// </param>
 /// <param name="Sheets">
-/// Composition sheets with name and state — the same rows as in
-/// <paramref name="SheetStates"/>, but IN SHEET ORDER (<c>SheetDef.Ordinal</c>)
-/// and with a human-readable name. Needed by the list: without a name the "State" column showed
-/// the sheet's internal code (<c>S99819007</c>). ⚠ An additive field: the <paramref name="SheetStates"/>
-/// dictionary stays as it was. <c>null</c> — the read path does not carry
-/// it (the store always fills it; as with the state — empty without a period).
+/// Аркуші складу з назвою і станом — ті самі рядки, що в
+/// <paramref name="SheetStates"/>, але В ПОРЯДКУ аркушів (<c>SheetDef.Ordinal</c>)
+/// і з людською назвою. Потрібне переліку: без назви в колонці «State» стояв
+/// внутрішній код аркуша (<c>S99819007</c>). ⚠ Адитивне поле: словник
+/// <paramref name="SheetStates"/> лишається як був. <c>null</c> — шлях читання
+/// його не несе (сховище заповнює завжди; як і стан — порожньо без періоду).
 /// </param>
 /// <param name="IncludedSheetCodes">
 /// Codes of the composition sheets (and without a period when <paramref name="Sheets"/> is empty). Only for the
@@ -51,72 +51,72 @@ namespace Ecr.Application.Ports;
 /// does NOT get into the response (<c>JsonIgnore</c>) — it is not part of the contract.
 /// </param>
 /// <param name="OwnerDisplayName">
-/// Document author (<c>CreatedBy</c>): display name, not login (<c>D-86</c>); <c>null</c> — the author
-/// no longer exists. ⛔ For a reader whose access is narrowed below the project — <c>null</c> (<c>DocumentSheetVisibility.For</c>):
-/// a person's name is a separate disclosure, we do not give it where the document is shown partially.
+/// Автор документа (<c>CreatedBy</c>): відображуване ім'я, не логін (<c>D-86</c>); <c>null</c> — автора
+/// вже немає. ⛔ Для читача, чий доступ звужено нижче проєкту, — <c>null</c> (<c>DocumentSheetVisibility.For</c>):
+/// ім'я людини — окреме розкриття, його не віддаємо там, де документ показано частково.
 /// </param>
 /// <param name="ApproverDisplayName">
-/// K6: "who approved" — the display name (<c>D-86</c>) of whoever last approved a document sheet
-/// (the latest <c>Approve</c>/<c>ApproveStep</c> event of the log, otherwise <c>ApprovalState.ApprovedByUserId</c>);
-/// <c>null</c> — no approval yet. This is the same disclosure as <c>GET /workflow/history</c>; it does not disclose the
-/// composition of the step role ("who can"). ⛔ For a narrowed reader — <c>null</c> (<c>DocumentSheetVisibility.For</c>), like the author.
+/// К6: «хто затвердив» — відображуване ім'я (<c>D-86</c>) того, хто останнім затвердив аркуш документа
+/// (остання подія <c>Approve</c>/<c>ApproveStep</c> журналу, інакше <c>ApprovalState.ApprovedByUserId</c>);
+/// <c>null</c> — затвердження ще не було. Це те саме розкриття, що й <c>GET /workflow/history</c>; складу
+/// ролі кроку («хто може») не розкриває. ⛔ Для звуженого читача — <c>null</c> (<c>DocumentSheetVisibility.For</c>), як і автор.
 /// </param>
 /// <param name="ResultsStale">
-/// Whether the document's methodology results are stale for the period: after the current run started, someone edited
-/// an input cell (or a reference that the methodology reads). DERIVED by a query, not stored. A document without
-/// results — <c>false</c>. ⛔ <c>null</c> — the period is not set, or the reader is restricted below the project
-/// (<c>DocumentSheetVisibility.For</c>): "stale per the visible inputs" does not prove that the visible output is stale.
-/// ✎ D-446: the second case is named by <paramref name="ResultsStaleUndetermined"/>.
+/// Чи застаріли результати методологій документа за період: після початку актуального прогону хтось правив
+/// вхідну комірку (або довідник, який читає методологія). ВИВОДИТЬСЯ запитом, не зберігається. Документ без
+/// результатів — <c>false</c>. ⛔ <c>null</c> — період не задано, або читач має обмеження нижче проєкту
+/// (<c>DocumentSheetVisibility.For</c>): «застаріло за видимими входами» не доводить, що застарів видимий вихід.
+/// ✎ D-446: другий випадок називає <paramref name="ResultsStaleUndetermined"/>.
 /// </param>
-/// <param name="ResultsStaleSince">Since when stale (first input edit after the run, UTC); <c>null</c> — not stale or unknown.</param>
+/// <param name="ResultsStaleSince">Відколи застаріло (перша правка входу після прогону, UTC); <c>null</c> — не застаріло чи невідомо.</param>
 /// <param name="TemplateVersion">
-/// RC15: version of the document's project template (<c>TemplateVersion.Version</c>, a string). An additive field; template metadata is not a secret,
-/// so narrowing the reader does not remove it. ~~Filled only by the card path (<c>FindAsync</c>); the list returns <c>null</c>.~~
-/// ✎ RPT-STABLE: filled by both the card and the list (the "Version" column of the document list) — this is the document's TYPICAL version;
-/// periods that differ are named by <paramref name="TemplateVersionByPeriod"/>.
+/// RC15: версія шаблону проєкту документа (<c>TemplateVersion.Version</c>, рядок). Адитивне поле; метадані шаблону не секрет,
+/// тож звуження читача його не знімає. ~~Заповнює лише шлях картки (<c>FindAsync</c>); перелік віддає <c>null</c>.~~
+/// ✎ RPT-STABLE: заповнюють і картка, і перелік (колонка «Версія» переліку документів) — це ТИПОВА версія документа;
+/// періоди, що відрізняються, називає <paramref name="TemplateVersionByPeriod"/>.
 /// </param>
 /// <param name="TemplateVersionByPeriod">
-/// ✎ RPT-STABLE (Part A, contract for Part B "migration from a chosen month"): a SPARSE map "period key → template version"
-/// only for periods whose version DIFFERS from <paramref name="TemplateVersion"/> (key — a <c>YYYYMM</c> string, value —
-/// <c>TemplateVersion.Version</c>). <c>null</c> = all document periods are on <paramref name="TemplateVersion"/> (as it is now:
-/// the version lives only in the project); a non-empty map = the document is "mixed". Period version = map[period] ?? <paramref name="TemplateVersion"/>.
-/// Additive; template metadata is not a secret — narrowing the reader does not remove it.
+/// ✎ RPT-STABLE (Part A, контракт під Part B «міграція з обраного місяця»): РІДКА карта «ключ періоду → версія шаблону»
+/// лише для періодів, версія яких ВІДРІЗНЯЄТЬСЯ від <paramref name="TemplateVersion"/> (ключ — рядок <c>YYYYMM</c>, значення —
+/// <c>TemplateVersion.Version</c>). <c>null</c> = усі періоди документа на <paramref name="TemplateVersion"/> (так є зараз:
+/// версія живе лише в проєкті); непорожня карта = документ «змішаний». Версія періоду = карта[період] ?? <paramref name="TemplateVersion"/>.
+/// Адитивне; метадані шаблону не секрет — звуження читача не знімає.
 /// </param>
 /// <param name="OwnerUserId">
-/// EA-C: identifier of the document author (<c>CreatedByUserId</c>) — next to <paramref name="OwnerDisplayName"/> with the same disclosure,
-/// so for a narrowed reader — <c>null</c> (<c>DocumentSheetVisibility.For</c>). ~~Filled only by the card path (<c>FindAsync</c>).~~
-/// ✎ D-450: filled by both the card and the list — the client uses it to label the selected owner in the "Owner" filter.
+/// EA-C: ідентифікатор автора документа (<c>CreatedByUserId</c>) — поруч з <paramref name="OwnerDisplayName"/> тим самим розкриттям,
+/// тож для звуженого читача — <c>null</c> (<c>DocumentSheetVisibility.For</c>). ~~Заповнює лише шлях картки (<c>FindAsync</c>).~~
+/// ✎ D-450: заповнюють і картка, і перелік — клієнт за ним підписує обраного власника у фільтрі «Власник».
 /// </param>
 /// <param name="CanManageEditAccess">
-/// EA-C: whether the current user can manage month handovers — a SERVER decision (author ∨ project <c>Manage</c>,
-/// the same function as in the <c>edit-assignments</c> handlers). The client shows the menu item only based on it. Card only.
+/// EA-C: чи може поточний користувач керувати передачами місяця — рішення СЕРВЕРА (автор ∨ <c>Manage</c> проєкту,
+/// та сама функція, що в обробниках <c>edit-assignments</c>). Клієнт показує пункт меню лише за ним. Лише картка.
 /// </param>
 /// <param name="ProjectIsReadOnly">Project is being archived/archived; not part of the contract (<c>JsonIgnore</c>), needed for <paramref name="CanManageEditAccess"/>.</param>
 /// <param name="PeriodKind">
-/// AN-63: periodicity of the document's project — the <c>Project.PeriodKind</c> name: Monthly/Quarterly/Yearly/Custom (a string, not an enum:
-/// a nullable enum in the schema adds <c>null</c> to the shared <c>PeriodKind</c> and breaks the client types) — an additive field;
-/// project metadata is not a secret, narrowing the reader does not remove it. A document has no periodicity of its own; <c>periodKey</c> is not returned
-/// (it is the query axis). Filled by both the card and the list; <c>null</c> only when the project is not found.
+/// AN-63: періодичність проєкту документа — ім'я <c>Project.PeriodKind</c>: Monthly/Quarterly/Yearly/Custom (рядок, а не enum:
+/// nullable-enum у схемі додає <c>null</c> у спільний <c>PeriodKind</c> і ламає типи клієнта) — адитивне поле;
+/// метадані проєкту не секрет, звуження читача його не знімає. Документ власної періодичності не має; <c>periodKey</c> не віддається
+/// (це вісь запиту). Заповнюють і картка, і перелік; <c>null</c> лише коли проєкт не знайдено.
 /// </param>
 /// <param name="ResultsStaleUndetermined">
-/// ✎ D-446: WHY <paramref name="ResultsStale"/> = <c>null</c> when staleness for the period is computed but is not
-/// given to the reader (<see cref="ResultsStaleUndeterminedReason"/>) — the client explains this rather than staying silent. <c>null</c> — staleness
-/// is known, or there is no period (then <paramref name="ResultsStale"/> is <c>null</c> too; the client explains this case itself).
-/// Set by <c>DocumentSheetVisibility.For</c> — identically for a list row and the card, under the same condition that clears
-/// <paramref name="ResultsStale"/>. The reason itself discloses nothing beyond this: it depends only on the reader's bounds, not
-/// on whether the results are really stale.
+/// ✎ D-446: ЧОМУ <paramref name="ResultsStale"/> = <c>null</c>, коли застарілість за період порахована, але читачеві не
+/// віддається (<see cref="ResultsStaleUndeterminedReason"/>) — клієнт пояснює це, а не мовчить. <c>null</c> — застарілість
+/// відома, або періоду немає (тоді <c>null</c> і <paramref name="ResultsStale"/>; цей випадок клієнт пояснює сам).
+/// Ставить <c>DocumentSheetVisibility.For</c> — однаково для рядка переліку й картки, за тієї самої умови, що знімає
+/// <paramref name="ResultsStale"/>. Сама причина нічого не розкриває понад це: вона залежить лише від меж читача, а не
+/// від того, чи результати справді застаріли.
 /// </param>
 /// <param name="StepApproverNames">
-/// AN-59 (variant C, D-466): display names (<c>D-86</c>) of those who CAN act on the CURRENT approval step
-/// of each submitted (<c>Submitted</c>) sheet of the document for the requested period, sheet copies included: a union,
-/// without duplicates, by name (invariant culture), at most 20. Names only: no ids, logins or email.
-/// <c>null</c> — no submitted sheets, the period is not set, or the reader is narrowed below the project
-/// (<c>DocumentSheetVisibility.For</c>, like <paramref name="OwnerDisplayName"/>). Computed ONLY for the card of a single
-/// document (<c>GET /documents/{id}</c>); the list does not carry the field. The composition is the same decision as the step approval
-/// (<c>CanApproveAsync</c>), not a second copy of the rules.
+/// AN-59 (варіант C, D-466): відображувані імена (<c>D-86</c>) тих, хто МОЖЕ діяти на ПОТОЧНОМУ кроці погодження
+/// кожного поданого (<c>Submitted</c>) аркуша документа за запитаний період, копії аркушів включно: об'єднання,
+/// без повторів, за іменем (інваріантна культура), не більше 20. Лише імена: ні id, ні логінів, ні пошти.
+/// <c>null</c> — немає поданих аркушів, період не задано, або читач звужений нижче проєкту
+/// (<c>DocumentSheetVisibility.For</c>, як <paramref name="OwnerDisplayName"/>). Рахується ЛИШЕ для картки одного
+/// документа (<c>GET /documents/{id}</c>), перелік поле не несе. Склад — те саме рішення, що й затвердження кроку
+/// (<c>CanApproveAsync</c>), а не друга копія правил.
 /// </param>
 /// <param name="StepApproverNamesTruncated">
-/// <c>true</c> — the list is truncated (over 20 names or over 100 candidates): there may be more real approvers.
+/// <c>true</c> — список обрізано (понад 20 імен або понад 100 кандидатів): справжніх погоджувачів може бути більше.
 /// </param>
 /// <param name="PeriodStates">
 /// ✎ 2026-11-07 Period clarity (п. e2): стан погодження документа за КОЖЕН період проєкту в запитаному році
@@ -125,80 +125,80 @@ namespace Ecr.Application.Ports;
 /// Рахується ОДНИМ запитом на сторінку (`DocumentStore.PeriodStatesBatchAsync`).
 /// </param>
 /// <param name="ReopenedPeriods">
-/// ✎ 10.11: active exceptions "closed month opened for this document" (<see cref="DocumentReopenedPeriod"/>), in
-/// ascending month order. Like <paramref name="PeriodStates"/>, — only with a year (`GET /documents?year=`): then an array (empty,
-/// if there is none), in ONE query per page and only for the page's documents, i.e. those already selected by the list's visibility bound;
-/// without a year and in the card (<c>GET /documents/{id}</c>) — <c>null</c> (the card reads the month exception separately).
+/// ✎ 10.11: діючі винятки «закритий місяць відкрито для цього документа» (<see cref="DocumentReopenedPeriod"/>), за
+/// зростанням місяця. Як і <paramref name="PeriodStates"/>, — лише з роком (`GET /documents?year=`): тоді масив (порожній,
+/// якщо немає), ОДНИМ запитом на сторінку і лише для документів сторінки, тобто вже відібраних межею видимості переліку;
+/// без року і в картці (<c>GET /documents/{id}</c>) — <c>null</c> (виняток місяця картка читає окремо).
 /// </param>
 /// <param name="TemplateLayout">
-/// D-474: layout of the project's typical template version (<c>PerMonthCopies</c> | <c>YearWithMonthColumns</c>) — as a string, like
-/// <paramref name="PeriodKind"/> (a nullable enum breaks the client types). <c>null</c> — no project or version. With
-/// <c>YearWithMonthColumns</c> the client does not show a month choice: the document has one submission per year.
+/// D-474: розкладка типової версії шаблону проєкту (<c>PerMonthCopies</c> | <c>YearWithMonthColumns</c>) — рядком, як
+/// <paramref name="PeriodKind"/> (nullable-enum ламає типи клієнта). <c>null</c> — проєкту або версії немає. За
+/// <c>YearWithMonthColumns</c> клієнт не показує вибір місяця: документ має одне подання на рік.
 /// </param>
 /// <param name="WorkflowMode">
-/// ✎ B75: approval mode of the document's template version (<c>SubmitApprove</c> | <c>None</c>) — as a string, like
-/// <paramref name="TemplateLayout"/>. With <c>None</c> the client does not show submit, approve and withdraw, and the document
-/// state is "no approval". ✎ B147: with a period — the mode of the document's version FOR THIS PERIOD (the document's own template
-/// first), and both the card and the list fill it (<c>GET /documents?periodKey=</c>); sheets of such a document are returned as
-/// <c>Draft</c> — the old states do not apply after a version move. Without a period: the card — the mode of the project's typical version,
-/// the list — <c>null</c> (for a year, each cell of <paramref name="PeriodStates"/> carries the mode: <c>NoApproval</c>).
+/// ✎ B75: режим погодження версії шаблону документа (<c>SubmitApprove</c> | <c>None</c>) — рядком, як
+/// <paramref name="TemplateLayout"/>. За <c>None</c> клієнт не показує подання, затвердження й відкликання, а стан
+/// документа — «без погодження». ✎ B147: з періодом — режим версії документа ЗА ЦЕЙ ПЕРІОД (власний шаблон документа
+/// першим), і заповнюють його і картка, і перелік (<c>GET /documents?periodKey=</c>); аркуші такого документа віддаються
+/// <c>Draft</c> — старі стани після переносу версії не діють. Без періоду: картка — режим типової версії проєкту,
+/// перелік — <c>null</c> (за рік режим несе кожна клітинка <paramref name="PeriodStates"/>: <c>NoApproval</c>).
 /// </param>
 /// <param name="CanLockRows">
-/// ✎ B143 (D-538): whether the current user can lock the document's rows for the requested period — a SERVER decision, the same one that
-/// <c>POST /documents/{id}/row-locks</c> applies (<c>RowLockRules.LockDenial</c>: the holder of the <c>Document.RowLock</c> right
-/// or the document owner with Write level on the table; archive, archiving and a closed period — no). <c>true</c> — there is at least one
-/// table whose rows they can lock; the client shows "Lock rows…" only based on it (the client does not
-/// know the document owner). Card only (<c>GET /documents/{id}?periodKey=</c>); <c>null</c> — period not set or this is a list row.
+/// ✎ B143 (D-538): чи може поточний користувач блокувати рядки документа за запитаний період — рішення СЕРВЕРА, те саме, що
+/// приймає <c>POST /documents/{id}/row-locks</c> (<c>RowLockRules.LockDenial</c>: носій права <c>Document.RowLock</c>
+/// або власник документа з рівнем Write на таблицю; архів, архівація й закритий період — ні). <c>true</c> — є хоч одна
+/// таблиця, рядки якої він може блокувати; клієнт показує «Заблокувати рядки…» лише за ним (власника документа клієнт
+/// не знає). Лише картка (<c>GET /documents/{id}?periodKey=</c>); <c>null</c> — період не задано або це рядок переліку.
 /// </param>
 /// <param name="ProjectStatus">
-/// ✎ PSS-19a: state of the document's project (<c>Draft</c> | <c>Active</c> | <c>Archived</c>) — as a string, like <paramref name="PeriodKind"/>.
-/// The document page read the WHOLE project list for it (up to 20 pages of 500, sequentially) to lock actions in an
-/// archived project. Project metadata is not a secret — narrowing the reader does not remove it. Card only (<c>GET /documents/{id}</c>);
-/// the list — <c>null</c>; <c>null</c> also when the project is not found.
+/// ✎ PSS-19a: стан проєкту документа (<c>Draft</c> | <c>Active</c> | <c>Archived</c>) — рядком, як <paramref name="PeriodKind"/>.
+/// Сторінка документа читала заради нього ВЕСЬ перелік проєктів (до 20 сторінок по 500, послідовно), щоб замкнути дії в
+/// архівованому проєкті. Метадані проєкту не секрет — звуження читача не знімає. Лише картка (<c>GET /documents/{id}</c>);
+/// перелік — <c>null</c>; <c>null</c> і тоді, коли проєкту не знайдено.
 /// </param>
 /// <param name="SourceChangedPeriods">
-/// ✎ F5-R (D-570): APPROVED periods of the document (<c>yyyyMM</c>, ascending) whose source document (HSE400 composition, a link
-/// in any state) changed after approval — the cascade does not rewrite an approved month (D-493/D-510), so the numbers may
-/// be stale: review, return to work or recalculate "with approved" (B80 N5). List only: with a period
-/// — that period, with a year — the approved months of the strip. <c>null</c> — there are none (or the read path does not carry the field); the source
-/// document is not disclosed.
+/// ✎ F5-R (D-570): ЗАТВЕРДЖЕНІ періоди документа (<c>yyyyMM</c>, за зростанням), чий документ-джерело (склад HSE400, зв'язка
+/// будь-якого стану) змінився після затвердження — затверджений місяць каскад не переписує (D-493/D-510), тож числа можуть
+/// бути застарілими: переглянути, повернути в роботу чи перерахувати «з затвердженими» (B80 N5). Лише перелік: з періодом
+/// — цей період, з роком — затверджені місяці смуги. <c>null</c> — таких немає (чи шлях читання поле не несе); документа-
+/// джерела не розкриває.
 /// </param>
 /// <param name="TemplateCode">
-/// ✎ B74 P3 (D-576): document template code (<c>Document.TemplateId</c>) — the "Template" column of the list and the card; in a
-/// "year · object" project, documents of different templates. <c>null</c> — a document without a template (before the 99-epilogue repair).
-/// Template metadata is not a secret — narrowing the reader does not remove it.
+/// ✎ B74 P3 (D-576): код шаблону документа (<c>Document.TemplateId</c>) — колонка «Template» переліку й картка; у
+/// проєкті «рік · об'єкт» документи різних шаблонів. <c>null</c> — документ без шаблону (до ремонту 99-epilogue).
+/// Метадані шаблону не секрет — звуження читача не знімає.
 /// </param>
 /// <param name="DocumentAccessMode">
-/// ✎ P-1129-ACCESS (batch 4): access mode of the document's project (<c>Legacy</c> | <c>OwnerScoped</c>) — as a string, like
-/// <paramref name="PeriodKind"/>. Card only (<c>GET /documents/{id}</c>); the list — <c>null</c>.
+/// ✎ P-1129-ACCESS (порція 4): режим доступу проєкту документа (<c>Legacy</c> | <c>OwnerScoped</c>) — рядком, як
+/// <paramref name="PeriodKind"/>. Лише картка (<c>GET /documents/{id}</c>); перелік — <c>null</c>.
 /// </param>
 /// <param name="MyAccess">
-/// ✎ P-1129-ACCESS: why the reader sees the document — <c>Owner</c>, <c>ViewAll</c>, <c>Participant</c> (handovers) or <c>Role</c>
-/// (Legacy). The client takes from it: a role in someone else's document in owner mode gives no rights. Card only.
+/// ✎ P-1129-ACCESS: за що читач бачить документ — <c>Owner</c>, <c>ViewAll</c>, <c>Participant</c> (передачі) або <c>Role</c>
+/// (Legacy). Клієнт бере з нього: роль у чужому документі режиму власника прав не дає. Лише картка.
 /// </param>
 /// <param name="CanReviewEditAccess">
-/// ✎ P-1129-ACCESS: approving and returning what was submitted per handovers — a SERVER decision (owner or superuser; the
-/// same function as in <c>validate</c>/<c>return</c>). Card only.
+/// ✎ P-1129-ACCESS: погоджувати й повертати надіслане за передачами — рішення СЕРВЕРА (власник або суперкористувач; та
+/// сама функція, що в <c>validate</c>/<c>return</c>). Лише картка.
 /// </param>
 /// <param name="CanApproveSheets">
-/// ✎ P-1129-ACCESS: owner mode — whether this reader approves and returns sheets (owner or approval superuser);
-/// Legacy — <c>null</c>: the decision is by route and level, as before. Card only.
+/// ✎ P-1129-ACCESS: режим власника — чи затверджує й повертає аркуші цей читач (власник або суперкористувач погодження);
+/// Legacy — <c>null</c>: рішення за маршрутом і рівнем, як доти. Лише картка.
 /// </param>
 /// <param name="CanDelete">
-/// ✎ P-1129-ACCESS: whether to show "Delete" — a SERVER decision by right (owner with <c>Document.Create</c> or the holder of
-/// <c>Document.Delete</c>); the document state is checked by the action itself. Card only.
+/// ✎ P-1129-ACCESS: чи показувати «Видалити» — рішення СЕРВЕРА за правом (власник з <c>Document.Create</c> чи носій
+/// <c>Document.Delete</c>); стан документа перевіряє сама дія. Лише картка.
 /// </param>
 /// <param name="AdministersAll">
-/// ✎ P-1130-ADMIN-ALL (AC-44, AC-45): the reader is a document administrator, who is limited here neither by owner, nor by closed period,
-/// nor by prohibition; the client shows them all actions. Simulation — <c>false</c>. Card only.
+/// ✎ P-1130-ADMIN-ALL (AC-44, AC-45): читач — адміністратор документів, якого тут не обмежують ні власник, ні закритий період,
+/// ні заборона; клієнт показує йому всі дії. Симуляція — <c>false</c>. Лише картка.
 /// </param>
 /// <param name="ActsAsDeputy">
-/// ✎ P-1201-DEPUTY: the reader is the owner's deputy in this project (owner mode): fills and submits sheets instead of the owner.
-/// A SERVER decision; simulation, an archived project and Legacy — <c>false</c>. Card only.
+/// ✎ P-1201-DEPUTY: читач — заступник власника в цьому проєкті (режим власника): заповнює й подає аркуші замість власника.
+/// Рішення СЕРВЕРА; симуляція, архівний проєкт і Legacy — <c>false</c>. Лише картка.
 /// </param>
 /// <param name="CanReopenSheets">
-/// ✎ P-1201-DEPUTY: owner mode — whether this reader returns submitted and approved sheets to work (owner or approver with
-/// <c>Document.Reopen</c> in THIS project: a right from a role scoped to <c>/me</c> does not show it); Legacy — <c>null</c>. Card only.
+/// ✎ P-1201-DEPUTY: режим власника — чи повертає цей читач подані й затверджені аркуші в роботу (власник або погоджувач із
+/// <c>Document.Reopen</c> у ЦЬОМУ проєкті: право з ролі з областю <c>/me</c> не показує); Legacy — <c>null</c>. Лише картка.
 /// </param>
 public sealed record DocumentSummary(
     long Id,
@@ -251,16 +251,16 @@ public sealed record DocumentSummary(
 }
 
 /// <summary>
-/// ✎ 10.11 (the human's word via the coordinator): a closed month opened for THIS document
-/// (<c>doc.DocumentPeriodReopen</c>) that is in effect now — not closed and the deadline has not passed. The list carries them in the row's
-/// <c>reopenedPeriods</c> (the year strip shows "Reopened for this document" instead of "Locked").
+/// ✎ 10.11 (слово людини через координатора): закритий місяць, відкритий для ЦЬОГО документа
+/// (<c>doc.DocumentPeriodReopen</c>), який діє зараз — не закритий і строк не минув. Перелік несе їх у
+/// <c>reopenedPeriods</c> рядка (смуга року показує «Reopened for this document» замість «Locked»).
 /// </summary>
 /// <param name="PeriodKey">Month; `Year*100 + Number`.</param>
 /// <param name="OpenUntil">Until when (UTC) it is open; the client shows it in the site's time zone.</param>
 public sealed record DocumentReopenedPeriod(int PeriodKey, DateTime OpenUntil);
 
-/// <summary>Approval state of the document for one period (year strip, ✎ 2026-11-07 Period clarity).</summary>
-/// <param name="PeriodKey">Period; `Year*100 + Number`.</param>
+/// <summary>Стан погодження документа за один період (смуга року, ✎ 2026-11-07 Period clarity).</summary>
+/// <param name="PeriodKey">Період; `Рік*100 + Номер`.</param>
 /// <param name="State">
 /// `Rejected` / `Draft` / `PartlySubmitted` / `Submitted` / `Approved`; ✎ B147 — `NoApproval`: версія шаблону документа
 /// за цей період без подання й затвердження (стани аркушів за нього не враховуються).
@@ -286,17 +286,17 @@ public enum ResultsStaleUndeterminedReason
 /// <param name="NameL10n">Sheet name in the catalog languages.</param>
 /// <param name="State">Workflow state; a sheet without a state row — <c>Draft</c>.</param>
 /// <param name="RecalculatedAfterSubmission">
-/// ✎ UAT-recalc-ux (07.11, the human's word: "only approved ones must not be recalculated"): a sheet in the
-/// <c>Submitted</c> state that a recalculation changed AFTER the last submission — the approver must know the numbers moved.
-/// Derived from the log (<c>aud.StructureChange</c>, <c>SheetRecalc/RecalculatedAfterSubmission</c> later than
-/// <c>SubmittedAt</c>), without a separate column; disappears on resubmission or approval. Document card only
-/// (<c>GET /documents/{id}</c>); in the list — <c>false</c>.
+/// ✎ UAT-recalc-ux (07.11, слово людини: «тільки погоджені не мають перераховуватися»): аркуш у стані
+/// <c>Submitted</c>, який перерахунок змінив ПІСЛЯ останнього подання — погоджувач має знати, що числа зрушили.
+/// Виводиться з журналу (<c>aud.StructureChange</c>, <c>SheetRecalc/RecalculatedAfterSubmission</c> пізніше за
+/// <c>SubmittedAt</c>), без окремого стовпця; зникає з повторним поданням або затвердженням. Лише картка документа
+/// (<c>GET /documents/{id}</c>); у переліку — <c>false</c>.
 /// </param>
 /// <param name="RecalculatedAfterInputClosed">
-/// ✎ recalc-window (human decision 12.12, "project window" plan §6 item 4): a sheet that is NOT submitted and NOT approved whose numbers
-/// a recalculation changed in a month closed for input (the project window is still open) — a trace that the numbers of the closed month
-/// moved. From the log (<c>aud.StructureChange</c>, <c>SheetRecalc/RecalculatedAfterInputClosed</c>), without a separate
-/// column; disappears when the sheet is submitted. Document card only (<c>GET /documents/{id}</c>); in the list — <c>false</c>.
+/// ✎ recalc-window (рішення людини 12.12, план «вікно проєкту» §6 п. 4): аркуш НЕ поданий і НЕ затверджений, чиї числа
+/// перерахунок змінив у місяці, закритому для вводу (вікно проєкту ще відкрите) — слід того, що числа закритого місяця
+/// зрушили. З журналу (<c>aud.StructureChange</c>, <c>SheetRecalc/RecalculatedAfterInputClosed</c>), без окремого
+/// стовпця; зникає з поданням аркуша. Лише картка документа (<c>GET /documents/{id}</c>); у переліку — <c>false</c>.
 /// </param>
 public sealed record DocumentSheetState(
     string Code, LocalizedText NameL10n, string State, bool RecalculatedAfterSubmission = false,
@@ -527,9 +527,9 @@ public sealed record CompositionViolation(string SheetGroup, byte RuleKind, stri
 /// </summary>
 /// <param name="SheetGroup">Група, якої стосується правило.</param>
 /// <param name="RuleKind">
-/// Rule kind: <c>0 RequiresAll</c>, <c>1 RequiresOne</c>, <c>2 Excludes</c>.
+/// Вид правила: <c>0 RequiresAll</c>, <c>1 RequiresOne</c>, <c>2 Excludes</c>.
 /// </param>
-/// <param name="TargetGroup">Target group; filled only for <c>Excludes</c>.</param>
+/// <param name="TargetGroup">Група-ціль; заповнена лише для <c>Excludes</c>.</param>
 /// <remarks>
 /// ⚠ Returned as a RAW rule, not a ready verdict
 /// (<see cref="CompositionViolation"/>): the verdict depends on the selection

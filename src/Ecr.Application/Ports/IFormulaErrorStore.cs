@@ -86,7 +86,7 @@ public sealed record FormulaErrorRow(
     string? InputsJson, int? SourcePeriodKey, int? SourceTableDefId, string? SourceRowKey, int? SourceColumnDefId,
     DateTime Since)
 {
-    /// <summary>Cell address.</summary>
+    /// <summary>Адреса комірки.</summary>
     public CellAddress Address => new(new PeriodKey(PeriodKey), TableRowId, ColumnDefId);
 }
 

@@ -15,18 +15,18 @@ namespace Ecr.Application.Ports;
 /// <param name="IsLateEdit">Change in <c>Grace</c> or after <c>Reopen</c> (D-70).</param>
 /// <param name="IsOutOfWindow">Edit under the <c>Warn</c> policy outside the access window (<c>FR-2.16</c>, <c>D-239</c>).</param>
 /// <param name="ChangedByDisplayName">
-/// Author name (<c>sec.User.DisplayName</c>); <c>null</c> — the user record
-/// no longer exists (`R-18`). ⛔ Not the login: showing the login and SID to a person is forbidden
-/// (R-A2, D-86). The journal used to show "By user 3" — a number an auditor
-/// can do nothing with.
+/// Ім'я автора (<c>sec.User.DisplayName</c>); <c>null</c> — запису користувача
+/// вже немає (`R-18`). ⛔ Не логін: логін і SID показувати людині заборонено
+/// (R-A2, D-86). Журнал показував «By user 3» — число, з яким аудитор нічого
+/// не зробить.
 /// </param>
 /// <param name="DocumentBusinessKey">Document business key; <c>null</c> = the document no longer exists.</param>
 /// <param name="DocumentNameL10n">Human-readable document name, if set.</param>
 /// <param name="ColumnCode">Column code; <c>null</c> = the column no longer exists.</param>
 /// <param name="ColumnHeaderL10n">Column header in the catalog languages.</param>
 /// <param name="ColumnDataType">
-/// Column type (<c>Decimal</c>, <c>Date</c>…) — so the client shows the value
-/// by the display rule (U-05/U-24), not in the storage format
+/// Тип колонки (<c>Decimal</c>, <c>Date</c>…) — щоб клієнт показав значення
+/// за правилом показу (U-05/U-24), а не у форматі сховища
 /// (<c>53.1771000000000000</c>).
 /// </param>
 /// <param name="SheetCode">Sheet code of the column (UI-38, C1); <c>null</c> = the column no longer exists.</param>
@@ -34,37 +34,37 @@ namespace Ecr.Application.Ports;
 /// <param name="TableCode">Table code of the column.</param>
 /// <param name="TableNameL10n">Table name in the catalog languages.</param>
 /// <param name="RowLabelL10n">
-/// Label of a fixed row (<c>cfg.RowDef.LabelL10n</c>) by row key; <c>null</c> = the row is dynamic
-/// or the definition no longer exists. Structure only, no cell values here.
+/// Підпис фіксованого рядка (<c>cfg.RowDef.LabelL10n</c>) за ключем рядка; <c>null</c> — рядок динамічний
+/// або визначення вже немає. Лише структура, значень комірок тут немає.
 /// </param>
 /// <param name="FromArchive">
-/// NFR-8.9.6 / D-247: the row was read from the audit archive (<c>arc.AuditCellChange</c>, partition moved by
-/// <c>arc.usp_ArchiveAudit</c>), not from the hot <c>aud.CellChange</c>. Only a source marker: the value, author and
-/// read bounds are the same as for a hot row.
+/// НФ-8.9.6 / D-247: рядок прочитано з архіву аудиту (<c>arc.AuditCellChange</c>, партиція перенесена
+/// <c>arc.usp_ArchiveAudit</c>), а не з гарячої <c>aud.CellChange</c>. Лише позначка джерела: значення, автор і
+/// межі читання ті самі, що в гарячого рядка.
 /// </param>
 /// <param name="IsOverwrite">
-/// ✎ D-447: the edit deliberately overwrote a row changed by someone else after the workbook export
-/// (<c>aud.CellChange.IsOverwrite</c>). Separate from <paramref name="Origin"/>: for an approver
-/// <c>Origin = ApproverEdit</c>, and the overwrite is visible only from this flag.
+/// ✎ D-447: правка свідомо перезаписала рядок, змінений кимось іншим після експорту книги
+/// (<c>aud.CellChange.IsOverwrite</c>). Окремо від <paramref name="Origin"/>: у погоджувача
+/// <c>Origin = ApproverEdit</c>, і перезапис видно лише з цього прапорця.
 /// </param>
 /// <param name="Id">Identifier of the journal row (second cursor component); does not reach the API response.</param>
 /// <param name="Reason">
-/// ✎ D-461: reason for a manual value instead of a formula (<c>aud.CellChange.Reason</c>, <c>Origin = FormulaOverride</c>);
-/// <c>null</c> for other origins.
+/// ✎ D-461: причина ручного значення замість формули (<c>aud.CellChange.Reason</c>, <c>Origin = FormulaOverride</c>);
+/// <c>null</c> — інші походження.
 /// </param>
 /// <param name="ColumnScale">
-/// Column scale (<c>cfg.ColumnDef.Scale</c>): the client shows the number with AT LEAST this many decimal places, like the
-/// grid (U-05); <c>null</c> = no scale set or the column no longer exists.
+/// Масштаб колонки (<c>cfg.ColumnDef.Scale</c>): клієнт показує число з НЕ МЕНШЕ стількома знаками після коми, як
+/// сітка (U-05); <c>null</c> — масштабу не задано або колонки вже немає.
 /// </param>
 /// <param name="RowOrdinal">
-/// ✎ AC-13 / ✎ DOCUX b19: on-screen row number (from 1) — position in the slice order (template rows by <c>RowDef.Ordinal</c>,
-/// then those added by a person by <c>TableRow.Id</c>), like "row N" in the formula line; NOT <c>doc.TableRow.Ordinal</c> (0 for an added one) — so that a row added by a person (without
-/// a template label, key is a GUID) reads "Row N". <c>null</c> = the row no longer exists in <c>doc.TableRow</c> (physically deleted,
-/// period in the archive).
+/// ✎ AC-13 / ✎ DOCUX b19: номер рядка на екрані (від 1) — позиція в порядку зрізу (рядки шаблону за <c>RowDef.Ordinal</c>,
+/// далі додані людиною за <c>TableRow.Id</c>), як «row N» у рядку формули; НЕ <c>doc.TableRow.Ordinal</c> (у доданого — 0) — щоб рядок, доданий людиною (без
+/// мітки шаблону, ключ — GUID), читався «Row N». <c>null</c> — рядка вже немає в <c>doc.TableRow</c> (видалено фізично,
+/// період в архіві).
 /// </param>
 /// <param name="OldValueLabelL10n">
-/// ✎ DOCUX (UI review 27.11): lookup column — the name of the old value's record (as in the cell); <c>null</c> = not a
-/// lookup, empty or the record no longer exists. The raw id is in the value (CSV export — only it).
+/// ✎ DOCUX (огляд UI 27.11): довідникова колонка — назва запису старого значення (як у комірці); <c>null</c> — не
+/// довідник, порожньо або запису вже немає. Сирий id — у значенні (CSV-експорт — лише він).
 /// </param>
 /// <param name="NewValueLabelL10n">Те саме для нового значення.</param>
 /// <param name="TableInstanceId">
@@ -72,10 +72,10 @@ namespace Ecr.Application.Ports;
 /// (<c>CellChangeRowPositions</c>); not sent in the response. <c>null</c> = the row no longer exists (archive, deleted).
 /// </param>
 /// <param name="RowAddedByUser">
-/// ✎ Debts 27.11 (item 5): the row key is not a row of the column's table template (<c>cfg.RowDef</c>, even a deleted one) — the row
-/// was added by a person (dynamic). The client shows "row added by user" when there is neither a label nor an on-screen number
-/// (row deleted, period in the archive), not the technical key (GUID or generated <c>p1-T3_00-0020</c>). A template row
-/// keeps its code; the column no longer exists — <c>false</c> (unknown).
+/// ✎ Борги 27.11 (п. 5): ключ рядка не є рядком шаблону таблиці колонки (<c>cfg.RowDef</c>, і видалений теж) — рядок
+/// додала людина (динамічний). Клієнт показує «рядок, доданий користувачем», коли ні мітки, ні номера на екрані немає
+/// (рядок видалено, період в архіві), а не технічний ключ (GUID чи згенерований <c>p1-T3_00-0020</c>). Рядок шаблону
+/// лишає свій код; колонки вже немає — <c>false</c> (невідомо).
 /// </param>
 public sealed record CellChangeView(
     DateTime ChangedAt,
