@@ -96,10 +96,10 @@ public sealed record ConsistencyLocation(
 /// знахідку закриває той, хто усунув причину, а не той, хто на неї дивиться.
 /// Метод зміни тут з'явився б лише разом із таким сценарієм.
 ///
-/// ⚠ Окремий порт від <see cref="IAuditReader"/>, хоч таблиця й у схемі
-/// <c>aud</c>: аудит відповідає на «хто змінив це число», а тут — «що в даних
-/// зламано». Один інтерфейс на два різні питання означав би, що кожен
-/// споживач тягне за собою половину, якої не питає.
+/// ⚠ A separate port from <see cref="IAuditReader"/>, although the table is in the
+/// <c>aud</c> schema: audit answers "who changed this number", while here it is "what in the data
+/// is broken". One interface for two different questions would mean that every
+/// consumer drags along half that it does not ask for.
 /// </remarks>
 public interface IConsistencyIssueReader
 {
@@ -108,16 +108,16 @@ public interface IConsistencyIssueReader
     /// </summary>
     /// <param name="ruleCode">Фільтр за кодом правила; <c>null</c> — усі.</param>
     /// <param name="openOnly">
-    /// <c>true</c> — лише ще не закриті (<c>ResolvedAt IS NULL</c>).
+    /// <c>true</c> — only those not yet closed (<c>ResolvedAt IS NULL</c>).
     /// </param>
-    /// <param name="severity">Вага 1..3; <c>null</c> — будь-яка.</param>
+    /// <param name="severity">Severity 1..3; <c>null</c> — any.</param>
     /// <param name="query">
-    /// Підрядок, уже обрізаний і непорожній, або <c>null</c>. Шукається в тексті,
-    /// коді правила й ідентифікаторі сутності ЗАПИТОМ, до <c>TOP</c>: постфільтр
-    /// по сторінці дав би хибні курсор і «є ще».
+    /// Substring, already trimmed and non-empty, or <c>null</c>. Searched in the text,
+    /// rule code and entity identifier by the QUERY, before <c>TOP</c>: a post-filter
+    /// over the page would give a wrong cursor and "there is more".
     /// </param>
-    /// <param name="page">Курсорна пагінація.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="page">Cursor pagination.</param>
+    /// <param name="ct">Cancellation token.</param>
     /// <remarks>
     /// ⚠ Порядок — за <c>Id DESC</c>, і курсор іде тим самим напрямком: журнал
     /// читають із кінця («що знайшлося цієї ночі»), а не з початку.
@@ -128,13 +128,13 @@ public interface IConsistencyIssueReader
     /// <summary>
     /// Лічильники знахідок за вагою (усі коди правил) — для смуги показників екрана.
     /// </summary>
-    /// <param name="openOnly"><c>true</c> — лише ще не закриті.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="openOnly"><c>true</c> — only those not yet closed.</param>
+    /// <param name="ct">Cancellation token.</param>
     public Task<ConsistencySummary> ReadSummaryAsync(bool openOnly, CancellationToken ct);
 
     /// <summary>
-    /// Розкладає сутності знахідок на місце в структурі — ПАКЕТНО, не більше одного запиту
-    /// на тип сутності, незалежно від кількості знахідок.
+    /// Resolves finding entities to a location in the structure — IN BATCH, no more than one query
+    /// per entity type, regardless of the number of findings.
     /// </summary>
     /// <param name="entities">
     /// Трійки <c>(EntityType, EntityId, PeriodKey)</c> знахідок однієї сторінки. N1-05: період — ключ партиції

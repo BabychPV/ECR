@@ -4,11 +4,11 @@ using Ecr.Domain.Enums;
 
 namespace Ecr.Application.Ports;
 
-/// <summary>✎ P4: шаблони-джерела прямого посилання (<c>DOCVALUE</c>) і їхні налаштування (<c>cfg.Template</c>).</summary>
+/// <summary>✎ P4: direct-link source templates (<c>DOCVALUE</c>) and their settings (<c>cfg.Template</c>).</summary>
 public interface IDocumentSourceStore
 {
-    /// <summary>Усі джерела із споживачами з графа залежностей.</summary>
-    /// <param name="ct">Токен скасування.</param>
+    /// <summary>All sources with consumers from the dependency graph.</summary>
+    /// <param name="ct">Cancellation token.</param>
     public Task<IReadOnlyList<DocumentSourceView>> ListAsync(CancellationToken ct);
 
     /// <summary>Шаблон-джерело під блокуванням рядка (у транзакції); <c>null</c> — не джерело чи немає.</summary>
@@ -27,19 +27,19 @@ public interface IDocumentSourceStore
     /// <param name="ct">Токен скасування.</param>
     public Task<IReadOnlyList<int>> SourceYearsAsync(int templateId, CancellationToken ct);
 
-    /// <summary>Зберігає зміни.</summary>
-    /// <param name="ct">Токен скасування.</param>
+    /// <summary>Saves changes.</summary>
+    /// <param name="ct">Cancellation token.</param>
     public Task SaveAsync(CancellationToken ct);
 }
 
-/// <summary>Джерело для переліку.</summary>
-/// <param name="TemplateId">Шаблон-джерело.</param>
-/// <param name="TemplateCode">Код шаблону.</param>
-/// <param name="SourceState">Стан-ворота.</param>
-/// <param name="Policy">Політика згоди.</param>
-/// <param name="RecalculateDependents">Ставити перерахунок залежних.</param>
-/// <param name="ConsumerTemplateCodes">Шаблони-споживачі (з графа).</param>
-/// <param name="StateChangedAt">Остання зміна стану, UTC.</param>
+/// <summary>Source for the list.</summary>
+/// <param name="TemplateId">Source template.</param>
+/// <param name="TemplateCode">Template code.</param>
+/// <param name="SourceState">Gate state.</param>
+/// <param name="Policy">Consent policy.</param>
+/// <param name="RecalculateDependents">Queue recalculation of dependents.</param>
+/// <param name="ConsumerTemplateCodes">Consumer templates (from the graph).</param>
+/// <param name="StateChangedAt">Last state change, UTC.</param>
 public sealed record DocumentSourceView(
     int TemplateId,
     string TemplateCode,

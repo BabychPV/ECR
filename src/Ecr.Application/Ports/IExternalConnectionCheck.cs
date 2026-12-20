@@ -3,7 +3,7 @@
 namespace Ecr.Application.Ports;
 
 /// <summary>
-/// Перевірка самого з'єднання з джерелом — без каталогу сутностей (b14 source-test-flert, AC-2).
+/// Check of the connection to a source itself — without the entity catalog (b14 source-test-flert, AC-2).
 /// </summary>
 /// <remarks>
 /// ⚠ Проба з'єднання й далі йде каталогом (<see cref="IExternalDataSource.DiscoverAsync"/>) — тією самою дорогою,

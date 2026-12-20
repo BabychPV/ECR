@@ -1,21 +1,21 @@
 namespace Ecr.Application.Ports;
 
 /// <summary>
-/// Пари «ключ, Id» схованого від читача, згруповані за ключем (документ чи проєкт): документи з ОДНАКОВИМИ межами ділять
-/// один перелік Id.
+/// Pairs "key, Id" of what is hidden from the reader, grouped by key (document or project): documents with IDENTICAL bounds share
+/// one list of Ids.
 /// </summary>
 /// <remarks>
-/// ⚠ b25: учасник бачить кілька колонок, а схованого йому — десятки тисяч на документ; плаский список пар на кожен документ
-/// переліку коштував би мегабайтів на запит. Для споживача — той самий перелік пар.
+/// ⚠ b25: a participant sees a few columns, while tens of thousands are hidden from them per document; a flat list of pairs for every document
+/// of the list would cost megabytes per request. For the consumer — the same list of pairs.
 /// </remarks>
-/// <typeparam name="TKey">Ключ пари.</typeparam>
+/// <typeparam name="TKey">Pair key.</typeparam>
 public sealed class HiddenPairCollection<TKey> : IReadOnlyCollection<(TKey Key, int Id)>
     where TKey : notnull
 {
     private readonly (TKey Key, IReadOnlyList<int> Ids)[] _groups;
 
-    /// <summary>Створює пари; ключі без жодного Id відкидаються.</summary>
-    /// <param name="groups">Ключ і його Id.</param>
+    /// <summary>Creates pairs; keys without any Id are dropped.</summary>
+    /// <param name="groups">Key and its Ids.</param>
     public HiddenPairCollection(IEnumerable<(TKey Key, IReadOnlyList<int> Ids)> groups)
     {
         ArgumentNullException.ThrowIfNull(groups);
@@ -23,7 +23,7 @@ public sealed class HiddenPairCollection<TKey> : IReadOnlyCollection<(TKey Key, 
         Count = _groups.Sum(g => g.Ids.Count);
     }
 
-    /// <summary>Групи: ключ і непорожній перелік Id.</summary>
+    /// <summary>Groups: key and a non-empty list of Ids.</summary>
     public IReadOnlyList<(TKey Key, IReadOnlyList<int> Ids)> Groups => _groups;
 
     /// <inheritdoc />
@@ -37,12 +37,12 @@ public sealed class HiddenPairCollection<TKey> : IReadOnlyCollection<(TKey Key, 
     System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
 }
 
-/// <summary>Ключі пар схованого.</summary>
+/// <summary>Keys of the hidden pairs.</summary>
 public static class HiddenPairKeys
 {
-    /// <summary>Різні ключі переліку пар (без обходу кожної пари, коли вони згруповані).</summary>
-    /// <typeparam name="TKey">Ключ пари.</typeparam>
-    /// <param name="pairs">Пари; <c>null</c> — порожньо.</param>
+    /// <summary>Distinct keys of a list of pairs (without walking every pair when they are grouped).</summary>
+    /// <typeparam name="TKey">Pair key.</typeparam>
+    /// <param name="pairs">Pairs; <c>null</c> = empty.</param>
     public static IEnumerable<TKey> Of<TKey>(IReadOnlyCollection<(TKey Key, int Id)>? pairs)
         where TKey : notnull
         => pairs is HiddenPairCollection<TKey> grouped

@@ -3,7 +3,7 @@ using Ecr.Domain.ValueObjects;
 
 namespace Ecr.Application.Ports;
 
-/// <summary>✎ C-1 / D-475: поточний стан помилок формул (<c>calc.FormulaError</c>).</summary>
+/// <summary>✎ C-1 / D-475: current state of formula errors (<c>calc.FormulaError</c>).</summary>
 public interface IFormulaErrorStore
 {
     /// <summary>Стан комірок екземплярів одного періоду — ОДНИМ запитом; порожній набір — без запиту.</summary>
@@ -18,9 +18,9 @@ public interface IFormulaErrorStore
     /// <paramref name="deletes"/> — видаляються. Видалення — одразу, у транзакції викликача; нові рядки — в контекст
     /// (їх зберігає викликач своїм <c>SaveChanges</c>, як <c>ICalculationIssueStore.ReplaceAsync</c>).
     /// </summary>
-    /// <param name="upserts">Нові стани комірок.</param>
-    /// <param name="deletes">Адреси комірок, стан яких знімається.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="upserts">New cell states.</param>
+    /// <param name="deletes">Addresses of cells whose state is cleared.</param>
+    /// <param name="ct">Cancellation token.</param>
     public Task ApplyAsync(
         IReadOnlyCollection<FormulaErrorRow> upserts, IReadOnlyCollection<CellAddress> deletes, CancellationToken ct);
 
@@ -33,10 +33,10 @@ public interface IFormulaErrorStore
         long documentId, int periodKey, long? sheetCopyId, CancellationToken ct);
 
     /// <summary>
-    /// ⚡ b31 issues-sql: стан кількох періодів ОДНИМ запитом (відповідь «за рік»). Для кожного періоду — той самий перелік і
-    /// порядок, що й <see cref="ListAsync"/>; період без помилок — порожній перелік.
+    /// ⚡ b31 issues-sql: state of several periods in ONE query (the "per year" answer). For each period — the same list and
+    /// order as <see cref="ListAsync"/>; a period without errors — an empty list.
     /// </summary>
-    /// <remarks>Реалізація за замовчуванням — по запиту на період (тестові двійники).</remarks>
+    /// <remarks>The default implementation is one query per period (test doubles).</remarks>
     public async Task<IReadOnlyDictionary<int, IReadOnlyList<FormulaErrorView>>> ListForPeriodsAsync(
         long documentId, IReadOnlyCollection<int> periodKeys, long? sheetCopyId, CancellationToken ct)
     {
@@ -50,12 +50,12 @@ public interface IFormulaErrorStore
     }
 
     /// <summary>
-    /// ✎ B78: назви записів довідника для входів помилки, що є значеннями довідникових колонок («Diesel», а не «37») —
-    /// ОДНИМ запитом. Пара не з довідникової колонки чи невідомий запис — відсутня у відповіді.
+    /// ✎ B78: names of reference entries for the error inputs that are values of reference columns ("Diesel", not "37") —
+    /// in ONE query. A pair not from a reference column or an unknown entry — absent from the response.
     /// </summary>
-    /// <param name="refs">Пари (колонка входу, Id запису довідника).</param>
-    /// <param name="ct">Токен скасування.</param>
-    /// <remarks>Реалізація за замовчуванням (тестові двійники) — без назв: панель показує значення як є.</remarks>
+    /// <param name="refs">Pairs (input column, reference entry Id).</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <remarks>The default implementation (test doubles) — without names: the panel shows the value as is.</remarks>
     public Task<IReadOnlyDictionary<(int ColumnDefId, long EntryId), LocalizedText>> LookupNamesAsync(
         IReadOnlyCollection<(int ColumnDefId, long EntryId)> refs, CancellationToken ct)
         => Task.FromResult<IReadOnlyDictionary<(int ColumnDefId, long EntryId), LocalizedText>>(

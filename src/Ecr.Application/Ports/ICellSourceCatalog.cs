@@ -3,12 +3,12 @@ using Ecr.Application.Documents.CellSources;
 namespace Ecr.Application.Ports;
 
 /// <summary>
-/// ✎ D-603 (крок 5): читання прив'язок комірок до PI й останніх значень PI для доступу, запису й зрізу документа.
+/// ✎ D-603 (step 5): reading cell bindings to PI and the latest PI values for access, writing and the document slice.
 /// </summary>
 /// <remarks>
-/// ⚡ Вимога продуктивності (людина 18.12, тисячі документів): прив'язки версії — з кешу похідних версії (одне читання на
-/// версію за вікно ревізії, таблиця без прив'язок не платить нічого); значення — ОДНИМ запитом на екземпляр × період за
-/// ключем <c>PK_CellSourceValue (TableInstanceId, PeriodKey, BindingId)</c>.
+/// ⚡ Performance requirement (human 18.12, thousands of documents): version bindings come from the version-derived cache (one read per
+/// version per revision window, a table without bindings pays nothing); values — in ONE query per instance × period by
+/// the key <c>PK_CellSourceValue (TableInstanceId, PeriodKey, BindingId)</c>.
 /// </remarks>
 public interface ICellSourceCatalog
 {
@@ -27,9 +27,9 @@ public interface ICellSourceCatalog
         long tableInstanceId, int periodKey, CancellationToken ct);
 
     /// <summary>
-    /// Значення PI прив'язок для повернення комірок до PI — у ПОТОЧНІЙ транзакції, з блокуванням рядків значень до
-    /// коміту (<c>UPDLOCK, HOLDLOCK</c>): згортка синку, що оновлює те саме значення, чекає на коміт повернення й потім
-    /// пише комірку сама (позначки вже немає) — комірка не лишається зі старим числом.
+    /// PI values of bindings for returning cells to PI — in the CURRENT transaction, with the value rows locked until
+    /// the commit (<c>UPDLOCK, HOLDLOCK</c>): a sync collapse that updates the same value waits for the return's commit and then
+    /// writes the cell itself (the mark is already gone) — the cell does not stay with the old number.
     /// </summary>
     /// <param name="tableInstanceId">Екземпляр таблиці.</param>
     /// <param name="periodKey">Ключ періоду.</param>
@@ -44,7 +44,7 @@ public interface ICellSourceCatalog
     /// нова, змінена чи знята прив'язка діє на доступ і зріз одразу, а не через вікно ревізії. Викликають обробники
     /// прив'язок ПІСЛЯ коміту.
     /// </summary>
-    /// <param name="tableDefId">Таблиця прив'язки.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="tableDefId">Binding table.</param>
+    /// <param name="ct">Cancellation token.</param>
     public Task InvalidateTableAsync(int tableDefId, CancellationToken ct);
 }

@@ -11,35 +11,35 @@ using Ecr.Expressions.Parsing;
 namespace Ecr.Application.Ports;
 
 /// <summary>
-/// Рушій виразів. Один парсер на обидва діалекти; NCalc використовується як
-/// обчислювач, а не як парсер нашої мови (D-19, D-20).
-/// Граматика — <see href="02b-expressions.md">02b-expressions.md</see>.
+/// Expression engine. One parser for both dialects; NCalc is used as
+/// an evaluator, not as a parser of our language (D-19, D-20).
+/// Grammar — <see href="02b-expressions.md">02b-expressions.md</see>.
 /// </summary>
 public interface IFormulaEngine
 {
-    /// <summary>Розбирає вираз. Помилка синтаксису — результат, а не виняток.</summary>
+    /// <summary>Parses an expression. A syntax error is a result, not an exception.</summary>
     public ParseResult Parse(string expression, ExpressionDialect dialect);
 
     /// <summary>
-    /// Витягує залежності виразу. Діапазони рядків розкриваються в явний список
-    /// <c>RowKey</c> на момент <c>Publish</c> — у рантаймі діапазонів не існує (B03 §4).
+    /// Extracts the expression's dependencies. Row ranges are expanded into an explicit list of
+    /// <c>RowKey</c> at <c>Publish</c> time — ranges do not exist at runtime (B03 §4).
     /// </summary>
     /// <remarks>
-    /// ⛔ Знімок приходить ПАРАМЕТРОМ, а не з кешу метаданих (<c>H-3</c>,
-    /// директива №06 §1). Доти метод діставав його сам через
-    /// <c>ITemplateStructure.Get</c> — і саме тому ним не міг скористатися
-    /// ніхто: і редактор виразів, і публікація працюють над **чернеткою**,
-    /// якої в кеші немає за побудовою. Обидва будували знімок із графа
-    /// сутностей і йшли повз порт, тобто тримали по власній копії обходу
-    /// AST — а дві копії відповіді на питання «від чого залежить формула»
-    /// розходяться на першій правці.
+    /// ⛔ The snapshot arrives as a PARAMETER, not from the metadata cache (<c>H-3</c>,
+    /// directive No. 06 §1). Until then the method fetched it itself via
+    /// <c>ITemplateStructure.Get</c> — and that is exactly why nobody could use it:
+    /// both the expression editor and publishing work on a **draft**,
+    /// which by construction is not in the cache. Both built the snapshot from the entity
+    /// graph and bypassed the port, i.e. each kept its own copy of the AST walk —
+    /// and two copies of the answer to "what does the formula depend on"
+    /// diverge at the first edit.
     ///
-    /// ⚠ Друга причина — чистота <c>Ecr.Expressions</c> (<c>B03</c> §2):
-    /// збірка має лишатися лексером, парсером, AST і компілятором із
-    /// залежностями BCL + NCalc. Звертання до кешу метаданих із фасада над
-    /// нею цю межу стирало.
+    /// ⚠ The second reason is the purity of <c>Ecr.Expressions</c> (<c>B03</c> §2):
+    /// the assembly must remain a lexer, parser, AST and compiler with
+    /// BCL + NCalc dependencies. Access to the metadata cache from a facade over
+    /// it erased this boundary.
     /// </remarks>
-    /// <param name="expression">Розібраний вираз.</param>
+    /// <param name="expression">Parsed expression.</param>
     /// <param name="snapshot">
     /// Знімок структури версії, у межах якої резолвляться посилання на комірки;
     /// <c>null</c> — структури немає. ⚠ Це не «полегшений режим»: у діалекті
@@ -47,22 +47,22 @@ public interface IFormulaEngine
     /// тож резолвити нічого, а залежності між формулами <c>!Code</c> видно і
     /// без структури.
     /// </param>
-    /// <param name="context">Місце формули: таблиця, рядок, колонка.</param>
-    /// <returns>Залежності і зауваження, здобуті тим самим обходом.</returns>
+    /// <param name="context">Formula location: table, row, column.</param>
+    /// <returns>Dependencies and remarks obtained by the same walk.</returns>
     public DependencyExtraction ExtractDependencies(
         ParsedExpression expression, TemplateVersionSnapshot? snapshot, DependencyContext context);
 
-    /// <summary>Обчислює вираз.</summary>
-    /// <param name="expression">Розібраний вираз.</param>
-    /// <param name="context">Джерело значень.</param>
+    /// <summary>Evaluates an expression.</summary>
+    /// <param name="expression">Parsed expression.</param>
+    /// <param name="context">Source of values.</param>
     /// <param name="mode">
-    /// Арифметичний режим версії (<c>ФВ-9.9</c>).
+    /// Arithmetic mode of the version (<c>FR-9.9</c>).
     /// </param>
     /// <remarks>
-    /// ⛔ Режим — **параметр виклику**, а не стан рушія: рушій один на
-    /// застосунок, і прогони різних версій ідуть одночасно. Поле режиму
-    /// означало б, що <c>Legacy</c>-прогін здатен посеред виразу почати
-    /// рахувати в <c>decimal</c>, бо сусідній потік перемкнув режим.
+    /// ⛔ The mode is a **call parameter**, not engine state: there is one engine per
+    /// application, and runs of different versions go simultaneously. A mode field
+    /// would mean that a <c>Legacy</c> run could start computing in <c>decimal</c>
+    /// in the middle of an expression because a neighbouring thread switched the mode.
     ///
     /// ⚠ Умовчання — <c>Strict</c>, і це не рішення про методології, а
     /// збереження чинної поведінки двох інших викликачів
@@ -77,30 +77,30 @@ public interface IFormulaEngine
         Domain.Enums.NumericMode mode = Domain.Enums.NumericMode.Strict);
 
     /// <summary>
-    /// Топологічний порядок обчислення. Цикл повертається як помилка публікації,
-    /// а не як тихо неправильне число (ФВ-9.4).
+    /// Topological evaluation order. A cycle is returned as a publish error,
+    /// not as a silently wrong number (FR-9.4).
     /// </summary>
     public OrderingResult BuildEvaluationOrder(IReadOnlyList<FormulaNode> nodes);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Типи, яких у пакеті не було (Q-014). Чернетка на затвердження.
-// Оголошені поруч із портом — за конвенцією самого пакета (пор. IBackgroundJobScheduler.cs,
-// де в тому самому файлі живуть IBackgroundJob, IJobProgress і JobStatus).
+// Types that were not in the package (Q-014). A draft for approval.
+// Declared next to the port — by the package's own convention (cf. IBackgroundJobScheduler.cs,
+// where IBackgroundJob, IJobProgress and JobStatus live in the same file).
 // ─────────────────────────────────────────────────────────────────────────────
 
 /// <summary>
-/// Розкрита залежність формули — контрактна проєкція <c>cfg.FormulaDependency</c>.
+/// Expanded formula dependency — a contract projection of <c>cfg.FormulaDependency</c>.
 /// </summary>
 /// <remarks>
-/// ⚠ <b>Q-014, обґрунтування — тверде.</b> Поля дослівно повторюють колонки
-/// <c>cfg.FormulaDependency</c> (`02a-db-schema.md` рядок 401) і тип
-/// <c>Ecr.Expressions.Binding.ExtractedDependency</c> з `05d`, а
-/// <c>FormulaEngine.ExtractDependencies</c> у своєму <c>TODO</c> прямо каже
-/// «делегувати dependencyExtractor і <b>спроєктувати в контрактний тип</b>».
-/// Колонки <c>Id</c>, <c>SourceKind</c>, <c>FormulaDefId</c>, <c>BindingId</c>
-/// сюди не входять: їх проставляє той, хто зберігає залежність, а не той, хто
-/// її витягує з виразу.
+/// ⚠ <b>Q-014, rationale — solid.</b> The fields literally repeat the columns of
+/// <c>cfg.FormulaDependency</c> (`02a-db-schema.md` line 401) and the type
+/// <c>Ecr.Expressions.Binding.ExtractedDependency</c> from `05d`, and
+/// <c>FormulaEngine.ExtractDependencies</c> in its <c>TODO</c> says directly
+/// "delegate to dependencyExtractor and <b>project into the contract type</b>".
+/// The columns <c>Id</c>, <c>SourceKind</c>, <c>FormulaDefId</c>, <c>BindingId</c>
+/// are not included here: they are set by whoever stores the dependency, not by whoever
+/// extracts it from the expression.
 /// </remarks>
 /// <param name="DependsOnKind">0 Cell, 1 Header, 2 Registry, 3 CrossPeriod, 4 CrossProject, 5 CrossPeriodAbsolute (<c>[Period:#k]</c>, k у <c>PeriodOffset</c>).</param>
 /// <param name="TableDefId">Таблиця, на яку вказує залежність.</param>
@@ -108,7 +108,7 @@ public interface IFormulaEngine
 /// <param name="ColumnDefId">Колонка.</param>
 /// <param name="FilterJson">Предикат для <c>RowMode = Dynamic</c>.</param>
 /// <param name="PeriodOffset"><c>[Period:-1]</c> → −1.</param>
-/// <param name="SortOrder">Позиція в розкритому діапазоні.</param>
+/// <param name="SortOrder">Position in the expanded range.</param>
 public sealed record FormulaDependencyRef(
     byte DependsOnKind,
     int? TableDefId,
@@ -123,19 +123,19 @@ public sealed record FormulaDependencyRef(
     /// залежність іншого виду.
     /// </summary>
     /// <remarks>
-    /// ⛔ Розпаковування живе ТУТ, в одному місці, бо кодування неочевидне:
-    /// <c>cfg.FormulaDependency</c> не має колонки під ім'я символу, тож обхід
-    /// AST кладе його в <see cref="RowKey"/> при порожньому
-    /// <see cref="TableDefId"/>. Повторити цю здогадку на боці викликача
-    /// означало б, що зміна кодування мовчки зіпсує граф обчислення: посилання
-    /// на комірку завжди має таблицю, а <c>!Code</c> — ніколи.
+    /// ⛔ Unpacking lives HERE, in one place, because the encoding is non-obvious:
+    /// <c>cfg.FormulaDependency</c> has no column for the symbol name, so the AST
+    /// walk puts it into <see cref="RowKey"/> with an empty
+    /// <see cref="TableDefId"/>. Repeating this guess on the caller's side
+    /// would mean that a change of encoding silently corrupts the evaluation graph: a reference
+    /// to a cell always has a table, and <c>!Code</c> never does.
     /// </remarks>
     public string? FormulaCode
         => DependsOnKind == DependencyExtractor.KindCell && TableDefId is null ? RowKey : null;
 }
 
 /// <summary>
-/// Результат витягування: залежності і зауваження, здобуті одним обходом.
+/// Extraction result: dependencies and remarks obtained in one walk.
 /// </summary>
 /// <remarks>
 /// ⛔ Зауваження повертаються РАЗОМ із залежностями, а не збираються окремою
@@ -145,21 +145,21 @@ public sealed record FormulaDependencyRef(
 /// зауважень, які розходяться, — а на цьому тримається <c>ФВ-9.15a</c>:
 /// редактор каже те саме, що публікація, і на тих самих позиціях.
 /// </remarks>
-/// <param name="Dependencies">Розкриті залежності виразу.</param>
-/// <param name="Diagnostics">Що не резолвилося; порожньо — усе резолвилося.</param>
+/// <param name="Dependencies">Expanded dependencies of the expression.</param>
+/// <param name="Diagnostics">What was not resolved; empty — everything was resolved.</param>
 public sealed record DependencyExtraction(
     IReadOnlyList<FormulaDependencyRef> Dependencies,
     IReadOnlyList<ExpressionDiagnostic> Diagnostics);
 
 /// <summary>
-/// Контекст витягування залежностей: те, чого немає в самому виразі, але без
-/// чого скорочені форми посилань не резолвляться (02b §3.1).
+/// Dependency extraction context: what is not in the expression itself, but without
+/// which shortened reference forms are not resolved (02b §3.1).
 /// </summary>
 /// <remarks>
-/// ⚠ <b>Q-014, обґрунтування — тверде.</b> Поля дослівно повторюють параметри
+/// ⚠ <b>Q-014, rationale — solid.</b> The fields literally repeat the parameters of
 /// <c>DependencyExtractor.Extract(AstNode, int currentTableDefId,
-/// string? currentRowKey, …, int? currentColumnDefId)</c> і
-/// <c>ReferenceResolver.Resolve(...)</c> з `05d`.
+/// string? currentRowKey, …, int? currentColumnDefId)</c> and
+/// <c>ReferenceResolver.Resolve(...)</c> from `05d`.
 ///
 /// ⚠ Поля <c>TemplateVersionId</c> тут БІЛЬШЕ НЕМАЄ (<c>H-3</c>). Воно існувало
 /// рівно заради того, щоб порт сам дістав знімок із кешу; тепер знімок
@@ -178,27 +178,27 @@ public sealed record DependencyContext(
     int? CurrentColumnDefId);
 
 /// <summary>
-/// Вузол графа обчислення для <see cref="IFormulaEngine.BuildEvaluationOrder"/> —
-/// контрактна проєкція <c>cfg.FormulaDef</c>.
+/// Evaluation graph node for <see cref="IFormulaEngine.BuildEvaluationOrder"/> —
+/// contract projection of <c>cfg.FormulaDef</c>.
 /// </summary>
 /// <remarks>
-/// ⚠ <b>Q-014, обґрунтування — тверде</b> (спершу було «слабке»; уточнено за
-/// схемою після рев'ю Етапу 0). Поля відповідають колонкам
-/// <c>cfg.FormulaDef</c> (<c>02a</c> рядок 374): формула ідентифікується
-/// <c>Id</c>, прив'язана до <c>TableDefId</c>, а її <c>Scope</c> визначає,
-/// котре з <c>ColumnDefId</c>/<c>RowDefId</c> заповнене — це закріплено
-/// перевіркою <c>CK_Formula_Scope</c>. Саме тому вузол оперує
-/// <c>RowDefId</c>, а не <c>RowKey</c>: формула належить <b>визначенню</b>
-/// рядка, а не його ключу.
-/// Результат сортування лягає в <c>cfg.FormulaDef.EvaluationOrder</c> — воно
-/// «обчислюється при <c>Publish</c>, не в рантаймі» (ФВ-9.4).
+/// ⚠ <b>Q-014, rationale — solid</b> (first it was "weak"; refined against
+/// the schema after the Stage 0 review). The fields correspond to the columns of
+/// <c>cfg.FormulaDef</c> (<c>02a</c> line 374): a formula is identified by
+/// <c>Id</c>, bound to <c>TableDefId</c>, and its <c>Scope</c> determines
+/// which of <c>ColumnDefId</c>/<c>RowDefId</c> is filled — this is enforced
+/// by the <c>CK_Formula_Scope</c> check. That is why the node operates on
+/// <c>RowDefId</c>, not <c>RowKey</c>: a formula belongs to the row <b>definition</b>,
+/// not to its key.
+/// The sort result goes into <c>cfg.FormulaDef.EvaluationOrder</c> — it is
+/// "computed at <c>Publish</c>, not at runtime" (FR-9.4).
 /// </remarks>
-/// <param name="FormulaDefId">Ідентифікатор формули — він же вузол графа.</param>
-/// <param name="TableDefId">Таблиця, якій належить формула.</param>
-/// <param name="Scope">Рівень: колонка, рядок або комірка.</param>
-/// <param name="ColumnDefId">Колонка; заповнена для <c>Column</c> і <c>Cell</c>.</param>
-/// <param name="RowDefId">Рядок; заповнений для <c>Row</c> і <c>Cell</c>.</param>
-/// <param name="DependsOnFormulaDefIds">Формули, від яких залежить ця.</param>
+/// <param name="FormulaDefId">Formula identifier — also the graph node.</param>
+/// <param name="TableDefId">Table the formula belongs to.</param>
+/// <param name="Scope">Level: column, row or cell.</param>
+/// <param name="ColumnDefId">Column; filled for <c>Column</c> and <c>Cell</c>.</param>
+/// <param name="RowDefId">Row; filled for <c>Row</c> and <c>Cell</c>.</param>
+/// <param name="DependsOnFormulaDefIds">Formulas this one depends on.</param>
 public sealed record FormulaNode(
     int FormulaDefId,
     int TableDefId,

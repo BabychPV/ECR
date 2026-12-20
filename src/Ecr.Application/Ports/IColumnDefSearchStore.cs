@@ -4,8 +4,8 @@ using Ecr.Domain.ValueObjects;
 namespace Ecr.Application.Ports;
 
 /// <summary>
-/// Одна знахідка пошуку колонки (директива "пошук колонки за назвою
-/// замість голого ColumnDefId").
+/// One result of a column search (the directive "search a column by name
+/// instead of a bare ColumnDefId").
 /// </summary>
 /// <param name="Id">Ідентифікатор колонки — те саме значення, що йде у
 /// <c>ColumnDefId</c> обов'язкових вхідних колонок і прив'язок методології.</param>
@@ -28,18 +28,18 @@ public sealed record ColumnDefSearchResult(
     int TemplateVersionId);
 
 /// <summary>
-/// Пошук колонок за назвою чи кодом — поза межами однієї таблиці (директива
-/// "пошук колонки за назвою замість голого ColumnDefId").
+/// Search of columns by name or code — beyond a single table (the directive
+/// "search a column by name instead of a bare ColumnDefId").
 /// </summary>
 /// <remarks>
-/// ⛔ З'явився тому, що <c>MethodologyRequiredInputsPanel</c> і
-/// <c>MethodologyBindingsPanel</c> приймали <c>ColumnDefId</c> голим числом
-/// у <c>NumberInput</c> — адміністратор мав пам'ятати внутрішній ідентифікатор
-/// напам'ять, на відміну від решти полів методології (наприклад, вибір
-/// одиниці виміру в Constants — searchable). Прив'язка методології не
-/// прив'язана до ОДНІЄЇ таблиці (<c>TableDefId</c> виводиться із самої
-/// колонки — <c>SaveCalculationBindingHandler</c>), тому пошук — наскрізний
-/// по всіх версіях шаблонів, а не по одній таблиці.
+/// ⛔ It appeared because <c>MethodologyRequiredInputsPanel</c> and
+/// <c>MethodologyBindingsPanel</c> accepted <c>ColumnDefId</c> as a bare number
+/// in a <c>NumberInput</c> — the administrator had to remember the internal identifier
+/// by heart, unlike the other methodology fields (for example, choosing a
+/// unit of measure in Constants — searchable). A methodology binding is not
+/// tied to ONE table (<c>TableDefId</c> is derived from the column
+/// itself — <c>SaveCalculationBindingHandler</c>), so the search is cross-cutting
+/// across all template versions, not within one table.
 /// </remarks>
 public interface IColumnDefSearchStore
 {

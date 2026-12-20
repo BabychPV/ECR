@@ -4,33 +4,33 @@ using Ecr.Domain.Entities.Configuration;
 namespace Ecr.Application.Ports;
 
 /// <summary>
-/// Прив'язки результатів методології до колонок документа
+/// Bindings of methodology results to document columns
 /// (<c>cfg.CalculationBinding</c>, <c>D-69</c>).
 /// </summary>
 /// <remarks>
-/// ⛔ Порт окремий від <see cref="IMethodologyDraftStore"/> навмисно, і межа тут
-/// не за зручністю, а за ВЛАСНИКОМ. Усе, що вміє той порт, належить ВЕРСІЇ
-/// методології і живе в схемі <c>calc</c>; прив'язка належить ШАБЛОНУ — вона
-/// посилається на <c>cfg.ColumnDef</c>, переживає всі версії методології
-/// одразу (ключ <c>MethodologyId</c>, не <c>MethodologyVersionId</c>) і
-/// клонуванням версії не копіюється взагалі.
+/// ⛔ The port is separate from <see cref="IMethodologyDraftStore"/> on purpose, and the boundary here
+/// is not for convenience but by OWNER. Everything that port can do belongs to the methodology VERSION
+/// and lives in the <c>calc</c> schema; a binding belongs to the TEMPLATE — it
+/// references <c>cfg.ColumnDef</c>, survives all methodology versions
+/// at once (key <c>MethodologyId</c>, not <c>MethodologyVersionId</c>) and
+/// is not copied at all when a version is cloned.
 ///
-/// ⛔ Без цього порту прив'язку не створювало НІЩО — ні обробник, ні тест, —
-/// і <c>RecalculationJob.BindingsAsync</c> тихо повертав порожній перелік:
-/// перерахунок документа завершувався успіхом, не порахувавши жодного числа
-/// (директива №09, <c>W6</c> §3).
+/// ⛔ Without this port NOTHING created a binding — neither a handler nor a test —
+/// and <c>RecalculationJob.BindingsAsync</c> quietly returned an empty list:
+/// a document recalculation finished successfully without computing a single number
+/// (directive No. 09, <c>W6</c> §3).
 /// </remarks>
 public interface ICalculationBindingStore
 {
     /// <summary>
-    /// Прив'язка за своєю адресою — трійкою <c>UQ_CalculationBinding</c>;
-    /// відстежувана, <c>null</c> — такої ще немає.
+    /// Binding by its own address — the triple <c>UQ_CalculationBinding</c>;
+    /// tracked, <c>null</c> — there is none yet.
     /// </summary>
-    /// <param name="columnDefId">Колонка-приймач.</param>
-    /// <param name="methodologyId">Методологія-джерело.</param>
-    /// <param name="outputCode">Який саме вихід методології.</param>
-    /// <param name="ct">Токен скасування.</param>
-    /// <returns>Прив'язка або <c>null</c>.</returns>
+    /// <param name="columnDefId">Receiver column.</param>
+    /// <param name="methodologyId">Source methodology.</param>
+    /// <param name="outputCode">Exactly which methodology output.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Binding or <c>null</c>.</returns>
     public Task<CalculationBinding?> FindAsync(
         int columnDefId, int methodologyId, string outputCode, CancellationToken ct);
 
@@ -39,8 +39,8 @@ public interface ICalculationBindingStore
     /// <param name="ct">Токен скасування.</param>
     /// <returns>Прив'язки в порядку колонки й коду виходу.</returns>
     /// <remarks>
-    /// ⚠ Вимкнені теж: невидима в редакторі прив'язка — це та сама відповідь
-    /// «розрахунок нічого не дав», яку неможливо пояснити.
+    /// ⚠ Disabled ones too: a binding invisible in the editor is the same answer
+    /// "the calculation gave nothing" that cannot be explained.
     /// </remarks>
     public Task<IReadOnlyList<CalculationBinding>> ListAsync(
         int methodologyId, CancellationToken ct);
@@ -53,11 +53,11 @@ public interface ICalculationBindingStore
     /// <param name="ct">Токен скасування.</param>
     /// <returns>Таблиця, код і тип колонки — або <c>null</c>.</returns>
     /// <remarks>
-    /// ⛔ <c>TableDefId</c> прив'язки НЕ приймається ззовні, а виводиться тут.
-    /// Обидва поля вже є в рядку, і розійтися вони можуть лише мовчки:
-    /// <c>RecalculationJob.BindingsAsync</c> шукає екземпляри таблиці за
-    /// <c>TableDefId</c>, а значення кладе в колонку — прив'язка з чужим
-    /// <c>TableDefId</c> просто не спрацювала б, не давши жодної помилки.
+    /// ⛔ The binding's <c>TableDefId</c> is NOT accepted from outside, it is derived here.
+    /// Both fields are already in the row, and they can diverge only silently:
+    /// <c>RecalculationJob.BindingsAsync</c> looks up table instances by
+    /// <c>TableDefId</c> and puts the value into the column — a binding with a foreign
+    /// <c>TableDefId</c> simply would not work, with no error.
     ///
     /// ⚠ Метод віддає РЯДОК, а не самий <c>TableDefId</c> (як робив
     /// <c>FindTableOfColumnAsync</c> до <c>ECR-TMPL-4227</c>): тип колонки
@@ -71,17 +71,17 @@ public interface ICalculationBindingStore
     /// «аргумент методології відповідає колонці таблиці, до якої вона
     /// прив'язана» (<c>ECR-CALC-0438</c>).
     /// </summary>
-    /// <param name="tableDefIds">Таблиці, чиї колонки цікавлять.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="tableDefIds">Tables whose columns are of interest.</param>
+    /// <param name="ct">Cancellation token.</param>
     /// <returns>
-    /// <c>TableDefId</c> → коди його НЕ видалених колонок; таблиця без жодної
-    /// колонки в результаті не з'являється взагалі.
+    /// <c>TableDefId</c> → codes of its NOT deleted columns; a table without any
+    /// column does not appear in the result at all.
     /// </returns>
     /// <remarks>
-    /// ⚠ Видалені колонки виключені з тієї самої причини, що й у
+    /// ⚠ Deleted columns are excluded for the same reason as in
     /// <see cref="FindColumnAsync"/>: <c>CalculationInputBuilder</c>
-    /// будує аргументи з живого знімка структури, і м'яко видалену колонку
-    /// туди не візьме.
+    /// builds arguments from a live structure snapshot, and a soft-deleted column
+    /// will not be taken there.
     /// </remarks>
     public Task<IReadOnlyDictionary<int, IReadOnlyList<string>>> ListColumnCodesAsync(
         IReadOnlyCollection<int> tableDefIds, CancellationToken ct);
@@ -91,18 +91,18 @@ public interface ICalculationBindingStore
     /// «живої» версії шаблону — ОСТАННЬОЇ опублікованої (<c>Status = Published</c>; чернетки й
     /// <c>Deprecated</c> не рахуються) версії того самого шаблону (D-400).
     /// </summary>
-    /// <param name="tableDefIds">Таблиці прив'язок методології (усі версії шаблону, клон копіює прив'язки).</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="tableDefIds">Tables of the methodology bindings (all template versions, a clone copies the bindings).</param>
+    /// <param name="ct">Cancellation token.</param>
     /// <returns>
     /// Підмножина <paramref name="tableDefIds"/> для звірки. Для кожного шаблону: якщо серед його таблиць є
     /// таблиця найновішої опублікованої версії — лише такі; інакше (прив'язок на живій версії немає) — усі таблиці
     /// цього шаблону, як і до D-400.
     /// </returns>
     /// <remarks>
-    /// ⚠ Колонка, додана лише в нову версію шаблону, відсутня в TableDef старих версій (вони структурно
-    /// незмінні), а клон копіює прив'язки і видалити їх API немає: без цього фільтра новий аргумент блокувався
-    /// б назавжди. Ціна — документи на старших версіях такий аргумент не отримають (<c>#ARG</c>) — це
-    /// наслідок D-400, а не помилка.
+    /// ⚠ A column added only in a new template version is absent from the TableDef of old versions (they are structurally
+    /// immutable), while a clone copies the bindings and there is no API to delete them: without this filter a new argument would be blocked
+    /// forever. The price — documents on older versions will not receive such an argument (<c>#ARG</c>) — this is
+    /// a consequence of D-400, not an error.
     /// </remarks>
     public Task<IReadOnlyList<int>> ListLiveTableDefIdsAsync(
         IReadOnlyCollection<int> tableDefIds, CancellationToken ct);
@@ -111,32 +111,32 @@ public interface ICalculationBindingStore
     /// Код колонки → код довідника, на який вона вказує (<c>Lookup</c>), у названих таблицях — для
     /// типізації аргументів <c>@Col</c> у перевірках довідників публікації (RC14, L2-4/P3).
     /// </summary>
-    /// <param name="tableDefIds">Таблиці прив'язки методології.</param>
-    /// <param name="ct">Токен скасування.</param>
-    /// <returns>Лише однозначні відповіді: код, що веде на різні довідники в різних таблицях, пропущено.</returns>
+    /// <param name="tableDefIds">Tables of the methodology binding.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Only unambiguous answers: a code that leads to different registries in different tables is skipped.</returns>
     public Task<IReadOnlyDictionary<string, string>> ListLookupRegistryCodesAsync(
         IReadOnlyCollection<int> tableDefIds, CancellationToken ct);
 
     /// <summary>
-    /// Колонки ВЕРСІЇ шаблону, до яких прив'язаний активний вихід методології —
-    /// для публікаційної перевірки «обчислювана колонка має джерело»
+    /// Columns of a template VERSION to which an active methodology output is bound —
+    /// for the publication check "a computed column has a source"
     /// (<c>ECR-TMPL-4226</c>).
     /// </summary>
-    /// <param name="templateVersionId">Версія, що публікується.</param>
-    /// <param name="ct">Токен скасування.</param>
-    /// <returns>Ідентифікатори колонок; порожня множина — прив'язок немає.</returns>
+    /// <param name="templateVersionId">Version being published.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Column identifiers; an empty set — there are no bindings.</returns>
     /// <remarks>
-    /// ⛔ Питання ставиться саме ВЕРСІЇ, а не методології: публікація не знає
-    /// наперед, які методології хтось прив'язав до її колонок, і перебирати їх
-    /// через <see cref="ListAsync"/> означало б спершу дізнатися перелік
-    /// методологій — якого нізвідки взяти.
+    /// ⛔ The question is asked of the VERSION, not of the methodology: publication does not know
+    /// in advance which methodologies someone bound to its columns, and enumerating them
+    /// through <see cref="ListAsync"/> would mean first learning the list of
+    /// methodologies — which there is nowhere to get.
     ///
     /// ⚠ Лише <c>IsActive</c>: вимкнена прив'язка нічого не рахує
     /// (<c>RecalculationJob</c> її не бере), тож для колонки вона — не джерело.
     ///
-    /// ⚠ <c>cfg.CalculationBinding</c> не має власного <c>TemplateVersionId</c>:
-    /// версія дістається через <c>ColumnDef → TableDef → SheetDef</c> — так
-    /// само, як для <c>cfg.TableRelationDef</c>.
+    /// ⚠ <c>cfg.CalculationBinding</c> has no <c>TemplateVersionId</c> of its own:
+    /// the version is reached via <c>ColumnDef → TableDef → SheetDef</c> — the same way
+    /// as for <c>cfg.TableRelationDef</c>.
     /// </remarks>
     public Task<IReadOnlySet<int>> ListBoundColumnIdsAsync(
         int templateVersionId, CancellationToken ct);
@@ -145,15 +145,15 @@ public interface ICalculationBindingStore
     /// Активні прив'язки колонок ВЕРСІЇ шаблону до методологій, що не мають жодної
     /// опублікованої версії — для публікаційної перевірки (D-R2, <c>ECR-CALC-0422</c>).
     /// </summary>
-    /// <param name="templateVersionId">Версія, що публікується.</param>
-    /// <param name="ct">Токен скасування.</param>
-    /// <returns>Прив'язки-порушники; порожній перелік — усе гаразд.</returns>
+    /// <param name="templateVersionId">Version being published.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Offending bindings; an empty list — all is well.</returns>
     /// <remarks>
     /// ⛔ Така прив'язка валить ВЕСЬ перерахунок документа
     /// (<c>MethodologyResolver.ResolveVersionAsync</c>: «bound to a table but has no
-    /// published version»), разом з методологіями, що опубліковані. Лише активні:
-    /// вимкнена прив'язка нічого не рахує (<c>RecalculationJob</c> її не бере), тож
-    /// вимкнення — спосіб зняти відмову. Видалені колонки не рахуються.
+    /// published version"), together with methodologies that are published. Only active ones:
+    /// a disabled binding calculates nothing (<c>RecalculationJob</c> does not take it), so
+    /// disabling is a way to remove the refusal. Deleted columns do not count.
     /// </remarks>
     public Task<IReadOnlyList<UnpublishedMethodologyBinding>> ListBindingsToUnpublishedMethodologiesAsync(
         int templateVersionId, CancellationToken ct);
@@ -162,25 +162,25 @@ public interface ICalculationBindingStore
     /// Код виходу методології → масштаб колонки, у яку цей вихід потрапляє
     /// (<c>cfg.ColumnDef.Scale</c>).
     /// </summary>
-    /// <param name="methodologyId">Методологія.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="methodologyId">Methodology.</param>
+    /// <param name="ct">Cancellation token.</param>
     /// <returns>
     /// Коди активно прив'язаних виходів; значення <c>null</c> — колонка
     /// масштабу не оголошує. Виходу без жодної активної прив'язки в результаті
     /// немає взагалі.
     /// </returns>
     /// <remarks>
-    /// ⚠ Питання ставиться саме сховищу, а не знімку метаданих: скільки знаків
-    /// несе результат — це конфігурація колонки-приймача (рішення людини
-    /// 2026-09-20), а зв'язок «вихід → колонка» живе лише в
-    /// <c>cfg.CalculationBinding</c>, якого в <c>TemplateVersionSnapshot</c>
-    /// немає.
+    /// ⚠ The question is asked of the store, not of the metadata snapshot: how many decimal places
+    /// a result carries is the configuration of the receiver column (human decision
+    /// 2026-09-20), and the "output → column" link lives only in
+    /// <c>cfg.CalculationBinding</c>, which <c>TemplateVersionSnapshot</c>
+    /// does not have.
     ///
-    /// ⛔ Один вихід може бути прив'язаний до КІЛЬКОХ колонок (різні таблиці,
-    /// різні шаблони). Округлювати за найвужчою з них означало б, що колонка з
-    /// двома знаками мовчки ріже число і для тієї, яка просила шістнадцять, —
-    /// тому береться найширший масштаб, а колонка без оголошеного масштабу
-    /// (тобто «усі знаки») перемагає будь-яке число.
+    /// ⛔ One output can be bound to SEVERAL columns (different tables,
+    /// different templates). Rounding by the narrowest of them would mean that a column with
+    /// two decimal places silently cuts the number for the one that asked for sixteen —
+    /// so the widest scale is taken, and a column without a declared scale
+    /// (that is, "all digits") wins over any number.
     /// </remarks>
     public Task<IReadOnlyDictionary<string, byte?>> ListOutputScalesAsync(
         int methodologyId, CancellationToken ct);
@@ -189,10 +189,10 @@ public interface ICalculationBindingStore
     /// Код і назва кожної з названих таблиць — щоб перелік прив'язок показував
     /// таблицю людською назвою, а не сирим <c>TableDefId</c>.
     /// </summary>
-    /// <param name="tableDefIds">Таблиці прив'язок.</param>
-    /// <param name="ct">Токен скасування.</param>
-    /// <returns><c>TableDefId</c> → код і назва; невідомої таблиці немає в результаті.</returns>
-    /// <remarks>Один запит на весь перелік, не по запиту на прив'язку.</remarks>
+    /// <param name="tableDefIds">Tables of the bindings.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns><c>TableDefId</c> → code and name; an unknown table is absent from the result.</returns>
+    /// <remarks>One query for the whole list, not a query per binding.</remarks>
     public Task<IReadOnlyDictionary<int, BoundTableName>> ListTableNamesAsync(
         IReadOnlyCollection<int> tableDefIds, CancellationToken ct);
 
@@ -200,11 +200,11 @@ public interface ICalculationBindingStore
     /// ✎ fx-live-leftovers-2 (AC-2): назви колонок названих таблиць за кодом — щоб «Read by the script» показував назву
     /// колонки, а не код <c>Land_Measure_…</c>. Код у кількох таблицях (версії шаблону) — назва таблиці з більшим Id.
     /// </summary>
-    /// <param name="tableDefIds">Таблиці прив'язок методології.</param>
-    /// <param name="columnCodes">Коди колонок, які потрібні.</param>
-    /// <param name="ct">Токен скасування.</param>
-    /// <returns>Код колонки (без урахування регістру) → назва; невідомого коду немає в результаті.</returns>
-    /// <remarks>Типова реалізація (тестові заглушки) — порожньо: перелік показує код, як доти.</remarks>
+    /// <param name="tableDefIds">Tables of the methodology bindings.</param>
+    /// <param name="columnCodes">Column codes that are needed.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Column code (case-insensitive) → name; an unknown code is absent from the result.</returns>
+    /// <remarks>Default implementation (test stubs) — empty: the list shows the code, as before.</remarks>
     public Task<IReadOnlyDictionary<string, Ecr.Domain.ValueObjects.LocalizedText>> ListColumnNamesAsync(
         IReadOnlyCollection<int> tableDefIds, IReadOnlyCollection<string> columnCodes, CancellationToken ct)
         => Task.FromResult<IReadOnlyDictionary<string, Ecr.Domain.ValueObjects.LocalizedText>>(
@@ -214,57 +214,57 @@ public interface ICalculationBindingStore
     /// Довідники <c>Lookup</c>-колонок таблиць, до яких методологію прив'язано (активно чи ні), —
     /// звідки беруться записи аргументів <c>@Arg</c> (аудит L7-06).
     /// </summary>
-    /// <param name="methodologyId">Методологія.</param>
-    /// <param name="ct">Токен скасування.</param>
-    /// <returns>Ідентифікатори довідників без повторів; порожньо — підстановок немає.</returns>
+    /// <param name="methodologyId">Methodology.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Registry identifiers without repeats; empty — there are no substitutions.</returns>
     /// <remarks>
-    /// ⛔ <c>REGFIELD(@Stream, 'NAME')</c> коду довідника літералом не має: без цього
-    /// переліку знімок прив'язки його не містив, і кожен рядок давав <c>#REF</c>.
+    /// ⛔ <c>REGFIELD(@Stream, 'NAME')</c> has no registry code as a literal: without this
+    /// list the binding snapshot did not contain it, and every row gave <c>#REF</c>.
     ///
-    /// ⛔ Неактивні прив'язки теж рахуються (D-556): прив'язки ще не опублікованої методології неактивні, поки її
-    /// версію не опубліковано, а золотий набір публікації рахується ДО цього. З фільтром <c>IsActive</c> знімок
-    /// золотого тесту не мав довідника Lookup-колонки, і <c>REGFIELD(@Land_TypeFuel, 'NAME')</c> давав
-    /// <c>#REF</c> (правило категорії C12_03). Зайвий довідник у знімку нічого не псує: це лише додатковий
-    /// перелік записів для читання.
+    /// ⛔ Inactive bindings count too (D-556): bindings of a not yet published methodology are inactive until its
+    /// version is published, while the publication golden set is computed BEFORE that. With the <c>IsActive</c> filter the snapshot of the
+    /// golden test had no registry of the Lookup column, and <c>REGFIELD(@Land_TypeFuel, 'NAME')</c> gave
+    /// <c>#REF</c> (category rule C12_03). An extra registry in the snapshot harms nothing: it is just an additional
+    /// list of records to read.
     /// </remarks>
     public Task<IReadOnlyList<int>> ListLookupRegistryIdsAsync(int methodologyId, CancellationToken ct);
 
     /// <summary>
-    /// ✎ DESIGN-calc-speedup P1: <see cref="ListLookupRegistryIdsAsync(int, CancellationToken)"/> для набору методологій —
-    /// одним запитом на задачу перерахунку, а не на кожну прив'язку × період.
+    /// ✎ DESIGN-calc-speedup P1: <see cref="ListLookupRegistryIdsAsync(int, CancellationToken)"/> for a set of methodologies —
+    /// in one query per recalculation job, not per binding × period.
     /// </summary>
-    /// <param name="methodologyIds">Методології.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="methodologyIds">Methodologies.</param>
+    /// <param name="ct">Cancellation token.</param>
     /// <returns>
-    /// Методологія → те саме, що дав би поодинокий виклик (без повторів, за зростанням); методології без lookup-довідників
-    /// у словнику немає.
+    /// Methodology → the same as a single call would give (without repeats, ascending); a methodology without lookup registries
+    /// is absent from the dictionary.
     /// </returns>
     public Task<IReadOnlyDictionary<int, IReadOnlyList<int>>> ListLookupRegistryIdsForMethodologiesAsync(
         IReadOnlyCollection<int> methodologyIds, CancellationToken ct);
 
     /// <summary>
-    /// ✎ DESIGN-calc-speedup P1: <see cref="ListOutputScalesAsync(int, CancellationToken)"/> для набору методологій — одним
-    /// запитом; групування в пам'яті те саме (коди без урахування регістру, «колонка без масштабу перемагає», стеля
-    /// вибірки — на КОЖНУ методологію, як у поодинокому виклику).
+    /// ✎ DESIGN-calc-speedup P1: <see cref="ListOutputScalesAsync(int, CancellationToken)"/> for a set of methodologies — in one
+    /// query; the in-memory grouping is the same (codes case-insensitive, "a column without a scale wins", the
+    /// sample ceiling — per EACH methodology, as in a single call).
     /// </summary>
-    /// <param name="methodologyIds">Методології.</param>
-    /// <param name="ct">Токен скасування.</param>
-    /// <returns>Методологія → те саме, що дав би поодинокий виклик; методології без прив'язок у словнику немає.</returns>
+    /// <param name="methodologyIds">Methodologies.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Methodology → the same as a single call would give; a methodology without bindings is absent from the dictionary.</returns>
     public Task<IReadOnlyDictionary<int, IReadOnlyDictionary<string, byte?>>> ListOutputScalesForMethodologiesAsync(
         IReadOnlyCollection<int> methodologyIds, CancellationToken ct);
 
-    /// <summary>Усі активні прив'язки колонок ВЕРСІЇ шаблону (P2-1): для перевірки дубля при публікації.</summary>
+    /// <summary>All active bindings of the columns of a template VERSION (P2-1): for the duplicate check on publication.</summary>
     /// <remarks>
-    /// Перевірка лише на публікації, не на PUT: заміна джерела робиться двома PUT («прив'язати нове →
-    /// відв'язати старе», D-215), і між ними дубль законний.
+    /// The check is only on publication, not on PUT: replacing a source is done with two PUTs ("bind the new →
+    /// unbind the old", D-215), and between them a duplicate is legitimate.
     /// </remarks>
-    /// <param name="templateVersionId">Версія, що публікується.</param>
-    /// <param name="ct">Токен скасування.</param>
-    /// <returns>Прив'язки за зростанням <c>Id</c>; видалені колонки не рахуються.</returns>
+    /// <param name="templateVersionId">Version being published.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Bindings by ascending <c>Id</c>; deleted columns do not count.</returns>
     public Task<IReadOnlyList<ActiveColumnBinding>> ListActiveBindingsAsync(int templateVersionId, CancellationToken ct);
 
-    /// <summary>Ставить прив'язку в чергу на вставку; зберігає <c>IUnitOfWork</c>.</summary>
-    /// <param name="binding">Нова прив'язка.</param>
+    /// <summary>Queues a binding for insertion; saved by <c>IUnitOfWork</c>.</summary>
+    /// <param name="binding">New binding.</param>
     public void Add(CalculationBinding binding);
     /// <summary>
     /// Document periods that the methodology's results reach (active bindings of the methodology or, for a library, of its
@@ -283,12 +283,12 @@ public interface ICalculationBindingStore
         => Task.FromResult<IReadOnlyList<BoundDocumentPeriod>>([]);
 }
 
-/// <summary>Колонка-приймач прив'язки: усе, що про неї треба знати на запису.</summary>
-/// <param name="TableDefId">Таблиця, якій належить колонка.</param>
-/// <param name="Code">Код колонки — для діагностики, яка називає винуватця.</param>
+/// <summary>Receiver column of a binding: everything that needs to be known about it on write.</summary>
+/// <param name="TableDefId">Table that owns the column.</param>
+/// <param name="Code">Column code — for diagnostics that name the culprit.</param>
 /// <param name="DataType">
-/// Тип колонки. Прив'язати вихід методології можна лише до ОБЧИСЛЮВАНОЇ
-/// (<c>ColumnDef.IsComputed</c>) — інакше <c>ECR-TMPL-4227</c>.
+/// Column type. A methodology output can be bound only to a COMPUTED
+/// column (<c>ColumnDef.IsComputed</c>) — otherwise <c>ECR-TMPL-4227</c>.
 /// </param>
 /// <param name="Header">✎ ms-script-inputs-names: заголовок колонки (назва для людини); <c>null</c> — не завантажено.</param>
 public sealed record BoundColumnRef(
@@ -314,8 +314,8 @@ public sealed record UnpublishedMethodologyBinding(
 /// <param name="OutputCode">Вихід.</param>
 /// <param name="MatchJson">Предикат рядків.</param>
 /// <param name="HasSelectionRules">
-/// Опублікована версія методології має активні <c>MethodologyRule</c> або <c>MethodologyCategoryRule</c>:
-/// вибір методології для рядка робиться правилами (RC14, Land).
+/// A published methodology version has active <c>MethodologyRule</c> or <c>MethodologyCategoryRule</c>:
+/// the methodology for a row is chosen by rules (RC14, Land).
 /// </param>
 public sealed record ActiveColumnBinding(
     int ColumnDefId, string TableCode, string ColumnCode, string MethodologyCode, string OutputCode, string MatchJson,

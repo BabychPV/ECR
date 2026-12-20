@@ -6,24 +6,24 @@ namespace Ecr.Application.Ports;
 /// Готові книги <c>.xlsx</c>, побудовані фоновою задачею.
 /// </summary>
 /// <remarks>
-/// ⚠ Порт існує, бо експорт **розділений у часі**: задача будує книгу, а
-/// забирає її інший запит — можливо, на іншому інстансі застосунку. Тримати
-/// файл у пам'яті задачі означало б, що він зникає разом із нею; писати у
-/// тимчасову теку інстансу — що його не бачить той, хто прийшов забирати.
+/// ⚠ The port exists because the export is **separated in time**: a job builds the workbook, and
+/// another request picks it up — possibly on another application instance. Keeping
+/// the file in the job's memory would mean it disappears with it; writing to the
+/// instance's temp folder — that whoever came to pick it up does not see it.
 /// <para>
-/// ⛔ Строк життя обмежений навмисно. Книга — знімок даних на момент побудови;
-/// віддана через добу, вона вже не відповідає документу, а виглядає як
-/// свіжий експорт.
+/// ⛔ The lifetime is limited deliberately. A workbook is a snapshot of data at build time;
+/// handed out a day later, it no longer matches the document but looks like a
+/// fresh export.
 /// </para>
 /// </remarks>
 public interface IExportStore
 {
-    /// <summary>Кладе готову книгу.</summary>
-    /// <param name="exportId">Ключ, названий у завданні на експорт.</param>
+    /// <summary>Stores a ready workbook.</summary>
+    /// <param name="exportId">Key named in the export job.</param>
     /// <param name="documentId">
-    /// Документ, з якого книга побудована — Q-180: без нього
-    /// <c>DownloadExportHandler</c> не має за чим перевірити грант на проєкт
-    /// при завантаженні, і захист лишається лише непередбачуваністю
+    /// Document the workbook was built from — Q-180: without it
+    /// <c>DownloadExportHandler</c> has nothing to check the project grant against
+    /// on download, and protection would rest only on unpredictability
     /// <paramref name="exportId"/>.
     /// </param>
     /// <param name="ownerUserId">

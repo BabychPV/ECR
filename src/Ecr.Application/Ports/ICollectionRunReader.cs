@@ -2,24 +2,24 @@ using Ecr.Application.Common;
 
 namespace Ecr.Application.Ports;
 
-/// <summary>Журнал прогонів збору (<c>itg.CollectionRun</c>, ФВ-5.23) — лише читання.</summary>
+/// <summary>Collection run log (<c>itg.CollectionRun</c>, FR-5.23) — read only.</summary>
 public interface ICollectionRunReader
 {
-    /// <summary>Сторінка прогонів, новіші першими (спадний <c>Id</c>).</summary>
+    /// <summary>Page of runs, newest first (descending <c>Id</c>).</summary>
     public Task<PagedResult<CollectionRunView>> ListAsync(
         CollectionRunFilter filter, CursorRequest page, CancellationToken ct);
 
-    /// <summary>Один прогін із текстом помилки й покриттям; <c>null</c> — такого немає.</summary>
+    /// <summary>One run with the error text and coverage; <c>null</c> — there is none.</summary>
     public Task<CollectionRunDetail?> FindAsync(long id, CancellationToken ct);
 
     /// <summary>
-    /// Сторінка подій журналу покриття — рядків зі статусом (пропуск, конфлікт,
-    /// стеля точок), новіші першими (спадний <c>Id</c>).
+    /// Page of coverage log events — rows with a status (gap, conflict,
+    /// point ceiling), newest first (descending <c>Id</c>).
     /// </summary>
     /// <remarks>
-    /// ⚠ Звичайні інтервали (статус <c>null</c>) сюди не потрапляють: їх на
-    /// порядки більше, і серед них подія, заради якої адміністратор відкрив
-    /// журнал, загубилась би (ІНТ-3.3, <c>D-118</c>).
+    /// ⚠ Ordinary intervals (status <c>null</c>) do not get here: there are orders of
+    /// magnitude more of them, and the event for which the administrator opened
+    /// the log would be lost among them (INT-3.3, <c>D-118</c>).
     /// </remarks>
     public Task<PagedResult<CoverageEventView>> ListCoverageEventsAsync(
         CoverageEventFilter filter, CursorRequest page, CancellationToken ct);

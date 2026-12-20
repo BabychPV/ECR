@@ -6,36 +6,36 @@ using Ecr.Domain.ValueObjects;
 namespace Ecr.Application.Ports;
 
 /// <summary>
-/// Читання для черги «До погодження» (ФВ-12.5): кандидати — подані аркуші; рішення, чи може їх затвердити
-/// поточний користувач, приймає обробник правилом <c>EditRules.CanApprove</c> (те саме, що в затвердженні).
+/// Reads for the "For approval" queue (FR-12.5): candidates are submitted sheets; whether the current user may approve
+/// them is decided by the handler with the rule <c>EditRules.CanApprove</c> (the same as in approval).
 /// </summary>
 public interface IApprovalQueueStore
 {
     /// <summary>
-    /// Проєкти, у яких взагалі можливе затвердження (не архівні й не в архівації), з кодом шаблону.
-    /// Таблиця мала: один запит, без звернень на проєкт.
+    /// Projects where approval is possible at all (not archived and not being archived), with the template code.
+    /// The table is small: one query, no per-project calls.
     /// </summary>
     /// <param name="ct">Токен скасування.</param>
     public Task<IReadOnlyList<ApprovalQueueProject>> ListProjectsAsync(CancellationToken ct);
 
-    /// <summary>Усі чинні маршрути погодження з кроками й кодами ролей кроків — одним зверненням.</summary>
-    /// <param name="ct">Токен скасування.</param>
+    /// <summary>All current approval routes with steps and step role codes — in one call.</summary>
+    /// <param name="ct">Cancellation token.</param>
     public Task<ApprovalQueueRoutes> ListActiveRoutesAsync(CancellationToken ct);
 
     /// <summary>
-    /// Подані аркуші проєктів <paramref name="projectIds"/> за давністю подання (від найдавнішого), після
-    /// <paramref name="after"/>, не більше <paramref name="take"/>.
+    /// Submitted sheets of projects <paramref name="projectIds"/> by submission age (oldest first), after
+    /// <paramref name="after"/>, at most <paramref name="take"/>.
     /// </summary>
-    /// <param name="projectIds">Проєкти, документи яких бачить викликач.</param>
+    /// <param name="projectIds">Projects whose documents the caller sees.</param>
     /// <param name="requireIncludedSheet">
     /// Аркуш має бути у складі документа (<c>IsIncluded</c>) — лише для читача з обмеженнями нижче проєкту
     /// (як <c>RequireSheetVisibleAsync</c>); без обмежень — не перевіряється, як і в затвердженні.
     /// </param>
-    /// <param name="after">Курсор (виключно); <c>null</c> — з початку.</param>
-    /// <param name="take">Розмір порції.</param>
+    /// <param name="after">Cursor (exclusive); <c>null</c> = from the start.</param>
+    /// <param name="take">Page size.</param>
     /// <param name="participatedDocumentIds">
-    /// D-444 (AN-131): документи, відкриті викликачеві наданням учасника, — кандидати ДОДАТКОВО до проєктів
-    /// <paramref name="projectIds"/>; порожньо — лише проєкти (попередній предикат).
+    /// D-444 (AN-131): documents opened to the caller by a participant grant are candidates IN ADDITION to projects
+    /// <paramref name="projectIds"/>; empty = projects only (the previous predicate).
     /// </param>
     /// <param name="ct">Токен скасування.</param>
     public Task<IReadOnlyList<ApprovalQueueCandidate>> ListSubmittedAsync(
@@ -43,8 +43,8 @@ public interface IApprovalQueueStore
         IReadOnlyCollection<long> participatedDocumentIds, CancellationToken ct);
 
     /// <summary>
-    /// ✎ P-1129-ACCESS (3a, AC-12): те саме плюс ВЛАСНІ документи викликача в проєктах режиму власника, де він бачить
-    /// лише свої (<paramref name="owned"/>), — тим самим запитом. Legacy кличе перевантаження без них.
+    /// ✎ P-1129-ACCESS (3a, AC-12): the same plus the caller's OWN documents in owner-mode projects where they see
+    /// only their own (<paramref name="owned"/>) — in the same query. Legacy calls the overload without them.
     /// </summary>
     /// <param name="projectIds">«Повні» проєкти викликача.</param>
     /// <param name="requireIncludedSheet">Аркуш у складі документа (див. перевантаження без <paramref name="owned"/>).</param>
@@ -58,8 +58,8 @@ public interface IApprovalQueueStore
         IReadOnlyCollection<long> participatedDocumentIds, OwnedDocumentsScope owned, CancellationToken ct);
 
     /// <summary>
-    /// ✎ P-1129-ACCESS (3c, AC-17): передачі, у яких <paramref name="userId"/> — виконавець (рівень ≥ <c>Write</c>; і прострочені
-    /// чи з недійсним делегатором), у документах сторінки: його власну роботу черга йому не пропонує.
+    /// ✎ P-1129-ACCESS (3c, AC-17): handovers where <paramref name="userId"/> is the assignee (level ≥ <c>Write</c>; including expired
+    /// or with an invalid delegator), in the page's documents: the queue does not offer a person their own work.
     /// </summary>
     /// <param name="userId">Користувач.</param>
     /// <param name="documentIds">Документи кандидатів.</param>
@@ -72,33 +72,33 @@ public interface IApprovalQueueStore
     /// правило, що <c>sheets[].recalculatedAfterSubmission</c> картки документа (запис журналу
     /// <c>SheetRecalc / RecalculatedAfterSubmission</c>, пізніший за останнє подання). ОДИН запит на сторінку.
     /// </summary>
-    /// <param name="stateIds">Ключі стану (<see cref="ApprovalQueueCandidate.StateId"/>) рядків сторінки.</param>
-    /// <param name="ct">Токен скасування.</param>
-    /// <returns>Підмножина <paramref name="stateIds"/> з позначкою.</returns>
+    /// <param name="stateIds">State keys (<see cref="ApprovalQueueCandidate.StateId"/>) of the page rows.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Subset of <paramref name="stateIds"/> with the mark.</returns>
     public Task<IReadOnlySet<long>> ListRecalculatedAfterSubmissionAsync(
         IReadOnlyCollection<long> stateIds, CancellationToken ct);
 
     /// <summary>
-    /// ✎ D-449 («Повернуто на доопрацювання» у «My tasks»): аркуші, повернені на доопрацювання — відхилені погоджувачем
-    /// (<c>Rejected</c>) або повернені в роботу (<c>Draft</c>, остання подія журналу — <c>Reopen</c>; відкликання автором — ні),
-    /// документів, де <paramref name="userId"/> — власник чи останній подавач аркуша (у проєктах
-    /// <paramref name="ownedProjectIds"/>), або документів <paramref name="participatedDocumentIds"/>; від найдавнішого
-    /// повернення, після <paramref name="after"/>, не більше <paramref name="take"/>.
+    /// ✎ D-449 ("Returned for rework" in "My tasks"): sheets returned for rework — rejected by the approver
+    /// (<c>Rejected</c>) or returned to work (<c>Draft</c>, last journal event is <c>Reopen</c>; a withdrawal by the author does not count),
+    /// of documents where <paramref name="userId"/> is the owner or the sheet's last submitter (in projects
+    /// <paramref name="ownedProjectIds"/>), or of documents <paramref name="participatedDocumentIds"/>; from the oldest
+    /// return, after <paramref name="after"/>, at most <paramref name="take"/>.
     /// </summary>
     /// <remarks>
     /// Окремого порту немає навмисно: та сама пара «аркуш × період» з <c>wf.ApprovalState</c>, ті самі проєкти
     /// (<see cref="ListProjectsAsync"/> — архівний проєкт повторно не подається) і той самий keyset. Чия це задача й чи
     /// видно аркуш — вирішує обробник (<c>ListMyReturnedSheetsHandler</c>), сховище лише звужує кандидатів.
     /// </remarks>
-    /// <param name="userId">Викликач (власник — <c>Document.CreatedByUserId</c>, D-443: власника можна передати).</param>
-    /// <param name="ownedProjectIds">Проєкти, документи яких викликач бачить за ролями.</param>
+    /// <param name="userId">Caller (owner = <c>Document.CreatedByUserId</c>, D-443: the owner can be transferred).</param>
+    /// <param name="ownedProjectIds">Projects whose documents the caller sees by roles.</param>
     /// <param name="requireIncludedSheet">
     /// Аркуш має бути у складі документа (<c>IsIncluded</c>) — для читача з обмеженнями нижче проєкту, як у черзі.
     /// </param>
-    /// <param name="after">Курсор (виключно); <c>null</c> — з початку.</param>
-    /// <param name="take">Розмір порції.</param>
-    /// <param name="participatedDocumentIds">Документи, де викликач має діюче надання учасника.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="after">Cursor (exclusive); <c>null</c> = from the start.</param>
+    /// <param name="take">Page size.</param>
+    /// <param name="participatedDocumentIds">Documents where the caller has an active participant grant.</param>
+    /// <param name="ct">Cancellation token.</param>
     public Task<IReadOnlyList<ReturnedSheetCandidate>> ListReturnedAsync(
         int userId,
         IReadOnlyCollection<int> ownedProjectIds,
@@ -129,16 +129,16 @@ public sealed record ApprovalQueueProject(
     int ProjectId, string ProjectCode, int TemplateVersionId, string TemplateCode, ProjectStatus Status, bool IsArchiving,
     bool MultiVersion = false, int? PrimaryTemplateId = null);
 
-/// <summary>Чинні маршрути з кроками й кодами ролей.</summary>
-/// <param name="Routes">Маршрути з кроками.</param>
-/// <param name="RoleCodes">Код ролі за її ідентифікатором (ролі кроків).</param>
+/// <summary>Current routes with steps and role codes.</summary>
+/// <param name="Routes">Routes with steps.</param>
+/// <param name="RoleCodes">Role code by its identifier (step roles).</param>
 public sealed record ApprovalQueueRoutes(
     IReadOnlyList<ApprovalRoute> Routes, IReadOnlyDictionary<int, string> RoleCodes)
 {
     /// <summary>✎ B155: шаблон версії — для маршрутів шаблону (лише версії, на які посилаються проєкти й документи).</summary>
     public IReadOnlyDictionary<int, int> VersionTemplates { get; init; } = new Dictionary<int, int>();
 
-    /// <summary>✎ B155: вбудована загальна роль <c>Approver</c>; <c>null</c> — її немає.</summary>
+    /// <summary>✎ B155: built-in general role <c>Approver</c>; <c>null</c> = absent.</summary>
     public int? GeneralApproverRoleId { get; init; }
 }
 
@@ -165,7 +165,7 @@ public sealed record ApprovalQueueCandidate(
     string? SubmittedByDisplayName,
     int? CurrentStepId)
 {
-    /// <summary>Копія аркуша (RS); <c>null</c> — оригінал.</summary>
+    /// <summary>Sheet copy (RS); <c>null</c> = original.</summary>
     public long? SheetCopyId { get; init; }
 
     /// <summary>✎ B74 P3 (D-576): шаблон документа (<c>Document.TemplateId</c>); <c>null</c> — основний шаблон проєкту.</summary>
@@ -177,7 +177,7 @@ public sealed record ApprovalQueueCandidate(
     /// </summary>
     public int? DocumentOwnerUserId { get; init; }
 
-    /// <summary>✎ fx-live-leftovers-2 (AC-3): назва документа (<c>Document.NameL10n</c>); <c>null</c> — назви немає.</summary>
+    /// <summary>✎ fx-live-leftovers-2 (AC-3): document name (<c>Document.NameL10n</c>); <c>null</c> = no name.</summary>
     public Ecr.Domain.ValueObjects.LocalizedText? DocumentNameL10n { get; init; }
 }
 
@@ -222,27 +222,27 @@ public sealed record ReturnedSheetCandidate(
     /// <summary>Хто повернув; <c>null</c> — невідомо.</summary>
     public int? ReturnedByUserId { get; init; }
 
-    /// <summary>Вид повернення.</summary>
+    /// <summary>Kind of return.</summary>
     public ReturnKind Kind { get; init; } = ReturnKind.Rejected;
 
-    /// <summary>Копія аркуша (RS); <c>null</c> — оригінал.</summary>
+    /// <summary>Sheet copy (RS); <c>null</c> = original.</summary>
     public long? SheetCopyId { get; init; }
 
     /// <summary>✎ B74 P3 (D-576): шаблон документа (<c>Document.TemplateId</c>); <c>null</c> — основний шаблон проєкту.</summary>
     public int? DocumentTemplateId { get; init; }
 }
 
-/// <summary>✎ D-449: вид повернення на доопрацювання.</summary>
+/// <summary>✎ D-449: kind of return for rework.</summary>
 public enum ReturnKind
 {
-    /// <summary>Відхилення погоджувачем (<c>Rejected</c>).</summary>
+    /// <summary>Rejection by the approver (<c>Rejected</c>).</summary>
     Rejected = 1,
 
     /// <summary>Повернення в роботу правом <c>Document.Reopen</c> (<c>Draft</c>, остання подія — <c>Reopen</c>).</summary>
     Reopened = 2,
 }
 
-/// <summary>Позиція в порядку блоку: момент повернення (тики UTC) і ключ стану.</summary>
-/// <param name="ReturnedAtTicks">Тики моменту повернення.</param>
-/// <param name="StateId">Ключ стану.</param>
+/// <summary>Position in the block order: return moment (UTC ticks) and state key.</summary>
+/// <param name="ReturnedAtTicks">Ticks of the return moment.</param>
+/// <param name="StateId">State key.</param>
 public sealed record ReturnedSheetsCursor(long ReturnedAtTicks, long StateId);

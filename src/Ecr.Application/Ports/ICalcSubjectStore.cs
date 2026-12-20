@@ -5,16 +5,16 @@ using Ecr.Domain.Enums;
 namespace Ecr.Application.Ports;
 
 /// <summary>
-/// Сховище суб'єктів розрахунку — розрахунків без документа (DESIGN-pi-composition-methodology §4, людина 09.12 Q4).
+/// Store of calculation subjects — calculations without a document (DESIGN-pi-composition-methodology §4, human 09.12 Q4).
 /// </summary>
 /// <remarks>
-/// ⛔ Погоджений період незмінний (B69, AC-3): <see cref="CompleteRunAsync"/> перевіряє стан під блокуванням рядка періоду в
-/// транзакції запису і не пише нічого, якщо період погоджено, — навіть коли перевірка до прогону його ще бачила відкритим.
+/// ⛔ An approved period is immutable (B69, AC-3): <see cref="CompleteRunAsync"/> checks the state under a lock on the period row in the
+/// write transaction and writes nothing if the period is approved — even if the pre-run check still saw it open.
 /// </remarks>
 public interface ICalcSubjectStore
 {
-    /// <summary>Усі суб'єкти (активні й вимкнені) з кодом методології і транспортом джерела.</summary>
-    /// <param name="ct">Скасування.</param>
+    /// <summary>All subjects (active and disabled) with the methodology code and the source transport.</summary>
+    /// <param name="ct">Cancellation.</param>
     public Task<IReadOnlyList<CalcSubjectInfo>> ListAsync(CancellationToken ct);
 
     /// <summary>Суб'єкт; <c>null</c> — немає.</summary>
@@ -32,9 +32,9 @@ public interface ICalcSubjectStore
     /// <returns>Вибір: проєкт року і чи можна з нього читати.</returns>
     public Task<CalcSubjectSourceChoice> SourceProjectAsync(int subjectId, int year, CancellationToken ct);
 
-    /// <summary>Періоди суб'єкта, що вже рахувались чи погоджені, від нових до старих.</summary>
-    /// <param name="subjectId">Суб'єкт.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <summary>Periods of the subject that were already calculated or approved, from newest to oldest.</summary>
+    /// <param name="subjectId">Subject.</param>
+    /// <param name="ct">Cancellation.</param>
     public Task<IReadOnlyList<CalcSubjectPeriodInfo>> ListPeriodsAsync(int subjectId, CancellationToken ct);
 
     /// <summary>Стан періоду; <c>null</c> — ще не рахувався.</summary>
@@ -53,8 +53,8 @@ public interface ICalcSubjectStore
     public Task<long> StartRunAsync(int subjectId, int periodKey, int? userId, DateTime utcNow, CancellationToken ct);
 
     /// <summary>
-    /// Однією транзакцією: блокує рядок періоду, перевіряє, що він не погоджений, пише результати прогону (без документа),
-    /// знімає актуальність із попереднього прогону суб'єкта × періоду і робить актуальним цей, фіксує стан періоду.
+    /// In one transaction: locks the period row, checks that it is not approved, writes the run results (without a document),
+    /// clears the current flag of the previous run of the subject × period and makes this one current, records the period state.
     /// </summary>
     /// <param name="runId">Прогін (<see cref="StartRunAsync"/>).</param>
     /// <param name="subjectId">Суб'єкт.</param>
@@ -78,22 +78,22 @@ public interface ICalcSubjectStore
         IReadOnlyList<CalcSubjectRejection> rejections, string? summaryJson, string? compositionStamp, DateTime utcNow, CancellationToken ct);
 
     /// <summary>
-    /// ✎ fx-calc-subject-recalc-triggers: поточні штампи ВХОДІВ суб'єкта за періодами (<see cref="Calculations.Subjects.CalcSubjectInputStamp"/>)
-    /// — записи довідників, чинні в місяці (ребра <c>cfg.RegistryUse</c> версій методологій суб'єкта й правил потоку та
-    /// <c>REG*</c> їхніх скриптів), і значення документів-джерел <c>DOCVALUE</c> проєкту суб'єкта за місяць. Штамп іншого місяця від
-    /// правки поза ним не змінюється (AC-2, AC-3).
+    /// ✎ fx-calc-subject-recalc-triggers: current stamps of the subject's INPUTS by period (<see cref="Calculations.Subjects.CalcSubjectInputStamp"/>)
+    /// — registry records in effect in the month (edges <c>cfg.RegistryUse</c> of the subject's methodology versions and stream rules, and
+    /// <c>REG*</c> of their scripts), and the values of the <c>DOCVALUE</c> source documents of the subject's project for the month. The stamp of another month does not change
+    /// on an edit outside it (AC-2, AC-3).
     /// </summary>
-    /// <param name="subjectId">Суб'єкт.</param>
-    /// <param name="periodKeys">Періоди РРРРММ.</param>
-    /// <param name="ct">Скасування.</param>
-    /// <returns>Період → штамп (64 символи, префікс <c>s2</c>); суб'єкта немає — порожньо.</returns>
+    /// <param name="subjectId">Subject.</param>
+    /// <param name="periodKeys">Periods YYYYMM.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>Period → stamp (64 characters, prefix <c>s2</c>); no subject — empty.</returns>
     public Task<IReadOnlyDictionary<int, string>> CompositionStampsAsync(
         int subjectId, IReadOnlyCollection<int> periodKeys, CancellationToken ct);
 
     /// <summary>
-    /// ✎ PERF-5 (аудит calc-perf): прохід штампів по ВСІХ суб'єктах — токени довідників (агрегати по всьому <c>dic.RegistryEntry</c>
-    /// і <c>dic.RegistryValue</c>) читаються раз на прохід, а не раз на суб'єкт. Лише для проходу (<c>CalcSubjectCompositionSweep</c>):
-    /// прогін і погодження рахують штамп зі свіжими токенами. Повертає область — до її закриття токени спільні.
+    /// ✎ PERF-5 (calc-perf audit): a stamp pass over ALL subjects — registry tokens (aggregates over the whole <c>dic.RegistryEntry</c>
+    /// and <c>dic.RegistryValue</c>) are read once per pass, not once per subject. Only for the pass (<c>CalcSubjectCompositionSweep</c>):
+    /// a run and approval compute the stamp with fresh tokens. Returns a scope — until it is closed the tokens are shared.
     /// </summary>
     /// <remarks>
     /// Штамп не змінюється: токен — лише ключ кешу записів (самі записи й штамп рахуються так само). Правка довідника посеред
@@ -105,10 +105,10 @@ public interface ICalcSubjectStore
     /// ✎ fx-low-followups-1312: чи читає суб'єкт (методології й правила потоку, ребра <c>cfg.RegistryUse</c> і <c>REG*</c> скриптів)
     /// хоч один із довідників. Типово — так (невідомо → не пропускати); реалізація в базі міряє справді.
     /// </summary>
-    /// <param name="subjectId">Суб'єкт.</param>
-    /// <param name="registryIds">Довідники.</param>
-    /// <param name="ct">Скасування.</param>
-    /// <returns><c>true</c> — читає хоч один.</returns>
+    /// <param name="subjectId">Subject.</param>
+    /// <param name="registryIds">Registries.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns><c>true</c> — reads at least one.</returns>
     public Task<bool> ReadsAnyRegistryAsync(int subjectId, IReadOnlyCollection<int> registryIds, CancellationToken ct)
         => Task.FromResult(true);
 
@@ -118,10 +118,10 @@ public interface ICalcSubjectStore
     /// проєкти потоку мають <c>StreamEnforcement = 1</c>, або місяць, чий власник під новими правилами — ще чернетка.
     /// Такі місяці не рахуються й не погоджуються. Типово — жодного (старі правила).
     /// </summary>
-    /// <param name="subjectId">Суб'єкт.</param>
-    /// <param name="periodKeys">Місяці РРРРММ.</param>
-    /// <param name="ct">Скасування.</param>
-    /// <returns>Місяці без проєкту серед <paramref name="periodKeys"/>.</returns>
+    /// <param name="subjectId">Subject.</param>
+    /// <param name="periodKeys">Months YYYYMM.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>Months without a project among <paramref name="periodKeys"/>.</returns>
     public Task<IReadOnlySet<int>> PeriodsWithoutProjectAsync(int subjectId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
         => Task.FromResult<IReadOnlySet<int>>(new HashSet<int>());
 
@@ -130,21 +130,21 @@ public interface ICalcSubjectStore
     /// системної історії; документи-джерела року — момент останньої правки), UTC. Для періодів зі штампом старого формату: зміна
     /// пізніша за прогін — період застарів, а не «вихідна точка».
     /// </summary>
-    /// <param name="subjectId">Суб'єкт.</param>
-    /// <param name="periodKeys">Періоди РРРРММ.</param>
-    /// <param name="ct">Скасування.</param>
-    /// <returns>Період → момент; періоду без відомого моменту в словнику немає.</returns>
+    /// <param name="subjectId">Subject.</param>
+    /// <param name="periodKeys">Periods YYYYMM.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>Period → moment; a period without a known moment is absent from the dictionary.</returns>
     public Task<IReadOnlyDictionary<int, DateTime>> LastInputChangesAsync(
         int subjectId, IReadOnlyCollection<int> periodKeys, CancellationToken ct);
 
     /// <summary>
-    /// ✎ fx-flert-fg-new-version (AC-2): періоди, чиї актуальні результати пораховано ЗАМІЩЕНОЮ версією методології — виведеною з
-    /// обігу (<c>Deprecated</c>), коли від тієї самої дати вже опубліковано нову (нова версія замість старої тексту). Такий
-    /// період застарів, хоч входи (штамп) не змінилися.
+    /// ✎ fx-flert-fg-new-version (AC-2): periods whose current results were computed by a SUPERSEDED methodology version — one
+    /// withdrawn from use (<c>Deprecated</c>) when a new one has already been published from the same date (a new version instead of an old text one). Such a
+    /// period is stale although the inputs (stamp) did not change.
     /// </summary>
-    /// <param name="subjectId">Суб'єкт.</param>
-    /// <param name="periodKeys">Періоди РРРРММ.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="subjectId">Subject.</param>
+    /// <param name="periodKeys">Periods YYYYMM.</param>
+    /// <param name="ct">Cancellation.</param>
     /// <returns>
     /// Періоди на заміщених версіях і позначка поточного набору версій; немає таких версій у методологій суб'єкта — порожньо без
     /// читання результатів.
@@ -166,8 +166,8 @@ public interface ICalcSubjectStore
     public Task<bool> BackfillCompositionStampAsync(int subjectId, int periodKey, string? expected, string stamp, CancellationToken ct);
 
     /// <summary>
-    /// ✎ integ-flert-ui (огляд #1100 №2): запам'ятовує в прогоні штамп складу, на якому його запущено
-    /// (<c>CalculationRun.SourceStateJson</c>; у прогонів суб'єктів це поле інакше порожнє).
+    /// ✎ integ-flert-ui (review #1100 No. 2): remembers in the run the composition stamp it was started on
+    /// (<c>CalculationRun.SourceStateJson</c>; for subject runs this field is otherwise empty).
     /// </summary>
     /// <param name="runId">Прогін.</param>
     /// <param name="stamp">Штамп.</param>
@@ -193,13 +193,13 @@ public interface ICalcSubjectStore
     public Task<int?> FailedAttemptVersionMarkAsync(int subjectId, int periodKey, CancellationToken ct);
 
     /// <summary>
-    /// ✎ integ-flert-ui: рядки експорту результатів розрахунків-суб'єктів за період з <c>rpt.v_FlaringResults</c> (той самий
-    /// вид, що читають звіти), упорядковані за суб'єктом, рядком і виходом.
+    /// ✎ integ-flert-ui: export rows of the calculation subjects' results for a period from <c>rpt.v_FlaringResults</c> (the same
+    /// view that reports read), ordered by subject, row and output.
     /// </summary>
-    /// <param name="periodKey">Період РРРРММ.</param>
-    /// <param name="subjectId">Суб'єкт; <c>null</c> — усі.</param>
-    /// <param name="maxRows">Стеля рядків.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="periodKey">Period YYYYMM.</param>
+    /// <param name="subjectId">Subject; <c>null</c> — all.</param>
+    /// <param name="maxRows">Row ceiling.</param>
+    /// <param name="ct">Cancellation.</param>
     public Task<IReadOnlyList<CalcSubjectExportRow>> ReadExportAsync(int periodKey, int? subjectId, int maxRows, CancellationToken ct);
 
     /// <summary>Позначає прогін невдалим (результатів у нього немає); незавершений — лише раз (повтор нічого не змінює).</summary>
@@ -213,7 +213,7 @@ public interface ICalcSubjectStore
         long runId, string message, IReadOnlyList<CalcSubjectRejection> rejections, string? summaryJson, DateTime utcNow,
         CancellationToken ct);
 
-    /// <summary>Стеля рядків <c>calc.CalculationIssue</c> одного прогону суб'єкта (решта — лише лічильник у підсумку).</summary>
+    /// <summary>Ceiling of <c>calc.CalculationIssue</c> rows of one subject run (the rest — only a counter in the summary).</summary>
     public const int MaxIssues = 1000;
 
     /// <summary>
@@ -232,12 +232,12 @@ public interface ICalcSubjectStore
     /// ✎ project-window (етап 4, §7.6): проєкти прив'язок суб'єкта з датами, вікном і станом — з них рахується власник
     /// місяця (<c>StreamOwner.OwnerOf</c>) і перевіряється «власник у вікні й не архівний».
     /// </summary>
-    /// <param name="subjectId">Суб'єкт.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="subjectId">Subject.</param>
+    /// <param name="ct">Cancellation.</param>
     public Task<IReadOnlyList<CalcSubjectOwnerProject>> OwnerProjectsAsync(int subjectId, CancellationToken ct);
 
     /// <summary>
-    /// ✎ project-window (етап 4, §7.6): повертає погоджений період у роботу (Approved → Open) під блокуванням рядка періоду.
+    /// ✎ project-window (stage 4, §7.6): returns an approved period to work (Approved → Open) under a lock on the period row.
     /// </summary>
     /// <remarks>⛔ Лише всередині <see cref="IUnitOfWork.ExecuteInTransactionAsync"/>: зміну зберігає сам, комітить викликач.</remarks>
     /// <param name="subjectId">Суб'єкт.</param>
@@ -258,11 +258,11 @@ public interface ICalcSubjectStore
     public Task<IReadOnlyList<CalcSubjectResultRow>> ReadResultsAsync(int subjectId, int periodKey, int maxRows, CancellationToken ct);
 
     /// <summary>
-    /// ✎ project-window (екран «рік → проєкт-джерело»): записи <c>calc.CalcSubjectSourceProject</c> суб'єкта з проєктом і
-    /// кількістю погоджених місяців року, від старих років до нових.
+    /// ✎ project-window (screen "year → source project"): <c>calc.CalcSubjectSourceProject</c> records of the subject with the project and
+    /// the number of approved months of the year, from old years to new.
     /// </summary>
-    /// <param name="subjectId">Суб'єкт.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="subjectId">Subject.</param>
+    /// <param name="ct">Cancellation.</param>
     public Task<IReadOnlyList<CalcSubjectSourceYear>> ListSourceYearsAsync(int subjectId, CancellationToken ct);
 
     /// <summary>✎ project-window: проєкт — кандидат у джерело документів (дати, рік, стан); <c>null</c> — проєкту немає.</summary>
@@ -270,8 +270,8 @@ public interface ICalcSubjectStore
     /// <param name="ct">Скасування.</param>
     public Task<CalcSubjectSourceCandidate?> FindSourceCandidateAsync(int projectId, CancellationToken ct);
 
-    /// <summary>✎ project-window: проєкти не в архіві — кандидати в джерело документів, за кодом.</summary>
-    /// <param name="ct">Скасування.</param>
+    /// <summary>✎ project-window: projects not in the archive — candidates for the document source, by code.</summary>
+    /// <param name="ct">Cancellation.</param>
     public Task<IReadOnlyList<CalcSubjectSourceCandidate>> ListSourceCandidatesAsync(CancellationToken ct);
 
     /// <summary>
@@ -292,7 +292,7 @@ public interface ICalcSubjectStore
     /// <param name="ct">Скасування.</param>
     /// <returns>Проєкт, що стояв до зміни; <c>null</c> — запису на рік не було.</returns>
     /// <exception cref="Errors.BusinessRuleException">
-    /// 409 <c>calcSubjectSourceYearConcurrent</c> — запис на рік щойно створив інший запит (програш гонки на первинному ключі).
+    /// 409 <c>calcSubjectSourceYearConcurrent</c> — the record for the year was just created by another request (lost the race on the primary key).
     /// </exception>
     public Task<int?> SetSourceYearAsync(int subjectId, short year, int projectId, CancellationToken ct);
 
@@ -324,30 +324,30 @@ public sealed record CalcSubjectSourceCandidate(
     int ProjectId, string ProjectCode, short? Year, DateOnly PeriodStart, DateOnly PeriodEnd, bool Archived)
 {
     /// <summary>
-    /// Чи відповідає проєкт рокові запису: рік потрапляє в дати проєкту (<c>PeriodStart…PeriodEnd</c>) або дорівнює рокові
-    /// проєкту (<c>doc.Project.[Year]</c> — підпис, не ідентичність, тому він лише розширює правило дат).
+    /// Whether the project matches the record's year: the year falls within the project dates (<c>PeriodStart…PeriodEnd</c>) or equals the project's
+    /// year (<c>doc.Project.[Year]</c> — a label, not an identity, so it only widens the date rule).
     /// </summary>
     /// <remarks>
-    /// Міграція <c>PW02StreamWindow</c> і провізія пишуть запис на <c>COALESCE([Year], YEAR(PeriodStart))</c> — такий запис
-    /// це правило приймає завжди.
+    /// The <c>PW02StreamWindow</c> migration and the provisioning write a record for <c>COALESCE([Year], YEAR(PeriodStart))</c> — this
+    /// rule always accepts such a record.
     /// </remarks>
-    /// <param name="year">Рік запису.</param>
+    /// <param name="year">Year of the record.</param>
     public bool Covers(int year) => Year == year || (year >= PeriodStart.Year && year <= PeriodEnd.Year);
 }
 
 /// <summary>✎ project-window (§7.7): стан проєкту-джерела документів суб'єкта на рік.</summary>
 public enum CalcSubjectSourceState
 {
-    /// <summary>Методології суб'єкта документів-джерел не читають і запису на рік немає — проєкт не потрібен.</summary>
+    /// <summary>The subject's methodologies do not read source documents and there is no record for the year — no project is needed.</summary>
     NotNeeded = 0,
 
-    /// <summary>Запис на рік є, проєкт чинний.</summary>
+    /// <summary>A record for the year exists, the project is valid.</summary>
     Found = 1,
 
-    /// <summary>Методології читають документи-джерела (<c>DOCVALUE</c>), а запису на рік немає.</summary>
+    /// <summary>The methodologies read source documents (<c>DOCVALUE</c>), but there is no record for the year.</summary>
     Missing = 2,
 
-    /// <summary>Запис на рік є, але проєкт в архіві (або архівується) — його документи для запуску не читаються.</summary>
+    /// <summary>A record for the year exists, but the project is in the archive (or being archived) — its documents are not read for a run.</summary>
     Archived = 3,
 }
 
@@ -392,15 +392,15 @@ public sealed record CalcSubjectInfo(
     public int? SourceEntityId { get; init; }
 
     /// <summary>
-    /// ✎ integ-calc-streams-live (огляд #1118 MED): тіньовий потік <c>X_PI</c> поруч із суб'єктом <c>X</c>
-    /// (<see cref="Domain.Entities.Calculations.CalcSubject.ShadowSuffix"/>) — не погоджується й не йде у звіти.
+    /// ✎ integ-calc-streams-live (review #1118 MED): shadow stream <c>X_PI</c> next to the subject <c>X</c>
+    /// (<see cref="Domain.Entities.Calculations.CalcSubject.ShadowSuffix"/>) — is not approved and does not go into reports.
     /// </summary>
     public bool IsShadow { get; init; }
 }
 
 /// <summary>
-/// ✎ integ-calc-pi-1 (DESIGN calc-universal-pi §3): сховище синку потоку — конфігурація потоку, стан, голови рядків і
-/// атомарний запис (рядки + стан + водяний знак однією транзакцією).
+/// ✎ integ-calc-pi-1 (DESIGN calc-universal-pi §3): stream sync store — stream configuration, state, row heads and
+/// atomic write (rows + state + watermark in one transaction).
 /// </summary>
 public interface ICalcSubjectSyncStore
 {
@@ -414,21 +414,21 @@ public interface ICalcSubjectSyncStore
     /// власник місяця (<c>StreamOwner.OwnerOf</c>) і «вікно закрите» (<c>StreamFreeze</c>) — і для синхронізації, і для
     /// заборони запуску розрахунку та зміни запису «рік → проєкт-джерело». Суб'єкт без прив'язок — порожньо.
     /// </summary>
-    /// <param name="subjectId">Суб'єкт.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="subjectId">Subject.</param>
+    /// <param name="ct">Cancellation.</param>
     public Task<IReadOnlyList<CalcSubjectProjectLink>> ProjectsAsync(int subjectId, CancellationToken ct);
 
-    /// <summary>Активні потоки з розкладом (для <c>RecurringScheduleService</c>).</summary>
-    /// <param name="ct">Скасування.</param>
+    /// <summary>Active streams with a schedule (for <c>RecurringScheduleService</c>).</summary>
+    /// <param name="ct">Cancellation.</param>
     public Task<IReadOnlyList<(int SubjectId, string Cron)>> ListScheduledAsync(CancellationToken ct);
 
     /// <summary>
     /// Потоки з розкладом, що читають сутність джерела <paramref name="sourceEntityId"/> (будь-якого її стану): їх знімають з
     /// планувальника при вимкненні сутності й повертають при ввімкненні (fx-source-entity-active-toggle).
     /// </summary>
-    /// <param name="sourceEntityId">Сутність джерела.</param>
-    /// <param name="ct">Скасування.</param>
-    /// <returns>Потік і його cron.</returns>
+    /// <param name="sourceEntityId">Source entity.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>Stream and its cron.</returns>
     public Task<IReadOnlyList<(int SubjectId, string Cron)>> ListScheduledBySourceEntityAsync(int sourceEntityId, CancellationToken ct);
 
     /// <summary>Стан синку; <c>null</c> — ще не синкався.</summary>
@@ -436,14 +436,14 @@ public interface ICalcSubjectSyncStore
     /// <param name="ct">Скасування.</param>
     public Task<CalcSubjectSyncStateInfo?> FindSyncStateAsync(int subjectId, CancellationToken ct);
 
-    /// <summary>Голови всіх рядків потоку (ключ, ID події, час, період, хеш).</summary>
-    /// <param name="subjectId">Потік.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <summary>Heads of all rows of the stream (key, event ID, time, period, hash).</summary>
+    /// <param name="subjectId">Stream.</param>
+    /// <param name="ct">Cancellation.</param>
     public Task<IReadOnlyList<CalcSubjectRowHead>> ListRowHeadsAsync(int subjectId, CancellationToken ct);
 
-    /// <summary>Погоджені періоди потоку.</summary>
-    /// <param name="subjectId">Потік.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <summary>Approved periods of the stream.</summary>
+    /// <param name="subjectId">Stream.</param>
+    /// <param name="ct">Cancellation.</param>
     public Task<IReadOnlySet<int>> ApprovedPeriodsAsync(int subjectId, CancellationToken ct);
 
     /// <summary>
@@ -453,15 +453,15 @@ public interface ICalcSubjectSyncStore
     /// фіналом — після невдалого запису він не рухається. ⛔ review LOW-2: погоджені періоди читаються в КОЖНІЙ транзакції —
     /// рядок періоду, погодженого після планування, не змінюється й не видаляється (лише проблема й відкладений період).
     /// </summary>
-    /// <param name="write">Що записати.</param>
-    /// <param name="ct">Скасування.</param>
-    /// <returns>Брудні періоди (прогін ще не поставлено) і відкладені.</returns>
+    /// <param name="write">What to write.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>Dirty periods (run not enqueued yet) and deferred ones.</returns>
     public Task<CalcSubjectSyncCommit> CommitSyncAsync(CalcSubjectSyncWrite write, CancellationToken ct);
 
-    /// <summary>review MED-1: знімає з брудних періоди, для яких прогін поставлено.</summary>
-    /// <param name="subjectId">Потік.</param>
-    /// <param name="enqueued">Поставлені періоди.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <summary>review MED-1: removes from the dirty ones the periods whose run has been enqueued.</summary>
+    /// <param name="subjectId">Stream.</param>
+    /// <param name="enqueued">Enqueued periods.</param>
+    /// <param name="ct">Cancellation.</param>
     public Task ClearDirtyPeriodsAsync(int subjectId, IReadOnlyList<int> enqueued, CancellationToken ct);
 
     /// <summary>Невдалий синк: стан <c>Failed</c> з причиною; водяний знак і діапазон не змінюються.</summary>
@@ -476,9 +476,9 @@ public interface ICalcSubjectSyncStore
     /// перерахунку місяці «є власник, вікно відкрите, є рядки, немає прогону» — інакше рядки, збережені до появи власника,
     /// ніколи не порахуються. Типово <c>null</c> — невідомо, правило не застосовується.
     /// </summary>
-    /// <param name="subjectId">Потік.</param>
-    /// <param name="ct">Скасування.</param>
-    /// <returns>Місяці з прогонами або <c>null</c>.</returns>
+    /// <param name="subjectId">Stream.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>Months with runs, or <c>null</c>.</returns>
     public Task<IReadOnlySet<int>?> PeriodsWithRunsAsync(int subjectId, CancellationToken ct)
         => Task.FromResult<IReadOnlySet<int>?>(null);
 
@@ -486,18 +486,18 @@ public interface ICalcSubjectSyncStore
     /// ✎ project-window (етап 4d): скільки відкритих розбіжностей заморожених місяців потоку (<c>calc.CalcSubjectIssue</c>,
     /// <c>ResolvedAt IS NULL</c>) — «відкладені зміни» стану потоку. Типово 0.
     /// </summary>
-    /// <param name="subjectId">Потік.</param>
-    /// <param name="ct">Скасування.</param>
-    /// <returns>Кількість.</returns>
+    /// <param name="subjectId">Stream.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>Count.</returns>
     public Task<int> OpenStreamIssueCountAsync(int subjectId, CancellationToken ct) => Task.FromResult(0);
 }
 
-/// <summary>Конфігурація потоку для синку.</summary>
-/// <param name="Subject">Суб'єкт.</param>
-/// <param name="ViewName">Ім'я вʼюхи (код сутності джерела).</param>
-/// <param name="Stream">Налаштування потоку.</param>
-/// <param name="Slots">Слоти розпакування.</param>
-/// <param name="Projects">Привʼязані проєкти з періодами й фільтрами.</param>
+/// <summary>Stream configuration for a sync.</summary>
+/// <param name="Subject">Subject.</param>
+/// <param name="ViewName">View name (source entity code).</param>
+/// <param name="Stream">Stream settings.</param>
+/// <param name="Slots">Unpacking slots.</param>
+/// <param name="Projects">Bound projects with periods and filters.</param>
 public sealed record CalcSubjectStreamConfig(
     CalcSubjectInfo Subject,
     string ViewName,
@@ -525,11 +525,11 @@ public sealed record CalcSubjectSlotInfo(short Ordinal, string Name, string Data
 /// <param name="PeriodEnd">Останній день проєкту.</param>
 /// <param name="TimeZoneId">Пояс проєкту.</param>
 /// <param name="YearGraceOffsetDays">
-/// Чинне зміщення вікна проєкту, днів (після кінця): ✎ project-window — власне або системне типове (COALESCE у запиті).
+/// Effective window offset of the project, days (after the end): ✎ project-window — own or the system default (COALESCE in the query).
 /// </param>
-/// <param name="OffsetBeforeDays">Зміщення звʼязку до початку.</param>
-/// <param name="OffsetAfterDays">Зміщення звʼязку після кінця.</param>
-/// <param name="Filter">Фільтр обʼєкта; порожньо — усі рядки.</param>
+/// <param name="OffsetBeforeDays">Link offset before the start.</param>
+/// <param name="OffsetAfterDays">Link offset after the end.</param>
+/// <param name="Filter">Object filter; empty — all rows.</param>
 public sealed record CalcSubjectProjectLink(
     int ProjectId,
     string ProjectCode,
@@ -542,17 +542,17 @@ public sealed record CalcSubjectProjectLink(
     IReadOnlyList<CalcSubjectRuleInfo> Filter)
 {
     /// <summary>
-    /// ✎ project-window (етап 4b): проєкт під новими правилами потоків (<c>doc.Project.StreamEnforcement = 1</c>). Типово
-    /// <c>false</c> — старі правила, жодної зміни поведінки.
+    /// ✎ project-window (stage 4b): a project under the new stream rules (<c>doc.Project.StreamEnforcement = 1</c>). Default
+    /// <c>false</c> — old rules, no change of behavior.
     /// </summary>
     public bool Enforced { get; init; }
 
-    /// <summary>✎ project-window (етап 4c): проєкт архівний або архівується (<c>Status = Archived</c> чи <c>IsArchiving</c>).</summary>
+    /// <summary>✎ project-window (stage 4c): the project is archived or being archived (<c>Status = Archived</c> or <c>IsArchiving</c>).</summary>
     public bool Archived { get; init; }
 
     /// <summary>
-    /// ✎ project-window (етап 4d, рішення 23-A): проєкт — чернетка (<c>Status = Draft</c>). Під новими правилами його місяці
-    /// «без проєкту», доки проєкт не активовано: рядки читаються й зберігаються, але не рахуються.
+    /// ✎ project-window (stage 4d, decision 23-A): the project is a draft (<c>Status = Draft</c>). Under the new rules its months are
+    /// "without a project" until the project is activated: rows are read and saved, but not calculated.
     /// </summary>
     public bool Draft { get; init; }
 
@@ -588,17 +588,17 @@ public sealed record CalcSubjectSyncStateInfo(
     int ApprovedConflicts,
     string? Message)
 {
-    /// <summary>review MED-1: змінені відкриті періоди, прогін яких ще не поставлено.</summary>
+    /// <summary>review MED-1: changed open periods whose run has not been enqueued yet.</summary>
     public IReadOnlyList<int> DirtyPeriods { get; init; } = [];
 
-    /// <summary>review MED-4: погоджені періоди зі змінами джерела, що чекають повторного відкриття.</summary>
+    /// <summary>review MED-4: approved periods with source changes waiting to be reopened.</summary>
     public IReadOnlyList<int> DeferredPeriods { get; init; } = [];
 }
 
-/// <summary>Порожня область (сховище без спільних токенів).</summary>
+/// <summary>Empty scope (a store without shared tokens).</summary>
 internal sealed class NoScope : IDisposable
 {
-    /// <summary>Єдиний екземпляр.</summary>
+    /// <summary>The only instance.</summary>
     public static readonly NoScope Instance = new();
 
     /// <inheritdoc />
@@ -651,8 +651,8 @@ public sealed record CalcSubjectRowWrite(
 public sealed record CalcSubjectSyncConflict(string RowKey, int PeriodKey, string Reason)
 {
     /// <summary>
-    /// ✎ project-window (етап 4c, §7.4): вид запису розбіжності потоку (<c>calc.CalcSubjectIssue.Kind</c>) — місяць
-    /// заморожено під новими правилами проєкту; <c>null</c> — старі правила, лише проблема прогону (B69), як доти.
+    /// ✎ project-window (stage 4c, §7.4): kind of the stream discrepancy record (<c>calc.CalcSubjectIssue.Kind</c>) — the month
+    /// is frozen under the project's new rules; <c>null</c> — old rules, only a run issue (B69), as before.
     /// </summary>
     public string? StreamIssueKind { get; init; }
 }
@@ -689,16 +689,16 @@ public sealed record CalcSubjectSyncWrite(
     IReadOnlyList<int>? ResolvedDeferred = null)
 {
     /// <summary>
-    /// ✎ project-window (етап 4c, §7.4): місяці, заморожені проєктами потоку (вікно закрите, архів), — сховище додає їх
-    /// до погоджених у кожній своїй перевірці запису. <c>null</c> — лише погоджені, як доти.
+    /// ✎ project-window (stage 4c, §7.4): months frozen by the stream's projects (window closed, archive) — the store adds them
+    /// to the approved ones in each of its write checks. <c>null</c> — approved only, as before.
     /// </summary>
     public Calculations.Subjects.CalcSubjectSync.StreamFreeze? Freeze { get; init; }
 }
 
-/// <summary>Підсумок запису синку.</summary>
-/// <param name="DirtyPeriods">Брудні періоди — поставити прогін і зняти (<see cref="ICalcSubjectSyncStore.ClearDirtyPeriodsAsync"/>).</param>
-/// <param name="Conflicts">Змін у погоджених періодах (після перевірки в транзакції).</param>
-/// <param name="DeferredPeriods">Відкладені періоди.</param>
+/// <summary>Sync write summary.</summary>
+/// <param name="DirtyPeriods">Dirty periods — enqueue a run and clear them (<see cref="ICalcSubjectSyncStore.ClearDirtyPeriodsAsync"/>).</param>
+/// <param name="Conflicts">Changes in approved periods (after the check in the transaction).</param>
+/// <param name="DeferredPeriods">Deferred periods.</param>
 public sealed record CalcSubjectSyncCommit(IReadOnlyList<int> DirtyPeriods, int Conflicts, IReadOnlyList<int> DeferredPeriods);
 
 /// <summary>Стан суб'єкта за період.</summary>
@@ -755,7 +755,7 @@ public sealed record CalcSubjectExportRow(
     string MethodologyCode,
     string MethodologyVersion);
 
-/// <summary>✎ fx-calc-subject-followups: чим закінчився запис прогону суб'єкта.</summary>
+/// <summary>✎ fx-calc-subject-followups: how the write of a subject run ended.</summary>
 public enum CalcSubjectCompleteOutcome
 {
     /// <summary>Результати записано, прогін актуальний.</summary>
@@ -765,7 +765,7 @@ public enum CalcSubjectCompleteOutcome
     PeriodApproved,
 
     /// <summary>
-    /// AC-3: актуальним уже є прогін, що стартував пізніше (більший Id): старіший не перезаписує новіших чисел, прогін
+    /// AC-3: the current one is already a run that started later (larger Id): an older one does not overwrite the newer numbers, the run
     /// <c>Failed</c>.
     /// </summary>
     NewerRunCurrent,
@@ -795,33 +795,33 @@ public sealed record CalcSubjectOwnerProject(
 /// <param name="ApprovedByUserId">Хто погоджував.</param>
 public sealed record CalcSubjectReopenedPeriod(DateTime? ApprovedAt, int? ApprovedByUserId);
 
-/// <summary>Результат погодження періоду.</summary>
+/// <summary>Result of approving a period.</summary>
 public enum CalcSubjectApproveOutcome
 {
-    /// <summary>Погоджено.</summary>
+    /// <summary>Approved.</summary>
     Approved,
 
-    /// <summary>Період ще не рахувався.</summary>
+    /// <summary>The period has not been calculated yet.</summary>
     NotCalculated,
 
-    /// <summary>Уже погоджено.</summary>
+    /// <summary>Already approved.</summary>
     AlreadyApproved,
 
     /// <summary>
-    /// ✎ AZ-9: склад (входи штампа) змінився після прогону — перевірено в транзакції погодження, під блокуванням рядка
-    /// періоду; нічого не погоджено.
+    /// ✎ AZ-9: the composition (stamp inputs) changed after the run — checked in the approval transaction, under the lock on the
+    /// period row; nothing was approved.
     /// </summary>
     CompositionStale,
 }
 
 /// <summary>
-/// Обчислення рядків суб'єкта розрахунку методологією без документа (реалізація — <c>Ecr.Calculations</c>).
+/// Calculation of a calculation subject's rows by a methodology without a document (implementation — <c>Ecr.Calculations</c>).
 /// </summary>
 public interface ICalcSubjectEvaluator
 {
-    /// <summary>Рахує рядки: версія — чинна на дату рядка; модуль — скрипт.</summary>
-    /// <param name="request">Що рахувати.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <summary>Calculates rows: the version is the one in effect on the row date; the module is a script.</summary>
+    /// <param name="request">What to calculate.</param>
+    /// <param name="ct">Cancellation.</param>
     public Task<CalcSubjectEvaluation> EvaluateAsync(CalcSubjectEvaluationRequest request, CancellationToken ct);
 }
 
@@ -844,20 +844,20 @@ public sealed record CalcSubjectEvaluationRequest(
 /// <param name="Arguments">Аргументи (колонки джерела).</param>
 public sealed record CalcSubjectRow(string Key, DateOnly? Date, IReadOnlyList<CalculationArgument> Arguments);
 
-/// <summary>Підсумок обчислення.</summary>
-/// <param name="Outputs">Результати рядків (DocumentId = 0: власник — суб'єкт).</param>
-/// <param name="RowsWithoutVersion">Рядків, для дати яких немає опублікованої версії.</param>
-/// <param name="RowsWithErrors">Рядків, де хоч один вихід не порахувався.</param>
+/// <summary>Calculation summary.</summary>
+/// <param name="Outputs">Row results (DocumentId = 0: the owner is the subject).</param>
+/// <param name="RowsWithoutVersion">Rows whose date has no published version.</param>
+/// <param name="RowsWithErrors">Rows where at least one output was not calculated.</param>
 public sealed record CalcSubjectEvaluation(
     IReadOnlyList<CalculationOutput> Outputs, int RowsWithoutVersion, int RowsWithErrors)
 {
     /// <summary>
-    /// ✎ integ-flert-methodologies: рядки, відхилені скриптом (<c>reject when</c>, дата <c>registry as of</c> порожня чи поза
-    /// періодом) — без результату, як рядок документа з проблемою <c>CategoryRuleRejected</c>; прогін не зупиняється.
+    /// ✎ integ-flert-methodologies: rows rejected by the script (<c>reject when</c>, the <c>registry as of</c> date is empty or outside
+    /// the period) — without a result, like a document row with the issue <c>CategoryRuleRejected</c>; the run does not stop.
     /// </summary>
     public IReadOnlyList<CalcSubjectRejection> Rejections { get; init; } = [];
 
-    /// <summary>Рядків, відхилених скриптом.</summary>
+    /// <summary>Rows rejected by the script.</summary>
     public int RowsRejected => Rejections.Count;
 }
 
@@ -872,6 +872,6 @@ public sealed record CalcSubjectRejection(string RowKey, string Reason, int RowN
 /// <param name="VersionMark">Найбільший Id опублікованої версії методологій суб'єкта: нова версія — нова позначка.</param>
 public sealed record CalcSubjectSupersededPeriods(IReadOnlySet<int> Periods, int VersionMark)
 {
-    /// <summary>Немає заміщених версій.</summary>
+    /// <summary>There are no superseded versions.</summary>
     public static CalcSubjectSupersededPeriods None { get; } = new(new HashSet<int>(), 0);
 }
