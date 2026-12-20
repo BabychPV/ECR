@@ -6,46 +6,46 @@ using Ecr.Domain.Services;
 namespace Ecr.Adapters.PiAf;
 
 /// <summary>
-/// Конверсія одиниць на межі інтеграції.
+/// Unit conversion at the integration boundary.
 /// </summary>
 /// <remarks>
-/// Атрибути PI AF мають власний UOM, і це **найчастіше джерело мовчазних
-/// розбіжностей у числах**. Тому мапінг зберігає <c>SourceUnitId</c> і
-/// <c>TargetUnitId</c> явно, а несподівана зміна одиниці в джерелі **зупиняє
-/// збір**, а не конвертує «як здається» (ФВ-16.9).
+/// PI AF attributes have their own UOM, and this is **the most frequent source of silent
+/// discrepancies in numbers**. That is why the mapping stores <c>SourceUnitId</c> and
+/// <c>TargetUnitId</c> explicitly, and an unexpected unit change in the source **stops
+/// the collection** rather than converting "as it seems" (FR-16.9).
 /// </remarks>
 public sealed class SourceUnitConverter(UnitConverter converter, IUnitCatalog catalog)
 {
-    /// <summary>Одиниця джерела не та, що оголошена в мапінгу.</summary>
+    /// <summary>The source unit is not the one declared in the mapping.</summary>
     public const string UnitChangedCode = "ECR-INT-0422";
 
-    /// <summary>Знімок довідника; читається один раз на прогін.</summary>
+    /// <summary>Reference snapshot; read once per run.</summary>
     private UnitCatalogSnapshot? units;
 
-    /// <summary>Довідник одиниць для цього прогону.</summary>
-    /// <param name="ct">Скасування.</param>
+    /// <summary>Unit reference for this run.</summary>
+    /// <param name="ct">Cancellation.</param>
     /// <remarks>
-    /// ⚠ Читається знімком і один раз. Точок у батчі тисячі, і запит на
-    /// одиницю кожної перетворив би збір на тисячі звернень до бази —
-    /// повільно рівно настільки, щоб збір перестали запускати.
+    /// ⚠ Read as a snapshot, once. There are thousands of points in a batch, and a query per
+    /// unit would turn the collection into thousands of database calls —
+    /// slow just enough that people would stop running the collection.
     /// </remarks>
     public async Task<UnitCatalogSnapshot> UnitsAsync(CancellationToken ct)
         => units ??= await catalog.GetAsync(ct).ConfigureAwait(false);
 
     /// <summary>
-    /// Перевіряє, що джерело віддає одиницю, яку оголошено в мапінгу.
+    /// Checks that the source returns the unit declared in the mapping.
     /// </summary>
-    /// <param name="declaredSourceUnitId">Одиниця з мапінгу; <c>null</c> — не оголошена.</param>
-    /// <param name="actualSourceUnitCode">Одиниця, яку фактично повернуло джерело.</param>
-    /// <param name="catalogSnapshot">Знімок довідника.</param>
-    /// <param name="sourcePath">Атрибут — щоб у повідомленні було видно, який саме.</param>
+    /// <param name="declaredSourceUnitId">Unit from the mapping; <c>null</c> — not declared.</param>
+    /// <param name="actualSourceUnitCode">Unit actually returned by the source.</param>
+    /// <param name="catalogSnapshot">Reference snapshot.</param>
+    /// <param name="sourcePath">Attribute — so that the message shows which one exactly.</param>
     /// <exception cref="BusinessRuleException">
-    /// Фактична одиниця не збігається з оголошеною — <c>ECR-INT-0422</c>.
+    /// The actual unit does not match the declared one — <c>ECR-INT-0422</c>.
     /// </exception>
     /// <remarks>
-    /// ⛔ Це **зупинка збору**, а не попередження. Мовчазна конверсія «як
-    /// здається» тут гірша за зупинку: вона дає правдоподібні числа, помилку
-    /// в яких знайдуть через місяць на звірці — коли звіт уже подано.
+    /// ⛔ This is a **collection stop**, not a warning. A silent conversion "as it
+    /// seems" is worse than a stop here: it yields plausible numbers, and the error
+    /// in them is found a month later at reconciliation — when the report is already submitted.
     /// </remarks>
     public static void EnsureDeclaredUnit(
         int? declaredSourceUnitId,
@@ -72,28 +72,28 @@ public sealed class SourceUnitConverter(UnitConverter converter, IUnitCatalog ca
             });
     }
 
-    /// <summary>Чи збігається фактична одиниця з оголошеною (без винятку).</summary>
-    /// <param name="declaredSourceUnitId">Одиниця з мапінгу; <c>null</c> — не оголошена.</param>
-    /// <param name="actualSourceUnitCode">Одиниця, яку фактично повернуло джерело.</param>
-    /// <param name="catalogSnapshot">Знімок довідника.</param>
+    /// <summary>Whether the actual unit matches the declared one (without throwing).</summary>
+    /// <param name="declaredSourceUnitId">Unit from the mapping; <c>null</c> — not declared.</param>
+    /// <param name="actualSourceUnitCode">Unit actually returned by the source.</param>
+    /// <param name="catalogSnapshot">Reference snapshot.</param>
     public static bool IsDeclaredUnit(
         int? declaredSourceUnitId, string? actualSourceUnitCode, UnitCatalogSnapshot catalogSnapshot)
         => BoundaryUnitConversion.IsDeclaredUnit(declaredSourceUnitId, actualSourceUnitCode, catalogSnapshot);
 
-    /// <summary>Конвертує значення на межі.</summary>
-    /// <param name="value">Значення в одиниці джерела.</param>
-    /// <param name="declaredSourceUnitId">Одиниця, оголошена в мапінгу.</param>
-    /// <param name="actualSourceUnitCode">Одиниця, яку фактично повернуло джерело.</param>
-    /// <param name="targetUnitId">Цільова одиниця.</param>
-    /// <param name="catalogSnapshot">Знімок довідника.</param>
+    /// <summary>Converts a value at the boundary.</summary>
+    /// <param name="value">Value in the source unit.</param>
+    /// <param name="declaredSourceUnitId">Unit declared in the mapping.</param>
+    /// <param name="actualSourceUnitCode">Unit actually returned by the source.</param>
+    /// <param name="targetUnitId">Target unit.</param>
+    /// <param name="catalogSnapshot">Reference snapshot.</param>
     /// <exception cref="BusinessRuleException">
-    /// Фактична одиниця не збігається з оголошеною — <c>ECR-INT-0422</c>.
+    /// The actual unit does not match the declared one — <c>ECR-INT-0422</c>.
     /// </exception>
     /// <remarks>
-    /// ⚠ Явні конверсії <c>uom.Conversion</c> сюди не доходять: знімок
-    /// довідника їх не несе, і маршрут іде через базову одиницю. Для межі
-    /// інтеграції це правильно — <c>LegacyPinned</c> існує заради збігу з
-    /// числом чинної системи в **поданому звіті**, а не заради сирої точки.
+    /// ⚠ Explicit <c>uom.Conversion</c> conversions do not reach here: the reference
+    /// snapshot does not carry them, and the route goes through the base unit. For the integration
+    /// boundary this is correct — <c>LegacyPinned</c> exists to match the
+    /// number of the current system in the **submitted report**, not for a raw point.
     /// </remarks>
     public decimal Convert(
         decimal value,
@@ -106,10 +106,10 @@ public sealed class SourceUnitConverter(UnitConverter converter, IUnitCatalog ca
 
         EnsureDeclaredUnit(declaredSourceUnitId, actualSourceUnitCode, catalogSnapshot, "—");
 
-        // ⛔ D-173 (V-4): арифметика — у `BoundaryUnitConversion` (Ecr.Application),
-        // тут лише делегування. Матеріалізація живе в інфраструктурі, яка на
-        // цей адаптер не посилається; друга копія множника розійшлася б із
-        // першою тихо: обидві дають число, і жодна не падає.
+        // ⛔ D-173 (V-4): arithmetic is in `BoundaryUnitConversion` (Ecr.Application),
+        // only delegation here. Materialization lives in the infrastructure, which does not
+        // reference this adapter; a second copy of the multiplier would diverge from
+        // the first silently: both give a number, and neither fails.
         return BoundaryUnitConversion.Convert(value, declaredSourceUnitId, targetUnitId, catalogSnapshot, converter);
     }
 }
