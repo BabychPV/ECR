@@ -13,14 +13,14 @@ import { t } from '@/shared/i18n';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { LockReasonMaxLength, correctWindowsSid, lockUser, resetUserPassword, unlockUser } from './userAdminApi';
 
-// Та сама кнопка-тумблер, що й у формі створення користувача (`Q-260`).
-// ✎ `X-26`: пропи — `a11yLabels.passwordToggleProps()` (каталог + запасний літерал).
+// The same toggle button as in the user creation form (`Q-260`).
+// ✎ `X-26`: props — `a11yLabels.passwordToggleProps()` (catalogue + fallback literal).
 
 /**
- * Причини, з яких сервер відхиляє САМ новий пароль (`PasswordPolicyCheck`, S15).
+ * Reasons for which the server rejects the new password ITSELF (`PasswordPolicyCheck`, S15).
  *
- * ⚠ Перелік закритий, а не «будь-який `err.ECR-PWD-0422.*`»: інша відмова з
- * тим самим кодом не стосується введеного пароля і йде банером.
+ * ⚠ The list is closed, not "any `err.ECR-PWD-0422.*`": another refusal with
+ * the same code does not concern the entered password and goes to the banner.
  */
 const PasswordPolicyKeys: ReadonlySet<string> = new Set([
   'err.ECR-PWD-0422.tooShort',
@@ -30,10 +30,10 @@ const PasswordPolicyKeys: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Відмова політики пароля (закороткий, з іменем, поширений, чинний) —
- * єдина, що належить ПОЛЮ, а не діалогу.
+ * Password policy refusal (too short, contains the name, common, current) —
+ * the only one that belongs to the FIELD, not to the dialog.
  *
- * ⚠ Розрізнення за кодом і `messageKey`, не за текстом: текст локалізований.
+ * ⚠ Distinguished by code and `messageKey`, not by text: the text is localised.
  */
 export function isPasswordPolicyRefusal(error: unknown): boolean {
   if (!(error instanceof EcrApiError) || error.problem.errorCode !== 'ECR-PWD-0422') {
@@ -47,19 +47,19 @@ export function isPasswordPolicyRefusal(error: unknown): boolean {
 type LockAction = 'lock' | 'unlock';
 
 /**
- * Дії адміністратора над чужим обліковим записом (`BE-12`): заблокувати,
- * розблокувати, скинути пароль.
+ * Administrator actions on another person's account (`BE-12`): block,
+ * unblock, reset password.
  *
- * ⛔ Власного рядка кнопки не мають: сервер відмовив би `cannotTargetSelf`,
- * а свій пароль змінюється через `auth/change-password`.
+ * ⛔ Own row has no buttons: the server would refuse with `cannotTargetSelf`,
+ * and one's own password is changed through `auth/change-password`.
  *
- * ⚠ «Скинути пароль» — лише для `provider === 'Local'`: пароль доменного
- * запису зберігає домен, і сервер відмовляє `domainPasswordReset`.
+ * ⚠ "Reset password" — only for `provider === 'Local'`: the password of a domain
+ * account is kept by the domain, and the server refuses with `domainPasswordReset`.
  *
- * ⛔ `X5-01`: «Виправити SID» — лише доменний запис, що ще НЕ входив. SID
- * набирається руками при створенні, і помилка в одній цифрі назавжди займала
- * ім'я входу людини (її Windows-вхід відмовляє `windowsSidMismatch`). Після
- * першого входу SID підтверджено доменом, і сервер його не міняє.
+ * ⛔ `X5-01`: "Fix SID" — only a domain account that has NOT yet logged in. The SID
+ * is typed by hand at creation, and an error in one digit occupied the person's
+ * login name forever (their Windows login is refused with `windowsSidMismatch`). After the
+ * first login the SID is confirmed by the domain, and the server does not change it.
  */
 export function UserAdminActions({ user }: { user: UserView }): JSX.Element | null {
   const session = useSession();
@@ -74,8 +74,8 @@ export function UserAdminActions({ user }: { user: UserView }): JSX.Element | nu
 
   const refresh = (): Promise<void> => queryClient.invalidateQueries({ queryKey: ['users'] });
 
-  // ⚠ `meta.handled`: відмову показує сам рядок (`ErrorAlert`), а не
-  // страхувальна сітка — «останній адміністратор» є відповіддю по суті.
+  // ⚠ `meta.handled`: the refusal is shown by the row itself (`ErrorAlert`), not by the
+  // safety net — "last administrator" is an answer on the merits.
   const lock = useMutation<void, Error, { action: LockAction; reason: string }>({
     meta: { handled: true },
     mutationFn: ({ action, reason }) =>
@@ -87,10 +87,10 @@ export function UserAdminActions({ user }: { user: UserView }): JSX.Element | nu
     onSettled: () => setLockAction(null),
   });
 
-  // ⛔ Пароль НЕ є змінною мутації: `mutate(password)` поклав би його в
-  // `mutation.state.variables`, тобто в кеш запитів, звідки його читають
-  // devtools. `mutationFn` бере його із замикання, а `gcTime: 0` прибирає
-  // запис мутації одразу після завершення.
+  // ⛔ The password is NOT a mutation variable: `mutate(password)` would put it into
+  // `mutation.state.variables`, i.e. into the query cache, from where it is read by
+  // devtools. `mutationFn` takes it from the closure, and `gcTime: 0` removes
+  // the mutation record right after completion.
   const reset = useMutation<void, Error>({
     meta: { handled: true },
     gcTime: 0,
@@ -102,8 +102,8 @@ export function UserAdminActions({ user }: { user: UserView }): JSX.Element | nu
     },
   });
 
-  // ⚠ `meta.handled`: відмова (не SID, SID зайнятий, запис уже входив) стосується
-  // введеного значення — показується в діалозі, а не страхувальною сіткою.
+  // ⚠ `meta.handled`: the refusal (not a SID, SID taken, record has already logged in) concerns
+  // the entered value — shown in the dialog, not by the safety net.
   const fixSid = useMutation<void, Error>({
     meta: { handled: true },
     mutationFn: () => correctWindowsSid(user.id, sid.trim()),
@@ -113,7 +113,7 @@ export function UserAdminActions({ user }: { user: UserView }): JSX.Element | nu
       showDone(t('security.sidCorrected'));
     },
   });
-  // ⚠ ФВ-14.26: спінер — лише після порогу; повтор, поки запит летить, стримує обробник.
+  // ⚠ ФВ-14.26: spinner only after the threshold; a repeat while the request is in flight is held back by the handler.
   const fixSidLoading = usePendingLoading(fixSid.isPending);
 
   function closeSid(): void {
@@ -122,8 +122,8 @@ export function UserAdminActions({ user }: { user: UserView }): JSX.Element | nu
     fixSid.reset();
   }
 
-  // ⛔ Поле очищається при КОЖНОМУ закритті — і скасуванні, і успіху: пароль,
-  // що лишився в стані, виринув би у наступному відкритті для іншого рядка.
+  // ⛔ The field is cleared on EVERY close — both cancel and success: a password
+  // left in state would surface at the next opening for a different row.
   function closeReset(): void {
     setResetting(false);
     setPassword('');
@@ -132,7 +132,7 @@ export function UserAdminActions({ user }: { user: UserView }): JSX.Element | nu
 
   const self = session.data?.userId;
 
-  // ⛔ L9-18: під симуляцією сервер відхиляє будь-який запис (`ECR-SIM-0403`) — дій немає.
+  // ⛔ L9-18: under simulation the server rejects any write (`ECR-SIM-0403`) — no actions.
   if (
     session.data?.isSimulation === true ||
     !can(session.data, 'Security.ManageUsers') ||
@@ -153,8 +153,8 @@ export function UserAdminActions({ user }: { user: UserView }): JSX.Element | nu
 
   return (
     <>
-      {/* ⚠ Видимий текст короткий, а доступна назва — з іменем: у переліку
-          кнопок читалка інакше чує десяток однакових «Lock» без рядка. */}
+      {/* ⚠ The visible text is short, and the accessible name includes the name: in the button
+          list a screen reader would otherwise hear a dozen identical "Lock" with no row. */}
       <Group gap="xs" wrap="nowrap">
         {user.isLockedOut ? (
           <Button size="xs" variant="subtle"
@@ -189,16 +189,16 @@ export function UserAdminActions({ user }: { user: UserView }): JSX.Element | nu
         )}
       </Group>
 
-      {/* Відмова lock/unlock — під кнопками рядка: діалог закрито, повтор тієї
-          самої дії дав би ту саму відповідь. */}
+      {/* Lock/unlock refusal — under the row buttons: the dialog is closed, repeating the
+          same action would give the same response. */}
       <ErrorAlert error={lock.error} />
 
       <ReasonModal
         opened={lockAction !== null}
         title={`${t(lockAction === 'unlock' ? 'security.unlockUser' : 'security.lockUser')} · ${user.userName}`}
         label={t('workflow.reason')}
-        // ⚠ `ReasonModal` не має верхньої межі (спільний компонент), тому
-        // перевищення ловиться в `onConfirm` і показується тут же, в описі поля.
+        // ⚠ `ReasonModal` has no upper bound (shared component), so
+        // an overrun is caught in `onConfirm` and shown right there, in the field description.
         description={
           reasonTooLong
             ? t('security.reasonTooLong', { max: LockReasonMaxLength })
@@ -231,8 +231,8 @@ export function UserAdminActions({ user }: { user: UserView }): JSX.Element | nu
           <Stack gap="sm">
             <Text size="sm">{t('security.resetPasswordHint')}</Text>
 
-            {/* ⚠ Поля підтвердження немає: пароль разовий, власник змінить його
-                при першому вході, а тумблер видимості дає звірити введене. */}
+            {/* ⚠ There is no confirmation field: the password is one-time, the owner will change it
+                at first login, and the visibility toggle lets one verify what was typed. */}
             <PasswordInput
               label={t('security.newPassword')}
               autoComplete="new-password"
@@ -243,7 +243,7 @@ export function UserAdminActions({ user }: { user: UserView }): JSX.Element | nu
               data-autofocus
             />
 
-            {/* Решта відмов — банером; `tooShort` уже під полем. */}
+            {/* The remaining refusals — as a banner; `tooShort` is already under the field. */}
             {!tooShort && <ErrorAlert error={reset.error} />}
 
             <Group justify="flex-end">

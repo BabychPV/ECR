@@ -6,11 +6,11 @@ import { ChannelsPanel } from '@/features/notifications/ChannelsPanel';
 import { testTheme } from '@/test/render';
 
 /**
- * Канали сповіщень: стани «немає права» і «завантаження» (`ФВ-14.22`).
+ * Notification channels: the "no permission" and "loading" states (`ФВ-14.22`).
  *
- * ⚠ 500 і порожній перелік уже стереже `ChannelsPanel.test.tsx` (L10). Тут —
- * 403 і запит у дорозі: жоден не має читатися як «каналів не заведено», бо
- * саме за цим текстом адміністратор заводить дублікат каналу.
+ * ⚠ 500 and the empty list are already guarded by `ChannelsPanel.test.tsx` (L10). Here —
+ * 403 and the request in transit: neither must read as "no channels set up", because
+ * it is by this text that an administrator creates a duplicate channel.
  */
 configure({ asyncUtilTimeout: 10_000 });
 
@@ -37,7 +37,7 @@ function show(): void {
   );
 }
 
-/** Тексти порожнього стану: закриваюча дужка відрізняє заголовок від підказки. */
+/** Empty-state texts: the closing parenthesis distinguishes the heading from the hint. */
 function noEmptyTexts(): void {
   expect(screen.queryByText(/notifications\.noChannels⟧/)).toBeNull();
   expect(screen.queryByText(/notifications\.noChannelsHint⟧/)).toBeNull();

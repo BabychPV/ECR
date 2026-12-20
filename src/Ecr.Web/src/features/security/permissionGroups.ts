@@ -2,20 +2,20 @@ import type { PermissionCatalogItem, RoleView } from '@/api/types';
 import { hasText, t } from '@/shared/i18n';
 
 /**
- * Права, згруповані за доменом для розгортних груп ролі (UI-37, макет
+ * Permissions grouped by domain for the collapsible groups of a role (UI-37, mockup
  * `screens-ops.js` `paintDetail`: «Documents · 4 of 9 granted · 1 dangerous»).
  *
- * ⚠ Група — поле `PermissionCatalogItem.group` з `GET /permissions`, а не
- * префікс коду, розібраний тут: сервер уже каже, куди право належить, і друге
- * джерело групування розійшлося б із першим на першому ж праві з іншим
- * префіксом.
+ * ⚠ The group is the `PermissionCatalogItem.group` field from `GET /permissions`, not a
+ * code prefix parsed here: the server already says where a permission belongs, and a second
+ * grouping source would diverge from the first at the very first permission with a different
+ * prefix.
  */
 export interface PermissionGroup {
   readonly group: string;
   readonly items: readonly PermissionCatalogItem[];
 }
 
-/** Групи в порядку першої появи в каталозі (каталог сторінка вже сортує за кодом). */
+/** Groups in order of first appearance in the catalogue (the page already sorts the catalogue by code). */
 export function groupPermissions(catalog: readonly PermissionCatalogItem[]): PermissionGroup[] {
   const byGroup = new Map<string, PermissionCatalogItem[]>();
 
@@ -29,26 +29,26 @@ export function groupPermissions(catalog: readonly PermissionCatalogItem[]): Per
 }
 
 /**
- * Чи має роль право.
+ * Whether the role has the permission.
  *
- * ⚠ Об'єднання двох полів, а не лише `permissions`: `RoleView` віддає
- * небезпечні права ще й окремим переліком (ФВ-6.12, `D-40`), і роль, у якої
- * сервер назвав право лише там, не мала б показуватися як «не надано».
+ * ⚠ A union of two fields, not just `permissions`: `RoleView` returns
+ * dangerous permissions also as a separate list (ФВ-6.12, `D-40`), and a role for which the
+ * server named a permission only there must not be shown as "not granted".
  */
 export function roleHas(role: RoleView, code: string): boolean {
   return role.permissions.includes(code) || role.dangerousPermissions.includes(code);
 }
 
-/** Ключ каталогу під назву домену прав. */
+/** Catalogue key for the permission domain name. */
 export function permissionGroupKey(group: string): string {
   return `security.domain.${group}`;
 }
 
 /**
- * Назва домену мовою інтерфейсу; немає рядка — сам код групи.
+ * Domain name in the interface language; no string — the group code itself.
  *
- * ⛔ Не `⟦security.domain.X⟧`: група приходить із сервера, і нова група
- * з'явиться раніше за рядок у `09-seed.sql` — той самий вибір, що й у
+ * ⛔ Not `⟦security.domain.X⟧`: the group comes from the server, and a new group
+ * will appear before the row in `09-seed.sql` — the same choice as in
  * `permissionLabel.ts`.
  */
 export function permissionGroupLabel(group: string): string {

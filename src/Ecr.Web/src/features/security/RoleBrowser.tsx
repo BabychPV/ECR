@@ -18,43 +18,43 @@ import { t } from '@/shared/i18n';
 import './securityRoles.css';
 
 /**
- * Порівняння ролей — за `import()`: відкривається рідко, а це найбільша
- * таблиця екрана (права × ролі). Вкладка ролей за замовчуванням показує одну
- * роль, і платити за матрицю кожен відвідувач не має (`D-132`).
+ * Role comparison — behind `import()`: opened rarely, and it is the largest
+ * table of the screen (rights × roles). The roles tab shows a single
+ * role by default, and every visitor should not pay for the matrix (`D-132`).
  */
 const RoleMatrix = lazy(async () => ({
   default: (await import('@/features/security/RoleMatrix')).RoleMatrix,
 }));
 
-/** Перегляд впливу і збереження — окремим чанком: відкривається лише після правки прав. */
+/** Impact preview and saving — as a separate chunk: opened only after editing rights. */
 const RolePermissionsReview = lazy(async () => ({
   default: (await import('@/features/security/RolePermissionsReview')).RolePermissionsReview,
 }));
 
 interface RoleBrowserProps {
   readonly roles: RoleView[];
-  /** Повний каталог прав, відсортований за кодом; посилання стабільне. */
+  /** Full catalogue of rights, sorted by code; the reference is stable. */
   readonly permissions: PermissionCatalogItem[];
   readonly canManage: boolean;
 }
 
 /**
- * Вкладка «Ролі»: список ролей зліва, обрана роль справа з правами в
- * розгортних групах; друге подання — «Compare roles» (UI-37, макет
+ * The "Roles" tab: role list on the left, the chosen role on the right with its rights in
+ * expandable groups; the second view — "Compare roles" (UI-37, mockup
  * `docs/design/hybrid/screens-ops.js` `secRoles`, `KIT.md` §6 `Segmented`,
  * `Collapsible`, `Banner`).
  *
- * ⚠ Обрана роль і подання — в адресі (`?role=<код>`, `?view=compare`), як у
- * макеті: «подивись права Approver» — це посилання, а не інструкція.
+ * ⚠ The chosen role and view are in the URL (`?role=<code>`, `?view=compare`), as in the
+ * mockup: "look at Approver's rights" is a link, not an instruction.
  *
- * ✎ (v) рішення людини 08.11: права ВЛАСНОЇ ролі правляться прапорцями, як у макеті (`paintDetail`, `edit`):
- * «Edit permissions» → прапорці → смуга незбережених змін → «Review and save…» — спершу вплив на носіїв
- * (`RolePermissionsReview`), окреме підтвердження небезпечних прав, `PUT /roles/{id}/permissions` з `If-Match`.
- * Вбудована роль — замок і причина текстом (банер), кнопки правки немає; сервер теж відмовляє (409).
+ * ✎ (v) human decision 08.11: the rights of the role's OWN are edited with checkboxes, as in the mockup (`paintDetail`, `edit`):
+ * "Edit permissions" → checkboxes → unsaved-changes bar → "Review and save…" — first the impact on holders
+ * (`RolePermissionsReview`), separate confirmation of dangerous rights, `PUT /roles/{id}/permissions` with `If-Match`.
+ * A built-in role — a lock and the reason as text (banner), no edit button; the server also refuses (409).
  *
- * ⚠ Що з макета не перенесено, бо цього немає у відповіді `GET /roles`:
- * опис ролі (`description`), лічильник «N users have this role», пояснення,
- * ЧОМУ право небезпечне (`DANGER_WHY`). Замість опису під назвою — код ролі.
+ * ⚠ What was not carried over from the mockup because it is absent from the `GET /roles` response:
+ * the role description (`description`), the "N users have this role" counter, the explanation
+ * WHY a right is dangerous (`DANGER_WHY`). Instead of a description under the name — the role code.
  */
 export function RoleBrowser({ roles, permissions, canManage }: RoleBrowserProps): JSX.Element {
   const [rawView, setView] = useUrlState('view');
@@ -87,8 +87,8 @@ export function RoleBrowser({ roles, permissions, canManage }: RoleBrowserProps)
 
 function RolePair({ roles, permissions, canManage }: RoleBrowserProps): JSX.Element {
   const [rawRole, setRole] = useUrlState('role');
-  // ⚠ Невідомий код в адресі (роль видалено, посилання застаріле) — перша роль,
-  // а не порожня права частина: список зліва однаково показує, що обрано.
+  // ⚠ An unknown code in the URL (role deleted, link stale) — the first role,
+  // not an empty right part: the list on the left shows what is chosen anyway.
   const selected = roles.find((role) => role.code === rawRole) ?? roles[0];
   const catalog = new Set(permissions.map((permission) => permission.code));
 
@@ -113,14 +113,14 @@ function RolePair({ roles, permissions, canManage }: RoleBrowserProps): JSX.Elem
                 onClick={() => setRole(role.code)}
               >
                 <span className="ecr-sec-nm">{roleLabel(role)}</span>
-                {/* ⛔ Без назви `roleLabel` уже дає код — другий раз той самий код шум. */}
+                {/* ⛔ Without a name `roleLabel` already gives the code — the same code a second time is noise. */}
                 {roleLabel(role) !== role.code && <span className="ecr-sec-ds">{role.code}</span>}
                 <RoleTags role={role} />
               </button>
 
-              {/* ⚠ Щит — число небезпечних прав (ФВ-6.12, `D-40`), а не
-                  кнопка: перелік цих прав і так видно праворуч позначкою
-                  «Dangerous» біля кожного. */}
+              {/* ⚠ The shield is the number of dangerous rights (ФВ-6.12, `D-40`), not a
+                  button: the list of these rights is visible on the right anyway with the
+                  "Dangerous" marker next to each. */}
               {dangerous > 0 && (
                 <span
                   className="ecr-sec-shield"
@@ -144,7 +144,7 @@ function RolePair({ roles, permissions, canManage }: RoleBrowserProps): JSX.Elem
   );
 }
 
-/** Небезпечні права ролі: з відповіді сервера плюс ті, що каталог позначає небезпечними. */
+/** Dangerous rights of a role: from the server response plus those that the catalogue marks as dangerous. */
 function dangerousOf(role: RoleView, permissions: readonly PermissionCatalogItem[]): number {
   const codes = new Set(role.dangerousPermissions);
   for (const permission of permissions) {
@@ -161,17 +161,17 @@ function RoleTags({ role }: { readonly role: RoleView }): JSX.Element {
         {role.isBuiltIn ? t('security.builtIn') : t('security.custom')}
       </span>
 
-      {/* ⛔ `opacity` невидима читалці — неактивність словом (UX-аудит, знахідка 2/3).
-          ⚠ Словом-позначкою, а не сірим `Badge variant="outline"`: той на
-          поверхні списку не тягне AA (axe `color-contrast`, 06.10). */}
+      {/* ⛔ `opacity` is invisible to a screen reader — inactivity in words (UX audit, finding 2/3).
+          ⚠ With a word marker, not a grey `Badge variant="outline"`: that one on the
+          list surface does not reach AA (axe `color-contrast`, 06.10). */}
       {!role.isActive && (
         <span className="ecr-sec-tag" data-tone="inactive">
           {t('security.inactive')}
         </span>
       )}
 
-      {/* ⛔ Роль без жодного права інакше виглядала б однаково з «навмисно
-          вузькою роллю» (UI-аудит, lane 1). */}
+      {/* ⛔ A role without any right would otherwise look the same as a "deliberately
+          narrow role" (UI audit, lane 1). */}
       {role.permissions.length === 0 && role.dangerousPermissions.length === 0 && (
         <span className="ecr-sec-tag" data-tone="warning">
           {t('security.noPermissions')}
@@ -188,14 +188,14 @@ interface RoleDetailProps {
   readonly catalog: ReadonlySet<string>;
 }
 
-/** Чернетка прав ролі: від чого почали (для звірки з переглядом) і що зараз позначено. */
+/** Role rights draft: what we started from (for comparison with the preview) and what is currently marked. */
 interface PermissionDraft {
   readonly roleId: number;
   readonly base: readonly string[];
   readonly perms: ReadonlySet<string>;
 }
 
-/** Додані й прибрані права чернетки відносно її основи. */
+/** Added and removed rights of the draft relative to its base. */
 export function draftDiff(draft: PermissionDraft): { added: string[]; removed: string[] } {
   const base = new Set(draft.base);
 
@@ -206,16 +206,16 @@ export function draftDiff(draft: PermissionDraft): { added: string[]; removed: s
 }
 
 function RoleDetail({ role, permissions, canManage, catalog }: RoleDetailProps): JSX.Element {
-  // ⚠ Право ролі, якого немає в каталозі (каталог старший за роль чи навпаки),
-  // не губиться: окрема група «Other» знизу. Інакше роль показувалася б
-  // вужчою, ніж вона є.
+  // ⚠ A role right that is not in the catalogue (catalogue older than the role or vice versa)
+  // is not lost: a separate "Other" group at the bottom. Otherwise the role would be shown
+  // narrower than it is.
   const unknown = role.permissions.filter((code) => !catalog.has(code));
   const groups = groupPermissions(permissions);
   const dangerousCodes = new Set(permissions.filter((p) => p.isDangerous).map((p) => p.code));
 
   const [stored, setDraft] = useState<PermissionDraft | null>(null);
   const [reviewing, setReviewing] = useState(false);
-  // ⚠ Чернетка належить ролі, з якої почали: перемкнули роль — правка іншої не показується.
+  // ⚠ The draft belongs to the role it started from: switched role — an edit of another is not shown.
   const draft = stored !== null && stored.roleId === role.id ? stored : null;
   const editable = canManage && !role.isBuiltIn;
   const diff = draft === null ? null : draftDiff(draft);
@@ -351,8 +351,8 @@ function PermissionGroupBlock({
   const has = (code: string): boolean => (draft === null ? roleHas(role, code) : draft.perms.has(code));
   const granted = group.items.filter((item) => has(item.code));
   const dangerous = granted.filter((item) => item.isDangerous).length;
-  // ⚠ Розгорнуто за замовчуванням ті групи, де роль щось має: порожні групи
-  // згорнуті, щоб надане було видно без прокрутки (макет розгортає одну).
+  // ⚠ Groups where the role has something are expanded by default: empty groups
+  // are collapsed so that what is granted is visible without scrolling (the mockup expands one).
   const [open, setOpen] = useState(granted.length > 0);
   const id = `role-group-${role.id}-${group.group || 'other'}`;
   const title = group.group === '' ? t('security.domainOther') : permissionGroupLabel(group.group);

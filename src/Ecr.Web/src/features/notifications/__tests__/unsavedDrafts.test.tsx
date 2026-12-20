@@ -6,8 +6,8 @@ import { hasUnsavedChanges } from '@/shared/ui/unsavedSources';
 import { renderWithQuery } from '@/test/render';
 
 /**
- * Аудит L9-33: чернетки SMTP і шаблонів повідомлень захищені від мовчазної втрати — джерело для
- * `UnsavedGuard` (перехід маршрутом) і `beforeunload` (закриття вкладки), лише поки є чернетка.
+ * Audit L9-33: SMTP and notification template drafts are protected from silent loss - the source for
+ * `UnsavedGuard` (route navigation) and `beforeunload` (closing the tab), only while there is a draft.
  */
 
 const Smtp = {
@@ -60,7 +60,7 @@ function mockServer(): void {
   );
 }
 
-/** `beforeunload`, як його шле браузер; повертає, чи сторінка попросила питання. */
+/** `beforeunload` as the browser sends it; returns whether the page asked for a question. */
 function unloadAsks(): boolean {
   const event = new Event('beforeunload', { cancelable: true });
   window.dispatchEvent(event);

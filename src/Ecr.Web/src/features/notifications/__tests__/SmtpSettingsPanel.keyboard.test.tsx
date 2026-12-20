@@ -7,14 +7,14 @@ import { SmtpSettingsPanel } from '@/features/notifications/SmtpSettingsPanel';
 import { testTheme } from '@/test/render';
 
 /**
- * Налаштування SMTP з клавіатури (`ФВ-14.4`, WCAG 2.1.1, 2.4.3): кожне поле досяжне табуляцією, і
- * порядок фокуса збігається з порядком на екрані — від сервера до проби.
+ * SMTP settings from the keyboard (`ФВ-14.4`, WCAG 2.1.1, 2.4.3): every field is reachable by Tab, and
+ * the focus order matches the order on screen — from the server to the probe.
  *
- * ⚠ Кнопки, недоступні в цьому стані («Зберегти» без змін, «Надіслати тест» без адреси), фокус не
- * беруть — і це частина очікування: недоступна кнопка в порядку табуляції мовчить для читалки.
+ * ⚠ Buttons unavailable in this state («Зберегти» without changes, «Надіслати тест» without an address) do not take
+ * focus — and this is part of the expectation: an unavailable button in the tab order is silent for a screen reader.
  *
- * ⛔ Мутаційний доказ (локально, 2026-10-02): `tabIndex={-1}` на полі «smtp.testTo» → червоний (поле
- * випадає з порядку, одинадцятий крок табуляції — не воно).
+ * ⛔ Mutation proof (local, 2026-10-02): `tabIndex={-1}` on the "smtp.testTo" field → red (the field
+ * drops out of the order, the eleventh tab step is not it).
  */
 const Stored = {
   host: 'smtp.corp.example',
@@ -35,7 +35,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** Ім'я елемента у фокусі: підпис поля або текст кнопки. */
+/** Name of the focused element: field label or button text. */
 function focusedName(): string {
   const active = document.activeElement as HTMLElement | null;
   if (active === null || active === document.body) return '<body>';

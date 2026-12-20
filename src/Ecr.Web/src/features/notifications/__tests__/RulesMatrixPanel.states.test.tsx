@@ -6,12 +6,12 @@ import { RulesMatrixPanel } from '@/features/notifications/RulesMatrixPanel';
 import { testTheme } from '@/test/render';
 
 /**
- * Матриця правил сповіщень: стан «завантаження» (`ФВ-14.22`).
+ * Notification rule matrix: the "loading" state (`ФВ-14.22`).
  *
- * ⚠ 500, 403 і «каналів нуль» уже стереже `RulesMatrixPanel.test.tsx`. Тут —
- * запит у дорозі: порожня матриця чи «правил немає, бо каналів немає» до
- * відповіді — це твердження про те, чого ще не знаємо, а кнопка «зберегти»
- * над недочитаною матрицею стерла б наявні правила.
+ * ⚠ 500, 403 and "zero channels" are already guarded by `RulesMatrixPanel.test.tsx`. Here —
+ * the request in transit: an empty matrix or "no rules because there are no channels" before
+ * the response is a statement about what we do not yet know, and a "save" button
+ * over an unread matrix would wipe the existing rules.
  */
 configure({ asyncUtilTimeout: 10_000 });
 
@@ -52,7 +52,7 @@ function busy(): Element | null {
   return document.querySelector('[aria-busy="true"]');
 }
 
-/** Жодного стану, що видає себе за відповідь сервера. */
+/** No state that passes itself off as a server response. */
 function nothingClaimed(): void {
   expect(screen.queryByText('⟦notifications.rulesNoChannels⟧')).toBeNull();
   expect(screen.queryByRole('table')).toBeNull();
@@ -77,7 +77,7 @@ describe('RulesMatrixPanel — стани', () => {
     serve({ rules: never, channels: () => json([]) });
     const client = show();
 
-    // Спершу — що канали СПРАВДІ прийшли: інакше випадок збігався б із попереднім.
+    // First — that the channels TRULY arrived: otherwise the case would coincide with the previous one.
     await waitFor(() => expect(client.getQueryState(['notifications', 'channels'])?.status).toBe('success'));
 
     expect(busy()).toBeTruthy();

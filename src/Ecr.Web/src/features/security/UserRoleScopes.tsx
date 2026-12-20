@@ -20,29 +20,29 @@ import {
 } from './roleScope';
 
 /**
- * Області дії ролей користувача у формі доступу (ФВ-6.14, D-214).
+ * Scopes of a user's roles in the access form (ФВ-6.14, D-214).
  *
- * ⛔ `PUT /users/{id}/roles` зі словником `scopes` — ПОВНА відповідь: роль без
- * запису в ньому діє в усіх проєктах. Слати його, не прочитавши збережених
- * областей, означало б мовчки знімати їх. Тому:
- * - області читаються з `GET /users/{id}/role-assignments`;
- * - не прочиталися (або збережена область зіпсована) — поля немає, і словник
- *   НЕ шлеться: сервер тоді зберігає області як є;
- * - словник шлеться лише коли область справді змінили. Незмінений словник
- *   дорівнює відсутньому, а зайва перевірка `Manage` на кожен проєкт
- *   області відмовила б адміністраторові, що міняв лише пошту.
+ * ⛔ `PUT /users/{id}/roles` with a `scopes` dictionary is the FULL answer: a role without
+ * an entry in it applies in all projects. Sending it without having read the stored
+ * scopes would silently remove them. Therefore:
+ * - scopes are read from `GET /users/{id}/role-assignments`;
+ * - if they were not read (or a stored scope is corrupted) — there is no field, and the dictionary
+ *   is NOT sent: the server then keeps the scopes as they are;
+ * - the dictionary is sent only when a scope was actually changed. An unchanged dictionary
+ *   equals an absent one, and the extra `Manage` check on every project of the
+ *   scope would refuse an administrator who changed only the mail.
  */
 
-/** Код ролі → область; немає запису чи порожні проєкти — усі проєкти. */
+/** Role code → scope; no entry or empty projects — all projects. */
 export type ScopeDraft = Readonly<Record<string, ScopeEntry>>;
 
 type ScopeState = 'pending' | 'ready' | 'unavailable' | 'unreadable';
 
-/** Збережені області БЕЗСТРОКОВИХ призначень — тих, якими керує форма. */
+/** Stored scopes of OPEN-ENDED assignments — those managed by the form. */
 export function useUserRoleScopes(userId: number | null): { baseline: ScopeDraft; state: ScopeState } {
   const query = useQuery({
     queryKey: ['user-role-assignments', userId],
-    // ⚠ Шлях літералом: сторож `EndpointCoverageTests` шукає споживача за текстом.
+    // ⚠ The path is a literal: the `EndpointCoverageTests` guard looks for the consumer by text.
     queryFn: () => apiFetch<UserRoleAssignmentView[]>(`/api/v1/users/${userId ?? 0}/role-assignments`),
     enabled: userId !== null,
   });
@@ -58,12 +58,12 @@ export function useUserRoleScopes(userId: number | null): { baseline: ScopeDraft
   const permanent = new Set(rows.filter((row) => !dated(row)).map((row) => row.roleCode));
 
   for (const row of rows) {
-    // ✎ P-1201-DEPUTY: область строкового призначення — теж база: роль, яку повертають у форму («Change»/«Re-assign»),
-    // не має мовчки стати роллю на всі проєкти, коли словник `scopes` шлеться через іншу роль.
+    // ✎ P-1201-DEPUTY: the scope of a time-limited assignment is a base too: a role that is returned to the form ("Change"/"Re-assign"),
+    // must not silently become a role over all projects when the `scopes` dictionary is sent through another role.
     if (row.scope == null || (dated(row) && permanent.has(row.roleCode))) continue;
 
-    // ⛔ Порожній перелік від сервера — зіпсована область, роль не діє ніде.
-    // Показати її «усіма проєктами» і зберегти так — розширити права мовчки.
+    // ⛔ An empty list from the server is a corrupted scope, the role applies nowhere.
+    // Showing it as "all projects" and saving it that way would widen rights silently.
     if (row.scope.projects.length === 0) unreadable = true;
 
     baseline[row.roleCode] = scopeFromDto(row.scope);
@@ -82,14 +82,14 @@ function pick(selected: readonly string[], draft: ScopeDraft): Record<string, Ro
   return result;
 }
 
-/** Чи всі області обраних ролей можна надіслати (межі періодів — періоди). */
+/** Whether all scopes of the selected roles can be sent (period bounds are periods). */
 export function scopesValid(selected: readonly string[], draft: ScopeDraft): boolean {
   return selected.every((code) => scopeValid(draft[code] ?? EmptyScope));
 }
 
 /**
- * Словник `scopes` для `PUT …/roles`; `undefined` — поле не шлеться (області
- * зберігаються сервером як є).
+ * The `scopes` dictionary for `PUT …/roles`; `undefined` — the field is not sent (scopes
+ * are kept by the server as they are).
  */
 export function scopesToSend(
   selected: readonly string[],
@@ -104,18 +104,18 @@ export function scopesToSend(
   return JSON.stringify(next) === JSON.stringify(pick(selected, baseline)) ? undefined : next;
 }
 
-/** Строк ролі у формі, `yyyy-MM-dd`; `null` — без межі. */
+/** The role's term in the form, `yyyy-MM-dd`; `null` — no bound. */
 export interface RoleDates {
   readonly from: string | null;
   readonly to: string | null;
 }
 
-/** Код ролі → строк; немає запису — безстрокова. */
+/** Role code → term; no entry — open-ended. */
 export type DatesDraft = Readonly<Record<string, RoleDates>>;
 
 export const NoDates: RoleDates = { from: null, to: null };
 
-/** «З» пізніше за «по» (`yyyy-MM-dd` порівнюється як рядок; рівні дозволені — останній день включно). */
+/** "From" is later than "To" (`yyyy-MM-dd` is compared as a string; equal values are allowed — the last day is inclusive). */
 function datesReversed(dates: RoleDates): boolean {
   return dates.from !== null && dates.to !== null && dates.from > dates.to;
 }
@@ -124,7 +124,7 @@ export function datesValid(selected: readonly string[], draft: DatesDraft): bool
   return selected.every((code) => !datesReversed(draft[code] ?? NoDates));
 }
 
-/** Словник `validity` для `PUT …/roles`; `undefined` — жодної дати (усі ролі форми безстрокові, як і без поля). */
+/** The `validity` dictionary for `PUT …/roles`; `undefined` — no dates at all (all form roles are open-ended, as without the field). */
 export function validityToSend(
   selected: readonly string[],
   draft: DatesDraft,
@@ -138,12 +138,12 @@ export function validityToSend(
   return Object.keys(result).length === 0 ? undefined : result;
 }
 
-/* Лінивий чанк поля дати — як у `GroupAssignmentsPanel` (бюджет маршруту). */
+/* Lazy chunk of the date field — as in `GroupAssignmentsPanel` (route budget). */
 const DateInput = lazy(async () => ({ default: (await import('@/shared/dates/DateInputWithStyles')).DateInput }));
 
 /**
- * ✎ P-1201-OWNER-ROLE / -DEPUTY (AC-7): строк дії кожної обраної ролі — тими самими полями й текстами, що у групи AD. Дати є
- * завжди, навіть коли області не прочиталися: вони від областей не залежать.
+ * ✎ P-1201-OWNER-ROLE / -DEPUTY (AC-7): the term of each selected role — with the same fields and texts as for an AD group. Dates are
+ * always there, even when scopes were not read: they do not depend on scopes.
  */
 export function RoleDateFields({
   selected,
@@ -153,7 +153,7 @@ export function RoleDateFields({
 }: {
   selected: readonly string[];
   draft: DatesDraft;
-  /** Назва ролі для підписів полів (`roleLabel`); без неї — код. */
+  /** Role name for field labels (`roleLabel`); without it — the code. */
   roleName?: ((code: string) => string) | undefined;
   onChange: (code: string, dates: RoleDates) => void;
 }): JSX.Element | null {
@@ -205,15 +205,15 @@ export function RoleScopeFields({
   roleName = (code) => code,
 }: {
   selected: readonly string[];
-  /** Назва ролі для підписів полів (`roleLabel`); без неї — код. */
+  /** Role name for field labels (`roleLabel`); without it — the code. */
   roleName?: ((code: string) => string) | undefined;
-  /** Чи роль - адміністратор усього: область їй не задається (лише підказка). */
+  /** Whether the role is an administrator of everything: no scope is set for it (hint only). */
   administratorRole?: ((code: string) => boolean) | undefined;
-  /** Чи роль діє лише на проєкти цілком (супервізор, заступник власника). */
+  /** Whether the role applies only to whole projects (supervisor, owner's deputy). */
   documentRole?: ((code: string) => boolean) | undefined;
   draft: ScopeDraft;
   state: ScopeState;
-  /** Відмова сервера, прив'язана до ролі: код → текст. */
+  /** Server refusal bound to a role: code → text. */
   error: { readonly code: string; readonly text: string } | null;
   onChange: (code: string, scope: ScopeEntry) => void;
 }): JSX.Element | null {

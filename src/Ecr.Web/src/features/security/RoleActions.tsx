@@ -8,30 +8,30 @@ import { showApiError, showDone } from '@/shared/ui/notify';
 import { problemText } from '@/shared/ui/problemText';
 import { t } from '@/shared/i18n';
 
-// ⚠ Прямо зі схеми: `api/types.ts` — спільний файл поза межами цієї підзадачі.
+// ⚠ Straight from the schema: `api/types.ts` is a shared file outside the scope of this subtask.
 type RenameRoleRequest = components['schemas']['RenameRoleRequest'];
 
-/** Роль не видаляється: на ній тримаються призначення, гранти, кроки маршрутів чи правила доступу. */
+/** The role is not deleted: assignments, grants, route steps or access rules rely on it. */
 const ROLE_CONFLICT = 'ECR-SEC-0409';
 
-/** Що тримається на ролі, якщо відмова саме про це. */
+/** What relies on the role, if the refusal is about exactly that. */
 interface RoleUsage {
   assignments: number;
   grants: number;
-  /** Кроки маршрутів погодження з цією роллю (V-09). */
+  /** Approval route steps with this role (V-09). */
   approvalSteps: number;
-  /** Правила доступу до періоду, прив'язані до ролі. */
+  /** Period access rules bound to the role. */
   periodAccessRules: number;
 }
 
 /**
- * Лічильники з відмови видалення ролі (директива №15, `BE-14`).
+ * Counters from a role-deletion refusal (directive No. 15, `BE-14`).
  *
- * ⛔ `null`, а не нулі, коли відмова інша: `ECR-SEC-0409` — це ще й «роль
- * вбудована» та «код зайнято», і там лічильників немає. Нулі стверджували б
- * факт, якого сервер не казав.
+ * ⛔ `null`, not zeros, when the refusal is a different one: `ECR-SEC-0409` is also "the role
+ * is built-in" and "the code is taken", and there are no counters there. Zeros would assert
+ * a fact the server did not state.
  *
- * ⚠ Числа в розширеннях сервер пише рядками — звідси `Number(...)`.
+ * ⚠ The server writes the numbers in extensions as strings — hence `Number(...)`.
  */
 function roleUsage(error: unknown): RoleUsage | null {
   if (!(error instanceof EcrApiError) || error.problem.errorCode !== ROLE_CONFLICT) return null;
@@ -41,8 +41,8 @@ function roleUsage(error: unknown): RoleUsage | null {
 
   if (!Number.isFinite(assignments) || !Number.isFinite(grants)) return null;
 
-  // ⚠ Два нові лічильники (V-09) — нулем, якщо сервер їх не назвав: відмова
-  // «роль зайнята» без них лишається тією самою відмовою, а не іншою.
+  // ⚠ Two new counters (V-09) — zero if the server did not name them: the refusal
+  // "the role is in use" without them stays the same refusal, not a different one.
   const count = (key: string): number => {
     const value = Number(error.problem.extensions2?.[key]);
     return Number.isFinite(value) ? value : 0;
@@ -59,16 +59,16 @@ function roleUsage(error: unknown): RoleUsage | null {
 type Action = 'clone' | 'rename' | 'delete';
 
 /**
- * Дії над роллю в рядку матриці прав: клонувати, перейменувати, видалити.
+ * Actions on a role in a permissions matrix row: clone, rename, delete.
  *
- * ⚠ Вбудована роль отримує лише «клонувати»: сервер відмовив би на решту
- * (`409`), і кнопка, що завжди завершується відмовою, — це загадка, а не дія.
+ * ⚠ A built-in role gets only "clone": the server would refuse the rest
+ * (`409`), and a button that always ends in a refusal is a puzzle, not an action.
  */
 /**
- * ✎ UI-37: `placement="header"` — ті самі дії в шапці обраної ролі
- * (master-detail, макет `screens-ops.js` `paintDetail`): вбудована роль —
- * одна кнопка «Clone as custom role», власна — меню «More» (Rename / Clone /
- * Delete). Діалоги й запити ті самі, змінюється лише кнопка, що їх відкриває.
+ * ✎ UI-37: `placement="header"` — the same actions in the header of the selected role
+ * (master-detail, mockup `screens-ops.js` `paintDetail`): a built-in role has
+ * one "Clone as custom role" button, a custom one has a "More" menu (Rename / Clone /
+ * Delete). The dialogs and requests are the same, only the button that opens them changes.
  */
 export function RoleActions({
   role,
@@ -82,12 +82,12 @@ export function RoleActions({
   const [code, setCode] = useState('');
 
   /*
-   * ⛔ B145: роль, для якої відкрито діалог видалення, — зафіксована в момент відкриття, а не `role` на
-   * момент кліку. Після видалення перелік перечитується, і панель показує ІНШУ роль: компонент не
-   * перемонтовується, йому лише приходить інший `role`. Діалог при цьому ще ~200 мс у DOM (анімація
-   * закриття), і кнопка «Delete», що читала `role.id`, другим кліком подвійного кліку слала
-   * `DELETE /roles/<інша роль>` — видалення, якого ніхто не підтверджував (зонд: після `DELETE /roles/3`
-   * ішов `DELETE /roles/2`). Те саме під відкритим діалогом, якщо перелік перечитався без обраної ролі.
+   * ⛔ B145: the role for which the delete dialog is open is fixed at the moment of opening, not `role` at the
+   * moment of the click. After deletion the list is re-read, and the panel shows a DIFFERENT role: the component is not
+   * remounted, it just receives another `role`. The dialog is still in the DOM for ~200 ms (the
+   * closing animation), and the "Delete" button, which read `role.id`, with the second click of a double click sent
+   * `DELETE /roles/<another role>` — a deletion nobody confirmed (probe: after `DELETE /roles/3`
+   * came `DELETE /roles/2`). The same under an open dialog if the list was re-read without the selected role.
    */
   const [target, setTarget] = useState<{ readonly id: number; readonly code: string }>({
     id: role.id,
@@ -126,9 +126,9 @@ export function RoleActions({
     onError: showApiError,
   });
 
-  // ⚠ `onError` немає навмисно, а `handled` каже про це страхувальній сітці
-  // (`app/queryClient.ts`): відмову показує сам діалог. «Роль використовується»
-  // — відповідь по суті, і повторення того самого запиту нічого не змінить.
+  // ⚠ There is deliberately no `onError`, and `handled` tells the safety net
+  // (`app/queryClient.ts`) so: the refusal is shown by the dialog itself. "The role is in use"
+  // is a substantive answer, and repeating the same request would change nothing.
   const remove = useMutation<void, Error, number>({
     meta: { handled: true },
     mutationFn: (roleId) => apiFetch<void>(`/api/v1/roles/${roleId}`, { method: 'DELETE' }),
@@ -217,9 +217,9 @@ export function RoleActions({
           <Text size="sm">{t('security.deleteRoleConfirm', { code: target.code })}</Text>
         ) : (
           <Alert color="statusWarning" title={t('security.roleDeleteRefused')}>
-            {/* ⛔ `X-08`: тут стояв `remove.error.message` — сирий `detail`
-                сервера. Тепер лише локалізований (`problemText`); без нього
-                заголовок відмови й бейджі нижче вже кажуть, що заважає. */}
+            {/* ⛔ `X-08`: here used to be `remove.error.message` — the raw `detail`
+                of the server. Now only the localized one (`problemText`); without it
+                the refusal heading and the badges below already say what is in the way. */}
             {problemText(remove.error).detail !== null && (
               <Text size="sm">{problemText(remove.error).detail}</Text>
             )}
@@ -249,14 +249,14 @@ export function RoleActions({
           <Button variant="default" onClick={close}>
             {t('common.cancel')}
           </Button>
-          {/* ⛔ Після відмови кнопки «видалити» вже немає: повтор дав би ту саму
-              відповідь. Спершу зняти призначення й гранти. */}
+          {/* ⛔ After a refusal there is no "delete" button anymore: a retry would give the same
+              answer. First remove the assignments and grants. */}
           {remove.error === null && (
             <Button
               color="statusError"
               loading={remove.isPending}
               onClick={() => {
-                // ⛔ B145: діалог, що закривається (ще в DOM), і запит у польоті не видаляють удруге.
+                // ⛔ B145: a dialog that is closing (still in the DOM) and a request in flight are not deleted a second time.
                 if (action !== 'delete' || remove.isPending) return;
 
                 remove.mutate(target.id);

@@ -7,11 +7,11 @@ import { EffectiveAccessPanel } from '@/features/security/EffectiveAccessPanel';
 import { testTheme } from '@/test/render';
 
 /**
- * Розріз «ресурс → рівень → грант ролі» (`ФВ-6.16`, `D-220`).
+ * The "resource → level → role grant" breakdown (`ФВ-6.16`, `D-220`).
  *
- * ⛔ Перевіряється те, чим розріз відрізняється від переліку ролей: внесок, що НЕ порахувався, стоїть
- * на екрані зі словом «ні», а заборона названа окремо. Розріз, який показує лише те, що дало доступ,
- * не пояснює, чому доступу немає.
+ * ⛔ What is verified is how the breakdown differs from a list of roles: a contribution that was NOT counted is shown
+ * on screen with the word "no", and the prohibition is named separately. A breakdown that shows only what granted access
+ * does not explain why there is no access.
  */
 const Denied: EffectiveAccessView = {
   userId: 7,
@@ -76,16 +76,16 @@ describe('EffectiveAccessPanel', () => {
     const url = String((fetchMock.mock.calls[0] as unknown[])[0]);
     expect(url).toContain('/api/v1/security/users/7/effective-access?resource=Registry%3A5');
 
-    // Заборона названа окремо (role=alert) — виграє над усім.
+    // The prohibition is named separately (role=alert) — it wins over everything.
     expect(screen.getByText(/effectiveAccess\.denied/)).toBeDefined();
 
-    // Групи чужого запису невідомі — перелік не мовчить.
+    // The groups of the foreign record are unknown — the list does not stay silent.
     expect(screen.getByText(/effectiveAccess\.groupsUnknown/)).toBeDefined();
 
-    // Таблиця внесків має доступну назву (WCAG 1.3.1): без неї читач екрана каже лише «таблиця».
+    // The contributions table has an accessible name (WCAG 1.3.1): without it a screen reader says only "table".
     expect(screen.getByRole('table', { name: '⟦effectiveAccess.title⟧' })).toBeDefined();
 
-    // Усі три внески видно, у тому числі той, що не порахувався.
+    // All three contributions are visible, including the one that was not counted.
     expect(screen.getByText('Glb')).toBeDefined();
     expect(screen.getByText('Dny')).toBeDefined();
     const scopedRow = screen.getByText('Scp').closest('tr');

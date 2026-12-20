@@ -7,8 +7,8 @@ import { UserAccessEditor } from '@/features/security/UserAccessEditor';
 import { testTheme } from '@/test/render';
 
 /**
- * fx-live-fails-1210 (live 10.12): діалог «Access» користувача (1) питає «Відкинути зміни?» на Esc/✕ із введеним
- * email і закривається одразу без введеного; (2) мультивибір Roles показує НАЗВИ ролей, а не коди.
+ * fx-live-fails-1210 (live 10.12): the user "Access" dialog (1) asks "Discard changes?" on Esc/✕ with an entered
+ * email and closes at once without one; (2) the Roles multi-select shows role NAMES, not codes.
  */
 const user: UserView = {
   id: 7,

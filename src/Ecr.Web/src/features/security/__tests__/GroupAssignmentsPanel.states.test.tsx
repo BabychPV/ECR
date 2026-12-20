@@ -7,11 +7,11 @@ import { GroupAssignmentsPanel } from '@/features/security/GroupAssignmentsPanel
 import { testTheme } from '@/test/render';
 
 /**
- * Ролі груп каталогу: стани «немає права» і «завантаження» (`ФВ-14.22`).
+ * Directory group roles: states "no permission" and "loading" (`ФВ-14.22`).
  *
- * ⚠ 500 і порожній перелік уже стереже `GroupAssignmentsPanel.test.tsx` (X-14).
- * Тут — 403 і запит у дорозі: жоден не має виглядати як «групам нічого не
- * призначено» чи як голий заголовок таблиці.
+ * ⚠ 500 and an empty list are already guarded by `GroupAssignmentsPanel.test.tsx` (X-14).
+ * Here — 403 and a request in flight: neither must look like "nothing is
+ * assigned to the groups" or like a bare table header.
  */
 configure({ asyncUtilTimeout: 10_000 });
 
@@ -27,7 +27,7 @@ function serve(listAnswer: () => Promise<Response>): void {
 
       if (path.endsWith('/api/v1/security/group-assignments')) return listAnswer();
 
-      // Довідники області (проєкти, аркуші) — порожні: предмет тут лише перелік.
+      // Scope reference lists (projects, sheets) — empty: the subject here is only the list.
       return new Response('[]', { status: 200, headers: { 'Content-Type': 'application/json' } });
     }),
   );

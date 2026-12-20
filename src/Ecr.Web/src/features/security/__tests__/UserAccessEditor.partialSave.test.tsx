@@ -7,25 +7,25 @@ import { UserAccessEditor } from '@/features/security/UserAccessEditor';
 import { testTheme } from '@/test/render';
 
 /**
- * Аудит 2026-09-16, §10.8: двоетапне збереження (ролі → пошта) не повідомляло
- * про ЧАСТКОВУ відмову і не інвалідувало кеш.
+ * Audit 2026-09-16, §10.8: two-stage saving (roles → email) did not report
+ * a PARTIAL failure and did not invalidate the cache.
  *
- * ⛔ `mutationFn` виконує ДВА незалежні записи послідовно: `PUT …/roles`,
- * потім `PUT …/email`. Коли перший пройшов, а другий відмовив, `onSuccess` не
- * виконується взагалі — тож (а) кеш `['users']`/`['user-roles', id]` лишається
- * зі СТАРИМИ ролями, хоча сервер їх уже змінив, і (б) адмін бачить лише текст
- * помилки пошти й не знає, що ролі вже застосовано. Найгірший наслідок —
- * повторна спроба: адмін «виправляє» те, що вже збережено, дивлячись на
- * застарілий перелік.
+ * ⛔ `mutationFn` performs TWO independent writes in sequence: `PUT …/roles`,
+ * then `PUT …/email`. When the first passed and the second failed, `onSuccess` is not
+ * run at all, so (a) the cache `['users']`/`['user-roles', id]` stays
+ * with the OLD roles although the server has already changed them, and (b) the admin sees only the text of the
+ * email error and does not know the roles have already been applied. The worst consequence is a
+ * retry: the admin "fixes" what is already saved, looking at a
+ * stale list.
  *
- * ✎ Тут `MultiSelect` підмінявся легким заглушником — нібито тому, що
- * справжній «зависає під jsdom». Причина зависання знайдена й усунена:
- * взаємна рекурсія jsdom ↔ nwsapi на станових псевдокласах (коментар у
- * `src/test/setup.ts`). Заглушник прибрано; перелік ролей читається з самого
- * компонента — «пігулками» над полем.
+ * ✎ Here `MultiSelect` used to be replaced by a light stub, supposedly because
+ * the real one "hangs under jsdom". The cause of the hang was found and removed:
+ * mutual recursion jsdom ↔ nwsapi on stateful pseudo-classes (comment in
+ * `src/test/setup.ts`). The stub was removed; the role list is read from the
+ * component itself, as "pills" above the field.
  */
 
-/** Обрані ролі так, як їх показує `MultiSelect` — «пігулками» над полем. */
+/** Selected roles the way `MultiSelect` shows them: as "pills" above the field. */
 function selectedRoles(): string[] {
   return Array.from(document.querySelectorAll('.mantine-Pill-label')).map(
     (pill) => pill.textContent ?? '',
@@ -57,7 +57,7 @@ const roles: RoleView[] = [
   },
 ];
 
-/** Повідомлення, які показав застосунок (будь-яким кольором). */
+/** Messages the application showed (of any colour). */
 const shown: string[] = [];
 
 vi.mock('@mantine/notifications', () => ({
@@ -68,7 +68,7 @@ vi.mock('@mantine/notifications', () => ({
   },
 }));
 
-/** Текст відмови другого етапу — саме його називає сервер. */
+/** Text of the second-stage failure, the one the server names. */
 const EmailFailure = 'Адреса вже належить іншому обліковому запису.';
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -79,8 +79,8 @@ function jsonResponse(body: unknown, status = 200): Response {
 }
 
 /**
- * ⚠ `localized` — чи позначив сервер `detail` ключем каталогу (`messageKey`).
- * Лише тоді подробицю можна показати людині (`problemText`, `X-08`).
+ * ⚠ `localized` is whether the server marked `detail` with a catalogue key (`messageKey`).
+ * Only then can the detail be shown to the person (`problemText`, `X-08`).
  */
 function mockServer({ localized = true }: { localized?: boolean } = {}): void {
   shown.length = 0;
@@ -108,7 +108,7 @@ function mockServer({ localized = true }: { localized?: boolean } = {}): void {
         return jsonResponse({ roles: 1 });
       }
 
-      // `GET …/roles` — ролі, уже призначені користувачеві.
+      // `GET …/roles`: roles already assigned to the user.
       return jsonResponse(['DataEntry']);
     }),
   );
@@ -167,9 +167,9 @@ describe('UserAccessEditor: часткова відмова двоетапног
 
     await waitFor(() => expect(shown.length).toBeGreaterThan(0));
 
-    // ⛔ Мутаційний доказ (RED до фіксу): інвалідація жила лише в `onSuccess`,
-    // тож при відмові ДРУГОГО запису кеш лишався зі старими ролями, хоча
-    // сервер уже застосував нові.
+    // ⛔ Mutation proof (RED before the fix): invalidation lived only in `onSuccess`,
+    // so on failure of the SECOND write the cache stayed with the old roles although the
+    // server had already applied the new ones.
     expect(invalidated).toContainEqual(['user-roles', 7]);
     expect(invalidated).toContainEqual(['users']);
   });
@@ -187,8 +187,8 @@ describe('UserAccessEditor: часткова відмова двоетапног
 
     await waitFor(() => expect(shown.length).toBeGreaterThan(0));
 
-    // ⛔ До фіксу показувався ЛИШЕ текст відмови пошти: адмін не знав, що ролі
-    // вже змінено, і повторна спроба «виправляла» вже збережене.
+    // ⛔ Before the fix ONLY the email failure text was shown: the admin did not know the roles
+    // had already been changed, and a retry "fixed" what was already saved.
     const message = shown.join(' | ');
     expect(message).toContain(EmailFailure);
     expect(message).toContain('security.accessSaved');
@@ -207,8 +207,8 @@ describe('UserAccessEditor: часткова відмова двоетапног
 
     await waitFor(() => expect(shown.length).toBeGreaterThan(0));
 
-    // ⛔ Мутація «повернути `error.message`» (стара `messageOf`) дає тут саме
-    // сире українське речення.
+    // ⛔ The mutation "return `error.message`" (the old `messageOf`) gives exactly the
+    // raw Ukrainian sentence here.
     const message = shown.join(' | ');
     expect(message).not.toContain(EmailFailure);
     expect(message).toContain('Email already in use');
@@ -224,7 +224,7 @@ describe('UserAccessEditor: часткова відмова двоетапног
     fireEvent.click(screen.getByRole('button', { name: '⟦common.save⟧' }));
     await waitFor(() => expect(shown.length).toBeGreaterThan(0));
 
-    // ⚠ Закрити діалог означало б сховати те, що лишилося незбереженим.
+    // ⚠ Closing the dialog would hide what remained unsaved.
     expect(closed()).toBe(0);
   });
 });

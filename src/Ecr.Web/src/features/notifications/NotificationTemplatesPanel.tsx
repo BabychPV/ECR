@@ -29,33 +29,33 @@ import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { showApiError, showDone } from '@/shared/ui/notify';
 import { registerUnsavedSource } from '@/shared/ui/unsavedSources';
 
-/** Право редактора каталогу рядків: шаблони листів — це рядки каталогу. */
+/** Permission of the string catalog editor: email templates are catalog strings. */
 const ManageLocalization = 'System.ManageLocalization';
 
-/** Чернетка шаблону однієї мови. */
+/** Draft of a template for one language. */
 interface TemplateDraft {
   readonly subject: string;
   readonly body: string;
 }
 
 /**
- * Шаблони повідомлень (`CL-6`, `D-263`, `ФВ-12.4a`): «за якої події ЩО відправляти і КОМУ».
+ * Message templates (`CL-6`, `D-263`, `ФВ-12.4a`): "on which event WHAT to send and TO WHOM".
  *
- * ⚠ L9-34: тут і нижче стояло `D-256` — це заміни імен методологій AF. Налаштування сповіщень у
- * системі — `D-263`; «D256» живе лише в назві міграції `D256SmtpSettingsAndChannelRoles` (історично,
- * примітка в самому `D-263`).
+ * ⚠ L9-34: here and below `D-256` used to stand - that is the renaming of AF methodologies. Notification settings in
+ * the system are `D-263`; "D256" lives only in the migration name `D256SmtpSettingsAndChannelRoles` (historically,
+ * a note in `D-263` itself).
  *
- * ⛔ Окремого сховища шаблонів немає й не вигадується: тема й тіло листа — рядки каталогу
- * (`notifications.periodOpened.subject` …), які сервер бере за ключем і заповнює
- * `{project}`/`{period}` мовою кожного адресата (`PeriodStateJob.NotifyAsync`, `NotificationText`).
- * Тому читання — сирий перелік мови (`GET /ui-strings?lang=`, без підміни англійським), а запис —
- * `PUT /ui-strings/{lang}/{key}`, той самий, що й у редакторі рядків.
+ * ⛔ There is no separate template store and none is invented: the email subject and body are catalog strings
+ * (`notifications.periodOpened.subject` …), which the server takes by key and fills in
+ * `{project}`/`{period}` in each recipient's language (`PeriodStateJob.NotifyAsync`, `NotificationText`).
+ * So reading is a raw list of the language (`GET /ui-strings?lang=`, without English substitution), and writing is
+ * `PUT /ui-strings/{lang}/{key}`, the same as in the string editor.
  *
- * ⚠ «Хто отримає» — вивід із матриці правил і каналів, а не окреме налаштування: адресати каналу —
- * ролі (`D-263`, без іменних осіб), правило вирішує, чи йде подія цим каналом. Події періоду мають
- * серйозність `Info`, тож правило з вищою межею їх НЕ пропускає — і це сказано словами.
+ * ⚠ "Who will receive it" is derived from the matrix of rules and channels, not a separate setting: channel recipients are
+ * roles (`D-263`, no named persons), and the rule decides whether the event goes through this channel. Period events have
+ * severity `Info`, so a rule with a higher threshold does NOT let them through - and this is stated in words.
  *
- * ⛔ Порядок станів — відмова → очікування → порожньо → дані (директива №15, `L10`).
+ * ⛔ The order of states - refusal → waiting → empty → data (directive No. 15, `L10`).
  */
 export function NotificationTemplatesPanel(): JSX.Element {
   const session = useSession();
@@ -111,8 +111,8 @@ function TemplatesEditor(): JSX.Element {
     });
   }, [dirty]);
 
-  // ⛔ L9-33: закриття чи перезавантаження вкладки роутер не блокує — штатне питання браузера,
-  // лише поки є чернетка (як `RulesMatrixPanel`).
+    // ⛔ L9-33: closing or reloading the tab is not blocked by the router - the browser's standard prompt,
+    // only while there is a draft (like `RulesMatrixPanel`).
   useEffect(() => {
     if (!dirty) return undefined;
 
@@ -127,9 +127,9 @@ function TemplatesEditor(): JSX.Element {
 
   const save = useMutation({
     mutationFn: async (next: { subject: string | undefined; body: string | undefined }) => {
-      // ⚠ Послідовно, а не паралельно: дві правки одного каталогу — дві версії `Revision`; порядок
-      // не важливий, але друга відмова (`422`) мусить прийти ПІСЛЯ першого успіху, щоб екран не
-      // показав «збережено» на половину.
+            // ⚠ Sequentially, not in parallel: two edits of one catalog are two `Revision` versions; the order
+            // is not important, but the second refusal (`422`) must arrive AFTER the first success, so the screen does not
+            // show "saved" for half of it.
       if (next.subject !== undefined) await setNotificationTemplateString(lang, template.subjectKey, next.subject);
       if (next.body !== undefined) await setNotificationTemplateString(lang, template.bodyKey, next.body);
     },
@@ -139,7 +139,7 @@ function TemplatesEditor(): JSX.Element {
       showDone(t('notificationTemplates.saved'));
     },
     onError: async (error: unknown) => {
-      // Перша половина могла вже записатися — перечитуємо, щоб екран не брехав про базу.
+            // The first half may already have been written - re-read so the screen does not lie about the database.
       await queryClient.invalidateQueries({
         queryKey: notificationTemplateStringsKey(lang),
       });
@@ -213,8 +213,8 @@ function TemplatesEditor(): JSX.Element {
     </Group>
   );
 
-  // ⚠ Ключа немає в каталозі — сервер новіший/старіший за сід. Порожня форма тут записала б рядок,
-  // якого сервер не читає, тож форми немає, а причина названа.
+    // ⚠ The key is not in the catalog - the server is newer/older than the seed. An empty form here would write a row
+    // the server does not read, so there is no form, and the reason is named.
   if (subjectRow === undefined || bodyRow === undefined) {
     return (
       <Stack gap="sm">
@@ -234,8 +234,8 @@ function TemplatesEditor(): JSX.Element {
   const subjectProblem = templateProblem(form.subject, subjectRow.reference, isDefault, template.placeholders);
   const bodyProblem = templateProblem(form.body, bodyRow.reference, isDefault, template.placeholders);
   const untranslated = !isDefault && (subjectRow.value === null || bodyRow.value === null);
-  // ⛔ L9-28: поля замкнені на час запису (`readOnly={save.isPending}` нижче) — `onSuccess` знімає
-  // чернетку цілком (`setDraft(null)`), і правка, зроблена під час `PUT`, мовчки зникала б.
+    // ⛔ L9-28: fields are locked during the write (`readOnly={save.isPending}` below) - `onSuccess` drops
+    // the whole draft (`setDraft(null)`), and an edit made during `PUT` would silently vanish.
   const placeholders = template.placeholders.map((name) => `{${name}}`).join(', ');
 
   return (
@@ -306,13 +306,13 @@ function TemplatesEditor(): JSX.Element {
 }
 
 /**
- * Хто отримає лист цієї події: увімкнені правила матриці × канали × ролі-адресати каналу.
+ * Who will receive this event's email: enabled matrix rules × channels × channel recipient roles.
  *
- * ⚠ Відмова тут не валить редактор: текст шаблону правиться й без матриці, а «невідомо кому» —
- * сказано словами з повтором, а не порожнім переліком (порожньо ≠ невідомо).
+ * ⚠ A refusal here does not crash the editor: the template text is edited without the matrix too, and "unknown to whom" is
+ * stated in words with a retry, not an empty list (empty ≠ unknown).
  *
- * ✎ D-451: лист аркуша — адресний. Кому — каже текст події (погоджувачі поточного кроку / власник і
- * учасники), а канал правила лише вмикає пошту: його адреси й ролі не беруться, канал Teams не шле.
+ * ✎ D-451: the sheet email is addressed. To whom - the event text says (approvers of the current step / owner and
+ * participants), while the rule's channel only enables mail: its addresses and roles are not taken, the Teams channel does not send.
  */
 function Recipients({
   eventKind,
@@ -368,10 +368,10 @@ function Recipients({
     );
   }
 
-  // ⛔ L9-29: вимкнений канал — не адресат. Розсилка бере лише ввімкнені канали
-  // (`INotificationDispatchStore.cs`, `TargetsOf`: `Channels.Where(c => c.IsEnabled && …)`), тож
-  // правило на вимкнений канал листа не дає — показати його в «хто отримає» означало б пообіцяти
-  // лист, якого не буде.
+    // ⛔ L9-29: a disabled channel is not a recipient. The dispatch takes only enabled channels
+    // (`INotificationDispatchStore.cs`, `TargetsOf`: `Channels.Where(c => c.IsEnabled && …)`), so
+    // a rule on a disabled channel produces no email - showing it in "who will receive" would mean promising
+    // an email that will not come.
   const byId = new Map(
     channels.data.filter((channel) => channel.isEnabled).map((channel) => [channel.id, channel]),
   );
@@ -448,7 +448,7 @@ function Recipients({
             );
           }
 
-          // Події періоду — `Info`; межа вище пропускає лише гірші події, тобто цю — ні.
+                    // Period events are `Info`; the threshold above lets through only worse events, i.e. not this one.
           if (rule.minSeverity !== 'Info') notes.push(t('notificationTemplates.recipientsFiltered'));
           if (!channel.transportConfigured) notes.push(t('notificationTemplates.recipientsNoTransport'));
 
@@ -463,14 +463,14 @@ function Recipients({
   );
 }
 
-/** Значення поля: у мові перекладу відсутнє — порожньо (не англійська підміна). */
+/** Field value: absent in the translation language - empty (not an English substitution). */
 function valueOf(row: UiStringRawRow, isDefault: boolean): string {
   if (row.value !== null) return row.value;
 
   return isDefault ? row.reference : '';
 }
 
-/** Підпис події — літерали, щоб сторож ключів бачив кожен рядок. */
+/** Event label - literals, so that the key guard sees every string. */
 function eventLabel(kind: TemplatedEvent['eventKind']): string {
   if (kind === 'PeriodGraceStarted') return t('notifications.event.PeriodGraceStarted');
   if (kind === 'SheetSubmitted') return t('notifications.event.SheetSubmitted');

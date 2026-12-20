@@ -6,20 +6,20 @@ import { CreateUserModal } from '@/features/security/CreateUserModal';
 import { holdWrites, renderKeepMounted, settle } from '@/test/closedDialogProbe';
 
 /**
- * B145b: діалоги «Create user» / «Create role», що вже закрилися, не створюють удруге.
+ * B145b: the "Create user" / "Create role" dialogs that have already closed do not create a second time.
  *
- * ⛔ Діра (зонд на базі d618ea1f6, справжні діалоги): після відповіді сервера власник закриває діалог
- * (`opened = false`), але власний `Modal` ще ~200 мс у DOM (анімація закриття), форма — з тими самими
- * введеними значеннями (нова форма монтується лише наступним ВІДКРИТТЯМ), кнопка «Save» активна. Другий
- * клік подвійного кліку слав другий `POST /api/v1/users` (`/roles`) з тим самим тілом — дубль створення.
+ * ⛔ The hole (probe on base d618ea1f6, real dialogs): after the server response the owner closes the dialog
+ * (`opened = false`), but its own `Modal` stays in the DOM for ~200 ms (closing animation), the form has the same
+ * entered values (a new form is mounted only by the next OPENING), and the "Save" button is active. The second
+ * click of a double click sent a second `POST /api/v1/users` (`/roles`) with the same body - a duplicate creation.
  *
- * Захист — у самих діалогах (власний `Modal`; кореневий захист `shared/ui/ConfirmModal` сюди не дістає):
- * кнопка діє лише у ВІДКРИТОМУ діалозі й не під час запиту.
+ * The protection is in the dialogs themselves (their own `Modal`; the root protection `shared/ui/ConfirmModal` does not reach here):
+ * the button acts only in an OPEN dialog and not during a request.
  *
- * Мутаційні докази (прибрати `!opened ||` з умови кнопки «Save»):
- * - `CreateUserModal.tsx` → червоний «Create user»
+ * Mutation proofs (remove `!opened ||` from the "Save" button condition):
+ * - `CreateUserModal.tsx` → red "Create user"
  *   (`expected [ 'POST /api/v1/users', …(1) ] to deeply equal [ 'POST /api/v1/users' ]`);
- * - `CreateRoleModal.tsx` → червоний «Create role»
+ * - `CreateRoleModal.tsx` → red "Create role"
  *   (`expected [ 'POST /api/v1/roles', …(1) ] to deeply equal [ 'POST /api/v1/roles' ]`).
  */
 
@@ -61,14 +61,14 @@ describe('B145b: діалог створення, що закрився (ще в
       expect(server.sent).toEqual(['POST /api/v1/users']);
     });
 
-    // Сервер створив, перелік перечитано, діалог закрито, зайнятість знято.
+        // The server created it, the list was re-read, the dialog closed, the busy state cleared.
     server.release();
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull();
       expect(save).toHaveProperty('disabled', false);
     });
 
-    // Клік по кнопці діалогу, що закрився: вона ще в DOM і не вимкнена.
+        // Click on the button of the dialog that closed: it is still in the DOM and not disabled.
     expect(save.isConnected).toBe(true);
     fireEvent.click(save);
     await settle();
@@ -84,7 +84,7 @@ describe('B145b: діалог створення, що закрився (ще в
     renderKeepMounted(<RoleHost />);
 
     fireEvent.change(screen.getByLabelText('⟦security.roleCode⟧'), { target: { value: 'NightShift' } });
-    // Назва ролі — локалізоване поле (по одному на мову з реєстру мов).
+        // Role name is a localized field (one per language from the language registry).
     fireEvent.change(await screen.findByLabelText('⟦security.roleName⟧ · English'), { target: { value: 'Night shift' } });
 
     const save = screen.getByRole('button', { name: '⟦common.save⟧' });

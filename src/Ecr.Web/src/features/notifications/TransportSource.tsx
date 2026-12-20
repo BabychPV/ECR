@@ -4,40 +4,40 @@ import { t } from '@/shared/i18n';
 import type { NotificationChannel } from './api';
 
 /**
- * Звідки поштовий канал бере транспорт і чи є йому чим доставляти — рівно так,
- * як це сказав сервер.
+ * Where the mail channel takes its transport from and whether it has anything to deliver with — exactly
+ * as the server said.
  *
- * ⛔ Сервер віддає ДВІ незалежні ознаки:
- *   - `transportFromConfiguration` (`c3652cee`) — звідки транспорт: для пошти
- *     завжди `true` (сервер, порт, TLS, відправник беруться з конфігурації
- *     процесу, а не з полів каналу);
- *   - `transportConfigured` (`208fb92e`) — чи є каналу ЧИМ доставляти: для
- *     пошти — чи налаштовано SMTP-транспорт процесу (`Smtp:Host` не
- *     порожній), для Teams — те саме, що `hasSecret`.
- * Жодного значення транспорту (хоста, порту, TLS, відправника) у відповіді
- * немає. Тому тут немає й «smtp.corp:587»: такий рядок був би вигаданий
- * клієнтом, а не взятий із сервера.
+ * ⛔ The server returns TWO independent flags:
+ *   - `transportFromConfiguration` (`c3652cee`) — where the transport comes from: for mail
+ *     always `true` (server, port, TLS, sender are taken from the process
+ *     configuration, not from channel fields);
+ *   - `transportConfigured` (`208fb92e`) — whether the channel has anything to deliver WITH: for
+ *     mail — whether the process SMTP transport is configured (`Smtp:Host` is not
+ *     empty), for Teams — the same as `hasSecret`.
+ * There is no transport value (host, port, TLS, sender) in the response
+ * at all. So there is no "smtp.corp:587" here either: such a string would be invented
+ * by the client, not taken from the server.
  *
- * ⚠ Раніше попередження показувалося за `transportFromConfiguration === false`
- * — а сервер для пошти цього ЗНАЧЕННЯ не віддає ніколи (воно завжди `true`),
- * тож попередження було мертвим кодом: жодна відповідь сервера його не
- * вмикала. `transportConfigured` — ознака саме про це: чи налаштовано сам
- * транспорт, незалежно від того, звідки він (завжди з конфігурації).
+ * ⚠ Previously the warning was shown on `transportFromConfiguration === false`
+ * — but the server never returns that VALUE for mail (it is always `true`),
+ * so the warning was dead code: no server response
+ * ever turned it on. `transportConfigured` is the flag about exactly this: whether the transport
+ * itself is configured, regardless of where it comes from (always from configuration).
  *
- * ⚠ Дві ознаки незалежні й можуть бути на екрані РАЗОМ: канал бере транспорт
- * із налаштувань застосунку (`transportFromConfiguration: true`) і водночас
- * не має його налаштованим (`transportConfigured: false`, порожній
- * `Smtp:Host`) — обидва рядки тоді показані одночасно, бо обидва факти
- * істинні.
+ * ⚠ The two flags are independent and can be on screen TOGETHER: the channel takes its transport
+ * from the application settings (`transportFromConfiguration: true`) and at the same time
+ * does not have it configured (`transportConfigured: false`, empty
+ * `Smtp:Host`) — both lines are then shown at once, because both facts
+ * are true.
  *
- * ⚠ Рядки — наявні в каталозі (`smtpTransportHint`, `test.smtpNotConfigured`):
- * вони кажуть рівно це, а новий ключ без рядка в `09-seed.sql` червонить
- * `EndpointCoverageTests` і гейт `a11y` (на екрані був би `⟦…⟧`).
+ * ⚠ The strings already exist in the catalog (`smtpTransportHint`, `test.smtpNotConfigured`):
+ * they say exactly this, and a new key without a string in `09-seed.sql` turns
+ * `EndpointCoverageTests` and the `a11y` gate red (the screen would show `⟦…⟧`).
  *
- * ⚠ Для Teams тут нічого: попередження про відсутню адресу вебхука вже дає
- * сусідня колонка (`notifications.webhookMissing`, `ChannelsPanel.tsx`) —
- * рівно та сама ознака (`transportConfigured === hasSecret` для Teams), і
- * дублювати її тут означало б два попередження про один факт.
+ * ⚠ Nothing for Teams here: the warning about a missing webhook address is already given by
+ * the neighbouring column (`notifications.webhookMissing`, `ChannelsPanel.tsx`) —
+ * exactly the same flag (`transportConfigured === hasSecret` for Teams), and
+ * duplicating it here would mean two warnings about one fact.
  */
 export function TransportSource({
   channel,

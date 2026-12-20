@@ -11,8 +11,8 @@ import { passwordToggleProps } from '@/shared/ui/a11yLabels';
 import { hasText, t } from '@/shared/i18n';
 import { useOpenGeneration } from '@/features/security/useOpenGeneration';
 
-// ✎ `X-26`: пропи тумблера видимості пароля (`Q-260`) — `a11yLabels.passwordToggleProps()`:
-// напис із каталогу з англійським запасним, а не літерал для всіх мов.
+// ✎ `X-26`: props of the password visibility toggle (`Q-260`) — `a11yLabels.passwordToggleProps()`:
+// a label from the catalog with an English fallback, not a literal for all languages.
 
 interface CreateUserModalProps {
   opened: boolean;
@@ -23,17 +23,17 @@ interface CreateUserModalProps {
 }
 
 /**
- * Діалог «New user».
+ * "New user" dialog.
  *
- * ⛔ Той самий дефект, що й «New role» (`CreateRoleModal.tsx`): чернетка була
- * станом `SecurityPage`, і кожен символ перерендерював сторінку. Тепер
- * чернетка — у `CreateUserForm`, а скидання при Cancel/закритті (аудит-пас 5)
- * структурне: кожне відкриття монтує нову форму (`useOpenGeneration`).
+ * ⛔ The same defect as "New role" (`CreateRoleModal.tsx`): the draft was
+ * the state of `SecurityPage`, and every character re-rendered the page. Now
+ * the draft is in `CreateUserForm`, and the reset on Cancel/close (audit pass 5)
+ * is structural: every opening mounts a new form (`useOpenGeneration`).
  *
- * ⛔ Локальні користувачі заводяться лише тут (`A7-42`). Разовий пароль
- * ВВОДИТЬ адміністратор (`A7-60`): сервер його не генерує, повернути пароль у
- * відповіді API заборонено (`D-11`, `ФВ-6.11`), а обов'язкова зміна при
- * першому вході (`ФВ-6.18`) робить його справді разовим.
+ * ⛔ Local users are created only here (`A7-42`). The one-time password is
+ * ENTERED by the administrator (`A7-60`): the server does not generate it, returning the password in
+ * an API response is forbidden (`D-11`, `ФВ-6.11`), and the mandatory change at
+ * first sign-in (`ФВ-6.18`) makes it truly one-time.
  */
 export function CreateUserModal({ opened, onClose, roles, rolesError, onRetry }: CreateUserModalProps): JSX.Element {
   const generation = useOpenGeneration(opened);
@@ -62,8 +62,8 @@ function CreateUserForm({ opened, onClose, roles, rolesError, onRetry }: CreateU
   const [email, setEmail] = useState('');
   const [newUserRoles, setNewUserRoles] = useState<string[]>([]);
 
-  // ✎ AC-2/C-03 (тестер 06.12): відмову про введене сервер показує під полем, а не тостом після Save.
-  // `form` — відмова, яку сервер не прив'язав до жодного поля: рядком над формою, а не під довільним полем.
+  // ✎ AC-2/C-03 (tester 06.12): the server's refusal about what was entered is shown under the field, not as a toast after Save.
+  // `form` — a refusal the server did not bind to any field: as a line above the form, not under an arbitrary field.
   const [errors, setErrors] = useState<Partial<Record<UserField | 'form', string | undefined>>>({});
   const clear = (field: UserField): void => setErrors((current) => ({ ...current, [field]: undefined, form: undefined }));
 
@@ -71,8 +71,8 @@ function CreateUserForm({ opened, onClose, roles, rolesError, onRetry }: CreateU
     mutationFn: () =>
       apiFetch<UserIdResponse>('/api/v1/users', {
         method: 'POST',
-        // ⛔ Склад тіла — окремою чистою функцією (`createUserBody`): саме
-        // там жили `A7-60`, `A7-61` і `A7-62`.
+        // ⛔ Composition of the body is a separate pure function (`createUserBody`): that is
+        // where `A7-60`, `A7-61` and `A7-62` lived.
         body: JSON.stringify(
           createUserBody({
             userName,
@@ -101,7 +101,7 @@ function CreateUserForm({ opened, onClose, roles, rolesError, onRetry }: CreateU
     },
   });
 
-  // ✎ C-03: правило пароля видно ДО Save (опис поля) і на вимкненій кнопці, а не лише тостом відмови.
+  // ✎ C-03: the password rule is visible BEFORE Save (field description) and on the disabled button, not only via the refusal toast.
   const passwordShort = provider === 'Local' && oneTimePassword.length < PasswordMinLength;
   const blocked = userName.trim().length === 0 || passwordShort || rolesError !== null;
   const blockedReason = !blocked
@@ -181,7 +181,7 @@ function CreateUserForm({ opened, onClose, roles, rolesError, onRetry }: CreateU
         </>
       )}
 
-      {/* ⛔ Адреса: без неї сповіщення не надходять нікому (`ФВ-12`). */}
+      {/* ⛔ Address: without it notifications reach nobody (`ФВ-12`). */}
       <TextInput
         mt="sm"
         label={t('security.email')}
@@ -194,8 +194,8 @@ function CreateUserForm({ opened, onClose, roles, rolesError, onRetry }: CreateU
         }}
       />
 
-      {/* ⛔ Ролі задаються ОДРАЗУ: обліковий запис без жодної ролі виглядає
-          працездатним і не може нічого. */}
+      {/* ⛔ Roles are set IMMEDIATELY: an account with no roles looks
+          functional and can do nothing. */}
       <ErrorAlert error={rolesError} onRetry={onRetry} />
       <MultiSelect
         mt="sm"
@@ -214,13 +214,13 @@ function CreateUserForm({ opened, onClose, roles, rolesError, onRetry }: CreateU
         <DisabledReason reason={blockedReason}>
           <Button
             data-dialog-primary
-            // ⛔ Ролі не приїхали — не зберігаємо: порожній перелік тут не
-            // вибір, а відмова довідника.
+            // ⛔ Roles did not arrive — we do not save: an empty list here is not
+            // a choice but a failure of the reference data.
             disabled={blocked}
             loading={createUser.isPending}
             onClick={() => {
-              // ⛔ B145b: діалог, що закривається (ще ~200 мс у DOM, форма з тими самими значеннями), і запит
-              // у польоті не створюють удруге — зонд: другий клік слав другий `POST /users` з тим самим тілом.
+              // ⛔ B145b: a closing dialog (still ~200 ms in the DOM, the form with the same values) and a request
+              // in flight do not create a second one — probe: the second click sent a second `POST /users` with the same body.
               if (!opened || createUser.isPending) return;
 
               createUser.mutate();
@@ -234,12 +234,12 @@ function CreateUserForm({ opened, onClose, roles, rolesError, onRetry }: CreateU
   );
 }
 
-/** Мінімальна довжина пароля — та сама, що в `password.policy` і серверному `PasswordPolicyCheck`; сервер — остання лінія. */
+/** Minimum password length — the same as in `password.policy` and the server's `PasswordPolicyCheck`; the server is the last line. */
 const PasswordMinLength = 12;
 
 type UserField = 'userName' | 'sid' | 'password' | 'email';
 
-/** Під яке поле лягає відмова сервера: за полем, ключем або кодом; `null` — поле невідоме (рядок над формою). */
+/** Which field a server refusal lands under: by field, key or code; `null` — the field is unknown (a line above the form). */
 function fieldOf(code: string, messageKey: string | null, field: string | null): UserField | null {
   const hint = `${field ?? ''} ${messageKey ?? ''}`.toLowerCase();
   if (code.startsWith('ECR-PWD') || hint.includes('password')) return 'password';

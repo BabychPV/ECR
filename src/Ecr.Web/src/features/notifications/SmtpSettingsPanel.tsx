@@ -32,21 +32,21 @@ import {
 } from './api';
 import { showProbeResult } from './probeResult';
 
-/** Ключ відмови `422`: адресу змінено, а збережений пароль не підтверджено (`SaveSmtpSettingsHandler`). */
+/** Refusal key `422`: the address was changed and the stored password is not confirmed (`SaveSmtpSettingsHandler`). */
 const SmtpPasswordReentryRequiredKey = 'err.ECR-REQ-0422.smtpPasswordReentryRequired';
 
-/** Стабільний `id` поля пароля: Mantine будує з нього `-description` і `-error`. */
+/** Stable `id` of the password field: Mantine builds `-description` and `-error` from it. */
 const SmtpPasswordId = 'smtp-password';
 
 /**
- * Налаштування SMTP, які адміністратор задає в системі (`D-263`, `GET/PUT /notifications/smtp`).
+ * SMTP settings that the administrator sets in the system (`D-263`, `GET/PUT /notifications/smtp`).
  *
- * ⛔ Пароль — ЛИШЕ запис: сервер віддає `hasPassword`, а не значення, тож поле завжди порожнє, а
- * порожнє означає «не змінювати». Відправляється тільки те, що людина ввела цього разу.
+ * ⛔ The password is WRITE-ONLY: the server returns `hasPassword`, not the value, so the field is always empty, and
+ * empty means "do not change". Only what the person entered this time is sent.
  *
- * ⚠ «Надіслати тест» шле лист через ЕФЕКТИВНІ налаштування (збережені, інакше конфігурацію процесу)
- * — тож перед перевіркою нових значень їх треба зберегти. Відмова транспорту показується категорією
- * з каталогу (`notifications.test.smtp.*`), а не сирим текстом сервера, коли категорія відома.
+ * ⚠ "Send test" sends an email via the EFFECTIVE settings (stored, otherwise the process configuration)
+ * — so new values must be saved before being checked. A transport refusal is shown as a category
+ * from the catalog (`notifications.test.smtp.*`), not as the server's raw text, when the category is known.
  */
 export function SmtpSettingsPanel(): JSX.Element {
   const queryClient = useQueryClient();
@@ -60,10 +60,10 @@ export function SmtpSettingsPanel(): JSX.Element {
   const passwordRef = useRef<HTMLInputElement>(null);
 
   /*
-   * ⛔ L9-33: незбережена чернетка захищена так само, як матриця правил і шаблони: перехід
-   * маршрутом питає `UnsavedGuard` (джерело існує, лише поки є чернетка; `flush` немає — мовчазний
-   * `PUT` налаштувань пошти при переході неприйнятний), закриття вкладки — штатне питання браузера.
-   * Доти вихід зі сторінки мовчки губив введені хост, адресу й пароль.
+   * ⛔ L9-33: an unsaved draft is protected the same way as the rules matrix and templates: navigating
+   * by route asks `UnsavedGuard` (the source exists only while there is a draft; there is no `flush` — a silent
+   * `PUT` of the mail settings on navigation is unacceptable), closing the tab — the browser's standard question.
+   * Before that, leaving the page silently lost the entered host, address and password.
    */
   const dirty = draft !== null;
   useEffect(() => {
@@ -79,7 +79,7 @@ export function SmtpSettingsPanel(): JSX.Element {
 
     const warn = (event: BeforeUnloadEvent): void => {
       event.preventDefault();
-      // Старі браузери показують питання лише за непорожнього `returnValue`.
+      // Old browsers show the question only for a non-empty `returnValue`.
       event.returnValue = '';
     };
     window.addEventListener('beforeunload', warn);
@@ -87,8 +87,8 @@ export function SmtpSettingsPanel(): JSX.Element {
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty]);
 
-  // ⚠ Відмова «введіть пароль ще раз» — фокус у поле пароля: тост зникає, а читач екрана
-  // інакше не знає, ДЕ виправляти (поле вже має `aria-invalid` і опис помилки).
+  // ⚠ The refusal "enter the password again" — focus goes to the password field: the toast disappears, and a screen reader
+  // otherwise does not know WHERE to fix it (the field already has `aria-invalid` and the error description).
   useEffect(() => {
     if (passwordHint !== null) passwordRef.current?.focus();
   }, [passwordHint]);
@@ -102,7 +102,7 @@ export function SmtpSettingsPanel(): JSX.Element {
       showDone(t('smtp.saved'));
     },
     onError: (error) => {
-      // ⛔ S1 (ent6): адресу змінено, а збережений пароль не переноситься — підсвічуємо поле пароля.
+      // ⛔ S1 (ent6): the address was changed, and the stored password is not carried over — highlight the password field.
       if (
         error instanceof EcrApiError &&
         error.problem.status === 422 &&
@@ -149,11 +149,11 @@ export function SmtpSettingsPanel(): JSX.Element {
 
   const form = draft ?? draftOf(settings.data);
   const set = (patch: Partial<SmtpDraft>): void => setDraft({ ...form, ...patch });
-  // ⛔ ent6 S1: пароль без шифрування сервер відхиляє (`smtpPasswordNeedsTls`) — кажемо це біля поля
-  // шифрування ДО збереження, а не лише тостом після відмови.
+  // ⛔ ent6 S1: the server rejects a password without encryption (`smtpPasswordNeedsTls`) — we say so next to the
+  // encryption field BEFORE saving, not only with a toast after the refusal.
   const passwordNeedsTls = form.authMode === 'Password' && form.encryptionMode === 'None';
-  // ⛔ L9-28: на час `PUT` форма замкнена. `onSuccess` знімає чернетку цілком (`setDraft(null)`), тож
-  // правка між кліком «Зберегти» і відповіддю мовчки зникала б: у тілі запиту її не було.
+  // ⛔ L9-28: while `PUT` runs the form is locked. `onSuccess` clears the draft entirely (`setDraft(null)`), so
+  // an edit between the "Save" click and the response would silently vanish: it was not in the request body.
   const locked = save.isPending;
   const portOk = portValid(form.port);
 
@@ -172,7 +172,7 @@ export function SmtpSettingsPanel(): JSX.Element {
           {sourceLabel(settings.data.source)}
         </Badge>
       </Group>
-      {/* ✎ project-window етап 6: пошту не налаштовано — листи не губляться, а чекають у черзі; кажемо скільки. */}
+      {/* ✎ project-window stage 6: mail is not configured — emails are not lost but wait in the queue; we say how many. */}
       {!settings.data.configured && (settings.data.queuedMails ?? 0) > 0 ? (
         <Alert color="statusWarning" variant="light" data-smtp-queued={settings.data.queuedMails ?? 0}>
           {t('smtp.queuedWaiting', { count: settings.data.queuedMails ?? 0 })}
@@ -190,9 +190,9 @@ export function SmtpSettingsPanel(): JSX.Element {
           allowDecimal={false}
           allowNegative={false}
           error={portOk ? undefined : t('err.ECR-REQ-0422.smtpSettingsInvalid', { name: t('smtp.port') })}
-          // ⛔ L9-32: значення поля — як ввела людина. Доти порожнє поле миттю ставало `587` (стерти й
-          // набрати інший порт було неможливо — цифри дописувались до 587), а `70000` до втрати фокуса
-          // (Mantine обрізає лише на blur) їхало на сервер і поверталось загальною відмовою.
+          // ⛔ L9-32: the field value is as the person entered it. Before that an empty field instantly became `587` (erasing and
+          // typing another port was impossible — digits were appended to 587), and `70000` until blur
+          // (Mantine clamps only on blur) went to the server and came back as a generic refusal.
           onChange={(value) => set({ port: value })}
         />
         <Select
@@ -255,8 +255,8 @@ export function SmtpSettingsPanel(): JSX.Element {
             ref={passwordRef}
             id={SmtpPasswordId}
             error={passwordHint}
-            // ⚠ `PasswordInput` Mantine не ставить внутрішньому полю ні `aria-invalid`, ні посилання на
-            // опис і помилку (`TextInput` ставить) — читач екрана не чув би ні «збережено», ні відмови.
+            // ⚠ Mantine's `PasswordInput` sets neither `aria-invalid` nor a reference to the
+            // description and error on the inner field (`TextInput` does) — a screen reader would hear neither "saved" nor the refusal.
             aria-invalid={passwordHint !== null}
             aria-describedby={
               passwordHint === null ? `${SmtpPasswordId}-description` : `${SmtpPasswordId}-description ${SmtpPasswordId}-error`
@@ -292,7 +292,7 @@ export function SmtpSettingsPanel(): JSX.Element {
           loading={saveLoading}
           disabled={draft === null || !portOk}
           onClick={() => {
-            // ⚠ До порогу `usePendingLoading` кнопка ще активна: другий клік не шле другий PUT.
+            // ⚠ Until the `usePendingLoading` threshold the button is still active: a second click does not send a second PUT.
             if (save.isPending) return;
             save.mutate(form);
           }}
@@ -313,8 +313,8 @@ export function SmtpSettingsPanel(): JSX.Element {
           loading={testLoading}
           disabled={testTo.trim().length === 0 || draft !== null}
           onClick={() => {
-            // ⚠ Друга проба поверх першої — другий лист і зайвий крок квоти проб (`SmtpTestRateLimitPolicy`;
-            // `D-263` про квоту не каже — лише про те, що SMTP налаштовується в системі).
+            // ⚠ A second probe on top of the first is a second email and an extra step of the probe quota (`SmtpTestRateLimitPolicy`;
+            // `D-263` says nothing about the quota — only that SMTP is configured in the system).
             if (test.isPending) return;
             test.mutate(testTo.trim());
           }}
@@ -326,7 +326,7 @@ export function SmtpSettingsPanel(): JSX.Element {
   );
 }
 
-/** Підпис джерела транспорту; літерали, а не шаблонний ключ — сторож ключів бачить кожен рядок. */
+/** Label of the transport source; literals, not a template key — the key guard sees every string. */
 function sourceLabel(source: string): string {
   if (source === 'database') return t('smtp.source.database');
   if (source === 'configuration') return t('smtp.source.configuration');
@@ -334,10 +334,10 @@ function sourceLabel(source: string): string {
   return t('smtp.source.none');
 }
 
-/** Чернетка форми: рядки й булеві; `password` — лише те, що введено ЦЬОГО разу. */
+/** Form draft: strings and booleans; `password` — only what was entered THIS time. */
 interface SmtpDraft {
   readonly host: string;
-  /** Як у полі: число, або рядок (порожньо чи незавершене введення) — тоді зберегти не можна. */
+  /** As in the field: a number, or a string (empty or incomplete input) — then saving is not possible. */
   readonly port: number | string;
   readonly encryptionMode: 'None' | 'StartTls';
   readonly fromAddress: string;
@@ -364,12 +364,12 @@ function draftOf(value: SmtpSettings): SmtpDraft {
   };
 }
 
-/** Порт, який прийме сервер за формою (`SaveSmtpSettingsHandler.Validate`): ціле 1–65535. */
+/** The port the server will accept per the form (`SaveSmtpSettingsHandler.Validate`): an integer 1–65535. */
 export function portValid(port: number | string): boolean {
   return typeof port === 'number' && Number.isInteger(port) && port >= 1 && port <= 65535;
 }
 
-/** Порожні рядки їдуть як `null`; порожній пароль — «не змінювати». */
+/** Empty strings go as `null`; an empty password — "do not change". */
 function inputOf(draft: SmtpDraft): SmtpSettingsInput {
   const blank = (v: string): string | null => (v.trim().length === 0 ? null : v.trim());
 

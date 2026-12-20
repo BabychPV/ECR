@@ -8,11 +8,11 @@ import { hasUnsavedChanges, unsavedCount } from '@/shared/ui/unsavedSources';
 import { testTheme } from '@/test/render';
 
 /**
- * Аудит U14a: чернетка матриці правил сповіщень — ознака «змінено», реєстрація
- * в `UnsavedGuard`, перезапит не затирає змінену чернетку, `beforeunload`.
+ * Audit U14a: the notification rules matrix draft — a "changed" flag, registration
+ * in `UnsavedGuard`, a refetch does not wipe the changed draft, `beforeunload`.
  *
- * ⚠ Підмінений `fetch`, а не `api.ts`: перезапит іде тим самим шляхом, що й у
- * продукті (`refetchQueries` — те, що робить фокус вікна).
+ * ⚠ `fetch` is replaced, not `api.ts`: the refetch goes the same way as in
+ * the product (`refetchQueries` — what window focus does).
  */
 
 const Channels: NotificationChannel[] = [
@@ -47,7 +47,7 @@ const Initial: NotificationRuleMatrix = {
   rules: [{ channelId: 7, eventKind: 'JobFailed', isEnabled: true, minSeverity: 'Warning' }],
 };
 
-/** Те, що сервер віддає після чужої правки: інший адмін увімкнув CollectionFailed · Teams. */
+/** What the server returns after someone else's edit: another admin enabled CollectionFailed · Teams. */
 const Changed: NotificationRuleMatrix = {
   eventKinds: EventKinds,
   rules: [
@@ -57,7 +57,7 @@ const Changed: NotificationRuleMatrix = {
 };
 
 interface Server {
-  /** Що віддасть наступний `GET /rules`. */
+  /** What the next `GET /rules` will return. */
   current: NotificationRuleMatrix;
   readonly puts: NotificationRuleMatrix['rules'][];
 }
@@ -130,13 +130,13 @@ function cancelButton(): HTMLButtonElement {
 }
 
 /**
- * Перезапит так, як його робить фокус вікна, — і чекаємо, поки відповідь
- * дійде до КОМПОНЕНТА.
+ * A refetch the way window focus does it — and we wait until the response
+ * reaches the COMPONENT.
  *
- * ⛔ Мало дочекатися самого `refetchQueries`: `notifyManager` TanStack
- * розсилає зміну спостерігачам через `setTimeout(0)`, тож без паузи твердження
- * «чернетка не затерта» перевіряло б рендер ДО приходу відповіді й було б
- * зеленим навіть тоді, коли панель затирає чернетку (перевірено мутацією).
+ * ⛔ Waiting for `refetchQueries` alone is not enough: TanStack's `notifyManager`
+ * notifies observers of the change via `setTimeout(0)`, so without a pause the assertion
+ * "the draft is not wiped" would check the render BEFORE the response arrives and would be
+ * green even when the panel wipes the draft (verified by mutation).
  */
 async function refetch(client: QueryClient): Promise<void> {
   await act(async () => {
@@ -145,7 +145,7 @@ async function refetch(client: QueryClient): Promise<void> {
   });
 }
 
-/** `beforeunload`, як його шле браузер; повертає, чи сторінка попросила питання. */
+/** `beforeunload` as the browser sends it; returns whether the page asked a question. */
 function unloadAsks(): boolean {
   const event = new Event('beforeunload', { cancelable: true });
   window.dispatchEvent(event);
@@ -225,7 +225,7 @@ describe('RulesMatrixPanel: незбережені правки (U14a)', () => {
 
       expect(client.getQueryData(['notifications', 'rules'])).toEqual(Changed);
 
-      // Правка на місці, чужа клітинка в чернетку не влізла.
+      // The edit is in place, the foreign cell did not get into the draft.
       expect(cellBox('JobFailed', 'Teams: черговий').checked).toBe(true);
       expect(cellBox('CollectionFailed', 'Teams: черговий').checked).toBe(false);
       expect(hasUnsavedChanges()).toBe(true);
