@@ -61,6 +61,7 @@ builder.WebHost.ConfigureKestrel(kestrel => kestrel.AddServerHeader = false);
 builder.Logging.AddEcrFileLog();
 
 builder.Services.AddEcrInfrastructure(builder.Configuration);
+builder.Services.AddEcrTemplateBatchRecalculation(builder.Configuration);
 builder.Services.AddEcrCalculations(builder.Configuration.GetSection(CalculationLimits.SectionName).Get<CalculationLimits>());
 builder.Services.AddExcelAdapters();
 // D-462: шматки збору, видалення зниклих у PI точок і тайм-аут команди ODBC — з конфігурації (діапазони

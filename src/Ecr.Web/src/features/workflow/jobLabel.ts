@@ -33,6 +33,8 @@ const KindKeys: Record<string, string> = {
   IConsistencyCheckJob: 'jobs.kind.consistencyCheck',
   IOrphanScanJob: 'jobs.kind.orphanScan',
   IRegistryImpactRecalculationJob: 'jobs.kind.registryImpactRecalculation',
+  // integ-recalc-template-batch: a batch of documents of one template is the same recalculation for a person.
+  ITemplateBatchRecalculationJob: 'jobs.kind.recalculation',
   // ✎ D-451: разове «відправити зараз» листів аркуша (подано/повернуто).
   IOutboxFlushJob: 'jobs.kind.outboxFlush',
   // D-476: синк складу газу FLERT — «Синхронізувати зараз» (маркер) і щоденний (конкретний клас).

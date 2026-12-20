@@ -56,6 +56,7 @@ public static class JobLaneMap
         // лейна default процесу Api. Прогін суб'єкта без потоку (ICalcSubjectRunJob) і синк читають джерело адаптером, якого
         // у воркері немає, — лишаються в default.
         return typeof(IRecalculationJob).IsAssignableFrom(jobType)
+               || typeof(ITemplateBatchRecalculationJob).IsAssignableFrom(jobType)
                || typeof(Application.Calculations.Subjects.ICalcSubjectStreamRunJob).IsAssignableFrom(jobType) ? JobLanes.Recalc
             : typeof(IFormulaRecalculationJob).IsAssignableFrom(jobType) ? JobLanes.Interactive
             : IsExcel(jobType) ? JobLanes.Excel
