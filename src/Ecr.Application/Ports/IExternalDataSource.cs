@@ -668,7 +668,7 @@ public interface ITemplateElementExpansionSource
     /// ✎ review L #1312 MED-2: addresses of the entity already issued (address → element ID, <see cref="ISourceElementKeyStore"/>):
     /// an element with an issued address keeps it, new same-named ones get <c>name{ID}</c> — the point key does not move.
     /// </param>
-    /// <param name="ct">Cancellation.</param>
+    /// <param name="ct">Скасування.</param>
     public Task<IReadOnlyList<SourceElementAddress>> ExpandTemplateAttributeElementsAsync(
         int dataSourceId, string templateAttribute, IReadOnlyDictionary<string, string> keyOwners, CancellationToken ct);
 }

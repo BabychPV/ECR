@@ -88,12 +88,12 @@ public interface IDocumentSheetCopyStore
     /// <summary>
     /// Sheet group in the document composition; <c>null</c> — the sheet is not in the composition.
     /// </summary>
-    /// <param name="documentId">Document.</param>
+    /// <param name="documentId">Документ.</param>
     /// <param name="sheetDefId">
     /// Sheet — an Id from the version of any document period: not in the composition by Id — a composition sheet with the same CODE is looked up
     /// (✎ B2 L4, finding 8; precedent — <c>IDocumentStore.HasSheetAsync</c>).
     /// </param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⚠ <see cref="SheetCopyGroup.SheetDefId"/> of the result — the Id of the sheet of the COMPOSITION ITSELF (may differ from the requested one):
     /// it is used to call the remaining store methods and the snapshot of the current version.

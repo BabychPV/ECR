@@ -49,7 +49,7 @@ public sealed record ProjectsOnVersion(int Projects, int Documents);
 
 /// <summary>"Attribute → column" field of an event mapping (D-1b RC20).</summary>
 /// <param name="FieldId"><c>ext.SourceEventFieldMap.Id</c>.</param>
-/// <param name="ColumnDefId">Target column.</param>
+/// <param name="ColumnDefId">Колонка-ціль.</param>
 public sealed record EventFieldRef(int FieldId, int ColumnDefId);
 
 /// <summary>Mapping of source events to a dynamic table of the document (D-1b RC20).</summary>

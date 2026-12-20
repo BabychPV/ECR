@@ -21,7 +21,7 @@ public interface IExcelImporter
     /// a "changed after export" conflict in this preview is a refusal
     /// <c>ECR-IMP-0422</c> (<c>overwriteNotConflict</c>).
     /// </param>
-    /// <param name="ct">Cancellation.</param>
+    /// <param name="ct">Скасування.</param>
     public Task<PatchCellsResponse> ApplyAsync(
         long documentId, string previewToken, IReadOnlyList<ImportOverwriteRow>? overwriteRows, CancellationToken ct);
 
@@ -48,8 +48,8 @@ public interface IExcelImporter
 }
 
 /// <summary>
-/// Workbook row for which the person knowingly overwrites someone else's edit made
-/// after the export (AN-114, D-338).
+/// Рядок книги, для якого людина свідомо перезаписує чужу правку, зроблену
+/// після експорту (AN-114, D-338).
 /// </summary>
 /// <param name="TableCode">Table (as the preview conflict refusal's <c>tableCode</c>).</param>
 /// <param name="RowKey">Row (as the preview conflict refusal's <c>rowKey</c>).</param>
@@ -107,7 +107,7 @@ public sealed record ImportPreview(
 /// WHERE exactly the number will change. <c>null</c> only in a plan saved before this
 /// fix.
 /// </param>
-/// <param name="TableNameL10n">Table name in the catalog languages — for display.</param>
+/// <param name="TableNameL10n">Назва таблиці мовами каталогу — для показу.</param>
 /// <param name="RoundedFrom">
 /// Number from the file BEFORE rounding to the column's `Scale` (FR-9.16b); <c>null</c> — it was not
 /// rounded. <c>NewValue</c> is already rounded: it is what will be written.

@@ -5,7 +5,7 @@ using Ecr.Domain.ValueObjects;
 
 namespace Ecr.Application.Ports;
 
-/// <summary>Document in the list.</summary>
+/// <summary>Документ у переліку.</summary>
 /// <remarks>
 /// ⛔ There is no status here (<c>D-93</c>). The aggregate state is computed by a query to
 /// <c>wf.ApprovalState</c> and returned as a separate field
@@ -119,10 +119,10 @@ namespace Ecr.Application.Ports;
 /// <c>true</c> — the list is truncated (over 20 names or over 100 candidates): there may be more real approvers.
 /// </param>
 /// <param name="PeriodStates">
-/// ✎ 2026-11-07 Period clarity (item e2): the approval state of the document for EACH project period in the requested year
-/// (`GET /documents?year=`), in ascending key order; `null` — year not requested. The definition is the same as for the `state` filter:
-/// `Rejected` / `Draft` / `PartlySubmitted` / `Submitted` / `Approved` by the composition sheets VISIBLE to the reader (S18).
-/// Computed by ONE query per page (`DocumentStore.PeriodStatesBatchAsync`).
+/// ✎ 2026-11-07 Period clarity (п. e2): стан погодження документа за КОЖЕН період проєкту в запитаному році
+/// (`GET /documents?year=`), за зростанням ключа; `null` — рік не запитано. Визначення — те саме, що у фільтра`state`:
+/// `Rejected` / `Draft` / `PartlySubmitted` / `Submitted` / `Approved` за аркушами складу, ВИДИМИМИ читачеві (S18).
+/// Рахується ОДНИМ запитом на сторінку (`DocumentStore.PeriodStatesBatchAsync`).
 /// </param>
 /// <param name="ReopenedPeriods">
 /// ✎ 10.11: active exceptions "closed month opened for this document" (<see cref="DocumentReopenedPeriod"/>), in
@@ -262,8 +262,8 @@ public sealed record DocumentReopenedPeriod(int PeriodKey, DateTime OpenUntil);
 /// <summary>Approval state of the document for one period (year strip, ✎ 2026-11-07 Period clarity).</summary>
 /// <param name="PeriodKey">Period; `Year*100 + Number`.</param>
 /// <param name="State">
-/// `Rejected` / `Draft` / `PartlySubmitted` / `Submitted` / `Approved`; ✎ B147 — `NoApproval`: the document's template version
-/// for this period has no submission and approval (sheet states are not taken into account for it).
+/// `Rejected` / `Draft` / `PartlySubmitted` / `Submitted` / `Approved`; ✎ B147 — `NoApproval`: версія шаблону документа
+/// за цей період без подання й затвердження (стани аркушів за нього не враховуються).
 /// </param>
 public sealed record DocumentPeriodState(int PeriodKey, string State);
 
@@ -525,7 +525,7 @@ public sealed record CompositionViolation(string SheetGroup, byte RuleKind, stri
 /// Raw document composition rule — without checking a specific selection
 /// of sheets (the "live warning about SheetGroupRule violation" directive).
 /// </summary>
-/// <param name="SheetGroup">Group the rule applies to.</param>
+/// <param name="SheetGroup">Група, якої стосується правило.</param>
 /// <param name="RuleKind">
 /// Rule kind: <c>0 RequiresAll</c>, <c>1 RequiresOne</c>, <c>2 Excludes</c>.
 /// </param>
@@ -575,7 +575,7 @@ public interface IDocumentStore
     /// Projects on which the user has a read grant. <c>null</c> — no
     /// filter by grants (only for integration checks of the query itself).
     /// </param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⛔ Grants are applied by the QUERY, not only by a post-filter in the handler, and this is
     /// not an optimization. The post-filter gave two holes at once (audit 2026-09-16,
