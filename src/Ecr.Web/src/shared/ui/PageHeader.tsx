@@ -8,40 +8,40 @@ import { RouteHeadingClass } from '@/shared/theme/routeHeading';
 import { interactedSinceRouteStart } from '@/shared/a11y/routeInteraction';
 
 /**
- * ⛔ Кластер дій — ЗА `import()`, і це вимога бюджету (`D-132`), а не смак.
+ * ⛔ The action cluster is BEHIND `import()`, and that is a budget requirement (`D-132`), not taste.
  *
- * `PageHeader` стоїть на кожній сторінці, тож усе статичне в ньому лягає в усі
- * 24 маршрутні чанки. Виміряно на `TemplateVersionPage` (межа 250.0 КБ gzip):
- * розширення шапки коштувало +0.6 КБ КОЖНОМУ маршруту, і два маршрути, що
- * стояли за пів кілобайта від межі, перевалили за неї. Кнопки, меню й
- * `actionButton` — найбільша частина цього приросту; підстави, чому лівий
- * блок лишається тут, а не їде слідом, описані в `PageHeaderActions.tsx`.
+ * `PageHeader` stands on every page, so everything static in it lands in all
+ * 24 route chunks. Measured on `TemplateVersionPage` (limit 250.0 KB gzip):
+ * widening the header cost +0.6 KB to EVERY route, and two routes that
+ * stood half a kilobyte from the limit went over it. Buttons, menu and
+ * `actionButton` are the biggest part of this growth; the reasons why the left
+ * block stays here and does not follow are described in `PageHeaderActions.tsx`.
  *
- * ⚠ `fallback={actions}`, а не `null`: 24 чинні сторінки передають дії саме
- * пропом `actions`, і вони мусять бути на екрані з першого кадру. Нові кнопки
- * з'являються на кадр пізніше — і платять за це лише ті сторінки, які їх
- * замовили.
+ * ⚠ `fallback={actions}`, not `null`: 24 existing pages pass actions exactly
+ * via the `actions` prop, and they must be on screen from the first frame. The new buttons
+ * appear a frame later — and only the pages that
+ * ordered them pay for it.
  */
 const PageHeaderActions = lazy(() => import('./PageHeaderActions'));
 
 /**
- * Чи остання взаємодія людини була з клавіатури (`X-37`).
+ * Whether the person's last interaction was from the keyboard (`X-37`).
  *
- * ⛔ Заголовок отримує фокус ПРОГРАМНО (нижче), і Chromium малює йому
- * `:focus-visible` щоразу, коли до цього клавіатурного фокуса не було взагалі
- * — тобто після відкриття адреси, оновлення сторінки, переходу з закладки.
- * На живому стенді рамка стояла навколо назви кожного екрана після переходу
- * МИШЕЮ, і читалася як виділений, «активний» елемент, яким вона не є.
+ * ⛔ The heading receives focus PROGRAMMATICALLY (below), and Chromium draws
+ * `:focus-visible` on it whenever there was no keyboard focus before
+ * — i.e. after opening an address, refreshing the page, navigating from a bookmark.
+ * On the live stand a frame stood around the title of every screen after navigating
+ * by MOUSE, and read as a selected, "active" element, which it is not.
  *
- * ⚠ Тому видимість фокуса тепер вирішує НАШ облік модальності, а не
- * евристика браузера: `focus({ focusVisible })` (FocusOptions). Прийшла
- * людина клавіатурою — кільце лишається (тихе, `motion.css`), і вона бачить,
- * звідки продовжиться `Tab`; мишею чи з адреси — фокус переїжджає так само
- * (читалка оголошує екран), але без рамки.
+ * ⚠ So focus visibility is now decided by OUR modality tracking, not
+ * the browser heuristic: `focus({ focusVisible })` (FocusOptions). If the
+ * person came by keyboard — the ring stays (quiet, `motion.css`), and they see
+ * where `Tab` will continue from; by mouse or from the address — focus moves the same way
+ * (the screen reader announces the screen), but without a frame.
  *
- * ⚠ Модульний стан, а не React: це властивість сеансу вкладки, а не
- * компонента; слухачі стоять у фазі перехоплення, щоб побачити подію раніше
- * за будь-який `stopPropagation`.
+ * ⚠ Module state, not React: this is a property of the tab session, not of the
+ * component; listeners stand in the capture phase to see the event before
+ * any `stopPropagation`.
  */
 let keyboardModality = false;
 
@@ -63,131 +63,131 @@ if (typeof document !== 'undefined') {
 }
 
 /**
- * Дія в шапці сторінки (`KIT.md` §6.4: `{label, icon, onClick|href, id}`).
+ * Action in the page header (`KIT.md` §6.4: `{label, icon, onClick|href, id}`).
  *
- * ⛔ Саме ОПИС дії, а не готовий вузол. Готовий `ReactNode` не можна перекласти
- * в пункт меню: правило «понад 2 `secondary` — у меню» (директива №15, §2,
- * Шар 2) вимагає знати ПІДПИС і ДІЮ окремо, а з довільного вузла їх не
- * дістати. Наявний проп `actions` (вузол) лишається і нічого не втрачає — він
- * просто не бере участі в переливанні в меню.
+ * ⛔ Exactly a DESCRIPTION of the action, not a ready node. A ready `ReactNode` cannot be turned
+ * into a menu item: the rule "more than 2 `secondary` — into the menu" (directive No. 15, §2,
+ * Layer 2) requires knowing the LABEL and the ACTION separately, and from an arbitrary node they cannot
+ * be extracted. The existing `actions` prop (node) stays and loses nothing — it
+ * simply does not take part in the overflow into the menu.
  */
 export interface HeaderAction {
-  /** Підпис кнопки або пункту меню. Приходить пропом, а не з каталогу: шапка
-   *  не знає, який саме рядок потрібен цьому екрану. */
+  /** Label of the button or menu item. Comes as a prop, not from the catalog: the header
+   *  does not know which exact string this screen needs. */
   readonly label: string;
 
-  /** Дія. Або вона, або `href` — не обидва. */
+  /** Action. Either it or `href` — not both. */
   readonly onClick?: (() => void) | undefined;
 
-  /** Перехід замість дії; маршрут застосунку, не зовнішня адреса. */
+  /** Navigation instead of an action; an application route, not an external address. */
   readonly href?: string | undefined;
 
-  /** Недоступна дія лишається ВИДИМОЮ і поясненою — її ховає викликач,
-   *  коли права немає взагалі. */
+  /** An unavailable action stays VISIBLE and explained — the caller hides it
+   *  when the right is absent entirely. */
   readonly disabled?: boolean | undefined;
 }
 
 export interface PageHeaderProps {
-  /** Назва екрана: вона ж отримує фокус, вона ж оголошується. */
+  /** Screen title: it also receives focus, it is also announced. */
   readonly title: string;
 
-  /** Довільні дії праворуч — чинний проп, поведінка не змінилася. */
+  /** Arbitrary actions on the right — existing prop, behavior unchanged. */
   readonly actions?: ReactNode;
 
-  /** Значок стану поруч із назвою (`StatusBadge` тощо). */
+  /** Status badge next to the title (`StatusBadge` etc.). */
   readonly badge?: ReactNode;
 
-  /** Скільки об'єктів на екрані. */
+  /** How many objects are on the screen. */
   readonly count?: number | undefined;
 
-  /** Рядок пояснення під назвою — людською мовою, не кодом. */
+  /** Explanation line under the title — in human language, not code. */
   readonly meta?: ReactNode;
 
   /**
-   * Що це за екран і що тут робити — одним-двома реченнями під назвою (UI-11,
-   * `KIT.md` §6.4 `subtitle`). Без пропа береться пояснення маршруту
-   * (`handle.descriptionKey`, `PageDescriptionContext`); `null` — без
-   * пояснення навіть там, де маршрут його має.
+   * What this screen is and what to do here — in one or two sentences under the title (UI-11,
+   * `KIT.md` §6.4 `subtitle`). Without the prop, the route explanation is used
+   * (`handle.descriptionKey`, `PageDescriptionContext`); `null` — without
+   * an explanation even where the route has one.
    */
   readonly description?: string | null | undefined;
 
-  /** «← Back to …» для вкладеної сторінки. `label` — ВЕСЬ напис: слова
-   *  «Back to» у каталозі немає, і вигадувати ключ тут не можна. */
+  /** "← Back to …" for a nested page. `label` — the WHOLE text: the words
+   *  "Back to" are not in the catalog, and a key must not be invented here. */
   readonly back?: { readonly label: string; readonly href: string } | undefined;
 
-  /** Головна дія екрана. Рівно одна (`L1`), і саме вона — `filled`. */
+  /** The main action of the screen. Exactly one (`L1`), and it is the `filled` one. */
   readonly primary?: HeaderAction | undefined;
 
-  /** Другорядні дії. Понад дві — усі йдуть у меню (`PageHeaderActions.tsx`). */
+  /** Secondary actions. More than two — all go into the menu (`PageHeaderActions.tsx`). */
   readonly secondary?: readonly HeaderAction[] | undefined;
 
-  /** Дії, яким місце лише в меню. */
+  /** Actions that belong only in the menu. */
   readonly more?: readonly HeaderAction[] | undefined;
 
-  /** Підпис кнопки меню. Літерал за замовчуванням із тієї ж причини, що й
-   *  `notificationCloseButtonProps` у `notify.ts`: ключа в каталозі
-   *  (`09-seed.sql`) ще немає, а `t()` на неіснуючий ключ показав би читалці
-   *  `⟦…⟧` замість імені кнопки. */
+  /** Menu button label. A literal by default for the same reason as
+   *  `notificationCloseButtonProps` in `notify.ts`: the key is not yet in the catalog
+   *  (`09-seed.sql`), and `t()` on a nonexistent key would show the screen reader
+   *  `⟦…⟧` instead of the button name. */
   readonly moreLabel?: string | undefined;
 
-  /** ✎ C-14: тримати під пояснення висоту двох рядків — для сторінок, де під шапкою вкладки з різними поясненнями. */
+  /** ✎ C-14: reserve the height of two lines for the explanation — for pages where tabs with different explanations sit under the header. */
   readonly reserveDescriptionLines?: boolean | undefined;
 
   /**
-   * ✎ doc-head-a2 (макет A″, стан 33): довга назва — один рядок із трикрапкою, повна — у `title` (сторінка документа: справа
-   * в тому ж рядку смуга місяців). Без пропа — як було (назва переноситься).
+   * ✎ doc-head-a2 (mockup A″, state 33): a long title is one line with an ellipsis, the full one in `title` (document page: on the right
+   * in the same row, the months strip). Without the prop — as before (the title wraps).
    */
   readonly clampTitle?: boolean | undefined;
 }
 
 /**
- * Заголовок сторінки з місцем для дій праворуч.
+ * Page title with room for actions on the right.
  *
- * ⛔ Заголовок ще й **приймає фокус** при відкритті екрана (`ФВ-14.19`).
- * Користувач клавіатури після переходу опиняється «ніде»: фокус лишається на
- * пункті меню попереднього екрана, і `Tab` веде його по навігації заново —
- * тобто кожен перехід коштує йому десятка натискань.
+ * ⛔ The title also **takes focus** when the screen opens (`FV-14.19`).
+ * A keyboard user after navigating ends up "nowhere": focus stays on the
+ * menu item of the previous screen, and `Tab` leads them through the navigation again —
+ * i.e. every navigation costs them a dozen key presses.
  *
- * ⛔ Розширення (директива №15, §2, Шар 2) НЕ торкається ні фокуса, ні
- * оголошення: обидва ефекти лишилися дослівно тими самими, а весь новий вміст
- * малюється навколо того самого `<Title order={1} size="h3" ref tabIndex={-1}>`. Тест
- * `pages/__tests__/ChangePasswordPage.pageHeader.test.tsx` (фокус, `tabindex`,
- * `aria-live`, РІВНО один заголовок) лишився без жодної правки — це й було
- * критерієм приймання.
+ * ⛔ The extension (directive No. 15, §2, Layer 2) does NOT touch focus or
+ * announcement: both effects remain verbatim the same, and all the new content is
+ * rendered around the same `<Title order={1} size="h3" ref tabIndex={-1}>`. The test
+ * `pages/__tests__/ChangePasswordPage.pageHeader.test.tsx` (focus, `tabindex`,
+ * `aria-live`, EXACTLY one heading) stayed without any edit — that was the
+ * acceptance criterion.
  *
- * ⛔ `D15-06`: елемент без даних не малюється. Жодної обгортки «про запас» —
- * без `badge`/`count`/`meta`/`description`/`back`/дій розмітка дослівно та сама, що була до
- * розширення. Порожній `<div>` коштує не нічого: він з'їдає відступ і збиває
+ * ⛔ `D15-06`: an element without data is not rendered. No "just in case" wrappers —
+ * without `badge`/`count`/`meta`/`description`/`back`/actions the markup is verbatim the same as before the
+ * extension. An empty `<div>` is not free: it eats margin and breaks
  * `justify="space-between"`.
  */
 /**
- * Перша шапка після завантаження сторінки ще не бачила жодної навігації. Далі це `false`.
+ * The first header after the page loads has not yet seen any navigation. Afterwards this is `false`.
  */
 let coldLoad = true;
 
 /**
- * Чи людина вже сама поставила фокус, поки шапка (ліниві чанки, дані) доїжджала.
+ * Whether the person has already set focus themselves while the header (lazy chunks, data) was arriving.
  *
- * ⛔ Шапка забирала фокус БЕЗУМОВНО в мить монтування. Але монтується вона не одразу:
- * чанк маршруту й дані приходять пізніше за перший кадр, і за цей час людина вже
- * могла поставити курсор у комірку сітки (тоді `focusin` ПОЗА сіткою роззброює
- * вставку з буфера, `bodyPaste`, — e2e `gridPasteAfterEditor`) або натиснути Enter
- * на кнопці згортання меню (фокус падав на `h1`, WCAG 2.4.3, e2e `navbarCollapse`).
+ * ⛔ The header took focus UNCONDITIONALLY at the moment of mounting. But it does not mount immediately:
+ * the route chunk and data arrive later than the first frame, and during that time the person
+ * could already have put the cursor into a grid cell (then `focusin` OUTSIDE the grid disarms
+ * the clipboard paste, `bodyPaste` — e2e `gridPasteAfterEditor`) or pressed Enter
+ * on the menu collapse button (focus fell onto `h1`, WCAG 2.4.3, e2e `navbarCollapse`).
  *
- * Фокус «не людини» — це `body` / `main` / вузол, якого вже немає. Усе інше — вибір
- * людини, його не відбираємо:
- *   — у змісті сторінки (`main`) — завжди: перехід між екранами знімає старий зміст
- *     до ефекту шапки, тож там фокус уже `body`;
- *   — поза ним (меню) — лише на ПЕРШОМУ монтуванні після завантаження: далі
- *     фокус на посиланні меню — це і є перехід, заради якого шапка бере фокус.
+ * Focus "not of a person" is `body` / `main` / a node that no longer exists. Everything else is the person's
+ * choice, and we do not take it away:
+ *   — inside the page content (`main`) — always: navigation between screens removes the old content
+ *     before the header effect, so focus there is already `body`;
+ *   — outside it (menu) — only on the FIRST mount after load: later
+ *     focus on a menu link is the very navigation for which the header takes focus.
  */
 function userAlreadyMovedFocus(heading: HTMLElement | null): boolean {
   const firstMount = coldLoad;
   coldLoad = false;
 
-  // ⛔ Фокус міг лише ТИМЧАСОВО впасти на `body`: Escape в редакторі комірки прибирає поле разом
-  // із фокусом, і шапка, що змонтувалась у цю щілину, відняла б його в сітки (e2e
-  // `gridPasteAfterEditor`, escape). Людина вже діяла на екрані — шапка не втручається.
+  // ⛔ Focus could have only TEMPORARILY fallen onto `body`: Escape in the cell editor removes the field together
+  // with focus, and a header that mounted in that gap would take it away from the grid (e2e
+  // `gridPasteAfterEditor`, escape). The person has already acted on the screen — the header does not interfere.
   if (interactedSinceRouteStart()) return true;
 
   const active = document.activeElement;
@@ -225,25 +225,25 @@ export function PageHeader({
         ? t(routeDescriptionKey)
         : null;
 
-  // ⚠ `X-37`: живцем Chromium ігнорує `focusVisible: false` і все одно малює
-  // `:focus-visible` після програмного фокуса. Тому, коли фокус переніс САМ
-  // застосунок не після клавіатури, рамку знімає ще й власний стиль — до першого
-  // `blur`: людина, що далі йде табом, отримує звичайне кільце на наступному
-  // елементі, а сам заголовок — не кнопка й не поле.
+  // ⚠ `X-37`: live, Chromium ignores `focusVisible: false` and still draws
+  // `:focus-visible` after programmatic focus. So when focus was moved by the
+  // application itself, not after the keyboard, the frame is also removed by our own style — until the first
+  // `blur`: a person who goes on by Tab gets the usual ring on the next
+  // element, and the heading itself is neither a button nor a field.
   const [quietFocus, setQuietFocus] = useState(false);
 
   useEffect(() => {
-    // ⛔ Рівно ОДИН раз за монтування. Заголовок сторінки документа
-    // уточнюється після завантаження даних, і фокус за кожною зміною назви
-    // висмикував би курсор із поля, у якому користувач уже пише.
+    // ⛔ Exactly ONCE per mount. The document page title
+    // is refined after the data loads, and focus on every title change
+    // would yank the cursor out of a field in which the user is already typing.
     if (focused.current) return;
 
     focused.current = true;
     if (userAlreadyMovedFocus(heading.current)) return;
-    // ⚠ `focusVisible` — див. `keyboardModality` вище (`X-37`).
+    // ⚠ `focusVisible` — see `keyboardModality` above (`X-37`).
     if (!keyboardModality) setQuietFocus(true);
-    // ✎ 27.11 (periodNavBounds): `preventScroll` — фокус для зчитувача, але без прокрутки: заголовок документа монтується
-    // знову після перемикання періоду (скелет → документ), і фокус тягнув сторінку вгору поверх збереженої позиції.
+    // ✎ 27.11 (periodNavBounds): `preventScroll` — focus for the screen reader, but without scrolling: the document heading mounts
+    // again after switching the period (skeleton → document), and focus dragged the page up over the saved position.
     heading.current?.focus({ focusVisible: keyboardModality, preventScroll: true } as FocusOptions);
   }, []);
 
@@ -253,13 +253,13 @@ export function PageHeader({
 
   const headingNode = (
     /*
-     * ⚠ `tabIndex={-1}`: заголовок приймає фокус програмно, але НЕ стає
-     * зупинкою при обході табом. Інакше кожен екран додавав би користувачеві
-     * зайве натискання на шляху до першого поля.
+     * ⚠ `tabIndex={-1}`: the heading takes focus programmatically, but does NOT become
+     * a stop in Tab traversal. Otherwise every screen would add to the user
+     * an extra key press on the way to the first field.
      */
     <Title
-      // a11y (axe `page-has-heading-one`): заголовок екрана — єдиний `h1`;
-      // розділи під ним — `h2`. Вигляд — `size="h3"`, як і досі.
+      // a11y (axe `page-has-heading-one`): the screen heading is the only `h1`;
+      // sections under it are `h2`. Appearance — `size="h3"`, as before.
       order={1}
       size="h3"
       ref={heading}
@@ -300,20 +300,20 @@ export function PageHeader({
           </Anchor>
         )}
         {titleRow}
-        {/* ⚠ Пояснення — ПІСЛЯ заголовка в розмітці: фокус і оголошення маршруту
-            (`ФВ-14.19`) лишаються на заголовку, читалка доходить до пояснення
-            наступним рядком. Дві строки й ~70 знаків — макет (`.page-sub`). */}
+        {/* ⚠ The explanation comes AFTER the heading in the markup: focus and the route announcement
+            (`FV-14.19`) stay on the heading, the screen reader reaches the explanation
+            on the next line. Two lines and ~70 characters — the mockup (`.page-sub`). */}
         {shown(explanation) && (
           <Text
             size="sm"
             c="dimmed"
             maw="70ch"
             lineClamp={2}
-            // ✎ C-14 (P-1206-FULL-UI-PASS): під шапкою — вкладки з різними поясненнями (Security: роль / гранти /
-            // люди), і один рядок замість двох піднімав смугу вкладок на ~19 px. Місце під обидва рядки — лише там
-            // (`reserveDescriptionLines`), а не на кожній сторінці: інакше однорядкове пояснення лишало ~20 px порожнечі.
+            // ✎ C-14 (P-1206-FULL-UI-PASS): under the header there are tabs with different explanations (Security: role / grants /
+            // people), and one line instead of two raised the tab strip by ~19 px. Room for both lines — only there
+            // (`reserveDescriptionLines`), not on every page: otherwise a one-line explanation left ~20 px of emptiness.
             mih={reserveDescriptionLines ? `calc(2 * var(--mantine-line-height-sm) * var(--mantine-font-size-sm))` : undefined}
-            // ✎ DOCUX (огляд UI 27.11, Permit types): обрізане двома рядками пояснення — повністю в підказці.
+            // ✎ DOCUX (UI review 27.11, Permit types): an explanation truncated to two lines — in full in the tooltip.
             {...(typeof explanation === 'string' ? { title: explanation } : {})}
             data-testid="page-description"
           >
@@ -329,10 +329,10 @@ export function PageHeader({
     );
 
   /*
-   * ⛔ Перевірка саме ТУТ, а не всередині лінивого модуля: якби `import()`
-   * стояв беззастережно, його замовляли б усі 24 маршрути і винесення не дало
-   * б нічого. Сторінка, що нових дій не просить, іде рівно тим шляхом, що й до
-   * розширення.
+   * ⛔ The check is exactly HERE, not inside the lazy module: if `import()`
+   * stood unconditionally, all 24 routes would request it and extracting would give
+   * nothing. A page that asks for no new actions goes exactly the same way as before the
+   * extension.
    */
   const wantsActions =
     primary !== undefined || (secondary?.length ?? 0) > 0 || (more?.length ?? 0) > 0;
@@ -360,12 +360,12 @@ export function PageHeader({
 }
 
 /**
- * Чи є в цьому вузлі що малювати (`D15-06`).
+ * Whether this node has anything to render (`D15-06`).
  *
- * ⚠ Перевірка не зводиться до `!== undefined`: `null`, `false` і порожній
- * рядок — звичайні значення умовного рендера у викликача
- * (`badge={isDraft && <StatusBadge …/>}`), і кожне з них дало б порожню
- * обгортку з відступом навколо нічого.
+ * ⚠ The check does not reduce to `!== undefined`: `null`, `false` and an empty
+ * string are ordinary conditional-render values at the caller
+ * (`badge={isDraft && <StatusBadge …/>}`), and each of them would produce an empty
+ * wrapper with margin around nothing.
  */
 function shown(node: ReactNode): boolean {
   return node !== undefined && node !== null && node !== false && node !== '';
