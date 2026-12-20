@@ -16,10 +16,10 @@ import {
 } from './streamEnforcementApi';
 import { dayText } from './windowModel';
 
-/** Найдовша причина, яку приймає сервер (`err.ECR-REQ-0422.streamEnforcementReasonRequired`). */
+/** Longest reason the server accepts (`err.ECR-REQ-0422.streamEnforcementReasonRequired`). */
 const ReasonMaxLength = 400;
 
-/** Рядок порушення: потік і те, з чим він конфліктує; інший проєкт без доступу сервер не називає. */
+/** Violation row: the stream and what it conflicts with; the server does not name another project without access. */
 function violationText(violation: ProjectStreamEnforcementViolation): string {
   const project = violation.otherProjectCode ?? null;
   if (project === null) return t('projects.streamRules.violationHidden', { stream: violation.streamCode });
@@ -39,9 +39,9 @@ function violationText(violation: ProjectStreamEnforcementViolation): string {
   });
 }
 
-/** Підсумок перевірки прив'язок потоків — рівно те, що порахував сервер (`POST …/stream-enforcement/preview`). */
+/** Summary of the stream binding check — exactly what the server computed (`POST …/stream-enforcement/preview`). */
 function Check({ preview }: { readonly preview: ProjectStreamEnforcementPreview }): JSX.Element {
-  // Довідка, не умова: місяці без єдиного проєкту-власника ввімкненню не заважають.
+  // Informational, not a condition: months without a single owning project do not prevent enabling.
   const ownerless =
     preview.monthsWithoutOwner > 0 ? (
       <Text size="sm" c="dimmed" data-stream-rules-ownerless="">
@@ -67,7 +67,7 @@ function Check({ preview }: { readonly preview: ProjectStreamEnforcementPreview 
         <Text size="sm">{t('projects.streamRules.blockedHint')}</Text>
         <List size="sm">
           {preview.violations.map((violation, index) => (
-            // Невидимий інший проєкт не має Id — ключем лишається місце в переліку сервера.
+            // An invisible other project has no Id — the key stays the position in the server list.
             <List.Item key={`${String(violation.calcSubjectId)}:${String(violation.otherProjectId ?? `h${String(index)}`)}`}>
               {violationText(violation)}
             </List.Item>
@@ -81,9 +81,9 @@ function Check({ preview }: { readonly preview: ProjectStreamEnforcementPreview 
 }
 
 /**
- * ✎ project-window (етап 4, рішення 13.12): діалог перемикання суворих правил потоків на проєкті. Увімкнення — перевірка
- * прив'язок живцем і ОБОВ'ЯЗКОВА причина; порушення вимикають кнопку (сервер однаково відмовив би
- * `409 streamEnforcementViolations`). Вимкнення — лише причина.
+ * ✎ project-window (stage 4, decision 13.12): dialog for switching strict stream rules on a project. Enabling — a live binding
+ * check and a MANDATORY reason; violations disable the button (the server would refuse with
+ * `409 streamEnforcementViolations` anyway). Disabling — only a reason.
  */
 export function StreamEnforcementDialog({
   opened,
@@ -96,22 +96,22 @@ export function StreamEnforcementDialog({
 }): JSX.Element {
   const queryClient = useQueryClient();
   const [reason, setReason] = useState('');
-  // Напрям фіксується на відкритті: після збереження перелік проєктів перечитується, а діалог ще закривається.
+  // The direction is fixed on opening: after saving the project list is re-read, while the dialog is still closing.
   const [enabling, setEnabling] = useState(project.streamEnforcement !== 'Enforced');
 
   const preview = useQuery({
-    // ⚠ Ключ ПОЗА префіксом `['projects']`: збереження інвалідує той префікс, і перевірка йшла б ще раз у діалозі, що
-    // закривається.
+    // ⚠ The key is OUTSIDE the `['projects']` prefix: saving invalidates that prefix, and the check would run once more in the dialog that is
+    // closing.
     queryKey: ['project-stream-rules-preview', project.id],
     queryFn: () => previewStreamEnforcement(project.id),
     enabled: opened && enabling,
-    // Перевірка — знімок на мить запиту: повторне відкриття діалогу рахує наново.
+    // The check is a snapshot at the moment of the request: reopening the dialog recomputes.
     staleTime: 0,
     gcTime: 0,
   });
 
   const save = useMutation({
-    // Відмову показує банер діалогу — глобальний тост її не дублює.
+    // The refusal is shown by the dialog banner — the global toast does not duplicate it.
     meta: { handled: true },
     mutationFn: (target: { readonly enable: boolean; readonly reason: string }) =>
       changeStreamEnforcement(project.id, target.enable ? 'Enforced' : 'Legacy', target.reason),
@@ -123,13 +123,13 @@ export function StreamEnforcementDialog({
   });
   const saving = usePendingLoading(save.isPending);
 
-  // Поля — чисті при КОЖНОМУ відкритті: причина й відмова попередньої спроби не лишаються.
+  // Fields are clean on EVERY opening: the reason and refusal of the previous attempt do not stay.
   useEffect(() => {
     if (!opened) return;
     setEnabling(project.streamEnforcement !== 'Enforced');
     setReason('');
     save.reset();
-    // Лише відкриття скидає поля: фонове перечитування проєкту не має стирати набране.
+    // Only opening resets the fields: a background re-read of the project must not erase what was typed.
   }, [opened]);
 
   const reasonGiven = reason.trim().length > 0;
@@ -195,7 +195,7 @@ export function StreamEnforcementDialog({
               loading={saving}
               data-dialog-primary
               onClick={() => {
-                // ⛔ B149 (KIT §6.9): кнопка закритого `Modal` (~200 мс у DOM) правил не міняє; і один запит за раз.
+                // ⛔ B149 (KIT §6.9): the button of a closed `Modal` (~200 ms in the DOM) does not change the rules; and one request at a time.
                 if (!opened || save.isPending || disabledReason !== null) return;
                 save.mutate({ enable: enabling, reason: reason.trim() });
               }}

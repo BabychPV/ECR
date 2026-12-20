@@ -4,10 +4,10 @@ import type { components } from '@/api/schema';
 type Schemas = components['schemas'];
 
 /**
- * ✎ project-window (етап 4, рішення 13.12): суворі правила потоків PI на проєкті — «один потік — один об'єкт». Права
- * (`Project.Manage` і грант Manage) перевіряє сервер.
+ * ✎ project-window (stage 4, decision 13.12): strict PI stream rules on a project — "one stream — one object". Rights
+ * (`Project.Manage` and the Manage grant) are checked by the server.
  *
- * ⚠ Типи — прямо зі схеми: рукописних копій відповідей тут немає.
+ * ⚠ Types come straight from the schema: there are no handwritten copies of responses here.
  */
 export type StreamEnforcement = Schemas['StreamEnforcement'];
 export type ProjectStreamEnforcementPreview = Schemas['ProjectStreamEnforcementPreview'];
@@ -15,8 +15,8 @@ export type ProjectStreamEnforcementViolation = Schemas['ProjectStreamEnforcemen
 export type ProjectStreamEnforcementView = Schemas['ProjectStreamEnforcementView'];
 
 /**
- * `POST /api/v1/projects/{id}/stream-enforcement/preview` — чинний рівень і порушення (потоки проєкту, прив'язані ще й до
- * проєкту з перетином дат чи в іншому поясі). Нічого не змінює.
+ * `POST /api/v1/projects/{id}/stream-enforcement/preview` — the effective level and violations (the project's streams also bound to a
+ * project with overlapping dates or in another time zone). Changes nothing.
  */
 export function previewStreamEnforcement(projectId: number): Promise<ProjectStreamEnforcementPreview> {
   return apiFetch<ProjectStreamEnforcementPreview>(`/api/v1/projects/${String(projectId)}/stream-enforcement/preview`, {
@@ -25,8 +25,8 @@ export function previewStreamEnforcement(projectId: number): Promise<ProjectStre
 }
 
 /**
- * `PUT /api/v1/projects/{id}/stream-enforcement` — увімкнути (`Enforced`) чи вимкнути (`Legacy`) суворі правила з причиною.
- * Увімкнення з порушеннями — 409 `err.ECR-PRD-0409.streamEnforcementViolations`.
+ * `PUT /api/v1/projects/{id}/stream-enforcement` — enable (`Enforced`) or disable (`Legacy`) strict rules with a reason.
+ * Enabling with violations — 409 `err.ECR-PRD-0409.streamEnforcementViolations`.
  */
 export function changeStreamEnforcement(
   projectId: number,

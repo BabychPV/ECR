@@ -10,38 +10,38 @@ import {
 } from './policyPreviewDates';
 
 /*
- * ✎ policy-calendar (12.12, макет погоджено власником): календар політики з доріжкою на кожен шаблон проєкту.
+ * ✎ policy-calendar (12.12, layout approved by the owner): the policy calendar with a lane for each project template.
  *
- * Тут — лише чиста арифметика дат (`yyyy-MM-dd`, як у `policyPreviewDates.ts`): відрізки смуг, стан «сьогодні», підсумки
- * доріжок і перелік місяців, чий стан зміниться при збереженні. Компоненти лише малюють те, що порахувано тут, —
- * так кожне правило перевіряється модульним тестом, а не очима на знімку.
+ * Here — only pure date arithmetic (`yyyy-MM-dd`, as in `policyPreviewDates.ts`): band segments, the "today" state, lane
+ * totals and the list of months whose state will change on save. Components only draw what is computed here —
+ * so each rule is checked by a unit test, not by eye on a screenshot.
  *
- * ⛔ Правило станів — рівно серверне:
- *   - межі місяця — `Period.RecomputeBoundaries` (див. `policyDates`);
- *   - стан на дату — `PeriodStateCalculator.Calculate`: до відкриття — Scheduled, до пізніх — Open, до блокування — Grace,
- *     далі Closed; після кінця року й до кінця річного зміщення місяці року тримає `YearGraceWindow.HoldsInGrace`;
- *   - збереження політики — `PeriodStateCatchUp.ApplyAsync`: незаблокований і неперевідкритий місяць отримує стан нових меж
- *     В ОБИДВА БОКИ, а `Closed` і перевідкритий — ні (назад веде лише Reopen на вкладці Periods); неактивний проєкт —
- *     нічого не змінює;
- *   - правило шаблону в проєкті (`TemplatePeriodRule`, ✎ project-window етап 2): «як у проєкті» — стан проєкту; власне
- *     помісячне правило — межі з його набору зсувів, обрізані вікном шаблону, лише за датами; «усе вікно» — відкрито до
- *     кінця року проєкту, пізні правки — до кінця вікна шаблону включно, далі закрито.
+ * ⛔ The state rule is exactly the server's:
+ *   - month boundaries — `Period.RecomputeBoundaries` (see `policyDates`);
+ *   - state on a date — `PeriodStateCalculator.Calculate`: before opening — Scheduled, before late edits — Open, before locking — Grace,
+ *     then Closed; after year end and until the end of the annual offset the months of the year are held in Grace by `YearGraceWindow.HoldsInGrace`;
+ *   - saving the policy — `PeriodStateCatchUp.ApplyAsync`: an unlocked and not-reopened month receives the state of the new boundaries
+ *     IN BOTH DIRECTIONS, while `Closed` and reopened ones do not (going back is only via Reopen on the Periods tab); an inactive project —
+ *     changes nothing;
+ *   - a template rule in a project (`TemplatePeriodRule`, ✎ project-window stage 2): "as in the project" — the project's state; its own
+ *     monthly rule — boundaries from its offset set, clipped by the template window, by dates only; "whole window" — open until the
+ *     end of the project year, late edits — until the end of the template window inclusive, then closed.
  *
- * ✎ project-window (етап 2): вікно проєкту = кінець року проєкту + чинне зміщення (`effectiveWindowOffsetDays` календаря).
- * Число «Year grace» політики на календар більше не впливає: воно лишається в чернетці лише тому, що `PUT` політики його
- * вимагає, і йде назад незмінним.
+ * ✎ project-window (stage 2): project window = end of the project year + effective offset (`effectiveWindowOffsetDays` of the calendar).
+ * The policy's "Year grace" number no longer affects the calendar: it stays in the draft only because the policy `PUT`
+ * requires it, and goes back unchanged.
  */
 
-/** Фаза смуги — людська назва стану періоду. */
+/** Band phase — the human name of the period state. */
 export type Phase = 'notOpen' | 'onTime' | 'late' | 'locked';
 
-/** Порядок фаз — як у легенді й на смузі. */
+/** Phase order — as in the legend and on the band. */
 export const Phases: readonly Phase[] = ['notOpen', 'onTime', 'late', 'locked'];
 
 type PeriodState = PeriodCalendarDto['periods'][number]['state'];
 type PeriodKind = PeriodCalendarDto['periodKind'];
 
-/** Збережений стан сервера → фаза. */
+/** Stored server state → phase. */
 export function phaseOfState(state: PeriodState): Phase {
   switch (state) {
     case 'Scheduled':
@@ -55,7 +55,7 @@ export function phaseOfState(state: PeriodState): Phase {
   }
 }
 
-/** Чернетка чотирьох зсувів: порожнє поле — `null` (тіло запиту шле `0`, як і раніше). */
+/** Draft of the four offsets: an empty field is `null` (the request body sends `0`, as before). */
 export interface PolicyDraft {
   readonly openOffsetDays: number | null;
   readonly graceOffsetDays: number | null;
@@ -63,7 +63,7 @@ export interface PolicyDraft {
   readonly yearGraceOffsetDays: number | null;
 }
 
-/** Зсуви чернетки для розрахунку й тіла запиту: порожнє — `0`. */
+/** Draft offsets for calculation and the request body: empty means `0`. */
 export function draftOffsets(draft: PolicyDraft): PolicyOffsets {
   return {
     openOffsetDays: draft.openOffsetDays ?? 0,
@@ -73,7 +73,7 @@ export function draftOffsets(draft: PolicyDraft): PolicyOffsets {
   };
 }
 
-/** Збережена політика як чернетка. */
+/** A stored policy as a draft. */
 export function draftOf(policy: PeriodPolicyDto): PolicyDraft {
   return {
     openOffsetDays: policy.openOffsetDays,
@@ -83,7 +83,7 @@ export function draftOf(policy: PeriodPolicyDto): PolicyDraft {
   };
 }
 
-/** Чи чернетка дає ті самі зсуви, що й збережена політика (тоді попередження про збереження не потрібне). */
+/** Whether the draft gives the same offsets as the stored policy (then no save warning is needed). */
 export function sameOffsets(a: PolicyOffsets, b: PolicyOffsets): boolean {
   return (
     a.openOffsetDays === b.openOffsetDays &&
@@ -93,34 +93,34 @@ export function sameOffsets(a: PolicyOffsets, b: PolicyOffsets): boolean {
   );
 }
 
-/** Період доріжки: календарні межі, збережений стан (зразок — `null`) і чи його перевідкрито. */
+/** A lane period: calendar boundaries, stored state (sample — `null`) and whether it was reopened. */
 export interface LanePeriod extends PreviewPeriod {
   readonly state: PeriodState | null;
   readonly reopened: boolean;
   readonly isCurrent: boolean;
   /**
-   * UAT 12.12: ФАКТИЧНІ межі місяця, збережені сервером (`startsAt`, `graceEndsAt`, `endsAt` календаря) — за ними
-   * малюється смуга заблокованого місяця: його межі зсуви чернетки вже не рухають. Зразок — `null`.
+   * UAT 12.12: the ACTUAL month boundaries stored by the server (`startsAt`, `graceEndsAt`, `endsAt` of the calendar) — the band
+   * of a locked month is drawn from them: its boundaries are no longer moved by the draft offsets. Sample — `null`.
    */
   readonly actual?: PreviewDates | null;
 }
 
-/** Основа календаря: періоди проєкту або зразковий рік. */
+/** Calendar basis: the project's periods or a sample year. */
 export interface CalendarBasis {
   readonly source: 'project' | 'sample';
   readonly kind: PeriodKind;
   readonly periods: readonly LanePeriod[];
-  /** Останній день року проєкту (`Project.PeriodEnd`) — кінець останнього періоду; у зразку 31.12. */
+  /** Last day of the project year (`Project.PeriodEnd`) — the end of the last period; in the sample 31.12. */
   readonly projectEnd: string;
-  /** Сьогодні за майданчиком проєкту (`yyyy-MM-dd`). */
+  /** Today at the project's site (`yyyy-MM-dd`). */
   readonly today: string;
   /**
-   * ✎ project-window (етап 2): чинне зміщення вікна проєкту, днів (`effectiveWindowOffsetDays` календаря; старіший сервер —
-   * `projectYearGraceOffsetDays`). Утримання місяців року в пізніх правках, правила «усе вікно» і хвіст осі малюються за
-   * ним. Зразок — `null`: тоді {@link IllustrativeSampleOffsetDays}.
+   * ✎ project-window (stage 2): the effective project window offset, days (`effectiveWindowOffsetDays` of the calendar; older server —
+   * `projectYearGraceOffsetDays`). Holding the year's months in late edits, the "whole window" rules and the axis tail are drawn
+   * by it. Sample — `null`: then {@link IllustrativeSampleOffsetDays}.
    */
   readonly windowOffsetDays: number | null;
-  /** Збереження перераховує стани (`PeriodStateCatchUp` — лише активний проєкт). */
+  /** Saving recalculates states (`PeriodStateCatchUp` — only an active project). */
   readonly rederives: boolean;
 }
 
@@ -134,19 +134,19 @@ function pad(part: number, width: number): string {
   return String(part).padStart(width, '0');
 }
 
-/** Перший день місяця дати. */
+/** First day of the date's month. */
 export function monthStart(isoDate: string): string {
   return `${isoDate.slice(0, 7)}-01`;
 }
 
-/** Перший день наступного місяця. */
+/** First day of the next month. */
 export function nextMonthStart(isoDate: string): string {
   const at = utcMidnight(isoDate) ?? new Date(Date.UTC(2026, 0, 1));
   const next = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth() + 1, 1));
   return `${pad(next.getUTCFullYear(), 4)}-${pad(next.getUTCMonth() + 1, 2)}-01`;
 }
 
-/** Діб від `from` до `to` (може бути від'ємним). */
+/** Days from `from` to `to` (may be negative). */
 export function daysBetween(from: string, to: string): number {
   const a = utcMidnight(from);
   const b = utcMidnight(to);
@@ -154,18 +154,18 @@ export function daysBetween(from: string, to: string): number {
   return Math.round((b.getTime() - a.getTime()) / 86_400_000);
 }
 
-/** Сьогодні за поясом майданчика (`yyyy-MM-dd`). */
+/** Today in the site's time zone (`yyyy-MM-dd`). */
 export function siteToday(timeZoneId: string, now: Date = new Date()): string | null {
   return siteDateOf(now.toISOString(), timeZoneId);
 }
 
 /**
- * Усі періоди календаря проєкту з календарним початком.
+ * All periods of the project calendar with the calendar start.
  *
- * ⚠ `PeriodDto` не має `PeriodStart` — той самий вивід, що в `previewPeriods`: періоди суміжні, початок — день після кінця
- * попереднього; початок ПЕРШОГО — `startsAt` мінус зсув відкриття чинної політики проєкту.
+ * ⚠ `PeriodDto` has no `PeriodStart` — the same derivation as in `previewPeriods`: periods are adjacent, the start is the day after the end of
+ * the previous one; the start of the FIRST is `startsAt` minus the opening offset of the project's effective policy.
  */
-/** Збережені сервером межі періоду в датах майданчика; нечитана дата — `null` (смуга лишиться суцільною). */
+/** Period boundaries stored by the server in site dates; an unreadable date is `null` (the band stays solid). */
 function actualDates(
   period: { readonly periodKey: number; readonly startsAt: string; readonly graceEndsAt: string | null; readonly endsAt: string },
   timeZoneId: string,
@@ -207,7 +207,7 @@ export function calendarPeriods(calendar: PeriodCalendarDto): LanePeriod[] {
   return result;
 }
 
-/** Основа з календаря проєкту; порожній календар — `null` (тоді зразок). */
+/** Basis from the project calendar; an empty calendar is `null` (then the sample). */
 export function projectBasis(
   calendar: PeriodCalendarDto,
   today: string,
@@ -228,7 +228,7 @@ export function projectBasis(
   };
 }
 
-/** Зразковий рік без проєкту: дванадцять місяців року, у якому `today`; кінець року — 31.12. */
+/** A sample year without a project: twelve months of the year containing `today`; the year ends 31.12. */
 export function sampleBasis(today: string): CalendarBasis {
   const at = utcMidnight(today) ?? new Date(Date.UTC(2026, 0, 1));
   const year = at.getUTCFullYear();
@@ -260,7 +260,7 @@ export function sampleBasis(today: string): CalendarBasis {
   };
 }
 
-/** Вікно року, що тримає місяці року в пізніх правках: від дня після кінця року до останнього дня включно. */
+/** The year window that holds the year's months in late edits: from the day after the year end to the last day inclusive. */
 export interface YearHold {
   readonly projectEnd: string;
   readonly from: string;
@@ -268,41 +268,41 @@ export interface YearHold {
 }
 
 /**
- * Лише ілюстративне зміщення зразкового календаря політики (без проєкту). ⚠ НЕ типове значення системи: те віддає сервер
- * (`effectiveWindowOffsetDays`, `Projects.WindowOffsetDays`, типово 90) і ніде в UI не береться звідси.
+ * Only the illustrative offset of the sample policy calendar (without a project). ⚠ NOT the system default: that comes from the server
+ * (`effectiveWindowOffsetDays`, `Projects.WindowOffsetDays`, default 90) and is never taken from here in the UI.
  */
 export const IllustrativeSampleOffsetDays = 45;
 
-/** Чинне зміщення вікна проєкту, за яким малюється календар; зразок — {@link IllustrativeSampleOffsetDays}. */
+/** Effective project window offset the calendar is drawn by; the sample is {@link IllustrativeSampleOffsetDays}. */
 export function windowOffsetOf(basis: CalendarBasis): number {
   return Math.max(0, basis.windowOffsetDays ?? IllustrativeSampleOffsetDays);
 }
 
-/** Останній день вікна включно: кінець року проєкту + зміщення. */
+/** Last day of the window inclusive: end of the project year + offset. */
 export function windowLastDayOf(basis: CalendarBasis, offsetDays: number = windowOffsetOf(basis)): string {
   return addDays(basis.projectEnd, Math.max(0, offsetDays));
 }
 
-/** Вікно, що тримає місяці року в пізніх правках після кінця року: від наступного дня до останнього дня вікна. */
+/** The window that holds the year's months in late edits after the year end: from the next day to the last day of the window. */
 export function yearHoldOf(basis: CalendarBasis, offsetDays: number = windowOffsetOf(basis)): YearHold {
   return { projectEnd: basis.projectEnd, from: addDays(basis.projectEnd, 1), until: windowLastDayOf(basis, offsetDays) };
 }
 
 /**
- * ✎ project-window (етап 2): як доріжка рахує стан місяця.
- *   - `own: false` — стан ПРОЄКТУ (правило «як у проєкті»): збережений стан сервера й зсуви політики проєкту;
- *   - `own: true` — власне помісячне правило шаблону (`TemplatePeriodRule.Monthly`): лише за датами, межі обрізані кінцем
- *     вікна шаблону; збережений стан проєкту на нього не діє.
+ * ✎ project-window (stage 2): how a lane computes the month state.
+ *   - `own: false` — the PROJECT state ("as in the project" rule): stored server state and the project policy offsets;
+ *   - `own: true` — the template's own monthly rule (`TemplatePeriodRule.Monthly`): by dates only, boundaries clipped by the end of
+ *     the template window; the stored project state does not apply to it.
  */
 export interface LaneRule {
   readonly own: boolean;
-  /** Чинне зміщення вікна доріжки: шаблону — власне (не більше проєктного), інакше проєктне. */
+  /** Effective window offset of a lane: the template's own (not more than the project's), otherwise the project's. */
   readonly windowOffsetDays: number;
-  /** Чи тримає вікно місяці року в пізніх правках після кінця року (автоповернення). */
+  /** Whether the window holds the year's months in late edits after the year end (auto-return). */
   readonly hold: boolean;
 }
 
-/** Правило доріжки «як у проєкті». */
+/** The "as in the project" lane rule. */
 export function projectRule(basis: CalendarBasis): LaneRule {
   return { own: false, windowOffsetDays: windowOffsetOf(basis), hold: true };
 }
@@ -311,7 +311,7 @@ function holdOf(basis: CalendarBasis, rule: LaneRule): YearHold | null {
   return rule.hold ? yearHoldOf(basis, rule.windowOffsetDays) : null;
 }
 
-/** Межі місяця для доріжки: власне правило обрізає «пізні» й блокування кінцем вікна шаблону (виключно). */
+/** Month boundaries for a lane: its own rule clips "late" and locking by the end of the template window (exclusive). */
 export function laneDates(basis: CalendarBasis, period: PreviewPeriod, offsets: PolicyOffsets, rule: LaneRule): PreviewDates {
   const dates = policyDates(period, offsets);
   if (!rule.own) return dates;
@@ -324,10 +324,10 @@ export function laneDates(basis: CalendarBasis, period: PreviewPeriod, offsets: 
   };
 }
 
-/** Стан місяця на дату за межами (`PeriodStateCalculator.Calculate`, без перевідкриття). */
+/** Month state on a date by boundaries (`PeriodStateCalculator.Calculate`, without reopening). */
 export function derivedPhase(dates: PreviewDates, day: string, hold: YearHold | null, periodEnd: string): Phase {
-  // ⚠ Порядок перевірок — серверний: якщо пізні правки «почалися б» після блокування (grace > hard close),
-  // між блокуванням і пізніми місяць лишається Open — рівно так, як рахує сервер; збереження таке однаково відхилить.
+  // ⚠ The order of checks is the server's: if late edits "began" after locking (grace > hard close),
+  // the month stays Open between locking and late edits — exactly as the server computes; saving will reject this the same way.
   if (day < dates.opensOn) return 'notOpen';
   if (day < dates.lateFrom) return 'onTime';
   if (day < dates.locksOn) return 'late';
@@ -337,31 +337,31 @@ export function derivedPhase(dates: PreviewDates, day: string, hold: YearHold | 
   return 'locked';
 }
 
-/** Відрізок смуги: фаза на днях `[from, to)`. */
+/** Band segment: the phase on days `[from, to)`. */
 export interface Segment {
   readonly phase: Phase;
   readonly from: string;
   readonly to: string;
 }
 
-/** Ось календаря: `[start, end)`, з місячною сіткою. */
+/** Calendar axis: `[start, end)`, with a monthly grid. */
 export interface Axis {
   readonly start: string;
   readonly end: string;
   readonly days: number;
-  /** Перші дні місяців усередині осі (лінії сітки й підписи). */
+  /** First days of months inside the axis (grid lines and labels). */
   readonly months: readonly string[];
 }
 
-/** Найдовша вісь — три роки: величезні зсуви не мають розгортати сотні ліній сітки. */
+/** The longest axis is three years: huge offsets must not unfold hundreds of grid lines. */
 const MaxAxisMonths = 36;
 
-/** Вісь: рік проєкту плюс хвіст до кінця вікна проєкту й останньої межі (місяць початку … місяць останньої межі). */
+/** Axis: the project year plus the tail up to the end of the project window and the last boundary (start month … last boundary month). */
 export function axisFor(basis: CalendarBasis, offsets: PolicyOffsets, laneOffsets: readonly PolicyOffsets[] = []): Axis {
   let first = basis.periods[0]?.periodStart ?? basis.today;
   let last = basis.projectEnd;
 
-  // ✎ project-window: доріжки з власним набором зсувів (не чернеткою) теж мають уміститися на осі.
+  // ✎ project-window: lanes with their own offset set (not the draft) must also fit on the axis.
   for (const each of [offsets, ...laneOffsets]) {
     for (const period of basis.periods) {
       const dates = policyDates(period, each);
@@ -370,7 +370,7 @@ export function axisFor(basis: CalendarBasis, offsets: PolicyOffsets, laneOffset
     }
   }
 
-  // Хвіст осі — до кінця вікна проєкту (може бути пів року й більше).
+  // The axis tail runs to the end of the project window (may be half a year or more).
   const windowEnd = addDays(windowLastDayOf(basis), 1);
   if (windowEnd > last) last = windowEnd;
 
@@ -385,7 +385,7 @@ export function axisFor(basis: CalendarBasis, offsets: PolicyOffsets, laneOffset
   return { start, end: cursor, days: Math.max(1, daysBetween(start, cursor)), months };
 }
 
-/** Частка осі від її початку до дня (обрізана в `[0, 1]`). */
+/** Fraction of the axis from its start to the day (clamped to `[0, 1]`). */
 export function axisFraction(axis: Axis, day: string): number {
   return Math.min(1, Math.max(0, daysBetween(axis.start, day) / axis.days));
 }
@@ -396,7 +396,7 @@ function clip(axis: Axis, day: string): string {
   return day;
 }
 
-/** Відрізки з точок зміни фази: на кожному відрізку фаза — та, що на його першому дні. */
+/** Segments from phase change points: on each segment the phase is the one on its first day. */
 function segmentsFrom(points: readonly string[], axis: Axis, phaseOn: (day: string) => Phase, from: string): Segment[] {
   const cuts = [...new Set([clip(axis, from), axis.end, ...points.map((p) => clip(axis, p))])]
     .filter((day) => day >= clip(axis, from))
@@ -418,14 +418,14 @@ function segmentsFrom(points: readonly string[], axis: Axis, phaseOn: (day: stri
   return result;
 }
 
-/** Точки, де місячна смуга може змінити фазу. */
+/** Points where a monthly band may change phase. */
 function monthPoints(dates: PreviewDates, hold: YearHold | null): string[] {
   const points = [dates.opensOn, dates.lateFrom, dates.locksOn];
   if (hold !== null) points.push(hold.from, addDays(hold.until, 1));
   return points;
 }
 
-/** Відрізки місячної смуги на осі — від початку осі: «ще не відкрито» видно й до календарного початку місяця. */
+/** Segments of the monthly band on the axis — from the axis start: "not yet open" is visible even before the calendar start of the month. */
 export function monthSegments(
   period: PreviewPeriod,
   offsets: PolicyOffsets,
@@ -436,7 +436,7 @@ export function monthSegments(
   return segmentsFrom(monthPoints(dates, hold), axis, (day) => derivedPhase(dates, day, hold, period.periodEnd), axis.start);
 }
 
-/** Відрізки ЗАБЛОКОВАНОГО місяця за фактичними межами: вчасно → пізно → заблоковано, без утримання року. */
+/** Segments of a LOCKED month by its actual boundaries: on time → late → locked, without holding the year. */
 export function lockedSegments(period: LanePeriod, axis: Axis): Segment[] {
   const dates = period.actual ?? null;
   if (dates === null) {
@@ -447,17 +447,17 @@ export function lockedSegments(period: LanePeriod, axis: Axis): Segment[] {
   return segmentsFrom(points, axis, (day) => derivedPhase(dates, day, null, period.periodEnd), axis.start);
 }
 
-/** Відрізки місячної смуги доріжки за її правилом (власне правило — обрізані вікном шаблону). */
+/** Segments of a lane's monthly band by its rule (its own rule — clipped by the template window). */
 export function laneSegments(basis: CalendarBasis, period: PreviewPeriod, offsets: PolicyOffsets, rule: LaneRule, axis: Axis): Segment[] {
   return monthSegments(period, offsets, holdOf(basis, rule), axis, laneDates(basis, period, offsets, rule));
 }
 
 /**
- * Фаза місяця ПІСЛЯ збереження (`PeriodStateCatchUp`): заблокований і перевідкритий лишаються як є, неактивний проєкт —
- * теж; решта отримує стан нових меж в обидва боки. Зразок (без збереженого стану) — просто стан за межами.
+ * Month phase AFTER saving (`PeriodStateCatchUp`): locked and reopened stay as they are, an inactive project
+ * too; the rest receive the state of the new boundaries in both directions. Sample (no stored state) — just the state by boundaries.
  *
- * ✎ project-window: власне помісячне правило шаблону (`rule.own`) збереженого стану проєкту не читає — лише дати; ручне
- * перевідкриття місяця піднімає «заблоковано» до «пізніх правок» (`TemplatePeriodRule.PeriodData`).
+ * ✎ project-window: the template's own monthly rule (`rule.own`) does not read the stored project state — only dates; a manual
+ * reopening of a month raises "locked" to "late edits" (`TemplatePeriodRule.PeriodData`).
  */
 export function projectedPhase(
   basis: CalendarBasis,
@@ -474,14 +474,14 @@ export function projectedPhase(
   return rule.own && phase === 'locked' && period.reopened ? 'late' : phase;
 }
 
-/** Чи смуга місяця не рухається від зсувів (заблокований, перевідкритий, неактивний проєкт). */
+/** Whether a month band does not move with offsets (locked, reopened, inactive project). */
 export function isFrozen(basis: CalendarBasis, period: LanePeriod, rule: LaneRule = projectRule(basis)): boolean {
   if (period.state === null) return false;
   if (!basis.rederives) return true;
   return !rule.own && (period.state === 'Closed' || period.reopened);
 }
 
-/** Наступна зміна: період (або рік), фаза, у яку він перейде, і дата. */
+/** Next change: the period (or year), the phase it will move into, and the date. */
 export interface NextChange {
   readonly periodKey: number;
   readonly phase: Phase;
@@ -497,7 +497,7 @@ function nextOf(points: readonly string[], today: string, phaseOn: (day: string)
   return null;
 }
 
-/** Підсумок доріжки місячного правила: що вчасно зараз, що в пізніх правках, найближча зміна. */
+/** Summary of a monthly rule lane: what is on time now, what is in late edits, the nearest change. */
 export interface LaneSummary {
   readonly onTime: readonly number[];
   readonly late: readonly number[];
@@ -524,7 +524,7 @@ export function laneSummary(basis: CalendarBasis, offsets: PolicyOffsets, rule: 
   return { onTime, late, next };
 }
 
-/** Рядок впливу збереження: місяць, його фаза зараз і після збереження. */
+/** Save impact row: a month, its phase now and after saving. */
 export interface ImpactRow {
   readonly periodKey: number;
   readonly from: Phase;
@@ -532,8 +532,8 @@ export interface ImpactRow {
 }
 
 /**
- * Місяці ПРОЄКТУ, чий стан зміниться сьогодні, якщо зберегти чернетку. Від збереженого стану (а не від старих зсувів):
- * саме його сервер і перераховує. Заблокований не «відкривається» ніколи; зразок — порожньо.
+ * PROJECT months whose state will change today if the draft is saved. From the stored state (not from the old offsets):
+ * that is what the server recalculates. A locked one is never "opened"; sample — empty.
  */
 export function saveImpact(basis: CalendarBasis, offsets: PolicyOffsets): ImpactRow[] {
   if (basis.source !== 'project') return [];
@@ -548,7 +548,7 @@ export function saveImpact(basis: CalendarBasis, offsets: PolicyOffsets): Impact
   return rows;
 }
 
-/** Індекс поточного періоду: `isCurrent` (D-77), інакше перший незаблокований, інакше останній. */
+/** Index of the current period: `isCurrent` (D-77), otherwise the first unlocked, otherwise the last. */
 export function currentIndex(basis: CalendarBasis): number {
   const flagged = basis.periods.findIndex((period) => period.isCurrent);
   if (flagged >= 0) return flagged;
@@ -560,7 +560,7 @@ export function currentIndex(basis: CalendarBasis): number {
   return open >= 0 ? open : Math.max(0, basis.periods.length - 1);
 }
 
-/** Скільки рядків показує доріжка: згорнута — лише поточний; розгорнута — поточний ±2; або всі. */
+/** How many rows a lane shows: collapsed — only the current; expanded — current ±2; or all. */
 export type LaneView = 'collapsed' | 'around' | 'all';
 
 export function visibleRange(count: number, current: number, view: LaneView): readonly [number, number] {
@@ -569,27 +569,27 @@ export function visibleRange(count: number, current: number, view: LaneView): re
   return [Math.max(0, current - 2), Math.min(count, current + 3)];
 }
 
-/** Рядок правила «усе вікно»: рік проєкту, межі й відрізки на осі. */
+/** Row of the "whole window" rule: the project year, boundaries and segments on the axis. */
 export interface YearRow {
   readonly year: number;
-  /** Останній день року проєкту (`Project.PeriodEnd`). */
+  /** Last day of the project year (`Project.PeriodEnd`). */
   readonly yearEnd: string;
-  /** Останній день пізніх правок, включно, — останній день вікна шаблону. */
+  /** Last day of late edits, inclusive — the last day of the template window. */
   readonly lateUntil: string;
   readonly segments: readonly Segment[];
   readonly phase: Phase;
   readonly next: { readonly phase: Phase; readonly on: string } | null;
 }
 
-/** Фаза даних з правилом «усе вікно» на день (`YearEditWindowRule.State`): до кінця року відкрито — і до його початку теж. */
+/** Data phase under the "whole window" rule on a day (`YearEditWindowRule.State`): open until the year end — and before its start too. */
 export function yearPhase(yearEnd: string, lateUntil: string, day: string): Phase {
   if (day <= yearEnd) return 'onTime';
   return day <= lateUntil ? 'late' : 'locked';
 }
 
 /**
- * Рядок доріжки «усе вікно» — один на проєкт: відкрито до кінця року проєкту (`Project.PeriodEnd`, не 31.12 календарного
- * року), пізні правки — до кінця вікна (`offsetDays` — чинне зміщення шаблону; без нього — проєкту), далі заблоковано.
+ * The "whole window" lane row — one per project: open until the end of the project year (`Project.PeriodEnd`, not 31.12 of the calendar
+ * year), late edits — until the end of the window (`offsetDays` — the template's effective offset; without it — the project's), then locked.
  */
 export function yearWindowRows(basis: CalendarBasis, axis: Axis, offsetDays: number = windowOffsetOf(basis)): YearRow[] {
   const yearEnd = basis.projectEnd;

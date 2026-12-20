@@ -2,7 +2,7 @@ import { useEffect, useState, type JSX } from 'react';
 import { Alert, Button, Stack, Text, Textarea } from '@mantine/core';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
-// ⚠ Діалог сам вантажиться за `import()` (вкладка Lifecycle) — поле дати їде в його чанку, а не в чанку сторінки (D-132).
+// ⚠ The dialog itself loads via `import()` (Lifecycle tab) — the date field ships in its chunk, not in the page chunk (D-132).
 import { DateOnlyInput } from '@/shared/dates/DateInputWithStyles';
 import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
@@ -25,7 +25,7 @@ import {
   type WindowEndProblem,
 } from './unarchiveApi';
 
-/** Найдовша причина, яку приймає сервер (`ProjectUnarchiving.MaxReasonLength`). */
+/** Longest reason the server accepts (`ProjectUnarchiving.MaxReasonLength`). */
 const ReasonMaxLength = 400;
 
 function problemText(problem: WindowEndProblem, minDate: string | null, maxDate: string | null): string {
@@ -42,11 +42,11 @@ function problemText(problem: WindowEndProblem, minDate: string | null, maxDate:
 }
 
 /**
- * ✎ project-window (етап 7, порція 2, P8b, §10.5): діалог «Повернути з архіву» — наслідки (рішення власника #1: дані року
- * повертаються з архівного сховища вночі, архівна копія року видаляється, для всіх проєктів року), обов'язкова причина
- * й новий останній день вікна (≥ сьогодні + 7, пропозиція +30 — П9). Рік не переносився — сервер повертає одразу.
+ * ✎ project-window (stage 7, portion 2, P8b, §10.5): the "Restore from archive" dialog — consequences (owner decision #1: the year's data
+ * returns from the archive storage at night, the year's archive copy is deleted, for all projects of the year), a mandatory reason
+ * and a new last day of the window (≥ today + 7, suggestion +30 — П9). A year that was not transferred — the server restores at once.
  *
- * ⚠ Відмову сервера показує банер діалогу (ключі `err.*.unarchive*` — сід P8a); глобальний тост її не дублює.
+ * ⚠ A server refusal is shown by the dialog banner (keys `err.*.unarchive*` — seed P8a); the global toast does not duplicate it.
  */
 export function UnarchiveDialog({
   opened,
@@ -69,12 +69,12 @@ export function UnarchiveDialog({
   const [reason, setReason] = useState('');
   const [lastDay, setLastDay] = useState(suggested);
 
-  // Поля — заново при КОЖНОМУ відкритті: причина попереднього разу не має лишатися.
+  // Fields are fresh on EVERY opening: the reason from last time must not stay.
   useEffect(() => {
     if (!opened) return;
     setReason('');
     setLastDay(suggested < (minDate ?? '') ? (minDate ?? '') : suggested);
-    // Лише відкриття скидає поля: фонове перечитування проєкту не має стирати набране.
+    // Only opening resets the fields: a background re-read of the project must not erase what was typed.
   }, [opened]);
 
   const save = useMutation({
@@ -82,11 +82,11 @@ export function UnarchiveDialog({
     mutationFn: (offsetDays: number) => unarchiveProject(project.id, { reason: reason.trim(), windowOffsetDays: offsetDays }),
     onSuccess: async (result) => {
       await Promise.all([
-        // Префікс `['projects']`: перелік проєктів (стан, вікно) і стан нічного повернення цього проєкту.
+        // The `['projects']` prefix: the project list (state, window) and the nightly restore state of this project.
         queryClient.invalidateQueries({ queryKey: projectsQuery.queryKey }),
         queryClient.invalidateQueries({ queryKey: ['periods', project.id] }),
         queryClient.invalidateQueries({ queryKey: archiveReadinessKey(project.id) }),
-        // Сторінка документа бере стан проєкту зі своєї картки (PSS-19a).
+        // The document page takes the project state from its own card (PSS-19a).
         queryClient.invalidateQueries({ queryKey: ['document'] }),
       ]);
       showDone(
@@ -162,7 +162,7 @@ export function UnarchiveDialog({
               loading={saving}
               data-dialog-primary
               onClick={() => {
-                // ⛔ B149 (KIT §6.9): кнопка закритого `Modal` нічого не міняє; і один запит за раз.
+                // ⛔ B149 (KIT §6.9): the button of a closed `Modal` changes nothing; and one request at a time.
                 if (!opened || save.isPending || disabledReason !== null || offset === null) return;
                 save.mutate(offset);
               }}
