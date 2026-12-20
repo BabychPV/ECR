@@ -494,6 +494,63 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
+    /// <summary>Ceiling of the library import chain walked by <see cref="ListBoundDocumentPeriodsAsync"/> (a cycle stops it too).</summary>
+    internal const int MaxImportHops = 10;
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// <para>
+    /// Methodologies: this one plus every methodology whose version imports it, transitively (a library reaches the
+    /// documents through its importers' bindings) — one query per import hop.
+    /// </para>
+    /// <para>
+    /// Periods: every period of the document that has any table instance, in a year in which the document has an instance
+    /// of a bound table. A year-layout table (months in columns) may live only on the year anchor while its month columns
+    /// are computed by period m — so the bound table's own instance periods are not enough. One query.
+    /// </para>
+    /// </remarks>
+    public async Task<IReadOnlyList<BoundDocumentPeriod>> ListBoundDocumentPeriodsAsync(
+        int methodologyId, DateOnly endFrom, DateOnly? endBefore, CancellationToken ct)
+    {
+        var methodologyIds = new HashSet<int> { methodologyId };
+        var frontier = new List<int> { methodologyId };
+        for (var hop = 0; hop < MaxImportHops && frontier.Count > 0; hop++)
+        {
+            var current = frontier;
+            var importers = await (
+                    from import in db.MethodologyImports.AsNoTracking()
+                    where current.Contains(import.ImportedMethodologyId)
+                    join version in db.MethodologyVersions.AsNoTracking() on import.MethodologyVersionId equals version.Id
+                    select version.MethodologyId)
+                .Distinct()
+                .ToListAsync(ct)
+                .ConfigureAwait(false);
+            frontier = [.. importers.Where(methodologyIds.Add)];
+        }
+
+        var ids = methodologyIds.ToList();
+        var boundYears =
+            from instance in db.TableInstances.AsNoTracking()
+            where db.CalculationBindings.Any(b => b.IsActive && ids.Contains(b.MethodologyId) && b.TableDefId == instance.TableDefId)
+            select new { instance.DocumentId, Year = instance.PeriodKeyValue / 100 };
+
+        var rows = await (
+                from instance in db.TableInstances.AsNoTracking()
+                where boundYears.Any(y => y.DocumentId == instance.DocumentId && y.Year == instance.PeriodKeyValue / 100)
+                join document in db.Documents.AsNoTracking() on instance.DocumentId equals document.Id
+                join period in db.Periods.AsNoTracking()
+                    on new { document.ProjectId, instance.PeriodKeyValue } equals new { period.ProjectId, period.PeriodKeyValue }
+                where period.PeriodEnd >= endFrom && (endBefore == null || period.PeriodEnd < endBefore)
+                select new { instance.DocumentId, instance.PeriodKeyValue, period.PeriodEnd })
+            .Distinct()
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        return [.. rows
+            .OrderBy(r => r.DocumentId).ThenBy(r => r.PeriodKeyValue)
+            .Select(r => new BoundDocumentPeriod(r.DocumentId, r.PeriodKeyValue, r.PeriodEnd))];
+    }
+
     /// <inheritdoc />
     public void Add(CalculationBinding binding) => db.CalculationBindings.Add(binding);
 }
