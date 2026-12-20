@@ -7,19 +7,19 @@ using Microsoft.Net.Http.Headers;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// ✎ project-window етап 7, порція 2 (P7b): стан вікна обслуговування нічного перенесення року в архів — для банера
-/// в оболонці застосунку.
+/// ✎ project-window stage 7, batch 2 (P7b): state of the maintenance window for the nightly year-to-archive transfer - for the banner
+/// in the application shell.
 /// </summary>
 [ApiController]
 [Route("api/v1/maintenance/window")]
 [Authorize]
 public sealed class MaintenanceWindowController(IMaintenanceWindow window) : ControllerBase
 {
-    /// <summary>Чинне вікно обслуговування; <c>window = null</c> — вікна немає.</summary>
+    /// <summary>Current maintenance window; <c>window = null</c> means there is no window.</summary>
     /// <remarks>
-    /// Без права: будь-який користувач, що увійшов, має знати, що збереження може стати на паузу; відповідь не несе
-    /// нічого таємного (стан, рік, межі часу). Читається з кешем вузла ~5 с (<see cref="IMaintenanceWindow"/>);
-    /// прострочений стан = вікна немає. <c>Cache-Control: no-store</c>.
+    /// No permission needed: any signed-in user must know that saving may pause; the response carries
+    /// nothing secret (state, year, time bounds). Read with a node cache of ~5 s (<see cref="IMaintenanceWindow"/>);
+    /// an expired state = no window. <c>Cache-Control: no-store</c>.
     /// </remarks>
     /// <param name="ct">Токен скасування.</param>
     [HttpGet]

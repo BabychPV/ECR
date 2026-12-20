@@ -6,10 +6,10 @@ using Microsoft.AspNetCore.RateLimiting;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>Пакет скриптових методологій <c>ecr-methodology-package</c> v2: експорт вибраних версій та імпорт чернетками.</summary>
+/// <summary>Package of script methodologies <c>ecr-methodology-package</c> v2: export of selected versions and import as drafts.</summary>
 /// <remarks>
-/// ⚠ Окремий контролер: <see cref="MethodologiesController"/> уже тримає кілька десятків обробників, а пакет не
-/// адресується однією методологією. Пакет v1 (формули зі старої системи) виведено разом із формульним авторингом (17.12).
+/// ⚠ A separate controller: <see cref="MethodologiesController"/> already holds several dozen handlers, and the package is not
+/// addressed by a single methodology. Package v1 (formulas from the old system) was removed together with formula authoring (17.12).
 /// </remarks>
 [ApiController]
 [Route("api/v1/methodologies/package")]
@@ -19,14 +19,14 @@ public sealed class MethodologyPackageController(
     ImportMethodologyScriptPackageHandler import) : ControllerBase
 {
     /// <summary>
-    /// Вивантажує вибрані скриптові версії методологій одним файлом (без Id бази); бібліотеки, які вони імпортують,
-    /// додаються самі. Право <c>Calculation.View</c>.
+    /// Exports the selected script methodology versions as one file (without database Ids); the libraries they import
+    /// are added automatically. Right <c>Calculation.View</c>.
     /// </summary>
-    /// <param name="request">Версії (по одній на методологію).</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="request">Versions (one per methodology).</param>
+    /// <param name="ct">Cancellation token.</param>
     [HttpPost("export")]
-    [EnableRateLimiting(DocumentExportRateLimitPolicy.PolicyName)] // той самий кошик, що й експорт документа й шаблону
-    // ⚠ Відповідь — ФАЙЛ (як експорт пакета шаблону): схеми тіла в OpenAPI немає навмисно.
+    [EnableRateLimiting(DocumentExportRateLimitPolicy.PolicyName)] // the same bucket as document and template export
+    // ⚠ The response is a FILE (like template package export): there is deliberately no body schema in OpenAPI.
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(FileResult))]
     [Produces(ExportMethodologyPackageHandler.ContentType)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -45,16 +45,16 @@ public sealed class MethodologyPackageController(
     }
 
     /// <summary>
-    /// Імпортує пакет: план (<c>dryRun=true</c>) або запис вибраних методологій ЧЕРНЕТКАМИ (<c>dryRun=false</c> з
-    /// <c>planHash</c> плану). Наявне не змінюється. Право <c>Calculation.EditFormula</c>.
+    /// Imports a package: a plan (<c>dryRun=true</c>) or writes the selected methodologies as DRAFTS (<c>dryRun=false</c> with
+    /// the plan's <c>planHash</c>). Existing ones are not changed. Right <c>Calculation.EditFormula</c>.
     /// </summary>
-    /// <param name="request">Пакет, вибір методологій і хеш плану.</param>
-    /// <param name="dryRun"><c>true</c> — нічого не писати, лише звіт.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="request">Package, methodology selection and plan hash.</param>
+    /// <param name="dryRun"><c>true</c> - write nothing, only a report.</param>
+    /// <param name="ct">Cancellation token.</param>
     [HttpPost("import")]
 
-    // ⛔ Право — ДО читання тіла (`RequirePermissionsBeforeBody`): без права пакет не приймається й не розбирається.
-    // Обробник перевіряє його повторно. Звичайним коментарем, щоб не потрапило в контракт OpenAPI.
+    // ⛔ The right is checked BEFORE reading the body (`RequirePermissionsBeforeBody`): without the right the package is neither accepted nor parsed.
+    // The handler checks it again. A plain comment, so it does not end up in the OpenAPI contract.
     [RequirePermissionsBeforeBody(ImportMethodologyScriptPackageHandler.Permission)]
     [RequestSizeLimit(32 * 1024 * 1024)]
     [EnableRateLimiting(ScriptAuthoringRateLimitPolicy.PolicyName)]

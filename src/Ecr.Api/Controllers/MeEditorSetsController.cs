@@ -4,8 +4,8 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>Набори виконавців власника: щоб повторити передачу наступного місяця одним кліком.</summary>
-/// <remarks>⛔ Лише власні набори; чужий набір ≡ відсутній (<c>404</c>).</remarks>
+/// <summary>Owner's assignee sets: to repeat next month's handover in one click.</summary>
+/// <remarks>⛔ Own sets only; someone else's set ≡ missing (<c>404</c>).</remarks>
 [ApiController]
 [Route("api/v1/me/editor-sets")]
 [Authorize]
@@ -24,7 +24,7 @@ public sealed class MeEditorSetsController(EditorSetsHandler sets) : ControllerB
     public async Task<IActionResult> Create([FromBody] SaveEditorSetRequest request, CancellationToken ct)
         => Ok(await sets.CreateAsync(request, ct).ConfigureAwait(false));
 
-    /// <summary>Змінює назву й склад набору (<c>baseVersion</c> обов'язкова).</summary>
+    /// <summary>Changes the name and members of a set (<c>baseVersion</c> is required).</summary>
     [HttpPut("{setId:int}")]
     [ProducesResponseType<EditorSetDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

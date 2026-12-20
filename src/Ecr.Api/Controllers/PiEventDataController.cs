@@ -7,24 +7,24 @@ using Microsoft.AspNetCore.Mvc;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// «Дані з PI» для подій PI (Event Frames, <c>D-465</c>): мапінги сутності-шаблону, події за вікном зі значеннями
-/// атрибутів за останнім прочитанням синку й порівнянням із комірками, журнал видалень, CSV.
-/// Право <c>Integration.View</c> або <c>Integration.Manage</c>.
+/// "PI data" for PI events (Event Frames, <c>D-465</c>): mappings of the template entity, events by window with attribute values
+/// from the sync's last read and comparison with cells, deletion journal, CSV.
+/// Right <c>Integration.View</c> or <c>Integration.Manage</c>.
 /// </summary>
 /// <remarks>
-/// ⚠ Лише сховище: у PI наживо контролер не ходить і нічого не пише, крім події безпеки про експорт. Документ, якого
-/// читач не бачить, — без ключа рядка, документа й значень комірок.
+/// ⚠ Storage only: the controller does not go to live PI and writes nothing except a security event about the export. For a document the
+/// reader cannot see - no row key, document or cell values.
 /// </remarks>
 [ApiController]
 [Route("api/v1/sources/{id:int}/raw-data/events")]
 [Authorize]
 public sealed class PiEventDataController(PiEventDataHandler events, IConfiguration configuration) : ControllerBase
 {
-    /// <summary>Мапінги подій сутності й періоди, що перетинають вікно.</summary>
-    /// <param name="id">Сутність-шаблон подій.</param>
-    /// <param name="fromUtc">Початок вікна (UTC); <c>null</c> — 7 діб до кінця.</param>
-    /// <param name="toUtc">Кінець вікна (UTC, виключно); <c>null</c> — «зараз». Вікно ≤ 400 діб.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <summary>Event mappings of the entity and periods intersecting the window.</summary>
+    /// <param name="id">Event template entity.</param>
+    /// <param name="fromUtc">Window start (UTC); <c>null</c> - 7 days before the end.</param>
+    /// <param name="toUtc">Window end (UTC, exclusive); <c>null</c> - "now". Window ≤ 400 days.</param>
+    /// <param name="ct">Cancellation.</param>
     [HttpGet("maps")]
     [ProducesResponseType<PiEventMapsView>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -33,15 +33,15 @@ public sealed class PiEventDataController(PiEventDataHandler events, IConfigurat
     public async Task<IActionResult> Maps(int id, [FromQuery] DateTime? fromUtc, [FromQuery] DateTime? toUtc, CancellationToken ct)
         => Ok(await events.MapsAsync(id, fromUtc, toUtc, ct).ConfigureAwait(false));
 
-    /// <summary>Сторінка подій мапінгу за вікном початку, новіші першими (курсор за початком і Id).</summary>
-    /// <param name="id">Сутність-шаблон подій.</param>
-    /// <param name="mapId">Мапінг; <c>null</c> — перший мапінг сутності.</param>
-    /// <param name="fromUtc">Початок вікна (UTC, включно).</param>
-    /// <param name="toUtc">Кінець вікна (UTC, виключно); ≤ 400 діб від початку.</param>
-    /// <param name="status">Стани зв'язку; порожньо — усі.</param>
-    /// <param name="element">Первинний елемент починається з (без регістру).</param>
-    /// <param name="name">Назва події містить.</param>
-    /// <param name="cursor">Курсор наступної сторінки.</param>
+    /// <summary>A page of mapping events by start window, newest first (cursor by start and Id).</summary>
+    /// <param name="id">Event template entity.</param>
+    /// <param name="mapId">Mapping; <c>null</c> - the entity's first mapping.</param>
+    /// <param name="fromUtc">Window start (UTC, inclusive).</param>
+    /// <param name="toUtc">Window end (UTC, exclusive); ≤ 400 days from the start.</param>
+    /// <param name="status">Link states; empty - all.</param>
+    /// <param name="element">Primary element starts with (case-insensitive).</param>
+    /// <param name="name">Event name contains.</param>
+    /// <param name="cursor">Cursor of the next page.</param>
     /// <param name="limit">1..200; <c>0</c> — 50.</param>
     /// <param name="ct">Скасування.</param>
     [HttpGet]
@@ -62,11 +62,11 @@ public sealed class PiEventDataController(PiEventDataHandler events, IConfigurat
         CancellationToken ct)
         => Ok(await events.EventsAsync(id, mapId, fromUtc, toUtc, status, element, name, cursor, limit, ct).ConfigureAwait(false));
 
-    /// <summary>Журнал видалень рядків подій сутності (повна звірка) за вікно моменту видалення, новіші першими.</summary>
-    /// <param name="id">Сутність-шаблон подій.</param>
-    /// <param name="fromUtc">Початок вікна.</param>
-    /// <param name="toUtc">Кінець вікна (≤ 400 діб).</param>
-    /// <param name="ct">Скасування.</param>
+    /// <summary>Journal of event-row deletions of the entity (full reconciliation) by deletion-time window, newest first.</summary>
+    /// <param name="id">Event template entity.</param>
+    /// <param name="fromUtc">Window start.</param>
+    /// <param name="toUtc">Window end (≤ 400 days).</param>
+    /// <param name="ct">Cancellation.</param>
     [HttpGet("removed")]
     [ProducesResponseType<PiEventRemovalsView>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -77,19 +77,19 @@ public sealed class PiEventDataController(PiEventDataHandler events, IConfigurat
 
     /// <summary>Події мапінгу × поля у CSV потоком.</summary>
     /// <remarks>
-    /// Стеля <c>Integration:RawDataExportMaxRows</c> (типово 100 000 рядків «подія × поле»); понад неї —
-    /// <c>422 auditExportTooLarge</c> до першого байта. UTF-8 з BOM; час — UTC ISO 8601; текст джерела й комірок
-    /// нейтралізується від формул. Подія безпеки <c>PiEventDataExported</c> (без значень). Комірки документа, якого
-    /// читач не бачить, — порожні.
+    /// Ceiling <c>Integration:RawDataExportMaxRows</c> (default 100,000 "event x field" rows); above it -
+    /// <c>422 auditExportTooLarge</c> before the first byte. UTF-8 with BOM; time - UTC ISO 8601; source and cell text
+    /// is neutralized against formulas. Security event <c>PiEventDataExported</c> (without values). Cells of a document the
+    /// reader cannot see are empty.
     /// </remarks>
-    /// <param name="id">Сутність-шаблон подій.</param>
-    /// <param name="mapId">Мапінг; <c>null</c> — перший.</param>
-    /// <param name="fromUtc">Початок вікна.</param>
-    /// <param name="toUtc">Кінець вікна (≤ 400 діб).</param>
-    /// <param name="status">Стани зв'язку.</param>
-    /// <param name="element">Первинний елемент починається з.</param>
-    /// <param name="name">Назва містить.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="id">Event template entity.</param>
+    /// <param name="mapId">Mapping; <c>null</c> - the first.</param>
+    /// <param name="fromUtc">Window start.</param>
+    /// <param name="toUtc">Window end (≤ 400 days).</param>
+    /// <param name="status">Link states.</param>
+    /// <param name="element">Primary element starts with.</param>
+    /// <param name="name">Name contains.</param>
+    /// <param name="ct">Cancellation.</param>
     [HttpGet("export.csv")]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(FileResult))]
     [Produces("text/csv")]
@@ -108,7 +108,7 @@ public sealed class PiEventDataController(PiEventDataHandler events, IConfigurat
     {
         var maxRows = configuration.GetValue("Integration:RawDataExportMaxRows", RawDataHandler.RawExportMaxRowsDefault);
 
-        // Усі відмови (403/404/422) — тут, до першого байта відповіді.
+        // All refusals (403/404/422) - here, before the first byte of the response.
         var export = await events
             .PrepareExportAsync(id, mapId, fromUtc, toUtc, status, element, name, maxRows, ct)
             .ConfigureAwait(false);

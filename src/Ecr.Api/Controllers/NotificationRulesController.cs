@@ -6,13 +6,13 @@ using Microsoft.AspNetCore.Mvc;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// Правила сповіщень і журнал доставок (<c>BE-33</c>). Право
+/// Notification rules and the delivery journal (<c>BE-33</c>). Right
 /// <c>System.ManageNotifications</c>.
 /// </summary>
 /// <remarks>
-/// ⚠ Окремий контролер від <see cref="NotificationChannelsController"/>: той
-/// прив'язаний маршрутом до <c>…/channels</c>, а правила й журнал лежать поруч
-/// із каналами, не всередині них.
+/// ⚠ A separate controller from <see cref="NotificationChannelsController"/>: that one
+/// is bound by route to <c>…/channels</c>, while rules and the journal sit next
+/// to channels, not inside them.
 /// </remarks>
 [ApiController]
 [Route("api/v1/notifications")]
@@ -24,9 +24,9 @@ public sealed class NotificationRulesController(
 {
     /// <summary>Матриця «подія × канал» цілком.</summary>
     /// <remarks>
-    /// ⚠ <c>eventKinds</c> перелічує УСІ види подій, навіть ті, на які правила
-    /// ще немає: порожня клітинка матриці — це «правила немає», а не «такої
-    /// події не буває».
+    /// ⚠ <c>eventKinds</c> lists ALL event kinds, even those with no rule
+    /// yet: an empty matrix cell means "no rule", not "such an
+    /// event does not exist".
     /// </remarks>
     [HttpGet("rules")]
     [ProducesResponseType<NotificationRuleMatrix>(StatusCodes.Status200OK)]
@@ -36,9 +36,9 @@ public sealed class NotificationRulesController(
 
     /// <summary>Замінює матрицю цілком; клітинка, якої немає в тілі, зникає.</summary>
     /// <remarks>
-    /// ⚠ Ідемпотентно: те саме тіло двічі дає той самий стан і не дублює
-    /// правил. Правило на неіснуючий канал — <c>404</c>, дві клітинки з однією
-    /// парою «подія + канал» — <c>422</c>.
+    /// ⚠ Idempotent: the same body twice gives the same state and does not duplicate
+    /// rules. A rule for a non-existent channel - <c>404</c>, two cells with the same
+    /// "event + channel" pair - <c>422</c>.
     /// </remarks>
     [HttpPut("rules")]
     [ProducesResponseType<NotificationRuleMatrix>(StatusCodes.Status200OK)]
@@ -58,19 +58,19 @@ public sealed class NotificationRulesController(
     /// ⛔ Ні секрету каналу, ні тіла повідомлення в журналі немає — лише
     /// подія, канал, підсумок і причина відмови.
     ///
-    /// ⚠ Стеля сторінки — 200 (<see cref="ListNotificationDeliveriesHandler.MaxLimit"/>),
-    /// менша за спільну: більше тут не читає ніхто, а базі коштує.
+    /// ⚠ The page ceiling is 200 (<see cref="ListNotificationDeliveriesHandler.MaxLimit"/>),
+    /// lower than the shared one: nobody reads more here, and it costs the database.
     ///
-    /// ⚠ Фільтри необов'язкові й звужують ЗАПИТ, а не видачу: у шухляді каналу
-    /// журнал відкривають саме з <c>channelId</c>, і сторінка на 50 рядків,
-    /// відфільтрована після вибірки, віддавала б там два.
+    /// ⚠ Filters are optional and narrow the QUERY, not the output: in the channel drawer
+    /// the journal is opened precisely with <c>channelId</c>, and a 50-row page
+    /// filtered after the fetch would return only two there.
     /// </remarks>
-    /// <param name="limit">Розмір сторінки 1..200; <c>0</c> — типове значення 50.</param>
-    /// <param name="cursor">Курсор наступної сторінки.</param>
-    /// <param name="channelId">Лише доставки цього каналу; без нього — усі.</param>
+    /// <param name="limit">Page size 1..200; <c>0</c> - the default 50.</param>
+    /// <param name="cursor">Cursor of the next page.</param>
+    /// <param name="channelId">Only deliveries of this channel; without it - all.</param>
     /// <param name="status">
-    /// Лише цей підсумок (<c>Sent</c>, <c>Failed</c>, <c>Suppressed</c>);
-    /// невідоме значення — <c>422 ECR-REQ-0422</c>, а не мовчазне «усі».
+    /// Only this outcome (<c>Sent</c>, <c>Failed</c>, <c>Suppressed</c>);
+    /// an unknown value - <c>422 ECR-REQ-0422</c>, not a silent "all".
     /// </param>
     /// <param name="ct">Токен скасування.</param>
     [HttpGet("deliveries")]
@@ -88,6 +88,6 @@ public sealed class NotificationRulesController(
             .ConfigureAwait(false));
 }
 
-/// <summary>Тіло заміни матриці правил.</summary>
-/// <param name="Rules">Заповнені клітинки; порожній перелік прибирає всі правила.</param>
+/// <summary>Body for replacing the rule matrix.</summary>
+/// <param name="Rules">Filled cells; an empty list removes all rules.</param>
 public sealed record ReplaceNotificationRulesRequest(IReadOnlyList<NotificationRuleView> Rules);

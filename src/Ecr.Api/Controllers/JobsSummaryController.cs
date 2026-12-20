@@ -7,11 +7,11 @@ namespace Ecr.Api.Controllers;
 
 /// <summary>Лічильники черги фонових задач.</summary>
 /// <remarks>
-/// ⚠ Окремий контролер на тому самому префіксі <c>api/v1/jobs</c>, а не дія в
-/// <see cref="JobsController"/>: той створюється вручну в кількох тестах, і
-/// кожен новий параметр конструктора ламав би їх без жодного зв'язку із
-/// предметом. Літерал <c>summary</c> має пріоритет над <c>{jobId}</c> — маршрут
-/// <c>GET /jobs/{jobId}</c> його не перехоплює (перевіряється тестом).
+/// ⚠ A separate controller on the same <c>api/v1/jobs</c> prefix rather than an action in
+/// <see cref="JobsController"/>: that one is created manually in several tests, and
+/// each new constructor parameter would break them with no connection to
+/// the subject. The literal <c>summary</c> takes precedence over <c>{jobId}</c> - the route
+/// <c>GET /jobs/{jobId}</c> does not intercept it (verified by a test).
 /// </remarks>
 [ApiController]
 [Route("api/v1/jobs")]
@@ -19,16 +19,16 @@ namespace Ecr.Api.Controllers;
 public sealed class JobsSummaryController(GetJobsSummaryHandler summary) : ControllerBase
 {
     /// <summary>
-    /// Лічильники черги для смуги показників: виконуються, у черзі, провали й
-    /// успіхи за добу, середня затримка старту. Право <c>System.ViewHealth</c>
-    /// — або <c>mine=true</c> для ВЛАСНИХ задач.
+    /// Queue counters for the metrics strip: running, queued, failures and
+    /// successes per day, average start delay. Right <c>System.ViewHealth</c>
+    /// - or <c>mine=true</c> for OWN jobs.
     /// </summary>
-    /// <param name="mine">Лише власні задачі; не вимагає <c>System.ViewHealth</c>.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="mine">Own jobs only; does not require <c>System.ViewHealth</c>.</param>
+    /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⛔ Та сама межа, що в переліку: без <c>mine</c> і без права — <c>403</c>,
-    /// не нулі; параметра з ідентифікатором автора немає. Віддаються лише
-    /// числа — без тексту провалів і без посилань на документи.
+    /// ⛔ The same boundary as in the list: without <c>mine</c> and without the right - <c>403</c>,
+    /// not zeros; there is no author-identifier parameter. Only numbers are
+    /// returned - without failure text and without links to documents.
     /// </remarks>
     [HttpGet("summary")]
     [ProducesResponseType<JobsSummary>(StatusCodes.Status200OK)]
