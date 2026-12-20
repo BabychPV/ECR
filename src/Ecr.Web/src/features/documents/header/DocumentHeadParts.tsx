@@ -22,7 +22,7 @@ import './docHead.css';
  * (`monthStatus.ts` / `yearStripModel.ts`) зі словом поруч (чип, `aria-label`/`title` смуги), не лише колір (WCAG 1.4.1).
  */
 
-/** Читабельний мінімум назви аркуша (до 6 символів, але не більше за саму назву) — для `min-width` у `docHead.css` (ширина з даних, не з імен). */
+/** Readable minimum of the sheet name (up to 6 characters, never more than the name itself) for `min-width` in `docHead.css` (width derived from data, not from names). */
 function sheetMinStyle(sheetName: string | undefined): CSSProperties | undefined {
   if (sheetName === undefined || sheetName.length === 0) return undefined;
   return { '--ecr-sheet-min': `${String(Math.min(sheetName.length, 6))}ch` } as CSSProperties;
