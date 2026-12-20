@@ -9,13 +9,13 @@ import { getDocumentPeriodReopen, periodReopenKey } from './api';
 
 type PeriodState = components['schemas']['PeriodState'];
 
-/** Діалог — окремим чанком (`D-132`): поле дати й часу потрібне лише тому, хто відкриває місяць. */
+/** Dialog — as a separate chunk (`D-132`): the date-and-time field is needed only by whoever opens a month. */
 const ReopenedDocumentChip = lazy(async () => ({ default: (await import('./ReopenedDocumentChip')).ReopenedDocumentChip }));
 
 const loadDialog = () => import('./DocumentPeriodReopenDialog');
 const DocumentPeriodReopenDialog = lazy(async () => ({ default: (await loadDialog()).DocumentPeriodReopenDialog }));
 
-/** Найдовша пауза `setTimeout` (2^31 − 1 мс): довший строк перевіряється ще раз після неї. */
+/** Longest `setTimeout` pause (2^31 − 1 ms): a longer deadline is checked again after it. */
 const MaxTimerMs = 2_147_483_647;
 
 /**
@@ -35,36 +35,36 @@ export function reopenExpiryDelayMs(left: number, random: () => number = Math.ra
 interface DocumentPeriodReopenArgs {
   readonly documentId: number;
   readonly periodKey: number;
-  /** Стан місяця з календаря проєкту (той самий для всіх документів). */
+  /** Month state from the project calendar (the same for all documents). */
   readonly periodState: PeriodState | undefined;
   /**
-   * Пояс майданчика (IANA) з календаря проєкту: строк у банері — у ньому, як у рядку місяця «Проєкти → Періоди»
-   * (p3-1110: тут стояв пояс браузера, і той самий строк читався «Nov 10, 9:00 PM» проти «Nov 11, 12:00 AM»).
-   * Поки календар не прийшов — пояс браузера.
+   * Site time zone (IANA) from the project calendar: the deadline in the banner is in it, as in the month row "Projects → Periods"
+   * (p3-1110: the browser zone stood here, and the same deadline read "Nov 10, 9:00 PM" versus "Nov 11, 12:00 AM").
+   * Until the calendar arrives — the browser zone.
    */
   readonly timeZoneId?: string | null | undefined;
 }
 
 interface DocumentPeriodReopen {
-  /** Стан місяця ДЛЯ ЦЬОГО документа: діючий виняток робить закритий місяць `Grace` (як сервер). */
+  /** Month state FOR THIS document: an active exception makes a closed month `Grace` (as the server does). */
   readonly periodState: PeriodState | undefined;
-  /** Дія в банері закритого періоду: кнопка або недоступна кнопка з причиною словами; `null` — дії немає. */
+  /** Action in the closed period banner: a button or a disabled button with the reason in words; `null` — no action. */
   readonly lockAction: JSX.Element | null;
-  /** «Reopened for this document until …» — поки виняток діє. */
+  /** "Reopened for this document until …" — while the exception is in force. */
   readonly banner: JSX.Element | null;
-  /** Діалог — поза банером: банер зникає, щойно місяць відкрито. */
+  /** Dialog — outside the banner: the banner disappears as soon as the month is opened. */
   readonly dialog: JSX.Element | null;
 }
 
 /**
- * Приймальна 08.11 (i): закритий місяць, відкритий лише для ЦЬОГО документа (слово людини 08.11: «якщо мені потрібно
- * відкрити тільки для одного документу?»).
+ * Acceptance 08.11 (i): a closed month opened only for THIS document (human's word 08.11: "what if I need to
+ * open it for just one document?").
  *
- * ⚠ Запит — лише коли місяць закритий: у відкритому виняток нічого не змінює. Право й причину відмови вирішує
- * сервер (`Period.Reopen` у проєкті документа), клієнт лише показує їх. Решта документів місяця лишається закритою.
+ * ⚠ The request — only when the month is closed: in an open one the exception changes nothing. The right and the reason for refusal are decided by
+ * the server (`Period.Reopen` in the document project), the client only shows them. The other documents of the month stay closed.
  *
- * ⛔ Строк діє сам: щойно `openUntil` минає, сторінка перечитує стан, документ і зрізи — сітка знову замкнена без
- * перезавантаження.
+ * ⛔ The deadline acts by itself: as soon as `openUntil` passes, the page re-reads the state, the document and the slices — the grid is locked again without
+ * a reload.
  */
 export function useDocumentPeriodReopen({ documentId, periodKey, periodState, timeZoneId }: DocumentPeriodReopenArgs): DocumentPeriodReopen {
   const closed = periodState === 'Closed';
@@ -111,7 +111,7 @@ export function useDocumentPeriodReopen({ documentId, periodKey, periodState, ti
         </Button>
       );
     } else if (state.denial === 'NoPermission') {
-      // i6: дія видима, але недоступна — і причина словами поруч, а не лише в підказці.
+      // i6: the action is visible but unavailable — and the reason in words next to it, not only in a hint.
       lockAction = (
         <Group gap="xs" wrap="wrap">
           <Button size="xs" variant="light" disabled data-testid="document-period-reopen">
@@ -125,7 +125,7 @@ export function useDocumentPeriodReopen({ documentId, periodKey, periodState, ti
     }
   }
 
-  // ✎ DOCUX L8 (№9): «відкрито для документа до …» — ЧИП у рядку стану. ✎ b27 route-budget: код чипа — лінивий чанк.
+  // ✎ DOCUX L8 (no. 9): "opened for the document until …" — a CHIP in the status row. ✎ b27 route-budget: the chip code is a lazy chunk.
   const banner =
     active === null ? null : (
       <Suspense fallback={null}>

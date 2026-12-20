@@ -6,19 +6,19 @@ import { ReasonModal } from '@/shared/ui/ReasonModal';
 import { useRestoreFocus } from '@/shared/ui/useRestoreFocus';
 import { pickName } from './names';
 
-/** Мінімальна довжина причини публікації: дзеркало сервера (`PermitTypeDefinitionValidator.MinReasonLength`). */
+/** Minimum length of the publish reason: mirror of the server (`PermitTypeDefinitionValidator.MinReasonLength`). */
 export const MinPublishReasonLength = 10;
 
 /**
- * Діалог «Publish “<name>” vN?» (мокап `publish-type`; Permits, PM-08c).
+ * The «Publish “<name>” vN?» dialog (mockup `publish-type`; Permits, PM-08c).
  *
- * Два стани: тип без таблиць — діалог-відмова «Add a table before publishing» з дією
- * «Add table…» (`onAddTable`); інакше — причина зміни від 10 символів (`ReasonModal`).
+ * Two states: a type without tables — a refusal dialog «Add a table before publishing» with the action
+ * «Add table…» (`onAddTable`); otherwise — a change reason of at least 10 characters (`ReasonModal`).
  *
- * ⚠ `permitCount` необов'язковий: `PermitTypeDto` кількості дозволів не несе (вона є лише в рядку
- * переліку). Не передано — речення про наявні дозволи не показується взагалі, а не «0».
- * ⛔ Версія в заголовку — майбутня (`draftVersion ?? version`): публікується чернетка, не вже
- * опубліковане.
+ * ⚠ `permitCount` is optional: `PermitTypeDto` does not carry the permit count (it exists only in the
+ * list row). Not passed — the sentence about existing permits is not shown at all, rather than «0».
+ * ⛔ The version in the title is the future one (`draftVersion ?? version`): the draft is being published, not the already
+ * published one.
  */
 export interface PublishTypeDialogProps {
   readonly opened: boolean;
@@ -27,7 +27,7 @@ export interface PublishTypeDialogProps {
   readonly isPending?: boolean | undefined;
   readonly onSubmit: (reason: string) => void;
 
-  /** Лише для відмови «без таблиць»: відкрити майстер «Add a table». */
+  /** Only for the «no tables» refusal: open the «Add a table» wizard. */
   readonly onAddTable?: (() => void) | undefined;
   readonly onClose: () => void;
 }
@@ -42,7 +42,7 @@ export function PublishTypeDialog({
   onClose,
 }: PublishTypeDialogProps): JSX.Element {
   const name = pickName(type.nameL10n);
-  // Гілка «без таблиць» рендерить простий Modal; гілка з причиною — ReasonModal, що відновлює фокус сам.
+  // The «no tables» branch renders a simple Modal; the reason branch — ReasonModal, which restores focus itself.
   useRestoreFocus(opened && type.tables.length === 0);
 
   if (type.tables.length === 0) {

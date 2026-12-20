@@ -3,8 +3,8 @@ import { apiFetch } from '@/api/client';
 import type { components } from '@/api/schema';
 
 /**
- * ✎ no-hardcode-templates PR9c: коди типу дозволу AIR і двох його таблиць імпорту — від сервера (`AirLimitsSchema`), не з
- * коду клієнта. Незмінні за життя сервера, тож читаються один раз.
+ * ✎ no-hardcode-templates PR9c: the codes of the AIR permit type and its two import tables — from the server (`AirLimitsSchema`), not from the
+ * client code. Immutable during the server's lifetime, so read once.
  */
 export type AirSchema = components['schemas']['AirLimitsSchemaDto'];
 
@@ -18,7 +18,7 @@ export function useAirSchema(enabled = true) {
   return useQuery<AirSchema>({ queryKey: airSchemaKey, queryFn: getAirSchema, enabled, staleTime: Infinity });
 }
 
-/** Таблиці, які показує вкладка «Sources & parameters» (а не загальні вкладки таблиць дозволу). */
+/** Tables shown by the "Sources & parameters" tab (not the permit's general table tabs). */
 export function airOwnTables(schema: AirSchema): ReadonlySet<string> {
   return new Set([schema.sourcesTable, schema.substancesTable]);
 }

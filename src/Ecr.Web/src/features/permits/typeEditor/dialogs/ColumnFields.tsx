@@ -6,42 +6,42 @@ import type { UnitOption } from './names';
 import { SimpleColumnKinds, isNumericKind, type DraftColumn } from './ops';
 
 /**
- * Поля одного стовпця: назва, тип, одиниця, «обов'язковий», «ключ» (Permits, PM-08c).
+ * Fields of one column: name, type, unit, «required», «key» (Permits, PM-08c).
  *
- * Спільні для діалогу «Add a column» і кроку «Columns» майстра «Add a table»: у мокапі це одна й та
- * сама форма. Компонент керований — стан тримає викликач.
+ * Shared by the «Add a column» dialog and the «Columns» step of the «Add a table» wizard: in the mockup it is one and the
+ * same form. The component is controlled — the caller holds the state.
  *
- * ⚠ Тип `Lookup` (список) тут не створюється: його налаштовує інспектор стовпця. Але стовпець,
- * скопійований з іншої таблиці, може його мати, тоді тип показується й заблокований.
- * ⚠ Одиниця доступна лише числовим типам (`Decimal`, `Int`); зміна типу на нечисловий її скидає.
+ * ⚠ The `Lookup` type (list) is not created here: the column inspector configures it. But a column
+ * copied from another table may have it, then the type is shown and locked.
+ * ⚠ A unit is available only for numeric types (`Decimal`, `Int`); changing the type to a non-numeric one resets it.
  */
 export interface ColumnFieldsProps {
-  /** Префікс `id` полів: за ним крок майстра ставить фокус на хибне поле. */
+  /** Field `id` prefix: the wizard step uses it to focus the invalid field. */
   readonly idPrefix: string;
 
-  /** Підпис поля назви: «Name (English)» у діалозі, «Column 2» у майстрі. */
+  /** Name field label: «Name (English)» in the dialog, «Column 2» in the wizard. */
   readonly nameLabel: string;
   readonly value: DraftColumn;
   readonly units: readonly UnitOption[];
 
-  /** Показувати «Key» (у діалозі одного стовпця ключ не міняється). */
+  /** Show «Key» (in the single-column dialog the key does not change). */
   readonly showKey: boolean;
   readonly nameError?: string | undefined;
 
-  /** Поле назви — початковий фокус діалогу (`data-autofocus` Mantine). */
+  /** The name field is the initial focus of the dialog (Mantine `data-autofocus`). */
   readonly autoFocusName?: boolean | undefined;
   readonly onChange: (patch: Partial<DraftColumn>) => void;
 
-  /** Є лише у майстрі: прибрати стовпець. */
+  /** Only in the wizard: remove the column. */
   readonly onRemove?: (() => void) | undefined;
   readonly removeDisabled?: boolean | undefined;
 }
 
 /**
- * Підпис типу стовпця.
+ * Column type label.
  *
- * ⛔ Кожен ключ — літералом: сторож `EndpointCoverageTests` не пропускає ключ, складений у шаблонному
- * рядку. Невідомий тип (сервер додав новий) показується своїм кодом, а не `⟦…⟧`.
+ * ⛔ Each key — as a literal: the `EndpointCoverageTests` guard does not let through a key composed in a template
+ * string. An unknown type (the server added a new one) is shown by its code, not `⟦…⟧`.
  */
 function typeLabel(dataType: string): string {
   switch (dataType) {

@@ -10,15 +10,15 @@ import { useSharedRegistries } from './lookups';
 
 export interface ChoicesFromProps {
   readonly column: PermitTypeColumn;
-  /** Таблиці типу, окрім власної: з них можна взяти значення («table of the same permit»). */
+  /** Tables of the type other than its own: values can be taken from them ("table of the same permit"). */
   readonly otherTables: readonly PermitTypeTable[];
   readonly editable: boolean;
   readonly onChange: (next: PermitTypeColumn) => void;
 }
 
 /**
- * Значення списку «лише для типу» з тексту: по одному в рядку АБО через «;» (людина 02.11: «через крапку з комою»), обидва
- * способи разом; пробіли по краях обрізано, порожні відкинуто.
+ * Values of the "only for type" list from text: one per line OR separated by ";" (human 02.11: "separated by semicolon"), both
+ * ways together; spaces at the edges trimmed, empty ones dropped.
  */
 export function choicesFromText(text: string): string[] {
   return text
@@ -28,19 +28,19 @@ export function choicesFromText(text: string): string[] {
 }
 
 /**
- * Блок «Choices come from» інспектора (мокап: `choicesBlock`): три області списку й поле під
- * вибрану. Модель — `features/permits/lib/pickerScope.ts` (`shared | type | permit`); у контракті
- * їм відповідають `SharedRegistry | TypeOnly | SamePermitTable` (`ListScopes`).
+ * "Choices come from" block of the inspector (mockup: `choicesBlock`): three list scopes and a field under
+ * the chosen one. Model — `features/permits/lib/pickerScope.ts` (`shared | type | permit`); in the contract
+ * they correspond to `SharedRegistry | TypeOnly | SamePermitTable` (`ListScopes`).
  */
 export function ChoicesFrom({ column, otherTables, editable, onChange }: ChoicesFromProps): JSX.Element {
   const scope = scopeKeyOf(column) ?? 'shared';
   const registries = useSharedRegistries(scope === 'shared');
   const [text, setText] = useState((column.choices ?? []).join('\n'));
 
-  // Інший стовпець чи інша область — текст береться з нього, а не з того, що набрано в попередньому.
+  // Another column or another scope — the text is taken from it, not from what was typed in the previous one.
   useEffect(() => {
     setText((column.choices ?? []).join('\n'));
-    // Лише при зміні стовпця або області: інакше кожне натискання клавіші перетирало б набране (порожній рядок).
+    // Only when the column or scope changes: otherwise every keypress would overwrite what was typed (an empty string).
   }, [column.code, column.listScope]);
 
   const switchTo = (next: string | null): void => {

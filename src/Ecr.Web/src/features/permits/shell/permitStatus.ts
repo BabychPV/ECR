@@ -2,13 +2,13 @@ import { t } from '@/shared/i18n';
 import type { StatusTone } from '@/shared/ui/StatusBadge';
 
 /**
- * Стан екземпляра перміта (README макета §2): `Draft → Active → Expired` поверх `ValidFrom/ValidTo`.
+ * Permit instance state (layout README §2): `Draft → Active → Expired` over `ValidFrom/ValidTo`.
  *
- * ⛔ Через `StatusBadge` це не виходить, і `StatusBadge` не редагується: його підпис береться з
- * каталогу за парою `status.<kind>.<state>` без перевизначення, а стани `version`
- * (`Draft/Published/Deprecated`) малювали б «Published» там, де макет каже «Active», і
- * «Deprecated» замість «Expired». Тому тон — з того самого набору (`StatusTone`, його ж
- * `badgeLook` читає `PermitStateBadge`), а підпис — власні ключі `permits.state.*`.
+ * ⛔ This does not work through `StatusBadge`, and `StatusBadge` is not edited: its label is taken from
+ * the catalog by the `status.<kind>.<state>` pair without an override, and the `version` states
+ * (`Draft/Published/Deprecated`) would draw "Published" where the layout says "Active", and
+ * "Deprecated" instead of "Expired". So the tone is from the same set (`StatusTone`, its own
+ * `badgeLook` is read by `PermitStateBadge`), and the label — own keys `permits.state.*`.
  */
 export const permitStates = ['Draft', 'Active', 'Expired'] as const;
 
@@ -19,9 +19,9 @@ export function isPermitState(value: string): value is PermitState {
 }
 
 /**
- * Тон за станом. Макет: `Active → Published`, `Draft → Draft`, `Expired → Archived` у `version`,
- * тобто нормальні стани нейтральні, завершений — бляклий (`KIT.md` §1.3: колір лише для того, що
- * не так). Невідомий стан сервера — `warning`, як і в `StatusBadge` (`UnknownStateTone`).
+ * Tone by state. Layout: `Active → Published`, `Draft → Draft`, `Expired → Archived` in `version`,
+ * i.e. normal states are neutral, the finished one is faded (`KIT.md` §1.3: colour only for what is
+ * wrong). An unknown server state — `warning`, as in `StatusBadge` (`UnknownStateTone`).
  */
 export function permitStateTone(state: string): StatusTone {
   switch (state) {
@@ -35,7 +35,7 @@ export function permitStateTone(state: string): StatusTone {
   }
 }
 
-/** Підпис стану. Невідомий стан показується як є: порожній бейдж нічого не пояснює. */
+/** State label. An unknown state is shown as is: an empty badge explains nothing. */
 export function permitStateLabel(state: string): string {
   switch (state) {
     case 'Draft':
@@ -49,7 +49,7 @@ export function permitStateLabel(state: string): string {
   }
 }
 
-/** Індекс стану на лінії Draft → Active → Expired; `-1` для невідомого. */
+/** State index on the Draft → Active → Expired line; `-1` for unknown. */
 export function permitStateStep(state: string): number {
   return (permitStates as readonly string[]).indexOf(state);
 }

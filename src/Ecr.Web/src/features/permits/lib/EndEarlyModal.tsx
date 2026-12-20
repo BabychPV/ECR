@@ -12,9 +12,9 @@ export interface EndEarlyModalProps {
   readonly confirmLabel: string;
   readonly minLength: number;
   readonly isPending: boolean;
-  /** Відмова сервера, яку людина виправляє тут же (діалог НЕ закривається). `null` - відмови немає. */
+  /** Server refusal that the person fixes right here (the dialog does NOT close). `null` - no refusal. */
   readonly error: string | null;
-  /** Людина змінила причину: стара відмова втратила силу. */
+  /** The person changed the reason: the old refusal lost its force. */
   readonly onEdit: () => void;
   readonly returnFocusTo: () => HTMLElement | null;
   readonly onConfirm: (reason: string) => void;
@@ -22,11 +22,11 @@ export interface EndEarlyModalProps {
 }
 
 /**
- * PUI-5: «End early» з помилкою ВСЕРЕДИНІ діалогу.
+ * PUI-5: "End early" with an error INSIDE the dialog.
  *
- * `ReasonModal` (shared/ui) відмову показати не вміє: вона йшла тостом або діалог закривався і причину губило.
- * Тут та сама поведінка (поріг `minLength` після `trim()`, очищення при відкритті, повернення фокуса), плюс
- * `error` на полі причини - Mantine ставить `aria-invalid` і зв'язує текст із полем.
+ * `ReasonModal` (shared/ui) cannot show a refusal: it went as a toast or the dialog closed and the reason was lost.
+ * Here the same behaviour (the `minLength` threshold after `trim()`, clearing on open, focus return), plus
+ * `error` on the reason field - Mantine sets `aria-invalid` and links the text with the field.
  */
 export function EndEarlyModal({
   opened,
@@ -64,8 +64,8 @@ export function EndEarlyModal({
         description={
           <>
             {description}
-            {/* KI-04: порогу `minLength` людина не бачила - кнопка просто не вмикалась. Підказка лежить в ОПИСІ поля (Mantine
-                зв'язує його з полем через `aria-describedby`) і зникає, щойно порогу досягнуто. */}
+            {/* KI-04: the person did not see the `minLength` threshold - the button just did not enable. The hint lies in the field DESCRIPTION (Mantine
+                links it to the field via `aria-describedby`) and disappears as soon as the threshold is reached. */}
             {enough ? null : (
               <Text component="span" display="block" inherit data-testid="end-reason-hint">
                 {t('permits.endEarly.minLengthHint', { min: String(required) })}
@@ -77,7 +77,7 @@ export function EndEarlyModal({
         onChange={(event) => {
           const value = event.currentTarget.value;
           setReason(value);
-          // Регіон мовчить, доки немає ПЕРЕХОДУ: початковий текст підказки вже читається з опису поля (без подвійного читання).
+          // The region is silent until there is a TRANSITION: the initial hint text is already read from the field description (no double reading).
           const nextEnough = value.trim().length >= required;
           if (nextEnough !== enough) {
             setNote(nextEnough ? t('permits.endEarly.minLengthReached') : t('permits.endEarly.minLengthHint', { min: String(required) }));
@@ -89,9 +89,9 @@ export function EndEarlyModal({
         autosize
         data-autofocus
       />
-      {/* Підказка в описі поля читається при фокусі (`aria-describedby`), але її ЗНИКНЕННЯ читалка не озвучить. Тому окремий
-          постійний живий регіон: ПОРОЖНІЙ, доки не було переходу, а далі його текст змінюється лише на переході «замало» ⇄
-          «досить» (не на кожну літеру), тож читалка оголошує перехід один раз і не дублює опис. */}
+      {/* The hint in the field description is read on focus (`aria-describedby`), but the screen reader will not announce its DISAPPEARANCE. Hence a separate
+          permanent live region: EMPTY until there was a transition, and then its text changes only on the "too few" ⇄
+          "enough" transition (not on every letter), so the screen reader announces the transition once and does not duplicate the description. */}
       <VisuallyHidden role="status" aria-live="polite" aria-atomic data-testid="end-reason-status">
         {note}
       </VisuallyHidden>
@@ -100,8 +100,8 @@ export function EndEarlyModal({
         <Button variant="default" onClick={onClose}>
           {t('common.cancel')}
         </Button>
-        {/* ⛔ B145b: діалог, що закривається (ще ~200 мс у DOM, причина ще в полі), не підтверджує вдруге -
-            той самий захист, що в `shared/ui/ReasonModal`. */}
+        {/* ⛔ B145b: a dialog that is closing (still ~200 ms in the DOM, the reason still in the field) does not confirm a second time -
+            the same protection as in `shared/ui/ReasonModal`. */}
         <Button
           disabled={!enough}
           loading={confirmLoading}

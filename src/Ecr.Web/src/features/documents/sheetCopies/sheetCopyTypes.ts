@@ -2,23 +2,23 @@ import type { DocumentTableDto, RenameSheetGroupRequest, SheetCopyCreated } from
 import { localized } from '@/shared/i18n/localized';
 
 /*
- * Типи копій аркушів — згенеровані (`schema.d.ts`): `DocumentTableDto.sheetCopyId` / `copyOrdinal` /
+ * Sheet copy types — generated (`schema.d.ts`): `DocumentTableDto.sheetCopyId` / `copyOrdinal` /
  * `isCopyable` / `displayNameL10n`, `SheetDto.isCopyable`, `SheetCopyCreated`, `RenameSheetGroupRequest`.
  */
 
 export type { RenameSheetGroupRequest, SheetCopyCreated };
 
-/** Поля копій таблиці з нормалізованим `sheetCopyId` (`undefined` / `null` — оригінал). */
+/** Table copy fields with a normalized `sheetCopyId` (`undefined` / `null` — the original). */
 export interface TableCopyFields {
-  /** `null` — оригінал. */
+  /** `null` — the original. */
   readonly sheetCopyId: number | null;
-  /** 1 — оригінал; копії нумеруються далі. */
+  /** 1 — the original; copies are numbered after it. */
   readonly copyOrdinal: number;
   readonly displayNameL10n: DocumentTableDto['displayNameL10n'];
   readonly isCopyable: boolean;
 }
 
-/** Поля копій таблиці; `sheetCopyId` необов'язковий у контракті — `undefined` читається як оригінал. */
+/** Table copy fields; `sheetCopyId` is optional in the contract — `undefined` is read as the original. */
 export function copyFieldsOf(table: DocumentTableDto): TableCopyFields {
   return {
     sheetCopyId: table.sheetCopyId ?? null,
@@ -28,41 +28,41 @@ export function copyFieldsOf(table: DocumentTableDto): TableCopyFields {
   };
 }
 
-/** Ключ вкладки: оригінал — код аркуша (адреса `?sheet=` не змінилась), копія — `код~id`. */
+/** Tab key: original — the sheet code (the `?sheet=` address is unchanged), copy — `code~id`. */
 export function sheetTabKey(sheetCode: string, sheetCopyId: number | null): string {
   return sheetCopyId === null ? sheetCode : `${sheetCode}~${String(sheetCopyId)}`;
 }
 
 /**
- * Ключ у `DocumentSummary.sheetStates`: оригінал — `КОД`, копія — `КОД#sheetCopyId`
- * (контракт сервера; відрізняється від ключа вкладки `код~id`).
+ * Key in `DocumentSummary.sheetStates`: original — `CODE`, copy — `CODE#sheetCopyId`
+ * (server contract; differs from the tab key `code~id`).
  */
 export function sheetStateKey(sheetCode: string, sheetCopyId: number | null): string {
   return sheetCopyId === null ? sheetCode : `${sheetCode}#${String(sheetCopyId)}`;
 }
 
-/** Ключ `sheetStates` належить копії (`КОД#id`), а не окремому аркушу шаблону. */
+/** A `sheetStates` key belongs to a copy (`CODE#id`), not to a separate template sheet. */
 export function isCopyStateKey(key: string): boolean {
   return /#\d+$/.test(key);
 }
 
 /**
- * Підпис вкладки.
+ * Tab label.
  *
- * Рішення: копія — «<Назва> N» (N = `copyOrdinal`); оригінал — «<Назва>», а коли у групи є копії, —
- * «<Назва> 1», щоб вкладки групи читалися як ряд 1, 2, 3 і оригінал не відрізнявся від копій лише
- * відсутністю числа.
+ * Decision: a copy — "<Name> N" (N = `copyOrdinal`); the original — "<Name>", and when the group has copies —
+ * "<Name> 1", so that the group's tabs read as a series 1, 2, 3 and the original does not differ from copies merely
+ * by lacking a number.
  */
 export function sheetTabLabel(name: string, copyOrdinal: number, isCopy: boolean, groupHasCopies: boolean): string {
   return isCopy || groupHasCopies ? `${name} ${String(copyOrdinal)}` : name;
 }
 
 /**
- * Назва групи БЕЗ номера з показуваної назви сервера.
+ * Group name WITHOUT the number, from the server's displayed name.
  *
- * ✎ debt-1109 SHEETNAME-P3 (F13 p218): сервер віддає `displayNameL10n` уже з номером — «<Назва> N» (`SheetCopyNaming.
- * Display`, коли в групі є копії; без копій — назва як є), а клієнт додавав номер ще раз: «Raft 1 1». Номер `N` у кінці
- * знімається тут, а ставить його один раз `sheetTabLabel`.
+ * ✎ debt-1109 SHEETNAME-P3 (F13 p218): the server returns `displayNameL10n` already with a number — "<Name> N" (`SheetCopyNaming.
+ * Display`, when the group has copies; without copies — the name as is), and the client added the number once more: "Raft 1 1". The trailing number `N`
+ * is stripped here, and `sheetTabLabel` puts it once.
  */
 export function stripCopyOrdinal(name: string, copyOrdinal: number): string {
   const suffix = ` ${String(copyOrdinal)}`;
@@ -70,15 +70,15 @@ export function stripCopyOrdinal(name: string, copyOrdinal: number): string {
   return name.endsWith(suffix) && name.length > suffix.length ? name.slice(0, -suffix.length) : name;
 }
 
-/** Назва групи аркушів: назва в документі (з показуваної назви, без номера), інакше назва шаблону. */
+/** Sheet group name: the name in the document (from the displayed name, without number), otherwise the template name. */
 export function groupNameOf(table: DocumentTableDto, groupHasCopies: boolean): string {
   const display = localized(table.displayNameL10n);
 
-  // Без копій сервер номера не додає — назву «Unit 1», яку дала людина, не чіпаємо.
+  // Without copies the server adds no number — the name "Unit 1" given by the person is not touched.
   return (display === '' || !groupHasCopies ? display : stripCopyOrdinal(display, table.copyOrdinal)) || localized(table.sheetNameL10n) || '—';
 }
 
-/** Назва групи всіма мовами без номера — для діалогу перейменування. */
+/** Group name in all languages without the number — for the rename dialog. */
 export function groupNameValuesOf(table: DocumentTableDto, groupHasCopies: boolean): Record<string, string> {
   const values = (table.displayNameL10n ?? table.sheetNameL10n).values ?? {};
 

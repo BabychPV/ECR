@@ -12,23 +12,23 @@ import { NodeAttributesForm } from './NodeAttributesForm';
 export interface CreateNodeModalProps {
   readonly registryCode: string;
   readonly registryId: number;
-  /** Код запису видає система (`CodeMode = Auto`). */
+  /** The record code is issued by the system (`CodeMode = Auto`). */
   readonly codeAutomatic: boolean;
   readonly fields: readonly components['schemas']['RegistryFieldDto'][];
-  /** Куди додається вузол; `null` - діалог закритий. */
+  /** Where the node is added; `null` - the dialog is closed. */
   readonly draft: { readonly parent: TreeNode | null; readonly level: TreeLevel } | null;
   readonly onClose: () => void;
   readonly onCreated: (id: number) => void;
-  /** Перейти до вузла, що тримає номер NAE (діалог при цьому закривається сторінкою). */
+  /** Go to the node that holds the NAE number (the dialog is closed by the page meanwhile). */
   readonly onOpenNode?: ((id: number) => void) | undefined;
 }
 
 /**
- * Діалог нового вузла. ⚠ Сторінка тягне його через `React.lazy()`: Mantine `Modal` і поля форми вантажаться окремим
- * чанком, коли людина вперше натисне «Add child» (бюджет `D-132`).
+ * New node dialog. ⚠ The page pulls it through `React.lazy()`: Mantine `Modal` and the form fields load as a separate
+ * chunk when the person first presses "Add child" (budget `D-132`).
  *
- * Тип нового вузла (рівень) - вибір серед рівнів, дозволених під цим батьком (порядок рівнів, вкладення рівня в себе);
- * форма під ним показує лише поля вибраного типу.
+ * The type of the new node (level) - a choice among the levels allowed under this parent (level order, level nesting in itself);
+ * the form under it shows only the fields of the chosen type.
  */
 export function CreateNodeModal({
   registryCode,
@@ -57,8 +57,8 @@ export function CreateNodeModal({
 
   const level = draft === null ? null : (options.find((item) => item.code === (chosen ?? draft.level.code)) ?? draft.level);
 
-  // ⛔ Будь-яке закриття (X, Esc, «Cancel», перехід до тримача номера) скидає вибраний тип: інакше наступне «Add child»
-  // відкрилося б із типом минулого разу, а не з типом, який пропонує батько.
+  // ⛔ Any closing (X, Esc, "Cancel", jump to the number holder) resets the chosen type: otherwise the next "Add child"
+  // would open with the previous type, not with the type the parent offers.
   const close = (): void => {
     setChosen(null);
     onClose();

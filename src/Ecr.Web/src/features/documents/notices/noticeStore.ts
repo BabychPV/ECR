@@ -1,30 +1,30 @@
 import { useEffect, useSyncExternalStore, type JSX } from 'react';
 
 /**
- * ✎ DOCUX L7 (план `docs/build/UX-REVIEW-document-screen.md` §3.3): повідомлення екрана документа — ОДНЕ сховище.
+ * ✎ DOCUX L7 (plan `docs/build/UX-REVIEW-document-screen.md` §3.3): document screen notices — ONE store.
  *
- * Людина 26.11: банери «не зникають, займають більшу частину екрана, незрозуміло, що робити». Тепер над сіткою — рядок
- * повідомлень (`NoticeLine`): найважливіше повідомлення + «+N more»; повний вміст кожного — у вкладці Status інспектора.
- * Публікує той, хто знає факт (сторінка, сітка, дії аркуша), — сховище модульне, бо сітки в лінивому чанку (`D-132`).
+ * Human 26.11: banners "do not disappear, take most of the screen, it is unclear what to do". Now above the grid there is a notice
+ * row (`NoticeLine`): the most important notice + "+N more"; the full content of each — in the Status tab of the inspector.
+ * Published by whoever knows the fact (page, grid, sheet actions) — the store is module-level, because the grids are in a lazy chunk (`D-132`).
  *
- * Пріоритет (менше — важливіше): 1 відновлення правок · 2 збій збереження · 3 конфлікт · 4 блок подання / незбережене
- * через обов'язкові, чужий перехід стану аркуша · 5 поділ рядків, передача місяця, чужа зміна даних · 6 проблеми розрахунку ·
- * 8 довідка (округлено, зауваження збереження).
+ * Priority (lower — more important): 1 edit recovery · 2 save failure · 3 conflict · 4 submission block / unsaved
+ * due to required fields, a foreign sheet state transition · 5 row split, month handover, foreign data change · 6 calculation problems ·
+ * 8 note (rounded, save remarks).
  *
- * ⛔ `blocking` — повідомлення, що зупиняє наступну дію людини (збій збереження, конфлікт): у рядку воно ЗАВЖДИ видиме
- * власним рядком, а не за «+N more».
+ * ⛔ `blocking` — a notice that stops the person's next action (save failure, conflict): in the row it is ALWAYS visible
+ * as its own row, not behind "+N more".
  *
- * ⚠ Рядок є лише на сторінці документа. Компонент, змонтований деінде (інший екран, одиничний тест), рядка не має —
- * `useNoticeHost` тоді каже «не прийнято», і компонент показує свій вміст на місці, як і раніше.
+ * ⚠ The row exists only on the document page. A component mounted elsewhere (another screen, a unit test) has no row —
+ * `useNoticeHost` then says "not accepted", and the component shows its content in place, as before.
  */
 export interface Notice {
   readonly id: string;
   readonly priority: number;
-  /** Зупиняє наступну дію — у рядку завжди видиме. */
+  /** Stops the next action — always visible in the row. */
   readonly blocking?: boolean;
-  /** ОДИН рядок (32 px) — у рядку над сіткою. */
+  /** ONE row (32 px) — in the row above the grid. */
   readonly render: () => JSX.Element;
-  /** Повний вміст (перелік, кнопки) — у вкладці Status; без нього — той самий рядок. */
+  /** Full content (list, buttons) — in the Status tab; without it — the same row. */
   readonly renderFull?: () => JSX.Element;
 }
 
@@ -54,9 +54,9 @@ export function withdrawNotice(id: string): void {
   if (notices.delete(id)) rebuild();
 }
 
-/** Для тестів: забути все. */
+/** For tests: forget everything. */
 export function resetNotices(): void {
-  // ⚠ Лічильник рядків не скидається: його веде сам `NoticeLine` (монтування/розмонтування).
+  // ⚠ The row counter is not reset: it is kept by `NoticeLine` itself (mount/unmount).
   notices.clear();
   rebuild();
 }
@@ -76,12 +76,12 @@ function hosted(): boolean {
   return lines > 0;
 }
 
-/** Повідомлення за пріоритетом (найважливіше першим), з підпискою. */
+/** Notices by priority (the most important first), with a subscription. */
 export function useNotices(): readonly Notice[] {
   return useSyncExternalStore(subscribe, current, current);
 }
 
-/** Рядок повідомлень змонтовано (сторінка документа) — він показує повідомлення; викликає `NoticeLine`. */
+/** The notice row is mounted (document page) — it shows notices; called by `NoticeLine`. */
 export function useRegisterNoticeLine(): void {
   useEffect(() => {
     lines += 1;
@@ -93,14 +93,14 @@ export function useRegisterNoticeLine(): void {
   }, []);
 }
 
-/** Чи є рядок повідомлень, що прийме повідомлення, з підпискою. */
+/** Whether there is a notice row that will accept a notice, with a subscription. */
 export function useNoticeLineHosted(): boolean {
   return useSyncExternalStore(subscribe, hosted, hosted);
 }
 
 /**
- * Опублікувати повідомлення, поки `notice` не `null`, і зняти, щойно стало `null` чи компонент розмонтовано.
- * Публікується після КОЖНОГО рендеру того, хто публікує: `render` бачить його свіжий стан (без списку залежностей).
+ * Publish a notice while `notice` is not `null`, and remove it as soon as it becomes `null` or the component unmounts.
+ * Published after EVERY render of the publisher: `render` sees its fresh state (no dependency list).
  */
 export function usePublishNotice(id: string, notice: Omit<Notice, 'id'> | null): void {
   useEffect(() => {
@@ -111,8 +111,8 @@ export function usePublishNotice(id: string, notice: Omit<Notice, 'id'> | null):
 }
 
 /**
- * Те саме, але лише коли рядок повідомлень є: повертає `true` — повідомлення прийнято рядком (компонент свого блоку
- * не малює); `false` — рядка немає, компонент показує вміст на місці, як і раніше.
+ * The same, but only when the notice row exists: returns `true` — the notice is accepted by the row (the component does not
+ * draw its block); `false` — no row, the component shows the content in place, as before.
  */
 export function useNoticeHost(id: string, notice: Omit<Notice, 'id'> | null): boolean {
   const host = useNoticeLineHosted();

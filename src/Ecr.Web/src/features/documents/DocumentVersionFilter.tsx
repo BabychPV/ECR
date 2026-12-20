@@ -4,8 +4,8 @@ import { readerOnlyDescription } from '@/shared/ui/FilterBar';
 import { t } from '@/shared/i18n';
 
 /**
- * Мультивибір версій шаблону в панелі фільтрів переліку документів — окремий лінивий чанк (`D-132`): `MultiSelect`
- * тягне `OptionsDropdown` (≈7 КБ gzip разом), а чанк переліку стояв на межі 250 КБ.
+ * Multi-select of template versions in the document list filter panel — a separate lazy chunk (`D-132`): `MultiSelect`
+ * pulls in `OptionsDropdown` (≈7 KB gzip together), and the list chunk was at the 250 KB limit.
  */
 export function DocumentVersionFilter({
   versionOptions,

@@ -1,31 +1,31 @@
 import type { components } from '@/api/schema';
 
 /**
- * ✎ DOCUX L4 (план `docs/build/UX-REVIEW-document-screen.md` §3.2): стан розрахунку документа — ОДИН чип у рядку стану
- * замість банера «Calculation results are out of date» (№5), Alert під сіткою (№26) і смуги перерахунку проєкту (№7).
+ * ✎ DOCUX L4 (plan `docs/build/UX-REVIEW-document-screen.md` §3.2): document calculation state — ONE chip in the status row
+ * instead of the "Calculation results are out of date" banner (no. 5), the Alert under the grid (no. 26) and the project recalculation strip (no. 7).
  *
- * Джерело — сервер (контракт doc-ux-server, L3): `GET /documents/{id}/calc-status` (`DocumentCalcStatusDto`): застарілі
- * місяці з «можна перерахувати» і причиною, задачі в черзі / в роботі (свої й чужі: авто, каскад, нічні), час останнього
- * розрахунку й останній провал. Поки відповіді немає (вантажиться, збій) — запас із картки (`resultsStale`) і власна задача
- * вкладки (`SheetActions`).
+ * The source is the server (contract doc-ux-server, L3): `GET /documents/{id}/calc-status` (`DocumentCalcStatusDto`): stale
+ * months with "can recalculate" and the reason, queued / running tasks (own and foreign: auto, cascade, nightly), the time of the last
+ * calculation and the last failure. While there is no response (loading, failure) — the fallback from the card (`resultsStale`) and the tab's own task
+ * (`SheetActions`).
  */
 export type DocumentCalcStatus = components['schemas']['DocumentCalcStatusDto'];
 export type CalcActiveJob = components['schemas']['CalcActiveJobDto'];
 
-/** Запас із картки документа (до відповіді `calc-status`). */
+/** Fallback from the document card (before the `calc-status` response). */
 export interface CardStaleness {
   readonly resultsStale: boolean | null;
   readonly resultsStaleSince: string | null;
 }
 
-/** Що знає вкладка про ВЛАСНУ задачу (миттєвий відгук до відповіді сервера). */
+/** What the tab knows about its OWN task (instant feedback before the server response). */
 export interface LocalRecalc {
   readonly running: boolean;
   readonly queued: boolean;
   readonly failed: { readonly errorCode: string | null; readonly correlationId: string | null } | null;
 }
 
-/** Чия задача: своя, чужа (з ім'ям), автоматична після правки, каскад від джерела, за розкладом. */
+/** Whose task: own, foreign (with a name), automatic after an edit, cascade from a source, scheduled. */
 export interface JobOrigin {
   readonly kind: 'manual' | 'auto' | 'cascade' | 'scheduled' | 'other';
   readonly own: boolean;
@@ -51,9 +51,9 @@ export type LockedReason = 'closed' | 'notOpen' | 'approved' | 'archived';
 
 export interface CalcStatusView {
   readonly status: CalcStatus;
-  /** Застарілі місяці, яких перерахувати не можна — СІРА довідка (Q3), не попередження. */
+  /** Stale months that cannot be recalculated — a GREY note (Q3), not a warning. */
   readonly lockedMonths: readonly { readonly periodKey: number; readonly reason: LockedReason }[];
-  /** Є задача, за якою треба стежити (опитування кожні 3 с). */
+  /** There is a task to watch (polling every 3 s). */
   readonly active: boolean;
 }
 
@@ -75,16 +75,16 @@ function originOf(kind: string, own: boolean, by: string | null): JobOrigin {
   return { kind: known, own, by };
 }
 
-/** Яку задачу показати: та, що рахується, важливіша за чергу; своя — за чужу. */
+/** Which task to show: the one being calculated is more important than the queue; own — over foreign. */
 function pickJob(jobs: readonly CalcActiveJob[]): CalcActiveJob | undefined {
   const rank = (job: CalcActiveJob): number => (job.state === 'Running' ? 0 : 2) + (job.own ? 0 : 1);
   return [...jobs].sort((a, b) => rank(a) - rank(b))[0];
 }
 
 /**
- * Стан чипа. Пріоритет: рахується → у черзі → збій (доки не перераховано) → застаріло → актуально → невідомо.
- * ⚠ Q3: «застаріло» — лише те, що МОЖНА перерахувати (`staleMonths[].recalculable`); решта — довідка `lockedMonths`.
- * ⚠ ST-7: правки під час прогону — після кінця сервер каже `resultsStale = true`, і чип одразу «Out of date».
+ * Chip state. Priority: calculating → queued → failure (until recalculated) → stale → up to date → unknown.
+ * ⚠ Q3: "stale" — only what CAN be recalculated (`staleMonths[].recalculable`); the rest is the `lockedMonths` note.
+ * ⚠ ST-7: edits during a run — after the end the server says `resultsStale = true`, and the chip is at once "Out of date".
  */
 export function calcStatusOf(server: DocumentCalcStatus | undefined, card: CardStaleness, local: LocalRecalc): CalcStatusView {
   const months = server?.staleMonths ?? [];
@@ -105,7 +105,7 @@ export function calcStatusOf(server: DocumentCalcStatus | undefined, card: CardS
     if (local.running) return { kind: 'running', done: null, total: null, periodKey: null, percent: null, origin: null };
     if (local.failed !== null) return { kind: 'failed', ...local.failed, origin: null };
     const failure = server?.lastFailure ?? null;
-    // ✎ Огляд B26: збій задачі закритого місяця (він «застарів», але resultsStale лишається false) теж показуємо збоєм.
+    // ✎ Review B26: a failure of a closed-month task (it is "stale", but resultsStale stays false) is also shown as a failure.
     if (failure !== null && (resultsStale !== false || lockedMonths.some((month) => month.reason === 'closed'))) {
       return {
         kind: 'failed',

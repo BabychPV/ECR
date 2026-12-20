@@ -3,16 +3,16 @@ import { textOf } from '../typeEditor/labels';
 import type { PermitListDto, PermitListUseDto } from './listsApi';
 
 /**
- * Модель екрана «Lists» (PM-08d, PM-08e): рядки будуються з відповіді ОДНОГО ендпоінта `GET /permit-lists` — без читання
- * визначення кожного типу. Нічого з React і мережі.
+ * Model of the «Lists» screen (PM-08d, PM-08e): rows are built from the response of ONE endpoint `GET /permit-lists` — without reading the
+ * definition of each type. Nothing from React or the network.
  */
 
-/** Походження списку; збігається з областю списку в конструкторі типу. */
+/** List origin; matches the list scope in the type builder. */
 export type ListKind = 'shared' | 'type' | 'permit';
 
 export const ListKinds: readonly ListKind[] = ['shared', 'type', 'permit'];
 
-/** Стовпець типу, що бере значення зі списку. */
+/** Type column that takes its values from a list. */
 export interface ListUse {
   readonly typeCode: string;
   readonly typeName: string;
@@ -23,51 +23,51 @@ export interface ListUse {
 }
 
 export interface ListRow {
-  /** Ключ списку з сервера: він же ключ рядка, значення `?panel=` і сегмент адреси значень. */
+  /** List key from the server: it is also the row key, the `?panel=` value and the values address segment. */
   readonly id: string;
   readonly kind: ListKind;
   readonly name: string;
-  /** Тип-власник для `type`/`permit`; порожньо для спільного. */
+  /** Owner type for `type`/`permit`; empty for shared. */
   readonly owner: string;
-  /** Код тип-власника (куди веде «Open the permit type»); для спільного — перший тип, що ним користується. */
+  /** Owner type code (where «Open the permit type» leads); for shared — the first type that uses it. */
   readonly typeCode: string;
-  /** Код довідника зі значеннями (для «лише тип» — прихований). */
+  /** Reference code with the values (for «type only» — hidden). */
   readonly registryCode: string | null;
-  /** Кількість значень; `null` — список-таблиця дозволу (значення — рядки дозволу). */
+  /** Number of values; `null` — a permit-table list (values are permit rows). */
   readonly entries: number | null;
-  /** Перші значення для підказки (`preview` сервера, до 4); порожньо для дерева НАЕ і таблиці дозволу. */
+  /** First values for the tooltip (server `preview`, up to 4); empty for the NAE tree and the permit table. */
   readonly preview: readonly string[];
-  /** Чи може поточний користувач змінювати значення (рішення сервера: право й область). */
+  /** Whether the current user may change values (server decision: right and scope). */
   readonly editable: boolean;
   readonly used: readonly ListUse[];
 }
 
-/** «Used by» у шторці: «1 column» / «N columns» / «No column yet». */
+/** «Used by» in the drawer: «1 column» / «N columns» / «No column yet». */
 export function usedCountText(count: number): string {
   if (count <= 0) return t('permits.lists.used.none');
 
   return count === 1 ? t('permits.lists.used.one') : t('permits.lists.used.other', { count });
 }
 
-/** Де лежать значення списку; показує шторка (у таблиці цього підпису немає: вид каже «Kind»). */
+/** Where the list values live; shown by the drawer (the table has no such label: the kind says «Kind»). */
 export function keptIn(row: ListRow): string {
   return row.kind === 'shared' ? t('permits.lists.keptIn.registries') : t('permits.lists.keptIn.type', { owner: row.owner });
 }
 
-/** Скільки стовпців показує клітинка «Used by» до «+N». */
+/** How many columns the «Used by» cell shows before «+N». */
 export const UsedShown = 2;
 
-/** Один споживач списку людською мовою: «Air emission permit · Sources › Area» (тип · таблиця › стовпець). */
+/** One list consumer in human language: «Air emission permit · Sources › Area» (type · table › column). */
 export function useText(use: ListUse): string {
   return `${use.typeName} · ${use.tableName} › ${use.columnName}`;
 }
 
-/** Підпис «+N» за межею показаних споживачів. */
+/** The «+N» label beyond the shown consumers. */
 export function usedMoreText(total: number): string {
   return total > UsedShown ? t('permits.lists.used.more', { count: total - UsedShown }) : '';
 }
 
-/** Підпис кількості значень: «12 values», «1 value», для дерева НАЕ — «N nodes», для таблиці дозволу — словами. */
+/** Value count label: «12 values», «1 value», for the NAE tree — «N nodes», for the permit table — in words. */
 export function valuesText(row: ListRow, naeRegistryCode: string | null = null): string {
   if (row.kind === 'permit') return t('permits.lists.values.permit');
   if (row.entries === null) return '—';
@@ -76,7 +76,7 @@ export function valuesText(row: ListRow, naeRegistryCode: string | null = null):
   return row.entries === 1 ? t('permits.lists.values.one') : t('permits.lists.values.other', { count: row.entries });
 }
 
-/** Перші значення для підказки в таблиці: «Atyrau, Mangistau, +3 more»; порожньо, поки сервер не віддав `preview`. */
+/** First values for the table tooltip: «Atyrau, Mangistau, +3 more»; empty until the server returns `preview`. */
 export function previewText(row: ListRow): string {
   if (row.preview.length === 0) return '';
   const rest = row.entries === null ? 0 : row.entries - row.preview.length;
@@ -84,7 +84,7 @@ export function previewText(row: ListRow): string {
   return rest > 0 ? `${row.preview.join(', ')}, ${t('permits.lists.values.previewMore', { count: rest })}` : row.preview.join(', ');
 }
 
-/** Підпис походження словом каталогу (ключі — літерали: сторож каталогу читає їх як текст). */
+/** Origin label as a catalog word (keys are literals: the catalog guard reads them as text). */
 export function kindLabel(kind: ListKind): string {
   switch (kind) {
     case 'shared':
@@ -96,7 +96,7 @@ export function kindLabel(kind: ListKind): string {
   }
 }
 
-/** Короткий підпис виду для варіантів фільтра: «Shared list», далі додається лічильник. */
+/** Short kind label for filter options: «Shared list», then a counter is appended. */
 export function kindShortLabel(kind: ListKind): string {
   switch (kind) {
     case 'shared':
@@ -110,7 +110,7 @@ export function kindShortLabel(kind: ListKind): string {
 
 const KindOrder: Record<ListKind, number> = { shared: 0, type: 1, permit: 2 };
 
-/** Область списку на сервері → походження екрана; невідома область дає `null` (рядок пропускається). */
+/** Server list scope → screen origin; an unknown scope gives `null` (the row is skipped). */
 export function kindOfScope(scope: string): ListKind | null {
   switch (scope) {
     case 'SharedRegistry':
@@ -135,12 +135,12 @@ function useOf(use: PermitListUseDto, lang: string | undefined): ListUse {
   };
 }
 
-/** Перші значення з `preview` сервера мовою інтерфейсу; `null`/відсутнє (дерево НАЕ, таблиця дозволу) - порожньо. */
+/** First values from the server `preview` in the interface language; `null`/absent (NAE tree, permit table) - empty. */
 function previewOf(list: PermitListDto, lang: string | undefined): readonly string[] {
   return (list.preview ?? []).map((value) => textOf(value.displayL10n, lang) || value.code);
 }
 
-/** Рядки екрана з відповіді сервера: спершу спільні, далі «лише тип» і «таблиця дозволу», усередині — за назвою. */
+/** Screen rows from the server response: shared first, then «type only» and «permit table», within each — by name. */
 export function rowsFromLists(lists: readonly PermitListDto[], lang: string | undefined = undefined): ListRow[] {
   const rows: ListRow[] = [];
 
@@ -185,11 +185,11 @@ export function listsStats(rows: readonly ListRow[]): ListsStats {
 
 export interface ListsFilter {
   readonly needle: string;
-  /** Походження з фільтра або показника смуги; порожньо — усі. */
+  /** Origin from the filter or the strip indicator; empty — all. */
   readonly kind: string;
 }
 
-/** Пошук за назвою списку, власником і кодом довідника; походження — рівність. */
+/** Search by list name, owner and reference code; origin — equality. */
 export function filterLists(rows: readonly ListRow[], filter: ListsFilter): ListRow[] {
   const needle = filter.needle.trim().toLocaleLowerCase();
 
@@ -201,15 +201,15 @@ export function filterLists(rows: readonly ListRow[], filter: ListsFilter): List
   });
 }
 
-/** Значення показника смуги/фільтра як походження або `''`. */
+/** Strip indicator/filter value as an origin or `''`. */
 export function kindParam(value: string | null | undefined): string {
   return value !== null && value !== undefined && (ListKinds as readonly string[]).includes(value) ? value : '';
 }
 
 /**
- * Підписи нового чи зміненого значення для запиту. Англійська — основа списку «лише для типу» (за нею збігаються значення
- * чернетки типу), тож вона є завжди: користувач англійської міняє її, іншої мови — лише свою, англійська лишається як була
- * (або дорівнює введеному, якщо значення нове).
+ * Labels of a new or changed value for the request. English is the basis of a «type only» list (type draft values
+ * match by it), so it is always present: an English user changes it, a user of another language only their own, English stays as it was
+ * (or equals the input if the value is new).
  */
 export function valueLabels(
   text: string,
@@ -222,7 +222,7 @@ export function valueLabels(
   return { en: existing?.en ?? trimmed, [lang]: trimmed };
 }
 
-/** Ключ списку зі стовпця форми дозволу: `shared:…` чи `type:…`; для списку-таблиці дозволу `null` (там нічого не додають). */
+/** List key from a permit form column: `shared:…` or `type:…`; for a permit-table list `null` (nothing is added there). */
 export function listKeyOf(
   scope: string | null | undefined,
   typeCode: string,

@@ -1,17 +1,17 @@
 import { can, useSession } from '@/shared/session/useSession';
 
 /**
- * Право на керування типами пермітів (маршрути `/admin/permits/types[/:code]`, смуга розділів, кнопка «New type»).
+ * The right to manage permit types (routes `/admin/permits/types[/:code]`, section strip, the "New type" button).
  *
- * Типами керують права `Permit.EditType` / `Permit.PublishType` (сідить сервер, PM-04). Решта
- * (routes.ts, PermitsSubnav, PermitTypesPage, редактор типу) читає цю константу.
+ * Types are managed by the rights `Permit.EditType` / `Permit.PublishType` (seeded by the server, PM-04). The rest
+ * (routes.ts, PermitsSubnav, PermitTypesPage, the type editor) read this constant.
  */
 export const PermitTypesPermission = 'Permit.EditType';
 
 /**
- * Чи може ПОТОЧНИЙ користувач змінювати типи: має право `PermitTypesPermission` і сеанс не є
- * симуляцією (симуляція лише читає). Поки сеанс не завантажено — `false`: кнопки правки не з'являються
- * «на вірку», а потім не зникають.
+ * Whether the CURRENT user may change types: has the `PermitTypesPermission` right and the session is not a
+ * simulation (a simulation only reads). While the session is not loaded — `false`: the edit buttons do not appear
+ * "on trust" and then disappear.
  */
 export function useMayEditPermitTypes(): boolean {
   const session = useSession();
@@ -19,11 +19,11 @@ export function useMayEditPermitTypes(): boolean {
 }
 
 /**
- * Право ПУБЛІКУВАТИ тип (сервер: `Permit.PublishType`), як і {@link PermitTypesPermission}.
+ * The right to PUBLISH a type (server: `Permit.PublishType`), like {@link PermitTypesPermission}.
  */
 export const PermitTypesPublishPermission = 'Permit.PublishType';
 
-/** Чи може ПОТОЧНИЙ користувач публікувати типи: має {@link PermitTypesPublishPermission} і сеанс не є симуляцією. */
+/** Whether the CURRENT user may publish types: has {@link PermitTypesPublishPermission} and the session is not a simulation. */
 export function useMayPublishPermitTypes(): boolean {
   const session = useSession();
   return can(session.data, PermitTypesPublishPermission) && session.data?.isSimulation !== true;

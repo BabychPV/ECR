@@ -2,33 +2,33 @@ import { createContext, useContext, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
 
 /*
- * Точка підключення діалогів конструктора типу (Permits, PM-08b → PM-08c).
+ * Connection point of the type builder dialogs (Permits, PM-08b → PM-08c).
  *
- * Кнопки редактора (PM-08b) НЕ відкривають діалогів самі: вони кличуть `EditorActions`. PM-08c
- * реалізує діалоги й читає `?dialog=<id>` (`readDialog`); типова реалізація нижче лише ставить
- * параметр адреси, тож без PM-08c кнопки чесно нічого не показують, а діалог відкривається
- * посиланням і працює з кнопкою «Назад». Ідентифікатори — ті самі, що в макеті
- * (`ctx.openDialog('…')` у `screens-permits.js`, розділ 4).
+ * Editor buttons (PM-08b) do NOT open dialogs themselves: they call `EditorActions`. PM-08c
+ * implements the dialogs and reads `?dialog=<id>` (`readDialog`); the default implementation below only sets the
+ * address parameter, so without PM-08c the buttons honestly show nothing, and the dialog is opened
+ * by a link and works with the "Back" button. Identifiers are the same as in the mockup
+ * (`ctx.openDialog('…')` in `screens-permits.js`, section 4).
  */
 
-/** Параметри адреси сторінки редактора. */
+/** Editor page address parameters. */
 export const EditorParams = {
-  /** Вкладка: `structure` (типово) | `rules` | `versions`. */
+  /** Tab: `structure` (default) | `rules` | `versions`. */
   tab: 'tab',
-  /** Вибрана таблиця дерева; немає — перша, `__head` — «Permit details». */
+  /** Selected tree table; none — the first, `__head` — "Permit details". */
   table: 't',
-  /** Код стовпця, відкритого в інспекторі. */
+  /** Code of the column opened in the inspector. */
   panel: 'panel',
-  /** Відкритий діалог (див. `EditorDialogId`). */
+  /** Open dialog (see `EditorDialogId`). */
   dialog: 'dialog',
-  /** Таблиця, до якої відноситься діалог `delete-table`. */
+  /** Table the `delete-table` dialog refers to. */
   target: 'table',
 } as const;
 
-/** Вузол «Permit details» у дереві (значення `?t=`). */
+/** "Permit details" node in the tree (the `?t=` value). */
 export const HeadNode = '__head';
 
-/** Ідентифікатори діалогів. */
+/** Dialog identifiers. */
 export const EditorDialogIds = [
   'add-table',
   'add-column',
@@ -41,7 +41,7 @@ export const EditorDialogIds = [
 ] as const;
 export type EditorDialogId = (typeof EditorDialogIds)[number];
 
-/** Дії редактора, які відкривають діалоги. */
+/** Editor actions that open dialogs. */
 export interface EditorActions {
   openAddTable(): void;
   openAddColumn(): void;
@@ -53,14 +53,14 @@ export interface EditorActions {
   openDeleteType(): void;
 }
 
-/** Відкритий діалог з адреси: невідомий ідентифікатор — `null`. */
+/** Open dialog from the address: an unknown identifier — `null`. */
 export function readDialog(params: URLSearchParams): { id: EditorDialogId; tableCode: string | null } | null {
   const id = params.get(EditorParams.dialog);
   if (id === null || !(EditorDialogIds as readonly string[]).includes(id)) return null;
   return { id: id as EditorDialogId, tableCode: params.get(EditorParams.target) };
 }
 
-/** Нова адреса після відкриття діалогу: решта параметрів (вкладка, таблиця, інспектор) лишається. */
+/** New address after opening a dialog: the other parameters (tab, table, inspector) stay. */
 export function withDialog(params: URLSearchParams, id: EditorDialogId, tableCode?: string): URLSearchParams {
   const next = new URLSearchParams(params);
   next.set(EditorParams.dialog, id);
@@ -69,7 +69,7 @@ export function withDialog(params: URLSearchParams, id: EditorDialogId, tableCod
   return next;
 }
 
-/** Нова адреса після закриття діалогу. */
+/** New address after closing a dialog. */
 export function withoutDialog(params: URLSearchParams): URLSearchParams {
   const next = new URLSearchParams(params);
   next.delete(EditorParams.dialog);
@@ -77,10 +77,10 @@ export function withoutDialog(params: URLSearchParams): URLSearchParams {
   return next;
 }
 
-/** Провайдер PM-08c (або тест) підміняє типову реалізацію. */
+/** The PM-08c provider (or a test) replaces the default implementation. */
 export const TypeEditorActionsContext = createContext<EditorActions | null>(null);
 
-/** Типова реалізація: ставить `?dialog=<id>` у адресу (запис в історію — «Назад» закриває діалог). */
+/** Default implementation: puts `?dialog=<id>` in the address (a history entry — "Back" closes the dialog). */
 export function useUrlEditorActions(): EditorActions {
   const [params, setParams] = useSearchParams();
 
@@ -99,7 +99,7 @@ export function useUrlEditorActions(): EditorActions {
   }, [params, setParams]);
 }
 
-/** Дії для кнопок: з контексту, якщо PM-08c його надав, інакше типові. */
+/** Actions for buttons: from the context if PM-08c provided it, otherwise the default ones. */
 export function useEditorActions(): EditorActions {
   const provided = useContext(TypeEditorActionsContext);
   const fallback = useUrlEditorActions();

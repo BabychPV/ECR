@@ -21,40 +21,40 @@ import { Wizard, type WizardStep } from '@/shared/ui/Wizard';
 import { t } from '@/shared/i18n';
 
 /**
- * Створення документа (`ФВ-3.1`, `ФВ-3.2`) — майстром (UI-31, `KIT.md` §6.9:
- * «≥ 2 кроків або є що перевірити перед застосуванням (створити документ…)» →
- * `Wizard`; макет — `docs/design/hybrid/screens-work.js`, `openCreate`).
+ * Document creation (`ФВ-3.1`, `ФВ-3.2`) — via a wizard (UI-31, `KIT.md` §6.9:
+ * "≥ 2 steps or something to review before applying (create a document…)" →
+ * `Wizard`; mockup — `docs/design/hybrid/screens-work.js`, `openCreate`).
  *
- * Кроки: Project → Template → Sheets → Review (додає `Wizard`; ✎ Period clarity: кроку Period немає — «один документ
- * на об'єкт, усі місяці всередині»).
+ * Steps: Project → Template → Sheets → Review (added by `Wizard`; ✎ Period clarity: there is no Period step — "one document
+ * per object, all months inside").
  *
- * ✎ B74 P4 (D-576, рішення людини 13.11): проєкт «рік · об'єкт» тримає документи КІЛЬКОХ шаблонів, тож крок
- * Template повернувся — але обирається ШАБЛОН проєкту (`GET /projects/{id}/templates`), а не версія: версію й далі
- * визначає проєкт (V-12, V-11), вона показується в кроці й у підсумку. Один шаблон — обраний одразу, але крок
- * видно (людина бачить, за яким шаблоном заводиться документ). Аркуші — `document-template?templateId=`,
- * у запиті створення — `templateId`.
+ * ✎ B74 P4 (D-576, human decision 13.11): a "year · object" project holds documents of SEVERAL templates, so the
+ * Template step is back — but what is chosen is the project's TEMPLATE (`GET /projects/{id}/templates`), not a version: the version is
+ * still determined by the project (V-12, V-11) and is shown in the step and in the summary. A single template is chosen at once, but the step
+ * stays visible (the person sees which template the document is created from). Sheets — `document-template?templateId=`,
+ * the create request carries `templateId`.
  *
- * ⛔ Дії не було в інтерфейсі: сторож вважав `POST /documents` досяжним, бо
- * клієнт ЧИТАЄ `GET /documents` тією самою адресою (`A7-42`).
+ * ⛔ The action was missing from the UI: the guard considered `POST /documents` reachable because the
+ * client READS `GET /documents` via the same address (`A7-42`).
  *
- * ⛔ Склад аркушів перевіряє сервер за `SheetGroupRule` (`ФВ-3.2`); тут —
- * live-попередження, і людина бачить склад у підсумку ДО створення («N з M»).
- * Типово включені всі аркуші, які віддав сервер (макет: «All are included by
- * default») — `RequiresAll`/`RequiresOne` повний склад не порушує.
+ * ⛔ The server validates sheet composition by `SheetGroupRule` (`ФВ-3.2`); here there is a
+ * live warning, and the person sees the composition in the summary BEFORE creation ("N of M").
+ * By default all sheets returned by the server are included (mockup: "All are included by
+ * default") — `RequiresAll`/`RequiresOne` does not violate the full composition.
  *
- * ⛔ Аркуші — ЛИШЕ з відповіді `GET /projects/{id}/document-template`: сервер
- * не віддає аркушів, яких користувач не бачить (прихований аркуш, P1), і
- * клієнт нічого не домальовує сам.
+ * ⛔ Sheets come ONLY from the `GET /projects/{id}/document-template` response: the server
+ * does not return sheets the user cannot see (hidden sheet, P1), and the
+ * client does not draw anything in on its own.
  *
- * ⚠ Вибір живе в цьому компоненті, а не в `data` майстра: від проєкту
- * залежать запити (шаблон, календар), а хуки запитів мусять жити тут.
- * `Wizard` дає кроки, перевірку, банер помилки й підсумок.
+ * ⚠ The selection lives in this component, not in the wizard's `data`: the queries
+ * depend on the project (template, calendar), and query hooks must live here.
+ * `Wizard` provides the steps, validation, error banner and summary.
  */
 
-// ⚠ Прямо зі схеми: `api/types.ts` — спільний файл.
+// ⚠ Straight from the schema: `api/types.ts` is a shared file.
 type DocumentTemplateDto = components['schemas']['DocumentTemplateDto'];
 
-/** ✎ fx-live-leftovers AC-1: 409 ECR-TMPL-0409 templateArchived — шаблон проєкту в архіві, нових документів за ним немає. */
+/** ✎ fx-live-leftovers AC-1: 409 ECR-TMPL-0409 templateArchived — the project template is archived, no new documents can be created from it. */
 export function isTemplateArchivedRefusal(error: unknown): boolean {
   return (
     error instanceof EcrApiError &&
@@ -63,7 +63,7 @@ export function isTemplateArchivedRefusal(error: unknown): boolean {
   );
 }
 
-/** Даних майстра немає: стан — нижче, у компоненті (див. шапку). */
+/** There is no wizard data: state is below, in the component (see the header). */
 type NoData = Record<string, never>;
 const NoInitialData: NoData = {};
 
@@ -75,37 +75,37 @@ export function CreateDocumentModal({
   opened: boolean;
   onClose: () => void;
   /**
-   * ✎ Period clarity (людина 07.11, п. e): кроку «Period» більше немає — документ охоплює весь рік (сервер період
-   * не приймає). Місяць, обраний у переліку, лише визначає, на якому місяці документ відкриється після створення.
+   * ✎ Period clarity (human 07.11, item e): there is no "Period" step any more — the document covers the whole year (the server does not
+   * accept a period). The month chosen in the list only determines which month the document opens on after creation.
    */
   preferredPeriodKey?: number | null;
 }): JSX.Element {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
 
-  // ⛔ T2-06: діалог монтується ВЖЕ відкритим (лінивий чанк + `creatingRequested &&` на сторінці), а
-  // Mantine `useFocusReturn` запам'ятовує елемент лише при ПЕРЕХОДІ `opened` false → true. Без переходу
-  // перше закриття (Esc) лишало фокус на `BODY`. Тому майстер спершу монтується закритим і
-  // відкривається наступним рендером, поки фокус ще на кнопці.
+  // ⛔ T2-06: the dialog is mounted ALREADY open (lazy chunk + `creatingRequested &&` on the page), and
+  // Mantine `useFocusReturn` remembers the element only on the TRANSITION of `opened` false → true. Without a transition
+  // the first close (Esc) left focus on `BODY`. So the wizard is first mounted closed and
+  // opened by the next render, while focus is still on the button.
   const [armed, setArmed] = useState(false);
   useEffect(() => {
     setArmed(true);
   }, []);
 
-  // ✎ A-18: вибір ЛЮДИНИ; `projectId` нижче — він або єдиний активний проєкт (обраний наперед).
+  // ✎ A-18: the PERSON's choice; `projectId` below is either that or the only active project (preselected).
   const [pickedProjectId, setProjectId] = useState<string | null>(null);
 
-  // ✎ B74 P4: шаблон проєкту, обраний людиною; `null` — ще не обрано (єдиний шаблон підставляється нижче).
+  // ✎ B74 P4: the project template chosen by the person; `null` — not chosen yet (a single template is substituted below).
   const [pickedTemplateId, setPickedTemplateId] = useState<string | null>(null);
 
-  // `null` — типовий склад (усі аркуші з відповіді сервера); масив — вибір людини.
+  // `null` — default composition (all sheets from the server response); an array — the person's choice.
   const [pickedSheets, setPickedSheets] = useState<number[] | null>(null);
 
-  // ⛔ Опційне: `BusinessKey` лишається унікальним технічним ключем незалежно від імені.
+  // ⛔ Optional: `BusinessKey` stays a unique technical key regardless of the name.
   const [name, setName] = useState<LocalizedValue>({});
 
-  // ⚠ Скидання при кожному відкритті — як і дані самого `Wizard`: вибір попереднього
-  // разу, що лишився в полях, — найтихіший спосіб створити документ не того проєкту.
+  // ⚠ Reset on every open — like the `Wizard` data itself: a previous
+  // choice left in the fields is the quietest way to create a document for the wrong project.
   useEffect(() => {
     if (!opened) return;
 
@@ -121,16 +121,16 @@ export function CreateDocumentModal({
   });
 
   /*
-   * ✎ A-18 (тестер 06.12): «єдиний проєкт не вибрано наперед». Єдиний активний проєкт — обраний одразу (як єдиний
-   * шаблон нижче): вибору немає, а крок однаково видно. Питання «Discard?» рахує лише вибір людини (`hasInput`).
+   * ✎ A-18 (tester 06.12): "the only project is not preselected". The only active project is chosen at once (like the only
+   * template below): there is no choice, yet the step is still visible. The "Discard?" question counts only the person's choice (`hasInput`).
    */
   const activeProjects = (projects.data?.items ?? []).filter((project) => project.status === 'Active');
   const onlyProject = activeProjects.length === 1 && activeProjects[0] !== undefined ? String(activeProjects[0].id) : null;
   const projectId = pickedProjectId ?? onlyProject;
 
   /*
-   * ✎ B74 P4: шаблони ОБРАНОГО проєкту — лише вони пропонуються в кроці Template (шаблон поза проєктом сервер
-   * однаково відхилить: `422 err.ECR-DOC-0422.templateNotInProject`).
+   * ✎ B74 P4: templates of the CHOSEN project — only they are offered in the Template step (a template outside the project the server
+   * rejects anyway: `422 err.ECR-DOC-0422.templateNotInProject`).
    */
   const projectTemplates = useQuery({
     queryKey: projectTemplatesKey(Number(projectId)),
@@ -138,18 +138,18 @@ export function CreateDocumentModal({
     enabled: opened && projectId !== null,
   });
 
-  // ✎ fx-live-leftovers-2 (AC-1): архівний шаблон не пропонується — створення на ньому однаково відмовило б
-  // `ECR-TMPL-0409` (live: T401 давав сирий GUID і Retry). `=== true`: старіший сервер без поля — як доти.
+  // ✎ fx-live-leftovers-2 (AC-1): an archived template is not offered — creation on it would fail anyway with
+  // `ECR-TMPL-0409` (live: T401 gave a raw GUID and Retry). `=== true`: an older server without the field — as before.
   const templateRows = (projectTemplates.data ?? []).filter((row) => row.isArchived !== true);
 
   /*
-   * ⚠ Відмову читаємо ТУТ, у рендері компонента, а не лише в `render` кроку: React Query перемальовує компонент лише
-   * за властивостями, які той прочитав (tracked props), а `render` кроку викликає `Wizard` пізніше. Доти (до B74)
-   * відмову «проявляли» сторонні перерисовки запиту документів проєкту; без нього банер відмови не з'являвся.
+   * ⚠ We read the failure HERE, in the component render, not only in the step's `render`: React Query re-renders the component only
+   * for the properties it has read (tracked props), while the step's `render` is called by `Wizard` later. Until (B74)
+   * the failure was "revealed" by outside re-renders of the project documents query; without that the failure banner did not appear.
    */
   const templatesError = projectTemplates.error;
 
-  // Єдиний шаблон проєкту — обраний одразу (крок однаково видно); вибір людини — лише з шаблонів цього проєкту.
+  // The project's only template is chosen at once (the step is still visible); the person's choice — only among this project's templates.
   const templateId =
     pickedTemplateId !== null && templateRows.some((row) => String(row.templateId) === pickedTemplateId)
       ? pickedTemplateId
@@ -160,16 +160,16 @@ export function CreateDocumentModal({
   const templateRow = templateRows.find((row) => String(row.templateId) === templateId) ?? null;
 
   /*
-   * ✎ Pass2 п. 4 (людський прохід 07.11, P3): повторне створення давало другий документ без жодного слова — майстер
-   * ПОПЕРЕДЖАЄ, показуючи наявний документ (`listDocuments`).
-   * ✎ B74 (людина 24.11, live: «чому я бачу це і для чого?»): проєкт «рік · об'єкт» тримає документи КІЛЬКОХ
-   * шаблонів (D-576), тож «у проєкту вже є документ» на кроці Project був шумом — документ іншого шаблону нічого не
-   * каже про новий. Попередження — лише про документ ОБРАНОГО шаблону цього проєкту: перелік питається, коли
-   * `documentCount` шаблону проєкту > 0, і фільтрується кодом шаблону (`templateCode`, B109).
-   * ⚠ «Один документ на проєкт» — прапорець ШАБЛОНУ (B151, `409 ECR-DOC-4092 documentExistsForTemplate`,
-   * `ProjectTemplateDto.singleDocumentPerProject`): прапорцевий шаблон із документом блокує Next (`singleBlocked` нижче),
-   * шаблон без прапорця сервер дозволяє вдруге — Next доступний, текст лише не запрошує «створити ще один».
-   * ⚠ Ключ під `['documents', …]`: створення інвалідує його разом із переліком.
+   * ✎ Pass2 item 4 (human pass 07.11, P3): repeated creation gave a second document without a word — the wizard
+   * WARNS, showing the existing document (`listDocuments`).
+   * ✎ B74 (human 24.11, live: "why do I see this and what for?"): a "year · object" project holds documents of SEVERAL
+   * templates (D-576), so "the project already has a document" on the Project step was noise — a document of another template says nothing
+   * about the new one. The warning is only about a document of the CHOSEN template of this project: the list is queried when
+   * the project template's `documentCount` > 0, and filtered by the template code (`templateCode`, B109).
+   * ⚠ "One document per project" is a TEMPLATE flag (B151, `409 ECR-DOC-4092 documentExistsForTemplate`,
+   * `ProjectTemplateDto.singleDocumentPerProject`): a flagged template with a document blocks Next (`singleBlocked` below),
+   * a template without the flag the server allows a second time — Next is available, the text just does not invite "create another".
+   * ⚠ The key is under `['documents', …]`: creation invalidates it together with the list.
    */
   const templateCode = templateRow?.templateCode ?? null;
   const existing = useQuery({
@@ -179,7 +179,7 @@ export function CreateDocumentModal({
       opened && projectId !== null && templateRow !== null && templateRow.singleDocumentPerProject && templateRow.documentCount > 0,
   });
 
-  // ✎ b74-no-advisory (людина 25.11): попередження лише для шаблону з прапором «один документ на проєкт»; без прапора — жодної плашки.
+  // ✎ b74-no-advisory (human 25.11): the warning is only for a template with the "one document per project" flag; without the flag — no banner at all.
   const existingDocs =
     templateRow !== null && templateRow.singleDocumentPerProject && templateRow.documentCount > 0 ? (existing.data?.items ?? []) : [];
   const firstExisting = existingDocs[0] ?? null;
@@ -193,7 +193,7 @@ export function CreateDocumentModal({
     enabled: opened && projectId !== null && templateId !== null,
   });
 
-  // ⚠ Те саме для відмови складу шаблону: прочитана тут — відстежується (див. `templatesError`).
+  // ⚠ Same for the template composition failure: read here, it is tracked (see `templatesError`).
   const templateError = template.error;
   const versionId = template.data?.templateVersionId ?? null;
   const available = template.data?.sheets ?? [];
@@ -205,20 +205,20 @@ export function CreateDocumentModal({
   const sheetLabel = (sheet: (typeof available)[number]): string =>
     `${localized(sheet.nameL10n) || sheet.code} (${sheet.code})`;
 
-  // ⛔ Директива «live-попередження про порушення SheetGroupRule»: не блокує — сервер
-  // лишається останньою лінією правди.
+  // ⛔ Directive "live warning about SheetGroupRule violations": does not block — the server
+  // stays the last line of truth.
   const violations = groupRuleViolations(template.data, sheets);
 
   /*
-   * ⛔ B145: одна постановка на відкриття майстра. Сервер дублі документів приймає (ключ видає сам), тож
-   * кожен зайвий `POST` — зайвий документ, а самого `create.isPending` для одного запиту мало:
-   *   - після відповіді сервера `onSuccess` виклику ще чекає перечитування переліку (`invalidateQueries`):
-   *     мутація вже не `isPending`, майстер ще ВІДКРИТИЙ, і активна «Create» слала другий `POST`;
-   *   - після `onClose` майстер ще ~200 мс у DOM (анімація закриття) — те саме;
-   *   - два кліки до першого перемальовування зайнятість кнопки не зупиняє зовсім.
-   * Тому — прапорець: ставиться кліком, знімається лише відмовою сервера (людина виправляє й повторює) і
-   * новим відкриттям. `created` тримає кнопку зайнятою від успіху до закриття: активна кнопка, що нічого
-   * не робить, — загадка.
+   * ⛔ B145: one submission per wizard opening. The server accepts duplicate documents (it issues the key itself), so
+   * every extra `POST` is an extra document, and `create.isPending` alone is not enough for a single request:
+   *   - after the server response the call's `onSuccess` still awaits the list refetch (`invalidateQueries`):
+   *     the mutation is no longer `isPending`, the wizard is still OPEN, and an active "Create" sent a second `POST`;
+   *   - after `onClose` the wizard stays ~200 ms in the DOM (closing animation) — the same;
+   *   - two clicks before the first re-render are not stopped by the button's busy state at all.
+   * So — a flag: set by the click, cleared only by a server failure (the person fixes and retries) and
+   * by a new opening. `created` keeps the button busy from success until close: an active button that does
+   * nothing is a puzzle.
    */
   const creating = useRef(false);
   const [created, setCreated] = useState(false);
@@ -231,21 +231,21 @@ export function CreateDocumentModal({
   }, [opened]);
 
   const create = useMutation({
-    // ⛔ N3-05: відмову показує майстер (банер у кроці Review через `api.fail` у per-call
-    // `onError`). Глобальна сітка (`queryClient.ts`) бачить лише `options.onError`/`meta.handled`,
-    // тож без прапорця додавала другий тост поверх банера.
+    // ⛔ N3-05: the failure is shown by the wizard (banner in the Review step via `api.fail` in the per-call
+    // `onError`). The global net (`queryClient.ts`) sees only `options.onError`/`meta.handled`,
+    // so without the flag it added a second toast on top of the banner.
     meta: { handled: true },
     mutationFn: () =>
       apiFetch<DocumentIdResponse>('/api/v1/documents', {
         method: 'POST',
         body: JSON.stringify({
           projectId: Number(projectId),
-          // ✎ B74 P4: документ — за ОБРАНИМ шаблоном проєкту (бізнес-ключ тоді несе код шаблону).
+          // ✎ B74 P4: the document is for the CHOSEN project template (the business key then carries the template code).
           templateId: Number(templateId),
           templateVersionId: Number(versionId),
           sheetDefIds: sheets,
 
-          // ⚠ Поле пропускається цілком, а не надсилається `undefined`
+          // ⚠ The field is omitted entirely, not sent as `undefined`
           // (`exactOptionalPropertyTypes`).
           ...(hasAnyText(name) ? { name } : {}),
         } satisfies CreateDocumentRequest),
@@ -253,15 +253,15 @@ export function CreateDocumentModal({
   });
 
   /*
-   * ⛔ Перелік проєктів збирався через `?? []`, тобто відмова сервера робила
-   * його порожнім і мовчала: людина читала його як «активних проєктів немає».
+   * ⛔ The project list was assembled via `?? []`, so a server failure made
+   * it empty and stayed silent: the person read it as "no active projects".
    */
   const sourceError = projects.error ?? null;
 
   /*
-   * ✎ Pass2 п. 5 (P3): Esc / ✕ / Cancel посеред майстра мовчки губили введене. Вибір живе тут, а не в `data`
-   * майстра (див. шапку), тож `Wizard` не бачить «незбереженого» — питання ставить сам майстер документа, коли є
-   * що втрачати (обраний проєкт, змінений склад аркушів або назва). Порожній майстер закривається одразу.
+   * ✎ Pass2 item 5 (P3): Esc / ✕ / Cancel in the middle of the wizard silently lost the input. The selection lives here, not in the wizard's `data`
+   * (see the header), so `Wizard` does not see "unsaved" — the question is asked by the document wizard itself when there is
+   * something to lose (chosen project, changed sheet composition or name). An empty wizard closes at once.
    */
   const hasInput = pickedProjectId !== null || pickedTemplateId !== null || pickedSheets !== null || hasAnyText(name);
   const [discarding, setDiscarding] = useState(false);
@@ -275,7 +275,7 @@ export function CreateDocumentModal({
     else onClose();
   };
 
-  /** Відкрити наявний документ замість створення ще одного (п. 4). */
+  /** Open the existing document instead of creating another one (item 4). */
   const openExisting = async (documentId: number): Promise<void> => {
     onClose();
     await navigate(
@@ -285,10 +285,10 @@ export function CreateDocumentModal({
   };
 
   /*
-   * ✎ B74 (24.11): шаблон «один документ на проєкт» (B151, `singleDocumentPerProject`) з документом у цьому проєкті —
-   * Next вимкнено, а дія кроку — «Open <ключ>»: сервер другий документ однаково відхилив би `409 ECR-DOC-4092`.
-   * Рахунок — `documentCount` шаблону проєкту (рахує й невидимі людині документи, як і сервер); невидимий документ —
-   * окремий текст без ключа (номер чужого документа не розкривається, як і в деталях 4092).
+   * ✎ B74 (24.11): a "one document per project" template (B151, `singleDocumentPerProject`) with a document in this project —
+   * Next is disabled, and the step's action is "Open <key>": the server would reject a second document anyway with `409 ECR-DOC-4092`.
+   * The count is the project template's `documentCount` (it also counts documents invisible to the person, like the server); an invisible document is
+   * a separate text without a key (another's document number is not disclosed, as in the 4092 details).
    */
   const limit = templateRow === null ? null : (templateRow.maxDocumentsPerProject ?? (templateRow.singleDocumentPerProject ? 1 : null));
   const singleBlocked = templateRow !== null && limit !== null && templateRow.documentCount >= limit;
@@ -327,7 +327,7 @@ export function CreateDocumentModal({
                   label: t('documents.createExistsShowAll'),
                   onClick: () => {
                     onClose();
-                    // Перелік документів — маршрут `/`; фільтр проєкту — `?projectId=` (`documentListFilters`).
+                    // The document list is route `/`; the project filter is `?projectId=` (`documentListFilters`).
                     void navigate(`/?projectId=${String(projectId)}`);
                   },
                   variant: 'subtle' as const,
@@ -355,14 +355,14 @@ export function CreateDocumentModal({
             label={t('documents.project')}
             placeholder={t('periods.pickProject')}
             required
-            // ⛔ Лише активні: у чернетці періоди закриті (`A7-25`).
+            // ⛔ Active only: in a draft the periods are closed (`A7-25`).
             data={activeProjects.map((project) => ({ value: String(project.id), label: project.code }))}
             value={projectId}
             onChange={(value) => {
               setProjectId(value);
 
-              // Шаблони й аркуші належать проєкту: залишений вибір від попереднього послав би
-              // на сервер ідентифікатори з чужої структури.
+              // Templates and sheets belong to the project: a selection left over from the previous one would send
+              // identifiers from another structure to the server.
               setPickedTemplateId(null);
               setPickedSheets(null);
             }}
@@ -378,11 +378,11 @@ export function CreateDocumentModal({
       ),
     },
     {
-      // ✎ B74 P4 (D-576): шаблон нового документа — лише шаблони обраного проєкту.
+      // ✎ B74 P4 (D-576): the new document's template — only templates of the chosen project.
       id: 'template',
       label: t('documents.template'),
       hint: t('documents.createTemplateStep'),
-      // ✎ B74: прапорцевий шаблон із документом — далі шляху немає, лише «Open <ключ>» у банері кроку.
+      // ✎ B74: a flagged template with a document — no way forward, only "Open <key>" in the step banner.
       canNext: () => templateId !== null && versionId !== null && !singleBlocked,
       render: () => (
         <Stack gap="xs">
@@ -406,15 +406,15 @@ export function CreateDocumentModal({
             onChange={(value) => {
               setPickedTemplateId(value);
 
-              // Аркуші належать шаблону: склад іншого шаблону з цього вибору не складеш.
+              // Sheets belong to the template: the composition of another template cannot be assembled from this selection.
               setPickedSheets(null);
             }}
           />
 
-          {/* ⚠ Відмова окремим банером: без нього «немає права», архівний шаблон (`ECR-TMPL-0409`) чи шаблон
-              поза проєктом (`ECR-DOC-0422`) виглядали б як шаблон без аркушів. */}
-          {/* ✎ fx-live-leftovers AC-1: архівний шаблон — людське пояснення без коду, ідентифікатора кореляції й «Retry»
-              (повтор не допоможе: шаблон не повернеться з архіву сам); решта відмов — як і була. */}
+          {/* ⚠ Failure in a separate banner: without it "no permission", an archived template (`ECR-TMPL-0409`) or a template
+              outside the project (`ECR-DOC-0422`) would look like a template without sheets. */}
+          {/* ✎ fx-live-leftovers AC-1: an archived template — a human explanation without code, correlation id and "Retry"
+              (retry will not help: the template will not return from the archive by itself); other failures — as they were. */}
           {templateError !== null && isTemplateArchivedRefusal(templateError) && (
             <Banner
               tone="warning"
@@ -439,7 +439,7 @@ export function CreateDocumentModal({
             />
           )}
 
-          {/* ✎ B74: «документ уже є» — лише про ОБРАНИЙ шаблон, тож і місце йому тут, а не на кроці Project. */}
+          {/* ✎ B74: "document already exists" — only about the CHOSEN template, so its place is here, not on the Project step. */}
           {existingBanner}
         </Stack>
       ),
@@ -464,8 +464,8 @@ export function CreateDocumentModal({
               label={sheetLabel(sheet)}
               checked={sheets.includes(sheet.id)}
               onChange={(event) => {
-                // ⛔ `checked` читається ОДРАЗУ: `event.currentTarget` React обнуляє після
-                // обробника, а апдейтер під `StrictMode` викликається двічі.
+                // ⛔ `checked` is read IMMEDIATELY: React nulls `event.currentTarget` after
+                // the handler, and the updater under `StrictMode` is called twice.
                 const checked = event.currentTarget.checked;
 
                 setPickedSheets(
@@ -491,8 +491,8 @@ export function CreateDocumentModal({
 
   const included = available.filter((sheet) => sheets.includes(sheet.id));
 
-  // ✎ P-1129-ACCESS (AC-7): сервер відмовив за лімітом — наявні документи, які людина бачить, відкриваються звідси. Читач
-  // режиму власника чужих не бачить і не рахує, тож `singleBlocked` його не спиняє: остаточне слово — сервера.
+  // ✎ P-1129-ACCESS (AC-7): the server refused because of the limit — existing documents the person can see are opened from here. A reader
+  // of owner mode sees and counts no foreign ones, so `singleBlocked` does not stop them: the final word is the server's.
   const limitLinks = limitRefusalDocuments(create.error);
 
   return (
@@ -522,7 +522,7 @@ export function CreateDocumentModal({
         <KeyValue
           items={[
             { label: t('documents.project'), value: projectCode },
-            // ✎ B74 P4 (D-576): шаблон — під власним підписом «Template»; версія — окремим рядком.
+            // ✎ B74 P4 (D-576): the template — under its own label "Template"; the version — a separate row.
             {
               label: t('documents.template'),
               value: template.data === undefined ? null : template.data.templateCode,
@@ -545,14 +545,14 @@ export function CreateDocumentModal({
         />
         </Stack>
       )}
-      // ✎ Pass2 п. 4 / ✎ B74: підсумок перед створенням теж каже, що документ ОБРАНОГО шаблону в проєкті вже є.
+      // ✎ Pass2 item 4 / ✎ B74: the summary before creation also says that a document of the CHOSEN template already exists in the project.
       reviewText={
         firstExisting === null
           ? t('documents.createReviewText')
           : `${t('documents.createReviewText')} ${t('documents.createExistsReview', { key: firstExisting.businessKey })}`
       }
       onApply={(_data, api) => {
-        // ⛔ B145: одна постановка на відкриття (див. `creating` вище).
+        // ⛔ B145: one submission per opening (see `creating` above).
         if (creating.current) return;
         creating.current = true;
 
@@ -561,23 +561,23 @@ export function CreateDocumentModal({
             setCreated(true);
             await queryClient.invalidateQueries({ queryKey: ['documents'] });
 
-            // ⚠ Не `api.close()`: це той самий `onClose` майстра, тобто `requestClose` з питанням «Discard?» —
-            // після створення втрачати нічого.
+            // ⚠ Not `api.close()`: that is the wizard's same `onClose`, i.e. `requestClose` with the "Discard?" question —
+            // after creation there is nothing to lose.
             onClose();
             showDone(t('documents.created'));
 
-            // Одразу відкриваємо документ: інакше людина шукає його в переліку за
-            // бізнес-ключем, якого ще не бачила.
-            // ✎ Period clarity: документ — на весь рік; відкривається на місяці, обраному в переліку, а без
-            // нього — на поточному (`DocumentPage`).
+            // Open the document at once: otherwise the person looks for it in the list by
+            // a business key they have not seen yet.
+            // ✎ Period clarity: the document is for the whole year; it opens on the month chosen in the list, and without
+            // one — on the current month (`DocumentPage`).
             await navigate(
               `/documents/${result.documentId}` +
                 (preferredPeriodKey === null ? '' : `?periodKey=${String(preferredPeriodKey)}`),
             );
           },
 
-          // ⚠ Відмова (порушення складу, 403, 409) — банером у кроці Review, без втрати
-          // введеного: «Back» веде до аркушів, де її можна виправити.
+          // ⚠ A failure (composition violation, 403, 409) — a banner in the Review step, without losing
+          // the input: "Back" leads to the sheets where it can be fixed.
           onError: (error) => {
             creating.current = false;
             const shown = problemText(error);
@@ -586,13 +586,13 @@ export function CreateDocumentModal({
         });
       }}
       onClose={requestClose}
-      // ⚠ `dirty` майстра тут ніколи не стає `true` (вибір живе в цьому компоненті, `update` не викликається),
-      // тож питання «Discard?» ставить `requestClose` вище (✎ Pass2 п. 5), а не цей колбек.
+      // ⚠ The wizard's `dirty` never becomes `true` here (the selection lives in this component, `update` is not called),
+      // so the "Discard?" question is asked by `requestClose` above (✎ Pass2 item 5), not by this callback.
       onExitUnsaved={() => true}
     />
 
-    {/* ✎ Pass2 п. 5: підтвердження всередині сторінки (не `window.confirm`) — той самий `ConfirmModal`, що в
-        `BindingWizard`/`AddTableWizard`. «Keep editing» лишає майстер із введеним. */}
+    {/* ✎ Pass2 item 5: in-page confirmation (not `window.confirm`) — the same `ConfirmModal` as in
+        `BindingWizard`/`AddTableWizard`. "Keep editing" keeps the wizard with the input. */}
     <ConfirmModal
       opened={opened && discarding}
       title={t('documents.createDiscardTitle')}
@@ -610,8 +610,8 @@ export function CreateDocumentModal({
 }
 
 /**
- * Документи з відмови за лімітом шаблону (`409 ECR-DOC-4092`): `existingDocumentIds` (ліміт > 1) або `existingDocumentId`
- * (один на проєкт, B151) — сервер називає лише видимі людині. `null` — це не відмова за лімітом.
+ * Documents from the template limit failure (`409 ECR-DOC-4092`): `existingDocumentIds` (limit > 1) or `existingDocumentId`
+ * (one per project, B151) — the server names only those visible to the person. `null` — this is not a limit failure.
  */
 export function limitRefusalDocuments(error: unknown): readonly number[] | null {
   if (!(error instanceof EcrApiError) || error.problem.errorCode !== 'ECR-DOC-4092') return null;

@@ -5,9 +5,9 @@ import { ConfirmModal } from '@/shared/ui/ConfirmModal';
 import { pickName } from './names';
 
 /**
- * Підтвердження «Delete permit type» (Permits, PM-08c): видаляється лише НІКОЛИ не опублікований
- * тип. Опублікований сервер відхиляє `409 ECR-PRM-4094`, тож діалог не пропонує приреченого
- * підтвердження: кнопка вимкнена, причина написана.
+ * Confirmation "Delete permit type" (Permits, PM-08c): only a type that was NEVER published
+ * is deleted. The server rejects a published one with `409 ECR-PRM-4094`, so the dialog does not offer a doomed
+ * confirmation: the button is disabled, the reason is written.
  */
 export interface DeleteTypeConfirmProps {
   readonly opened: boolean;
