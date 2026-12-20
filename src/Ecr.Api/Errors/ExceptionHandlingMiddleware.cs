@@ -11,22 +11,22 @@ using Microsoft.AspNetCore.Mvc;
 namespace Ecr.Api.Errors;
 
 /// <summary>
-/// Перетворює винятки на <see cref="EcrProblemDetails"/>.
+/// Turns exceptions into <see cref="EcrProblemDetails"/>.
 /// </summary>
 /// <remarks>
-/// Клієнт має розрізняти причини **за кодом**, а не парсити текст: саме тому
-/// код стабільний, а повідомлення локалізоване і може змінюватися.
+/// The client must distinguish causes **by code**, not parse text: that is why
+/// the code is stable, while the message is localized and may change.
 /// </remarks>
 public sealed partial class ExceptionHandlingMiddleware(
     RequestDelegate next, ILogger<ExceptionHandlingMiddleware> logger)
 {
     private const string ProblemJson = "application/problem+json";
 
-    /// <summary>Налаштування серіалізації, спільні на весь застосунок.</summary>
+    /// <summary>Serialization settings shared across the whole application.</summary>
     /// <remarks>
-    /// <see cref="JsonSerializerOptions"/> кешує метадані типів усередині
-    /// себе. Створювати його на кожну помилку означає щоразу будувати цей кеш
-    /// наново — а помилки трапляються саме тоді, коли система під навантаженням.
+    /// <see cref="JsonSerializerOptions"/> caches type metadata inside
+    /// itself. Creating it for every error means rebuilding this cache
+    /// every time — and errors happen exactly when the system is under load.
     /// </remarks>
     private static readonly JsonSerializerOptions SerializerOptions = new(JsonSerializerDefaults.Web);
 
@@ -49,7 +49,7 @@ public sealed partial class ExceptionHandlingMiddleware(
         Message = "Client dropped the connection mid-request; the exception after the abort is not a server failure. CorrelationId={CorrelationId}")]
     private partial void LogClientGone(Exception exception, string correlationId);
 
-    /// <summary>Обробляє запит.</summary>
+    /// <summary>Handles the request.</summary>
     public async Task InvokeAsync(HttpContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -60,23 +60,23 @@ public sealed partial class ExceptionHandlingMiddleware(
         }
         catch (Exception ex) when (context.RequestAborted.IsCancellationRequested && ex is not AccessDeniedException)
         {
-            // Клієнт відвалився. Тіла відповіді ніхто не прочитає, а новий код
-            // помилки заради цього заводити не можна: кожен код каталогу
-            // звіряється з `02-contracts.md` §7 в обидва боки, і код, якого
-            // ніхто не побачить, лишився б там назавжди як мертвий рядок.
+            // The client dropped off. Nobody will read the response body, and a new error
+            // code must not be created for this: every catalog code
+            // is checked against `02-contracts.md` §7 in both directions, and a code that
+            // nobody would see would stay there forever as a dead row.
             //
-            // ⛔ R5-E1/E1-03: фільтр — на ОБІРВАНИЙ ЗАПИТ, а не на тип винятку. SqlClient на скасуванні
-            // кидає `SqlException` «Operation cancelled by user», а не OCE (те саме визнають
-            // `JobWorker`, `SqlDistributedLock`) — і обрив клієнта посеред SQL ішов у 500 з Error.
-            // Не-OCE лишає слід (Information зі стеком), але не як «необроблена помилка».
-            // Відмова в доступі йде звичайним шляхом: слід у журналі безпеки (ФВ-5.24) не залежить від клієнта.
+            // ⛔ R5-E1/E1-03: the filter is on an ABORTED REQUEST, not on the exception type. On cancellation SqlClient
+            // throws a `SqlException` "Operation cancelled by user", not an OCE (as `JobWorker` and
+            // `SqlDistributedLock` also acknowledge) — and a client abort in the middle of SQL went to a 500 with Error.
+            // A non-OCE leaves a trace (Information with a stack), but not as an "unhandled error".
+            // An access denial goes the usual way: the trace in the security journal (FR-5.24) does not depend on the client.
             if (ex is not OperationCanceledException)
             {
                 var correlationId = CorrelationIdOf(context);
                 LogClientGone(ex, correlationId);
             }
 
-            // ⛔ Після старту відповіді сеттер `StatusCode` у Kestrel кидає `InvalidOperationException`.
+            // ⛔ After the response has started, the `StatusCode` setter in Kestrel throws `InvalidOperationException`.
             if (!context.Response.HasStarted)
             {
                 context.Response.StatusCode = StatusCodes.Status499ClientClosedRequest;
@@ -99,7 +99,7 @@ public sealed partial class ExceptionHandlingMiddleware(
 
         var (status, code, message, details) = Map(exception);
 
-        // ФВ-12.7: ecr.conflict.count — один раз на запит (сюди доходить вже фінальний виняток).
+        // FR-12.7: ecr.conflict.count — once per request (the final exception has already arrived here).
         if (exception is ConcurrencyConflictException)
         {
             context.RequestServices.GetService<Observability.EcrMetrics>()?.RecordConflict();
@@ -107,16 +107,16 @@ public sealed partial class ExceptionHandlingMiddleware(
 
         if (status == StatusCodes.Status503ServiceUnavailable && IsTransientDatabaseFailure(exception))
         {
-            // ⛔ RC19 P3-2: тимчасова зайнятість БД (тайм-аут команди -2, 1205 після повторів, обрив з'єднання) —
-            // це «спробуйте за мить», яку клієнт уже отримав 503 + Retry-After, а не необроблений виняток: рівень
-            // Error слугував хибним сигналом дефекту коду. Стек лишається (Warning) — за ним шукають причину.
+            // ⛔ RC19 P3-2: temporary DB busyness (command timeout -2, 1205 after retries, connection drop) —
+            // this is a "try in a moment" that the client already received as 503 + Retry-After, not an unhandled exception: the
+            // Error level served as a false signal of a code defect. The stack stays (Warning) — the cause is looked for in it.
             LogDatabaseBusy(exception, code, correlationId);
             context.RequestServices?.GetService<Observability.EcrMetrics>()?.RecordDatabaseBusy(DatabaseBusyKind(exception));
         }
         else if (status >= StatusCodes.Status500InternalServerError)
         {
-            // Стек іде В ЛОГ, і тільки туди. Клієнт отримує CorrelationId —
-            // цього досить, щоб знайти цей самий запис.
+            // The stack goes TO THE LOG, and only there. The client gets a CorrelationId —
+            // that is enough to find this very entry.
             LogUnhandled(exception, correlationId);
         }
         else
@@ -124,8 +124,8 @@ public sealed partial class ExceptionHandlingMiddleware(
             LogRejected(code, status, correlationId);
         }
 
-        // ФВ-5.24: відмова в доступі лишає слід у журналі безпеки. ⛔ Після відповіді
-        // нічого не залежить від запису: збій журналу — це лог, а не інший статус.
+        // FR-5.24: an access denial leaves a trace in the security journal. ⛔ After the response
+        // nothing depends on the write: a journal failure is a log matter, not a different status.
         if (status == StatusCodes.Status403Forbidden && exception is AccessDeniedException denied)
         {
             await RecordDenialAsync(context, denied, correlationId).ConfigureAwait(false);
@@ -133,24 +133,24 @@ public sealed partial class ExceptionHandlingMiddleware(
 
         if (context.Response.HasStarted)
         {
-            // Відповідь уже пішла — переписати її неможливо. Мовчки це
-            // проковтнути гірше, ніж лишити слід у журналі.
+            // The response has already gone — it cannot be rewritten. Silently
+            // swallowing this is worse than leaving a trace in the journal.
             //
-            // ⛔ R5-E1/E1-02: і завершувати конвеєр нормально НЕ можна: Kestrel тоді чесно закриває
-            // chunked-тіло, і потоковий CSV (`AuditController.ExportStructure`) доходить ОБРІЗАНИМ,
-            // але зі статусом 200 — клієнт приймає неповний експорт за цілий. `Abort` рве з'єднання
-            // (RST/без кінцевого chunk), і клієнт бачить збій передачі, а не «успіх».
+            // ⛔ R5-E1/E1-02: and completing the pipeline normally is NOT allowed either: Kestrel then honestly closes
+            // the chunked body, and a streamed CSV (`AuditController.ExportStructure`) arrives TRUNCATED
+            // but with status 200 — the client takes an incomplete export for a whole one. `Abort` tears the connection
+            // (RST/no final chunk), and the client sees a transfer failure, not "success".
             LogTooLate(correlationId);
             context.Abort();
             return;
         }
 
-        // ⛔ X5-02: каталог читається ОДИН раз на відповідь (раніше — двічі: заголовок і подробиця,
-        // кожне — нове з'єднання і `SELECT Revision`). А для тимчасового збою БД — жодного разу:
-        // каталог живе в тій самій БД, і похід по нього на 503 `databaseBusy` чекав `Connect Timeout`
-        // двічі (до ~30 с), забирав з'єднання з уже вичерпаного пулу і все одно повертав код замість
-        // заголовка та українське речення. Тоді йде код і `messageKey` без подробиці, а текст
-        // мовою користувача бере клієнт зі свого каталогу (`problemText`).
+        // ⛔ X5-02: the catalog is read ONCE per response (previously twice: title and detail,
+        // each a new connection and `SELECT Revision`). And for a temporary DB failure — not at all:
+        // the catalog lives in the same DB, and going to it on a 503 `databaseBusy` waited for `Connect Timeout`
+        // twice (up to ~30 s), took connections from an already exhausted pool and still returned the code instead of
+        // the title and a Ukrainian sentence. Then the code and `messageKey` go without a detail, and the text
+        // in the user's language is taken by the client from its own catalog (`problemText`).
         var strings = new CatalogOnce(
             context, skip: status == StatusCodes.Status503ServiceUnavailable && IsTransientDatabaseFailure(exception));
 
@@ -166,23 +166,23 @@ public sealed partial class ExceptionHandlingMiddleware(
             Extensions2 = details,
         };
 
-        // Розширення дублюються в стандартний словник ProblemDetails: саме
-        // його бачить клієнт у JSON, окреме поле Extensions2 потрібне лише
-        // для типізованого доступу з коду.
+        // Extensions are duplicated into the standard ProblemDetails dictionary: that is
+        // what the client sees in the JSON, the separate Extensions2 field is needed only
+        // for typed access from code.
         problem.Extensions["errorCode"] = code;
         problem.Extensions["correlationId"] = correlationId;
         if (details is not null)
         {
             foreach (var (key, value) in details)
             {
-                // ⛔ B-06 (UX-прохід, четвертий раунд): зарезервоване ім'я
-                // `problem+json` у подробицях НЕ копіюється. Розширення
-                // серіалізуються поруч зі стандартними членами, тож
-                // `["detail"] = …` давав ДВА ключі `detail` в одному об'єкті —
-                // і `JSON.parse` клієнта брав ОСТАННІЙ: сире українське речення
-                // обробника (або `null`) замість уже локалізованого. Так само
-                // `errorCode`/`correlationId` з подробиць тихо переписали б
-                // справжні.
+                // ⛔ B-06 (UX pass, fourth round): the reserved name
+                // `problem+json` is NOT copied from the details. Extensions
+                // are serialized next to the standard members, so
+                // `["detail"] = …` gave TWO `detail` keys in one object —
+                // and the client's `JSON.parse` took the LAST one: the raw Ukrainian sentence
+                // of the handler (or `null`) instead of the already localized one. Likewise
+                // `errorCode`/`correlationId` from the details would quietly overwrite the
+                // real ones.
                 if (ReservedMembers.Contains(key))
                 {
                     continue;
@@ -192,14 +192,14 @@ public sealed partial class ExceptionHandlingMiddleware(
             }
         }
 
-        // ⛔ `Response.Clear()` стирає ВСІ заголовки, включно з `Set-Cookie`,
-        // який міг лишити обробник ВИЩЕ по конвеєру перед тим, як кинути
-        // виняток (наприклад, `SecurityStampMiddleware.SignOutAsync` при
-        // відкликаній ролі). Без збереження цього заголовка клієнт носив би
-        // мертву cookie до кінця її строку — і отримував 401 на КОЖЕН запит,
-        // разом з публічними (`GET /ui-strings`) і навіть на сам `/logout`,
-        // без жодного способу вийти з цього стану інакше, ніж вручну стерти
-        // cookie в браузері.
+        // ⛔ `Response.Clear()` erases ALL headers, including `Set-Cookie`,
+        // which a handler HIGHER in the pipeline may have left before throwing
+        // the exception (for example, `SecurityStampMiddleware.SignOutAsync` for
+        // a revoked role). Without preserving this header the client would carry
+        // a dead cookie until its expiry — and get 401 on EVERY request,
+        // including public ones (`GET /ui-strings`) and even on `/logout` itself,
+        // with no way out of this state other than manually erasing the
+        // cookie in the browser.
         var setCookie = context.Response.Headers.SetCookie;
 
         context.Response.Clear();
@@ -210,7 +210,7 @@ public sealed partial class ExceptionHandlingMiddleware(
             context.Response.Headers.SetCookie = setCookie;
         }
 
-        // ⛔ R5-E1/E1-04: 503 тимчасового збою БД каже клієнтові, коли повторити.
+        // ⛔ R5-E1/E1-04: the 503 of a temporary DB failure tells the client when to retry.
         if (status == StatusCodes.Status503ServiceUnavailable && IsTransientDatabaseFailure(exception))
         {
             context.Response.Headers.RetryAfter =
@@ -224,12 +224,12 @@ public sealed partial class ExceptionHandlingMiddleware(
             context.RequestAborted).ConfigureAwait(false);
     }
 
-    /// <summary>Передає відмову журналу безпеки; нічого не кидає (ФВ-5.24).</summary>
+    /// <summary>Passes an access denial to the security journal; throws nothing (FR-5.24).</summary>
     /// <remarks>
-    /// ⚠ Службу беремо з <c>RequestServices</c>, а не з конструктора: тести
-    /// створюють цей middleware напряму з двома аргументами, а без реєстрації
-    /// (<c>GetService</c> → <c>null</c>) відмова просто не журналюється.
-    /// Сама служба теж не кидає — другий <c>catch</c> лише страхує від підміненої.
+    /// ⚠ The service is taken from <c>RequestServices</c>, not from the constructor: tests
+    /// create this middleware directly with two arguments, and without registration
+    /// (<c>GetService</c> → <c>null</c>) the denial is simply not journaled.
+    /// The service itself does not throw either — the second <c>catch</c> only insures against a substituted one.
     /// </remarks>
     private async Task RecordDenialAsync(HttpContext context, AccessDeniedException denied, string correlationId)
     {
@@ -238,12 +238,12 @@ public sealed partial class ExceptionHandlingMiddleware(
             var auditor = context.RequestServices?.GetService<Ecr.Api.Security.IAccessDenialAuditor>();
             if (auditor is not null)
             {
-                // `None`, а не `RequestAborted`: клієнт, що пішов, не скасовує факту відмови.
-                // Час запису обмежує сама служба.
+                // `None`, not `RequestAborted`: a client that left does not cancel the fact of the denial.
+                // The write time is bounded by the service itself.
                 await auditor.RecordAsync(context, denied, CancellationToken.None).ConfigureAwait(false);
             }
         }
-#pragma warning disable CA1031 // Причина — у <remarks>: журнал відмов не змінює відповідь.
+#pragma warning disable CA1031 // The reason is in <remarks>: the denial journal does not change the response.
         catch (Exception ex)
 #pragma warning restore CA1031
         {
@@ -256,33 +256,33 @@ public sealed partial class ExceptionHandlingMiddleware(
     private partial void LogDenialAuditFailed(Exception exception, string correlationId);
 
     /// <summary>
-    /// Заголовок відповіді: текст із каталогу за ключем <c>err.&lt;код&gt;</c>,
-    /// інакше сам код (ФВ-14.9a, <c>D-111</c>).
+    /// Response title: text from the catalog by the key <c>err.&lt;code&gt;</c>,
+    /// otherwise the code itself (FR-14.9a, <c>D-111</c>).
     /// </summary>
     /// <remarks>
-    /// ⛔ Механізм локалізації один, не два. ФВ-14.9a каже прямо: повідомлення
-    /// каталогу помилок — це записи того самого <c>sys.UiString</c> із
-    /// префіксом <c>err.</c>, і <b>резолвить їх сервер</b>. Обидві половини
-    /// механізму вже існували — п'ять ключів <c>err.ECR-…</c> у seed і
-    /// <c>UiStringResolver.ResolveError</c>, — і не була написана рівно одна
-    /// сполучна ланка: ця. Тому ключі не читав НІХТО, а заголовком помилки
-    /// їхав сам код: користувач бачив «ECR-AUTH-0423» замість «обліковий запис
-    /// заблоковано», причому будь-якою мовою однаково.
+    /// ⛔ There is one localization mechanism, not two. FR-14.9a says it directly: error catalog
+    /// messages are records of the same <c>sys.UiString</c> with the
+    /// prefix <c>err.</c>, and <b>the server resolves them</b>. Both halves of the
+    /// mechanism already existed — five <c>err.ECR-…</c> keys in the seed and
+    /// <c>UiStringResolver.ResolveError</c> — and exactly one connecting link was not written:
+    /// this one. So NOBODY read the keys, and the error title carried
+    /// the code itself: the user saw "ECR-AUTH-0423" instead of "account
+    /// is locked", the same in any language.
     ///
-    /// ⚠ Замінюється <c>Title</c>, а не <c>Detail</c>. <c>Detail</c> несе
-    /// конкретику сервера («Проєкт 42 не знайдено») — саме її забороняє
-    /// втратити <c>07-checkpoints</c> Етап 6 («щось пішло не так» заборонено).
-    /// Каталог дає постійний текст на код, і разом вони читаються як заголовок
-    /// плюс подробиця.
+    /// ⚠ <c>Title</c> is replaced, not <c>Detail</c>. <c>Detail</c> carries the server
+    /// specifics ("Project 42 not found") — which <c>07-checkpoints</c> Stage 6
+    /// forbids losing ("something went wrong" is forbidden).
+    /// The catalog gives a constant text per code, and together they read as a title
+    /// plus a detail.
     ///
-    /// ⚠ Ключа немає — повертається сам код, а не рядок «err.ECR-…»:
-    /// <c>ResolveError</c> підставляє ключ, і показати його користувачеві було
-    /// б гірше за код, який принаймні названий у контракті.
+    /// ⚠ No key — the code itself is returned, not the string "err.ECR-…":
+    /// <c>ResolveError</c> substitutes the key, and showing it to the user would be
+    /// worse than a code that is at least named in the contract.
     ///
-    /// ⛔ Будь-який збій каталогу ковтається. Це обробник ПОМИЛОК: якщо база
-    /// недоступна (а 500 масово трапляються саме тоді), похід за перекладом
-    /// кине вдруге — уже поза <c>try</c> конвеєра, і клієнт замість
-    /// <c>problem+json</c> отримав би обірване з'єднання.
+    /// ⛔ Any catalog failure is swallowed. This is an ERROR handler: if the database
+    /// is unavailable (and 500s occur en masse exactly then), going for a translation
+    /// would throw a second time — already outside the pipeline's <c>try</c>, and the client would receive
+    /// a dropped connection instead of <c>problem+json</c>.
     /// </remarks>
     private static async Task<string> LocalizedTitleAsync(
         CatalogOnce catalog, string code, IReadOnlyDictionary<string, object?>? details = null)
@@ -296,9 +296,9 @@ public sealed partial class ExceptionHandlingMiddleware(
                 return code;
             }
 
-            // ⛔ T3-07: один код (`ECR-TMPL-0409`) покриває різні стани («версію опубліковано», «код
-            // зв'язку зайнятий»), і спільний заголовок по коду брехав для другого. Кидок може мати
-            // власний заголовок: ключ `<messageKey>.title` (необов'язковий) бере верх над `err.<код>`.
+            // ⛔ T3-07: one code (`ECR-TMPL-0409`) covers different states ("version published", "link
+            // code taken"), and the shared per-code title lied for the second. A throw may carry
+            // its own title: the key `<messageKey>.title` (optional) takes precedence over `err.<code>`.
             if (details is not null
                 && details.TryGetValue(MessageKeyDetailName, out var keyValue)
                 && keyValue is string messageKey)
@@ -317,7 +317,7 @@ public sealed partial class ExceptionHandlingMiddleware(
                 ? code
                 : text;
         }
-#pragma warning disable CA1031 // Причина — у ⛔ вище: помилка в обробнику помилок не має права дійти до клієнта.
+#pragma warning disable CA1031 // The reason is in ⛔ above: an error in the error handler must not reach the client.
         catch (Exception)
 #pragma warning restore CA1031
         {
@@ -325,20 +325,20 @@ public sealed partial class ExceptionHandlingMiddleware(
         }
     }
 
-    /// <summary>Каталог рядків мовою запиту — прочитаний не більше ОДНОГО разу на відповідь (X5-02).</summary>
+    /// <summary>Strings catalog in the request language — read at most ONCE per response (X5-02).</summary>
     /// <remarks>
-    /// <c>null</c> — каталогу немає: служби не зареєстровано (тести конвеєра), читання впало
-    /// або читати не можна взагалі (<c>skip</c>: тимчасовий збій БД). Два останні випадки —
-    /// <see cref="Unavailable"/>: подробицю з ключем тоді локалізує клієнт.
+    /// <c>null</c> — there is no catalog: services not registered (pipeline tests), the read failed
+    /// or reading is not allowed at all (<c>skip</c>: temporary DB failure). The last two cases are
+    /// <see cref="Unavailable"/>: the detail with a key is then localized by the client.
     /// </remarks>
     private sealed class CatalogOnce(HttpContext context, bool skip)
     {
         private Task<UiStringCatalog?>? _load;
 
-        /// <summary>Каталог мав бути, але його не прочитано (збій БД або читання).</summary>
+        /// <summary>The catalog should have existed but was not read (DB or read failure).</summary>
         public bool Unavailable { get; private set; } = skip;
 
-        /// <summary>Каталог або <c>null</c>; не кидає.</summary>
+        /// <summary>The catalog or <c>null</c>; does not throw.</summary>
         internal Task<UiStringCatalog?> GetAsync() => _load ??= LoadAsync();
 
         private async Task<UiStringCatalog?> LoadAsync()
@@ -360,7 +360,7 @@ public sealed partial class ExceptionHandlingMiddleware(
 
                 return await catalog.GetAsync(currentUser.Language, context.RequestAborted).ConfigureAwait(false);
             }
-#pragma warning disable CA1031 // Причина — у ⛔ LocalizedTitleAsync: помилка в обробнику помилок не має права дійти до клієнта.
+#pragma warning disable CA1031 // The reason is in ⛔ LocalizedTitleAsync: an error in the error handler must not reach the client.
             catch (Exception)
 #pragma warning restore CA1031
             {
@@ -370,32 +370,32 @@ public sealed partial class ExceptionHandlingMiddleware(
         }
     }
 
-    /// <summary>Ключ каталогу для підпису «Потрібне право» перед кодом права.</summary>
+    /// <summary>Catalog key for the "Permission required" label before the permission code.</summary>
     private const string RequiresPermissionKey = "err.ECR-AUTH-0403.requiresPermission";
 
-    /// <summary>Ключ у <c>Details</c>, що позначає узагальнений шлях локалізації (нижче).</summary>
+    /// <summary>Key in <c>Details</c> marking the generalized localization path (below).</summary>
     private const string MessageKeyDetailName = "messageKey";
 
     /// <summary>
-    /// Клієнтська <c>Detail</c>: здебільшого — те саме `message`, яке вже
-    /// написане людською мовою прямо в обробнику. Виняток — винятки, що
-    /// несуть СТРУКТУРОВАНУ подробицю замість готового речення — для них
-    /// речення будується тут із каталогу, тим самим механізмом, що й
-    /// <see cref="LocalizedTitleAsync"/> для заголовка. Два незалежних шляхи:
-    /// (1) узагальнений — БУДЬ-ЯКИЙ виняток із <c>Details["messageKey"]</c>
-    /// (`Q-30x`: домени, що не мають доступу до каталогу — насамперед
-    /// `Ecr.Domain`, напр. <c>EcrCode.Create</c> — несуть ключ і сирі
-    /// підстановки, а не готове речення); (2) `ECR-AUTH-0403` — старший,
-    /// точковий шлях (`Q-242`/`Q-300`), лишений без змін, щоб не чіпати вже
-    /// доведений код.
+    /// Client <c>Detail</c>: mostly the same `message`, which is already
+    /// written in human language right in the handler. The exceptions are exceptions that
+    /// carry a STRUCTURED detail instead of a ready sentence — for them
+    /// the sentence is built here from the catalog, by the same mechanism as
+    /// <see cref="LocalizedTitleAsync"/> for the title. Two independent paths:
+    /// (1) the generalized one — ANY exception with <c>Details["messageKey"]</c>
+    /// (`Q-30x`: domains that have no access to the catalog — primarily
+    /// `Ecr.Domain`, e.g. <c>EcrCode.Create</c> — carry a key and raw
+    /// substitutions, not a ready sentence); (2) `ECR-AUTH-0403` — the older,
+    /// point path (`Q-242`/`Q-300`), left unchanged so as not to touch already
+    /// proven code.
     /// </summary>
     /// <remarks>
-    /// ⛔ Без цього подробиця доїжджала клієнту сирим українським реченням
-    /// незалежно від мови інтерфейсу користувача — текст, написаний
-    /// розробником обробника для СЕРВЕРНОГО боку, а не для показу (виявлено
-    /// реальним входом у застосунок під час аудиту, не прогоном тестів:
-    /// `Title` уже читався каталогом за `D-95`, а `Detail` поруч — ні, і
-    /// речення виходило двомовним).
+    /// ⛔ Without this the detail reached the client as a raw Ukrainian sentence
+    /// regardless of the user's interface language — text written by the
+    /// handler's developer for the SERVER side, not for display (found by
+    /// a real login into the application during an audit, not by a test run:
+    /// `Title` was already read from the catalog per `D-95`, while `Detail` next to it was not, and
+    /// the sentence came out bilingual).
     /// </remarks>
     private static async Task<string?> LocalizedDetailAsync(
         CatalogOnce catalog, string code, string message, IReadOnlyDictionary<string, object?>? details)
@@ -426,13 +426,13 @@ public sealed partial class ExceptionHandlingMiddleware(
 
             var label = UiStringResolver.Resolve(strings, RequiresPermissionKey);
 
-            // Ключа немає в каталозі — краще сире (українське) речення, ніж
-            // сам ключ, конкатенований із кодом права.
+            // No key in the catalog — a raw (Ukrainian) sentence is better than
+            // the key itself concatenated with the permission code.
             return string.Equals(label, RequiresPermissionKey, StringComparison.Ordinal)
                 ? message
                 : $"{label} {permission}";
         }
-#pragma warning disable CA1031 // Причина — та сама, що й у LocalizedTitleAsync: обробник помилок не падає вдруге.
+#pragma warning disable CA1031 // The reason is the same as in LocalizedTitleAsync: the error handler does not fail a second time.
         catch (Exception)
 #pragma warning restore CA1031
         {
@@ -441,19 +441,19 @@ public sealed partial class ExceptionHandlingMiddleware(
     }
 
     /// <summary>
-    /// Узагальнений шлях (`Q-30x`): резолвить <paramref name="messageKey"/> із
-    /// каталогу й підставляє в нього решту <paramref name="details"/> як
-    /// <c>{ім'я}</c>-плейсхолдери (<see cref="UiStringResolver.Format"/>, той
-    /// самий синтаксис, що й клієнтський <c>t()</c>). Дозволяє БУДЬ-ЯКОМУ
-    /// винятку — насамперед <c>DomainException</c> із <c>Ecr.Domain</c>, де
-    /// каталогу взагалі нема, — дійти до клієнта локалізованим без власного
-    /// точкового арму в цьому файлі на кожен новий код.
+    /// Generalized path (`Q-30x`): resolves <paramref name="messageKey"/> from
+    /// the catalog and substitutes the rest of <paramref name="details"/> into it as
+    /// <c>{name}</c> placeholders (<see cref="UiStringResolver.Format"/>, the same
+    /// syntax as the client's <c>t()</c>). Lets ANY
+    /// exception — primarily <c>DomainException</c> from <c>Ecr.Domain</c>, where there is no
+    /// catalog at all — reach the client localized without its own
+    /// dedicated arm in this file for every new code.
     /// </summary>
     /// <remarks>
-    /// ⛔ X5-02: каталог недоступний (збій читання або тимчасовий збій БД) — подробиці НЕМАЄ
-    /// (<c>null</c>), а не українського речення розробника: <c>messageKey</c> у відповіді каже
-    /// клієнтові, що подробиця «каталожна», і він показав би її як є. Без подробиці клієнт бере
-    /// текст за тим самим ключем зі свого каталогу (<c>problemText</c>).
+    /// ⛔ X5-02: the catalog is unavailable (read failure or temporary DB failure) — there is NO detail
+    /// (<c>null</c>), rather than the developer's Ukrainian sentence: <c>messageKey</c> in the response tells
+    /// the client that the detail is "catalog-based", and it would show it as is. Without a detail the client takes
+    /// the text by the same key from its own catalog (<c>problemText</c>).
     /// </remarks>
     private static async Task<string?> ResolveGenericMessageAsync(
         CatalogOnce catalog, string message, string messageKey, IReadOnlyDictionary<string, object?> details)
@@ -469,18 +469,18 @@ public sealed partial class ExceptionHandlingMiddleware(
 
             var template = UiStringResolver.Resolve(strings, messageKey);
 
-            // Ключа немає в каталозі — краще сире (написане розробником)
-            // речення, ніж сам ключ показаний користувачу як текст.
+            // No key in the catalog — a raw (developer-written)
+            // sentence is better than the key itself shown to the user as text.
             if (string.Equals(template, messageKey, StringComparison.Ordinal))
             {
                 return message;
             }
 
-            // ⛔ Не лише `string`: число в подробицях (`["maxLength"] = 64`) інакше лишало
-            // користувачу `{maxLength}` фігурними дужками (клас `D1`).
+            // ⛔ Not only `string`: a number in the details (`["maxLength"] = 64`) would otherwise leave
+            // the user with `{maxLength}` in curly braces (class `D1`).
             return UiStringResolver.Format(
                 template,
-                // ✎ integ-row-label-messages: службовий ключ рядка (GUID) у текст не потрапляє.
+                // ✎ integ-row-label-messages: the row's service key (GUID) does not get into the text.
                 RowKeyText.Humanize(
                     UiStringResolver.WithLocalizedPeriods(
                         strings,
@@ -493,7 +493,7 @@ public sealed partial class ExceptionHandlingMiddleware(
                     strings.LanguageCode,
                     strings));
         }
-#pragma warning disable CA1031 // Причина — та сама, що й у LocalizedTitleAsync: обробник помилок не падає вдруге.
+#pragma warning disable CA1031 // The reason is the same as in LocalizedTitleAsync: the error handler does not fail a second time.
         catch (Exception)
 #pragma warning restore CA1031
         {
@@ -501,35 +501,35 @@ public sealed partial class ExceptionHandlingMiddleware(
         }
     }
 
-    /// <summary>Виняток → код відповіді, код помилки, повідомлення, подробиці.</summary>
+    /// <summary>Exception → response code, error code, message, details.</summary>
     /// <remarks>
-    /// ⚠ Для 500 повідомлення **стале і беззмістовне** навмисно: текст
-    /// винятку може містити імена об'єктів БД, фрагменти запитів, а в
-    /// найгіршому разі — значення параметрів. Це поверхня для розвідки, і
-    /// клієнту вона не потрібна (ФВ-6.11).
+    /// ⚠ For 500 the message is **constant and meaningless** on purpose: the text
+    /// of an exception may contain DB object names, query fragments, and in
+    /// the worst case — parameter values. This is a surface for reconnaissance, and
+    /// the client does not need it (FR-6.11).
     /// </remarks>
     internal static (int Status, string Code, string Message, IReadOnlyDictionary<string, object?>? Details) Map(
         Exception exception) => exception switch
     {
-        // ⛔ `e.Details`, а не `null`. Раніше тут стояла жорстка `null` — і
-        // навіть якби 404 ніс `messageKey`, до `LocalizedDetailAsync` він не
-        // доїхав би: подробиця відкидалася рівно тут, на один рядок раніше за
-        // єдине місце, яке її читає (`Q-341`).
+        // ⛔ `e.Details`, not `null`. There used to be a hard `null` here — and
+        // even if the 404 carried a `messageKey`, it would not have reached
+        // `LocalizedDetailAsync`: the detail was dropped exactly here, one line earlier than
+        // the only place that reads it (`Q-341`).
         NotFoundException e =>
             (StatusCodes.Status404NotFound, e.ErrorCode, e.Message, e.Details),
 
-        // 401 і 403 розрізняє КОД, а не тип винятку: «не увійшов» і «увійшов,
-        // але не має права» — різні відповіді, і клієнт мусить їх розрізняти,
-        // бо на першу він показує форму входу, а на другу — повідомлення.
+        // 401 and 403 are distinguished by CODE, not by exception type: "not logged in" and "logged in
+        // but has no permission" are different responses, and the client must tell them apart,
+        // because for the first it shows a login form, and for the second a message.
         AccessDeniedException e when e.ErrorCode == ErrorCodes.Unauthorized =>
             (StatusCodes.Status401Unauthorized, e.ErrorCode, e.Message, e.Details),
 
         AccessDeniedException e =>
             (StatusCodes.Status403Forbidden, e.ErrorCode, e.Message, e.Details),
 
-        // ⛔ ФВ-16.5: конверсія між різними розмірностями (контекстний коефіцієнт на кшталт
-        // щільності) відхиляється CHECK `CK_Conv_SameDimension`, і без цього арма
-        // `DbUpdateException` ішов у fallback голим 500. Дані суперечать правилу — 422.
+        // ⛔ FR-16.5: a conversion between different dimensions (a contextual coefficient such as
+        // density) is rejected by CHECK `CK_Conv_SameDimension`, and without this arm
+        // `DbUpdateException` went to the fallback as a bare 500. The data contradicts the rule — 422.
         Microsoft.EntityFrameworkCore.DbUpdateException e
             when e.GetBaseException().Message.Contains("CK_Conv_SameDimension", StringComparison.Ordinal) =>
             (StatusCodes.Status422UnprocessableEntity, ErrorCodes.UnitContextualCoefficient,
@@ -539,13 +539,13 @@ public sealed partial class ExceptionHandlingMiddleware(
                  ["messageKey"] = "err.ECR-UOM-4221.differentDimension",
              }),
 
-        // ⛔ Аудит L7-08 (ФВ-13.3): дві паралельні публікації двох чернеток методології на одну дату
-        // проходять перевірку в пам'яті обидві, і другу відбиває лише індекс `UQ_MV_Effective`.
-        // Без арма це `DbUpdateException` у fallback — голий 500 на звичайну гонку. Це конфлікт
-        // стану (409), код той самий, що в перевірці агрегата (`Methodology.PublishVersion`).
-        // ⚠ Ключ каталогу ІНШИЙ: версію-суперника SQL Server не називає (лише значення ключа:
-        // методологія, дата), а `effectiveDateTaken` вимагає `{version}` — тож власний
-        // `effectiveDateTakenNoVersion` без нього; дату беремо з тексту порушення.
+        // ⛔ Audit L7-08 (FR-13.3): two parallel publications of two methodology drafts for the same date
+        // both pass the in-memory check, and the second is rejected only by the index `UQ_MV_Effective`.
+        // Without the arm this is a `DbUpdateException` in the fallback — a bare 500 on an ordinary race. It is a state
+        // conflict (409), the same code as in the aggregate check (`Methodology.PublishVersion`).
+        // ⚠ The catalog key is DIFFERENT: SQL Server does not name the competing version (only the key value:
+        // methodology, date), while `effectiveDateTaken` requires `{version}` — so its own
+        // `effectiveDateTakenNoVersion` without it; the date is taken from the violation text.
         Microsoft.EntityFrameworkCore.DbUpdateException e
             when e.GetBaseException().Message.Contains("UQ_MV_Effective", StringComparison.Ordinal) =>
             (StatusCodes.Status409Conflict, "ECR-CALC-0409",
@@ -558,10 +558,10 @@ public sealed partial class ExceptionHandlingMiddleware(
                      .Match(e.GetBaseException().Message, @"\d{4}-\d{2}-\d{2}").Value,
              }),
 
-        // ⛔ N2-05 (AN-72): два одночасні ПЕРШІ `PUT …/category-rule` однієї версії читають «правила немає»
-        // обидва й обидва додають рядок; другий відбиває лише `UQ_CategoryRule_Version`. Без арма це
-        // `DbUpdateException` у fallback — голий 500 на звичайну гонку. Конфлікт стану: 409, ключ без
-        // підстановок (повторний PUT уже перепише правило, що з'явилось).
+        // ⛔ N2-05 (AN-72): two simultaneous FIRST `PUT …/category-rule` of one version both read "no rule"
+        // and both add a row; the second is rejected only by `UQ_CategoryRule_Version`. Without the arm this is a
+        // `DbUpdateException` in the fallback — a bare 500 on an ordinary race. A state conflict: 409, key without
+        // substitutions (a repeated PUT will already overwrite the rule that appeared).
         Microsoft.EntityFrameworkCore.DbUpdateException e
             when e.GetBaseException().Message.Contains("UQ_CategoryRule_Version", StringComparison.Ordinal) =>
             (StatusCodes.Status409Conflict, "ECR-CALC-0409",
@@ -571,10 +571,10 @@ public sealed partial class ExceptionHandlingMiddleware(
                  ["messageKey"] = "err.ECR-CALC-0409.categoryRuleConcurrent",
              }),
 
-        // ⛔ P1 (людина 08.11, кореляція e16184de): повторне призначення ролі, чий рядок уже є
-        // (сплила строкова підміна), давало `UQ_RoleAssignment_User` у fallback — голий 500
-        // «Internal error». `UserStore.ReplaceRolesAsync` тепер оновлює наявний рядок; арм лишається
-        // на гонку двох одночасних збережень: конфлікт стану, 409 з ключем каталогу, а не 500.
+        // ⛔ P1 (human 08.11, correlation e16184de): re-assigning a role whose row already exists
+        // (a row substitution surfaced) gave `UQ_RoleAssignment_User` in the fallback — a bare 500
+        // "Internal error". `UserStore.ReplaceRolesAsync` now updates the existing row; the arm stays
+        // for the race of two simultaneous saves: a state conflict, 409 with a catalog key, not a 500.
         Microsoft.EntityFrameworkCore.DbUpdateException e
             when e.GetBaseException().Message.Contains("UQ_RoleAssignment_User", StringComparison.Ordinal) =>
             (StatusCodes.Status409Conflict, ErrorCodes.SecurityConflict,
@@ -587,181 +587,181 @@ public sealed partial class ExceptionHandlingMiddleware(
         ConcurrencyConflictException e =>
             (StatusCodes.Status409Conflict, e.ErrorCode, e.Message, e.Details),
 
-        // ⚠ Каталог кодує HTTP у самому коді (`ECR-<ДОМЕН>-<HTTP><порядковий>`),
-        // і чотири коди виходять за межі 422. Розбирати номер із рядка було б
-        // спритно і крихко: `4223` — це 422, а `0503` — 503, і одна помилка в
-        // правилі розбору тихо переназначила б статус усьому каталогу.
+        // ⚠ The catalog encodes HTTP in the code itself (`ECR-<DOMAIN>-<HTTP><sequence>`),
+        // and four codes go beyond 422. Parsing the number out of the string would be
+        // clever and brittle: `4223` is 422, while `0503` is 503, and one mistake in
+        // the parsing rule would silently reassign the status of the whole catalog.
         BusinessRuleException e when e.ErrorCode == ErrorCodes.PasswordChangeRequired =>
             (StatusCodes.Status428PreconditionRequired, e.ErrorCode, e.Message, e.Details),
 
         BusinessRuleException e when e.ErrorCode == ErrorCodes.AccountLocked =>
             (StatusCodes.Status423Locked, e.ErrorCode, e.Message, e.Details),
 
-        // ⛔ Той самий клас розбіжності, що й `ECR-ROW-0409`/`ECR-RPT-0409`
-        // нижче: цифри коду — НАШ статус відповіді, і `ECR-AUTH-0429` без
-        // власного арма доїхав би загальним `BusinessRuleException` як 422
-        // «дані невірні» — тобто про вичерпану межу клієнт дізнався б як про
-        // помилку введення, без жодного натяку, що треба просто зачекати.
+        // ⛔ The same class of mismatch as `ECR-ROW-0409`/`ECR-RPT-0409`
+        // below: the code digits are OUR response status, and `ECR-AUTH-0429` without
+        // its own arm would arrive via the general `BusinessRuleException` as 422
+        // "data invalid" — i.e. the client would learn about an exhausted limit as an
+        // input error, with no hint that it just needs to wait.
         //
-        // ⚠ Сьогодні цей код кидає не виняток, а сам обмежувач частоти
-        // (`LoginRateLimiting.WriteProblemAsync` пише `problem+json` напряму —
-        // відхилений запит не має йти крізь конвеєр, заради економії якого
-        // межа й існує). Арм усе одно є, і з тієї самої причини, що
-        // `SourceAuthenticationException` нижче: без нього той самий код,
-        // кинутий із синхронного шляху, віддав би неправильний статус.
+        // ⚠ Today this code is thrown not as an exception but by the rate limiter itself
+        // (`LoginRateLimiting.WriteProblemAsync` writes `problem+json` directly —
+        // a rejected request must not go through the pipeline, to save which
+        // the limit exists). The arm exists anyway, for the same reason as
+        // `SourceAuthenticationException` below: without it the same code,
+        // thrown from a synchronous path, would return a wrong status.
         BusinessRuleException e when e.ErrorCode is ErrorCodes.TooManyLoginAttempts or ErrorCodes.TooManyRequests =>
             (StatusCodes.Status429TooManyRequests, e.ErrorCode, e.Message, e.Details),
 
         BusinessRuleException e when e.ErrorCode is ErrorCodes.Archiving or ErrorCodes.SourceUnavailable =>
             (StatusCodes.Status503ServiceUnavailable, e.ErrorCode, e.Message, e.Details),
 
-        // ⛔ `ECR-ROW-0409` доїжджав клієнтові як 422: код називає конфлікт
-        // ключа рядка (уже існує, вичерпано межу, таблиця не приймає нових
-        // рядків), а загальний арм нижче віддавав його як помилку введення.
-        // Клієнт, що читає HTTP-статус раніше за код (типовий шаблон обробки
-        // помилок сітки), бачив «дані невірні» замість «спробуйте інший ключ».
+        // ⛔ `ECR-ROW-0409` reached the client as 422: the code names a row key
+        // conflict (already exists, limit exhausted, the table does not accept new
+        // rows), while the general arm below returned it as an input error.
+        // A client that reads the HTTP status before the code (a typical grid error
+        // handling pattern) saw "data invalid" instead of "try another key".
         BusinessRuleException e when e.ErrorCode == ErrorCodes.RowDuplicate =>
             (StatusCodes.Status409Conflict, e.ErrorCode, e.Message, e.Details),
 
-        // ⚠ Відмова джерела в автентифікації сьогодні доїжджає лише у фонову
-        // задачу (збір ставиться в чергу, `202`), і до HTTP не доходить. Арм
-        // усе одно є: без нього той самий виняток, кинутий із синхронного
-        // шляху, дав би `500` з беззмістовним текстом — тобто найгіршу з
-        // можливих відповідей саме там, де причина відома точно.
+        // ⚠ A source authentication refusal today reaches only the background
+        // job (collection is queued, `202`), and does not reach HTTP. The arm
+        // exists anyway: without it the same exception, thrown from a synchronous
+        // path, would give a `500` with meaningless text — the worst of
+        // possible responses exactly where the cause is known precisely.
         //
-        // ⛔ `502`, а не `503`, і цифри коду це повторюють (`ECR-INT-0502`).
-        // 503 обіцяє «спробуйте пізніше» — а відмова в автентифікації від
-        // повторення не минає. 401 сказав би клієнтові «увійдіть», хоча
-        // не пускають не його, а нас.
+        // ⛔ `502`, not `503`, and the code digits repeat this (`ECR-INT-0502`).
+        // 503 promises "try later" — but an authentication refusal does not go away
+        // on repetition. 401 would tell the client "log in", although
+        // it is not the client that is being refused, but us.
         SourceAuthenticationException e =>
             (StatusCodes.Status502BadGateway, e.ErrorCode, e.Message, e.Details),
 
-        // ⛔ Той самий клас розбіжності, що й `ECR-RPT-4091` вище: цифри коду
-        // означають наш HTTP-статус, і «цей довідник уже є» — конфлікт, а не
-        // помилка введення. Клієнт, що читає статус раніше за код, показав би
-        // «дані невірні» там, де правильна відповідь — «код уже зайнято».
+        // ⛔ The same class of mismatch as `ECR-RPT-4091` above: the code digits
+        // mean our HTTP status, and "this reference already exists" is a conflict, not an
+        // input error. A client that reads the status before the code would show
+        // "data invalid" where the correct answer is "the code is already taken".
         BusinessRuleException e when e.ErrorCode == ErrorCodes.RegistryDefDuplicate =>
             (StatusCodes.Status409Conflict, e.ErrorCode, e.Message, e.Details),
 
-        // ⛔ Permits PM-03: «тип дозволу з таким кодом уже є» (`ECR-PRM-4091`) — конфлікт стану, як `ECR-REG-4091`.
-        // ⚠ Правило суфікса нижче цей код теж ловить; арм — явна назва, а не єдина опора.
+        // ⛔ Permits PM-03: "a permit type with this code already exists" (`ECR-PRM-4091`) — a state conflict, like `ECR-REG-4091`.
+        // ⚠ The suffix rule below catches this code too; the arm is an explicit name, not the only support.
         BusinessRuleException e when e.ErrorCode == ErrorCodes.PermitTypeDuplicate =>
             (StatusCodes.Status409Conflict, e.ErrorCode, e.Message, e.Details),
 
-        // ⛔ Permits PM-03: «тип використовується» (`ECR-PRM-4094`) — конфлікт зі станом типу, а не невірні дані.
+        // ⛔ Permits PM-03: "the type is in use" (`ECR-PRM-4094`) — a conflict with the type state, not invalid data.
         BusinessRuleException e when e.ErrorCode == ErrorCodes.PermitTypeInUse =>
             (StatusCodes.Status409Conflict, e.ErrorCode, e.Message, e.Details),
 
-        // ⛔ Permits PRMG: «група з таким кодом уже є» (`ECR-PRM-4097`) і «групу використовують, лише деактивація»
-        // (`ECR-PRM-4098`) - конфлікти стану, а не невірні дані. ⚠ Без явних арм BusinessRuleException їде як 422.
+        // ⛔ Permits PRMG: "a group with this code already exists" (`ECR-PRM-4097`) and "the group is in use, deactivation only"
+        // (`ECR-PRM-4098`) - state conflicts, not invalid data. ⚠ Without explicit arms BusinessRuleException goes as 422.
         BusinessRuleException e when e.ErrorCode == ErrorCodes.PermitGroupDuplicate =>
             (StatusCodes.Status409Conflict, e.ErrorCode, e.Message, e.Details),
 
         BusinessRuleException e when e.ErrorCode == ErrorCodes.PermitGroupInUse =>
             (StatusCodes.Status409Conflict, e.ErrorCode, e.Message, e.Details),
 
-        // ⛔ Permits PM-09: «прив'язка вже є» (`ECR-PRM-4101`) — конфлікт стану: таблицю аркуша вже зайнято чи код зайнятий.
+        // ⛔ Permits PM-09: "the binding already exists" (`ECR-PRM-4101`) — a state conflict: the sheet table is already taken or the code is taken.
         BusinessRuleException e when e.ErrorCode == ErrorCodes.PermitBindingDuplicate =>
             (StatusCodes.Status409Conflict, e.ErrorCode, e.Message, e.Details),
 
-        // ⛔ Permits PM-09b: «правку аркуша тримає прив'язка» (`ECR-PRM-4102`) — конфлікт стану шаблону, а не невірні дані.
+        // ⛔ Permits PM-09b: "the sheet edit is held by a binding" (`ECR-PRM-4102`) — a template state conflict, not invalid data.
         BusinessRuleException e when e.ErrorCode == ErrorCodes.PermitBindingBlocksSheetChange =>
             (StatusCodes.Status409Conflict, e.ErrorCode, e.Message, e.Details),
 
-        // ⛔ RT-10a (FEATURE-REGISTRY-TABLES §7.2): «ці значення ключа вже має інший запис» —
-        // конфлікт стану, а не невірні дані: повторювати запит марно, треба змінити ключ або
-        // закрити вікно чинності того запису. ⚠ Правило суфікса нижче цей код теж ловить, тож
-        // арм — явна назва, а не єдина опора: мутація «прибрати лише арм» 409 не ламає, ламає
-        // «прибрати арм і правило суфікса» (перевірено `RegistryKeyConflictHttpTests`).
+        // ⛔ RT-10a (FEATURE-REGISTRY-TABLES §7.2): "another record already has these key values" —
+        // a state conflict, not invalid data: repeating the request is pointless, the key must be changed or
+        // the validity window of that record closed. ⚠ The suffix rule below catches this code too, so
+        // the arm is an explicit name, not the only support: the mutation "remove only the arm" does not break 409, what breaks it is
+        // "remove the arm and the suffix rule" (verified by `RegistryKeyConflictHttpTests`).
         BusinessRuleException e when e.ErrorCode == ErrorCodes.RegistryKeyConflict =>
             (StatusCodes.Status409Conflict, e.ErrorCode, e.Message, e.Details),
 
-        // ⛔ RT-14 (D-166): «запис змінили після того, як ви його відкрили» — конфлікт стану, як і
-        // 4092. У пакеті це помилка рядка (200), але той самий код кидатиме `POST …/entries` із
-        // `baseVersion` (RT-10a/17a) — і має доїхати 409, а не 422. Явна назва поруч із правилом суфікса.
+        // ⛔ RT-14 (D-166): "the record was changed after you opened it" — a state conflict, like
+        // 4092. In a batch this is a row error (200), but the same code will be thrown by `POST …/entries` with
+        // `baseVersion` (RT-10a/17a) — and it must arrive as 409, not 422. An explicit name next to the suffix rule.
         BusinessRuleException e when e.ErrorCode == ErrorCodes.RegistryEntryChanged =>
             (StatusCodes.Status409Conflict, e.ErrorCode, e.Message, e.Details),
 
-        // ⛔ Типи вузлів НАЕ (людина 03.11, Q3): «номер НАЕ вже зайнятий у своїй області» (`ECR-REG-4094`) — конфлікт стану, а
-        // не невірні дані: повторювати марно, треба інший номер чи інше місце вузла.
+        // ⛔ NAE node types (human 03.11, Q3): "the NAE number is already taken in its area" (`ECR-REG-4094`) — a state conflict, not
+        // invalid data: repeating is pointless, a different number or a different node location is needed.
         BusinessRuleException e when e.ErrorCode == ErrorCodes.NaeCodeTaken =>
             (StatusCodes.Status409Conflict, e.ErrorCode, e.Message, e.Details),
 
-        // ⛔ Та сама родина, і арм з'явився разом із маршрутом
-        // `DELETE /registries/{code}/entries/{id}` (директива №15, BE-01):
-        // доти `ECR-REG-0409` не доїжджав до HTTP узагалі — обробник існував,
-        // кликати його не було звідки. «На запис посилаються N комірок» — це
-        // конфлікт стану, а не невірні дані запиту: повторювати запит марно,
-        // треба закрити запис датою. Клієнт, що дивиться на статус раніше за
-        // код, показав би «перевірте введене» там, де вводити нічого.
+        // ⛔ The same family, and the arm appeared together with the route
+        // `DELETE /registries/{code}/entries/{id}` (directive №15, BE-01):
+        // until then `ECR-REG-0409` did not reach HTTP at all — the handler existed,
+        // there was nothing to call it from. "N cells reference the record" is a
+        // state conflict, not invalid request data: repeating the request is pointless,
+        // the record must be closed with a date. A client that looks at the status before the
+        // code would show "check your input" where there is nothing to enter.
         BusinessRuleException e when e.ErrorCode == ErrorCodes.RegistryEntryInUse =>
             (StatusCodes.Status409Conflict, e.ErrorCode, e.Message, e.Details),
 
-        // ⛔ Той самий клас, що й `ECR-REG-0409` вище, і той самий сценарій
-        // (директива №15, BE-27): «за мапінгом уже зібрано N точок» — конфлікт
-        // стану, а не невірні дані запиту. Повторювати видалення марно, треба
-        // призупинити мапінг. Правило суфікса нижче сюди не дістає: воно
-        // дивиться лише на `DomainException`, а лічильник зібраних точок знає
-        // обробник, не сутність.
+        // ⛔ The same class as `ECR-REG-0409` above, and the same scenario
+        // (directive №15, BE-27): "N points have already been collected under the mapping" — a state
+        // conflict, not invalid request data. Repeating the deletion is pointless, the mapping
+        // must be suspended. The suffix rule below does not reach here: it
+        // looks only at `DomainException`, while the collected-point counter is known to the
+        // handler, not the entity.
         BusinessRuleException e when e.ErrorCode == ErrorCodes.EntityFieldMapStateConflict =>
             (StatusCodes.Status409Conflict, e.ErrorCode, e.Message, e.Details),
 
-        // Той самий клас, що й `ECR-RPT-4091` вище: код політики періодів —
-        // адреса вибору у формі створення проєкту (T6/#37), і дублікат має
-        // читатися як «цей код зайнятий», а не як помилка введення.
+        // The same class as `ECR-RPT-4091` above: the period policy code is
+        // the selection address in the project creation form (T6/#37), and a duplicate must
+        // read as "this code is taken", not as an input error.
         BusinessRuleException e when e.ErrorCode == ErrorCodes.PeriodPolicyDuplicate =>
             (StatusCodes.Status409Conflict, e.ErrorCode, e.Message, e.Details),
 
-        // ⛔ Той самий клас, що й `ECR-PRD-4091` вище: другий запис тим самим
-        // кодом ролі/проєкту падав на унікальному індексі БЕЗ жодної гілки
-        // тут — `DbUpdateException` не мапиться взагалі, і виняток ішов у
-        // fallback нижче голим `500`. Цифри коду — наш HTTP-статус, і
-        // «дублікат» — конфлікт, а не помилка введення (integration-pending
-        // фікс findings 1-3).
+        // ⛔ The same class as `ECR-PRD-4091` above: a second record with the same
+        // role/project code failed on a unique DB index WITHOUT any branch
+        // here — `DbUpdateException` is not mapped at all, and the exception went to the
+        // fallback below as a bare `500`. The code digits are our HTTP status, and
+        // a "duplicate" is a conflict, not an input error (integration-pending
+        // fix findings 1-3).
         BusinessRuleException e when e.ErrorCode is ErrorCodes.SecurityConflict or ErrorCodes.ProjectDuplicate =>
             (StatusCodes.Status409Conflict, e.ErrorCode, e.Message, e.Details),
 
-        // ⚠ Той самий клас, що й `ECR-ROW-0409`/`ECR-RPT-0409` вище: стан черги
-        // чи джерела не дозволяє дію — конфлікт стану, а не невірні дані запиту
-        // (директива №11, T10 #40; далі BE-02, BE-30, джерела даних).
+        // ⚠ The same class as `ECR-ROW-0409`/`ECR-RPT-0409` above: the queue
+        // or source state does not allow the action — a state conflict, not invalid request data
+        // (directive №11, T10 #40; then BE-02, BE-30, data sources).
         BusinessRuleException e when e.ErrorCode == ErrorCodes.JobStateConflict =>
             (StatusCodes.Status409Conflict, e.ErrorCode, e.Message, e.Details),
 
-        // ⛔ AN-108 / S2-05: вкладка вважає себе іншим користувачем, ніж власник cookie
-        // (`SessionUserMiddleware`) — сеанс змінився під нею, конфлікт стану, а не брак права.
-        // ⚠ Правило суфікса нижче цей код теж ловить (`-0409`); арм — явна назва, не єдина опора.
+        // ⛔ AN-108 / S2-05: the tab considers itself a different user than the cookie owner
+        // (`SessionUserMiddleware`) — the session changed under it, a state conflict, not a lack of permission.
+        // ⚠ The suffix rule below catches this code too (`-0409`); the arm is an explicit name, not the only support.
         BusinessRuleException e when e.ErrorCode == ErrorCodes.SessionUserMismatch =>
             (StatusCodes.Status409Conflict, e.ErrorCode, e.Message, e.Details),
 
-        // ⛔ Те саме правило суфікса, що й для `DomainException` нижче: без нього
-        // `ECR-UOM-4091`, `ECR-USR-0409`, `ECR-CALC-0409`, `ECR-TMPL-0409` і
-        // `ECR-PRD-0409` з обробників їхали як 422, хоча §7 каже 409.
+        // ⛔ The same suffix rule as for `DomainException` below: without it
+        // `ECR-UOM-4091`, `ECR-USR-0409`, `ECR-CALC-0409`, `ECR-TMPL-0409` and
+        // `ECR-PRD-0409` from handlers went as 422, although §7 says 409.
         BusinessRuleException e when IsConflictCode(e.ErrorCode) =>
             (StatusCodes.Status409Conflict, e.ErrorCode, e.Message, e.Details),
 
-        // ⚠ RT-17a (ФВ-8.18): порушене правило довідника рівня `Error` — дані суперечать правилу,
-        // а не чужій зміні, тож 422, а не 409 сусідніх `4092`/`4093`. Явний арм поруч із ними, щоб
-        // `-4221` не читався як пропущений конфлікт; перелік порушень — у подробиці `violations`.
+        // ⚠ RT-17a (FR-8.18): a violated reference rule of level `Error` — the data contradicts the rule,
+        // not someone else's change, so 422, not the 409 of the neighbouring `4092`/`4093`. An explicit arm next to them so that
+        // `-4221` is not read as a missed conflict; the list of violations is in the `violations` detail.
         BusinessRuleException e when e.ErrorCode == ErrorCodes.RegistryRuleViolation =>
             (StatusCodes.Status422UnprocessableEntity, e.ErrorCode, e.Message, e.Details),
 
-        // ⛔ D-210: ціль «View as» заборонена ПОЛІТИКОЮ (bootstrap або небезпечні права) —
-        // запит правильний, відмовляє право бачити, тож 403. Без цього арма — 422 нижче.
+        // ⛔ D-210: the "View as" target is forbidden by POLICY (bootstrap or dangerous permissions) —
+        // the request is correct, the permission to view refuses, hence 403. Without this arm — 422 below.
         BusinessRuleException e when e.ErrorCode == ErrorCodes.SimulationTargetForbidden =>
             (StatusCodes.Status403Forbidden, e.ErrorCode, e.Message, e.Details),
 
-        // ⛔ HSE301 C5b (D-215): відв'язка останнього джерела `Formula`-колонки опублікованої
-        // версії — конфлікт зі СТАНОМ версії, а не невірні дані: треба спершу прив'язати нове
-        // джерело. ⚠ Правило суфікса вище цей код теж ловить (`-4091`), тож арм — явна назва,
-        // як у `RegistryKeyConflict`, а не єдина опора.
+        // ⛔ HSE301 C5b (D-215): unbinding the last source of a `Formula` column of a published
+        // version is a conflict with the version STATE, not invalid data: a new source must be bound
+        // first. ⚠ The suffix rule above catches this code too (`-4091`), so the arm is an explicit name,
+        // as in `RegistryKeyConflict`, not the only support.
         BusinessRuleException e when e.ErrorCode == ErrorCodes.LastSourceOfPublishedColumn =>
             (StatusCodes.Status409Conflict, e.ErrorCode, e.Message, e.Details),
 
-        // ⛔ L7-01: сторож стека рекурсивного обходу дерева виразу. Вираз той самий — і
-        // відмова та сама, тож це вердикт про вхід (422), а не збій сервера (500). Тип
-        // запечатаний і в `src/` кидається лише сторожами обходів дерева виразу
-        // (`AstTraversalRecursionCoverageTests` їх і вимагає), тому арм — на тип. Текст
-        // винятку не їде: подробиця — лише ключ каталогу.
+        // ⛔ L7-01: a guard of the recursive expression-tree walk stack. The expression is the same and
+        // the refusal is the same, so this is a verdict on the input (422), not a server failure (500). The type
+        // is sealed and in `src/` is thrown only by the expression-tree walk guards
+        // (`AstTraversalRecursionCoverageTests` demands exactly that), so the arm is on the type. The exception
+        // text does not go out: the detail is only a catalog key.
         InsufficientExecutionStackException =>
             (StatusCodes.Status422UnprocessableEntity, ErrorCodes.ExpressionTooComplex,
              "Вираз занадто складний для обробки. Розбийте його на кілька формул.", ExpressionTooComplexDetails),
@@ -769,39 +769,39 @@ public sealed partial class ExceptionHandlingMiddleware(
         BusinessRuleException e =>
             (StatusCodes.Status422UnprocessableEntity, e.ErrorCode, e.Message, e.Details),
 
-        // ⛔ B151/B165: «документ цього шаблону в проєкті вже є» (`ECR-DOC-4092`) — конфлікт зі станом проєкту, а не
-        // невірні дані. ⚠ Правило суфікса нижче цей код теж ловить (`-4092`); арм — явна назва, не єдина опора.
+        // ⛔ B151/B165: "a document of this template already exists in the project" (`ECR-DOC-4092`) — a conflict with the project state, not
+        // invalid data. ⚠ The suffix rule below catches this code too (`-4092`); the arm is an explicit name, not the only support.
         DomainException e when e.ErrorCode == ErrorCodes.DocumentExistsForTemplate =>
             (StatusCodes.Status409Conflict, e.ErrorCode, e.Message, e.Details),
 
-        // ⛔ P-1129-ACCESS: режим власника не вмикається, поки є подане чи передане (`ECR-PRJ-4091`) — стан проєкту.
+        // ⛔ P-1129-ACCESS: owner mode is not enabled while there is something submitted or handed over (`ECR-PRJ-4091`) — project state.
         DomainException e when e.ErrorCode == ErrorCodes.ProjectAccessModeBusy =>
             (StatusCodes.Status409Conflict, e.ErrorCode, e.Message, e.Details),
 
-        // ⛔ Правило, а не арм на код: сутності `Ecr.Domain` кидають голий
-        // `DomainException`, і кожен `…-0409` (`DOC`, `TMPL`, `CALC`, `PRD`, `RPT`)
-        // без власного арма доїжджав як 422 — «дані невірні» там, де вводити
-        // нічого. §7 контракту для всіх них каже 409. Справжнім HTTP це було
-        // видно на `PUT /projects/{id}/timezone` після активації.
-        // ⚠ Це не розбір числа з коду, від якого застерігає коментар вище: збіг
-        // лише з `-0409` і `-409<цифра>`; `-0422` чи `-4223` сюди не потрапляють.
+        // ⛔ A rule, not an arm per code: `Ecr.Domain` entities throw a bare
+        // `DomainException`, and every `…-0409` (`DOC`, `TMPL`, `CALC`, `PRD`, `RPT`)
+        // without its own arm arrived as 422 — "data invalid" where there is
+        // nothing to enter. §7 of the contract says 409 for all of them. Over real HTTP this was
+        // visible on `PUT /projects/{id}/timezone` after activation.
+        // ⚠ This is not parsing a number out of the code, which the comment above warns against: it matches
+        // only `-0409` and `-409<digit>`; `-0422` or `-4223` do not get here.
         DomainException e when IsConflictCode(e.ErrorCode) =>
             (StatusCodes.Status409Conflict, e.ErrorCode, e.Message, e.Details),
 
         DomainException e =>
             (StatusCodes.Status422UnprocessableEntity, e.ErrorCode, e.Message, e.Details),
 
-        // ⛔ E1-06 (X5-03): `BadHttpRequestException` Kestrel — вина КЛІЄНТА, а не сервера: тіло понад межу
-        // (`MaxRequestBodySize`, `[RequestSizeLimit]`) дає 413, обірване/некоректне тіло чи заголовки — 400.
-        // Без арма це був 500 `ECR-SYS-0500` з Error у журналі на звичайний запит завеликого файлу.
-        // ⚠ Код — наявний `ECR-REQ-0422` (як `InvalidModelStateResponseFactory` у `Program.cs`), статус — від
-        // самого винятку; текст винятку клієнтові не їде.
+        // ⛔ E1-06 (X5-03): Kestrel's `BadHttpRequestException` is the CLIENT's fault, not the server's: a body over the limit
+        // (`MaxRequestBodySize`, `[RequestSizeLimit]`) gives 413, a broken/malformed body or headers — 400.
+        // Without the arm this was a 500 `ECR-SYS-0500` with Error in the journal for an ordinary request with an oversized file.
+        // ⚠ The code is the existing `ECR-REQ-0422` (like `InvalidModelStateResponseFactory` in `Program.cs`), the status comes from
+        // the exception itself; the exception text does not go to the client.
         Microsoft.AspNetCore.Http.BadHttpRequestException e =>
             e.StatusCode == StatusCodes.Status413PayloadTooLarge
                 ? (StatusCodes.Status413PayloadTooLarge, ErrorCodes.RequestInvalid,
                    "Тіло запиту перевищує дозволений розмір.", RequestTooLargeDetails)
-                // ✎ debt-1109 x3: PUT/POST без тіла чи з чужим Content-Type — 415 зі статусом від
-                // `UnsupportedMediaTypeRefusalFilter`, а не голий 415 без `errorCode`.
+                // ✎ debt-1109 x3: a PUT/POST without a body or with a foreign Content-Type — 415 with the status from
+                // `UnsupportedMediaTypeRefusalFilter`, not a bare 415 without `errorCode`.
                 : e.StatusCode == StatusCodes.Status415UnsupportedMediaType
                 ? (StatusCodes.Status415UnsupportedMediaType, ErrorCodes.RequestInvalid,
                    "Запит не відповідає очікуваній формі: тіло відсутнє або не JSON.", MalformedRequestDetails)
@@ -809,39 +809,39 @@ public sealed partial class ExceptionHandlingMiddleware(
                    "Запит не відповідає очікуваній формі: перевірте типи полів і синтаксис JSON.",
                    MalformedRequestDetails),
 
-        // ⛔ R5-E1/E1-04: тимчасовий збій БД — не «внутрішня помилка», а «спробуйте пізніше». Вичерпані
-        // повтори `EnableRetryOnFailure` (deadlock 1205), тайм-аут команди (-2) і обрив/недоступність
-        // з'єднання раніше йшли у fallback 500 `ECR-SYS-0500`. Код — той самий `ECR-SYS-0503`
-        // («сервіс недоступний», як `schedulerNotConfigured`), причину розрізняє `messageKey`;
-        // `Retry-After` ставить `WriteAsync`. Текст винятку SQL клієнтові не їде (ФВ-6.11).
+        // ⛔ R5-E1/E1-04: a temporary DB failure is not an "internal error" but "try later". Exhausted
+        // `EnableRetryOnFailure` retries (deadlock 1205), command timeout (-2) and connection drop/unavailability
+        // used to go to the 500 fallback `ECR-SYS-0500`. The code is the same `ECR-SYS-0503`
+        // ("service unavailable", like `schedulerNotConfigured`), the cause is distinguished by `messageKey`;
+        // `Retry-After` is set by `WriteAsync`. The SQL exception text does not go to the client (FR-6.11).
         _ when IsTransientDatabaseFailure(exception) =>
             (StatusCodes.Status503ServiceUnavailable, ErrorCodes.Archiving,
              "База даних тимчасово зайнята або недоступна; спробуйте за кілька секунд.", DatabaseBusyDetails),
 
-        // ⚠ Речення стале (ФВ-6.11), але клієнтові їде з КАТАЛОГУ: українське
-        // лишається запасним і для журналу, як і в решті кидків із ключем.
+        // ⚠ The sentence is constant (FR-6.11), but goes to the client from the CATALOG: the Ukrainian one
+        // stays as a fallback and for the journal, as in the rest of the throws with a key.
         _ => (StatusCodes.Status500InternalServerError, ErrorCodes.Internal,
               "Внутрішня помилка. Зверніться до адміністратора з ідентифікатором кореляції.", InternalDetails),
     };
 
     /// <summary>
-    /// Члени <c>problem+json</c>, які пише сам конвеєр: стандартні (RFC 9457
-    /// §3.1) і два наші. Подробиці винятку їх не перекривають (B-06).
+    /// <c>problem+json</c> members written by the pipeline itself: standard ones (RFC 9457
+    /// §3.1) and two of ours. Exception details do not override them (B-06).
     /// </summary>
     /// <remarks>
-    /// ⚠ Без урахування регістру: <c>"Detail"</c> поруч із <c>"detail"</c> —
-    /// формально два різні ключі, але клієнт, що мапить їх у поля без
-    /// регістру, отримав би ту саму колізію.
+    /// ⚠ Case-insensitive: <c>"Detail"</c> next to <c>"detail"</c> are
+    /// formally two different keys, but a client that maps them into fields
+    /// case-insensitively would get the same collision.
     /// </remarks>
     internal static readonly IReadOnlySet<string> ReservedMembers = new HashSet<string>(
         ["type", "title", "status", "detail", "instance", "errorCode", "correlationId"],
         StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Суфікс доменних кодів «конфлікт стану» (<c>ECR-&lt;ДОМЕН&gt;-0409</c>).</summary>
+    /// <summary>Suffix of domain "state conflict" codes (<c>ECR-&lt;DOMAIN&gt;-0409</c>).</summary>
     private const string ConflictCodeSuffix = "-0409";
 
     /// <summary>
-    /// Код конфлікту стану: <c>…-0409</c> або порядковий <c>…-409N</c>
+    /// State conflict code: <c>…-0409</c> or sequential <c>…-409N</c>
     /// (<c>ECR-UOM-4091</c>, <c>ECR-REG-4091</c>).
     /// </summary>
     private static bool IsConflictCode(string code) =>
@@ -850,62 +850,62 @@ public sealed partial class ExceptionHandlingMiddleware(
             && string.CompareOrdinal(code, code.Length - 5, "-409", 0, 4) == 0
             && char.IsAsciiDigit(code[^1]));
 
-    /// <summary>Подробиця <c>ECR-EXPR-0422</c>: ключ каталогу <c>expr.tooComplex</c> (en/ru/kz уже в сіді).</summary>
+    /// <summary>Detail of <c>ECR-EXPR-0422</c>: catalog key <c>expr.tooComplex</c> (en/ru/kz already in the seed).</summary>
     private static readonly IReadOnlyDictionary<string, object?> ExpressionTooComplexDetails =
         new Dictionary<string, object?> { [MessageKeyDetailName] = "expr.tooComplex" };
 
-    /// <summary>Скільки секунд радити клієнтові почекати після тимчасового збою БД (<c>Retry-After</c>).</summary>
+    /// <summary>How many seconds to advise the client to wait after a temporary DB failure (<c>Retry-After</c>).</summary>
     internal const int DatabaseBusyRetryAfterSeconds = 5;
 
     /// <summary>
-    /// Номери <see cref="Microsoft.Data.SqlClient.SqlException"/>, що означають тимчасовий збій, а не помилку
-    /// запиту: тайм-аут команди, deadlock, тайм-аут блокування та мережеві/доступність з'єднання (перелік
-    /// узгоджено з тим, на що повторює <c>EnableRetryOnFailure</c> SQL Server-провайдера).
+    /// Numbers of <see cref="Microsoft.Data.SqlClient.SqlException"/> that mean a temporary failure, not a request
+    /// error: command timeout, deadlock, lock timeout and network/connection availability (the list
+    /// matches what the SQL Server provider's <c>EnableRetryOnFailure</c> retries on).
     /// </summary>
     private static readonly System.Collections.Frozen.FrozenSet<int> TransientSqlNumbers = System.Collections.Frozen.FrozenSet.ToFrozenSet(new[]
     {
-        -2,     // тайм-аут команди/з'єднання (клієнт)
-        2,      // сервер не знайдено чи недоступний (E1-05)
-        40,     // не вдалося відкрити з'єднання з SQL Server (E1-05)
-        53,     // мережевий шлях (named pipes) не знайдено (E1-05)
-        64,     // мережеве ім'я більше недоступне
-        233,    // з'єднання встановлено, але розірвано під час входу
-        121,    // тайм-аут семафора: розрив мережі під час запиту (E1-05)
+        -2,     // command/connection timeout (client)
+        2,      // server not found or unavailable (E1-05)
+        40,     // could not open a connection to SQL Server (E1-05)
+        53,     // network path (named pipes) not found (E1-05)
+        64,     // network name is no longer available
+        233,    // connection established but dropped during login
+        121,    // semaphore timeout: network drop during the request (E1-05)
         1205,   // deadlock victim
-        8645,   // PSS-12: тайм-аут очікування memory grant (сервер) — Api його не повторює, а відповідає 503
-        1222,   // перевищено тайм-аут очікування блокування
-        4060,   // база недоступна під час перемикання
-        10053,  // з'єднання перервано програмою на хості
-        10054,  // з'єднання розірвано віддаленим хостом
-        10060,  // тайм-аут мережевого з'єднання
-        10061,  // з'єднання відхилено: SQL Server не слухає порт (E1-05)
-        10928,  // ліміт ресурсів
-        10929,  // ліміт ресурсів
-        40197,  // помилка сервісу під час обробки
-        40501,  // сервіс зайнятий
-        40613,  // база тимчасово недоступна
-        49918,  // недостатньо ресурсів
-        49919,  // недостатньо ресурсів
-        49920,  // недостатньо ресурсів
+        8645,   // PSS-12: memory grant wait timeout (server) — the Api does not retry it but answers 503
+        1222,   // lock request timeout exceeded
+        4060,   // database unavailable during failover
+        10053,  // connection aborted by the software on the host
+        10054,  // connection reset by the remote host
+        10060,  // network connection timeout
+        10061,  // connection refused: SQL Server is not listening on the port (E1-05)
+        10928,  // resource limit
+        10929,  // resource limit
+        40197,  // service error while processing
+        40501,  // service busy
+        40613,  // database temporarily unavailable
+        49918,  // insufficient resources
+        49919,  // insufficient resources
+        49920,  // insufficient resources
     });
 
     /// <summary>
-    /// Чи це тимчасовий збій БД: вичерпані повтори EF або <see cref="Microsoft.Data.SqlClient.SqlException"/> з
-    /// тимчасовим номером (тайм-аут SqlClient — це <c>Number == -2</c>) — будь-де в ланцюжку InnerException.
-    /// ⚠ Голий <see cref="TimeoutException"/> свідомо НЕ тут: його кидають і SMTP, і HTTP-джерела, і «база
-    /// зайнята» для них була б неправдою.
+    /// Whether this is a temporary DB failure: exhausted EF retries or a <see cref="Microsoft.Data.SqlClient.SqlException"/> with
+    /// a temporary number (a SqlClient timeout is <c>Number == -2</c>) — anywhere in the InnerException chain.
+    /// ⚠ A bare <see cref="TimeoutException"/> is deliberately NOT here: it is thrown by SMTP and HTTP sources too, and "the database
+    /// is busy" would be untrue for them.
     /// </summary>
-    /// <param name="exception">Виняток конвеєра.</param>
+    /// <param name="exception">Pipeline exception.</param>
     internal static bool IsTransientDatabaseFailure(Exception exception)
     {
         for (var current = exception; current is not null; current = current.InnerException)
         {
             switch (current)
             {
-                // ⛔ E1-05: вичерпаний пул з'єднань SqlClient кидає НЕ `SqlException`, а `InvalidOperationException`
-                // («Timeout expired … prior to obtaining a connection from the pool»): запит не дістав з'єднання, бо
-                // всі зайняті, — це «спробуйте пізніше», а не внутрішня помилка. Розпізнається за повідомленням
-                // SqlClient (іншого ознаки в нього немає); інші `InvalidOperationException` лишаються 500.
+                // ⛔ E1-05: an exhausted SqlClient connection pool throws NOT a `SqlException` but an `InvalidOperationException`
+                // ("Timeout expired … prior to obtaining a connection from the pool"): the request did not get a connection because
+                // all are busy — this is "try later", not an internal error. It is recognized by the SqlClient
+                // message (it has no other marker); other `InvalidOperationException`s stay 500.
                 case InvalidOperationException pool when IsPoolExhausted(pool):
                     return true;
                 case Microsoft.EntityFrameworkCore.Storage.RetryLimitExceededException:
@@ -920,7 +920,7 @@ public sealed partial class ExceptionHandlingMiddleware(
         return false;
     }
 
-    /// <summary>Вид тимчасового збою БД для тегу метрики <c>ecr.db.busy.count</c> (закритий перелік).</summary>
+    /// <summary>Kind of temporary DB failure for the metric tag <c>ecr.db.busy.count</c> (closed list).</summary>
     internal static string DatabaseBusyKind(Exception exception)
     {
         for (var current = exception; current is not null; current = current.InnerException)
@@ -941,23 +941,23 @@ public sealed partial class ExceptionHandlingMiddleware(
         return "other";
     }
 
-    /// <summary>Чи це відмова SqlClient «пул з'єднань вичерпано» (повідомлення містить фразу про отримання з'єднання з пулу).</summary>
+    /// <summary>Whether this is the SqlClient failure "connection pool exhausted" (the message contains the phrase about obtaining a connection from the pool).</summary>
     private static bool IsPoolExhausted(InvalidOperationException exception)
         => exception.Message.Contains("obtaining a connection from the pool", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>Подробиця 413: ключ каталогу <c>err.ECR-REQ-0422.requestTooLarge</c>.</summary>
+    /// <summary>Detail of 413: catalog key <c>err.ECR-REQ-0422.requestTooLarge</c>.</summary>
     private static readonly IReadOnlyDictionary<string, object?> RequestTooLargeDetails =
         new Dictionary<string, object?> { [MessageKeyDetailName] = "err.ECR-REQ-0422.requestTooLarge" };
 
-    /// <summary>Подробиця 400 некоректного запиту: той самий ключ, що в `InvalidModelStateResponseFactory`.</summary>
+    /// <summary>Detail of 400 for a malformed request: the same key as in `InvalidModelStateResponseFactory`.</summary>
     private static readonly IReadOnlyDictionary<string, object?> MalformedRequestDetails =
         new Dictionary<string, object?> { [MessageKeyDetailName] = "err.ECR-REQ-0422.malformedRequest" };
 
-    /// <summary>Подробиця 503 тимчасового збою БД: лише ключ каталогу (з власним <c>.title</c>).</summary>
+    /// <summary>Detail of 503 for a temporary DB failure: only a catalog key (with its own <c>.title</c>).</summary>
     private static readonly IReadOnlyDictionary<string, object?> DatabaseBusyDetails =
         new Dictionary<string, object?> { [MessageKeyDetailName] = "err.ECR-SYS-0503.databaseBusy" };
 
-    /// <summary>Подробиця 500-ї: лише ключ каталогу, жодних даних винятку.</summary>
+    /// <summary>Detail of 500: only a catalog key, no exception data.</summary>
     private static readonly IReadOnlyDictionary<string, object?> InternalDetails =
         new Dictionary<string, object?> { [MessageKeyDetailName] = "err.ECR-SYS-0500.contactAdmin" };
 }

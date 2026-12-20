@@ -1,40 +1,40 @@
 namespace Ecr.Api.Health;
 
 /// <summary>
-/// Звіт перевірок здоров'я — <b>справжній тип</b>, а не анонімний об'єкт.
+/// Health check report — a <b>real type</b>, not an anonymous object.
 /// </summary>
 /// <remarks>
-/// ⛔ Тут двічі жила <c>A7-04</c>/<c>A7-36</c>: писар серіалізував анонімний
-/// об'єкт із полем <c>checks</c>, клієнт оголошував власний інтерфейс із полем
-/// <c>entries</c>, і жодне з двох оголошень не знало про інше. Дашборд
-/// відкривався порожнім і виглядав як здорова система без перевірок.
+/// ⛔ <c>A7-04</c>/<c>A7-36</c> lived here twice: the writer serialized an anonymous
+/// object with a <c>checks</c> field, the client declared its own interface with an
+/// <c>entries</c> field, and neither declaration knew about the other. The dashboard
+/// opened empty and looked like a healthy system without checks.
 ///
-/// ⚠ Анонімний об'єкт неможливо описати в OpenAPI: у схемі його немає, отже
-/// згенерувати клієнтський тип нема з чого, отже клієнт пише свій. Розрив
-/// починався тут — тому тип названий.
+/// ⚠ An anonymous object cannot be described in OpenAPI: it is not in the schema, so
+/// there is nothing to generate a client type from, so the client writes its own. The gap
+/// started here — hence the type is named.
 ///
-/// ⚠ `/health/*` — middleware, а не контролер, тому шляхи додаються в документ
-/// окремим трансформером (<see cref="Startup.HealthDocumentTransformer"/>).
+/// ⚠ `/health/*` is middleware, not a controller, so the paths are added to the document
+/// by a separate transformer (<see cref="Startup.HealthDocumentTransformer"/>).
 /// </remarks>
-/// <param name="Status">Зведений стан: <c>Healthy</c>, <c>Degraded</c>, <c>Unhealthy</c>.</param>
-/// <param name="TotalDurationMs">Скільки тривали всі перевірки, у мілісекундах.</param>
-/// <param name="Checks">Перевірки. Порядок задає контейнер — шукати за іменем.</param>
+/// <param name="Status">Aggregate state: <c>Healthy</c>, <c>Degraded</c>, <c>Unhealthy</c>.</param>
+/// <param name="TotalDurationMs">How long all the checks took, in milliseconds.</param>
+/// <param name="Checks">The checks. The order is set by the container — look up by name.</param>
 public sealed record HealthReportDto(
     string Status,
     double TotalDurationMs,
     IReadOnlyList<HealthCheckDto> Checks);
 
-/// <summary>Одна перевірка у звіті.</summary>
-/// <param name="Name">Ім'я перевірки: <c>db</c>, <c>jobs</c>, <c>sources</c>.</param>
-/// <param name="Status">Стан цієї перевірки.</param>
-/// <param name="Description">Що саме вона з'ясувала; <c>null</c>, якщо нічого не сказала.</param>
-/// <param name="DurationMs">Тривалість цієї перевірки.</param>
+/// <summary>One check in the report.</summary>
+/// <param name="Name">Check name: <c>db</c>, <c>jobs</c>, <c>sources</c>.</param>
+/// <param name="Status">State of this check.</param>
+/// <param name="Description">What exactly it found out; <c>null</c> if it said nothing.</param>
+/// <param name="DurationMs">Duration of this check.</param>
 /// <param name="Data">
-/// Подробиці: редакція SQL Server, RCSI, запас партицій, кількість джерел із
-/// прогалинами (АРХ-7 п. 5).
+/// Details: SQL Server edition, RCSI, partition reserve, number of sources with
+/// gaps (ARCH-7 item 5).
 ///
-/// ⚠ Текст винятку сюди НЕ потрапляє (ФВ-6.11): у ньому бувають імена об'єктів
-/// БД і фрагменти запитів. Клієнту — сам факт, у журнал — подробиці.
+/// ⚠ The exception text does NOT get in here (FR-6.11): it may contain DB object names
+/// and query fragments. To the client — the fact itself, to the log — the details.
 /// </param>
 public sealed record HealthCheckDto(
     string Name,

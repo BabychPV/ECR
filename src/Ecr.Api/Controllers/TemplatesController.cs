@@ -5,11 +5,11 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>Шаблони звітності: перелік, створення, версії.</summary>
+/// <summary>Reporting templates: list, creation, versions.</summary>
 /// <remarks>
-/// Право перевіряється через <c>IAccessDecisionService</c>, а не атрибутом із
-/// назвою ролі: перевірка ролі поза єдиною точкою рішення заборонена
-/// архітектурним правилом 7 (`tz/03` §3.3).
+/// Permission is checked through <c>IAccessDecisionService</c>, not by an attribute with
+/// a role name: a role check outside the single decision point is forbidden
+/// by architecture rule 7 (`tz/03` §3.3).
 /// </remarks>
 [ApiController]
 [Route("api/v1/templates")]
@@ -24,18 +24,18 @@ public sealed class TemplatesController(
     SetTemplateArchivedHandler archive,
     SetTemplateDocumentPolicyHandler documentPolicy) : ControllerBase
 {
-    /// <summary>Перелік шаблонів. Право <c>Template.View</c>.</summary>
-    /// <remarks>Сторінка, а не «все»: ендпоінтів, що повертають увесь набір, не існує.</remarks>
+    /// <summary>Template list. Permission <c>Template.View</c>.</summary>
+    /// <remarks>A page, not "everything": no endpoint returns the whole set.</remarks>
     [HttpGet]
     [ProducesResponseType<Ecr.Application.Common.PagedResult<Ecr.Application.Ports.TemplateSummary>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> List(
         [FromQuery] int limit, [FromQuery] string? cursor, [FromQuery] string? q, CancellationToken ct)
-        // Право і межі сторінки перевіряє обробник: правило має діяти
-        // незалежно від того, звідки його викликали.
+        // The handler checks the permission and the page bounds: the rule must hold
+        // regardless of where it was called from.
         => Ok(await list.HandleAsync(new CursorRequest(limit == 0 ? 50 : limit, cursor), q, ct)
             .ConfigureAwait(false));
 
-    /// <summary>Створює шаблон. Право <c>Template.Edit</c>.</summary>
+    /// <summary>Creates a template. Permission <c>Template.Edit</c>.</summary>
     [HttpPost]
     [ProducesResponseType<Contracts.TemplateIdResponse>(StatusCodes.Status201Created)]
     public async Task<IActionResult> Create([FromBody] CreateTemplateRequest request, CancellationToken ct)
@@ -47,12 +47,12 @@ public sealed class TemplatesController(
     }
 
     /// <summary>
-    /// Картка шаблону разом із лічильником залежних. Право <c>Template.View</c>.
+    /// Template card together with the dependents counter. Permission <c>Template.View</c>.
     /// </summary>
     /// <remarks>
-    /// ⛔ Лічильник їде ТУТ, а не окремим ендпоінтом. Архівування без нього —
-    /// рішення наосліп: «більше не пропонувати» виглядає безпечно, доки не
-    /// видно, що на шаблоні вже сім проєктів і чотири сотні документів.
+    /// ⛔ The counter travels HERE, not through a separate endpoint. Archiving without it is
+    /// a blind decision: "stop offering" looks safe until you
+    /// see that the template already has seven projects and four hundred documents.
     /// </remarks>
     [HttpGet("{id:int}")]
     [ProducesResponseType<Ecr.Application.Ports.TemplateCard>(StatusCodes.Status200OK)]
@@ -61,12 +61,12 @@ public sealed class TemplatesController(
     public async Task<IActionResult> Card(int id, CancellationToken ct)
         => Ok(await card.HandleAsync(id, ct).ConfigureAwait(false));
 
-    /// <summary>Змінює назву шаблону. Право <c>Template.Edit</c>.</summary>
+    /// <summary>Changes the template name. Permission <c>Template.Edit</c>.</summary>
     /// <remarks>
-    /// ⚠ Коду в запиті НЕМАЄ навмисно: він бізнес-ключ і незмінний. Поле, яке
-    /// приймають і мовчки ігнорують, гірше за відсутнє — воно обіцяє дію.
-    /// Опису мовами в моделі шаблону теж немає (колонки під нього в
-    /// <c>cfg.Template</c> не існує), тож картка редагує саме назву.
+    /// ⚠ The request deliberately has NO code: it is a business key and immutable. A field that is
+    /// accepted and silently ignored is worse than a missing one — it promises an action.
+    /// The template model also has no per-language description (there is no column for it in
+    /// <c>cfg.Template</c>), so the card edits just the name.
     /// </remarks>
     [HttpPut("{id:int}")]
     [ProducesResponseType<Ecr.Application.Ports.TemplateCard>(StatusCodes.Status200OK)]
@@ -82,13 +82,13 @@ public sealed class TemplatesController(
     }
 
     /// <summary>
-    /// Архівує шаблон: для нових документів він більше не пропонується.
-    /// Право <c>Template.Edit</c>.
+    /// Archives a template: it is no longer offered for new documents.
+    /// Permission <c>Template.Edit</c>.
     /// </summary>
     /// <remarks>
-    /// ⛔ Наявні документи працюють далі — документ назавжди лишається на своїй
-    /// версії шаблону (рішення людини на <c>Q15-05</c>). Повторне архівування —
-    /// <c>409 ECR-TMPL-0409</c> від домену, не від цього контролера.
+    /// ⛔ Existing documents keep working — a document stays on its
+    /// template version forever (human decision on <c>Q15-05</c>). Repeated archiving is
+    /// <c>409 ECR-TMPL-0409</c> from the domain, not from this controller.
     /// </remarks>
     [HttpPost("{id:int}/archive")]
     [ProducesResponseType<Ecr.Application.Ports.TemplateCard>(StatusCodes.Status200OK)]
@@ -98,11 +98,11 @@ public sealed class TemplatesController(
     public async Task<IActionResult> Archive(int id, CancellationToken ct)
         => Ok(await archive.HandleAsync(id, archived: true, ct).ConfigureAwait(false));
 
-    /// <summary>Повертає архівований шаблон в обіг. Право <c>Template.Edit</c>.</summary>
+    /// <summary>Returns an archived template to circulation. Permission <c>Template.Edit</c>.</summary>
     /// <remarks>
-    /// ⚠ Дія існує, щоб архівування не було дверима в один бік: без неї
-    /// помилкове натискання виправлялося б запитом до бази повз продукт.
-    /// Шаблон, який і так в обігу, — <c>409 ECR-TMPL-0409</c>.
+    /// ⚠ The action exists so that archiving is not a one-way door: without it
+    /// an accidental click would be fixed by a database query bypassing the product.
+    /// A template that is already in circulation yields <c>409 ECR-TMPL-0409</c>.
     /// </remarks>
     [HttpPost("{id:int}/restore")]
     [ProducesResponseType<Ecr.Application.Ports.TemplateCard>(StatusCodes.Status200OK)]
@@ -113,14 +113,14 @@ public sealed class TemplatesController(
         => Ok(await archive.HandleAsync(id, archived: false, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// ✎ B151: скільки документів шаблону дозволено в проєкті — один чи скільки завгодно. Право <c>Template.Edit</c>.
+    /// ✎ B151: how many documents of a template are allowed in a project — one or as many as desired. Permission <c>Template.Edit</c>.
     /// </summary>
     /// <remarks>
-    /// Увімкнення «один документ на проєкт», коли в якомусь проєкті документів шаблону вже кілька, —
-    /// <c>409 ECR-TMPL-0409</c> (<c>singleDocumentDuplicates</c>) з переліком видимих дублікатів.
-    /// ✎ P-1129-ACCESS (AC-7): <c>maxDocumentsPerProject</c> — ліміт числом (без обох полів — без ліміту); менший за наявну
-    /// кількість документів у проєкті — <c>409 ECR-TMPL-0409</c> (<c>documentLimitBelowExisting</c>).
-    /// ✎ b14 (D-579): <c>yearEditWindow</c> — «вікно редагування = рік проєкту + зміщення» (не передано — без змін).
+    /// Enabling "one document per project" when some project already has several documents of the template is
+    /// <c>409 ECR-TMPL-0409</c> (<c>singleDocumentDuplicates</c>) with a list of the visible duplicates.
+    /// ✎ P-1129-ACCESS (AC-7): <c>maxDocumentsPerProject</c> — a numeric limit (without both fields — no limit); less than the existing
+    /// number of documents in the project — <c>409 ECR-TMPL-0409</c> (<c>documentLimitBelowExisting</c>).
+    /// ✎ b14 (D-579): <c>yearEditWindow</c> — "edit window = project year + offset" (not passed — unchanged).
     /// </remarks>
     [HttpPut("{id:int}/document-policy")]
     [ProducesResponseType<Ecr.Application.Ports.TemplateCard>(StatusCodes.Status200OK)]
@@ -135,7 +135,7 @@ public sealed class TemplatesController(
         return Ok(await documentPolicy
             .HandleAsync(
                 id,
-                // ✎ P-1129-ACCESS (AC-7) + access-med AC-5: правило розбору полів ліміту — в Application (тестоване).
+                // ✎ P-1129-ACCESS (AC-7) + access-med AC-5: the rule for parsing the limit fields is in Application (tested).
                 Ecr.Application.Templates.TemplateDocumentLimit.FromRequest(
                     request.SingleDocumentPerProject, request.MaxDocumentsPerProject, request.YearEditWindow),
                 request.YearEditWindow,
@@ -143,12 +143,12 @@ public sealed class TemplatesController(
             .ConfigureAwait(false));
     }
 
-    /// <summary>Сторінка версій шаблону. Право <c>Template.View</c>.</summary>
+    /// <summary>Page of template versions. Permission <c>Template.View</c>.</summary>
     /// <remarks>
-    /// ⛔ Q-225: раніше — `new CursorRequest()`, завжди дефолтний ліміт 50,
-    /// без жодного способу передати `cursor` чи `limit` від клієнта. Версія
-    /// шаблону за 50-ту була назавжди недосяжна через цей ендпоінт. Той
-    /// самий патерн, що вже в <see cref="List"/> поруч.
+    /// ⛔ Q-225: previously `new CursorRequest()`, always the default limit of 50,
+    /// with no way for the client to pass `cursor` or `limit`. A template
+    /// version beyond the 50th was permanently unreachable through this endpoint. The same
+    /// pattern as already in <see cref="List"/> nearby.
     /// </remarks>
     [HttpGet("{id:int}/versions")]
     [ProducesResponseType<Ecr.Application.Common.PagedResult<Ecr.Application.Ports.TemplateVersionSummary>>(StatusCodes.Status200OK)]
@@ -159,29 +159,29 @@ public sealed class TemplatesController(
             .ConfigureAwait(false));
 
     /// <summary>
-    /// Версії ДЕКІЛЬКОХ шаблонів ОДНИМ зверненням — не по одному на шаблон.
-    /// Право <c>Template.View</c>.
+    /// Versions of SEVERAL templates in ONE call — not one per template.
+    /// Permission <c>Template.View</c>.
     /// </summary>
     /// <remarks>
-    /// ⛔ BR-07: перелік шаблонів (`/admin/templates`) читав версії ОКРЕМИМ
-    /// запитом на КОЖЕН рядок (N+1 на клієнті) — підтверджений 2026-09-25
-    /// пробіл продуктивності. Тут — один запит на весь видимий перелік.
+    /// ⛔ BR-07: the template list (`/admin/templates`) read versions with a SEPARATE
+    /// request for EACH row (N+1 on the client) — a performance gap confirmed on 2026-09-25.
+    /// Here it is one request for the whole visible list.
     ///
-    /// ⚠ Повторювані <c>ids=</c>, а не через кому — той самий патерн, що вже
-    /// в <c>GET /api/v1/methodologies?ids=</c> (`RD-06`, стандартний біндинг
-    /// ASP.NET для масиву в query-рядку). Маршрут — літерал <c>versions</c>,
-    /// а не <c>{id:int}</c>, тож неоднозначності з <see cref="ListVersions"/>
-    /// поруч немає.
+    /// ⚠ Repeated <c>ids=</c>, not comma-separated — the same pattern as already
+    /// in <c>GET /api/v1/methodologies?ids=</c> (`RD-06`, the standard ASP.NET
+    /// binding for an array in the query string). The route is the literal <c>versions</c>,
+    /// not <c>{id:int}</c>, so there is no ambiguity with <see cref="ListVersions"/>
+    /// nearby.
     /// </remarks>
-    /// <param name="ids">Шаблони, чиї версії цікавлять.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="ids">Templates whose versions are of interest.</param>
+    /// <param name="ct">Cancellation token.</param>
     [HttpGet("versions")]
     [ProducesResponseType<IReadOnlyList<TemplateVersionsForTemplate>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> ListVersionsForTemplates([FromQuery] int[] ids, CancellationToken ct)
         => Ok(await listVersions.HandleBatchAsync(ids ?? [], ct).ConfigureAwait(false));
 
-    /// <summary>Створює версію шаблону. Право <c>Template.Edit</c>.</summary>
-    /// <remarks><c>CloneFromVersionId</c> задає клонування замість порожньої версії.</remarks>
+    /// <summary>Creates a template version. Permission <c>Template.Edit</c>.</summary>
+    /// <remarks><c>CloneFromVersionId</c> requests cloning instead of an empty version.</remarks>
     [HttpPost("{id:int}/versions")]
     [ProducesResponseType<Contracts.VersionIdResponse>(StatusCodes.Status201Created)]
     public async Task<IActionResult> CreateVersion(
@@ -197,29 +197,29 @@ public sealed class TemplatesController(
     }
 }
 
-/// <summary>Запит на створення шаблону.</summary>
-/// <param name="Code">Код шаблону, унікальний у системі.</param>
-/// <param name="NameL10n">Назва мовами каталогу.</param>
+/// <summary>Request to create a template.</summary>
+/// <param name="Code">Template code, unique in the system.</param>
+/// <param name="NameL10n">Name in the catalog languages.</param>
 public sealed record CreateTemplateRequest(string Code, IReadOnlyDictionary<string, string> NameL10n);
 
-/// <summary>Запит на зміну назви шаблону.</summary>
-/// <param name="NameL10n">Назва мовами каталогу; хоча б одна непорожня.</param>
+/// <summary>Request to change a template name.</summary>
+/// <param name="NameL10n">Name in the catalog languages; at least one non-empty.</param>
 public sealed record RenameTemplateRequest(IReadOnlyDictionary<string, string> NameL10n);
 
-/// <summary>✎ B151 / P-1129-ACCESS (AC-7): запит на ліміт документів шаблону на проєкт.</summary>
+/// <summary>✎ B151 / P-1129-ACCESS (AC-7): request for the template's documents-per-project limit.</summary>
 /// <param name="SingleDocumentPerProject">
-/// ⚠ ЗАСТАРІЛО (ще один реліз): <c>true</c> — один документ шаблону на проєкт; <c>false</c> — без ліміту. Діє, лише коли
-/// <paramref name="MaxDocumentsPerProject"/> не передано.
+/// ⚠ DEPRECATED (one more release): <c>true</c> — one template document per project; <c>false</c> — no limit. Applies only when
+/// <paramref name="MaxDocumentsPerProject"/> is not passed.
 /// </param>
 /// <param name="YearEditWindow">
-/// ✎ b14 (D-579): <c>true</c> — річні дані правляться у вікні «рік проєкту + зміщення»; <c>false</c> — за станом періоду;
-/// <c>null</c> (не передано) — без змін.
+/// ✎ b14 (D-579): <c>true</c> — annual data is edited in the "project year + offset" window; <c>false</c> — by period state;
+/// <c>null</c> (not passed) — unchanged.
 /// </param>
-/// <param name="MaxDocumentsPerProject">Ліміт ≥ 1; <c>null</c> (не передано, разом із булевим) — без ліміту.</param>
+/// <param name="MaxDocumentsPerProject">Limit ≥ 1; <c>null</c> (not passed, together with the boolean) — no limit.</param>
 public sealed record SetTemplateDocumentPolicyRequest(
     bool? SingleDocumentPerProject = null, bool? YearEditWindow = null, int? MaxDocumentsPerProject = null);
 
-/// <summary>Запит на створення версії шаблону.</summary>
-/// <param name="VersionNumber">Номер нової версії.</param>
-/// <param name="CloneFromVersionId">Версія-джерело; <c>null</c> — порожня версія.</param>
+/// <summary>Request to create a template version.</summary>
+/// <param name="VersionNumber">Number of the new version.</param>
+/// <param name="CloneFromVersionId">Source version; <c>null</c> — an empty version.</param>
 public sealed record CreateTemplateVersionRequest(string VersionNumber, int? CloneFromVersionId);

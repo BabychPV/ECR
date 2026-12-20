@@ -8,18 +8,18 @@ using Quartz.Impl.Matchers;
 namespace Ecr.Api.Health;
 
 /// <summary>
-/// Стан фонових задач: чи живий планувальник і чи стоять на місці розклади.
+/// Background job state: whether the scheduler is alive and whether the schedules are standing still.
 /// </summary>
 /// <remarks>
-/// Задача, яка мовчки не виконується, і задача, якій нема чого робити, ззовні
-/// виглядають однаково — тому перевірка дивиться на планувальник і на
-/// зареєстровані тригери, а не на факт «збірка містить клас задачі».
+/// A job that silently does not run and a job with nothing to do look
+/// the same from outside — so the check looks at the scheduler and at the
+/// registered triggers, not at the fact that "the assembly contains a job class".
 ///
-/// ⛔ До ЕТАПУ 7 ця перевірка повертала <c>Degraded</c> із текстом
-/// «планувальник з'явиться на Етапі 5». Етап 5 давно закритий, задач сім,
-/// вони працюють — а <c>/health/ready</c> віддавав <c>Degraded</c> **завжди**.
-/// Це гірше за відсутність перевірки: моніторинг, який світиться жовтим
-/// роками, навчають ігнорувати, і справжню деградацію ніхто не помітить.
+/// ⛔ Before STAGE 7 this check returned <c>Degraded</c> with the text
+/// "the scheduler will appear in Stage 5". Stage 5 was long closed, there were seven jobs,
+/// they ran — yet <c>/health/ready</c> returned <c>Degraded</c> **always**.
+/// This is worse than no check: monitoring that glows yellow
+/// for years teaches people to ignore it, and real degradation goes unnoticed.
 /// </remarks>
 public sealed class JobsHealthCheck(
     ISchedulerFactory? factory,
@@ -30,32 +30,32 @@ public sealed class JobsHealthCheck(
     HealthResultCache? cache = null) : IHealthCheck
 {
     /// <summary>
-    /// Скільки задача може висіти без биття, поки прибирання мало б її закрити,
-    /// перш ніж перевірка скаже «прибирання стоїть» (U16).
+    /// How long a job can hang without a heartbeat while cleanup should already have closed it,
+    /// before the check says "cleanup is stuck" (U16).
     /// </summary>
     /// <remarks>
-    /// ⚠ Жовтий — одразу, щойно є задача без биття довше за
-    /// <see cref="IJobProgressStore.StaleAfter"/>: це штатне вікно до наступного
-    /// проходу прибирання (раз на хвилину), і воно має бути видимим. Після
-    /// цього запасу — той самий жовтий, але з текстом <c>health.jobs.staleUnswept</c>
-    /// і <c>cleanupStalled = true</c>: прибирання не працює. Червоним (503 на
-    /// <c>/health/ready</c>) зависле тло не робиться свідомо — див. коментар у
-    /// перевірці. Шість проходів — з запасом на збій БД.
+    /// ⚠ Yellow immediately once there is a job without a heartbeat for longer than
+    /// <see cref="IJobProgressStore.StaleAfter"/>: this is the normal window until the next
+    /// cleanup pass (once a minute), and it must be visible. After
+    /// this margin — the same yellow, but with the text <c>health.jobs.staleUnswept</c>
+    /// and <c>cleanupStalled = true</c>: cleanup is not working. Red (503 on
+    /// <c>/health/ready</c>) is deliberately not used for a hung background — see the comment in
+    /// the check. Six passes — with margin for a DB failure.
     /// </remarks>
     public static readonly TimeSpan UnsweptAfter = IJobProgressStore.StaleAfter + TimeSpan.FromMinutes(6);
 
     /// <summary>
-    /// Вікно лічильника задач, що вичерпали стелю відкладень (Д-2 огляду O1): доба —
-    /// жовтий гасне сам наступного дня, якщо нових таких немає.
+    /// Window of the counter of jobs that exhausted the deferral ceiling (D-2 of review O1): a day —
+    /// the yellow clears by itself the next day if there are no new such jobs.
     /// </summary>
     public static readonly TimeSpan DeferralExhaustedWindow = TimeSpan.FromDays(1);
 
-    /// <summary>Вікно лічильника перерахунків, що вийшли за бюджет ПРД-13: доба, як і вище.</summary>
+    /// <summary>Window of the counter of recalculations that exceeded the PRD-13 budget: a day, as above.</summary>
     public static readonly TimeSpan RecalcOverBudgetWindow = TimeSpan.FromDays(1);
 
     /// <summary>
-    /// Вікно пошуку останнього зведення <c>NotificationJob</c> (CL-5): задача щогодинна, доба —
-    /// з запасом; давніше зведення вже нічого не каже про сьогоднішній транспорт.
+    /// Window for finding the last <c>NotificationJob</c> summary (CL-5): the job is hourly, a day is
+    /// ample; an older summary says nothing about today's transport.
     /// </summary>
     public static readonly TimeSpan NotificationDigestWindow = TimeSpan.FromDays(1);
 
@@ -64,12 +64,12 @@ public sealed class JobsHealthCheck(
         HealthCheckContext context,
         CancellationToken cancellationToken)
     {
-        // ⛔ `/health/ready` анонімний, а перевірка робить ~254 логічних читання на пробу
-        // (JobProgressStore.Count*). Результат живе недовго (HealthResultCache.Ttl), тож
-        // шквал проб не б'є по базі; зміна стану не ховається довше за TTL.
+        // ⛔ `/health/ready` is anonymous, while the check does ~254 logical reads per probe
+        // (JobProgressStore.Count*). The result lives briefly (HealthResultCache.Ttl), so
+        // a burst of probes does not hit the database; a state change is not hidden longer than the TTL.
         //
-        // ⛔ L1-02: ключ — мова, нормалізована реєстром. Сирий `Accept-Language`
-        // у ключі давав обхід кешу будь-яким унікальним заголовком.
+        // ⛔ L1-02: the key is the language normalized by the registry. The raw `Accept-Language`
+        // in the key allowed bypassing the cache with any unique header.
         if (cache is null)
         {
             return await ComputeAsync(cancellationToken).ConfigureAwait(false);
@@ -81,9 +81,9 @@ public sealed class JobsHealthCheck(
 
     private async Task<HealthCheckResult> ComputeAsync(CancellationToken cancellationToken)
     {
-        // ⚠ Фабрика лишається необов'язковою: у складаннях без Quartz
-        // (наприклад, у тестах контейнера) перевірка має повідомити про це, а
-        // не впасти винятком і не завалити весь `/health/ready` (`Q-051`).
+        // ⚠ The factory stays optional: in builds without Quartz
+        // (for example, in container tests) the check must report that, rather than
+        // fail with an exception and bring down the whole `/health/ready` (`Q-051`).
         if (factory is null)
         {
             var notRegistered = await Text(
@@ -102,12 +102,12 @@ public sealed class JobsHealthCheck(
                     "health.jobs.stopped", "The scheduler is stopped: no background job will run.",
                     cancellationToken).ConfigureAwait(false);
 
-                // ⛔ U7: лише Degraded — той самий принцип, що й для завислих
-                // задач нижче: тло не виводить інстанс із ротації. Перевірка
-                // має тег `ready`, і Unhealthy дав би `/health/ready` 503 —
-                // балансувальник зняв би API, який обслуговує запити, через
-                // стан планувальника. Тяжкість показують текст
-                // (`health.jobs.stopped`) і `schedulerStopped = true`.
+                // ⛔ U7: only Degraded — the same principle as for the hung
+                // jobs below: the background does not take the instance out of rotation. The check
+                // has the `ready` tag, and Unhealthy would give `/health/ready` a 503 —
+                // the load balancer would pull an API that is serving requests because of
+                // the scheduler state. Severity is shown by the text
+                // (`health.jobs.stopped`) and `schedulerStopped = true`.
                 var data = Data(0, 0);
                 data["schedulerStopped"] = true;
                 return HealthCheckResult.Degraded(stopped, data: data);
@@ -121,10 +121,10 @@ public sealed class JobsHealthCheck(
                 .GetTriggerKeys(GroupMatcher<TriggerKey>.AnyGroup(), cancellationToken)
                 .ConfigureAwait(false);
 
-            // ⛔ Планувальник без жодного розкладу — це саме «мовчить, бо
-            // нічого не поставлено», а не «нема чого робити»: регламентні
-            // задачі (стани періодів, запас партицій, пошук осиротілих рядків)
-            // мають бути зареєстровані завжди.
+            // ⛔ A scheduler without a single schedule is precisely "silent because
+            // nothing was set up", not "nothing to do": the routine
+            // jobs (period states, partition reserve, search for orphaned rows)
+            // must always be registered.
             if (triggers.Count == 0)
             {
                 var noSchedules = await Text(
@@ -133,9 +133,9 @@ public sealed class JobsHealthCheck(
                 return HealthCheckResult.Degraded(noSchedules, data: Data(jobs.Count, 0));
             }
 
-            // ⛔ U16: «планувальник живий» ще не означає «задачі не висять».
-            // Раніше перевірка була зеленою, поки в `/jobs` місяцями «виконувалися»
-            // задачі, покинуті процесом, що зник.
+            // ⛔ U16: "the scheduler is alive" does not yet mean "jobs are not hanging".
+            // Previously the check was green while `/jobs` showed jobs "running" for months
+            // that had been abandoned by a process that vanished.
             if (progress is not null && clock is not null)
             {
                 var now = clock.UtcNow;
@@ -160,18 +160,18 @@ public sealed class JobsHealthCheck(
                             })
                         .ConfigureAwait(false);
 
-                    // ⛔ Лише Degraded, навіть коли прибирання стоїть. Перевірка
-                    // має тег `ready`, а Unhealthy дає `/health/ready` 503:
-                    // балансувальник вивів би з ротації здоровий API через
-                    // зависле ТЛО — і однаковий стан спільної бази зняв би так
-                    // само всі інстанси разом (рішення координатора). Тяжкість
-                    // розрізняють текст і `cleanupStalled`, а не код відповіді.
+                    // ⛔ Only Degraded, even when cleanup is stuck. The check
+                    // has the `ready` tag, and Unhealthy gives `/health/ready` a 503:
+                    // the load balancer would pull a healthy API from rotation because of
+                    // a hung BACKGROUND — and an identical state of the shared database would pull
+                    // all instances together just the same (coordinator's decision). Severity
+                    // is distinguished by the text and `cleanupStalled`, not by the response code.
                     return HealthCheckResult.Degraded(text, data: data);
                 }
 
-                // ⛔ Д-2 огляду O1: задача, що вичерпала стелю відкладень, закривається Failed
-                // тихо — рядок Error у журналі і конверт у /jobs. Без цього жовтого вічно
-                // зайнятий лок документа помічали б лише за непорахованими формулами.
+                // ⛔ D-2 of review O1: a job that exhausted the deferral ceiling is closed as Failed
+                // quietly — an Error line in the journal and an envelope in /jobs. Without this yellow, a forever
+                // busy document lock would be noticed only by uncomputed formulas.
                 var exhausted = await progress
                     .CountFailedWithMessageKeyAsync(
                         Infrastructure.Jobs.JobDeferral.ExhaustedKey, now - DeferralExhaustedWindow, cancellationToken)
@@ -191,14 +191,14 @@ public sealed class JobsHealthCheck(
                             })
                         .ConfigureAwait(false);
 
-                    // Лише Degraded — той самий принцип, що для завислих задач вище.
+                    // Only Degraded — the same principle as for the hung jobs above.
                     return HealthCheckResult.Degraded(text, data: data);
                 }
 
-                // ⛔ ПРД-13 (НФ-8.6.4): перерахунок, що завершився, але вийшов за бюджет (за
-                // замовчуванням 600 с), — не помилка задачі, тож у `Failed` його немає. Слід —
-                // конверт у Message, який лишає `RecalculationBudgetMonitor`. Без цього бюджет
-                // видно лише тому, хто дивиться на графік, а не в готовності інстанса.
+                // ⛔ PRD-13 (NFR-8.6.4): a recalculation that finished but exceeded the budget (by
+                // default 600 s) is not a job error, so it is not in `Failed`. The trace is
+                // an envelope in Message left by `RecalculationBudgetMonitor`. Without this the budget
+                // is visible only to someone looking at a chart, not in the instance's readiness.
                 var overBudget = await progress
                     .CountSucceededWithMessageKeyAsync(
                         Infrastructure.Jobs.RecalculationBudgetMonitor.OverBudgetKey, now - RecalcOverBudgetWindow,
@@ -219,16 +219,16 @@ public sealed class JobsHealthCheck(
                             })
                         .ConfigureAwait(false);
 
-                    // Лише Degraded: повільний перерахунок не виводить інстанс із ротації.
+                    // Only Degraded: a slow recalculation does not take the instance out of rotation.
                     return HealthCheckResult.Degraded(text, data: data);
                 }
 
-                // ⛔ CL-5: зведення збоїв без транспорту закривалося `Succeeded` («збоїв: N;
-                // відправлено: 0»), і картка лишалася зеленою — система, що не може нікого
-                // сповістити, виглядала так само, як система без збоїв (`D-125`). Те саме
-                // правило, що й бейдж `SucceededWithErrors` у `/jobs` (`JobCompletionWarning`),
-                // лише для ОСТАННЬОГО зведення: налаштований транспорт гасить жовтий наступним
-                // щогодинним прогоном.
+                // ⛔ CL-5: a failure summary without a transport was closed as `Succeeded` ("failures: N;
+                // sent: 0"), and the card stayed green — a system that cannot notify anyone
+                // looked the same as a system without failures (`D-125`). The same
+                // rule as the `SucceededWithErrors` badge in `/jobs` (`JobCompletionWarning`),
+                // only for the LAST summary: a configured transport clears the yellow with the next
+                // hourly run.
                 var digest = await progress
                     .LatestSucceededMessageWithKeyAsync(
                         JobCompletionWarning.NotificationDoneKey, now - NotificationDigestWindow, cancellationToken)
@@ -239,8 +239,8 @@ public sealed class JobsHealthCheck(
                     && envelope.Params is { } digestParams
                     && TryDigestFailures(digestParams, out var failures))
                 {
-                    // ⚠ Розбір толерантний: конверт у БД — чужий вхід. `failures` з нечислом не
-                    // має валити /health/ready винятком (503), тож береться перший ЧИСЛОВИЙ параметр.
+                    // ⚠ Parsing is tolerant: the envelope in the DB is foreign input. A non-numeric `failures` must
+                    // not bring /health/ready down with an exception (503), so the first NUMERIC parameter is taken.
                     var count = failures.ToString(System.Globalization.CultureInfo.InvariantCulture);
                     var data = Data(jobs.Count, triggers.Count);
                     data["notificationsUndelivered"] = failures;
@@ -251,7 +251,7 @@ public sealed class JobsHealthCheck(
                             new Dictionary<string, string>(StringComparer.Ordinal) { ["count"] = count })
                         .ConfigureAwait(false);
 
-                    // Лише Degraded: недоставлене сповіщення не виводить інстанс із ротації.
+                    // Only Degraded: an undelivered notification does not take the instance out of rotation.
                     return HealthCheckResult.Degraded(text, data: data);
                 }
             }
@@ -262,8 +262,8 @@ public sealed class JobsHealthCheck(
         }
         catch (SchedulerException failure)
         {
-            // ⚠ Виняток йде в журнал, а не в дані відповіді: його текст пише
-            // писар тільки в лог, а клієнтові віддається сам факт (ФВ-6.11).
+            // ⚠ The exception goes to the journal, not into the response data: its text is written
+            // by the writer only to the log, and the client gets just the fact (FR-6.11).
             var unavailable = await Text(
                 "health.jobs.unavailable", "The scheduler is unavailable.", cancellationToken)
                 .ConfigureAwait(false);
@@ -275,7 +275,7 @@ public sealed class JobsHealthCheck(
     {
         failures = 0;
 
-        // Та сама черговість, що в JobCompletionWarning.EffectiveStateOf: failures, далі count.
+        // The same order as in JobCompletionWarning.EffectiveStateOf: failures, then count.
         return (p.TryGetValue(JobCompletionWarning.FailuresParam, out var raw)
                 && int.TryParse(raw, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out failures))
                || (p.TryGetValue("count", out raw)

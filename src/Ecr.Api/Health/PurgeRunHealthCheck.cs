@@ -10,29 +10,29 @@ using Microsoft.Extensions.Diagnostics.HealthChecks;
 namespace Ecr.Api.Health;
 
 /// <summary>
-/// Спільні правила карток нічних прибирань на <c>/health/ready</c> (<see cref="CalcPurgeHealthCheck"/>,
-/// <see cref="SnapshotPurgeHealthCheck"/>): жовта за останнім ЗНАЧУЩИМ проходом задачі (пробував видаляти або
-/// завершився не <c>Succeeded</c>), з причиною й дією для адміністратора.
+/// Shared rules of the nightly cleanup cards on <c>/health/ready</c> (<see cref="CalcPurgeHealthCheck"/>,
+/// <see cref="SnapshotPurgeHealthCheck"/>): yellow by the last SIGNIFICANT run of the job (tried to delete or
+/// finished not as <c>Succeeded</c>), with a reason and an action for the administrator.
 /// </summary>
 /// <remarks>
-/// fx-purge-logfull-degraded (live 11–16.12): прохід, зупинений журналом транзакцій, закривається <c>Degraded</c>, і
-/// картка це показує. Окрема картка, а не <c>db</c>: та віддає лише першу причину. Лише <c>Degraded</c>, ніколи
-/// <c>Unhealthy</c>: тло не виводить інстанс із ротації (той самий принцип, що в <see cref="JobsHealthCheck"/>).
-/// Жовтий гасне сам, щойно наступний прохід ВИДАЛЕННЯ завершиться звичайно.
+/// fx-purge-logfull-degraded (live 11–16.12): a pass stopped by the transaction log is closed as <c>Degraded</c>, and
+/// the card shows it. A separate card, not <c>db</c>: that one returns only the first reason. Only <c>Degraded</c>, never
+/// <c>Unhealthy</c>: the background does not take the instance out of rotation (the same principle as in <see cref="JobsHealthCheck"/>).
+/// The yellow clears by itself as soon as the next DELETION pass completes normally.
 /// <para>
-/// ⛔ Огляд #1272 (MED): проходи, що журнал не перевіряють (dry-run, вимкнений, <c>DeleteEnabled=false</c>, відкладений),
-/// закриваються <c>Succeeded</c> і жовтий не гасять. Ознака «пробував видаляти» — <c>"mode":"delete"</c> у подробицях
-/// (обидві задачі пишуть її однаково).
+/// ⛔ Review #1272 (MED): passes that do not check the log (dry-run, disabled, <c>DeleteEnabled=false</c>, deferred)
+/// are closed as <c>Succeeded</c> and do not clear the yellow. The "tried to delete" marker is <c>"mode":"delete"</c> in the details
+/// (both jobs write it identically).
 /// </para>
-/// <para>✎ debts-1216: спільна база замість копії для другої задачі (огляд #1272 — сліпа пляма прибирання зрізів); картки —
-/// у цьому ж файлі (сторож «перевірка не відповідає константою» читає файл картки: запит — тут, у базі).</para>
+/// <para>✎ debts-1216: a shared base instead of a copy for the second job (review #1272 — blind spot of snapshot cleanup); the cards are
+/// in this same file (the guard "check does not answer with a constant" reads the card file: the query is here, in the base).</para>
 /// </remarks>
 public abstract partial class PurgeRunHealthCheck : IHealthCheck
 {
-    /// <summary>Причина: прохід завершився не <c>Succeeded</c> з іншої причини (невідомий статус, збій).</summary>
+    /// <summary>Reason: the pass finished not as <c>Succeeded</c> for another reason (unknown status, failure).</summary>
     public const string Stopped = "stopped";
 
-    /// <summary>Ознака проходу, що пробував видаляти (той самий маркер, що в нічному бюджеті задачі).</summary>
+    /// <summary>Marker of a pass that tried to delete (the same marker as in the job's nightly budget).</summary>
     private const string DeleteModeMarker = "\"mode\":\"delete\"";
 
     private readonly Ecr.Infrastructure.Persistence.EcrDbContext _db;
@@ -41,12 +41,12 @@ public abstract partial class PurgeRunHealthCheck : IHealthCheck
     private readonly ILogger _logger;
     private readonly PurgeCard _card;
 
-    /// <summary>Картка задачі <paramref name="card"/>.</summary>
-    /// <param name="db">Контекст.</param>
-    /// <param name="catalog">Каталог текстів.</param>
-    /// <param name="currentUser">Користувач (мова).</param>
-    /// <param name="logger">Журнал.</param>
-    /// <param name="card">Задача, ключі й запасні тексти картки.</param>
+    /// <summary>Card of the job <paramref name="card"/>.</summary>
+    /// <param name="db">Context.</param>
+    /// <param name="catalog">Text catalog.</param>
+    /// <param name="currentUser">User (language).</param>
+    /// <param name="logger">Journal.</param>
+    /// <param name="card">The job, keys and fallback texts of the card.</param>
     protected PurgeRunHealthCheck(
         Ecr.Infrastructure.Persistence.EcrDbContext db,
         IUiStringCatalog catalog,
@@ -84,8 +84,8 @@ public abstract partial class PurgeRunHealthCheck : IHealthCheck
         var reason = last is null ? null : Evaluate(last.Status, last.DetailsJson);
         if (reason is null)
         {
-            // ✎ Огляд L #1295 (MED): видалення вимкнено ключем — свідомий dry-run: окремий інформаційний стан (зелена),
-            // а не notDeleting.
+            // ✎ Review L #1295 (MED): deletion switched off by a key — a deliberate dry-run: a separate informational state (green),
+            // not notDeleting.
             if (InformationalReason() is { } info && _card.DryRunOnly is { } infoText)
             {
                 var informational = await Text(info, infoText, null, cancellationToken).ConfigureAwait(false);
@@ -155,13 +155,13 @@ public abstract partial class PurgeRunHealthCheck : IHealthCheck
     }
 
     /// <summary>
-    /// Чому останній завершений прохід прибирання робить картку жовтою: <c>null</c> — не робить (<c>Succeeded</c>);
-    /// інакше причина зупинки на журналі (<see cref="SupersededSweepOutcome.LogBackupRequired"/>,
-    /// <see cref="SupersededSweepOutcome.LogFull"/>, <see cref="SupersededSweepOutcome.LogUnknown"/>) або
+    /// Why the last completed cleanup pass makes the card yellow: <c>null</c> — it does not (<c>Succeeded</c>);
+    /// otherwise the reason for stopping on the log (<see cref="SupersededSweepOutcome.LogBackupRequired"/>,
+    /// <see cref="SupersededSweepOutcome.LogFull"/>, <see cref="SupersededSweepOutcome.LogUnknown"/>) or
     /// <see cref="Stopped"/>.
     /// </summary>
-    /// <param name="status">Статус запису журналу обслуговування.</param>
-    /// <param name="detailsJson">Подробиці проходу; чужий вхід — розбір толерантний.</param>
+    /// <param name="status">Status of the maintenance journal record.</param>
+    /// <param name="detailsJson">Pass details; foreign input — parsing is tolerant.</param>
     public static string? Evaluate(string? status, string? detailsJson)
     {
         if (string.Equals(status, "Succeeded", StringComparison.Ordinal))
@@ -204,24 +204,24 @@ public abstract partial class PurgeRunHealthCheck : IHealthCheck
 
     private sealed record LastRun(string Status, string? DetailsJson, DateTime StartedAt);
 
-    /// <summary>Прибирання «не зупинене», але й не видаляє: кандидати є, останнє звичайне видалення — <paramref name="Since"/>.</summary>
-    /// <param name="Since">Старт останнього проходу, що видаляв або доїв усе (або перший прохід задачі).</param>
-    /// <param name="Candidates">Скільки прогонів чекає за останнім проходом.</param>
+    /// <summary>Cleanup is "not stopped" but not deleting either: there are candidates, the last regular deletion was <paramref name="Since"/>.</summary>
+    /// <param name="Since">Start of the last pass that deleted or finished everything (or the job's first pass).</param>
+    /// <param name="Candidates">How many runs are waiting after the last pass.</param>
     protected sealed record Stale(DateTime Since, int Candidates);
 
-    /// <summary>Правило «кандидати є, а видалення немає задовго»; база — <c>null</c> (картка його не має).</summary>
-    /// <param name="db">Контекст.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <summary>The rule "there are candidates but no deletion for a long time"; the base has <c>null</c> (the card does not have it).</summary>
+    /// <param name="db">Context.</param>
+    /// <param name="ct">Cancellation.</param>
     protected virtual Task<Stale?> NotDeletingAsync(
         Ecr.Infrastructure.Persistence.EcrDbContext db, CancellationToken ct)
         => Task.FromResult<Stale?>(null);
 
-    /// <summary>Інформаційний (зелений) стан замість «не заблоковано»; база — <c>null</c>.</summary>
+    /// <summary>Informational (green) state instead of "not blocked"; the base has <c>null</c>.</summary>
     protected virtual string? InformationalReason() => null;
 
-    /// <summary>Ціле поле <paramref name="name"/> подробиць проходу; чужий вхід — <c>null</c>.</summary>
-    /// <param name="detailsJson">Подробиці.</param>
-    /// <param name="name">Ім'я поля.</param>
+    /// <summary>Integer field <paramref name="name"/> of the pass details; foreign input — <c>null</c>.</summary>
+    /// <param name="detailsJson">Details.</param>
+    /// <param name="name">Field name.</param>
     protected static int? IntField(string? detailsJson, string name)
     {
         if (string.IsNullOrWhiteSpace(detailsJson))
@@ -251,34 +251,34 @@ public abstract partial class PurgeRunHealthCheck : IHealthCheck
     private static partial void LogStateUnavailable(ILogger logger, string jobCode, Exception exception);
 }
 
-/// <summary>Картка прибирання: задача, префікс ключів <c>&lt;префікс&gt;.ok|unknown|stopped|logFull|…</c> і запасні тексти (en).</summary>
-/// <param name="JobCode">Код задачі в журналі обслуговування.</param>
-/// <param name="KeyPrefix">Префікс ключів каталогу.</param>
-/// <param name="Ok">Не заблоковано.</param>
-/// <param name="Unknown">Стан не прочитано.</param>
-/// <param name="LogBackupRequired">Зупинено: потрібні копії журналу.</param>
-/// <param name="LogFull">Зупинено: журнал понад поріг.</param>
-/// <param name="LogUnknown">Зупинено: заповненість журналу не прочитано.</param>
-/// <param name="Stopped">Інший не-<c>Succeeded</c> статус.</param>
+/// <summary>Cleanup card: the job, the key prefix <c>&lt;prefix&gt;.ok|unknown|stopped|logFull|…</c> and fallback texts (en).</summary>
+/// <param name="JobCode">Job code in the maintenance journal.</param>
+/// <param name="KeyPrefix">Catalog key prefix.</param>
+/// <param name="Ok">Not blocked.</param>
+/// <param name="Unknown">State not read.</param>
+/// <param name="LogBackupRequired">Stopped: log backups are required.</param>
+/// <param name="LogFull">Stopped: the log is above the threshold.</param>
+/// <param name="LogUnknown">Stopped: log fullness not read.</param>
+/// <param name="Stopped">Another non-<c>Succeeded</c> status.</param>
 public sealed record PurgeCard(
     string JobCode, string KeyPrefix, string Ok, string Unknown, string LogBackupRequired, string LogFull, string LogUnknown,
     string Stopped)
 {
-    /// <summary>Кандидати є, а видалення немає понад поріг (<c>{since}</c>, <c>{candidates}</c>); <c>null</c> — правила немає.</summary>
+    /// <summary>There are candidates but no deletion beyond the threshold (<c>{since}</c>, <c>{candidates}</c>); <c>null</c> — no such rule.</summary>
     public string? NotDeleting { get; init; }
 
-    /// <summary>Інформаційний стан: видалення вимкнено ключем (прохід лише лічить); <c>null</c> — стану немає.</summary>
+    /// <summary>Informational state: deletion switched off by a key (the pass only counts); <c>null</c> — no such state.</summary>
     public string? DryRunOnly { get; init; }
 }
 
 /// <summary>
-/// Картка <c>calcpurge</c> на <c>/health/ready</c>: чи не стоїть нічне прибирання неактуальних прогонів розрахунку
+/// <c>calcpurge</c> card on <c>/health/ready</c>: whether the nightly cleanup of stale calculation runs is stuck
 /// (<see cref="SupersededResultsSweepJob"/>, <c>D-560</c>).
 /// </summary>
 /// <remarks>
-/// fx-purge-logfull-degraded (live 11–16.12): прохід шість ночей поспіль зупинявся на журналі транзакцій (FULL без
-/// копій журналу) і нічого не видаляв, а журнал обслуговування писав <c>Succeeded</c>, і жодна картка цього не
-/// показувала. Правила картки — <see cref="PurgeRunHealthCheck"/> (спільні з <see cref="SnapshotPurgeHealthCheck"/>).
+/// fx-purge-logfull-degraded (live 11–16.12): the pass stopped on the transaction log (FULL without
+/// log backups) six nights in a row and deleted nothing, while the maintenance journal wrote <c>Succeeded</c>, and no card
+/// showed it. The card rules are <see cref="PurgeRunHealthCheck"/> (shared with <see cref="SnapshotPurgeHealthCheck"/>).
 /// </remarks>
 public sealed class CalcPurgeHealthCheck(
     Ecr.Infrastructure.Persistence.EcrDbContext db,
@@ -290,8 +290,8 @@ public sealed class CalcPurgeHealthCheck(
     : PurgeRunHealthCheck(db, catalog, currentUser, logger, Card)
 {
     /// <summary>
-    /// Інформаційний стан (картка зелена): прибирання або видалення вимкнено ключем
-    /// (<c>Calculations:SupersededPurge:Enabled</c>/<c>DeleteEnabled</c> = <c>false</c>) — свідомий dry-run.
+    /// Informational state (card is green): cleanup or deletion switched off by a key
+    /// (<c>Calculations:SupersededPurge:Enabled</c>/<c>DeleteEnabled</c> = <c>false</c>) — a deliberate dry-run.
     /// </summary>
     public const string DryRunOnly = "dryRunOnly";
 
@@ -303,20 +303,20 @@ public sealed class CalcPurgeHealthCheck(
         => _options.Enabled && _options.DeleteEnabled ? null : DryRunOnly;
 
     /// <summary>
-    /// Причина: прогони чекають прибирання (останній прохід лічить їх), а звичайного проходу видалення не було понад
-    /// поріг <c>Calculations:SupersededPurge:NotDeletingAfterHours</c> (типово 48 год).
+    /// Reason: runs are waiting for cleanup (the last pass counts them), but there was no regular deletion pass beyond
+    /// the threshold <c>Calculations:SupersededPurge:NotDeletingAfterHours</c> (default 48 h).
     /// </summary>
     /// <remarks>
-    /// ✎ fx-calc-purge-schedule (live 17.12): проходи поза вікном лише лічать (<c>outsideWindow</c>) і закриваються
-    /// <c>Succeeded</c> — картка писала «не заблоковано», хоча 115 996 рядків не видалялись.
+    /// ✎ fx-calc-purge-schedule (live 17.12): passes outside the window only count (<c>outsideWindow</c>) and are closed as
+    /// <c>Succeeded</c> — the card said "not blocked" although 115 996 rows were not being deleted.
     /// </remarks>
     public const string NotDeleting = "notDeleting";
 
     /// <inheritdoc />
     /// <remarks>
-    /// «Звичайний» прохід — видалення (<c>mode=delete</c>), що або видалило хоч один пакет, або доїло все
-    /// (<c>complete=true</c>). Без такого в журналі — відлік від першого проходу задачі (свіжа база не жовтіє одразу).
-    /// Кандидати — з останнього проходу, що їх лічив (пропущений <c>busy</c>/<c>calcRunning</c> їх не лічить).
+    /// A "regular" pass is a deletion (<c>mode=delete</c>) that either deleted at least one batch or finished everything
+    /// (<c>complete=true</c>). Without one in the journal — the countdown starts from the job's first pass (a fresh database does not turn yellow at once).
+    /// Candidates — from the last pass that counted them (a skipped <c>busy</c>/<c>calcRunning</c> one does not count them).
     /// </remarks>
     protected override async Task<Stale?> NotDeletingAsync(
         Ecr.Infrastructure.Persistence.EcrDbContext db, CancellationToken ct)
@@ -374,9 +374,9 @@ public sealed class CalcPurgeHealthCheck(
 }
 
 /// <summary>
-/// ✎ debts-1216 (огляд #1272): картка <c>snapshotpurge</c> на <c>/health/ready</c> — чи не стоїть прибирання старих зрізів
-/// подання (<see cref="SubmissionSnapshotRetentionJob"/>, AN-134). Та сама сліпа пляма, що була в прибиранні прогонів:
-/// видалення, зупинене журналом транзакцій, тепер закривається <c>Degraded</c> із причиною, і ця картка його показує.
+/// ✎ debts-1216 (review #1272): the <c>snapshotpurge</c> card on <c>/health/ready</c> — whether cleanup of old submission
+/// snapshots is stuck (<see cref="SubmissionSnapshotRetentionJob"/>, AN-134). The same blind spot that existed in run cleanup:
+/// deletion stopped by the transaction log is now closed as <c>Degraded</c> with a reason, and this card shows it.
 /// </summary>
 public sealed class SnapshotPurgeHealthCheck(
     Ecr.Infrastructure.Persistence.EcrDbContext db,
