@@ -11,25 +11,25 @@ import { resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
- * `UI-03`: сітка документа читає ту саму змінну щільності, що й таблиці.
+ * `UI-03`: the document grid reads the same density variable as the tables.
  *
- * ⛔ Чому це не можна перевірити так само, як таблицю. RevoGrid ВІРТУАЛІЗУЄ
- * подання: він сам рахує, скільки рядків помістилося і на скільки пікселів
- * зсунути полотно, і бере висоту рядка числом (`rowSize`). Висота, задана
- * стилем повз `rowSize`, розсунула б намальоване відносно того, що бібліотека
- * вважає видимим, — комірка під курсором виявилася б не тією, у яку йде
- * введення. Тому сітка читає `--ecr-row-height` через `useRowHeight()`, і
- * доказом є число, що долетіло до самого елемента `<revo-grid>`.
+ * ⛔ Why this cannot be checked the same way as a table. RevoGrid VIRTUALIZES
+ * the view: it itself computes how many rows fit and by how many pixels to
+ * shift the canvas, and takes the row height as a number (`rowSize`). A height set
+ * by style bypassing `rowSize` would shift what is drawn relative to what the library
+ * considers visible — the cell under the cursor would not be the one that
+ * receives input. So the grid reads `--ecr-row-height` through `useRowHeight()`, and
+ * the proof is the number that reached the `<revo-grid>` element itself.
  *
- * ⚠ Обгортка `@revolist/react-datagrid` віддає числовий проп ДВІЧІ: атрибутом
- * `row-size` при рендері і властивістю `rowSize` у `componentDidUpdate`.
- * Перевіряються обидва — атрибут видно в DOM, властивість читає сама
- * бібліотека, і розійтися вони не мають права.
+ * ⚠ The `@revolist/react-datagrid` wrapper passes the numeric prop TWICE: as the
+ * `row-size` attribute at render and as the `rowSize` property in `componentDidUpdate`.
+ * Both are checked — the attribute is visible in the DOM, the property is read by the
+ * library itself, and they must not diverge.
  *
- * ⛔ Очікуване число НЕ зашите в тесті: воно береться з каскаду тим самим
- * читанням, що й у таблиці, і спершу перевіряється на формат. Інакше
- * «змінної немає» тихо прочиталося б як «висота правильна» — та сама пастка,
- * що вже спрацювала в `expectFocusRing`.
+ * ⛔ The expected number is NOT hardcoded in the test: it is taken from the cascade by the same
+ * reading as in the table, and first checked for format. Otherwise
+ * "no variable" would silently read as "height is right" — the same trap
+ * that already struck in `expectFocusRing`.
  */
 
 const TokensCss = readFileSync(
@@ -125,8 +125,8 @@ async function showGrid(): Promise<Element> {
     </MantineProvider>,
   );
 
-  // ⚠ Спершу дочекатися, поки зріз приїде і `AsyncBoundary` віддасть екран:
-  // до цього моменту жодного `<revo-grid>` у DOM немає взагалі.
+  // ⚠ First wait until the slice arrives and `AsyncBoundary` renders the screen:
+  // until then there is no `<revo-grid>` in the DOM at all.
   await waitFor(() => {
     expect(document.querySelector('revo-grid'), 'сітка не змонтувалася').not.toBeNull();
   });
@@ -135,8 +135,8 @@ async function showGrid(): Promise<Element> {
 }
 
 /**
- * Висота рядка, як її бачить САМА бібліотека: атрибут у розмітці і
- * властивість на елементі.
+ * Row height as the library ITSELF sees it: the attribute in the markup and
+ * the property on the element.
  */
 function gridRowSize(grid: Element): { attribute: string | null; property: unknown } {
   return {
@@ -145,7 +145,7 @@ function gridRowSize(grid: Element): { attribute: string | null; property: unkno
   };
 }
 
-/** Перемикає щільність рівно так, як це робить меню профілю. */
+/** Switches density exactly as the profile menu does. */
 function switchDensity(value: 'compact' | 'comfortable'): void {
   act(() => {
     setDensity(value);
@@ -180,12 +180,12 @@ describe('UI-03: перемикання щільності змінює висо
 
     const comfortable = rowHeightVarPx();
 
-    // ⛔ Саме тут падає зашите `rowSize`: число змінної поїхало, а сітка
-    // лишилася там, де була.
+    // ⛔ This is exactly where a hardcoded `rowSize` fails: the variable's number moved, while the grid
+    // stayed where it was.
     expect(gridRowSize(grid)).toEqual({ attribute: String(comfortable), property: comfortable });
 
-    // ⚠ І окремо — що числа справді різні: збіг обох тверджень на одному й
-    // тому самому числі не довів би нічого.
+    // ⚠ And separately — that the numbers really differ: both assertions coinciding on one and
+    // the same number would prove nothing.
     expect(comfortable).toBeGreaterThan(compact);
   });
 
@@ -199,11 +199,11 @@ describe('UI-03: перемикання щільності змінює висо
 
     switchDensity('comfortable');
 
-    // ⛔ `theme` RevoGrid — це ШКУРА (шрифт `Nunito`, шапка капслоком, зашиті
-    // `#000`/`#f8f9fa` у `theme=default`), а не щільність. Перемикати її разом
-    // із висотою рядка означало б міняти шрифт і кольори шапки — і вийти
-    // з-під сторожа контрасту, зведеного саме для `[theme=compact]`
-    // (`gridCellContrast.test.ts`). Щільність — це `rowSize`.
+    // ⛔ The RevoGrid `theme` is a SKIN (font `Nunito`, caps header, hardcoded
+    // `#000`/`#f8f9fa` in `theme=default`), not density. Switching it together
+    // with the row height would mean changing the font and header colors — and falling
+    // out from under the contrast guard built exactly for `[theme=compact]`
+    // (`gridCellContrast.test.ts`). Density is `rowSize`.
     expect(grid.getAttribute('theme')).toBe('compact');
   });
 });

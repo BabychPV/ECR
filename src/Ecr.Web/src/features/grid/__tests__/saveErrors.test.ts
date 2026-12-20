@@ -4,18 +4,18 @@ import type { PendingEdit } from '../useCellPatch';
 import { cellsOfSaveError, rejectedCellReasons } from '../saveErrors';
 
 /**
- * Finding 2 (High, Stage 1): реальна причина відмови збереження
- * («Колонка «C1» очікує число.», ECR-CELL-0422) доходила до клієнта коректно,
- * але ніде не показувалась — ні банером, ні на самій комірці. `cellsOfSaveError`
- * — та частина фіксу, що визначає, ЯКУ комірку підсвітити маркером
- * `.ecr-cell-save-error` (взірець `.ecr-cell-required-input-blocked`, Q-306).
+ * Finding 2 (High, Stage 1): the real reason a save was refused
+ * ("Column "C1" expects a number.", ECR-CELL-0422) reached the client correctly,
+ * but was shown nowhere - neither in a banner nor on the cell itself. `cellsOfSaveError`
+ * is the part of the fix that determines WHICH cell to highlight with the
+ * `.ecr-cell-save-error` marker (modelled on `.ecr-cell-required-input-blocked`, Q-306).
  *
- * ⛔ Дві форми відповіді сервера — обидві РЕАЛЬНІ, жодна не вигадана:
- *  1. Пакетна валідація (`PatchCellsHandler.EnsureValidationPasses`) кладе
- *     готовий `extensions2.cells: [{rowKey, columnCode, ruleCode, message}]`.
- *  2. Відмова читання значення (`CellValueReader.Mismatch`, саме вона стоїть
- *     за «Колонка «C1» очікує число.») несе лише `extensions2.columnCode` —
- *     рядок береться з комірок, які клієнт САМ щойно намагався записати.
+ * ⛔ Two server response forms - both REAL, neither invented:
+ *  1. Batch validation (`PatchCellsHandler.EnsureValidationPasses`) puts
+ *     a ready `extensions2.cells: [{rowKey, columnCode, ruleCode, message}]`.
+ *  2. A value read refusal (`CellValueReader.Mismatch`, the one behind
+ *     "Column "C1" expects a number.") carries only `extensions2.columnCode` -
+ *     the row is taken from the cells the client ITSELF just tried to write.
  */
 
 function problem(overrides: Partial<EcrProblem> = {}): EcrProblem {
@@ -63,17 +63,17 @@ describe('cellsOfSaveError', () => {
 
     const attempted = [edit('R1', 'C1'), edit('R2', 'C2')];
 
-    // ⛔ Саме репро Stage 1: тільки комірка з ЦІЄЮ колонкою серед фактично
-    // надісланих у ЦЬОМУ патчі позначається — не вся таблиця і не колонка,
-    // якої в цьому патчі взагалі не було.
+    // ⛔ Exactly the Stage 1 repro: only a cell with THIS column among those actually
+    // sent in THIS patch is marked - not the whole table and not a column
+    // that was not in this patch at all.
     expect(cellsOfSaveError(error, attempted)).toEqual([
       { rowKey: 'R1', columnCode: 'C1', ruleCode: 'ECR-CELL-0422', message: 'Колонка «C1» очікує число.' },
     ]);
   });
 
   it('ФВ-14.9a: подробиця БЕЗ messageKey на комірку не йде — замість неї назва відмови', () => {
-    // ⛔ Мутація «повернути `message: error.message`» дає тут сире українське
-    // речення розробника — мову, якої в продукті немає (`D-95`).
+    // ⛔ The mutation "return `message: error.message`" gives here the raw Ukrainian
+    // developer sentence - a language the product does not have (`D-95`).
     const error = new EcrApiError(
       problem({ title: 'Validation failed', detail: 'Колонка «C1» очікує число.', extensions2: { columnCode: 'C1' } }),
     );

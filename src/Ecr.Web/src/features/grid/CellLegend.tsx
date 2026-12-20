@@ -4,16 +4,16 @@ import { t } from '@/shared/i18n';
 import './gridKeyHint.css';
 import { usePopoverEscape } from './usePopoverEscape';
 
-// ⛔ Бюджет чанка сітки: рядки легенди вантажаться лише при відкритті довідки.
+// ⛔ Grid chunk budget: the legend rows are loaded only when the help is opened.
 const CellLegendList = lazy(() => import('./CellLegendList'));
 
 /**
- * ✎ DOCUX (доповнення координатора 26.11, схвалено людиною): легенда позначок комірок — поруч із довідкою клавіш під
- * таблицею. Кожен рядок — зразок, намальований ТИМИ САМИМИ класами, що справжня комірка, і пояснення простими словами.
+ * ✎ DOCUX (coordinator's addition 26.11, approved by the human): a legend of cell marks - next to the key help under
+ * the table. Each row is a sample drawn with THE SAME classes as a real cell, and an explanation in plain words.
  */
 export function CellLegend(): JSX.Element {
   const [opened, setOpened] = useState(false);
-  // ✎ DOCUX: Esc закриває довідку й повертає фокус на кнопку (`usePopoverEscape`).
+  // ✎ DOCUX: Esc closes the help and returns focus to the button (`usePopoverEscape`).
   const button = useRef<HTMLButtonElement>(null);
   usePopoverEscape(opened, useCallback(() => setOpened(false), []), button);
 

@@ -3,8 +3,8 @@ import type { ColumnRegular, PluginProviders } from '@revolist/revogrid';
 import { GridAriaPlugin } from '../gridAria';
 
 /**
- * Поправки ARIA поверх `WCAGPlugin` RevoGrid: індекси від одиниці, шапка — рядок 1,
- * підсумок — після даних, `role=grid`, атрибуція поза деревом доступності й Tab.
+ * ARIA fixes on top of RevoGrid's `WCAGPlugin`: indexes from one, the header is row 1,
+ * the total after the data, `role=grid`, attribution outside the accessibility tree and Tab.
  */
 function grid(): HTMLRevoGridElement {
   const element = document.createElement('div');
@@ -36,7 +36,7 @@ describe('GridAriaPlugin', () => {
     element.remove();
   });
 
-  // PB2-P2-1: без груп колонок `.group-rgRow` порожній — `row` без columnheader дає axe aria-required-children.
+  // PB2-P2-1: without column groups `.group-rgRow` is empty — a `row` without columnheader gives axe aria-required-children.
   it.each([
     ['без груп: блок не row і прихований', '<div class="rgHeaderCell"></div>', null, 'true'],
     ['з групами: блок — row, група — columnheader', '<div class="rgHeaderCell">Квартал</div>', 'row', null],
@@ -65,7 +65,7 @@ describe('GridAriaPlugin', () => {
     emit(element, 'beforesourceset', { type: 'rowPinEnd', source: [{}] });
     expect(element.getAttribute('aria-rowcount')).toBe('5');
 
-    // Так їх лишає `WCAGPlugin`: від нуля.
+    // This is how `WCAGPlugin` leaves them: from zero.
     const zeroBased = (index: number) => () => ({ role: 'gridcell', 'aria-colindex': index, class: 'keep' });
     const columns: ColumnRegular[] = [
       { prop: 'a', columnProperties: zeroBased(0), cellProperties: zeroBased(0) },
@@ -103,7 +103,7 @@ describe('GridAriaPlugin', () => {
     const cellIndexOf = (item: ColumnRegular): unknown =>
       (item.cellProperties as (...args: unknown[]) => Record<string, unknown>)({ type: 'rgRow', rowIndex: 0 })['aria-colindex'];
 
-    // Порядок для читалки: label=1, type=2, q1=3 ... q3=5, total=6 - так само, як без закріплення.
+    // Order for the reader: label=1, type=2, q1=3 ... q3=5, total=6 - the same as without pinning.
     expect([...pinStart, ...main, ...pinEnd].map(indexOf)).toEqual([1, 2, 3, 4, 5, 6]);
     expect([...pinStart, ...main, ...pinEnd].map(cellIndexOf)).toEqual([1, 2, 3, 4, 5, 6]);
 
@@ -111,7 +111,7 @@ describe('GridAriaPlugin', () => {
     element.remove();
   });
 
-  // AU-13 N2: прокручуються рядки `.vertical-inner` кожного в'юпорта з колонками (і закріпленого теж).
+  // AU-13 N2: the `.vertical-inner` rows of every viewport with columns scroll (the pinned one too).
   const viewport = (cls: string, columns: boolean): string =>
     `<revogr-viewport-scroll class="${cls}"><div class="inner-content-table">` +
     `<div class="header-wrapper">${columns ? '<div class="rgHeaderCell">A</div>' : ''}</div>` +

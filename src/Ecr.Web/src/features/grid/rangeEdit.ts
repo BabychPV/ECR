@@ -3,15 +3,15 @@ import { captureEdit, revertsToSaved, type CapturedEdit, type EditSignal } from 
 import { rowIndexOf } from './rowIndex';
 
 /**
- * Діапазонна форма `afteredit` — протягування маркером заповнення (fill handle).
+ * The range form of `afteredit` - dragging with the fill handle.
  *
- * ⛔ RevoGrid шле `afteredit` у ДВОХ формах. Одиночна (`onCellEdit`) несе
- * `{ prop, model, val, … }`. Діапазонна (`onRangeEdit`, `revo-grid.entry.js`)
- * несе `{ data, models, type }`: `data` — `{ [індекс рядка]: { [prop]: значення } }`
- * (`ColumnService.getRangeData`, значення — сире значення моделі
- * рядка-джерела), `models` — `{ [індекс рядка]: модель рядка }`
- * (`collectModelsOfRange`), і НЕМАЄ ні `prop`, ні `val`. Обробник знав лише
- * першу — протягнуте малювалось у сітці й не доходило ні до сховища, ні до
+ * ⛔ RevoGrid sends `afteredit` in TWO forms. The single one (`onCellEdit`) carries
+ * `{ prop, model, val, … }`. The range one (`onRangeEdit`, `revo-grid.entry.js`)
+ * carries `{ data, models, type }`: `data` is `{ [row index]: { [prop]: value } }`
+ * (`ColumnService.getRangeData`, the value is the raw value of the
+ * source row's model), `models` is `{ [row index]: row model }`
+ * (`collectModelsOfRange`), and there is NEITHER `prop` nor `val`. The handler knew only the
+ * first - the dragged values were drawn in the grid and reached neither the store nor
  * PATCH.
  */
 export interface RangeEditDetail {
@@ -33,21 +33,21 @@ export function isRangeEdit(detail: unknown): detail is RangeEditDetail {
   );
 }
 
-/** Результат розбору діапазону: що зберегти і що повернулось до збереженого. */
+/** The range parsing result: what to save and what returned to the saved value. */
 interface CapturedRange {
   captured: CapturedEdit[];
-  /** Комірки, чиє нове значення дорівнює збереженому (`V-01`, скасування правки). */
+  /** Cells whose new value equals the saved one (`V-01`, edit cancellation). */
   reverted: EditSignal[];
 }
 
 /**
- * Розкладає діапазон на поштучні правки тим самим `captureEdit`, що й ручне
- * введення: приведення типу, право (`decide`), read-only і «нічого не змінилось»
- * — одні правила для всіх джерел правки.
+ * Breaks the range into per-cell edits with the same `captureEdit` as manual
+ * input: type coercion, permission (`decide`), read-only and "nothing changed"
+ * - one set of rules for all edit sources.
  *
- * ⚠ Значення — сире значення моделі (для `Int` — число, для `Decimal` — рядок),
- * тож воно йде через `String(...)`, як `val` одиночної форми; `null` стає `''` і
- * `coerce` повертає його в `null`.
+ * ⚠ The value is the raw model value (for `Int` - a number, for `Decimal` - a string),
+ * so it goes through `String(...)`, like `val` of the single form; `null` becomes `''` and
+ * `coerce` returns it to `null`.
  */
 export function captureRange(
   slice: TableSliceDto,

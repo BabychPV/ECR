@@ -8,24 +8,24 @@ import { resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
- * Аудит 2026-09-16, §10.1: вставка завжди прив'язувалась до (0,0), а
- * копіювання завжди брало всю таблицю.
+ * Audit 2026-09-16, §10.1: paste was always anchored to (0,0), and
+ * copy always took the whole table.
  *
- * ⛔ `onPaste` передавав у `planPaste` жорстко закодований якір
- * `{ rowIndex: 0, columnIndex: 0 }` — не поточне виділення RevoGrid (у всьому
- * `features/grid/**` не було ні `ref`, ні обробника фокуса). Оператор клацав
- * рядок 3, колонку `C2`, вставляв блок з Excel — і значення лягали з рядка 1,
- * колонки 1, ТИХО перезаписуючи, найімовірніше непов'язані, уже коректні
- * дані. Симетрично `onCopy` серіалізував `data.rows.map(...)` — усю таблицю,
- * незалежно від виділення: Ctrl+C після виділення двох комірок віддавав у
- * буфер тисячі.
+ * ⛔ `onPaste` passed a hard-coded anchor
+ * `{ rowIndex: 0, columnIndex: 0 }` to `planPaste` - not the current RevoGrid selection (in all of
+ * `features/grid/**` there was neither a `ref` nor a focus handler). The operator clicked
+ * row 3, column `C2`, pasted a block from Excel - and the values landed from row 1,
+ * column 1, SILENTLY overwriting most likely unrelated, already correct
+ * data. Symmetrically `onCopy` serialized `data.rows.map(...)` - the whole table,
+ * regardless of the selection: Ctrl+C after selecting two cells put
+ * thousands into the clipboard.
  *
- * ⚠ RevoGrid підмінено — як і в `DocumentGrid.saveError.test.tsx` (справжній
- * веб-компонент у jsdom лише заважає). Але заглушка не «імітує» фокус
- * пропом: вона **дispatch-ить справжню `CustomEvent('focuscell')`**
- * (`bubbles: true`, `composed: true` — рівно так їх оголошує
- * `revogr-overlay-selection`), тож перевіряється той самий шлях, яким подія
- * приходить від бібліотеки в реальному застосунку.
+ * ⚠ RevoGrid is mocked - as in `DocumentGrid.saveError.test.tsx` (the real
+ * web component only gets in the way in jsdom). But the stub does not "imitate" focus
+ * with a prop: it **dispatches a real `CustomEvent('focuscell')`**
+ * (`bubbles: true`, `composed: true` - exactly as `revogr-overlay-selection`
+ * declares them), so the same path is verified by which the event
+ * arrives from the library in the real application.
  */
 vi.mock('@revolist/react-datagrid', () => ({
   RevoGrid: (props: { onAfteredit?: (event: { detail: unknown }) => void }) => (
@@ -33,8 +33,8 @@ vi.mock('@revolist/react-datagrid', () => ({
       <button
         type="button"
         onClick={(event) =>
-          // Клік по комірці (рядок 2, колонка 1 — нумерація з нуля) — саме те,
-          // що RevoGrid повідомляє через `focuscell`.
+          // Click on a cell (row 2, column 1 - zero-based numbering) - exactly
+          // what RevoGrid reports via `focuscell`.
           event.currentTarget.dispatchEvent(
             new CustomEvent('focuscell', {
               bubbles: true,
@@ -55,7 +55,7 @@ vi.mock('@revolist/react-datagrid', () => ({
       <button
         type="button"
         onClick={(event) =>
-          // Виділення діапазону мишею: C2..C3 × рядки 2..3.
+          // Range selection with the mouse: C2..C3 x rows 2..3.
           event.currentTarget.dispatchEvent(
             new CustomEvent('setrange', {
               bubbles: true,
@@ -75,17 +75,17 @@ vi.mock('@revolist/react-datagrid', () => ({
       </button>
 
       {/*
-       * ⚠ Кнопки нижче — для сценаріїв ІЗ колонкою підписів рядків
-       * (`hasRowLabels` істинна): вона вставляється ПЕРШОЮ в `gridColumns`,
-       * тож координата `x`, яку справді шле RevoGrid, зсунута на одиницю
-       * праворуч відносно того самого стовпця в `data.columns`. Саме тому тут
-       * `x=2`/`x1=3` там, де в кнопках вище (без підписів) було б `x=1`/`x1=2`.
+       * ⚠ The buttons below are for scenarios WITH a row-label column
+       * (`hasRowLabels` is true): it is inserted FIRST in `gridColumns`,
+       * so the `x` coordinate that RevoGrid actually sends is shifted by one
+       * to the right relative to the same column in `data.columns`. That is why here
+       * `x=2`/`x1=3` where the buttons above (without labels) would have `x=1`/`x1=2`.
        */}
       <button
         type="button"
         onClick={(event) =>
-          // Клік по візуальній колонці C2 (грід-індекс 2 — підпис займає 0),
-          // рядок 3 (індекс 2).
+          // Click on the visual column C2 (grid index 2 - the label takes 0),
+          // row 3 (index 2).
           event.currentTarget.dispatchEvent(
             new CustomEvent('focuscell', {
               bubbles: true,
@@ -106,7 +106,7 @@ vi.mock('@revolist/react-datagrid', () => ({
       <button
         type="button"
         onClick={(event) =>
-          // Виділення діапазону C2..C3 (грід-індекси 2..3) × рядки 2..3.
+          // Range selection C2..C3 (grid indexes 2..3) x rows 2..3.
           event.currentTarget.dispatchEvent(
             new CustomEvent('setrange', {
               bubbles: true,
@@ -121,7 +121,7 @@ vi.mock('@revolist/react-datagrid', () => ({
       <button
         type="button"
         onClick={(event) =>
-          // Клік по самій колонці підпису (грід-індекс 0), рядок 3.
+          // Click on the label column itself (grid index 0), row 3.
           event.currentTarget.dispatchEvent(
             new CustomEvent('focuscell', {
               bubbles: true,
@@ -142,8 +142,8 @@ vi.mock('@revolist/react-datagrid', () => ({
       <button
         type="button"
         onClick={(event) =>
-          // Виділення, що зачіпає колонку підпису: грід-індекси 0..1 (підпис,
-          // C1) × рядки 2..3.
+          // Selection touching the label column: grid indexes 0..1 (label,
+          // C1) x rows 2..3.
           event.currentTarget.dispatchEvent(
             new CustomEvent('setrange', {
               bubbles: true,
@@ -177,7 +177,7 @@ function column(code: string, ordinal: number): ColumnDto {
   };
 }
 
-/** Зріз 4×3: достатньо, щоб якір (0,0) і якір (3,C2) не збігалися. */
+/** A 4x3 slice: enough so that the anchor (0,0) and the anchor (3,C2) do not coincide. */
 function sliceFixture(): TableSliceDto {
   return {
     cellConfirmations: {},
@@ -198,10 +198,10 @@ function sliceFixture(): TableSliceDto {
 }
 
 /**
- * Той самий зріз 4×3, але з підписом хоча б в одного рядка — тобто
- * `hasRowLabels` істинна і `gridColumns` вставляє `RowLabelProp` першою
- * колонкою (`DocumentGrid.tsx`), зсуваючи `C1`/`C2`/`C3` на одну позицію
- * праворуч у координатах, які шле RevoGrid.
+ * The same 4x3 slice, but with a label on at least one row - i.e.
+ * `hasRowLabels` is true and `gridColumns` inserts `RowLabelProp` as the first
+ * column (`DocumentGrid.tsx`), shifting `C1`/`C2`/`C3` by one position
+ * to the right in the coordinates RevoGrid sends.
  */
 function sliceFixtureWithLabels(): TableSliceDto {
   const base = sliceFixture();
@@ -212,7 +212,7 @@ function sliceFixtureWithLabels(): TableSliceDto {
   };
 }
 
-/** Тіла надісланих `PATCH`. */
+/** Bodies of the submitted `PATCH` requests. */
 const patched: { rowKey: string; cells: { columnCode: string; value: unknown }[] }[] = [];
 
 function mockServer(slice: () => TableSliceDto = sliceFixture): void {
@@ -261,24 +261,24 @@ function show(): void {
   );
 }
 
-/** Буфер обміну, який бачить обробник: `getData` для вставки, `setData` — для копії. */
+/** The clipboard as seen by the handler: `getData` for paste, `setData` for copy. */
 function clipboard(text: string): { clipboardData: { getData: () => string; setData: ReturnType<typeof vi.fn> } } {
   return { clipboardData: { getData: () => text, setData: vi.fn() } };
 }
 
 afterEach(() => {
-  // ⛔ `D14-12`: сховище правок модульне — воно переживає кінець тесту, як і
-  // запланований дебаунсом пакет. Без скидання правка одного сценарію
-  // потрапила б у `PATCH` наступного.
+  // ⛔ `D14-12`: the edit store is module-level - it survives the end of the test, like
+  // the batch scheduled by the debounce. Without a reset an edit from one scenario
+  // would end up in the next one's `PATCH`.
   cancelAutosave();
   resetPending();
   vi.unstubAllGlobals();
 });
 
 describe('DocumentGrid: вставка йде у ВИДІЛЕНУ комірку (§10.1)', () => {
-  // ⚠ Позначка ФВ-3.3: мутаційно НЕ доведено (класифікатор дозволів,
-  // 2026-09-27/28; рішення людини — здавати з приміткою). «RED до фіксу»
-  // нижче — історія фіксу якоря, а не перевірка трасування до ФВ-3.3.
+  // ⚠ ФВ-3.3 mark: NOT mutation-proven (permissions classifier,
+  // 2026-09-27/28; human decision - deliver with a note). The "RED before the fix"
+  // below is the history of the anchor fix, not a trace check against ФВ-3.3.
   it('ФВ-3.3: вставка після кліку в рядок 3 / колонку C2 не торкається рядка 1', async () => {
     mockServer();
     show();
@@ -286,19 +286,19 @@ describe('DocumentGrid: вставка йде у ВИДІЛЕНУ комірку
     const stub = await screen.findByTestId('revogrid-stub');
     fireEvent.click(screen.getByRole('button', { name: 'focus-r3-c2' }));
 
-    // Один рядок × дві колонки з Excel.
+    // One row x two columns from Excel.
     fireEvent.paste(stub, clipboard('11\t12\n'));
 
     await waitFor(() => expect(patched).toHaveLength(1));
 
-    // ⛔ Мутаційний доказ (RED до фіксу): якір був жорстко (0,0), тож
-    // надсилався рядок `r1`, колонки `C1`/`C2` — тобто ЧУЖІ, уже заповнені
-    // комірки перезаписувалися мовчки.
+    // ⛔ Mutation proof (RED before the fix): the anchor was hard-coded (0,0), so
+    // row `r1`, columns `C1`/`C2` were sent - i.e. OTHER people's, already filled
+    // cells were silently overwritten.
     expect(patched[0]?.rowKey).toBe('r3');
     expect(patched[0]?.cells.map((cell) => cell.columnCode)).toEqual(['C2', 'C3']);
-    // ✎ 2026-09-21: було `[11, 12]`. Після `e470777a` десяткова комірка їде на
-    // сервер РЯДКОМ — `Number` на цьому шляху був другою точкою втрати знаків
-    // (див. `DocumentGrid.decimalStrings.test.tsx`).
+    // ✎ 2026-09-21: was `[11, 12]`. After `e470777a` a decimal cell goes to the
+    // server as a STRING - `Number` on this path was a second point of digit loss
+    // (see `DocumentGrid.decimalStrings.test.tsx`).
     expect(patched[0]?.cells.map((cell) => cell.value)).toEqual(['11', '12']);
   });
 
@@ -311,8 +311,8 @@ describe('DocumentGrid: вставка йде у ВИДІЛЕНУ комірку
 
     await waitFor(() => expect(patched).toHaveLength(1));
 
-    // ⚠ Свідомо: доки оператор нічого не обрав, кут таблиці — єдиний якір,
-    // який можна назвати, і Ctrl+V не має падати в нікуди.
+    // ⚠ Deliberate: until the operator selects anything, the table corner is the only anchor
+    // that can be named, and Ctrl+V must not fall into the void.
     expect(patched[0]?.rowKey).toBe('r1');
     expect(patched[0]?.cells[0]?.columnCode).toBe('C1');
   });
@@ -324,7 +324,7 @@ describe('DocumentGrid: вставка йде у ВИДІЛЕНУ комірку
     const stub = await screen.findByTestId('revogrid-stub');
     fireEvent.click(screen.getByRole('button', { name: 'focus-r3-c2' }));
 
-    // Три колонки від `C2` — у сітці лишилося дві.
+    // Three columns starting at `C2` - two are left in the grid.
     fireEvent.paste(stub, clipboard('21\t22\t23\n'));
 
     await waitFor(() => expect(patched).toHaveLength(1));
@@ -334,9 +334,9 @@ describe('DocumentGrid: вставка йде у ВИДІЛЕНУ комірку
 });
 
 describe('DocumentGrid: Ctrl+C віддає ВИДІЛЕНЕ (§10.1)', () => {
-  // ⚠ Позначка ФВ-3.3: мутаційно НЕ доведено (класифікатор дозволів,
-  // 2026-09-27/28; рішення людини — здавати з приміткою). «RED до фіксу»
-  // нижче — історія фіксу копіювання, а не перевірка трасування до ФВ-3.3.
+  // ⚠ ФВ-3.3 mark: NOT mutation-proven (permissions classifier,
+  // 2026-09-27/28; human decision - deliver with a note). The "RED before the fix"
+  // below is the history of the copy fix, not a trace check against ФВ-3.3.
   it('ФВ-3.3: копіювання після виділення діапазону віддає лише його', async () => {
     mockServer();
     show();
@@ -347,8 +347,8 @@ describe('DocumentGrid: Ctrl+C віддає ВИДІЛЕНЕ (§10.1)', () => {
     const event = clipboard('');
     fireEvent.copy(stub, event);
 
-    // ⛔ Мутаційний доказ (RED до фіксу): у буфер ішли ВСІ 4 рядки × 3
-    // колонки, скільки б комірок оператор не виділив.
+    // ⛔ Mutation proof (RED before the fix): ALL 4 rows x 3
+    // columns went into the buffer, however many cells the operator selected.
     expect(event.clipboardData.setData).toHaveBeenCalledWith('text/plain', 'r2-2\tr2-3\nr3-2\tr3-3\n');
   });
 
@@ -374,9 +374,9 @@ describe('DocumentGrid: Ctrl+C віддає ВИДІЛЕНЕ (§10.1)', () => {
     const event = clipboard('');
     fireEvent.copy(stub, event);
 
-    // ⚠ Свідома деградація: порожній буфер на Ctrl+C виглядав би як
-    // несправність, а «нічого не виділено» в сітці означає «уся таблиця» і в
-    // Excel теж (Ctrl+A перед Ctrl+C).
+    // ⚠ Deliberate degradation: an empty clipboard on Ctrl+C would look like
+    // a malfunction, and "nothing selected" in a grid means "the whole table" in
+    // Excel too (Ctrl+A before Ctrl+C).
     expect(event.clipboardData.setData).toHaveBeenCalledWith(
       'text/plain',
       'r1-1\tr1-2\tr1-3\nr2-1\tr2-2\tr2-3\nr3-1\tr3-2\tr3-3\nr4-1\tr4-2\tr4-3\n',
@@ -385,14 +385,14 @@ describe('DocumentGrid: Ctrl+C віддає ВИДІЛЕНЕ (§10.1)', () => {
 });
 
 /**
- * Дефект, знайдений під час UI-08 (рядок формули/підсумків): на таблиці з
- * підписами рядків (`hasRowLabels(slice)` істинна) `gridColumns` вставляє
- * `RowLabelProp` ПЕРШОЮ колонкою, і решта зсувається на одну позицію
- * праворуч у тому, що шле RevoGrid. `onPaste`/`onCopy` брали
- * `columnIndex`/`fromColumn`/`toColumn` з події НАПРЯМУ, без поправки на цей
- * зсув — тобто Ctrl+V лягав на одну колонку правіше, а Ctrl+C копіював
- * зсунуте вікно. Тести вище цього не ловили: у їхній фікстурі `label: null`
- * на кожному рядку, тож `hasRowLabels` завжди хибна.
+ * A defect found during UI-08 (formula/totals row): on a table with
+ * row labels (`hasRowLabels(slice)` is true) `gridColumns` inserts
+ * `RowLabelProp` as the FIRST column, and the rest shifts by one position
+ * to the right in what RevoGrid sends. `onPaste`/`onCopy` took
+ * `columnIndex`/`fromColumn`/`toColumn` from the event DIRECTLY, without correcting for this
+ * shift - so Ctrl+V landed one column to the right and Ctrl+C copied a
+ * shifted window. The tests above did not catch this: in their fixture `label: null`
+ * is on every row, so `hasRowLabels` is always false.
  */
 describe('DocumentGrid: колонка підписів рядків не зсуває дані (UI-08 slice)', () => {
   it('вставка у другу колонку даних (C2) потрапляє саме в C2, а не в C3', async () => {
@@ -400,16 +400,16 @@ describe('DocumentGrid: колонка підписів рядків не зсу
     show();
 
     const stub = await screen.findByTestId('revogrid-stub');
-    // Грід-індекс 2 — це візуально C2, коли колонка підпису займає індекс 0.
+    // Grid index 2 is visually C2 when the label column occupies index 0.
     fireEvent.click(screen.getByRole('button', { name: 'focus-r3-c2-labeled' }));
 
     fireEvent.paste(stub, clipboard('11\t12\n'));
 
     await waitFor(() => expect(patched).toHaveLength(1));
 
-    // ⛔ Мутаційний доказ (RED до фіксу): без поправки на зсув
-    // `columnCodes[2 + c]` бере C3, потім вихід за межі — цілилося б у ['C3']
-    // з одним значенням, а не в ['C2', 'C3'].
+    // ⛔ Mutation proof (RED before the fix): without the shift correction
+    // `columnCodes[2 + c]` takes C3, then goes out of bounds - it would target ['C3']
+    // with one value, not ['C2', 'C3'].
     expect(patched[0]?.rowKey).toBe('r3');
     expect(patched[0]?.cells.map((cell) => cell.columnCode)).toEqual(['C2', 'C3']);
     expect(patched[0]?.cells.map((cell) => cell.value)).toEqual(['11', '12']);
@@ -425,9 +425,9 @@ describe('DocumentGrid: колонка підписів рядків не зсу
     const event = clipboard('');
     fireEvent.copy(stub, event);
 
-    // ⛔ Мутаційний доказ (RED до фіксу): без поправки `clampSelection` бачить
-    // `fromColumn=2, toColumn=3` при `columnCount=3` (`data.columns.length`),
-    // обрізає `toColumn` до 2 — і в буфер іде лише одна колонка (C3), не дві.
+    // ⛔ Mutation proof (RED before the fix): without the correction `clampSelection` sees
+    // `fromColumn=2, toColumn=3` with `columnCount=3` (`data.columns.length`),
+    // clamps `toColumn` to 2 - and only one column (C3) goes into the buffer, not two.
     expect(event.clipboardData.setData).toHaveBeenCalledWith('text/plain', 'r2-2\tr2-3\nr3-2\tr3-3\n');
   });
 
@@ -442,8 +442,8 @@ describe('DocumentGrid: колонка підписів рядків не зсу
 
     await waitFor(() => expect(patched).toHaveLength(1));
 
-    // ⚠ Колонка підпису readonly й не входить у `data.columns`: якір на ній
-    // клампиться до першої колонки ДАНИХ (`dataColumnIndexOf`), а не губиться.
+    // ⚠ The label column is readonly and is not in `data.columns`: an anchor on it
+    // is clamped to the first DATA column (`dataColumnIndexOf`), not lost.
     expect(patched[0]?.rowKey).toBe('r3');
     expect(patched[0]?.cells.map((cell) => cell.columnCode)).toEqual(['C1']);
     expect(patched[0]?.cells.map((cell) => cell.value)).toEqual(['99']);
@@ -459,8 +459,8 @@ describe('DocumentGrid: колонка підписів рядків не зсу
     const event = clipboard('');
     fireEvent.copy(stub, event);
 
-    // Виділення (грід-індекси 0..1: підпис, C1) у просторі даних клампиться
-    // до [0,0] — рівно C1, без нічого поза межею вибраного.
+    // A selection (grid indexes 0..1: label, C1) is clamped in data space
+    // to [0,0] - exactly C1, with nothing outside the chosen range.
     expect(event.clipboardData.setData).toHaveBeenCalledWith('text/plain', 'r2-1\nr3-1\n');
   });
 

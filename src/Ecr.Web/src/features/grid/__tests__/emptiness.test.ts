@@ -3,13 +3,13 @@ import type { TableSliceDto } from '@/api/types';
 import { isMissingColumns, isSliceEmpty } from '../emptiness';
 
 /**
- * Порожній стан зрізу таблиці (`ФВ-14.21`, директива №09 `W8` п.2, `S-13`).
+ * Empty state of a table slice (`ФВ-14.21`, directive no. 09 `W8` item 2, `S-13`).
  *
- * ⛔ Дефект був один рядок: `isEmpty={(loaded) => loaded.columns.length === 0}`
- * — одна умова на ВСІ таблиці. Фіксована таблиця без жодного рядка проходила
- * її як «непорожня» і малювалася звичайною сіткою: заголовки на місці,
- * вводити нема куди, пояснення немає. Оператор бачив робочий екран, який
- * нічого не приймає.
+ * ⛔ The defect was one line: `isEmpty={(loaded) => loaded.columns.length === 0}`
+ * — one condition for ALL tables. A fixed table without a single row passed
+ * it as "non-empty" and was drawn as a regular grid: headers in place,
+ * nowhere to type, no explanation. The operator saw a working screen that
+ * accepts nothing.
  */
 const Slice = (columns: number, rows: number): TableSliceDto => ({
   tableInstanceId: 1,
@@ -46,15 +46,15 @@ const Slice = (columns: number, rows: number): TableSliceDto => ({
 
 describe('порожнеча зрізу таблиці', () => {
   it('фіксована таблиця з колонками, але без рядків — порожня', () => {
-    // ⛔ Головне твердження всього `S-13`: склад рядків фіксованої таблиці
-    // задає шаблон, тому нуль рядків — це стан ДАНИХ, який треба назвати
-    // словами, а не сітка, у якій «поки що нічого не ввели».
+    // ⛔ The main assertion of the whole `S-13`: the row composition of a fixed table
+    // is set by the template, so zero rows is a DATA state that must be named
+    // in words, not a grid where "nothing has been entered yet".
     expect(isSliceEmpty(Slice(3, 0), false)).toBe(true);
   });
 
   it('динамічна таблиця без рядків — НЕ порожня: з неї починають', () => {
-    // ⚠ Інакше порожній стан сховав би кнопку «Додати рядок» — єдину, якою
-    // таку таблицю наповнюють.
+    // ⚠ Otherwise the empty state would hide the "Add row" button — the only one that
+    // fills such a table.
     expect(isSliceEmpty(Slice(3, 0), true)).toBe(false);
   });
 
@@ -69,8 +69,8 @@ describe('порожнеча зрізу таблиці', () => {
   });
 
   it('причина порожнечі розрізняється: колонки чи рядки', () => {
-    // ⚠ Від цього залежить ТЕКСТ: «немає колонок» відсилає адміністратора у
-    // версію шаблону, «немає рядків» — у перелік `RowDef` тієї ж таблиці.
+    // ⚠ The TEXT depends on this: "no columns" sends the administrator to
+    // the template version, "no rows" — to the `RowDef` list of the same table.
     expect(isMissingColumns(Slice(0, 0))).toBe(true);
     expect(isMissingColumns(Slice(3, 0))).toBe(false);
     expect(isMissingColumns(undefined)).toBe(true);

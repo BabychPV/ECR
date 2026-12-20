@@ -5,14 +5,14 @@ import { isOpaqueRowKey } from './rowKeyText';
 import { formatDateTime } from '@/shared/format/datetime';
 
 /**
- * ✎ C-1 (D-475): стан помилки формули комірки (сервер: `slice.calcErrors`, ключ `"{rowKey}:{columnCode}"`).
+ * ✎ C-1 (D-475): cell formula error state (server: `slice.calcErrors`, key `"{rowKey}:{columnCode}"`).
  *
- * ⛔ Значення комірки при помилці НЕ змінюється — сітка показує останнє правильне, а позначка каже, що воно не
- * оновлене: власна помилка (`Error`) або «не оновлено через помилку в …» (`Blocked`). Причина й час — словами.
+ * ⛔ The cell value does NOT change on error — the grid shows the last correct one, and the mark says it is not
+ * updated: its own error (`Error`) or "not updated because of an error in …" (`Blocked`). The reason and time are in words.
  */
 export type CellCalcError = components['schemas']['CellCalcErrorDto'];
 
-/** Стан помилки комірки; `null` — помилки немає. */
+/** Cell error state; `null` — no error. */
 export function calcErrorOf(
   slice: Pick<TableSliceDto, 'calcErrors'>,
   rowKey: string,
@@ -21,7 +21,7 @@ export function calcErrorOf(
   return slice.calcErrors?.[`${rowKey}:${columnCode}`] ?? null;
 }
 
-/** Причина словами; ключі — літерали (сторож `EndpointCoverageTests` не приймає ключів, зібраних зі змінних). */
+/** The reason in words; keys are literals (the `EndpointCoverageTests` guard does not accept keys built from variables). */
 export function calcErrorCause(code: string): string {
   switch (code) {
     case '#DIV/0':
@@ -43,15 +43,15 @@ export function calcErrorCause(code: string): string {
   }
 }
 
-/** Адреса комірки-джерела словами: «таблиця · колонка (рядок)». */
+/** Source cell address in words: "table · column (row)". */
 export function calcErrorSourceText(source: components['schemas']['FormulaErrorSourceDto']): string {
-  // ✎ integ-row-label-messages: службовий GUID-ключ рядка (доданого людиною) у адресу не йде.
+  // ✎ integ-row-label-messages: the service GUID row key (of a row added by a person) does not go into the address.
   return isOpaqueRowKey(source.rowKey)
     ? `${source.tableCode} · ${source.columnCode}`
     : `${source.tableCode} · ${source.columnCode} (${source.rowKey})`;
 }
 
-/** Текст підказки (`title`): стан — і словами, не лише лінією. */
+/** Hint text (`title`): the state — in words, not only a line. */
 export function calcErrorHint(error: CellCalcError): string {
   const when = formatDateTime(error.since);
   if (error.kind === 'Blocked') {
