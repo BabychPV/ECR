@@ -3,41 +3,41 @@
 namespace Ecr.Application.Ports;
 
 /// <summary>
-/// Тимчасове сховище побудованих diff-ів імпорту.
+/// Temporary store of built import diffs.
 /// </summary>
 /// <remarks>
-/// ⚠ Імпорт розділений на перегляд і застосування (ФВ-4.3), а між ними
-/// проходить час і, як правило, інший HTTP-запит — можливо, до іншого
-/// інстансу застосунку. Тому diff живе <b>поза пам'яттю процесу</b>: у
-/// пам'яті він знайшовся б лише тоді, коли пощастило потрапити на той самий
-/// інстанс, і «застосувати» ламалося б випадково.
+/// ⚠ The import is split into preview and apply (FR-4.3), and between them
+/// time passes and, as a rule, a different HTTP request — possibly to another
+/// application instance. So the diff lives <b>outside process memory</b>: in
+/// memory it would be found only if we happened to land on the same
+/// instance, and "apply" would break at random.
 /// <para>
-/// ⛔ Строк життя обмежений навмисно. Diff — це знімок чужих даних на момент
-/// перегляду; застосований через добу, він перезаписав би роботу, зроблену
-/// після нього. Строк уводить межу, після якої треба переглянути ще раз.
+/// ⛔ The lifetime is limited deliberately. A diff is a snapshot of someone else's data at the moment of
+/// preview; applied a day later, it would overwrite work done
+/// after it. The lifetime introduces a bound after which one must preview again.
 /// </para>
 /// </remarks>
 public interface IImportPreviewStore
 {
-    /// <summary>Зберігає diff під токеном.</summary>
-    /// <param name="token">Токен перегляду.</param>
-    /// <param name="payloadJson">Серіалізований diff.</param>
-    /// <param name="lifetime">Скільки живе.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <summary>Stores a diff under a token.</summary>
+    /// <param name="token">Preview token.</param>
+    /// <param name="payloadJson">Serialized diff.</param>
+    /// <param name="lifetime">How long it lives.</param>
+    /// <param name="ct">Cancellation.</param>
     public Task SaveAsync(string token, string payloadJson, TimeSpan lifetime, CancellationToken ct);
 
-    /// <summary>Читає diff; <c>null</c> — токена немає або строк вийшов.</summary>
-    /// <param name="token">Токен перегляду.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <summary>Reads a diff; <c>null</c> — no such token or it expired.</summary>
+    /// <param name="token">Preview token.</param>
+    /// <param name="ct">Cancellation.</param>
     public Task<string?> FindAsync(string token, CancellationToken ct);
 
-    /// <summary>Прибирає застосований diff.</summary>
-    /// <param name="token">Токен перегляду.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <summary>Removes an applied diff.</summary>
+    /// <param name="token">Preview token.</param>
+    /// <param name="ct">Cancellation.</param>
     /// <remarks>
-    /// ⚠ Прибирається саме після застосування: інакше той самий diff можна
-    /// було б застосувати двічі, а вдруге він уже писав би поверх власного
-    /// результату, вважаючи його чужою правкою.
+    /// ⚠ It is removed precisely after applying: otherwise the same diff could
+    /// be applied twice, and the second time it would write over its own
+    /// result, taking it for someone else's edit.
     /// </remarks>
     public Task RemoveAsync(string token, CancellationToken ct);
 }

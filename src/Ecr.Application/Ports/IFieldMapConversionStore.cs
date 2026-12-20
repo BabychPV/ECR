@@ -5,83 +5,83 @@ using Ecr.Domain.Entities.External;
 namespace Ecr.Application.Ports;
 
 /// <summary>
-/// ✎ D-603 крок 10: сховище переведення мапінгів поля на одну комірку (<c>ext.EntityFieldMap</c> з адресатом-рядком —
-/// «legacy») на прив'язки комірок до PI (<c>ext.CellSourceBinding</c>).
+/// ✎ D-603 step 10: store for converting single-cell field mappings (<c>ext.EntityFieldMap</c> with a row target —
+/// "legacy") to cell-to-PI bindings (<c>ext.CellSourceBinding</c>).
 /// </summary>
 /// <remarks>
-/// ⚠ Окремий порт, а не нові методи <see cref="ICellSourceBindingStore"/>: перевод — разова дія адміністратора над
-/// багатьма мапінгами, і його запити (кандидати з усіма ознаками відмов одним запитом, комірки людини по всіх
-/// документах таблиці) не мають обтяжувати сховище, яке читають зріз і синк.
+/// ⚠ A separate port, not new methods of <see cref="ICellSourceBindingStore"/>: the conversion is a one-off administrator action over
+/// many mappings, and its queries (candidates with all refusal flags in one query, a person's cells across all
+/// documents of the table) must not burden the store that the slice and the sync read.
 /// </remarks>
 public interface IFieldMapConversionStore
 {
-    /// <summary>Найбільше мапінгів, що їх перевод бере за один запит (захист від «усі мапінги установки»).</summary>
+    /// <summary>Maximum mappings the conversion takes in one query (protection against "all mappings of the installation").</summary>
     public const int MaxCandidates = 2000;
 
-    /// <summary>Чи є версія шаблону (будь-якого стану).</summary>
-    /// <param name="templateVersionId">Версія.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <summary>Whether the template version exists (in any state).</summary>
+    /// <param name="templateVersionId">Version.</param>
+    /// <param name="ct">Cancellation.</param>
     public Task<bool> TemplateVersionExistsAsync(int templateVersionId, CancellationToken ct);
 
     /// <summary>
-    /// Мапінги поля на колонку з адресатом-рядком (<c>TargetRowKey</c> задано) у межах <paramref name="scope"/> з
-    /// колонкою, таблицею й ознаками відмов — ОДИН запит, не більше <see cref="MaxCandidates"/> + 1 рядків (зайвий рядок
-    /// каже викликачу, що межу перевищено). Порядок — таблиця, колонка, рядок, мапінг.
+    /// Field mappings to a column with a row target (<c>TargetRowKey</c> set) within <paramref name="scope"/> with
+    /// the column, table and refusal flags — ONE query, at most <see cref="MaxCandidates"/> + 1 rows (the extra row
+    /// tells the caller that the limit was exceeded). Order — table, column, row, mapping.
     /// </summary>
-    /// <param name="scope">Сутність джерела, таблиця або версія шаблону (рівно одне).</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="scope">Source entity, table or template version (exactly one).</param>
+    /// <param name="ct">Cancellation.</param>
     public Task<IReadOnlyList<FieldMapConversionCandidate>> FindCandidatesAsync(FieldMapConversionScope scope, CancellationToken ct);
 
     /// <summary>
-    /// Таблиці з переліку, чиї екземпляри періодів «до X» лежать на таблиці ІНШОЇ версії (B2, перенос «з місяця»), і хоч
-    /// один такий період не закритий: мапінг пише туди через відповідність таблиць, а прив'язка живе на таблиці своєї
-    /// версії й туди не писала б.
+    /// Tables from the list whose period instances "before X" lie on a table of ANOTHER version (B2, migration "from a month"), and at least
+    /// one such period is not closed: the mapping writes there via the table correspondence, while the binding lives on the table of its own
+    /// version and would not write there.
     /// </summary>
-    /// <param name="tableDefIds">Таблиці мапінгів.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="tableDefIds">Mapping tables.</param>
+    /// <param name="ct">Cancellation.</param>
     public Task<IReadOnlySet<int>> VersionSplitTablesAsync(IReadOnlyCollection<int> tableDefIds, CancellationToken ct);
 
     /// <summary>
-    /// Скільки комірок кожної цілі зараз несуть значення людини: непорожнє введене значення, остання зміна в журналі —
-    /// людська (<c>CellChangeOrigins.HumanOriginsSql</c>, те саме правило, яким legacy-синк їх не перезаписує), позначки
-    /// ручного значення ще немає. Усі оригінальні екземпляри таблиці, усі періоди; одна команда.
+    /// How many cells of each target currently carry a person's value: a non-empty entered value, the last change in the log is
+    /// human (<c>CellChangeOrigins.HumanOriginsSql</c>, the same rule by which the legacy sync does not overwrite them), and there is no
+    /// manual value mark yet. All original table instances, all periods; one command.
     /// </summary>
-    /// <param name="cells">Цілі (таблиця, колонка, рядок).</param>
-    /// <param name="ct">Скасування.</param>
-    /// <returns>(колонка, рядок) → кількість; цілі без таких комірок у словнику немає.</returns>
+    /// <param name="cells">Targets (table, column, row).</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>(column, row) → count; a target without such cells is not in the dictionary.</returns>
     public Task<IReadOnlyDictionary<(int ColumnDefId, string RowKey), int>> CountHumanCellsAsync(
         IReadOnlyCollection<ConvertedCellTarget> cells, CancellationToken ct);
 
     /// <summary>
-    /// Ставить позначку «ручне значення замість PI» (<c>doc.CellFormulaOverride</c>, <c>SourceKind = Pi</c>) на кожну
-    /// комірку, яку рахує <see cref="CountHumanCellsAsync"/>, — значення комірки не змінюється. Одна команда, у
-    /// транзакції викликача.
+    /// Sets the "manual value instead of PI" mark (<c>doc.CellFormulaOverride</c>, <c>SourceKind = Pi</c>) on every
+    /// cell counted by <see cref="CountHumanCellsAsync"/> — the cell value does not change. One command, in
+    /// the caller's transaction.
     /// </summary>
-    /// <param name="cells">Цілі з прив'язкою, що їх тепер наповнює.</param>
-    /// <param name="reason">Системна причина позначки.</param>
-    /// <param name="userId">Хто переводить.</param>
-    /// <param name="at">Коли (UTC, з <c>IClock</c>).</param>
-    /// <param name="ct">Скасування.</param>
-    /// <returns>Прив'язка → скільки позначок поставлено.</returns>
+    /// <param name="cells">Targets with a binding that now fills them.</param>
+    /// <param name="reason">System reason of the mark.</param>
+    /// <param name="userId">Who converts.</param>
+    /// <param name="at">When (UTC, from <c>IClock</c>).</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>Binding → how many marks were set.</returns>
     public Task<IReadOnlyDictionary<int, int>> KeepHumanCellsAsManualAsync(
         IReadOnlyCollection<ConvertedCellTarget> cells, string reason, int userId, DateTime at, CancellationToken ct);
 }
 
-/// <summary>Межі переводу: рівно одне з трьох.</summary>
-/// <param name="SourceEntityId">Усі мапінги сутності джерела.</param>
-/// <param name="TableDefId">Усі мапінги на колонки таблиці шаблону.</param>
-/// <param name="TemplateVersionId">Усі мапінги на колонки таблиць версії шаблону.</param>
+/// <summary>Conversion bounds: exactly one of three.</summary>
+/// <param name="SourceEntityId">All mappings of a source entity.</param>
+/// <param name="TableDefId">All mappings to columns of a template table.</param>
+/// <param name="TemplateVersionId">All mappings to columns of the tables of a template version.</param>
 public sealed record FieldMapConversionScope(int? SourceEntityId, int? TableDefId, int? TemplateVersionId);
 
-/// <summary>Мапінг-кандидат з усім, що потрібно для рішення, одним рядком.</summary>
-/// <param name="Map">Мапінг (без відстеження).</param>
-/// <param name="Column">Колонка-ціль (може бути видалена).</param>
-/// <param name="Table">Таблиця колонки (може бути видалена).</param>
-/// <param name="SheetDeleted">Аркуш таблиці видалено.</param>
-/// <param name="TemplateVersionId">Версія шаблону таблиці.</param>
-/// <param name="SharedCount">Скільки мапінгів (будь-якого стану й сутності) адресують ту саму комірку, разом із цим.</param>
-/// <param name="CellTaken">Комірку вже займає чинна прив'язка.</param>
-/// <param name="TemplateRowExists">У шаблоні таблиці є живий <c>RowDef</c> з цим ключем.</param>
+/// <summary>Candidate mapping with everything needed for the decision, in one row.</summary>
+/// <param name="Map">Mapping (untracked).</param>
+/// <param name="Column">Target column (may be deleted).</param>
+/// <param name="Table">Column table (may be deleted).</param>
+/// <param name="SheetDeleted">The table's sheet is deleted.</param>
+/// <param name="TemplateVersionId">Template version of the table.</param>
+/// <param name="SharedCount">How many mappings (of any state and entity) address the same cell, including this one.</param>
+/// <param name="CellTaken">The cell is already occupied by an active binding.</param>
+/// <param name="TemplateRowExists">The table template has a live <c>RowDef</c> with this key.</param>
 public sealed record FieldMapConversionCandidate(
     EntityFieldMap Map,
     ColumnDef Column,
@@ -92,9 +92,9 @@ public sealed record FieldMapConversionCandidate(
     bool CellTaken,
     bool TemplateRowExists);
 
-/// <summary>Комірка шаблону (таблиця, колонка, рядок) і прив'язка, що її наповнює (у пробному запуску — <c>0</c>).</summary>
-/// <param name="BindingId">Прив'язка.</param>
-/// <param name="TableDefId">Таблиця.</param>
-/// <param name="ColumnDefId">Колонка.</param>
-/// <param name="RowKey">Ключ рядка.</param>
+/// <summary>Template cell (table, column, row) and the binding that fills it (in a dry run — <c>0</c>).</summary>
+/// <param name="BindingId">Binding.</param>
+/// <param name="TableDefId">Table.</param>
+/// <param name="ColumnDefId">Column.</param>
+/// <param name="RowKey">Row key.</param>
 public sealed record ConvertedCellTarget(int BindingId, int TableDefId, int ColumnDefId, string RowKey);
