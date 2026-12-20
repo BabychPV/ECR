@@ -8,6 +8,7 @@ namespace Ecr.Architecture.Tests;
 /// API, які заборонені не з міркувань смаку, а тому що кожен із них уже
 /// коштував продакшену.
 /// </summary>
+[Trait("Category", "LaneGuard")]
 public sealed class ForbiddenApiTests
 {
     [Fact]

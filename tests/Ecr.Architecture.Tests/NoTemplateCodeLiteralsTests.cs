@@ -43,6 +43,7 @@ namespace Ecr.Architecture.Tests;
 /// (лише спадає). Наприкінці картки no-hardcode-templates baseline порожній.
 /// </para>
 /// </remarks>
+[Trait("Category", "LaneGuard")]
 public sealed partial class NoTemplateCodeLiteralsTests
 {
     private const string BaselineFile = "tests/Ecr.Architecture.Tests/NoTemplateCodeLiterals.baseline.txt";
