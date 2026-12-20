@@ -1,38 +1,38 @@
 import type { components } from '@/api/schema';
 
-/** Прив'язки версії шаблону разом зі станом версії (`GET …/permit-bindings`). */
+/** Bindings of a template version together with the version state (`GET …/permit-bindings`). */
 export type PermitBindings = components['schemas']['PermitBindingsDto'];
 
-/** Прив'язка таблиці аркуша до таблиці типу дозволу. */
+/** Binding of a sheet table to a permit type table. */
 export type PermitBinding = components['schemas']['PermitBindingDto'];
 
-/** Зіставлена колонка прив'язки у відповіді. */
+/** Mapped binding column in the response. */
 export type PermitBindingColumn = components['schemas']['PermitBindingColumnDto'];
 
-/** Запит на створення чи заміну прив'язки (`PUT …/permit-bindings/{code}`). */
+/** Request to create or replace a binding (`PUT …/permit-bindings/{code}`). */
 export type SavePermitBindingRequest = components['schemas']['SavePermitBindingRequest'];
 
-/** Зіставлена колонка в запиті. */
+/** Mapped column in the request. */
 export type PermitBindingColumnRequest = components['schemas']['PermitBindingColumnRequest'];
 
-/** Перегляд аркуша очима користувача (`GET …/permit-bindings/{code}/preview`). */
+/** Sheet preview through the user's eyes (`GET …/permit-bindings/{code}/preview`). */
 export type PermitBindingPreview = components['schemas']['PermitBindingPreviewDto'];
 
-/** Обраний для перегляду дозвіл. */
+/** Permit chosen for the preview. */
 export type PermitPreviewPermit = components['schemas']['PermitPreviewPermitDto'];
 
-/** Колонка аркуша в перегляді з роллю. */
+/** Sheet column in the preview with a role. */
 export type PermitPreviewColumn = components['schemas']['PermitPreviewColumnDto'];
 
-/** Рядок аркуша в перегляді. */
+/** Sheet row in the preview. */
 export type PermitPreviewRow = components['schemas']['PermitPreviewRowDto'];
 
-/** Попередження перегляду. */
+/** Preview warning. */
 export type PermitPreviewWarning = components['schemas']['PermitPreviewWarningDto'];
 
 /**
- * Джерело даних перегляду. Без `documentId` потрібні `periodEnd` (інакше сьогодні) і `facilityName` чи
- * `permitEntryId` залежно від правила; з `documentId` — ще й `periodKey` (`РРРРММ`).
+ * Preview data source. Without `documentId`, `periodEnd` (otherwise today) and `facilityName` or
+ * `permitEntryId` are needed depending on the rule; with `documentId` — also `periodKey` (`YYYYMM`).
  */
 export interface PermitPreviewParams {
   documentId?: number;

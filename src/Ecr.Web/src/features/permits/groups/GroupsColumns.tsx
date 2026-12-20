@@ -7,7 +7,7 @@ import { TwoLine } from '@/shared/ui/TwoLine';
 import type { PermitGroupDto } from './groupsApi';
 import { groupDescription, groupName, typesText, usageText } from './groupsModel';
 
-/** Стан групи словом (`ФВ-14.18`: не лише колір); нейтральний тон - колір лишається для того, що не так. */
+/** Group state in words (`ФВ-14.18`: not only colour); neutral tone - colour is kept for what is wrong. */
 export function GroupStateBadge({ group }: { readonly group: PermitGroupDto }): JSX.Element {
   return (
     <Badge
@@ -26,8 +26,8 @@ export function GroupStateBadge({ group }: { readonly group: PermitGroupDto }): 
 }
 
 /**
- * Стовпці переліку груп: Group (назва + код) · Description · Permit types · Used in · Status · Updated. Рядок
- * відкривається клавіатурою (`rowFocusable` на сторінці); клік по ньому веде до шторки.
+ * Group list columns: Group (name + code) · Description · Permit types · Used in · Status · Updated. The row
+ * opens by keyboard (`rowFocusable` on the page); a click on it leads to the drawer.
  */
 export function groupColumns(): readonly DataTableColumn<PermitGroupDto>[] {
   const lang = language();

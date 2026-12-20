@@ -16,12 +16,12 @@ import { reasonKind, warningKind } from './bindingModel';
 import { reasonText, warningText } from './bindingText';
 import { bindingPreviewKey } from './bindingsKeys';
 
-// ⚠ Поле дати — лише через DateInputWithStyles і import() (бюджет маршруту D-132; рідне 	ype=date` заборонене, D15-09).
+// ⚠ The date field — only via DateInputWithStyles and import() (route budget D-132; native `type=date` is forbidden, D15-09).
 const DateOnlyInput = lazy(async () => ({
   default: (await import('@/shared/dates/DateInputWithStyles')).DateOnlyInput,
 }));
 
-/** Скільки рядків показує перегляд (решта — лічильником). */
+/** How many rows the preview shows (the rest — as a counter). */
 export const PreviewRowLimit = 8;
 
 export interface BindingPreviewProps {
@@ -29,7 +29,7 @@ export interface BindingPreviewProps {
   readonly binding: PermitBinding;
 }
 
-// ✎ W-7 (аудит 2026-11): календарний день людини, а не UTC (`dateOnly.ts`).
+// ✎ W-7 (audit 2026-11): the person's calendar day, not UTC (`dateOnly.ts`).
 const today = (): string => todayDateOnly();
 
 function roleLabel(role: string): string {
@@ -51,12 +51,12 @@ const cellText = (value: unknown): string =>
   value === null || value === undefined || value === '' ? '—' : typeof value === 'object' ? JSON.stringify(value) : String(value);
 
 /**
- * Перегляд аркуша очима користувача (макет `Preview as a user sees it`): дозвіл, причина його відсутності,
- * попередження, рядки зі штрихуванням на комірках, які пише машина.
+ * Sheet preview through the user's eyes (mockup `Preview as a user sees it`): the permit, the reason it is absent,
+ * warnings, rows with hatching on the cells written by the machine.
  *
- * ⚠ Перший запит іде одразу, без параметрів (покаже причину «немає об'єкта»); далі - лише за кнопкою «Update preview»:
- * параметри (об'єкт, кінець періоду, дозвіл) друкуються, і запит на кожен символ був би шумом. `403` — це не збій, а відсутність права на реєстри дозволу: показується
- * спокійним рядком, а не помилкою.
+ * ⚠ The first request goes right away, without parameters (it will show the reason «no facility»); then — only by the «Update preview» button:
+ * the parameters (facility, period end, permit) are typed, and a request per character would be noise. `403` is not a failure but the absence of a right to the permit registries: shown
+ * as a calm line, not an error.
  */
 export function BindingPreview({ templateVersionId, binding }: BindingPreviewProps): JSX.Element {
   const fromHeader = binding.selectionRule === 'FromHeaderLookup';
