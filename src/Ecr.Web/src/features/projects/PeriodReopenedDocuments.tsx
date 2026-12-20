@@ -18,24 +18,24 @@ import { showApiError, showDone } from '@/shared/ui/notify';
 interface PeriodReopenedDocumentsProps {
   readonly projectId: number;
   readonly periodKey: number;
-  /** Підпис місяця («January 2026») — для заголовка підтвердження й повідомлення. */
+  /** Month label ("January 2026") — for the confirmation heading and message. */
   readonly periodCaption: string;
-  /** Пояс майданчика (IANA): строк показується в ньому, як і решта моментів календаря. */
+  /** Site time zone (IANA): the deadline is shown in it, like the other calendar moments. */
   readonly timeZoneId: string;
-  /** Діючі винятки ЦЬОГО місяця (лише видимі документи — фільтрує сервер). */
+  /** Active exceptions of THIS month (only visible documents — filtered by the server). */
   readonly items: readonly ProjectDocumentReopenItem[];
-  /** Чи може користувач закрити виняток (`Period.Reopen` у проєкті, рішення сервера). */
+  /** Whether the user can close an exception (`Period.Reopen` in the project, the server's decision). */
   readonly canClose: boolean;
 }
 
-/** Момент у поясі майданчика з годиною; нерозібраний — як є. */
+/** A moment in the site time zone with the hour; unparsed — as is. */
 function siteTime(value: string, zone: string): string {
   return siteUntilText(value, zone) ?? value;
 }
 
 /**
- * «Locked · N document(s) reopened until …» для винятків ОДНОГО місяця (строк — найпізніший, у поясі майданчика);
- * `null` — винятків немає. Той самий рядок — у календарі (нижче) і на плитці року (`PeriodYearTiles`, debt-1109 i4-P3).
+ * "Locked · N document(s) reopened until …" for the exceptions of ONE month (the deadline is the latest, in the site time zone);
+ * `null` — no exceptions. The same line is in the calendar (below) and on the year tile (`PeriodYearTiles`, debt-1109 i4-P3).
  */
 export function reopenedSummaryText(
   items: readonly Pick<ProjectDocumentReopenItem, 'openUntil'>[],
@@ -49,14 +49,14 @@ export function reopenedSummaryText(
 }
 
 /**
- * Приймальна i4: закритий місяць, відкритий для окремих документів, — «Locked · 1 document reopened until …» з
- * номерами документів і дією «Close now» на вкладці Periods.
+ * Acceptance i4: a closed month, open for individual documents, — "Locked · 1 document reopened until …" with
+ * document numbers and the "Close now" action on the Periods tab.
  *
- * ⚠ Множина — категоріями каталогу (`formatCount`), ніколи «1 documents». Строк — найпізніший серед документів місяця
- * (до нього місяць ще не закритий для всіх), у поясі МАЙДАНЧИКА (`siteMoment`), як і «Locks on».
+ * ⚠ Plurals use catalog categories (`formatCount`), never "1 documents". The deadline is the latest among the month's documents
+ * (until then the month is not yet closed for all), in the SITE time zone (`siteMoment`), like "Locks on".
  *
- * ⛔ Право й видимість вирішує сервер: схований документ у перелік не потрапляє; без `Period.Reopen` кнопка
- * недоступна, і причина — словами поруч, як у банері документа (#782, i6).
+ * ⛔ The right and visibility are decided by the server: a hidden document does not get into the list; without `Period.Reopen` the button
+ * is unavailable, and the reason is in words next to it, like in the document banner (#782, i6).
  */
 export function PeriodReopenedDocuments({
   projectId,
@@ -72,7 +72,7 @@ export function PeriodReopenedDocuments({
   const close = useMutation({
     mutationFn: (item: ProjectDocumentReopenItem) => closeDocumentPeriodReopen(item.documentId, item.periodKey),
     onSuccess: async (_, item) => {
-      // Перелік винятків (під префіксом календаря) і календар, стан винятку й документ (#782) — рядок знову «Locked».
+      // The exception list (under the calendar prefix) and the calendar, the exception state and the document (#782) — the row is "Locked" again.
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: projectDocumentReopensKey(projectId) }),
         queryClient.invalidateQueries({ queryKey: ['periods', projectId] }),
@@ -90,7 +90,7 @@ export function PeriodReopenedDocuments({
   if (summary === null) return null;
 
   return (
-    // ✎ debt-1109 i4-P3: без верхнього відступу — бейдж «Locked» над рядком сторінка вже не малює (рядок сам каже «Locked»).
+    // ✎ debt-1109 i4-P3: no top margin — the page no longer draws the "Locked" badge above the row (the row itself says "Locked").
     <Stack gap="xs" data-period-reopened-docs={periodKey}>
       <Text size="sm" fw={600} data-testid="period-reopened-summary">
         {summary}

@@ -12,11 +12,11 @@ import type { ProjectSummary } from './projectYear';
 import { setProjectOwner } from './windowApi';
 
 /**
- * ✎ project-window (етап 2, рішення 24-A): власник проєкту — показ і зміна (`PUT /projects/{id}/owner`,
- * `Project.Manage` + грант Manage).
+ * ✎ project-window (stage 2, decision 24-A): the project owner — display and change (`PUT /projects/{id}/owner`,
+ * `Project.Manage` + Manage grant).
  *
- * ⚠ Перелік людей (`GET /users`) читає лише `Security.ManageUsers`. Хто керує проєктом без цього права, може призначити
- * власником СЕБЕ або зняти власника — вибрати іншу людину йому нема з чого, і діалог каже це прямо.
+ * ⚠ The list of people (`GET /users`) is read only by `Security.ManageUsers`. Someone who manages the project without this right can assign
+ * THEMSELVES as owner or remove the owner — they have no one else to choose from, and the dialog says so directly.
  */
 export function ProjectOwnerDialog({
   opened,
@@ -28,9 +28,9 @@ export function ProjectOwnerDialog({
   readonly opened: boolean;
   readonly onClose: () => void;
   readonly project: ProjectSummary;
-  /** Поточний користувач — варіант «я» там, де переліку людей немає. */
+  /** The current user — the "me" option where there is no list of people. */
   readonly me: { readonly userId: number; readonly userName: string | null } | undefined;
-  /** `Security.ManageUsers`: можна прочитати перелік людей. */
+  /** `Security.ManageUsers`: the list of people can be read. */
   readonly canListUsers: boolean;
 }): JSX.Element {
   const queryClient = useQueryClient();
@@ -39,12 +39,12 @@ export function ProjectOwnerDialog({
 
   useEffect(() => {
     if (opened) setOwnerId(savedId);
-    // Лише відкриття скидає вибір.
+    // Only opening resets the choice.
   }, [opened]);
 
   const users = useQuery({ ...allUsersQuery, enabled: opened && canListUsers });
 
-  // Варіанти: усі активні люди (з правом читати перелік) або лише «я»; чинний власник лишається у варіантах завжди.
+  // Options: all active people (with the right to read the list) or only "me"; the current owner always stays among the options.
   const options = new Map<number, string>();
   if (savedId !== null) options.set(savedId, project.ownerDisplayName ?? String(savedId));
   if (canListUsers) {
@@ -56,7 +56,7 @@ export function ProjectOwnerDialog({
   }
 
   const save = useMutation({
-    // Відмову показує банер діалогу — глобальний тост її не дублює.
+    // The refusal is shown by the dialog banner — the global toast does not duplicate it.
     meta: { handled: true },
     mutationFn: (userId: number | null) => setProjectOwner(project.id, userId),
     onSuccess: async () => {
@@ -103,7 +103,7 @@ export function ProjectOwnerDialog({
             loading={saving}
             data-dialog-primary
             onClick={() => {
-              // ⛔ B149 (KIT §6.9): кнопка закритого `Modal` (~200 мс у DOM) власника не міняє; і один запит за раз.
+              // ⛔ B149 (KIT §6.9): the button of a closed `Modal` (~200 ms in the DOM) does not change the owner; and one request at a time.
               if (!opened || save.isPending || !changed) return;
               save.mutate(ownerId);
             }}
