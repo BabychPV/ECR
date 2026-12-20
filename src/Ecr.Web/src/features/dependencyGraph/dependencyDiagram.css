@@ -1,7 +1,7 @@
 /*
- * Схема «Граф залежностей» (макет A, P-1208-DEPGRAPH-A). Кольори — лише токени теми (`cssVariables.ts`), тож обидві
- * теми беруться самі. Колір — лише там, де щось не так (`KIT.md` §1.3): акцент — підсвічений шлях, вибір і фокус;
- * «увага» — вимкнений автоперерахунок і цикл.
+ * The "Dependency graph" diagram (mockup A, P-1208-DEPGRAPH-A). Colors — only theme tokens (`cssVariables.ts`), so both
+ * themes work on their own. Color — only where something is wrong (`KIT.md` §1.3): accent — the highlighted path, selection and focus;
+ * "attention" — disabled auto-recalculation and a cycle.
  */
 .ecr-dg-toolbar {
   display: flex;
@@ -140,7 +140,7 @@
   border-color: var(--ecr-warning);
 }
 
-/* Стрілки. Видима лінія тонка, а влучання — широкою прозорою смугою. */
+/* Arrows. The visible line is thin, and the hit target is a wide transparent band. */
 .ecr-dg-edge-line {
   fill: none;
   stroke: var(--ecr-muted);

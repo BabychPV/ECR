@@ -14,20 +14,20 @@ const all = new Map<string, LoadedTable>([
 const kinds = (items: ReturnType<typeof gridItems>): string[] => items.map((i) => (i.kind === 'output' ? i.key : i.kind));
 
 /**
- * Модель «Calculation results» (CALC-RESULTS.md): аркуш → таблиця (лише розгорнуті читають рядки) → обладнання ·
- * методологія → виходи → «ще», розв'язання індексів сторінки, параметри фільтрів, адреса джерела.
- * Мутація (локально): у `gridItems` прибрати рядок «ще» для неповної таблиці — червоніє «неповна таблиця».
+ * Model of "Calculation results" (CALC-RESULTS.md): sheet → table (only expanded ones read rows) → equipment ·
+ * methodology → outputs → "more", resolving page indexes, filter parameters, source URL.
+ * Mutation (locally): in `gridItems` remove the "more" row for an incomplete table — "incomplete table" goes red.
  */
 describe('calcResults model', () => {
   it('курсори сторінок: перша без курсора, наступна — лише після прочитаної неостанньої', () => {
     const read: Record<number, { nextCursor: string | null }> = { 0: { nextCursor: 'a' }, 1: { nextCursor: 'b' } };
     expect(pageCursors(1, (i) => read[i])).toEqual([null]);
     expect(pageCursors(3, (i) => read[i])).toEqual([null, 'a', 'b']);
-    // Сторінка 2 ще не прочитана — четверта не запитується.
+    // Page 2 is not read yet — the fourth is not requested.
     expect(pageCursors(5, (i) => read[i])).toEqual([null, 'a', 'b']);
-    // Остання сторінка (nextCursor = null) — далі нічого.
+    // The last page (nextCursor = null) — nothing further.
     expect(pageCursors(5, (i) => (i === 0 ? { nextCursor: null } : read[i]))).toEqual([null]);
-    // Перша ще читається — лише вона.
+    // The first is still being read — only it.
     expect(pageCursors(3, () => undefined)).toEqual([null]);
   });
 

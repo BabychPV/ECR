@@ -1,5 +1,5 @@
 /**
- * TC02: key of ONE chat of a document = the table code of the original, `КОД#sheetCopyId` for a copy of the sheet
+ * TC02: key of ONE chat of a document = the table code of the original, `CODE#sheetCopyId` for a copy of the sheet
  * (the same shape the server puts into `TableDiscussionSummaryItemDto.key`, and `sheetStates` of `GET …/tables`).
  *
  * ⛔ A copy and its original share `tableCode`, so every place that finds "the chat of a table" (badge counters, the
@@ -14,7 +14,7 @@ export function chatKey(tableCode: string, sheetCopyId: number | null | undefine
 }
 
 /**
- * ✎ P-1129-ACCESS (portion 6): address of a chat's table — `КОД@АРКУШ`. The same table code can live on several sheets
+ * ✎ P-1129-ACCESS (portion 6): address of a chat's table — `CODE@SHEET`. The same table code can live on several sheets
  * (`T7_00`), and their discussions are separate; the twin may be hidden from the reader, so the client always names the
  * sheet. `@` never occurs in a code.
  */
@@ -36,7 +36,7 @@ export function sheetCodeOf(ref: string): string | null {
   return at < 0 ? null : ref.slice(at + 1);
 }
 
-/** `КОД[@АРКУШ]#id` → the parts; a plain code (or `#instanceId`, the other `?table=` form) → `copyId: null`. */
+/** `CODE[@SHEET]#id` → the parts; a plain code (or `#instanceId`, the other `?table=` form) → `copyId: null`. */
 export function parseChatKey(key: string): {
   readonly tableCode: string;
   readonly sheetCode: string | null;

@@ -19,7 +19,7 @@ function messageKeyOf(error: unknown, status: number): string | null {
   return typeof key === 'string' ? key : null;
 }
 
-/** `409 unitChanged` → чинна версія з тіла відмови; `null` — відмова інша. */
+/** `409 unitChanged` → the current version from the refusal body; `null` — a different refusal. */
 function freshUnitVersionOf(error: unknown): string | null {
   if (messageKeyOf(error, 409) !== UnitChanged || !(error instanceof EcrApiError)) return null;
   const rowVersion = error.problem.extensions2?.['rowVersion'];
@@ -27,9 +27,9 @@ function freshUnitVersionOf(error: unknown): string | null {
 }
 
 /**
- * `409 unitFactorInUse` → кількість посилань; `null` — відмова інша.
+ * `409 unitFactorInUse` → the number of references; `null` — a different refusal.
  *
- * ⚠ `total` їде рядком (параметр каталогу повідомлень).
+ * ⚠ `total` comes as a string (a message catalog parameter).
  */
 function factorInUseOf(error: unknown): number | null {
   if (messageKeyOf(error, 409) !== FactorInUse || !(error instanceof EcrApiError)) return null;
@@ -38,15 +38,15 @@ function factorInUseOf(error: unknown): number | null {
 }
 
 /**
- * Текст відмови, що належить полю множника; `null` — відмова не про нього.
+ * The refusal text that belongs to the multiplier field; `null` — the refusal is not about it.
  *
- * ⛔ Розрізнення — за `messageKey`, а не за `errorCode`: під `ECR-UOM-0422`
- * живуть і причини, що до поля не стосуються (`incompatibleDimensions`,
- * `explicitConversionMismatch`), і їм місце в `ErrorAlert`. `zeroFactor`
- * кидає лише конверсія, не `PUT`, тож його тут немає.
+ * ⛔ The distinction is by `messageKey`, not by `errorCode`: under `ECR-UOM-0422`
+ * also live reasons unrelated to the field (`incompatibleDimensions`,
+ * `explicitConversionMismatch`), and they belong in `ErrorAlert`. `zeroFactor`
+ * is thrown only by conversion, not by `PUT`, so it is not here.
  *
- * ⚠ Текст — сервера (`detail`, зібраний із каталогу мовою користувача), а не
- * власний ключ: там уже є і код одиниці, і відхилене значення.
+ * ⚠ The text is the server's (`detail`, assembled from the catalog in the user's language), not
+ * an own key: it already contains both the unit code and the rejected value.
  */
 function factorFailureOf(error: unknown): string | null {
   if (messageKeyOf(error, 422) !== 'err.ECR-UOM-0422.factorMustBePositive') return null;
@@ -55,12 +55,12 @@ function factorFailureOf(error: unknown): string | null {
 }
 
 /**
- * Причина, з якої множник і зсув не редагуються; `null` — редагуються.
+ * The reason why the multiplier and offset are not editable; `null` — editable.
  *
- * ⛔ Деградація — в бік ЗАБОРОНИ: поки перелік посилань вантажиться або якщо
- * він відмовив, поля вимкнені. Дозволити правку «наосліп» означало б вести
- * людину у відому відмову сервера, а для сервера з дефектом — у тихо
- * перераховані збережені значення.
+ * ⛔ Degradation is toward PROHIBITION: while the reference list is loading or if
+ * it failed, the fields are disabled. Allowing a "blind" edit would lead
+ * a person into a known server refusal, and for a server with a defect — into silently
+ * recalculated stored values.
  */
 function factorLockReason(
   unit: UnitDetail,
@@ -76,11 +76,11 @@ function factorLockReason(
 }
 
 /**
- * Правка одиниці виміру (BE-15 ч.2).
+ * Editing a unit of measure (BE-15 part 2).
  *
- * ⛔ Код, розмірність і ознака базової не редагуються — їх у формі немає як
- * полів. Позначення й назва — завжди; множник і зсув — лише в небазової
- * одиниці, на яку ніщо не посилається.
+ * ⛔ Code, dimension and the base flag are not editable — they are not in the form as
+ * fields. Symbol and name — always; multiplier and offset — only for a non-base
+ * unit that nothing references.
  */
 export function UnitEditModal({
   unitId,
@@ -93,8 +93,8 @@ export function UnitEditModal({
 }): JSX.Element {
   return (
     <Modal opened={unitId !== null} onClose={onClose} title={t('units.editTitle', { code })}>
-      {/* Форма монтується з кожним відкриттям: чернетка попередньої спроби
-          не переходить у наступну. */}
+      {/* The form is mounted with each opening: the draft of the previous attempt
+                    does not carry over into the next one. */}
       {unitId !== null && <UnitEditLoader unitId={unitId} onDone={onClose} />}
     </Modal>
   );
@@ -127,8 +127,8 @@ function textIn(values: Record<string, string>): string {
 function UnitEditForm({ unit, onDone }: { readonly unit: UnitDetail; readonly onDone: () => void }): JSX.Element {
   const queryClient = useQueryClient();
 
-  // ⚠ `unit` лише СТАРТУЄ чернетку: перечитана під час правки одиниця
-  // введеного не перезаписує.
+  // ⚠ `unit` only STARTS the draft: a unit re-read during editing
+  // does not overwrite what was typed.
   const [draft, setDraft] = useState<Draft>(() => ({
     symbol: textIn(unit.symbolL10n),
     name: textIn(unit.nameL10n),
@@ -136,12 +136,12 @@ function UnitEditForm({ unit, onDone }: { readonly unit: UnitDetail; readonly on
     offset: unit.offsetToBase,
   }));
 
-  // ⚠ Версія для `If-Match`: спершу — показаної одиниці; після `409` — та, яку
-  // сервер назвав чинною, і лише коли людина сама її взяла.
+  // ⚠ Version for `If-Match`: first — of the displayed unit; after `409` — the one the
+  // server named current, and only when the person took it themselves.
   const [rowVersion, setRowVersion] = useState(unit.rowVersion);
 
-  // ⛔ Відмова сервера `unitFactorInUse` остаточна: після неї поля не
-  // розблоковує вже ніщо в цій формі.
+  // ⛔ The server refusal `unitFactorInUse` is final: after it nothing in this form
+  // unlocks the fields any more.
   const [serverInUse, setServerInUse] = useState<number | null>(null);
 
   const usage = useQuery({
@@ -153,8 +153,8 @@ function UnitEditForm({ unit, onDone }: { readonly unit: UnitDetail; readonly on
 
   const lock = factorLockReason(unit, usage, serverInUse);
 
-  // ⚠ Заблоковані поля показують і шлють ЧИННІ значення, а не чернетку: інакше
-  // правка позначення падала б на множнику, якого людина змінити не може.
+  // ⚠ Locked fields show and send the CURRENT values, not the draft: otherwise
+  // editing the symbol would fail on a multiplier that the person cannot change.
   const factor = lock === null ? draft.factor : unit.factorToBase;
   const offset = lock === null ? draft.offset : unit.offsetToBase;
 
@@ -164,10 +164,10 @@ function UnitEditForm({ unit, onDone }: { readonly unit: UnitDetail; readonly on
       updateUnit(
         unit.id,
         {
-          // ⚠ Поточна мова ПОВЕРХ наявних, а не замість них.
+          // ⚠ The current language ON TOP of the existing ones, not instead of them.
           symbolL10n: { ...unit.symbolL10n, [language()]: draft.symbol.trim() },
           nameL10n: { ...unit.nameL10n, [language()]: draft.name.trim() },
-          // ⛔ Рядком: жодного `Number` — 20-та значуща цифра множника доїжджає.
+          // ⛔ As a string: no `Number` — the 20th significant digit of the multiplier gets through.
           factorToBase: normalizeDecimal(factor) ?? factor,
           offsetToBase: normalizeDecimal(offset) ?? offset,
         },
@@ -226,9 +226,9 @@ function UnitEditForm({ unit, onDone }: { readonly unit: UnitDetail; readonly on
         required
       />
 
-      {/* ⛔ `TextInput`, а не `NumberInput`: той проганяє введене через
-          IEEE-754 і губить хвіст множника. Причина блокування — `description`,
-          тобто видима й прив'язана до поля через `aria-describedby`. */}
+      {/* ⛔ `TextInput`, not `NumberInput`: that one runs the input through
+                    IEEE-754 and loses the tail of the multiplier. The blocking reason is `description`,
+                    i.e. visible and bound to the field via `aria-describedby`. */}
       <TextInput
         label={t('units.factor')}
         inputMode="decimal"
@@ -277,8 +277,8 @@ function UnitEditForm({ unit, onDone }: { readonly unit: UnitDetail; readonly on
         </Button>
         <Button
           loading={save.isPending}
-          // ⛔ Поверх нерозв'язаного конфлікту не зберігаємо: та сама версія
-          // дала б той самий `409`.
+          // ⛔ We do not save on top of an unresolved conflict: the same version
+          // would give the same `409`.
           disabled={incomplete || fresh !== null}
           onClick={() => save.mutate()}
         >

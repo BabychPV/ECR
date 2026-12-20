@@ -1,7 +1,7 @@
 /*
- * Сторінка довідки (`pages/HelpPage.tsx`). Власні стилі, а не
- * `TypographyStylesProvider`: той відсічено з бандла (`mantineCssPrune.ts`).
- * Кольори — лише змінні теми Mantine, тож темна й світла теми однакові за контрастом.
+ * The help page (`pages/HelpPage.tsx`). Own styles, not
+ * `TypographyStylesProvider`: that one is pruned from the bundle (`mantineCssPrune.ts`).
+ * Colors — only Mantine theme variables, so the dark and light themes have the same contrast.
  */
 .ecr-help {
   display: grid;
@@ -24,7 +24,7 @@
   font-size: var(--mantine-font-size-sm);
 }
 
-/* У шухляді (вузький екран, `HelpPage.tsx`) зміст не липне і не має власної прокрутки. */
+/* In the drawer (narrow screen, `HelpPage.tsx`) the contents neither sticks nor has its own scroll. */
 .ecr-help-toc--drawer {
   position: static;
   max-height: none;
@@ -63,7 +63,7 @@
   box-shadow: inset 3px 0 0 var(--mantine-primary-color-filled);
 }
 
-/* Текст — до ~1200 px (довший рядок важко читати), знімки — на всю колонку. */
+/* Text — up to ~1200 px (a longer line is hard to read), screenshots — the full column. */
 .ecr-help-article {
   min-width: 0;
   max-width: 75rem;

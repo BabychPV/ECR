@@ -14,7 +14,7 @@ const months = Array.from({ length: 12 }, (_, i) => ({
 const air = { key: '10', sheetDefId: 1, sheetCode: 'AIR', sheetNameL10n: L('Air emissions'), sheetCopyId: null, tableDefId: 10, tableCode: 'T1_2', tableNameL10n: L('Combustion sources') };
 const ghg = { key: '20', sheetDefId: 2, sheetCode: 'GHG', sheetNameL10n: L('Greenhouse gases'), sheetCopyId: null, tableDefId: 20, tableCode: 'T4_1', tableNameL10n: L('Direct GHG') };
 
-/** Сторінки таблиць: 10 — два котли методології (t і kg/s), 20 — формула шаблону. */
+/** Table pages: 10 — two methodology boilers (t and kg/s), 20 — a template formula. */
 const pages: Record<string, CalculationYearRows> = {
   '10': {
     table: '10',
@@ -52,14 +52,14 @@ const pages: Record<string, CalculationYearRows> = {
   },
 } as unknown as Record<string, CalculationYearRows>;
 
-/** Пошук «сервера» фікстури: назва, IDCode, ключ рядка (як `CalculationYearFilter.Query`). */
+/** Fixture "server" search: name, IDCode, row key (as `CalculationYearFilter.Query`). */
 function matches(page: CalculationYearRows, row: CalculationYearRows['rows'][number], q: string): boolean {
   if (q === '') return true;
   const e = page.equipment[row.equipment];
   return [e?.name, e?.idCode, e?.rowKey].some((text) => (text ?? '').toLowerCase().includes(q.toLowerCase()));
 }
 
-/** Сторінка таблиці `table` з пошуком `q` (курсор і розмір фікстура ігнорує — рядків менше за сторінку, сторінка одна). */
+/** Page of table `table` with search `q` (the fixture ignores cursor and size — fewer rows than a page, one page). */
 export function yearRowsFixture(table: string, q = ''): CalculationYearRows {
   const page = pages[table];
   if (page === undefined) return { table, total: 0, nextCursor: null, equipment: [], methodologies: [], substances: [], units: [], columns: [], rows: [] } as unknown as CalculationYearRows;
@@ -67,7 +67,7 @@ export function yearRowsFixture(table: string, q = ''): CalculationYearRows {
   return { ...page, total: rows.length, rows };
 }
 
-/** Зведення: дві таблиці на двох аркушах, лютий застарілий, березень без прогону, решта не відкрита. */
+/** Summary: two tables on two sheets, February stale, March without a run, the rest not open. */
 export function yearSummaryFixture(q = ''): CalculationYearSummary {
   const counted = [air, ghg].map((table) => {
     const rows = pages[table.key]?.rows.length ?? 0;
@@ -90,7 +90,7 @@ export function yearSummaryFixture(q = ''): CalculationYearSummary {
   } as unknown as CalculationYearSummary;
 }
 
-/** Відповідь «сервера» фікстури за адресою (`…/year/summary` або `…/year/rows`). */
+/** The fixture "server" response by URL (`…/year/summary` or `…/year/rows`). */
 export function yearFixtureFor(url: string): CalculationYearSummary | CalculationYearRows | null {
   const params = new URL(url, 'http://localhost').searchParams;
   const q = params.get('q') ?? '';

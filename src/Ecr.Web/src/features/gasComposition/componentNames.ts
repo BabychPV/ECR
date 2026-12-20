@@ -3,9 +3,9 @@ import { localized } from '@/shared/i18n/localized';
 import type { GasComponent } from './api';
 
 /**
- * Типова назва компонента мовою інтерфейсу, коли в довіднику COMPONENT власної немає (імпорт FLERT заводить компонент із
- * назвою, рівною коду). ⚠ Ключі — літералами: сторож каталогу рядків бачить кожен. Коду без рядка тут немає навмисно
- * (`CN1_2`, `CN2_2`, `CN3_1` — значення колонок FLERT невідоме, назву не вигадуємо): такий компонент показується кодом.
+ * Default component name in the interface language when the COMPONENT lookup has none of its own (the FLERT import creates a component with a
+ * name equal to the code). ⚠ Keys are literals: the string catalog guard sees each one. A code without a string is deliberately absent here
+ * (`CN1_2`, `CN2_2`, `CN3_1` — the FLERT column value is unknown, we do not invent a name): such a component is shown by code.
  */
 const DefaultName: Readonly<Record<string, () => string>> = {
   Nitrogen: () => t('gasComposition.component.Nitrogen'),
@@ -54,12 +54,12 @@ const DefaultName: Readonly<Record<string, () => string>> = {
 };
 
 /**
- * Людська назва компонента: власна з довідника (мовою користувача), інакше типова з каталогу рядків; undefined — назви
- * немає, показуємо лише код. Код поруч показує редактор завжди.
+ * Human component name: its own from the lookup (in the user's language), otherwise the default from the string catalog; undefined — no
+ * name, we show only the code. The editor always shows the code alongside.
  */
 export function componentName(component: Pick<GasComponent, 'code' | 'names'>): string | undefined {
   const own = localized({ values: component.names });
   const name = own.length > 0 ? own : Object.hasOwn(DefaultName, component.code) ? DefaultName[component.code]?.() : undefined;
-  // Назва, що повторює код (`Methane`), нічого не додає — показуємо сам код, без «Methane (Methane)».
+  // A name that repeats the code (`Methane`) adds nothing — we show the code itself, without "Methane (Methane)".
   return name === undefined || name.trim().toLowerCase() === component.code.toLowerCase() ? undefined : name;
 }

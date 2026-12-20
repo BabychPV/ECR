@@ -2,19 +2,19 @@ import type { DocumentSource } from '../api';
 import type { DependencyGraph } from '../graphView';
 
 /**
- * Масштабна схема для перевірки розкладки (P-1208-DEPGRAPH-A, AC-2): 40 шаблонів, 60 зв'язків, 5 рівнів, кілька
- * шаблонів без зв'язків і зв'язки через 2–3 рівні (проміжні точки). Детермінована: генератор із фіксованим зерном.
+ * A large diagram for checking the layout (P-1208-DEPGRAPH-A, AC-2): 40 templates, 60 links, 5 levels, several
+ * templates without links and links across 2–3 levels (waypoints). Deterministic: a generator with a fixed seed.
  *
- * ⚠ Рівні рахуються тут так само, як на сервері (`TemplateGraphOrder`): рівень споживача = 1 + найбільший рівень його
- * джерел. Генератор будує зв'язки лише «вниз» за наперед заданими рівнями, тож цей інваріант виконано.
+ * ⚠ Levels are computed here the same way as on the server (`TemplateGraphOrder`): the consumer's level = 1 + the highest level of its
+ * sources. The generator builds links only "downward" by predefined levels, so this invariant holds.
  */
 export const LargeTemplateCount = 40;
 export const LargeLinkCount = 60;
 
-/** Розподіл шаблонів за рівнями: 14 / 11 / 8 / 5 / 2 = 40. */
+/** Distribution of templates by level: 14 / 11 / 8 / 5 / 2 = 40. */
 const PerLevel = [14, 11, 8, 5, 2] as const;
 
-/** Перші `Unlinked` шаблонів рівня 0 — без жодного зв'язку (компактна група). */
+/** The first `Unlinked` templates of level 0 have no link at all (the compact group). */
 const Unlinked = 4;
 
 function rng(seed: number): () => number {
@@ -52,13 +52,13 @@ function build(): Built {
   const pick = <T,>(list: readonly T[]): T => list[Math.floor(random() * list.length)] as T;
   const linkable0 = (ids[0] as number[]).slice(Unlinked);
 
-  // Кожен шаблон рівня L > 0 читає щонайменше одне джерело рівня L − 1 (інакше він не був би на рівні L).
+  // Each template of level L > 0 reads at least one source of level L − 1 (otherwise it would not be at level L).
   for (let level = 1; level < PerLevel.length; level += 1) {
     const below = level === 1 ? linkable0 : (ids[level - 1] as number[]);
     for (const consumer of ids[level] as number[]) add(pick(below), consumer, level);
   }
 
-  // Решта до 60: другі джерела з будь-якого нижчого рівня (зокрема через 2–3 рівні).
+  // The rest up to 60: second sources from any lower level (including across 2–3 levels).
   while (links.length < LargeLinkCount) {
     const level = 1 + Math.floor(random() * (PerLevel.length - 1));
     const from = Math.floor(random() * level);
@@ -113,8 +113,8 @@ function build(): Built {
 
 const built = build();
 
-/** Граф 40/60 у формі відповіді `GET /api/v1/dependency-graph`. */
+/** A 40/60 graph in the shape of the `GET /api/v1/dependency-graph` response. */
 export const largeGraph: DependencyGraph = built.graph;
 
-/** Джерела прямого посилання для частини шаблонів-джерел (`GET /api/v1/document-sources`). */
+/** Direct-reference sources for some of the source templates (`GET /api/v1/document-sources`). */
 export const largeSources: readonly DocumentSource[] = built.sources;

@@ -7,15 +7,15 @@ import { showApiError } from '@/shared/ui/notify';
 import { createStream, streamNumber, updateStream, type GasChangeResult, type GasStreamDetail } from './api';
 
 interface Props {
-  /** `null` — закрито; `'new'` — новий потік; потік — правка. */
+  /** `null` — closed; `'new'` — a new stream; a stream — editing. */
   readonly target: GasStreamDetail | 'new' | null;
   readonly onClose: () => void;
   readonly onSaved: (result: GasChangeResult) => void;
 }
 
 /**
- * Форма потоку: назва (унікальна разом із «суша/море», як у FLERT), номер, розташування, кислий, HMB, документ HMB, група,
- * «прихований у списках». Id не вводиться — сервер дає наступний вільний (на нього посилаються події PI).
+ * Stream form: name (unique together with "land/sea", as in FLERT), number, location, sour, HMB, HMB document, group,
+ * "hidden in lists". The Id is not entered — the server gives the next free one (PI events refer to it).
  */
 export function StreamFormModal({ target, onClose, onSaved }: Props): JSX.Element | null {
   if (target === null) return null;

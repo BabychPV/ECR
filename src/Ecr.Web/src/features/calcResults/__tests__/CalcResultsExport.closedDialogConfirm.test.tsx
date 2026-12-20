@@ -6,16 +6,16 @@ import type { ResultFilters } from '@/features/calcResults/api';
 import { holdWrites, renderKeepMounted, settle } from '@/test/closedDialogProbe';
 
 /**
- * B145b: діалог «Export to Excel» огляду року, що вже закрився, не ставить другу задачу експорту.
+ * B145b: the year overview's "Export to Excel" dialog that has already closed does not queue a second export job.
  *
- * ⛔ Діра (зонд на базі d618ea1f6, справжній діалог): постановка відповіла — діалог закрито (`onClose`),
- * але власний `Modal` ще ~200 мс у DOM і кнопка «Export» активна. Другий клік подвійного кліку ставив
- * ДРУГУ задачу побудови книги (другий `POST`), а `jobId` першої затирався — її тост «будується» лишався
- * без розв'язки.
+ * ⛔ The hole (probe on base d618ea1f6, a real dialog): the queuing responded — the dialog was closed (`onClose`),
+ * but the own `Modal` is still ~200 ms in the DOM and the "Export" button is active. The second click of a double click queued
+ * a SECOND workbook build job (a second `POST`), and the first job's `jobId` was overwritten — its "building" toast stayed
+ * unresolved.
  *
- * Захист — у самому діалозі: кнопка діє лише у відкритому діалозі й не під час запиту.
+ * The protection is in the dialog itself: the button acts only in an open dialog and not during a request.
  *
- * Мутаційний доказ: прибрати `!opened ||` у `CalcResultsExport.tsx` → червоний (`expected 2 to be 1`).
+ * Mutation proof: remove `!opened ||` in `CalcResultsExport.tsx` → red (`expected 2 to be 1`).
  */
 
 function Host(): JSX.Element {
@@ -41,7 +41,7 @@ afterEach(() => {
 describe('B145b: Export to Excel, що закрився (ще в DOM), не ставить другу задачу', () => {
   it('одна постановка; клік по «Export» закритого діалогу нічого не шле', async () => {
     const server = holdWrites({
-      // Задача ще виконується: опитування стану нічого не завершує.
+      // The job is still running: status polling finishes nothing.
       read: (url) => (url.includes('/api/v1/jobs/') ? { jobId: 'export-1', state: 'Running' } : {}),
       write: () => ({ body: { jobId: 'export-1' } }),
     });
@@ -60,7 +60,7 @@ describe('B145b: Export to Excel, що закрився (ще в DOM), не ст
       expect(go).toHaveProperty('disabled', false);
     });
 
-    // Клік по кнопці діалогу, що закрився: вона ще в DOM і не вимкнена.
+    // A click on the button of a dialog that has closed: it is still in the DOM and not disabled.
     expect(go.isConnected).toBe(true);
     fireEvent.click(go);
     await settle();

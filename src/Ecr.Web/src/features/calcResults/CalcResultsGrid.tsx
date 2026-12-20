@@ -5,13 +5,13 @@ import { localized } from '@/shared/i18n/localized';
 import type { CalculationYearMonth } from './api';
 import type { GridItem, ResultRow } from './model';
 
-/** Висота рядка сітки (px) — та сама, що в CSS (`.ecr-cr-grid td`). */
+/** Grid row height (px) — the same as in CSS (`.ecr-cr-grid td`). */
 export const RowHeight = 32;
-/** Скільки рядків малювати понад видиму область з кожного боку. */
+/** How many rows to render beyond the visible area on each side. */
 const Overscan = 24;
 
-/** Підказка рядка виходу: «назва — код», а коли назви немає (текст і є кодом) — код один раз (B77). */
-/** ✎ docvalue-missing-message: версія методології вже може бути «V3» — префікс «v» не дублюється («vV3»). */
+/** Output row hint: "name — code", and when there is no name (the text is the code) — the code once (B77). */
+/** ✎ docvalue-missing-message: the methodology version may already be "V3" — the "v" prefix is not duplicated ("vV3"). */
 export function versionLabel(version: string): string {
   return /^v/i.test(version) ? `V${version.slice(1)}` : `v${version}`;
 }
@@ -20,7 +20,7 @@ function outputTitle(text: string, code: string): string {
   return text === '' || text === code ? code : `${text} — ${code}`;
 }
 
-/** Підписи, спільні для сітки й шторки. */
+/** Labels shared by the grid and the drawer. */
 export interface ResultLabels {
   readonly equipment: (row: ResultRow) => string;
   readonly output: (row: ResultRow) => ReactNode;
@@ -33,20 +33,20 @@ interface CalcResultsGridProps {
   readonly months: readonly CalculationYearMonth[];
   readonly year: number;
   readonly items: readonly GridItem[];
-  /** Згорнуті аркуші й групи обладнання. */
+  /** Collapsed sheets and equipment groups. */
   readonly collapsed: ReadonlySet<string>;
-  /** Розгорнуті таблиці. */
+  /** Expanded tables. */
   readonly open: ReadonlySet<string>;
-  /** Таблиці, сторінка яких зараз читається. */
+  /** Tables whose page is being read right now. */
   readonly loading: ReadonlySet<string>;
   readonly labels: ResultLabels;
-  /** Річна розкладка: обраний «місяць результатів» (1…12); `null` — помісячні копії. */
+  /** Annual layout: the selected "result month" (1…12); `null` — per-month copies. */
   readonly pickedMonth: number | null;
   readonly onToggle: (key: string) => void;
   readonly onToggleTable: (key: string) => void;
-  /** Рядок «ще» таблиці потрапив у видиму область (або натиснуто): дочитати наступну сторінку. */
+  /** The table's "more" row entered the visible area (or was pressed): read the next page. */
   readonly onMore: (table: string, loaded: number) => void;
-  /** Заголовок місяця: у річній розкладці обирає місяць результатів, інакше відкриває документ на ньому. */
+  /** Month header: in the annual layout it selects the result month, otherwise it opens the document on it. */
   readonly onMonth: (month: CalculationYearMonth) => void;
   readonly onValue: (row: ResultRow, monthIndex: number) => void;
 }
@@ -59,7 +59,7 @@ function Chevron(): JSX.Element {
   );
 }
 
-/** Стан місяця словами (заголовок колонки). */
+/** Month state in words (column header). */
 export function monthStateText(month: CalculationYearMonth): string {
   if (month.runState === 'notOpened') return t('calcResults.month.notOpened');
   if (month.runState === 'noRun') return t('calcResults.month.noRun');
@@ -68,23 +68,23 @@ export function monthStateText(month: CalculationYearMonth): string {
 }
 
 /**
- * Значення місяця словами. ⚠ Десяткове API — рядок без втрати знаків (D-30); схема описує елемент масиву
- * `decimal?` як `unknown`, тож тип перевіряється тут, а не довіряється.
+ * The month value in words. ⚠ The decimal API is a string without loss of digits (D-30); the schema describes the array element
+ * `decimal?` as `unknown`, so the type is checked here rather than trusted.
  */
 export function valueText(value: unknown): string | null {
   if (typeof value !== 'string' && typeof value !== 'number') return null;
   return formatDecimal(value) ?? String(value);
 }
 
-/** Сума за рік (лише адитивні виходи). */
+/** Year total (additive outputs only). */
 export function totalText(row: ResultRow): string | null {
   return valueText(row.yearTotal);
 }
 
 /**
- * Віртуалізована сітка «Calculation results» (без нової залежності): малюються лише видимі рядки плюс запас,
- * висота решти тримається порожніми рядками-розпірками. Таблична семантика збережена (`aria-rowcount`,
- * `aria-rowindex` — по ВСІХ рядках переліку, включно зі смугами й рядками «ще»), шапка й перші дві колонки закріплені.
+ * Virtualized "Calculation results" grid (without a new dependency): only the visible rows plus a reserve are rendered,
+ * the height of the rest is held by empty spacer rows. Table semantics are preserved (`aria-rowcount`,
+ * `aria-rowindex` — over ALL rows of the list, including bands and "more" rows), the header and the first two columns are pinned.
  */
 export function CalcResultsGrid({
   months,
@@ -119,12 +119,12 @@ export function CalcResultsGrid({
   const start = Math.max(0, Math.floor(scrollTop / RowHeight) - Overscan);
   const end = Math.min(items.length, Math.ceil((scrollTop + height) / RowHeight) + Overscan);
   const visible = items.slice(start, end);
-  /** Колонки за смугою: місяці + сума за рік. */
+  /** Columns after a band: months + year total. */
   const span = months.length + 1;
-  /** Усі колонки рядка: вихід, одиниця, місяці, сума — розпірки займають їх цілком. */
+  /** All columns of a row: output, unit, months, total — spacers span them entirely. */
   const columnCount = span + 2;
 
-  // Рядок «ще» у видимій області — дочитати наступну сторінку його таблиці (сторінки йдуть підряд).
+  // The "more" row in the visible area — read the next page of its table (pages go consecutively).
   const wanted = visible
     .filter((item): item is Extract<GridItem, { kind: 'more' }> => item.kind === 'more' && !loading.has(item.table.key))
     .map((item) => `${item.table.key}|${String(item.loaded)}`)
@@ -260,7 +260,7 @@ export function CalcResultsGrid({
     <div
       ref={wrap}
       className="ecr-cr-wrap"
-      // Прокручувана область має бути досяжна з клавіатури (WCAG 2.1.1, axe `scrollable-region-focusable`).
+      // The scrollable area must be reachable from the keyboard (WCAG 2.1.1, axe `scrollable-region-focusable`).
       tabIndex={0}
       role="region"
       aria-label={t('calcResults.gridLabel')}

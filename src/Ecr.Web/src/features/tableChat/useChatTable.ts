@@ -17,7 +17,7 @@ export function chatKeyOf(table: Pick<DocumentTableDto, 'tableCode' | 'sheetCopy
  * hidden ones), so a hidden table never gets a chat.
  *
  * ⛔ TC02: a copy of a sheet has the same `tableCode` as its original, so the explicit choice and `?table=` are
- * matched by the chat key (`КОД` / `КОД#sheetCopyId`), and a bare code prefers the ACTIVE sheet's table.
+ * matched by the chat key (`CODE` / `CODE#sheetCopyId`), and a bare code prefers the ACTIVE sheet's table.
  */
 export function useChatTable(
   tables: readonly DocumentTableDto[],
@@ -29,7 +29,7 @@ export function useChatTable(
   const [tableKey] = useUrlState('table');
   const shown = useShownTable();
 
-  // Portion 6: the choice names the sheet (`КОД@АРКУШ`); a plain code — any sheet, as before.
+  // Portion 6: the choice names the sheet (`CODE@SHEET`); a plain code — any sheet, as before.
   const explicit =
     override === null
       ? undefined
@@ -58,6 +58,6 @@ export function useChatTable(
   const keyed = activeTables.find(matches) ?? tables.find(matches);
   if (keyed !== undefined) return keyed;
 
-  // ✎ integ-sheet-open-table: без адреси — та таблиця, яку показує робоче місце аркуша (не обов'язково перша).
+  // ✎ integ-sheet-open-table: without an address — the table that the sheet workspace shows (not necessarily the first).
   return findByKey(shown, activeTables) ?? resolveTable(null, activeTables) ?? tables[0];
 }

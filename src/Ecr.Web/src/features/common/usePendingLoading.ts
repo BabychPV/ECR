@@ -2,19 +2,19 @@ import { useEffect, useState } from 'react';
 import { DurationThresholdsMs } from '@/shared/ui/useDurationIndicator';
 
 /**
- * Стан `loading` кнопки за тривалістю дії (`ФВ-14.26`).
+ * A button's `loading` state by action duration (`ФВ-14.26`).
  *
- * ⛔ Не `loading={mutation.isPending}`: так спінер вмикається з ПЕРШОГО кадру,
- * і дія на 80 мс блимає ним — рівно те, проти чого `ФВ-14.26` має нижню межу
- * («`< 100 мс` — нічого»). Тут `loading` вмикається лише після порогу
- * `DurationThresholdsMs.inline` (одне джерело чисел з `useDurationIndicator`).
+ * ⛔ Not `loading={mutation.isPending}`: that turns the spinner on from the FIRST frame,
+ * and an 80 ms action flashes it — exactly what `ФВ-14.26` has a lower bound against
+ * ("`< 100 ms` — nothing"). Here `loading` turns on only after the threshold
+ * `DurationThresholdsMs.inline` (one source of numbers with `useDurationIndicator`).
  *
- * ⚠ Один таймер, а не `useDurationIndicator` цілком: кнопці потрібна лише межа
- * «є індикатор / немає», а хук тягнув би в спільний чанк DocumentPage/
- * PeriodsPage другий таймер, якого тут ніхто не читає (бюджет `D-132`).
+ * ⚠ One timer, not the whole `useDurationIndicator`: the button needs only the boundary
+ * "indicator / no indicator", while the hook would pull into the shared DocumentPage/
+ * PeriodsPage chunk a second timer that nobody reads here (budget `D-132`).
  *
- * ⚠ Доки порогу не досягнуто, Mantine НЕ блокує кнопку станом `loading`, тож
- * повторне натискання стримує обробник споживача (`if (x.isPending) return`).
+ * ⚠ Until the threshold is reached, Mantine does NOT block the button with the `loading` state, so
+ * a repeated press is held back by the consumer's handler (`if (x.isPending) return`).
  */
 export function usePendingLoading(pending: boolean): boolean {
   const [late, setLate] = useState(false);
@@ -30,6 +30,6 @@ export function usePendingLoading(pending: boolean): boolean {
     };
   }, [pending]);
 
-  // Завершена дія гасить спінер у тому ж рендері, а не після ефекту.
+  // A finished action clears the spinner in the same render, not after an effect.
   return pending && late;
 }

@@ -2,11 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { buildGraphView, type DependencyGraph } from '@/features/dependencyGraph/graphView';
 
 /**
- * `B179 L5`: модель екрана з відповіді `GET /api/v1/dependency-graph` — рівні як віддав сервер, зв'язки, які шаблон
- * наповнює, читання з доказами (формули шаблону, методології прямі й транзитивні), цикли.
+ * `B179 L5`: screen model from the `GET /api/v1/dependency-graph` response — levels as the server returned them, the links a template
+ * feeds, reading with evidence (template formulas, direct and transitive methodologies), cycles.
  *
- * Світ: HSE400 (1) читає напряму (DOCVALUE) LAND (2) формулою шаблону; REPORT (3) — через
- * методологію M1 (20), що читає документ HSE400; TOTAL (4) — через M2 (21), що читає РЕЗУЛЬТАТИ M1 (транзитивно).
+ * The world: HSE400 (1) reads LAND (2) directly (DOCVALUE) with a template formula; REPORT (3) — via
+ * methodology M1 (20) that reads the HSE400 document; TOTAL (4) — via M2 (21) that reads the RESULTS of M1 (transitively).
  */
 function world(overrides: Partial<DependencyGraph> = {}): DependencyGraph {
   const link = (consumer: number, viaFormula: boolean, viaMethodology: boolean) => ({

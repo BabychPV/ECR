@@ -1,31 +1,31 @@
 import { cloneElement, type JSX, type MouseEvent, type ReactElement } from 'react';
 import { Hint } from '@/shared/ui/Hint';
 
-/** Пропи кнопки, які `DisabledReason` підміняє, поки дія недоступна. */
+/** Button props that `DisabledReason` replaces while the action is unavailable. */
 interface BlockableProps {
   readonly 'data-disabled'?: boolean | undefined;
   readonly 'aria-disabled'?: boolean | 'true' | 'false' | undefined;
   readonly onClick?: ((event: MouseEvent<HTMLElement>) => void) | undefined;
-  /** Доповнює `Hint` — власний опис кнопки зберігається. */
+  /** Supplements `Hint` — the button's own description is kept. */
   readonly 'aria-describedby'?: string | undefined;
 }
 
 interface DisabledReasonProps {
-  /** Чому дія зараз недоступна (уже перекладено); `null` — доступна, кнопка як є. */
+  /** Why the action is unavailable now (already translated); `null` — available, the button as is. */
   readonly reason: string | null;
-  /** Кнопка (`Button`, `ActionIcon`) — БЕЗ власного `disabled`. */
+  /** The button (`Button`, `ActionIcon`) — WITHOUT its own `disabled`. */
   readonly children: ReactElement<BlockableProps>;
 }
 
 /**
- * Недоступна дія з поясненням «чому».
+ * An unavailable action with a "why" explanation.
  *
- * ⛔ `data-disabled` + `aria-disabled`, а не `disabled` — той самий прийом, що
- * й у `SheetActions` («потрібен рівень доступу»): вимкнена кнопка не отримує
- * ні фокуса, ні наведення, і підказку не прочитав би ніхто. Тут кнопка лишається
- * в порядку табуляції, читач чує «недоступно» разом із причиною
- * (`aria-describedby` від `Hint`), а клік і Enter/Space гасяться — обробник
- * дії не викликається.
+ * ⛔ `data-disabled` + `aria-disabled`, not `disabled` — the same technique as
+ * in `SheetActions` ("an access level is required"): a disabled button gets
+ * neither focus nor hover, and nobody would read the hint. Here the button stays
+ * in the tab order, the reader hears "unavailable" together with the reason
+ * (`aria-describedby` from `Hint`), and click and Enter/Space are suppressed — the action
+ * handler is not called.
  */
 export function DisabledReason({ reason, children }: DisabledReasonProps): JSX.Element {
   if (reason === null) return children;

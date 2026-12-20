@@ -6,9 +6,9 @@ import type { DocumentTableDto } from '@/api/types';
 import { useLockedMonths } from '@/features/calculationIssues/useLockedMonths';
 
 /**
- * login-docopen-speed (AC-4): річний документ (20 аркушів) на відкритті слав 20 запитів `submission-target` одразу й
- * займав усі з'єднання браузера. ✎ perf-live-doc96: тепер стани всіх аркушів читаються ОДНИМ пакетним запитом
- * `submission-targets` — з'єднань не займає, черги нема, і ВСІ аркуші прочитано.
+ * login-docopen-speed (AC-4): the annual document (20 sheets) on opening sent 20 `submission-target` requests at once and
+ * occupied all browser connections. ✎ perf-live-doc96: now the states of all sheets are read by ONE batch request
+ * `submission-targets` — it occupies no connections, there is no queue, and ALL sheets are read.
  */
 const apiFetchMock = vi.fn();
 
@@ -74,7 +74,7 @@ describe('useLockedMonths — пакетне читання станів арк�
     expect(String(apiFetchMock.mock.calls[1]?.[0])).toContain('/submission-target?sheetDefId=2&periodKey=202601');
   });
 
-  // ✎ perf-phase2 (огляд #1077): 120 аркушів — три пакетні запити по ≤ 50, жодного окремого.
+  // ✎ perf-phase2 (review #1077): 120 sheets — three batch requests of ≤ 50, no single ones.
   it('120 аркушів: пакет частинами по 50, без окремих запитів', async () => {
     apiFetchMock.mockImplementation(async (url: string) => {
       const ids = new URL(url, 'http://x').searchParams.getAll('sheetDefId').map(Number);

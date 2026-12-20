@@ -3,11 +3,11 @@ import { buildGraphView, collectedInto, type DependencyGraph } from '@/features/
 import { sourceEntityLabel } from '@/features/mapping/piafCatalogApi';
 
 /**
- * PI-FLOW-B (`D-600`): ребра `collects` «джерело → сутність збору → шаблон» стають блоком «Збирається з джерел» шаблону —
- * з кодом джерела, видом і власником сутності й доказами мапінгів.
+ * PI-FLOW-B (`D-600`): `collects` edges "source → collection entity → template" become the template's "Collected from sources" block —
+ * with the source code, the entity's kind and owner, and mapping evidence.
  *
- * ⚠ Мутація: у `collectedInto` прибрати фільтр `e.toId === templateId` — тест «лише свій шаблон» червоний; не брати
- * джерело з ребра `source → sourceEntity` — червоний перший тест.
+ * ⚠ Mutation: in `collectedInto` remove the filter `e.toId === templateId` — the "only its own template" test is red; do not take
+ * the source from the edge `source → sourceEntity` — the first test is red.
  */
 function world(): DependencyGraph {
   return {
@@ -49,8 +49,8 @@ describe('PI-FLOW-B: збір у графі', () => {
     expect(land?.collectedFrom.map((c) => c.entityId)).toEqual([71]);
   });
 
-  // fx-low-followups-1312 (огляд #1092 LOW): мапи збору — раз на граф, а не на кожен шаблон.
-  // Мутація: повернути `collectedInto(graph, id)` у `buildGraphView` — лічильник читань `nodes` росте разом із числом шаблонів.
+  // fx-low-followups-1312 (review #1092 LOW): collection maps — once per graph, not per template.
+  // Mutation: return `collectedInto(graph, id)` into `buildGraphView` — the `nodes` read counter grows with the number of templates.
   it('buildGraphView будує мапи збору один раз, хоч би скільки шаблонів', () => {
     const base = world();
     const templateIds = Array.from({ length: 30 }, (_, i) => 100 + i);

@@ -4,25 +4,25 @@ import { withBusyRetry } from '@/api/busyRetry';
 import type { components } from '@/api/schema';
 
 /**
- * Публічні дані екрана входу (`BE-07`, `GET /api/v1/public/bootstrap`).
+ * Public data of the sign-in screen (`BE-07`, `GET /api/v1/public/bootstrap`).
  *
- * ⚠ Тип береться зі ЗГЕНЕРОВАНОЇ схеми, а не пишеться руками. Саме рукописні
- * типи відповідей і дали `A7-34`/`A7-35`/`A7-36`: поле, назване інакше, ніж на
- * сервері, нічого не ламає — воно просто `undefined`, а компілятор обіцяв
- * рядок.
+ * ⚠ The type is taken from the GENERATED schema, not written by hand. Handwritten
+ * response types are what produced `A7-34`/`A7-35`/`A7-36`: a field named differently than on the
+ * server breaks nothing — it is simply `undefined`, while the compiler promised a
+ * string.
  */
 export type PublicBootstrap = components['schemas']['PublicBootstrapResponse'];
 
 /**
- * Що показувати, доки (або якщо) сервер не відповів.
+ * What to show until (or if) the server has not responded.
  *
- * ⛔ Обидва способи входу УВІМКНЕНІ, а не вимкнені. Це не оптимізм: єдиний
- * наслідок помилки в цей бік — кнопка, яка дасть 401 з поясненням; наслідок
- * протилежного — форма входу БЕЗ ЖОДНОГО способу увійти через збій мережі на
- * допоміжному запиті. Друге не має способу виправити себе з боку користувача.
+ * ⛔ Both sign-in methods are ENABLED, not disabled. This is not optimism: the only
+ * consequence of an error in this direction is a button that gives a 401 with an explanation; the consequence of the
+ * opposite is a sign-in form WITHOUT ANY way to sign in because of a network failure on an
+ * auxiliary request. The second has no way to fix itself from the user's side.
  *
- * ⚠ Версія порожня, і через це підвал із нею просто не малюється — вигадувати
- * «1.0.0» тут означало б показувати число, якого ніхто не питав.
+ * ⚠ The version is empty, and so the footer with it is simply not drawn — inventing
+ * "1.0.0" here would mean showing a number nobody asked for.
  */
 const SIGN_IN_FALLBACK: PublicBootstrap = {
   productVersion: '',
@@ -32,28 +32,28 @@ const SIGN_IN_FALLBACK: PublicBootstrap = {
 };
 
 /**
- * Один анонімний запит; викликається до будь-якої автентифікації.
+ * One anonymous request; called before any authentication.
  *
- * ⚠ PSS-29: «зайнято» (`429` з `Retry-After`) повторюється сам — інакше екран входу мовчки лишався б на
- * запасних значеннях (без перемикача мов і версії) до наступного перезавантаження.
+ * ⚠ PSS-29: "busy" (`429` with `Retry-After`) retries by itself — otherwise the sign-in screen would silently stay on
+ * fallback values (without the language switcher and the version) until the next reload.
  */
 function fetchPublicBootstrap(shouldContinue: () => boolean): Promise<PublicBootstrap> {
   return withBusyRetry(() => apiFetch<PublicBootstrap>('/api/v1/public/bootstrap'), { shouldContinue });
 }
 
 /**
- * Публічні дані для екрана входу.
+ * Public data for the sign-in screen.
  *
- * ⛔ `useState`/`useEffect`, а НЕ `useQuery`, і це не стильовий вибір.
- * `LoginPage` — єдиний екран, який рендериться і поза `QueryClientProvider`
- * (компонентні тести піднімають його під самими `MantineProvider` +
- * `MemoryRouter`), а `useQuery` без провайдера кидає на рендері. Хук із
- * React Query перетворив би допоміжний запит на умову працездатності форми
- * входу — рівно навпаки до того, чого він має досягти.
+ * ⛔ `useState`/`useEffect`, NOT `useQuery`, and this is not a style choice.
+ * `LoginPage` is the only screen that is also rendered outside `QueryClientProvider`
+ * (component tests mount it under just `MantineProvider` +
+ * `MemoryRouter`), while `useQuery` without a provider throws on render. A React Query
+ * hook would turn an auxiliary request into a condition for the sign-in form to work —
+ * exactly the opposite of what it must achieve.
  *
- * ⚠ Відмова НЕ повертається викликачеві й ніде не показується: це допоміжні
- * дані, а не вміст екрана. Червона смуга «не вдалося завантажити bootstrap»
- * над робочою формою входу лякала б без жодної дії, яку можна вчинити.
+ * ⚠ A failure is NOT returned to the caller and is shown nowhere: this is auxiliary
+ * data, not screen content. A red "failed to load bootstrap" band
+ * above a working sign-in form would scare with no action to take.
  */
 export function usePublicBootstrap(onPasswordChangeRequired?: () => void): PublicBootstrap {
   const [value, setValue] = useState<PublicBootstrap>(SIGN_IN_FALLBACK);
@@ -63,11 +63,11 @@ export function usePublicBootstrap(onPasswordChangeRequired?: () => void): Publi
 
     fetchPublicBootstrap(() => live)
       .then((data) => {
-        // ⚠ Перевірка форми, а не довіра типу: `apiFetch` типізований
-        // дженериком, тобто на рантаймі не перевіряє НІЧОГО. Відповідь іншої
-        // форми (проксі, сторінка входу оператора зв'язку, підмінений у тесті
-        // `fetch`) інакше дала б `languages.map` по `undefined` і білий екран
-        // замість форми входу.
+        // ⚠ Form check, not trust in the type: `apiFetch` is typed
+        // by a generic, i.e. it checks NOTHING at runtime. A response of another
+        // shape (a proxy, a carrier's sign-in page, a `fetch` replaced in a test)
+        // would otherwise give `languages.map` on `undefined` and a white screen
+        // instead of the sign-in form.
         if (!live || data === null || typeof data !== 'object') return;
 
         setValue({
@@ -78,11 +78,11 @@ export function usePublicBootstrap(onPasswordChangeRequired?: () => void): Publi
         });
       })
       .catch((error: unknown) => {
-        // ⛔ A2-06 п.3: `428` — сеанс ЖИВИЙ, але з разовим паролем (`/login`
-        // відкрито в новій вкладці / F5). Форма входу тут зайва: людину чекає
-        // зміна пароля. Сам запит клієнтом не прибрати (cookie HttpOnly).
+        // ⛔ A2-06 item 3: `428` — the session is ALIVE, but with a one-time password (`/login`
+        // opened in a new tab / F5). The sign-in form is redundant here: the person must
+        // change the password. The client cannot remove the request itself (HttpOnly cookie).
         if (live && error instanceof EcrApiError && error.problem.status === 428) onPasswordChangeRequired?.();
-        // Решта — мовчки: див. ⚠ вище.
+        // The rest — silently: see ⚠ above.
       });
 
     return () => {

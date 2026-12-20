@@ -1,7 +1,7 @@
 /*
- * ✎ campaign-attention: макет ★ (`docs/design/hybrid/campaign/campaign-variants.html`) — вердикт, липка шапка, смуга
- * потоку аркушів, секції. Кольори — лише токени `--ecr-*` (`ФВ-14.11`); червоне — лише проблема і лише коли вона є
- * (`L3`: класи `.bad`/`.warn` ставить компонент тільки за числа > 0).
+ * ✎ campaign-attention: mockup ★ (`docs/design/hybrid/campaign/campaign-variants.html`) — verdict, sticky header, sheet
+ * flow band, sections. Colors — only `--ecr-*` tokens (`ФВ-14.11`); red — only a problem and only when there is one
+ * (`L3`: the `.bad`/`.warn` classes are set by the component only for numbers > 0).
  */
 .ecr-campaign-sticky {
   position: sticky;

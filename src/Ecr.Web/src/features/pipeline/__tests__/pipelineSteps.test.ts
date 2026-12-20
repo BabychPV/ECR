@@ -11,13 +11,13 @@ import {
 } from '@/features/pipeline/pipelineSteps';
 
 /**
- * Модель конвеєра сутності джерела (`ФВ-14.3`, область 9; `B21` §7:
- * «перегляд даних після кожного кроку, підсвітка кроку, що звужує набір до
- * нуля»).
+ * Pipeline model of a source entity (`ФВ-14.3`, area 9; `B21` §7:
+ * "view of data after each step, highlighting of the step that narrows the set to
+ * zero").
  *
- * ⛔ Перевіряється саме ВИЗНАЧЕННЯ підсвітки: лише перший порожній крок —
- * `zero`, наступні — `idle`. Інакше екран казав би «зламано три місця» там,
- * де причина одна.
+ * ⛔ The highlight DEFINITION is checked: only the first empty step is
+ * `zero`, the following are `idle`. Otherwise the screen would say "broken in three places"
+ * where the cause is one.
  */
 const entity = (overrides: Partial<SourceEntityStatus> = {}): SourceEntityStatus =>
   ({
@@ -110,7 +110,7 @@ describe('pipelineSteps', () => {
   });
 
   it('ФВ-14.3: зібране не лягає під жоден діючий мапінг — підсвічено мапінг', () => {
-    // Мапінг призупинено: його точки не рахуються, бо значень він не пише.
+    // The mapping is paused: its points are not counted, because it writes no values.
     const steps = pipelineSteps({
       entity: entity(),
       schedule: schedule(),
@@ -160,7 +160,7 @@ describe('pipelineSteps', () => {
     expect(states(pipelineSteps({ entity: entity(), schedule: schedule({ isEnabled: false }), preview: undefined })))
       .toMatchObject({ schedule: 'off' });
 
-    // ⛔ Непрочитаний перелік розкладів — не «розкладу немає».
+    // ⛔ An unread schedule list is not "no schedule".
     expect(states(pipelineSteps({ entity: entity(), schedule: undefined, preview: undefined })))
       .toMatchObject({ schedule: 'ok' });
   });

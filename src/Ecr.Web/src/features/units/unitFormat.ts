@@ -2,10 +2,10 @@ import type { UnitRef } from '@/api/types';
 import { localized } from '@/shared/i18n/localized';
 
 /**
- * Людське позначення з коду одиниці (LUX AC-23): `MJ_per_kg` → `MJ/kg`, `pct_vol` → `% vol`, `Sm3` → `Sm³`.
+ * Human symbol from a unit code (LUX AC-23): `MJ_per_kg` → `MJ/kg`, `pct_vol` → `% vol`, `Sm3` → `Sm³`.
  *
- * ⚠ Лише подання. Код — ключ у формулах і сервері й не змінюється; сюди звертаються тоді, коли каталог не задав
- * власного позначення (сід кладе `SymbolL10n = {"en": "<код>"}`, тобто позначення дорівнює коду).
+ * ⚠ Presentation only. The code is a key in formulas and on the server and does not change; this is used when the catalog did not set
+ * its own symbol (the seed puts `SymbolL10n = {"en": "<code>"}`, i.e. the symbol equals the code).
  */
 export function humanizeUnitCode(code: string): string {
   return code
@@ -20,7 +20,7 @@ function humanizePart(part: string): string {
   if (part === 'pct') return '%';
   if (part.startsWith('pct_')) return `% ${part.slice(4)}`;
 
-  // `m2`, `m3`, `Sm3`, `Nm3`: степінь 2/3 одразу після літер.
+  // `m2`, `m3`, `Sm3`, `Nm3`: exponent 2/3 right after letters.
   const power = /^([A-Za-z]+)([23])$/.exec(part);
   if (power !== null) return `${power[1] ?? ''}${Superscripts[power[2] ?? ''] ?? ''}`;
 
@@ -28,8 +28,8 @@ function humanizePart(part: string): string {
 }
 
 /**
- * Що людина бачить як одиницю: позначення мовою інтерфейсу (`°C`, `m³`); немає або воно дорівнює коду — читабельний
- * вигляд коду (`MJ/kg`), а не сам код.
+ * What a person sees as a unit: the symbol in the interface language (`°C`, `m³`); none or equal to the code — a readable
+ * form of the code (`MJ/kg`), not the code itself.
  */
 export function unitSymbol(unit: UnitRef): string {
   const symbol = localized({ values: unit.symbolL10n ?? {} });
@@ -38,7 +38,7 @@ export function unitSymbol(unit: UnitRef): string {
 
 const normalized = (text: string): string => text.replace(/\s+/g, '').toLowerCase();
 
-/** Назва одиниці для другого рядка: порожня, якщо повторює код чи позначення (нічого нового людині не каже). */
+/** A unit name for the second line: empty if it repeats the code or symbol (tells the person nothing new). */
 export function unitName(unit: UnitRef): string | undefined {
   const name = localized({ values: unit.nameL10n ?? {} }).trim();
   if (name === '') return undefined;
@@ -49,11 +49,11 @@ export function unitName(unit: UnitRef): string | undefined {
 }
 
 /**
- * Базова одиниця ПОХІДНОЇ одиниці: у похідних розмірностей (маса/час…) прапорця `isBase` у каталозі немає, і колонка
- * лишалась порожньою. Береться з коду `<чисельник>_per_<знаменник>`: база розмірності чисельника / база розмірності
- * знаменника (`g_per_s` → `kg/s`). `null` — код не складений або частини не знайдено.
+ * The base unit of a DERIVED unit: derived dimensions (mass/time…) have no `isBase` flag in the catalog, and the column
+ * stayed empty. It is taken from the code `<numerator>_per_<denominator>`: the numerator dimension's base / the denominator
+ * dimension's base (`g_per_s` → `kg/s`). `null` — the code is not composite or the parts were not found.
  *
- * `bases` — код бази за розмірністю (`baseUnits` сторінки); `byCode` — одиниці каталогу.
+ * `bases` — the base code by dimension (the page's `baseUnits`); `byCode` — the catalog units.
  */
 export function derivedBaseSymbol(
   unit: UnitRef,

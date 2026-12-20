@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { Badge, Button, Group } from '@mantine/core';
 import { t } from '@/shared/i18n';
 
-/** Адреса огляду «Calculation results» документа за рік (з «місяцем результатів» річної розкладки). */
+/** URL of the document's "Calculation results" overview for a year (with the annual layout's "result month"). */
 export function resultsHref(documentId: number, periodKey: number, yearLayout: boolean): string {
   const year = Math.floor(periodKey / 100);
   const month = periodKey % 100;
@@ -11,8 +11,8 @@ export function resultsHref(documentId: number, periodKey: number, yearLayout: b
 }
 
 /**
- * «All months» у смузі таблиці документа (обидві розкладки, CALC-RESULTS.md §2): усі розраховані числа документа за
- * рік. ⚠ Лише для `Calculation.View` — тим самим правом захищено `GET …/calculation-results/year`.
+ * "All months" in the document table's band (both layouts, CALC-RESULTS.md §2): all calculated numbers of the document for the
+ * year. ⚠ Only for `Calculation.View` — the same right protects `GET …/calculation-results/year`.
  */
 export function AllMonthsLink({
   documentId,
@@ -38,12 +38,12 @@ export function AllMonthsLink({
 }
 
 /**
- * Річна розкладка (D-474, варіант A макета): замість перемикача місяця — «Year YYYY».
+ * Annual layout (D-474, mockup variant A): instead of the month switcher — "Year YYYY".
  *
- * ✎ LAND-YEAR L7a: меню «Calculated: <місяць>» прибрано — воно міняло `?periodKey`, тобто було тим самим
- * перемикачем місяця. Після L1/L2b розраховані місячні колонки показують числа місяця-власника (формули — комірки
- * екземпляра місяця, методології — `CalculatedCellOverlay` за власником) за будь-якого періоду перегляду, а сторінка
- * сама веде будь-який місяць на якір року (`yearAnchorOf`). Усі місяці результатів — «All months» (`AllMonthsLink`).
+ * ✎ LAND-YEAR L7a: the "Calculated: <month>" menu was removed — it changed `?periodKey`, i.e. it was the same
+ * month switcher. After L1/L2b the calculated month columns show the owner month's numbers (formulas — cells of the
+ * month instance, methodologies — `CalculatedCellOverlay` by owner) for any viewing period, and the page
+ * itself leads any month to the year anchor (`yearAnchorOf`). All result months — "All months" (`AllMonthsLink`).
  */
 export function YearLayoutChips({ periodKey }: { readonly periodKey: number }): JSX.Element {
   const year = Math.floor(periodKey / 100);

@@ -9,18 +9,18 @@ import { t } from '@/shared/i18n';
 import { showApiError } from '@/shared/ui/notify';
 
 /**
- * «Check a conversion» (`ФВ-16.2`, макет `screens-data.js` `/admin/units`,
- * діалог `convert`): друга дія екрана одиниць, а не ряд полів у шапці.
+ * "Check a conversion" (`ФВ-16.2`, mockup `screens-data.js` `/admin/units`,
+ * dialog `convert`): the second action of the units screen, not a row of fields in the header.
  *
- * ⚠ ЛІНИВИЙ чанк: діалог потрібен рідко, а шапка сторінки-переліку має одну
- * головну дію (`KIT.md` §1, п. 2) — до UI-21 тут стояли чотири поля й дві
- * кнопки в один ряд із заголовком.
+ * ⚠ LAZY chunk: the dialog is rarely needed, while the header of the list page has one
+ * primary action (`KIT.md` §1, item 2) — before UI-21 there stood four fields and two
+ * buttons in one row with the title.
  *
- * ⛔ Поле значення — `TextInput`, не `NumberInput`, і десяткове ніде не
- * проходить через `Number` (див. історію в `UnitsPage.tsx`, `e470777a`).
+ * ⛔ The value field is a `TextInput`, not a `NumberInput`, and a decimal never
+ * passes through `Number` (see the history in `UnitsPage.tsx`, `e470777a`).
  *
- * ⛔ Цільова одиниця — лише тієї самої розмірності: сервер відхилить решту
- * `ECR-UOM-0422`, і пропонувати такий вибір означало б вести у відмову.
+ * ⛔ The target unit is only of the same dimension: the server rejects the rest with
+ * `ECR-UOM-0422`, and offering such a choice would lead into a refusal.
  */
 export default function UnitConvertModal({
   units,
@@ -34,7 +34,7 @@ export default function UnitConvertModal({
   const [value, setValue] = useState('1');
   const [fromUnit, setFromUnit] = useState<string | null>(initialFrom);
   const [toUnit, setToUnit] = useState<string | null>(null);
-  // N4-05: результат несе ключ запитаних даних; показується лише коли вони збігаються з полями зараз.
+  // N4-05: the result carries the key of the requested data; it is shown only when it matches the fields right now.
   const [answer, setAnswer] = useState<{ readonly key: string; readonly response: ConvertUnitResponse } | null>(null);
   const inputKey = `${value.trim()}|${fromUnit ?? ''}|${toUnit ?? ''}`;
   const result = answer !== null && answer.key === inputKey ? answer.response : null;
@@ -52,13 +52,13 @@ export default function UnitConvertModal({
           toUnit: toUnit ?? '',
         } satisfies ConvertUnitRequest),
       }).then((response) => ({ key, response })),
-    // ⚠ Відповідь на ЗАСТАРІЛІ поля (людина встигла змінити значення/одиницю, поки запит летів) не показується:
-    // `result` порівнює ключ відповіді з ключем полів зараз.
+    // ⚠ A response to STALE fields (the person managed to change the value/unit while the request was in flight) is not shown:
+    // `result` compares the response key with the key of the fields right now.
     onSuccess: setAnswer,
     onError: showApiError,
   });
 
-  // ⚠ `ФВ-14.26`: спінер на кнопці — лише після 100 мс дії, не з першого кадру.
+  // ⚠ `ФВ-14.26`: the spinner on the button — only after 100 ms of the action, not from the first frame.
   const convertLoading = usePendingLoading(convert.isPending);
 
   const options = units.map((unit) => ({ value: unit.code, label: unit.code }));
@@ -84,9 +84,9 @@ export default function UnitConvertModal({
           onChange={(next) => {
             setFromUnit(next);
 
-            // Цільова одиниця належала іншій розмірності — вибір більше не
-            // має сенсу, і лишити його означало б надіслати відомо відхилений
-            // запит.
+            // The target unit belonged to another dimension — the choice no longer
+            // makes sense, and leaving it would mean sending a known-rejected
+            // request.
             setToUnit(null);
             setAnswer(null);
           }}
@@ -106,8 +106,8 @@ export default function UnitConvertModal({
         />
 
         {result !== null && (
-          // ⛔ `X-36`: результат — через канонічний `formatDecimal`, а не сирим
-          // рядком `decimal(28,16)`. `?? result.value` — деградація в бік показу.
+          // ⛔ `X-36`: the result goes through the canonical `formatDecimal`, not as a raw
+          // `decimal(28,16)` string. `?? result.value` — degradation toward display.
           <Text size="sm" fw={600} role="status" data-testid="unit-convert-result">
             {formatDecimal(result.value) ?? result.value} {result.unit}
           </Text>
@@ -131,8 +131,8 @@ export default function UnitConvertModal({
               {t('common.close')}
             </Button>
             <Button
-              // ⚠ Поле текстове, тож «не число» — можливий стан: кнопка, що
-              // веде у відому відмову сервера, гірша за вимкнену.
+              // ⚠ The field is text, so "not a number" is a possible state: a button that
+              // leads to a known server refusal is worse than a disabled one.
               disabled={fromUnit === null || toUnit === null || normalizeDecimal(value) === null}
               loading={convertLoading}
               onClick={() => {

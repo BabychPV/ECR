@@ -10,12 +10,12 @@ import { theme } from '@/shared/theme/theme';
 import { withTestDefaults } from '@/test/render';
 
 /**
- * Конвеєр сутності на екрані (`ФВ-14.3`, область 9; `B21` §7).
+ * The entity pipeline on screen (`ФВ-14.3`, area 9; `B21` §7).
  *
- * ⛔ Перевіряється те, заради чого екран існує: після кожного кроку видно
- * реальну кількість точок, крок, що звузив набір до нуля, підсвічений і
- * пояснений, а редагування (розклад, мапінги) — на місці, наявними
- * компонентами й наявними ендпоінтами.
+ * ⛔ What the screen exists for is checked: after each step the real
+ * number of points is visible, the step that narrowed the set to zero is highlighted and
+ * explained, and editing (schedule, mappings) is in place, with existing
+ * components and existing endpoints.
  */
 const Strings: Record<string, string> = {
   'pipeline.title': 'Data pipeline',
@@ -47,7 +47,7 @@ const Entity = {
   validToAttribute: null,
 } as unknown as SourceEntityStatus;
 
-/** 40 зібраних точок під єдиний, але ПРИЗУПИНЕНИЙ мапінг — набір звужується на мапінгу. */
+/** 40 collected points under the only, but PAUSED mapping — the set narrows at the mapping. */
 const Preview: MappingPreview = {
   sourceEntityId: 1,
   code: 'FLARE_01',
@@ -142,14 +142,14 @@ describe('EntityPipeline', () => {
       expect(step('collect').querySelector('[data-step-points]')?.getAttribute('data-step-points')).toBe('40');
       expect(step('map').querySelector('[data-step-points]')?.getAttribute('data-step-points')).toBe('0');
 
-      // Лише мапінг підсвічений — і пояснений текстом, а не самим кольором.
+      // Only the mapping is highlighted — and explained by text, not by color alone.
       expect(step('collect').getAttribute('data-narrowed')).toBe('false');
       expect(step('map').getAttribute('data-narrowed')).toBe('true');
       expect(step('emit').getAttribute('data-narrowed')).toBe('false');
       expect(within(step('map')).getByText('Collected rows fall under no active mapping.')).toBeTruthy();
       expect(step('emit').querySelector('[data-step-state]')?.getAttribute('data-step-state')).toBe('idle');
 
-      // Перегляд — на тих самих ендпоінтах, що й `/admin/mapping`.
+      // The preview — on the same endpoints as `/admin/mapping`.
       expect(urls.some((url) => url.includes('/api/v1/sources/1/mapping/preview?'))).toBe(true);
       expect(urls.some((url) => url.includes('/api/v1/collection-schedules?dataSource=PI-WEST'))).toBe(true);
     },

@@ -17,16 +17,16 @@ interface CalcResultsExportProps {
   readonly documentId: number;
   readonly documentKey: string;
   readonly year: number;
-  /** Фільтри екрана: «As filtered» — сервер застосовує їх до всього документа (екран має лише завантажені сторінки). */
+  /** Screen filters: "As filtered" — the server applies them to the whole document (the screen has only the loaded pages). */
   readonly filters: ResultFilters;
-  /** Чи фільтри щось відсікають (інакше «As filtered» = «Whole document»). */
+  /** Whether the filters cut anything off (otherwise "As filtered" = "Whole document"). */
   readonly filtered: boolean;
 }
 
 /**
- * Діалог «Export to Excel» огляду року: рядки (як відфільтровано / увесь документ) × розкладка (місяці колонками /
- * довгий перелік). Будує книгу фоном та сама задача, що й експорт документа; готовий файл — тостом із посиланням
- * (і в «My tasks»), як у `ExportButton`.
+ * The "Export to Excel" dialog of the year overview: rows (as filtered / whole document) × layout (months as columns /
+ * long list). Builds the workbook in the background as the same job as the document export; the finished file — a toast with a link
+ * (and in "My tasks"), as in `ExportButton`.
  */
 export function CalcResultsExport({
   opened,
@@ -52,7 +52,7 @@ export function CalcResultsExport({
     onError: showApiError,
   });
 
-  // ФВ-14.26: спінер — лише коли постановка справді затяглася.
+  // ФВ-14.26: the spinner — only when queuing has really dragged on.
   const startLoading = usePendingLoading(start.isPending);
 
   const job = useQuery({
@@ -64,7 +64,7 @@ export function CalcResultsExport({
   });
   const outcome = jobId === null ? null : outcomeOf(job.data?.state, job.isError);
 
-  // Повідомлення — один раз на задачу, а не на кожен рендер (той самий захист, що в `ExportButton`).
+  // The message — once per job, not on every render (the same protection as in `ExportButton`).
   const reported = useRef<string | null>(null);
   useEffect(() => {
     if (jobId === null || outcome === null || outcome === 'running' || reported.current === jobId) return;
@@ -136,8 +136,8 @@ export function CalcResultsExport({
           </Button>
           <Button
             onClick={() => {
-              // ⛔ B145b: діалог, що закривається (ще ~200 мс у DOM), не ставить ДРУГУ задачу експорту —
-              // зонд: другий клік слав другий `POST`, а `jobId` першої задачі затирався.
+              // ⛔ B145b: a dialog that is closing (still ~200 ms in the DOM) does not queue a SECOND export job —
+              // probe: the second click sent a second `POST`, and the first job's `jobId` was overwritten.
               if (!opened || start.isPending) return;
 
               start.mutate();
