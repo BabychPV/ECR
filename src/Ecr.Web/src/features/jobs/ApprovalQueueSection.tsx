@@ -11,23 +11,23 @@ import { MyTasksSection } from './MyTasksSection';
 import { approvalQueueHref, approvalQueueItems, useApprovalQueue, type ApprovalQueueItem } from './useApprovalQueue';
 
 /**
- * Блок «До погодження» у шухляді «My tasks» (ФВ-12.5): подані аркуші, які я можу затвердити зараз.
+ * The "Awaiting approval" block in the "My tasks" drawer (ФВ-12.5): submitted sheets that I can approve now.
  *
- * Прецедент - `EditAssignmentsSection`: порожній і завантажувальний стани мовчать, відмова видима з повтором.
- * Затвердження - на сторінці документа (кнопка там); блок лише веде на потрібний аркуш і період.
- * Ім'я того, хто подав, - екранований текст React; `null` (користувача вже немає) просто не показується.
- * ✎ UAT my-tasks-collapse: блок згортається, а місяці одного аркуша одного документа - одним рядком-групою.
+ * Precedent - `EditAssignmentsSection`: the empty and loading states are silent, a failure is visible with a retry.
+ * Approval - on the document page (the button is there); the block only leads to the needed sheet and period.
+ * The name of the submitter is escaped React text; `null` (the user no longer exists) is simply not shown.
+ * ✎ UAT my-tasks-collapse: the block collapses, and the months of one sheet of one document go in one group row.
  */
 export function ApprovalQueueSection({
   opened,
   onNavigate,
 }: {
   readonly opened: boolean;
-  /** Перехід на аркуш: шухляда закривається, інакше лишається поверх документа. */
+  /** Navigation to a sheet: the drawer closes, otherwise it stays over the document. */
   readonly onNavigate?: () => void;
 }): JSX.Element | null {
   const query = useApprovalQueue(opened);
-  // ✎ C-09: «Awaiting my approval 10» рахує рядки, а згорнуті групи-місяці показували 2 картки — «показати всі» розгортає їх.
+  // ✎ C-09: "Awaiting my approval 10" counts rows, and collapsed month groups showed 2 cards — "show all" expands them.
   const [showAll, setShowAll] = useState(false);
 
   if (query.error !== null) {
@@ -81,15 +81,15 @@ export function ApprovalQueueSection({
   );
 }
 
-/** Рядки одного документа й аркуша (різні місяці) у порядку сервера. */
+/** Rows of one document and sheet (different months) in server order. */
 export interface ApprovalGroupEntry {
   readonly key: string;
   readonly items: readonly ApprovalQueueItem[];
 }
 
 /**
- * ✎ UAT my-tasks-collapse: місяці одного аркуша одного документа - одна група, на місці свого ПЕРШОГО рядка
- * (порядок сервера не міняється); одиночний рядок - група з одного елемента.
+ * ✎ UAT my-tasks-collapse: the months of one sheet of one document - one group, in place of its FIRST row
+ * (the server order does not change); a single row - a group of one item.
  */
 export function groupApprovalItems(items: readonly ApprovalQueueItem[]): readonly ApprovalGroupEntry[] {
   const groups = new Map<string, ApprovalQueueItem[]>();
@@ -104,16 +104,16 @@ export function groupApprovalItems(items: readonly ApprovalQueueItem[]): readonl
 }
 
 /**
- * ✎ B79 (Q13): позначка рядка черги `recalculatedAfterSubmission` (те саме правило, що в картці документа); поле
- * контракту (`ApprovalQueueItemDto`). `=== true`: відповідь без поля (старіший сервер) — позначки просто немає.
+ * ✎ B79 (Q13): the queue row marker `recalculatedAfterSubmission` (the same rule as in the document card); a contract
+ * field (`ApprovalQueueItemDto`). `=== true`: a response without the field (older server) — there is simply no marker.
  */
 function recalculatedAfterSubmission(item: ApprovalQueueItem): boolean {
   return item.recalculatedAfterSubmission === true;
 }
 
 /**
- * ✎ fx-live-leftovers-2 (AC-3): рядок черги — назвою документа й аркуша (`documentNameL10n`, `sheetNameL10n`), а не
- * бізнес-ключем і кодом. Без назви (документ без назви, старіший сервер) — ключ і код, як доти.
+ * ✎ fx-live-leftovers-2 (AC-3): a queue row — by document and sheet name (`documentNameL10n`, `sheetNameL10n`), not by
+ * business key and code. Without a name (a document without a name, an older server) — key and code, as before.
  */
 export function approvalItemTitle(item: ApprovalQueueItem): string {
   const document = localized(item.documentNameL10n);
@@ -126,7 +126,7 @@ function itemKey(item: ApprovalQueueItem): string {
   return `${String(item.documentId)}:${String(item.sheetDefId)}:${String(item.periodKey)}`;
 }
 
-/** ✎ C-09: чи є групи з кількох місяців — лише тоді кнопка «показати всі» має сенс. */
+/** ✎ C-09: whether there are groups of several months — only then does the "show all" button make sense. */
 export function hasCollapsibleGroups(items: readonly ApprovalQueueItem[]): boolean {
   return groupApprovalItems(items).some((entry) => entry.items.length > 1);
 }
@@ -198,10 +198,10 @@ function ApprovalRow({
             {item.stepOrdinal !== null && item.stepCount !== null
               && ` · ${t('myTasks.approval.step', { n: String(item.stepOrdinal), count: String(item.stepCount) })}`}
           </Text>
-          {/* ✎ B79 (Q13): числа аркуша перераховано після подання - погоджувач бачить це ще в черзі, до затвердження. */}
+          {/* ✎ B79 (Q13): the sheet numbers were recalculated after submission - the approver sees this already in the queue, before approval. */}
           {recalculatedAfterSubmission(item) && (
-            // ⚠ Не Badge: за KIT.md бейджі - лише `StatusBadge` (стани словника сервера), а це ознака рядка, не стан.
-            // Тому текст у тоні «увага» (`toneFills.warning` - виміряний токен), як позначка на банері аркуша.
+            // ⚠ Not a Badge: per KIT.md badges are only `StatusBadge` (server dictionary states), and this is a row marker, not a state.
+            // So the text is in the "attention" tone (`toneFills.warning` - a measured token), like the marker on the sheet banner.
             <Text
               size="xs"
               fw={500}

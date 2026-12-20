@@ -17,37 +17,37 @@ import { isActiveJob, isShownInMyTasks, myTaskIssuesHref, myTaskMessage } from '
 import { MyTasksSection } from './MyTasksSection';
 
 /**
- * Шухляда «My tasks» — перелік ВЛАСНИХ фонових задач із шапки (`UI-07`).
+ * The "My tasks" drawer — a list of the user's OWN background tasks from the header (`UI-07`).
  *
- * ⛔ Увесь цей модуль вантажиться лише динамічним `import()` з
- * `MyTasksLauncher.tsx` — той самий прийом і та сама причина, що в
- * `features/search/SearchLauncher.tsx`: оболонка входить у бюджет КОЖНОГО
- * маршруту (`D-132`), а `Drawer`, `Progress`, `StatusBadge`, `Timestamp`,
- * `AsyncBoundary` і `JobFacts` потрібні лише тому, хто шухляду відкрив.
- * Сторож — `__tests__/MyTasksLauncher.test.tsx` («модуль шухляди не обчислено
- * до першого відкриття»).
+ * ⛔ This whole module is loaded only by a dynamic `import()` from
+ * `MyTasksLauncher.tsx` — the same technique and the same reason as in
+ * `features/search/SearchLauncher.tsx`: the shell is part of the budget of EVERY
+ * route (`D-132`), while `Drawer`, `Progress`, `StatusBadge`, `Timestamp`,
+ * `AsyncBoundary` and `JobFacts` are needed only by whoever opened the drawer.
+ * The guard is `__tests__/MyTasksLauncher.test.tsx` ("the drawer module is not evaluated
+ * before the first open").
  *
- * ⛔ Це НЕ `shared/ui/DetailDrawer`, і причина не косметична: той тримає стан
- * у `?panel=` (`DetailPanelParam`), спільному на весь застосунок. Шухляда з
- * шапки живе ПОВЕРХ будь-якої сторінки, тож спільний параметр означав би, що
- * відкриття «My tasks» мовчки закриває шухляду рядка на сторінці під нею — і
- * навпаки. Стан тут локальний (`MyTasksLauncher`), в адресу не пишеться.
+ * ⛔ This is NOT `shared/ui/DetailDrawer`, and the reason is not cosmetic: that one keeps its state
+ * in `?panel=` (`DetailPanelParam`), shared across the whole application. The drawer from
+ * the header lives ON TOP OF any page, so a shared parameter would mean that
+ * opening "My tasks" silently closes the row drawer on the page beneath it — and
+ * vice versa. The state here is local (`MyTasksLauncher`) and is not written to the URL.
  *
- * ⚠ Тому ж вона лишається МОДАЛЬНОЮ (затемнення, пастка фокуса): немодальна
- * форма `DetailDrawer` існує, щоб сторінка позаду лишалася живою для роботи з
- * тим самим переліком. Тут сторінка позаду — будь-яка, зв'язку з нею немає, а
- * пастка фокуса — єдине, що робить `Esc` і `Tab` передбачуваними над чужим
- * екраном.
+ * ⚠ For the same reason it stays MODAL (dimming, focus trap): the non-modal
+ * form of `DetailDrawer` exists so that the page behind stays alive for working with
+ * the same list. Here the page behind is any page, there is no link to it, and
+ * the focus trap is the only thing that makes `Esc` and `Tab` predictable over someone else's
+ * screen.
  */
 
 /**
- * Адреса документа задачі.
+ * The address of the task's document.
  *
- * ⛔ Літерал, а не `generatePath(routes.documentDetail.path)`: `features` не
- * імпортують `app` (те саме правило вже зафіксоване в `JobFacts.tsx` і
- * реалізоване так само в `features/search/searchRoute.ts`). Розбіжність із
- * реєстром маршрутів ловить тест `__tests__/myTasksDocumentHref.test.ts` —
- * він звіряє цей рядок із `routes.documentDetail.path`.
+ * ⛔ A literal, not `generatePath(routes.documentDetail.path)`: `features` do not
+ * import `app` (the same rule is already recorded in `JobFacts.tsx` and
+ * implemented the same way in `features/search/searchRoute.ts`). A divergence from the
+ * route registry is caught by the test `__tests__/myTasksDocumentHref.test.ts` —
+ * it compares this string with `routes.documentDetail.path`.
  */
 export function myTaskDocumentHref(documentId: number): string {
   return `/documents/${String(documentId)}`;
@@ -57,15 +57,15 @@ export interface MyTasksDrawerProps {
   readonly opened: boolean;
   readonly onClose: () => void;
 
-  /** Анімацію закриття завершено, фокус-пастка знята (RC15-E: сюди повертається фокус на кнопку-відкривач). */
+  /** The closing animation has finished, the focus trap is released (RC15-E: focus returns here to the opener button). */
   readonly onExited?: () => void;
 
   /**
-   * Власні задачі В ТОМУ ПОРЯДКУ, у якому їх віддав сервер.
+   * Own tasks IN THE ORDER in which the server returned them.
    *
-   * ⚠ Сервер сортує за `UpdatedAt` спаданням (`JobProgressStore.cs:164`) —
-   * тобто найновіша подія зверху. Пересортувати тут означало б показувати
-   * інший порядок, ніж `#/admin/jobs`, маючи ту саму відповідь у кеші.
+   * ⚠ The server sorts by `UpdatedAt` descending (`JobProgressStore.cs:164`) —
+   * i.e. the newest event on top. Re-sorting here would mean showing a
+   * different order than `#/admin/jobs`, with the same response in the cache.
    */
   readonly jobs: readonly JobSummary[] | undefined;
 
@@ -73,7 +73,7 @@ export interface MyTasksDrawerProps {
   readonly error: unknown;
   readonly onRetry: () => void;
 
-  /** Блок «Потребують перерахунку» над переліком задач (`StaleDocumentsSection`); окремий слот, щоб шухляда не знала про його запити. */
+  /** The "Need recalculation" block above the task list (`StaleDocumentsSection`); a separate slot so the drawer knows nothing about its requests. */
   readonly staleSection?: ReactNode;
 }
 
@@ -101,10 +101,10 @@ export function MyTasksDrawer({
     >
       {staleSection}
       {/*
-       * ⛔ `emptyHint` обов'язковий (`L10`): «порожньо» без пояснення читається
-       * як збій. Тут порожнеча має конкретну й нетривіальну причину — задач
-       * саме цього користувача ще не було, а не «немає прав» і не «фільтр
-       * нічого не знайшов»; обидва інші стани малює сама межа окремо
+       * ⛔ `emptyHint` is mandatory (`L10`): "empty" without explanation reads
+       * as a failure. Here the emptiness has a specific and non-trivial reason — this
+       * particular user has had no tasks yet, rather than "no permissions" or "the filter
+       * found nothing"; both other states are drawn by the boundary itself separately
        * (`ForbiddenState`, `ErrorAlert`).
        */}
       <AsyncBoundary<readonly JobSummary[]>
@@ -117,7 +117,7 @@ export function MyTasksDrawer({
         onRetry={onRetry}
       >
         {(list) => (
-          // ✎ UAT my-tasks-collapse: фонові задачі - такий самий блок, що згортається, як і решта.
+          // ✎ UAT my-tasks-collapse: background tasks — the same collapsible block as the rest.
           <MyTasksSection id="my-tasks-jobs" title={t('myTasks.jobs.title')} count={list.length}>
             {list.map((job) =>
               isProjectRecalculation(job) ? (
@@ -134,9 +134,9 @@ export function MyTasksDrawer({
 }
 
 /**
- * ✎ UAT recalc-progress (a4): перерахунок проєкту — ОДИН запис «Project recalculation CODE» із тими самими
- * лічильниками, що й банер; провалені документи (з Retry) — у розгорнутому записі, а не 92 окремими рядками
- * (сервер не віддає дітей: `hideChildren=true`).
+ * ✎ UAT recalc-progress (a4): project recalculation — ONE "Project recalculation CODE" entry with the same
+ * counters as the banner; failed documents (with Retry) are in the expanded entry, not 92 separate rows
+ * (the server does not return children: `hideChildren=true`).
  */
 function ProjectRecalcTaskRow({
   job,
@@ -183,28 +183,28 @@ function ProjectRecalcTaskRow({
 }
 
 /**
- * Один рядок шухляди.
+ * One drawer row.
  *
- * ⛔ Факти задачі малюють ті самі компоненти, що й картка та перелік на
- * `#/admin/jobs` (`JobFacts.tsx`): спроба, провал із кодом каталогу й
- * кореляцією, посилання на документ. Третя копія правил «коли показувати
- * спробу» і «що робити з `errorCode = null`» розійшлася б із двома наявними
- * при першій же правці.
+ * ⛔ The task facts are drawn by the same components as the card and the list on
+ * `#/admin/jobs` (`JobFacts.tsx`): attempt, failure with a catalogue code and
+ * correlation, link to the document. A third copy of the rules "when to show
+ * the attempt" and "what to do with `errorCode = null`" would diverge from the two existing ones
+ * on the very first edit.
  */
 function MyTaskRow({ job, onNavigate }: { readonly job: JobSummary; readonly onNavigate: () => void }): JSX.Element {
   const queryClient = useQueryClient();
   const active = isActiveJob(job.state);
 
   /*
-   * ⚠ Момент рахується ПОЗА розміткою навмисно. `<Timestamp value={a ?? b} />`
-   * ловить сторож `D15-09` (`eslint.config.js`): його селектор бачить праву
-   * частину `??` у `JSXExpressionContainer` і не розрізняє, чи належить той
-   * контейнер атрибуту. Тут це хибне спрацювання, але обходити сторожа
-   * придушенням заради одного рядка гірше, ніж назвати величину іменем.
+ * ⚠ The moment is computed OUTSIDE the markup deliberately. `<Timestamp value={a ?? b} />`
+ * is caught by guard `D15-09` (`eslint.config.js`): its selector sees the right-hand
+ * part of `??` in a `JSXExpressionContainer` and does not distinguish whether that
+ * container belongs to an attribute. Here this is a false positive, but working around the guard
+ * by suppression for the sake of one line is worse than naming the value.
    *
-   * ⚠ Постановка, а не старт: `createdAt` = `null` буває лише в задач за
-   * розкладом, яких у ВЛАСНОМУ переліку не буває; запасне `startedAt` — на
-   * випадок реалізації планувальника, що журналу не веде.
+ * ⚠ Enqueue time, not start: `createdAt` = `null` occurs only for scheduled
+ * tasks, which a user's OWN list never contains; the fallback `startedAt` is for
+ * a scheduler implementation that keeps no journal.
    */
   const queuedAt = job.createdAt ?? job.startedAt;
   const message = myTaskMessage(job);
@@ -218,20 +218,20 @@ function MyTaskRow({ job, onNavigate }: { readonly job: JobSummary; readonly onN
           <Text size="sm" fw={500}>
             {jobKindLabel(job.jobCode)}
           </Text>
-          {/* ✎ AC-5: похідний стан («Succeeded with issues»), а не голий `state`: інакше «Succeeded» над текстом
+          {/* ✎ AC-5: a derived state ("Succeeded with issues"), not the bare `state`: otherwise "Succeeded" above the text
               «110 rows not calculated». */}
           <StatusBadge kind="job" state={badgeStateOf(job)} />
         </Group>
 
-        {/* ⚠ Смуга лише активним: у завершеної задачі «100 %» нічого не
-            повідомляє, а у проваленої — прямо бреше про результат. */}
+        {/* ⚠ The bar only for active tasks: for a completed task "100 %" tells
+            nothing, and for a failed one it outright lies about the result. */}
         {active && <Progress value={job.percent} animated={job.state === 'Running'} />}
 
         <JobAttempt attempt={job.attempt} maxAttempts={job.maxAttempts} />
 
-        {/* ⛔ Текст уже перекладено сервером мовою читача — показується як є.
-            `t()` над ним дав би `⟦…⟧` замість повідомлення. Виняток —
-            ідентифікатор файлу експорту (F-27, `myTaskMessage`). */}
+        {/* ⛔ The text has already been translated by the server into the reader's language — shown as is.
+            `t()` over it would give `⟦…⟧` instead of the message. The exception is the
+            export file identifier (F-27, `myTaskMessage`). */}
         {queueLine !== null ? <Text size="sm">{queueLine}</Text> : message !== null && <Text size="sm">{message}</Text>}
 
         <JobFailure
@@ -241,11 +241,11 @@ function MyTaskRow({ job, onNavigate }: { readonly job: JobSummary; readonly onN
         />
 
         {/*
-         * ⛔ UX-09, директива №11, T10 #40. `isOwnJob` — завжди `true`: цей
-         * перелік приходить з `mine=true` (`Q-156`, `useMyTasks`), тобто
-         * кожен рядок шухляди ВЖЕ є власним за побудовою — окремо ходити за
-         * правом `System.RunJob` заради нього немає сенсу (`hasRunJob`
-         * нижче не впливає на результат, доки `isOwnJob` — `true`; докладніше
+         * ⛔ UX-09, directive No. 11, T10 #40. `isOwnJob` is always `true`: this
+         * list comes with `mine=true` (`Q-156`, `useMyTasks`), i.e.
+         * every drawer row is ALREADY own by construction — there is no point in separately checking
+         * the `System.RunJob` permission for it (`hasRunJob`
+         * below does not affect the result while `isOwnJob` is `true`; for details see
          * — `JobFacts.canRestartJob`).
          */}
         <Group gap="xs" wrap="nowrap">

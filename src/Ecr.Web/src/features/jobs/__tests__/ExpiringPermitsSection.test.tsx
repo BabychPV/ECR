@@ -9,9 +9,9 @@ import { makePermit } from '@/features/permits/list/__tests__/permitFixture';
 import { ExpiringPermitsSection, expiringPermits } from '@/features/jobs/ExpiringPermitsSection';
 
 /**
- * AC-22: блок «Permits ending soon» у «My tasks» — дозволи у вікні `EndingSoonDays` (те саме, що «Ends in N days»
- * на сторінці Permits), найближчі зверху, з посиланням на дозвіл; без права `Registry.View` запиту немає.
- * Мутація: замініть `isEndingSoon` власним порогом або приберіть умову `mayView` в `enabled` — тест червоний.
+ * AC-22: the "Permits ending soon" block in "My tasks" — permits within the `EndingSoonDays` window (the same as "Ends in N days"
+ * on the Permits page), nearest on top, with a link to the permit; without the `Registry.View` right there is no request.
+ * Mutation: replace `isEndingSoon` with your own threshold or remove the `mayView` condition in `enabled` — the test goes red.
  */
 
 const session = { permissions: ['Registry.View'] as string[] };

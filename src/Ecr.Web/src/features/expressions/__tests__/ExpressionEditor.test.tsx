@@ -6,23 +6,23 @@ import type { ExpressionValidationDto } from '@/api/types';
 import { testTheme } from '@/test/render';
 
 /**
- * Застаріла перевірка при швидкому наборі (`Q-253`).
+ * Stale validation on fast typing (`Q-253`).
  *
- * ⛔ Ефект «Перевірка при введенні» (`ExpressionEditor.tsx`, ~161-185) не мав
- * жодного захисту від відповіді, що приходить ПІСЛЯ новішої: немає ані
- * `AbortController`, ані прапорця `disposed`, ані звірки з поточним `value`.
- * Двоє інших асинхронних ефектів у тому самому файлі (створення редактора,
- * склад мови) вже мають прапорець `disposed` — цей був єдиним винятком, і
- * саме тим, що перезапускається найчастіше (кожна пауза в наборі). Наслідок:
- * повільніший запит для СТАРОГО тексту, що завершується ПІЗНІШЕ за запит для
- * НОВОГО, мовчки переписував і підкреслення в редакторі, і `onValidated`, який
- * `ExpressionsPage.tsx` рендерить напряму як перелік знахідок.
+ * ⛔ The "Validation on input" effect (`ExpressionEditor.tsx`, ~161-185) had no
+ * protection at all against a response arriving AFTER a newer one: there was neither an
+ * `AbortController`, nor a `disposed` flag, nor a comparison with the current `value`.
+ * The two other async effects in the same file (editor creation,
+ * language composition) already have a `disposed` flag — this one was the only exception, and
+ * precisely the one that restarts most often (every pause in typing). Consequence: a
+ * slower request for the OLD text that finishes LATER than the request for the
+ * NEW one silently overwrote both the underlines in the editor and `onValidated`, which
+ * `ExpressionsPage.tsx` renders directly as the list of findings.
  *
- * Тест мокає `validateExpression` і навмисно резолвить ПЕРШИЙ виклик (для
- * старішого тексту) ПІСЛЯ другого (для новішого) — точнісінько та гонитва, що
- * й ламала екран. Мутаційний доказ (RED → GREEN) — у самому файлі: без
- * `AbortController` (`Q-253`, коментар нижче) цей тест падає, бо застарілий
- * результат перезаписує свіжий.
+ * The test mocks `validateExpression` and deliberately resolves the FIRST call (for the
+ * older text) AFTER the second (for the newer) — exactly the race that
+ * broke the screen. The mutation proof (RED → GREEN) is in the file itself: without
+ * `AbortController` (`Q-253`, comment below) this test fails, because the stale
+ * result overwrites the fresh one.
  */
 
 const validateExpressionMock = vi.fn();
@@ -37,7 +37,7 @@ vi.mock('@/features/expressions/api', async (importOriginal) => {
   };
 });
 
-/** Мінімальна фейкова Monaco — без реального редактора Monaco в jsdom (`D1-12`). */
+/** A minimal fake Monaco — without a real Monaco editor in jsdom (`D1-12`). */
 vi.mock('@/features/expressions/monaco', () => {
   const model = { getValue: () => '', dispose: () => {} };
 
@@ -70,7 +70,7 @@ vi.mock('@/features/expressions/monaco', () => {
 
 const { showDiagnostics } = await import('../monaco');
 
-/** Контрольована обіцянка — тест сам вирішує, коли й у якому порядку резолвити. */
+/** A controlled promise — the test itself decides when and in what order to resolve. */
 function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((r) => {
@@ -114,23 +114,23 @@ describe('ExpressionEditor: перевірка при введенні не по
       </MantineProvider>,
     );
 
-    // Даємо редактору змонтуватися (`await import('./monaco')`, мокнутий) і
-    // ефекту перевірки спрацювати для початкового значення "A".
+    // We let the editor mount (`await import('./monaco')`, mocked) and
+    // the validation effect fire for the initial value "A".
     await act(async () => {
       await new Promise((r) => setTimeout(r, 450));
     });
 
     await waitFor(() => expect(validateExpressionMock).toHaveBeenCalledTimes(1));
-    // ⚠ Перевіряємо лише перші три аргументи: `signal` (четвертий) — саме те,
-    // чого немає на невиправленому коді (`Q-253`), тож сувора перевірка його
-    // наявності зробила б цей тест червоним із НЕПРАВИЛЬНОЇ причини раніше,
-    // ніж дійде до головного твердження нижче.
+    // ⚠ We check only the first three arguments: `signal` (the fourth) is exactly what
+    // is missing on the unfixed code (`Q-253`), so a strict check of its
+    // presence would make this test red for the WRONG reason, earlier
+    // than it reaches the main assertion below.
     expect(validateExpressionMock.mock.calls[0]?.slice(0, 3)).toEqual(['A', 'Methodology', {}]);
 
-    // Користувач дописує текст — рівно те, що й раніше, лише швидше за
-    // `ValidateDelay` (тому попередній запит ще НЕ пішов би в реальному
-    // наборі; тут він уже пішов, і саме тому цей сценарій — найгірший:
-    // запит для "A" вже в польоті, коли текст став "AB").
+    // The user appends text — exactly as before, just faster than
+    // `ValidateDelay` (so the previous request would NOT have gone out yet in real
+    // typing; here it has gone out, and that is why this scenario is the worst:
+    // the request for "A" is already in flight when the text became "AB").
     rerender(
       <MantineProvider theme={testTheme}>
         <ExpressionEditor
@@ -150,7 +150,7 @@ describe('ExpressionEditor: перевірка при введенні не по
     await waitFor(() => expect(validateExpressionMock).toHaveBeenCalledTimes(2));
     expect(validateExpressionMock.mock.calls[1]?.slice(0, 3)).toEqual(['AB', 'Methodology', {}]);
 
-    // Гонитва: НОВИЙ запит ("AB") завершується ПЕРШИМ, старий ("A") — другим.
+    // The race: the NEW request ("AB") finishes FIRST, the old one ("A") second.
     await act(async () => {
       second.resolve(resultFor('AB'));
       await Promise.resolve();
@@ -162,10 +162,10 @@ describe('ExpressionEditor: перевірка при введенні не по
       await Promise.resolve();
     });
 
-    // ⛔ Головне твердження: останній виклик `onValidated` має відповідати
-    // ОСТАННЬОМУ введеному тексту ("AB"), а не тому, що прилетів останнім
-    // фізично ("A"). До фіксу (`Q-253`) застарілий результат переписував
-    // свіжий БЕЗУМОВНО — цей тест падає на невиправленому коді.
+    // ⛔ The main assertion: the last `onValidated` call must correspond to the
+    // LAST entered text ("AB"), not to what arrived last
+    // physically ("A"). Before the fix (`Q-253`) the stale result overwrote the
+    // fresh one UNCONDITIONALLY — this test fails on the unfixed code.
     const lastCall = onValidated.mock.calls.at(-1)?.[0] as ExpressionValidationDto | undefined;
     expect(lastCall?.resultType).toBe('AB');
     expect(lastCall?.resultType).not.toBe('A');

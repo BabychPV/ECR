@@ -7,8 +7,8 @@ import { testTheme } from '@/test/render';
 import { StaleDocumentsSection } from '@/features/jobs/StaleDocumentsSection';
 
 /**
- * Блок «Потребують перерахунку»: запит іде лише відкритим періодам, `staleBy=me`, посилання несе `periodKey`.
- * Мутація: приберіть `staleBy: 'me'` в `useStaleDocuments.ts` або `periodKey` у `staleDocumentHref` - тест червоний.
+ * The "Needs recalculation" block: the request goes only for open periods, `staleBy=me`, the link carries `periodKey`.
+ * Mutation: remove `staleBy: 'me'` in `useStaleDocuments.ts` or `periodKey` in `staleDocumentHref` - the test is red.
  */
 
 const calls: string[] = [];

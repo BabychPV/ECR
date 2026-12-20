@@ -5,32 +5,32 @@ import { UnchangedPollSteps, unchangedBackoffMs } from '@/shared/polling/pollBac
 import { showApiError } from '@/shared/ui/notify';
 
 /*
- * ⛔ Адреса записана повністю, а не збирається з помічника — той самий
- * прийом, що й `features/registries/api.ts` і `features/units/api.ts`: сторож
- * `Кожна_дія_сервера_має_споживача_в_інтерфейсі` шукає в коді клієнта літерал
- * `/api/v1/…` разом із методом поруч, і винесений префікс зробив би дію
- * «недосяжною з інтерфейсу».
+ * ⛔ The URL is written out in full, not assembled from a helper - the same
+ * approach as `features/registries/api.ts` and `features/units/api.ts`: the guard
+ * `Кожна_дія_сервера_має_споживача_в_інтерфейсі` looks in the client code for the literal
+ * `/api/v1/…` together with the method next to it, and an extracted prefix would make the action
+ * "unreachable from the interface".
  */
 
-/** Як часто опитувати перелік, доки в ньому є незавершена задача. */
+/** How often to poll the list while it contains an unfinished job. */
 const ListPollMs = 3000;
 
 /**
- * Адреса переліку задач.
+ * URL of the job list.
  *
- * ⛔ `mine=true` — НЕ косметичний фільтр, а межа доступу: власні задачі видно
- * без права `System.ViewHealth`, чужі — ні (`Q-156`, `BE-08`). Тому запит без
- * нього тому, хто права не має, дає `403`, а не порожній перелік: «задач
- * немає» і «вам їх не показують» — різні відповіді.
+ * ⛔ `mine=true` is NOT a cosmetic filter but an access boundary: own jobs are visible
+ * without the `System.ViewHealth` permission, others' are not (`Q-156`, `BE-08`). So a request without
+ * it from someone without the permission gets `403`, not an empty list: "no jobs"
+ * and "you are not shown them" are different answers.
  *
- * ⛔ Ідентифікатор власника в адресі НЕ передається і передаватися не може:
- * сервер бере його з сеансу. Параметр «чиї задачі» перетворив би звільнення
- * від права на спосіб читати чужу чергу.
+ * ⛔ The owner identifier is NOT passed in the URL and cannot be:
+ * the server takes it from the session. A "whose jobs" parameter would turn an exemption
+ * from the permission into a way to read someone else's queue.
  */
 export function recentJobsUrl(mine: boolean, scope: JobsScope = {}): string {
   const query = new URLSearchParams();
   if (mine) query.set('mine', 'true');
-  // ✎ UAT recalc-progress (a5): проєкт і батько розкладу фільтрує СЕРВЕР — до стелі в 50 рядків, а не після неї.
+    // ✎ UAT recalc-progress (a5): the project and the schedule parent are filtered by the SERVER - up to the 50-row ceiling, not after it.
   if (scope.projectId !== undefined && scope.projectId !== null) query.set('projectId', String(scope.projectId));
   if (scope.parentJobId !== undefined && scope.parentJobId !== null) query.set('parentJobId', scope.parentJobId);
 
@@ -39,51 +39,51 @@ export function recentJobsUrl(mine: boolean, scope: JobsScope = {}): string {
   return text === '' ? '/api/v1/jobs' : `/api/v1/jobs?${text}`;
 }
 
-/** Звуження переліку задач сервером (UAT recalc-progress, 08.11). */
+/** Narrowing of the job list by the server (UAT recalc-progress, 08.11). */
 export interface JobsScope {
   readonly projectId?: number | null;
   readonly parentJobId?: string | null;
 }
 
 /**
- * Скільки рядків просить шухляда шапки (P2-05).
+ * How many rows the header drawer requests (P2-05).
  *
- * ⛔ Без `limit` сервер щоразу віддавав стелю в 50 рядків (кожен — з корельованим підзапитом автора), хоча
- * шухляда показує свіжі власні задачі, а екран `#/admin/jobs` лишається на повному переліку. Опитування
- * раз на 30 с (3 с при активній задачі) від кожної вкладки множить різницю.
+ * ⛔ Without `limit` the server returned the 50-row ceiling every time (each with a correlated author subquery), although
+ * the drawer shows fresh own jobs, while the `#/admin/jobs` screen stays on the full list. Polling
+ * once per 30 s (3 s with an active job) from every tab multiplies the difference.
  */
 export const MyTasksLimit = 20;
 
 /**
- * Адреса шухляди «Мої задачі» в шапці: власні задачі БЕЗ успішних перерахунків формул.
+ * URL of the "My tasks" drawer in the header: own jobs WITHOUT successful formula recalculations.
  *
- * ⛔ F4-01 (audit-9): сервер віддає не більше 50 найсвіжіших рядків, а кожне автозбереження
- * після старту попереднього прогону додає новий рядок перерахунку формул. Клієнтський
- * `isShownInMyTasks` ховав їх уже ПІСЛЯ стелі, тож за кілька хвилин введення готовий експорт
- * чи імпорт випадав із відповіді — хоча `ExportButton` обіцяє, що посилання лишається тут.
- * `hideRoutine=true` відсікає рутину на сервері, ДО стелі. Екран `#/admin/jobs` (`recentJobsUrl`)
- * і далі бачить усе.
+ * ⛔ F4-01 (audit-9): the server returns no more than the 50 freshest rows, and every autosave
+ * after the start of the previous run adds a new formula-recalculation row. The client-side
+ * `isShownInMyTasks` hid them only AFTER the ceiling, so after a few minutes of input a finished export
+ * or import dropped out of the response - although `ExportButton` promises that the link stays here.
+ * `hideRoutine=true` cuts routine off on the server, BEFORE the ceiling. The `#/admin/jobs` screen (`recentJobsUrl`)
+ * still sees everything.
  */
 export function myTasksUrl(): string {
-  // ✎ UAT recalc-progress (a4): `hideChildren=true` — перерахунок проєкту ОДНИМ записом із лічильниками, а не 92
-  // документними рядками, що витісняли б решту задач зі стелі.
+    // ✎ UAT recalc-progress (a4): `hideChildren=true` - a project recalculation as ONE record with counters, not 92
+    // document rows that would push the remaining jobs out of the ceiling.
   return `/api/v1/jobs?mine=true&hideRoutine=true&hideChildren=true&limit=${String(MyTasksLimit)}`;
 }
 
 /**
- * Перелік останніх задач — своїх або всіх.
+ * List of recent jobs - own or all.
  *
- * ⚠ Опитування зупиняється, щойно в переліку не лишилося `Queued`/`Running`:
- * нескінченне опитування завершених задач — це запит на три секунди від кожної
- * відкритої вкладки.
+ * ⚠ Polling stops as soon as the list has no `Queued`/`Running` left:
+ * endless polling of finished jobs is a three-second request from every
+ * open tab.
  */
 export function useRecentJobs(mine: boolean, scope: JobsScope = {}): UseQueryResult<JobSummary[]> {
   const projectId = scope.projectId ?? null;
   const parentJobId = scope.parentJobId ?? null;
 
   return useQuery({
-    // ⚠ `mine` входить у ключ: інакше перемикання прапорця показувало б
-    // кешовану відповідь на ІНШЕ питання — свої задачі під виглядом усіх.
+        // ⚠ `mine` is part of the key: otherwise toggling the flag would show
+        // a cached answer to a DIFFERENT question - own jobs posing as all.
     queryKey: projectId === null && parentJobId === null ? ['jobs', mine] : ['jobs', mine, projectId, parentJobId],
     queryFn: () => apiFetch<JobSummary[]>(recentJobsUrl(mine, { projectId, parentJobId })),
     refetchInterval: (query) => {
@@ -102,55 +102,55 @@ export function useRecentJobs(mine: boolean, scope: JobsScope = {}): UseQueryRes
 }
 
 /**
- * Просить сервер зупинити фонову задачу.
+ * Asks the server to stop a background job.
  *
- * ⛔ До цієї дії довгу задачу не можна було спинити НІЯК: річний перерахунок
- * іде двадцять хвилин, а єдиним способом його обірвати було витіснення
- * зсередини планувальника (`D2-64`) — «щоб зупинити, запусти ще раз».
+ * ⛔ Before this action a long job could NOT be stopped AT ALL: the yearly recalculation
+ * runs for twenty minutes, and the only way to interrupt it was preemption
+ * from inside the scheduler (`D2-64`) - "to stop it, start it again".
  *
- * ⚠ `jobId` кодується `encodeURIComponent`, і це не косметика. Ідентифікатор
- * має вигляд `IRecalculationJob#42`, а `#` в URL ПОЧИНАЄ ФРАГМЕНТ: незакодований
- * він обрізає шлях до `/api/v1/jobs/IRecalculationJob`, сервер віддає 404, і
- * виглядає це як «задачі немає», а не як зламана адреса. Саме на цьому падав
- * крок 17 `smoke.ps1`, і шістнадцять кроків перед ним проходили.
+ * ⚠ `jobId` is encoded with `encodeURIComponent`, and this is not cosmetic. The identifier
+ * looks like `IRecalculationJob#42`, and `#` in a URL STARTS A FRAGMENT: unencoded
+ * it truncates the path to `/api/v1/jobs/IRecalculationJob`, the server returns 404, and
+ * it looks like "no such job", not like a broken URL. This is exactly what failed
+ * step 17 of `smoke.ps1`, while the sixteen steps before it passed.
  *
- * ⚠ Відповідь — `202`, не результат: задача бачить токен і закривається станом
- * `Cancelled` на найближчій межі батчу. Стан дочитується тим самим
- * `GET /api/v1/jobs/{jobId}`, яким екран уже показує прогрес.
+ * ⚠ The response is `202`, not a result: the job sees the token and closes with the state
+ * `Cancelled` at the nearest batch boundary. The state is read back by the same
+ * `GET /api/v1/jobs/{jobId}` with which the screen already shows progress.
  */
 export function cancelJob(jobId: string): Promise<AcceptedJob> {
   return apiEnqueue(`/api/v1/jobs/${encodeURIComponent(jobId)}/cancel`);
 }
 
 /**
- * Просить сервер прогнати перевірку узгодженості зараз.
+ * Asks the server to run a consistency check now.
  *
- * ⛔ Знахідку узгодженості НЕ МОЖНА «взяти до відома» — це пряме рішення
- * людини (`Q15-03`): вона зникає сама, коли наступна перевірка проходить. Тому
- * прогін на вимогу — єдиний спосіб зняти з переліку знахідку, причину якої вже
- * усунули; доти перевірка ходила лише за нічним розкладом, і полагоджене
- * вранці лишалося червоним до наступної ночі.
+ * ⛔ A consistency finding CANNOT be "acknowledged" - this is a direct decision
+ * of the human (`Q15-03`): it disappears by itself when the next check passes. So
+ * an on-demand run is the only way to remove from the list a finding whose cause has already been
+ * eliminated; until then the check ran only on the nightly schedule, and what was fixed
+ * in the morning stayed red until the next night.
  *
- * ⚠ Причина обов'язкова: прогін іде під правом `System.RunJob` і пишеться в
- * журнал безпеки. Порожня — `422`; перевірка вже йде — `409` (`ECR-JOB-0409`)
- * з `jobId` тієї задачі в розширеннях відмови.
+ * ⚠ A reason is required: the run goes under the `System.RunJob` permission and is written to the
+ * security log. Empty - `422`; a check is already running - `409` (`ECR-JOB-0409`)
+ * with the `jobId` of that job in the failure extensions.
  *
- * ⚠ Відповідь — `202`: повний обхід партицій у відповідь не вкладається. Стан
- * дочитується тим самим `GET /api/v1/jobs/{jobId}`.
+ * ⚠ The response is `202`: a full walk over partitions does not fit in the response. The state
+ * is read back by the same `GET /api/v1/jobs/{jobId}`.
  */
 export function runConsistencyCheck(reason: string): Promise<AcceptedJob> {
   return apiEnqueue('/api/v1/consistency/run', { reason });
 }
 
 /**
- * Скасування задачі як мутація React Query.
+ * Job cancellation as a React Query mutation.
  *
- * ⚠ `onSuccess` НЕ інвалідує стан задачі, а лишає це викликачеві: екран уже
- * опитує `GET /jobs/{jobId}` з інтервалом, доки стан `Queued`/`Running`, і
- * друге джерело оновлення дало б два запити на одну подію.
+ * ⚠ `onSuccess` does NOT invalidate the job state, leaving that to the caller: the screen already
+ * polls `GET /jobs/{jobId}` at an interval while the state is `Queued`/`Running`, and
+ * a second update source would give two requests per event.
  */
-// ⚠ Тип помилки — `unknown`, а не `Error`: `showApiError` приймає саме його,
-// і `EcrApiError` доїжджає сюди через межу, де ніхто не обіцяв класу винятку.
+// ⚠ The error type is `unknown`, not `Error`: `showApiError` accepts exactly that,
+// and `EcrApiError` arrives here across a boundary where nobody promised an exception class.
 export function useCancelJob(
   onCancelled?: () => void,
 ): UseMutationResult<AcceptedJob, unknown, string> {
@@ -158,44 +158,44 @@ export function useCancelJob(
     mutationFn: cancelJob,
     onSuccess: () => onCancelled?.(),
 
-    // ⛔ Причина показується кодом, а не «щось пішло не так»: `409`
-    // (`ECR-JOB-0409`) означає «задача вже завершилась» — тобто кнопку треба
-    // сховати, а не повторити спробу.
+        // ⛔ The reason is shown by code, not "something went wrong": `409`
+        // (`ECR-JOB-0409`) means "the job has already finished" - so the button must be
+        // hidden, not retried.
     onError: showApiError,
   });
 }
 
 /**
- * Просить сервер повторити провалену задачу (UX-09).
+ * Asks the server to retry a failed job (UX-09).
  *
- * ⛔ Директива №11, T10 #40. Чужу чи системну задачу — право `System.RunJob`
- * (S-2, `D-496`); свою — автор (`JobsController.Restart`, `RestartJobHandler`). Клієнт рішення не
- * дублює — але вже НЕ тому, що не може: комітом `a08ac58b` (22.09.2026)
- * `createdByUserId` додано і до `JobStatus`, і до `JobSummary`. Кнопку й далі
- * ховає той, хто її показує (`JobFacts.canRestartJob`/`JobRetry`) за
- * прапорцем `isOwnJob`, який передає ВИКЛИКАЧ зі свого контексту (докладніше
- * — докстрінг `JobRetry` у `JobFacts.tsx`), а не автоматичним порівнянням
- * `createdByUserId` із сеансом — це свідомий вибір, а не прогалина. Сервер
- * перевіряє власника заново. Порядок відмов — 404 → 403
- * (`err.ECR-AUTH-0403.jobNotYours`) → 409 (задача не `Failed`).
+ * ⛔ Directive No. 11, T10 #40. Another user's or a system job - the `System.RunJob` permission
+ * (S-2, `D-496`); one's own - the author (`JobsController.Restart`, `RestartJobHandler`). The client does not
+ * duplicate the decision - but no longer because it cannot: in commit `a08ac58b` (22.09.2026)
+ * `createdByUserId` was added to both `JobStatus` and `JobSummary`. The button is still
+ * hidden by whoever shows it (`JobFacts.canRestartJob`/`JobRetry`) via the
+ * `isOwnJob` flag, which the CALLER passes from its own context (see the
+ * docstring of `JobRetry` in `JobFacts.tsx`), not by an automatic comparison of
+ * `createdByUserId` with the session - this is a deliberate choice, not a gap. The server
+ * re-checks the owner. The order of refusals is 404 → 403
+ * (`err.ECR-AUTH-0403.jobNotYours`) → 409 (the job is not `Failed`).
  *
- * ⚠ Той самий `jobId`, не новий ідентифікатор: викликач, що вже опитує
- * `GET /jobs/{jobId}`, продовжує стежити за тим самим прогресом.
+ * ⚠ The same `jobId`, not a new identifier: a caller that already polls
+ * `GET /jobs/{jobId}` keeps following the same progress.
  *
- * ⚠ `encodeURIComponent` — той самий привід, що в `cancelJob`: `jobId` має
- * вигляд `IRecalculationJob#42`, і сирий `#` в URL обриває шлях на фрагменті
- * (саме на цьому впав крок 17 `smoke.ps1`).
+ * ⚠ `encodeURIComponent` - the same reason as in `cancelJob`: `jobId` looks like
+ * `IRecalculationJob#42`, and a raw `#` in a URL cuts the path at the fragment
+ * (this is exactly what failed step 17 of `smoke.ps1`).
  */
 function restartJob(jobId: string): Promise<AcceptedJob> {
   return apiEnqueue(`/api/v1/jobs/${encodeURIComponent(jobId)}/restart`);
 }
 
 /**
- * Повторний запуск проваленої задачі як мутація React Query.
+ * Retry of a failed job as a React Query mutation.
  *
- * ⚠ `onSuccess` НЕ інвалідує нічого сам: різні виклики (шухляда «My tasks»,
- * картка `#/admin/jobs`) ведуть різні переліки з різними ключами запиту —
- * інвалідація тут навмання дублювала б чи пропускала б ключ викликача.
+ * ⚠ `onSuccess` does NOT invalidate anything itself: different callers (the "My tasks" drawer,
+ * the `#/admin/jobs` card) maintain different lists with different query keys -
+ * invalidating here at random would duplicate or miss the caller's key.
  */
 export function useRestartJob(
   onRestarted?: () => void,

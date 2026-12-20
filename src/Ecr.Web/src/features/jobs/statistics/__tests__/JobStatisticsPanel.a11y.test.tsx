@@ -10,8 +10,8 @@ import JobStatisticsPanel from '../JobStatisticsPanel';
 import { statisticsFetch, weekStatistics } from './jobStatisticsFixtures';
 
 /**
- * Вкладка «Statistics»: axe без порушень рівня critical/serious у світлій і темній темі — з висновками, картою
- * навантаження (одна картинка з підсумком для читалки), таблицею груп і переліком найдовших запусків.
+ * The "Statistics" tab: axe without critical/serious violations in the light and dark themes — with conclusions, a workload
+ * map (one picture with a summary for the screen reader), a groups table and a list of the longest runs.
  */
 afterEach(() => {
   cleanup();

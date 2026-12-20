@@ -2,37 +2,37 @@ import { describe, expect, it } from 'vitest';
 import { buildLanguageConfiguration, buildMonarchLanguage, type TokenRule } from '../language';
 
 /**
- * Підсвічування мови виразів (`ФВ-9.15a`).
+ * Expression language highlighting (`ФВ-9.15a`).
  *
- * ⚠ Перевіряються самі ПРАВИЛА, а не робота Monaco. Причина технічна і
- * названа: `monaco.editor.tokenize` у jsdom падає в службі тем ще до першого
- * токена (`iconsStyleSheet` звертається до CSS, якого в jsdom немає). Тому
- * фарбування в русі перевіряється в справжньому браузері, а тут — регулярні
- * вирази і їхній порядок, тобто рівно те, що править людина.
+ * ⚠ The RULES themselves are tested, not Monaco's operation. The reason is technical and
+ * stated: `monaco.editor.tokenize` in jsdom fails in the theme service before the first
+ * token (`iconsStyleSheet` accesses CSS that does not exist in jsdom). So
+ * highlighting in motion is checked in a real browser, and here are the regular
+ * expressions and their order, i.e. exactly what a human edits.
  */
 
-/** Правила стану `root` для діалекту. */
+/** Rules of the `root` state for a dialect. */
 function rootRules(dialect: 'Template' | 'Methodology', functions: string[] = []): TokenRule[] {
   return [...buildMonarchLanguage({ dialect, functionNames: functions }).tokenizer['root']!];
 }
 
-/** Правило, прив'язане до початку тексту. */
+/** A rule anchored to the start of the text. */
 function anchored(rule: TokenRule): RegExp {
   return new RegExp(`^(?:${rule[0].source})`, rule[0].flags.replace('g', ''));
 }
 
-/** Перше правило, чий зразок збігається з початком тексту. */
+/** The first rule whose pattern matches at the start of the text. */
 function firstMatch(rules: readonly TokenRule[], text: string): TokenRule | undefined {
   return rules.find((rule) => anchored(rule).test(text));
 }
 
 /**
- * Скільки тексту з'їдає перше правило, що збіглося.
+ * How much text the first matching rule consumes.
  *
- * ⛔ Саме довжина, а не факт збігу: правило `@[A-Za-z_]\w*` збігається з
- * `@GCV.Temperature` теж — воно просто бере з нього `@GCV`. Тест, який питає
- * лише «яке правило спрацювало», такої різниці не побачив би, а на екрані вона
- * означає інший зміст виразу.
+ * ⛔ Precisely the length, not the fact of a match: the rule `@[A-Za-z_]\w*` matches
+ * `@GCV.Temperature` too - it just takes `@GCV` from it. A test that asks
+ * only "which rule fired" would not see such a difference, while on screen it
+ * means a different meaning of the expression.
  */
 function consumed(rules: readonly TokenRule[], text: string): string | undefined {
   const rule = firstMatch(rules, text);
@@ -41,10 +41,10 @@ function consumed(rules: readonly TokenRule[], text: string): string | undefined
 }
 
 describe('посилання на формулу «!» — єдина справжня неоднозначність граматики', () => {
-  // ⛔ Правило дослівно повторює `Parser.State.IsFormulaRef` на сервері:
-  // `!X` — це посилання на формулу ЛИШЕ в діалекті методологій і ЛИШЕ коли за
-  // іменем немає дужки. Розійтися з ним означало б пофарбувати заперечення як
-  // посилання рівно у виразах, де різниця змінює результат.
+    // ⛔ The rule repeats `Parser.State.IsFormulaRef` on the server verbatim:
+    // `!X` is a formula reference ONLY in the methodology dialect and ONLY when there is no
+    // parenthesis after the name. Diverging from it would mean coloring a negation as a
+    // reference exactly in expressions where the difference changes the result.
 
   it('у методологіях «!BaseEmission» — посилання', () => {
     expect(firstMatch(rootRules('Methodology'), '!BaseEmission')?.[1]).toBe('tag');
@@ -59,9 +59,9 @@ describe('посилання на формулу «!» — єдина справ
   });
 
   it('«!=» лишається нерівністю в обох діалектах', () => {
-    // ⚠ Порядок правил тут навантажений: якби посилання перевірялося раніше,
-    // `a != b` прочиталося б як «a» і посилання «= b», і нерівність зникла б
-    // із мови.
+        // ⚠ The order of rules here is load-bearing: if the reference were checked earlier,
+        // `a != b` would be read as "a" and a reference "= b", and the inequality would vanish
+        // from the language.
     for (const dialect of ['Template', 'Methodology'] as const) {
       expect(firstMatch(rootRules(dialect), '!= 1')?.[1]).toBe('operator');
     }
@@ -69,11 +69,11 @@ describe('посилання на формулу «!» — єдина справ
 });
 
 describe('дотове ім’я аргументу — ОДНЕ посилання (I.6)', () => {
-  // ⛔ Правило дослівно повторює `Lexer.ReadDottedName` на сервері. Розійтися
-  // з ним тут означає рівно те, чого цей файл забороняє собі в шапці:
-  // редактор показує інший зміст, ніж бачить парсер. У корпусі методологій
-  // таких імен 2534 — тобто розбіжність була б видима на кожному другому
-  // виразі.
+    // ⛔ The rule repeats `Lexer.ReadDottedName` on the server verbatim. Diverging
+    // from it here means exactly what this file forbids itself in the header:
+    // the editor shows a different meaning than the parser sees. In the methodology corpus
+    // there are 2534 such names - so a divergence would be visible in every second
+    // expression.
 
   it('ФВ-9.15a: «@GCV.HSE400_FG_Makat_Methane» фарбується цілком', () => {
     const rules = rootRules('Methodology');
@@ -95,8 +95,8 @@ describe('дотове ім’я аргументу — ОДНЕ посилан�
   });
 
   it('крапка перед цифрою іменем не є — лексер зупиняється там само', () => {
-    // ⚠ `@X.5` — це аргумент `@X`, крапка і число. З'їсти тут `.5` означало б
-    // пофарбувати як ім'я те, що сервер прочитає інакше.
+        // ⚠ `@X.5` is the argument `@X`, a dot and a number. Consuming `.5` here would mean
+        // coloring as a name something the server will read differently.
     expect(consumed(rootRules('Methodology'), '@X.5')).toBe('@X');
   });
 
@@ -105,8 +105,8 @@ describe('дотове ім’я аргументу — ОДНЕ посилан�
   });
 
   it('у шаблонах правило те саме: діалект тут ні до чого', () => {
-    // Дотових імен у діалекті A не буває, але правило спільне, і різна
-    // поведінка означала б другу точку задання.
+        // Dotted names do not occur in dialect A, but the rule is shared, and different
+        // behavior would mean a second point of definition.
     expect(consumed(rootRules('Template'), '@GCV.Temperature')).toBe('@GCV.Temperature');
   });
 });
@@ -120,18 +120,18 @@ describe('склад мови приходить іззовні', () => {
   });
 
   it('імена нормалізуються до верхнього регістру', () => {
-    // ⚠ Лексер сервера порівнює імена `OrdinalIgnoreCase`, тож `sum` і `SUM` —
-    // те саме слово. Перелік у різних регістрах не збігся б із `cases`.
+        // ⚠ The server lexer compares names with `OrdinalIgnoreCase`, so `sum` and `SUM` are
+        // the same word. A list in different cases would not match `cases`.
     expect(buildMonarchLanguage({ dialect: 'Template', functionNames: ['sum'] }).functions).toEqual(
       ['SUM'],
     );
   });
 
   it('невідоме ім’я лишається звичайним ідентифікатором, а не помилкою', () => {
-    // ⛔ Відсутність виділення і є сигналом «такої функції я не знаю». Червоне
-    // тут означало б, що редактор САМ судить про правильність — при тому, що
-    // склад мови він щойно отримав із мережі і міг не отримати зовсім.
-    // Про помилку каже сервер, і він же каже, яка саме.
+        // ⛔ The absence of highlighting is the signal "I do not know such a function". Red
+        // here would mean the editor ITSELF judges correctness - while
+        // it has just received the language composition from the network and might not have received it at all.
+        // The server reports an error, and it also says which one.
     const rules = rootRules('Template', ['SUM']);
     const rule = firstMatch(rules, 'VLOOKUP(');
 
@@ -141,8 +141,8 @@ describe('склад мови приходить іззовні', () => {
 
 describe('чого в мові немає', () => {
   it('правила коментаря не існує в жодному стані', () => {
-    // ⛔ Коментарів у мові немає (`02b` §1). Правило для них означало б, що
-    // «--» перестає бути двома мінусами.
+        // ⛔ There are no comments in the language (`02b` §1). A rule for them would mean that
+        // "--" stops being two minuses.
     const language = buildMonarchLanguage({ dialect: 'Methodology', functionNames: [] });
     const rules = Object.values(language.tokenizer).flat();
 
@@ -150,16 +150,16 @@ describe('чого в мові немає', () => {
   });
 
   it('перемикання на коментар не оголошене в налаштуваннях мови', () => {
-    // ⚠ Без цього Ctrl+/ вставив би синтаксис, якого мова не приймає, — і вираз
-    // ставав би неопубліковуваним одним натиском.
+        // ⚠ Without this Ctrl+/ would insert syntax the language does not accept - and the expression
+        // would become unpublishable with a single keystroke.
     expect(buildLanguageConfiguration()).not.toHaveProperty('comments');
   });
 });
 
 describe('рядковий літерал', () => {
   it('екранування — подвоєння лапки, а не зворотна коса', () => {
-    // ⛔ `02b` §1. Правило подвоєння мусить стояти ПЕРШИМ у стані рядка:
-    // інакше `''` закриє літерал замість того, щоб дати одну лапку всередині.
+        // ⛔ `02b` §1. The doubling rule must come FIRST in the string state:
+        // otherwise `''` closes the literal instead of giving one quote inside.
     const state = buildMonarchLanguage({
       dialect: 'Template',
       functionNames: [],
@@ -172,8 +172,8 @@ describe('рядковий літерал', () => {
 
 describe('усередині квадратних дужок', () => {
   it('ключ рядка — це ім’я, а не число', () => {
-    // ⛔ `[7001001]` — ім'я рядка. Пофарбувати його як кількість означало б
-    // підказувати, що з ним можна рахувати.
+        // ⛔ `[7001001]` is a row name. Coloring it as a quantity would mean
+        // hinting that it can be used in calculations.
     const state = buildMonarchLanguage({
       dialect: 'Template',
       functionNames: [],
@@ -183,9 +183,9 @@ describe('усередині квадратних дужок', () => {
   });
 
   it('предикат ЗАМІНЮЄ стан посилання, а не вкладається в нього', () => {
-    // ⛔ З `next` замість `switchTo` закривна дужка предиката повернула б
-    // токенізатор у стан посилання замість виразу, і решта формули
-    // дофарбовувалася б за правилами квадратних дужок.
+        // ⛔ With `next` instead of `switchTo` the closing parenthesis of a predicate would return the
+        // tokenizer to the reference state instead of the expression, and the rest of the formula
+        // would be colored by the rules of square brackets.
     const state = buildMonarchLanguage({
       dialect: 'Template',
       functionNames: [],

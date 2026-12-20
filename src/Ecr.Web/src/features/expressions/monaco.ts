@@ -1,23 +1,23 @@
 import * as monaco from 'monaco-editor/editor/editor.api';
 
-// ⛔ Внески підключаються ПОІМЕННО, і це не оптимізація, а рішення про склад
-// редактора. Голий `editor.api` не має ані підказок, ані автодоповнення —
-// перелік нижче і є відповіддю на питання «що вміє наш редактор виразів».
+// ⛔ Contributions are wired in BY NAME, and this is not an optimisation but a decision about what
+// the editor includes. Bare `editor.api` has neither hints nor autocompletion —
+// the list below is the answer to "what can our expression editor do".
 //
-// ⚠ `editor.main` (усе одразу) важить 1 121 КБ gzip проти 782 КБ тут: він
-// тягне ще й вісім десятків чужих мов — від ABAP до YAML, — жодна з яких у
-// цьому полі ніколи не з'явиться.
+// ⚠ `editor.main` (everything at once) weighs 1,121 KB gzip versus 782 KB here: it
+// also pulls in eighty-odd foreign languages — from ABAP to YAML — none of which will
+// ever appear in this field.
 import 'monaco-editor/editor/contrib/suggest/browser/suggestController';
 import 'monaco-editor/editor/contrib/hover/browser/hoverContribution';
 import 'monaco-editor/editor/contrib/bracketMatching/browser/bracketMatching';
 import 'monaco-editor/editor/contrib/parameterHints/browser/parameterHints';
 
-// ⛔ Внеску `comment` тут НЕМАЄ навмисно. З ним Ctrl+/ вставляв би синтаксис
-// коментаря, якого в мові не існує (`02b` §1), і вираз ставав би
-// неопубліковуваним одним натиском — без жодного натяку чому.
+// ⛔ The `comment` contribution is deliberately ABSENT. With it Ctrl+/ would insert comment
+// syntax that does not exist in the language (`02b` §1), and the expression would become
+// unpublishable with one keystroke — with no hint as to why.
 //
-// ⛔ Внеску `find` теж немає: вираз однорядковий, а Ctrl+F у ньому перехопив
-// би пошук сторінки браузера, нічого не давши натомість.
+// ⛔ The `find` contribution is also absent: the expression is single-line, and Ctrl+F in it would intercept
+// the browser page search while giving nothing in return.
 
 import {
   expressionDark,
@@ -44,53 +44,53 @@ import { languageIdOf } from './dialect';
 import EditorWorker from 'monaco-editor/editor/editor.worker?worker';
 
 /**
- * Усе, що торкається Monaco. **Єдиний** модуль застосунку, який його імпортує.
+ * Everything that touches Monaco. The **only** module of the app that imports it.
  *
- * ⛔ Тому — і лише тому — Monaco опиняється в окремому чанку. Один статичний
- * імпорт із будь-якого файлу, що досяжний із маршруту, вкинув би 782 КБ gzip у
- * спільний вхідний чанк і зламав би бюджет `D-132` **одразу для всіх п'ятнадцяти
- * маршрутів**, а не лише для цього. Вхідний чанк зараз 168 КБ із дозволених 250.
+ * ⛔ That is why — and only why — Monaco ends up in a separate chunk. A single static
+ * import from any file reachable from a route would throw 782 KB gzip into the
+ * shared entry chunk and break the `D-132` budget **at once for all fifteen
+ * routes**, not just for this one. The entry chunk is currently 168 KB out of the allowed 250.
  *
- * ⚠ Модуль вантажиться `await import()` із `ExpressionEditor`, і решта коду
- * редактора — токенізатор, доповнення, підкреслення — це чисті модулі без
- * жодного імпорту Monaco: вони перевіряються без нього.
+ * ⚠ The module is loaded via `await import()` from `ExpressionEditor`, and the rest of the editor
+ * code — tokenizer, completions, underlines — consists of pure modules with
+ * no Monaco import: they are tested without it.
  */
 
-/** Тип, який віддає `await import()` цього модуля. */
+/** The type returned by `await import()` of this module. */
 export type MonacoModule = typeof monaco;
 
-/** Ім'я світлої теми в Monaco. */
+/** Name of the light theme in Monaco. */
 export const LightTheme = 'ecr-light';
 
-/** Ім'я темної теми в Monaco. */
+/** Name of the dark theme in Monaco. */
 export const DarkTheme = 'ecr-dark';
 
 /**
- * Джерело складу мови для провайдерів.
+ * Source of the language composition for the providers.
  *
- * ⚠ Функція, а не значення: провайдери реєструються ОДИН раз на мову, а
- * метадані приходять із сервера пізніше і змінюються при зміні контексту.
- * Замкнути тут значення означало б, що редактор довіку пропонує той перелік,
- * який був у мить реєстрації.
+ * ⚠ A function, not a value: providers are registered ONCE per language, while
+ * the metadata arrives from the server later and changes when the context changes.
+ * Closing over a value here would mean the editor would forever offer the list
+ * that existed at registration time.
  */
 export type MetadataSource = () => ExpressionMetadataDto | undefined;
 
 /**
- * Джерело всього, з чого складаються підказки ОДНОГО редактора: склад мови,
- * структура версії, таблиця виразу.
+ * Source of everything that makes up the hints of ONE editor: language composition,
+ * version structure, expression table.
  *
- * ⛔ Прив'язується до МОДЕЛІ, а не до мови. Провайдери реєструються один раз на
- * мову, і раніше вони замикали джерело ПЕРШОГО редактора, що її зареєстрував.
- * Другий редактор тієї самої мови (діалог формули після `/admin/expressions`,
- * формула іншої версії методології) отримував підказки з метаданих першого —
- * тобто імена чужої версії, без жодного натяку на причину.
+ * ⛔ Bound to the MODEL, not to the language. Providers are registered once per
+ * language, and previously they closed over the source of the FIRST editor that registered it.
+ * A second editor of the same language (formula dialog after `/admin/expressions`,
+ * formula of another methodology version) received hints from the first one's metadata —
+ * i.e. names of a foreign version, with no hint as to the reason.
  */
 export type SymbolSource = () => EditorSymbols;
 
 let themesDefined = false;
 const registered = new Set<string>();
 
-/** Джерело підказок кожної живої моделі — за її `uri`. */
+/** Hint source of each live model — by its `uri`. */
 const sources = new Map<string, SymbolSource>();
 
 function symbolsOf(
@@ -101,33 +101,33 @@ function symbolsOf(
   return sources.get(model.uri.toString())?.() ?? { dialect, metadata: fallback() };
 }
 
-// ⛔ Воркер оголошується РАЗОМ із модулем Monaco, а не в `index.html` і не
-// глобально. Без нього Monaco мовчки підміняє воркер заглушкою в головному
-// потоці: помилки немає, редактор працює, і лише набір тексту в довгій формулі
-// починає підгальмовувати — тобто симптом ніяк не вказує на причину.
+// ⛔ The worker is declared TOGETHER with the Monaco module, not in `index.html` and not
+// globally. Without it Monaco silently replaces the worker with a stub in the main
+// thread: there is no error, the editor works, and only typing in a long formula
+// starts to lag — i.e. the symptom does not point to the cause at all.
 //
-// ⚠ Вантажиться тим самим `import()`, що й сам Monaco, тому в чанк маршруту не
-// потрапляє (`D-132`).
+// ⚠ It is loaded by the same `import()` as Monaco itself, so it does not end up in the route
+// chunk (`D-132`).
 (globalThis as { MonacoEnvironment?: monaco.Environment }).MonacoEnvironment = {
   getWorker: () => new EditorWorker(),
 };
 
 /**
- * Готує Monaco до роботи з нашою мовою: теми, мова, провайдери.
+ * Prepares Monaco to work with our language: themes, language, providers.
  *
- * @param dialect Діалект (`D-113`).
- * @param source Звідки брати склад мови на момент виклику.
- * @returns Ідентифікатор мови для `monaco.editor.create`.
+ * @param dialect Dialect (`D-113`).
+ * @param source Where to take the language composition from at call time.
+ * @returns Language identifier for `monaco.editor.create`.
  */
 export function prepare(dialect: ExpressionDialect, source: MetadataSource): string {
   defineThemes();
 
   const languageId = languageIdOf(dialect);
 
-  // ⚠ Повторна реєстрація тієї самої мови додала б ДРУГИЙ провайдер
-  // автодоповнення, і кожен варіант з'являвся б у переліку двічі. Помітно це
-  // стає лише при другому відкритті редактора — тобто не в тому місці, де
-  // шукали б причину.
+  // ⚠ Re-registering the same language would add a SECOND completion
+  // provider, and every option would appear in the list twice. This becomes noticeable
+  // only on the second opening of the editor — i.e. not where one
+  // would look for the cause.
   if (registered.has(languageId)) {
     return languageId;
   }
@@ -139,9 +139,9 @@ export function prepare(dialect: ExpressionDialect, source: MetadataSource): str
   monaco.languages.setLanguageConfiguration(
     languageId,
 
-    // ⚠ Приведення через `unknown` неминуче: наші визначення оголошені
-    // `readonly`, щоб їх не можна було правити на місці, а Monaco приймає
-    // змінювані структури. Це різниця в модифікаторі, а не у формі.
+    // ⚠ Casting through `unknown` is unavoidable: our definitions are declared
+    // `readonly` so that they cannot be edited in place, while Monaco accepts
+    // mutable structures. That is a difference in modifier, not in shape.
     buildLanguageConfiguration() as unknown as monaco.languages.LanguageConfiguration,
   );
 
@@ -154,11 +154,11 @@ export function prepare(dialect: ExpressionDialect, source: MetadataSource): str
 }
 
 /**
- * Перезадає підсвічування, коли перелік функцій уже відомий.
+ * Re-applies highlighting once the list of functions is known.
  *
- * ⛔ Викликається ПІСЛЯ відповіді сервера. Доти невідомі імена не позначаються
- * ніяк: червоне через ненадісланий запит виглядає як помилка в тексті, і
- * користувач починає правити те, що правильне.
+ * ⛔ Called AFTER the server response. Until then unknown names are not marked
+ * at all: red caused by an unsent request looks like an error in the text, and
+ * the user starts editing what is correct.
  */
 export function applyGrammar(
   languageId: string,
@@ -174,12 +174,12 @@ export function applyGrammar(
 }
 
 /**
- * Створює редактор у заданому вузлі.
+ * Creates the editor in the given node.
  *
- * ⛔ Налаштування нижче — не смак, а рішення про те, чим це поле НЕ є. Вираз —
- * це один рядок мови, а не файл коду: мінікарта, нумерація рядків, згортання і
- * підсвічування поточного рядка з'їдали б половину висоти поля, нічого не
- * пояснюючи.
+ * ⛔ The settings below are not taste but a decision about what this field is NOT. An expression is
+ * one line of the language, not a code file: minimap, line numbers, folding and
+ * current-line highlighting would eat half the field height while
+ * explaining nothing.
  */
 export function create(
   host: HTMLElement,
@@ -188,27 +188,27 @@ export function create(
     language: string;
     theme: string;
     ariaLabel: string;
-    /** Звідки цей редактор бере підказки (`SymbolSource`). */
+    /** Where this editor takes hints from (`SymbolSource`). */
     symbols?: SymbolSource | undefined;
     readOnly?: boolean | undefined;
   },
 ): monaco.editor.IStandaloneCodeEditor {
-  // ⛔ Перелік підказок, наведення і підказка сигнатури живуть у вузлі на рівні
-  // `body`, а не всередині редактора. Редактор стоїть у модальних діалогах
-  // (формула колонки, правило валідації, формула методології), а Mantine
-  // лишає на вмісті діалогу `transform` після анімації появи — і
-  // `position: fixed` віджетів рахується від діалогу, а не від вікна: перелік
-  // з'являвся на пів екрана праворуч і нижче від курсора (виміряно на стенді,
-  // зсув дорівнював лівому краю діалогу).
+  // ⛔ The suggestion list, hover and signature help live in a node at the `body` level,
+  // not inside the editor. The editor sits in modal dialogs
+  // (column formula, validation rule, methodology formula), and Mantine
+  // leaves a `transform` on the dialog content after the appear animation — so
+  // `position: fixed` of the widgets is computed from the dialog, not the window: the list
+  // appeared half a screen to the right and below the cursor (measured on the stand,
+  // the offset equalled the left edge of the dialog).
   //
-  // ⚠ Клас `monaco-editor` на вузлі обов'язковий: стилі й кольори теми Monaco
-  // прив'язані до нього, без класу перелік був би безбарвним.
+  // ⚠ The `monaco-editor` class on the node is mandatory: Monaco theme styles and colours
+  // are bound to it, without the class the list would be colourless.
   const overflow = document.createElement('div');
   overflow.className = 'monaco-editor ecr-expression-overflow';
   overflow.style.position = 'absolute';
   overflow.style.top = '0';
   overflow.style.left = '0';
-  // Вище за модальний діалог Mantine (200) і його спливні списки (300).
+  // Above the Mantine modal dialog (200) and its popup lists (300).
   overflow.style.zIndex = '1000';
   document.body.appendChild(overflow);
 
@@ -217,9 +217,9 @@ export function create(
     language: options.language,
     theme: options.theme,
 
-    // ⛔ Доступна назва — обов'язкова. Monaco малює власне текстове поле без
-    // підпису, і жоден `label` Mantine його не накриває: без цього рядка
-    // користувач екранного читача чує «редагування тексту» і нічого більше
+    // ⛔ An accessible name is mandatory. Monaco draws its own text field with no
+    // label, and no Mantine `label` covers it: without this line
+    // a screen-reader user hears "text editing" and nothing more
     // (`ФВ-14.16`).
     ariaLabel: options.ariaLabel,
 
@@ -237,19 +237,19 @@ export function create(
     fixedOverflowWidgets: true,
     overflowWidgetsDomNode: overflow,
 
-    // ⚠ Контекстне меню вимкнене: у ньому дії, яких у цій мові немає, —
-    // «перейти до визначення», «змінити всі входження», «форматувати».
-    // Кожна з них обіцяє те, чого редактор не вміє.
+    // ⚠ The context menu is disabled: it holds actions that do not exist in this language —
+    // "go to definition", "change all occurrences", "format".
+    // Each of them promises something the editor cannot do.
     contextmenu: false,
 
-    // ⛔ Підказки з'являються САМІ, без Ctrl+Space: і під час набору слова, і
-    // після символів-тригерів (`[`, `.`, `@`, `!`). Про автодоповнення, що
-    // відкривається лише за комбінацією клавіш, дізнається тільки той, хто про
-    // нього вже знає. Рядкові літерали виключено: там пишуть текст, а не код.
+    // ⛔ Suggestions appear ON THEIR OWN, without Ctrl+Space: both while typing a word and
+    // after trigger characters (`[`, `.`, `@`, `!`). Only someone who already knows about
+    // it learns about autocompletion that opens just on a key combination.
+    // String literals are excluded: there one writes text, not code.
     quickSuggestions: { other: true, comments: false, strings: false },
     suggestOnTriggerCharacters: true,
-    // ⚠ Слова з самого тексту не пропонуються: у виразі на один рядок це лише
-    // повтор набраного, а поруч зі справжніми іменами — шум.
+    // ⚠ Words from the text itself are not suggested: in a one-line expression this is just
+    // a repeat of what was typed, and next to the real names it is noise.
     wordBasedSuggestions: 'off',
     hover: { enabled: 'on', delay: 300 },
     readOnly: options.readOnly ?? false,
@@ -259,15 +259,15 @@ export function create(
 
   editor.onDidDispose(() => overflow.remove());
 
-  // ⛔ Escape, що закриває перелік підказок, НЕ повинен закривати діалог. Без
-  // цього Mantine отримував той самий натиск і закривав модальне вікно разом
-  // із незбереженою формулою — а тепер, коли перелік відкривається сам після
-  // кожного `[`, `.` і `@`, Escape став найчастішою клавішею в цьому полі.
+  // ⛔ The Escape that closes the suggestion list must NOT close the dialog. Without
+  // this Mantine received the same keystroke and closed the modal window together
+  // with the unsaved formula — and now that the list opens on its own after
+  // every `[`, `.` and `@`, Escape became the most frequent key in this field.
   //
-  // ⚠ `data-mantine-stop-propagation` на полі вводу — штатний спосіб Mantine
-  // сказати «цей Escape не для тебе». Ставиться ЗАЗДАЛЕГІДЬ, щойно віджет
-  // з'явився: Mantine слухає `keydown` на `window` у фазі перехоплення, тобто
-  // раніше за будь-який обробник на самому редакторі.
+  // ⚠ `data-mantine-stop-propagation` on the input field is Mantine's standard way
+  // to say "this Escape is not for you". It is set IN ADVANCE, as soon as the widget
+  // appears: Mantine listens to `keydown` on `window` in the capture phase, i.e.
+  // earlier than any handler on the editor itself.
   const syncEscape = (): void => {
     const open = '.suggest-widget.visible, .parameter-hints-widget.visible';
     const widgetOpen = overflow.querySelector(open) !== null || host.querySelector(open) !== null;
@@ -293,7 +293,7 @@ export function create(
   return editor;
 }
 
-/** Перемикає мову моделі — коли на тому самому редакторі змінили діалект. */
+/** Switches the model language — when the dialect was changed on the same editor. */
 export function switchLanguage(
   editor: monaco.editor.IStandaloneCodeEditor,
   languageId: string,
@@ -302,12 +302,12 @@ export function switchLanguage(
   if (model !== null) monaco.editor.setModelLanguage(model, languageId);
 }
 
-/** Перемикає тему редактора. */
+/** Switches the editor theme. */
 export function setTheme(name: string): void {
   monaco.editor.setTheme(name);
 }
 
-/** Підкреслює зауваження сервера в моделі редактора. */
+/** Underlines server remarks in the editor model. */
 export function showDiagnostics(
   model: monaco.editor.ITextModel,
   diagnostics: Parameters<typeof markersFor>[1],
@@ -315,10 +315,10 @@ export function showDiagnostics(
   const markers = markersFor(model.getValue(), diagnostics).map((m) => ({
     ...m,
 
-    // ⛔ Усі зауваження — рівня `Error`. Сервер не має поля тяжкості
-    // (`ExpressionDiagnostic`), і вигадати її з коду помилки означало б
-    // призначити частину проблем «попередженнями» на власний розсуд — при
-    // тому, що публікація відхиляє версію за БУДЬ-ЯКОЮ з них.
+    // ⛔ All remarks are of `Error` level. The server has no severity field
+    // (`ExpressionDiagnostic`), and inventing one from the error code would mean
+    // assigning some problems as "warnings" at one's own discretion — while
+    // publishing rejects the version for ANY of them.
     severity: monaco.MarkerSeverity.Error,
   }));
 
@@ -351,9 +351,9 @@ function registerCompletion(
   source: MetadataSource,
 ): void {
   monaco.languages.registerCompletionItemProvider(languageId, {
-    // ⚠ Квадратна дужка, крапка, знак оклику і собака — символи, після яких
-    // перелік має з'явитися САМ. Чекати на Ctrl+Space означало б, що про
-    // автодоповнення дізнається лише той, хто про нього вже знає.
+    // ⚠ Square bracket, dot, exclamation mark and at sign are the characters after which the
+    // list must appear ON ITS OWN. Waiting for Ctrl+Space would mean that only someone who
+    // already knows about it learns about autocompletion.
     triggerCharacters: [...TriggerCharacters],
 
     provideCompletionItems(model, position) {
@@ -375,8 +375,8 @@ function registerCompletion(
         endColumn: position.column,
       };
 
-      // ⚠ Автозакриття вже поставило `]` за курсором. Підстановка, що закриває
-      // ланку, заміняє і її — інакше виходило б `[C1]]`.
+      // ⚠ Auto-closing has already placed `]` after the cursor. The substitution that closes
+      // the link replaces it too — otherwise it would produce `[C1]]`.
       const throughBracket: monaco.IRange =
         context.bracket?.closed === true ? { ...toCursor, endColumn: position.column + 1 } : toCursor;
 
@@ -390,10 +390,10 @@ function registerCompletion(
 }
 
 /**
- * Один варіант Monaco з нашого `CompletionItem`.
+ * One Monaco option from our `CompletionItem`.
  *
- * ⚠ Необов'язкові поля саме ДОДАЮТЬСЯ, а не присвоюються `undefined`: при
- * `exactOptionalPropertyTypes` це різні речі, і другий варіант не компілюється.
+ * ⚠ Optional fields are ADDED, not assigned `undefined`: with
+ * `exactOptionalPropertyTypes` these are different things, and the second variant does not compile.
  */
 function suggestion(
   item: CompletionItem,
@@ -403,8 +403,8 @@ function suggestion(
   const snippet = monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet;
 
   if (item.kind === 'hint' && item.hint !== undefined) {
-    // ⛔ Пояснення, а не підстановка: вибір нічого не вставляє. Фільтр — рівно
-    // набране, щоб Monaco не сховав рядок як «не збігається».
+    // ⛔ An explanation, not a substitution: choosing it inserts nothing. The filter is exactly
+    // what was typed, so that Monaco does not hide the row as "not matching".
     return {
       label: hintText(item.hint),
       kind: monaco.languages.CompletionItemKind.Text,
@@ -425,7 +425,7 @@ function suggestion(
         ? {
             insertText: `${escapeSnippet(item.insert)}].[$0]`,
             insertTextRules: snippet,
-            // Наступна ланка: перелік відкривається знову, уже для неї.
+            // Next link: the list opens again, now for it.
             command: { id: 'editor.action.triggerSuggest', title: '' },
           }
         : { insertText: item.close === true ? `${item.insert}]` : item.insert };
@@ -443,14 +443,14 @@ function suggestion(
     ...(item.sort === undefined ? {} : { sortText: item.sort }),
     ...detail(item),
 
-    // ⛔ Простий рядок, а не `IMarkdownString`. Опис приходить із бази, де
-    // його редагує адміністратор; віддати його розмітці означало б
-    // зробити підказку редактора місцем рендерингу чужого вмісту.
+    // ⛔ A plain string, not `IMarkdownString`. The description comes from the database, where
+    // the administrator edits it; giving it to markup would mean
+    // turning the editor hint into a place that renders foreign content.
     ...(documentation === undefined ? {} : { documentation }),
   };
 }
 
-/** Екранує текст для вставки як сніпета (`$`, `}`, `\` мають там значення). */
+/** Escapes text for insertion as a snippet (`$`, `}`, `\` have meaning there). */
 function escapeSnippet(text: string): string {
   return text.replace(/[$}\\]/g, '\\$&');
 }
@@ -476,8 +476,8 @@ function registerHover(languageId: string, dialect: ExpressionDialect, source: M
           endLineNumber: to.lineNumber,
           endColumn: to.column,
         },
-        // ⛔ Markdown тут — лише рамка: увесь текст із бази екранується
-        // (`docMarkdown`), HTML вимкнено, команди недовірені.
+        // ⛔ Markdown here is only a frame: all text from the database is escaped
+        // (`docMarkdown`), HTML is disabled, commands are untrusted.
         contents: [
           { value: docMarkdown(hoverDoc(info.symbol)), isTrusted: false, supportHtml: false },
         ],
@@ -500,11 +500,11 @@ function registerSignatureHelp(
 
       if (name === null) return null;
 
-      // ⛔ Спершу ТОЧНИЙ збіг, і лише потім без регістру. У діалекті методологій
-      // регістр значущий (`Round` є, `ROUND` немає), і зведення до одного
-      // написання показувало б підказку не тієї функції. Запасний прохід
-      // потрібен діалекту шаблонів: там імена ексельні й регістронезалежні,
-      // тобто `sum(` і `SUM(` — те саме слово.
+      // ⛔ EXACT match first, and only then case-insensitive. In the methodology dialect
+      // case is significant (`Round` exists, `ROUND` does not), and folding to a single
+      // spelling would show the hint of the wrong function. The fallback pass
+      // is needed for the template dialect: there names are Excel-style and case-insensitive,
+      // i.e. `sum(` and `SUM(` are the same word.
       const functions = symbolsOf(model, dialect, source).metadata?.functions ?? [];
       const fn =
         functions.find((f) => f.name === name) ??
@@ -530,7 +530,7 @@ function registerSignatureHelp(
           activeParameter: 0,
         },
         dispose: () => {
-          // Провайдер нічого не тримає: підказка — це дані, а не ресурс.
+          // The provider holds nothing: a hint is data, not a resource.
         },
       };
     },
@@ -538,17 +538,17 @@ function registerSignatureHelp(
 }
 
 /**
- * Ім'я функції, усередині дужок якої стоїть курсор.
+ * Name of the function inside whose parentheses the cursor sits.
  *
- * ⚠ Рахує вкладеність назад від курсора: у `SUM(ROUND(x, 2), 3)` підказка має
- * стосуватися `SUM` або `ROUND` залежно від того, де саме стоїть курсор, а не
- * першої знайденої назви.
+ * ⚠ Counts nesting backwards from the cursor: in `SUM(ROUND(x, 2), 3)` the hint must
+ * refer to `SUM` or `ROUND` depending on where exactly the cursor is, not to
+ * the first name found.
  *
- * ⛔ Ім'я повертається ЯК НАПИСАНЕ. Тут стояв `.toUpperCase()`, і для діалекту
- * шаблонів це було нешкідливо — там усі 12 імен у верхньому регістрі. Для
- * діалекту методологій він означав би, що підказку не знайдено НІКОЛИ: у
- * виміряному наборі всі імена змішаного регістру (`Pow`, `Round`, `if`), і
- * `POW` серед них немає.
+ * ⛔ The name is returned AS WRITTEN. There used to be `.toUpperCase()`, and for the template
+ * dialect it was harmless — all 12 names there are uppercase. For the methodology
+ * dialect it would mean the hint is NEVER found: in the
+ * measured set all names are mixed case (`Pow`, `Round`, `if`), and
+ * `POW` is not among them.
  */
 function enclosingFunction(text: string, offset: number): string | null {
   let depth = 0;
@@ -570,17 +570,17 @@ function enclosingFunction(text: string, offset: number): string | null {
 }
 
 /**
- * Права колонка переліку підстановок.
+ * Right column of the substitution list.
  *
- * ⛔ Функція ярусу `Extension` позначається просто в переліку, а не в описі
- * під ним: опис бачить лише той, хто затримався на варіанті, а рішення
- * «брати цю функцію чи ні» ухвалюють у мить вибору. Позначка каже те саме, що
- * і `ECR-CALC-0433`: чинний рушій цього не вміє, тож у версії з
- * `NumericMode = Legacy` такий вираз не опублікується.
+ * ⛔ A function of the `Extension` tier is marked right in the list, not in the description
+ * below it: the description is seen only by someone who lingered on the option, while the decision
+ * "take this function or not" is made at the moment of choosing. The marker says the same as
+ * `ECR-CALC-0433`: the current engine cannot do this, so in a version with
+ * `NumericMode = Legacy` such an expression will not be published.
  *
- * ⚠ Ярус приходить із СЕРВЕРА. Зашитий тут перелік «наших» функцій став би
- * другою правдою: замір (`tests/Ecr.Legacy.Probe`) переніс би `Ln` у ядро, а
- * редактор далі позначав би її як розширення.
+ * ⚠ The tier comes from the SERVER. A list of "our" functions hardcoded here would become
+ * a second truth: a measurement (`tests/Ecr.Legacy.Probe`) would move `Ln` into the core, while the
+ * editor would keep marking it as an extension.
  */
 function detail(item: CompletionItem): { detail?: string } {
   const mark = item.tier === 'Extension' ? t('expressions.function.extension') : undefined;

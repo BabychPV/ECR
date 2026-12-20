@@ -8,15 +8,15 @@ import type { ExpressionMetadataDto, TemplateStructureDto } from '@/api/types';
 import { testTheme } from '@/test/render';
 
 /**
- * Звідки провайдери підказок беруть дані — і що їх НЕ запитують на кожну клавішу.
+ * Where the suggestion providers get their data — and that it is NOT requested on every keystroke.
  *
- * ⛔ Два дефекти, які цей файл тримає:
- *   — провайдери реєструються раз на мову і замикали джерело ПЕРШОГО
- *     редактора; тепер кожен редактор передає власне (`create({ symbols })`),
- *     і воно мусить нести структуру версії й таблицю виразу, інакше `[` не
- *     підкаже колонок;
- *   — набір тексту не повинен запитувати склад мови: провайдер викликається
- *     на кожну літеру, і мережа там означала б відчутну затримку друку.
+ * ⛔ Two defects this file holds:
+ *   — providers are registered once per language and captured the source of the FIRST
+ *     editor; now each editor passes its own (`create({ symbols })`),
+ *     and it must carry the version structure and the expression table, otherwise `[` will not
+ *     suggest columns;
+ *   — typing must not request the language composition: the provider is called
+ *     on every letter, and the network there would mean a noticeable typing delay.
  */
 
 const metadata: ExpressionMetadataDto = {
