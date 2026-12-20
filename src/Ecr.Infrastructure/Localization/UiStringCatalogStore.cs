@@ -11,47 +11,47 @@ using Microsoft.Extensions.Caching.Memory;
 namespace Ecr.Infrastructure.Localization;
 
 /// <summary>
-/// Каталог рядків інтерфейсу над <c>sys_ecr.UiString</c> (ФВ-14.9, D-95).
+/// UI string catalog over <c>sys_ecr.UiString</c> (FV-14.9, D-95).
 /// </summary>
 /// <remarks>
-/// ⚠ Таблиця живе поза моделлю EF: це не предметна модель, а довідник рядків,
-/// який читається зрізом на мову і кешується за <c>ETag</c>. Тому тут прямий
-/// ADO, а створює таблицю скрипт <c>08-system-tables.sql</c>, а не міграція.
+/// ⚠ The table lives outside the EF model: it is not a domain model but a string reference,
+/// read as a per-language slice and cached by <c>ETag</c>. So direct
+/// ADO is used here, and the table is created by the <c>08-system-tables.sql</c> script, not a migration.
 /// </remarks>
 public sealed class UiStringCatalogStore(EcrDbContext db, IMemoryCache memory) : IUiStringCatalog
 {
     /// <summary>
-    /// Стеля життя запису кешу.
+    /// Cache entry lifetime ceiling.
     /// </summary>
     /// <remarks>
-    /// Інвалідація не потрібна: версія входить у ключ, тому запис змінює ключ,
-    /// а не псує наявний (та сама схема, що з метаданими, D-16). Стеля потрібна
-    /// лише щоб зрізи старих версій не жили в пам'яті до перезапуску.
+    /// Invalidation is not needed: the version is part of the key, so an edit changes the key
+    /// rather than corrupting an existing one (the same scheme as with metadata, D-16). The ceiling is needed
+    /// only so that slices of old versions do not live in memory until restart.
     /// </remarks>
     private static readonly TimeSpan Lifetime = TimeSpan.FromHours(1);
 
-    /// <summary>Ключ кешу переліку увімкнених мов (L1-02; PSS-29 — і для публічного початкового стану).</summary>
+    /// <summary>Cache key of the list of enabled languages (L1-02; PSS-29 — also for the public initial state).</summary>
     internal const string EnabledLanguagesKey = "ui:languages:enabled";
 
-    /// <summary>Ключ мемо поточної ревізії каталогу (PSS-29).</summary>
+    /// <summary>Memo key of the current catalog revision (PSS-29).</summary>
     internal const string RevisionKey = "ui:revision";
 
     /// <summary>
-    /// Скільки живе перелік увімкнених мов у кеші.
+    /// How long the list of enabled languages lives in the cache.
     /// </summary>
     /// <remarks>
-    /// Хвилина: мови вмикаються рідко (лише сідом — застосунок реєстр мов не пише), а без кешу кожен анонімний
-    /// запит із вигаданою мовою знову бив би по базі — рівно те, від чого захищає L1-02.
+    /// A minute: languages are enabled rarely (only by seed — the application does not write the language registry), and without a cache every anonymous
+    /// request with a made-up language would hit the database again — exactly what L1-02 protects against.
     /// </remarks>
     private static readonly TimeSpan EnabledLanguagesLifetime = TimeSpan.FromMinutes(1);
 
-    /// <summary>Вікно мемо ревізії — ті самі 5 с, що в <c>MetadataCache</c> і <c>SecurityStampValidator</c> (`RD-05`).</summary>
+    /// <summary>Revision memo window — the same 5 s as in <c>MetadataCache</c> and <c>SecurityStampValidator</c> (`RD-05`).</summary>
     internal static readonly TimeSpan RevisionWindow = CacheLifetimes.DefaultRevision;
 
-    /// <summary>Польоти за сховищем кешу: тестові хости мають кожен своє сховище і не мають ділити побудов.</summary>
+    /// <summary>Flights per cache store: test hosts each have their own store and must not share builds.</summary>
     private static readonly ConditionalWeakTable<IMemoryCache, SingleFlight<object>> Flights = new();
 
-    /// <summary>Порівняння-і-запис мемо ревізії (<see cref="RememberRevision"/>).</summary>
+    /// <summary>Compare-and-write of the revision memo (<see cref="RememberRevision"/>).</summary>
     private static readonly Lock RevisionGate = new();
 
     /// <inheritdoc />
@@ -63,7 +63,7 @@ public sealed class UiStringCatalogStore(EcrDbContext db, IMemoryCache memory) :
         => LoadAsync(languageCode, scope, ct);
 
     /// <inheritdoc />
-    /// <remarks>⚠ Свіже читання (імпорт перекладу звіряє ревізію) — і заодно освіжає мемо гарячого шляху.</remarks>
+    /// <remarks>⚠ A fresh read (the translation import checks the revision) — and incidentally refreshes the hot-path memo.</remarks>
     public async Task<int> GetRevisionAsync(CancellationToken ct)
     {
         await using var connection = new SqlConnection(db.Database.GetConnectionString());
@@ -75,8 +75,8 @@ public sealed class UiStringCatalogStore(EcrDbContext db, IMemoryCache memory) :
 
     /// <inheritdoc />
     /// <remarks>
-    /// ⛔ PSS-29: з кешу на <see cref="EnabledLanguagesLifetime"/> і одним польотом. Це читання анонімного
-    /// <c>GET /api/v1/public/bootstrap</c> (кожне відкриття екрана входу) — без кешу воно йшло в базу щоразу.
+    /// ⛔ PSS-29: from the cache for <see cref="EnabledLanguagesLifetime"/> and with a single flight. This is the read of the anonymous
+    /// <c>GET /api/v1/public/bootstrap</c> (every opening of the sign-in screen) — without a cache it went to the database every time.
     /// </remarks>
     public async Task<IReadOnlyList<LanguageDto>> ListLanguagesAsync(CancellationToken ct)
     {
@@ -107,7 +107,7 @@ public sealed class UiStringCatalogStore(EcrDbContext db, IMemoryCache memory) :
         return (IReadOnlyList<LanguageDto>)built;
     }
 
-    /// <summary>Читає увімкнені мови з реєстру.</summary>
+    /// <summary>Reads enabled languages from the registry.</summary>
     private static async Task<IReadOnlyList<LanguageDto>> ReadLanguagesAsync(
         string connectionString, CancellationToken ct)
     {
@@ -116,9 +116,9 @@ public sealed class UiStringCatalogStore(EcrDbContext db, IMemoryCache memory) :
 
         await using var command = connection.CreateCommand();
 
-        // ⚠ Лише увімкнені: вимкнена мова лишається в таблиці разом зі своїми
-        // перекладами, але пропонувати її в полі назви означало б заводити
-        // тексти, яких ніхто не побачить.
+        // ⚠ Only enabled ones: a disabled language stays in the table together with its
+        // translations, but offering it in the name field would mean creating
+        // texts nobody will see.
         command.CommandText =
             "SELECT Code, NameNative, IsDefault FROM sys_ecr.Language "
             + "WHERE IsActive = 1 ORDER BY Ordinal;";
@@ -131,15 +131,15 @@ public sealed class UiStringCatalogStore(EcrDbContext db, IMemoryCache memory) :
             result.Add(new LanguageDto(reader.GetString(0), reader.GetString(1), reader.GetBoolean(2)));
         }
 
-        // Спільний для всіх запитів екземпляр — лише для читання.
+        // An instance shared by all requests — read-only.
         return result.AsReadOnly();
     }
 
     /// <inheritdoc />
     /// <remarks>
-    /// Те саме правило, що клієнт застосовував до каталогів (<c>useTranslatedLanguages</c>): у мові є рядок, якого
-    /// немає мовою за замовчуванням, або текст якого відрізняється від неї. ⚠ Порівняння побайтове
-    /// (<c>Latin1_General_BIN2</c>): правка лише регістру — теж переклад, як і при порівнянні рядків у клієнті.
+    /// The same rule that the client applied to catalogs (<c>useTranslatedLanguages</c>): the language has a row that
+    /// the default language does not, or whose text differs from it. ⚠ The comparison is byte-wise
+    /// (<c>Latin1_General_BIN2</c>): an edit of case only is also a translation, as with string comparison in the client.
     /// </remarks>
     public async Task<IReadOnlySet<string>?> ListTranslatedLanguagesAsync(CancellationToken ct)
     {
@@ -175,10 +175,10 @@ public sealed class UiStringCatalogStore(EcrDbContext db, IMemoryCache memory) :
             return UiStringResolver.DefaultLanguage;
         }
 
-        // ⚠ Той самий кешований перелік, що й у публічному початковому стані: один запис, одне вікно свіжості.
+        // ⚠ The same cached list as in the public initial state: one entry, one freshness window.
         var enabled = await ListLanguagesAsync(ct).ConfigureAwait(false);
 
-        // Повертається код із РЕЄСТРУ, а не з запиту: «RU» і «ru» — один запис кешу.
+        // The code from the REGISTRY is returned, not from the request: "RU" and "ru" — one cache entry.
         return enabled
                    .Select(l => l.Code)
                    .FirstOrDefault(code => string.Equals(code, languageCode, StringComparison.OrdinalIgnoreCase))
@@ -194,7 +194,7 @@ public sealed class UiStringCatalogStore(EcrDbContext db, IMemoryCache memory) :
         await connection.OpenAsync(ct).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
 
-        // Те саме порівняння (колація стовпця), що й в UPDATE у SetAsync.
+        // The same comparison (column collation) as in the UPDATE in SetAsync.
         command.CommandText = "SELECT TOP (1) [Key] FROM sys_ecr.UiString WHERE [Key] = @key;";
         command.Parameters.AddWithValue("@key", key);
 
@@ -218,9 +218,9 @@ public sealed class UiStringCatalogStore(EcrDbContext db, IMemoryCache memory) :
         {
             upsert.Transaction = transaction;
 
-            // OUTPUT deleted.Scope дає ПОПЕРЕДНЮ область тим самим statement:
-            // окреме читання перед записом показало б стан, який до моменту
-            // запису вже міг змінитися.
+            // OUTPUT deleted.Scope gives the PREVIOUS scope in the same statement:
+            // a separate read before the write would show a state that by the time of
+            // the write might already have changed.
             upsert.CommandText = """
                 DECLARE @prev TABLE (Scope tinyint NOT NULL);
 
@@ -255,10 +255,10 @@ public sealed class UiStringCatalogStore(EcrDbContext db, IMemoryCache memory) :
         {
             bump.Transaction = transaction;
 
-            // ⚠ Інкремент і читання нової версії — ОДИН statement із OUTPUT
-            // (R-B7). Два адміністратори, що правлять переклад одночасно, інакше
-            // отримали б однакову версію, і другий ETag збігся б із першим при
-            // різному вмісті.
+            // ⚠ The increment and reading of the new version — ONE statement with OUTPUT
+            // (R-B7). Two administrators editing a translation at the same time would otherwise
+            // get the same version, and the second ETag would match the first with
+            // different content.
             bump.CommandText = """
                 UPDATE sys_ecr.UiStringRevision
                    SET Revision = Revision + 1, ModifiedAt = @at
@@ -273,7 +273,7 @@ public sealed class UiStringCatalogStore(EcrDbContext db, IMemoryCache memory) :
 
         await transaction.CommitAsync(ct).ConfigureAwait(false);
 
-        // ⚠ Мемо гарячого шляху — одразу: термінолог бачить свою правку без вікна свіжості.
+        // ⚠ The hot-path memo — immediately: the terminologist sees their edit without the freshness window.
         RememberRevision(revision);
 
         return new UiStringWriteResult(revision, previous);
@@ -281,8 +281,8 @@ public sealed class UiStringCatalogStore(EcrDbContext db, IMemoryCache memory) :
 
     /// <inheritdoc />
     /// <remarks>
-    /// ⚠ Без кешу: це екран термінолога, а не шлях кожного запиту, і він
-    /// зобов'язаний показати щойно збережений переклад.
+    /// ⚠ No cache: this is the terminologist's screen, not the path of every request, and it
+    /// is obliged to show the just-saved translation.
     /// </remarks>
     public async Task<IReadOnlyList<UiStringRawRow>> ListRawAsync(string languageCode, CancellationToken ct)
     {
@@ -298,7 +298,7 @@ public sealed class UiStringCatalogStore(EcrDbContext db, IMemoryCache memory) :
                 ? defaults
                 : await ReadStringsAsync(connection, languageCode, scope: null, ct).ConfigureAwait(false);
 
-        // ✎ C-01: «змінено» — лише для перекладу (не мови за замовчуванням), який записала людина.
+        // ✎ C-01: "changed" — only for a translation (not the default language) written by a human.
         IReadOnlySet<string>? customized = null;
         if (!string.Equals(languageCode, UiStringResolver.DefaultLanguage, StringComparison.OrdinalIgnoreCase))
         {
@@ -329,7 +329,7 @@ public sealed class UiStringCatalogStore(EcrDbContext db, IMemoryCache memory) :
         await connection.OpenAsync(ct).ConfigureAwait(false);
         await using var command = connection.CreateCommand();
 
-        // Порожній переклад = відсутній, як у ComposeRaw.
+        // An empty translation = absent, as in ComposeRaw.
         command.CommandText = """
             SELECT e.[Key], e.Scope, e.Value, NULLIF(t.Value, N''),
                    CASE WHEN t.Value <> N'' THEN t.ModifiedAt END
@@ -353,7 +353,7 @@ public sealed class UiStringCatalogStore(EcrDbContext db, IMemoryCache memory) :
                 reader.IsDBNull(4) ? null : reader.GetDateTime(4)));
         }
 
-        // Порядок — ординальний, як у ComposeRaw, а не за колацією бази.
+        // The order is ordinal, as in ComposeRaw, not by the database collation.
         return [.. rows.OrderBy(r => r.Key, StringComparer.Ordinal)];
     }
 
@@ -427,27 +427,27 @@ public sealed class UiStringCatalogStore(EcrDbContext db, IMemoryCache memory) :
         return Convert.ToInt32(await command.ExecuteScalarAsync(ct).ConfigureAwait(false), provider: null) > 0;
     }
 
-    /// <summary>Читає зріз мови з кешу або з бази.</summary>
+    /// <summary>Reads a language slice from the cache or the database.</summary>
     /// <remarks>
-    /// ⛔ PSS-29 (e2e RC #988): гарячий шлях — БЕЗ бази. Тут відкривалося з'єднання й читалася ревізія на КОЖЕН
-    /// запит, навіть коли зріз лежав у кеші; анонімний екран входу тягне 3–5 таких запитів на завантаження, тож
-    /// базу «тримала» лише межа частоти на адресу — а вона ж клала екран входу всім за NAT. Тепер ревізія —
-    /// мемо на <see cref="RevisionWindow"/>, мови — на хвилину, зріз — до зміни ревізії, і кожне читання з бази
-    /// йде одним польотом (<see cref="SingleFlight{T}"/>) на ключ: скільки б запитів не прийшло з будь-скількох
-    /// адрес, база бачить ≤ 1 читання ревізії на вікно й ≤ 1 побудову зрізу на (мову, область, ревізію).
+    /// ⛔ PSS-29 (e2e RC #988): the hot path — WITHOUT the database. A connection was opened here and the revision read on EVERY
+    /// request, even when the slice was in the cache; the anonymous sign-in screen pulls 3–5 such requests per load, so
+    /// the database was "held" only by the per-address rate limit — which also took down the sign-in screen for everyone behind NAT. Now the revision is
+    /// a memo for <see cref="RevisionWindow"/>, languages — for a minute, the slice — until the revision changes, and every read from the database
+    /// goes in one flight (<see cref="SingleFlight{T}"/>) per key: however many requests come from any number of
+    /// addresses, the database sees ≤ 1 revision read per window and ≤ 1 slice build per (language, scope, revision).
     /// </remarks>
     private async Task<UiStringCatalog> LoadAsync(string languageCode, UiStringScope? scope, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(languageCode);
 
-        // ⛔ L1-02: ключ кешу — лише код увімкненої мови. Невідома мова
-        // обслуговується записом мови за замовчуванням, а не новим ключем.
+        // ⛔ L1-02: the cache key is only the code of an enabled language. An unknown language
+        // is served with the default language record, not a new key.
         languageCode = await ResolveLanguageAsync(languageCode, ct).ConfigureAwait(false);
 
         var revision = await CurrentRevisionAsync(ct).ConfigureAwait(false);
 
-        // Ключ {lang}:{scope}:{revision} — нова версія дає новий ключ, тому
-        // інвалідація не потрібна і два інстанси не розійдуться.
+        // The key {lang}:{scope}:{revision} — a new version gives a new key, so
+        // invalidation is not needed and two instances will not diverge.
         var key = $"ui:{languageCode}:{scope?.ToString() ?? "all"}:{revision}";
         if (memory.TryGetValue(key, out UiStringCatalog? cached) && cached is not null)
         {
@@ -471,8 +471,8 @@ public sealed class UiStringCatalogStore(EcrDbContext db, IMemoryCache memory) :
                     var requested = await ReadStringsAsync(connection, languageCode, scope, token)
                         .ConfigureAwait(false);
 
-                    // Fallback читається лише коли мова НЕ є мовою за замовчуванням —
-                    // інакше кожен запит англійською коштував би два запити.
+                    // The fallback is read only when the language is NOT the default —
+                    // otherwise every English request would cost two queries.
                     var defaults =
                         string.Equals(languageCode, UiStringResolver.DefaultLanguage, StringComparison.OrdinalIgnoreCase)
                             ? requested
@@ -491,10 +491,10 @@ public sealed class UiStringCatalogStore(EcrDbContext db, IMemoryCache memory) :
         return (UiStringCatalog)built;
     }
 
-    /// <summary>Поточна ревізія каталогу — з мемо на <see cref="RevisionWindow"/>.</summary>
+    /// <summary>The current catalog revision — memoized for <see cref="RevisionWindow"/>.</summary>
     /// <remarks>
-    /// ⚠ Ціна названа прямо (як у <c>MetadataCache</c>, `RD-05`): правка перекладу на ІНШОМУ вузлі доходить сюди
-    /// за ≤ 5 с. На цьому вузлі — одразу: запис кладе в мемо нову ревізію сам (<see cref="RememberRevision"/>).
+    /// ⚠ The cost is stated plainly (as in <c>MetadataCache</c>, `RD-05`): a translation edit on ANOTHER node reaches here
+    /// within ≤ 5 s. On this node — immediately: the write puts the new revision into the memo itself (<see cref="RememberRevision"/>).
     /// </remarks>
     private async Task<int> CurrentRevisionAsync(CancellationToken ct)
     {
@@ -524,14 +524,14 @@ public sealed class UiStringCatalogStore(EcrDbContext db, IMemoryCache memory) :
         return (int)built;
     }
 
-    /// <summary>Кладе ревізію в мемо, якщо вона не старша за ту, що вже там.</summary>
+    /// <summary>Puts the revision into the memo if it is not older than the one already there.</summary>
     /// <remarks>
-    /// ⛔ Ревізія лише зростає, тому злиття — «більша перемагає». Без цього читання, що стартувало ДО запису й
-    /// закінчилося ПІСЛЯ нього, повернуло б у мемо стару ревізію на ціле вікно — і щойно збережений переклад не
-    /// був би видний навіть на вузлі, де його зберегли.
+    /// ⛔ The revision only grows, so the merge is "the larger wins". Without this a read that started BEFORE a write and
+    /// ended AFTER it would put the old revision back into the memo for a whole window — and the just-saved translation would not
+    /// be visible even on the node where it was saved.
     /// </remarks>
-    /// <param name="revision">Прочитана або щойно записана ревізія.</param>
-    /// <returns>Ревізія, що лежить у мемо після злиття.</returns>
+    /// <param name="revision">The revision read or just written.</param>
+    /// <returns>The revision lying in the memo after the merge.</returns>
     private int RememberRevision(int revision)
     {
         lock (RevisionGate)
@@ -546,11 +546,11 @@ public sealed class UiStringCatalogStore(EcrDbContext db, IMemoryCache memory) :
         }
     }
 
-    /// <summary>Рядок з'єднання — рядком, а не <c>DbContext</c>: спільна побудова може пережити scope власника.</summary>
+    /// <summary>The connection string — a string, not a <c>DbContext</c>: a shared build may outlive the owner's scope.</summary>
     private string ConnectionString => db.Database.GetConnectionString()
         ?? throw new InvalidOperationException("Рядок з'єднання з базою не задано.");
 
-    /// <summary>Один політ на ключ — свій на кожне сховище кешу (тестові хости не ділять побудов між собою).</summary>
+    /// <summary>One flight per key — its own for each cache store (test hosts do not share builds among themselves).</summary>
     private SingleFlight<object> Flight => Flights.GetValue(memory, static _ => new SingleFlight<object>());
 
     private static async Task<int> ReadRevisionAsync(SqlConnection connection, CancellationToken ct)
@@ -567,12 +567,12 @@ public sealed class UiStringCatalogStore(EcrDbContext db, IMemoryCache memory) :
     {
         await using var command = connection.CreateCommand();
 
-        // ⛔ `Private` — це НЕ «рядки з позначкою Private», а «все, що видно
-        // після входу», тобто разом із публічними. Точна рівність `Scope = 1`
-        // (як було до `A7-12`) означала, що після перезавантаження сторінки вже
-        // авторизованим користувачем зникали `common.save` і тексти помилок:
-        // публічний каталог у цьому сценарії ніхто не запитує, а продублювати
-        // ключ у двох областях не дає `PK_UiString ([Key], LanguageCode)`.
+        // ⛔ `Private` is NOT "rows marked Private" but "everything visible
+        // after sign-in", i.e. together with the public ones. Exact equality `Scope = 1`
+        // (as it was before `A7-12`) meant that after a page reload by an already
+        // authorized user `common.save` and error texts vanished:
+        // nobody requests the public catalog in this scenario, and duplicating a
+        // key in two scopes is prevented by `PK_UiString ([Key], LanguageCode)`.
         command.CommandText = scope is UiStringScope.Public
             ? "SELECT [Key], Value FROM sys_ecr.UiString WHERE LanguageCode = @lang AND Scope = 0;"
             : "SELECT [Key], Value FROM sys_ecr.UiString WHERE LanguageCode = @lang;";

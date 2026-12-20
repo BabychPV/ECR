@@ -18,39 +18,39 @@ using Microsoft.EntityFrameworkCore;
 namespace Ecr.Infrastructure.Integration;
 
 /// <summary>
-/// Запис комірок від інтеграції через <b>спільний</b> обробник (<c>D-118</c>).
+/// Writing cells from the integration through the <b>shared</b> handler (<c>D-118</c>).
 /// </summary>
 /// <remarks>
-/// ⛔ Тут немає жодного власного SQL і не має бути. Директива забороняє другий
-/// шлях запису в комірки прямо, і причина названа: саме другий шлях дав
-/// `A7-27` — мапа колонок будувалася там інакше, ніж на основному, і
-/// адресація розійшлася. Ця реалізація лише **готує запит** і віддає його
-/// тому самому <see cref="PatchCellsHandler"/>, яким пише людина.
+/// ⛔ There is no SQL of its own here and there must not be. The directive forbids a second
+/// path of writing to cells outright, and the reason is named: the second path is what produced
+/// `A7-27` — the column map was built there differently than on the main one, and
+/// addressing diverged. This implementation only **prepares the request** and hands it to
+/// the same <see cref="PatchCellsHandler"/> that a human writes through.
 ///
-/// ⚠ Комірки з правкою людини відсіюються ДО виклику, а не після: обробник не
-/// знає про походження попереднього значення, і питати його про це означало б
-/// навчити основний шлях правилам інтеграції.
+/// ⚠ Cells with a human edit are filtered out BEFORE the call, not after: the handler
+/// does not know the origin of the previous value, and asking it about that would mean
+/// teaching the main path the integration's rules.
 ///
-/// ⛔ Наявний рядок адресується ЙОГО поточною версією, <c>null</c> — лише
-/// рядок, якого ще немає (R-B2: <c>null</c> = «створити»). Доти тут стояв
-/// <c>null</c> завжди, і запис у НАЯВНИЙ рядок — фіксовані рядки заводяться
-/// при відкритті періоду, а будь-який другий прогін пише туди ж — падав
-/// <c>ECR-ROW-0409</c> «рядки з такими ключами вже існують» на весь прогін.
+/// ⛔ An existing row is addressed by ITS current version, <c>null</c> — only a
+/// row that does not exist yet (R-B2: <c>null</c> = "create"). Until then <c>null</c>
+/// was always used here, and a write to an EXISTING row — fixed rows are created
+/// when a period is opened, and any second run writes to the same ones — failed with
+/// <c>ECR-ROW-0409</c> "rows with such keys already exist" for the whole run.
 ///
-/// ⚠ Рядок змінили між читанням версії і записом (<c>ECR-CELL-0409</c>) —
-/// обмежений повтор: перечитати стан і спробувати знову, не більше
-/// <see cref="MaxAttempts"/> разів. Після цього комірки повертаються в
-/// <see cref="IntegrationWriteResult.WriteConflicts"/> — і задача кладе їх у
-/// журнал покриття статусом <c>SkippedWriteConflict</c>, а не валить прогін
-/// винятком (<c>D-118</c>: «зібрано, але не записано» — не мовчки, але й не
-/// аварія). ⛔ Не в <see cref="IntegrationWriteResult.KeptManual"/>: людина
-/// комірку не правила, і журнал писав би «має правку людини» неправду.
+/// ⚠ The row was changed between reading the version and writing (<c>ECR-CELL-0409</c>) —
+/// a bounded retry: re-read the state and try again, at most
+/// <see cref="MaxAttempts"/> times. After that the cells are returned in
+/// <see cref="IntegrationWriteResult.WriteConflicts"/> — and the job puts them into the
+/// coverage log with the status <c>SkippedWriteConflict</c>, rather than failing the run
+/// with an exception (<c>D-118</c>: "collected but not written" — not silently, but not
+/// a crash either). ⛔ Not into <see cref="IntegrationWriteResult.KeptManual"/>: a human
+/// did not edit the cell, and the log would state a falsehood "has a human edit".
 ///
-/// ⚠ Незмінні значення відсіюються тут, до обробника (ідемпотентність
-/// повторного прогону). Обробник сам не дає рядка аудиту на незмінне
-/// значення (`U-22`), але комірку однаково ПИШЕ: версія рядка, «дотик»
-/// документа і задача перерахунку — на кожен прогін, у якому нічого не
-/// змінилося.
+/// ⚠ Unchanged values are filtered out here, before the handler (idempotence of
+/// a repeated run). The handler itself does not produce an audit row for an unchanged
+/// value (`U-22`), but still WRITES the cell: the row version, the document "touch"
+/// and the recalculation job — on every run in which nothing
+/// changed.
 /// </remarks>
 public sealed class IntegrationCellPatcher(
     EcrDbContext db,
@@ -60,26 +60,26 @@ public sealed class IntegrationCellPatcher(
     IAccessDecisionService access,
     ICurrentUser currentUser,
 
-    // ⛔ PRMG: ціль Lookup-колонки може бути ГРУПОЮ типів дозволів; порівняння цілі - лише через `LookupTargetMatcher`.
-    // `null` (прямий конструктор у тестах) - груп немає.
+    // ⛔ PRMG: the target of a Lookup column can be a GROUP of permit types; comparing the target — only via `LookupTargetMatcher`.
+    // `null` (a direct constructor in tests) — there are no groups.
     Application.Permits.Groups.ILookupTargetResolver? groups = null,
 
-    // ⛔ D-462 (Q-17 разом зі збором): з увімкненим `Collection:MonthColumnRouting` значення й журнал колонки з чужим
-    // власником лежать в екземплярі-ВЛАСНИКУ. `null` (прямий конструктор у тестах) — маршрутизації немає.
+    // ⛔ D-462 (Q-17 together with collection): with <c>Collection:MonthColumnRouting</c> enabled, the values and the log of a column with a foreign
+    // owner live in the OWNER instance. `null` (a direct constructor in tests) — no routing.
     IMonthColumnRouter? monthRouter = null,
 
-    // ✎ recalc-window (рішення 9-A, план «вікно проєкту» §6 п. 8): чинний стан місяця ДЛЯ ДОКУМЕНТА (правило шаблону,
-    // вікно, виняток документа) — той самий, яким гейтить обробник запису. `null` (прямий конструктор у тестах) —
-    // збережений стан періоду проєкту, як доти.
+    // ✎ recalc-window (decision 9-A, "project window" plan §6 item 8): the effective month state FOR THE DOCUMENT (template rule,
+    // window, document exception) — the same one the write handler gates on. `null` (a direct constructor in tests) —
+    // the saved project period state, as before.
     IPeriodStore? periods = null) : ICellPatcher
 {
-    /// <summary>Скільки разів пробувати запис, якщо рядок змінили між читанням і записом.</summary>
+    /// <summary>How many times to try a write if the row was changed between reading and writing.</summary>
     public const int MaxAttempts = 3;
 
     /// <inheritdoc />
     /// <remarks>
-    /// ✎ D-118 / D-603 (рішення власника 18.12): поштучний запис — це <see cref="ApplyIntegrationBatchAsync"/> з одним
-    /// екземпляром (з одним — рівно поштучні читання, що й доти); відмова, як і доти, — виняток.
+    /// ✎ D-118 / D-603 (owner decision 18.12): a one-at-a-time write is <see cref="ApplyIntegrationBatchAsync"/> with a single
+    /// instance (with one — exactly the same one-at-a-time reads as before); a refusal, as before, is an exception.
     /// </remarks>
     public async Task<IntegrationWriteResult> ApplyIntegrationAsync(
         long documentId,
@@ -109,10 +109,10 @@ public sealed class IntegrationCellPatcher(
 
     /// <inheritdoc />
     /// <remarks>
-    /// ⛔ Той самий план (<see cref="PlanAsync"/>), той самий відсів правок людини, той самий обробник
-    /// (<see cref="PatchCellsHandler.HandleManyAsync"/> — пакетний режим ЄДИНОГО шляху запису) і той самий обмежений
-    /// повтор на гонці за рядок — лише на багато екземплярів за раз: читання плану — пакетом на виклик (рядки, позначки,
-    /// чинні значення, рішення доступу), запис — одна транзакція обробника на пакет.
+    /// ⛔ The same plan (<see cref="PlanAsync"/>), the same filtering of human edits, the same handler
+    /// (<see cref="PatchCellsHandler.HandleManyAsync"/> — the batch mode of the SINGLE write path) and the same bounded
+    /// retry on a row race — only for many instances at once: plan reads are batched per call (rows, marks,
+    /// effective values, access decisions), the write is one handler transaction per batch.
     /// </remarks>
     public async Task<IReadOnlyList<IntegrationBatchOutcome>> ApplyIntegrationBatchAsync(
         IReadOnlyList<IntegrationInstanceWrite> writes, CancellationToken ct)
@@ -144,21 +144,21 @@ public sealed class IntegrationCellPatcher(
 
     /// <inheritdoc />
     /// <remarks>
-    /// ⛔ Той самий шлях, що й <see cref="ApplyIntegrationAsync"/> (HR-15): той
-    /// самий план, той самий відсів правок людини (<see cref="KeepManual"/>),
-    /// той самий обробник і повтор. Відмінностей дві, і обидві — від того, що
-    /// батч тут несе РІЗНІ події, а обробник відхиляє батч цілком:
+    /// ⛔ The same path as <see cref="ApplyIntegrationAsync"/> (HR-15): the
+    /// same plan, the same filtering of human edits (<see cref="KeepManual"/>),
+    /// the same handler and retry. There are two differences, and both stem from the fact that
+    /// the batch here carries DIFFERENT events and the handler rejects a batch as a whole:
     /// <list type="bullet">
-    /// <item>значення, якого колонка не прийме (вид, тип, запис не з довідника
-    /// колонки), відсіюється ДО обробника в <see cref="IntegrationWriteResult.Rejected"/>
-    /// (<see cref="RejectedValuesAsync"/>) — інакше одна зіпсована подія
-    /// зупиняла б запис усіх;</item>
-    /// <item>рядок, який створили між читанням обробника і вставкою
-    /// (<c>UQ_TableRow_Key</c> → <c>ECR-ROW-0409</c> <c>rowKeyExists</c>), — теж
-    /// гонка, яку знімає перечитування (<see cref="IsCreatedMeanwhile"/>).</item>
+    /// <item>a value the column will not accept (kind, type, a record not from the column's
+    /// registry) is filtered out BEFORE the handler into <see cref="IntegrationWriteResult.Rejected"/>
+    /// (<see cref="RejectedValuesAsync"/>) — otherwise a single corrupted event
+    /// would stop the write of all;</item>
+    /// <item>a row created between the handler's read and the insert
+    /// (<c>UQ_TableRow_Key</c> → <c>ECR-ROW-0409</c> <c>rowKeyExists</c>) is also
+    /// a race, removed by re-reading (<see cref="IsCreatedMeanwhile"/>).</item>
     /// </list>
     /// </remarks>
-    /// <exception cref="ArgumentException">Ключ рядка не проходить <see cref="RowKey.Pattern"/>.</exception>
+    /// <exception cref="ArgumentException">The row key does not match <see cref="RowKey.Pattern"/>.</exception>
     public async Task<IntegrationWriteResult> ApplyIntegrationRowsAsync(
         long documentId,
         long tableInstanceId,
@@ -168,9 +168,9 @@ public sealed class IntegrationCellPatcher(
     {
         ArgumentNullException.ThrowIfNull(rows);
 
-        // ⚠ Невалідний ключ — помилка викликача (`IntegrationRowUpsert.EventRowKey`
-        // такого не дає), а не дані: обробник упав би на ньому лише під час
-        // вставки, і разом із ним — увесь батч.
+        // ⚠ An invalid key is a caller error (`IntegrationRowUpsert.EventRowKey`
+        // does not produce one), not data: the handler would fail on it only during
+        // the insert, and with it the entire batch.
         var invalid = rows.Where(r => !RowKey.TryCreate(r.RowKey, out _)).Select(r => r.RowKey).ToList();
         if (invalid.Count > 0)
         {
@@ -197,22 +197,22 @@ public sealed class IntegrationCellPatcher(
         return target.Written!;
     }
 
-    /// <summary>Одне значення для запису — спільна форма обох методів порту.</summary>
-    /// <param name="RowKey">Рядок-адресат.</param>
-    /// <param name="ColumnDefId">Колонка-адресат.</param>
-    /// <param name="Value">Значення так, як його прийме <see cref="CellValueReader.Read"/>.</param>
-    /// <param name="Kind">Вид значення — лише для рядків (<see cref="ApplyIntegrationRowsAsync"/>).</param>
+    /// <summary>One value to write — the shared shape of both port methods.</summary>
+    /// <param name="RowKey">Target row.</param>
+    /// <param name="ColumnDefId">Target column.</param>
+    /// <param name="Value">The value as <see cref="CellValueReader.Read"/> will accept it.</param>
+    /// <param name="Kind">Value kind — only for rows (<see cref="ApplyIntegrationRowsAsync"/>).</param>
     private sealed record PlannedCell(string RowKey, int ColumnDefId, object? Value, IntegrationValueKind? Kind = null)
     {
-        /// <summary>✎ D-603: «ручне» вирішує лише позначка заміни, не журнал (<see cref="IntegrationCellValue.Governed"/>).</summary>
+        /// <summary>✎ D-603: "manual" is decided only by the override mark, not the log (<see cref="IntegrationCellValue.Governed"/>).</summary>
         public bool Governed { get; init; }
     }
 
-    /// <summary>Запис рядків документа (<see cref="ApplyIntegrationRowsAsync"/>), а не комірок збору.</summary>
-    /// <param name="DocumentId">Документ — для меж періоду в перевірці чинності запису довідника.</param>
+    /// <summary>Writing document rows (<see cref="ApplyIntegrationRowsAsync"/>), not collection cells.</summary>
+    /// <param name="DocumentId">Document — for the period bounds in the check of registry entry validity.</param>
     private sealed record RowsOf(long DocumentId);
 
-    /// <summary>Екземпляр, у який пише виклик, і все, що про нього з'ясовано.</summary>
+    /// <summary>The instance the call writes to, and everything found out about it.</summary>
     private sealed class Target(long tableInstanceId, PeriodKey periodKey, IReadOnlyList<PlannedCell> cells, RowsOf? rowsOf)
     {
         public long TableInstanceId { get; } = tableInstanceId;
@@ -221,7 +221,7 @@ public sealed class IntegrationCellPatcher(
 
         public IReadOnlyList<PlannedCell> Cells { get; } = cells;
 
-        /// <summary>Рядки документа (<see cref="ApplyIntegrationRowsAsync"/>); <c>null</c> — комірки збору.</summary>
+        /// <summary>Document rows (<see cref="ApplyIntegrationRowsAsync"/>); <c>null</c> — collection cells.</summary>
         public RowsOf? RowsOf { get; } = rowsOf;
 
         public long DocumentId { get; set; }
@@ -232,7 +232,7 @@ public sealed class IntegrationCellPatcher(
 
         public Routing? Routing { get; set; }
 
-        /// <summary>Рядки екземпляра за ПОТОЧНОЮ спробою.</summary>
+        /// <summary>Instance rows for the CURRENT attempt.</summary>
         public Dictionary<string, RowState> Existing { get; set; } = [];
 
         public WritePlan? Plan { get; set; }
@@ -245,10 +245,10 @@ public sealed class IntegrationCellPatcher(
     }
 
     /// <summary>
-    /// Спільне ядро запису: план за поточним станом, обробник, обмежений повтор — для одного екземпляра або пакета.
+    /// The shared write core: a plan from the current state, the handler, a bounded retry — for one instance or a batch.
     /// </summary>
-    /// <param name="targets">Екземпляри з непорожніми значеннями.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="targets">Instances with non-empty values.</param>
+    /// <param name="ct">Cancellation token.</param>
     private async Task WriteAsync(List<Target> targets, CancellationToken ct)
     {
         if (targets.Count == 0)
@@ -264,10 +264,10 @@ public sealed class IntegrationCellPatcher(
             var writing = new List<Target>();
             IReadOnlyList<PatchCellsOutcome> outcomes;
 
-            // ✎ D-603/D-118: умови доступу зрізів — одні на спробу: відсів «потрібне підтвердження» в плані й рішення
-            // обробника питають про ті самі екземпляри (обидва — поза транзакцією запису; під блокуванням обробник читає
-            // своє заново). Нова спроба (гонка за рядок) — нові умови.
-            // Пряме конструювання в старих тестах передає access = null — тоді без повторного використання умов.
+            // ✎ D-603/D-118: slice access conditions are one per attempt: the "confirmation required" filtering in the plan and the handler's decisions
+            // ask about the same instances (both outside the write transaction; under the lock the handler reads
+            // its own anew). A new attempt (a row race) — new conditions.
+            // Direct construction in old tests passes access = null — then conditions are not reused.
             using (access?.ReuseSliceContexts())
             {
                 await PlanAsync(pending, ct).ConfigureAwait(false);
@@ -336,9 +336,9 @@ public sealed class IntegrationCellPatcher(
 
             if (anyRace)
             {
-                // ⚠ Відкинутий батч міг лишити в трекері контексту зміни, яких
-                // у базі вже немає (транзакцію запису відкочено), — наступна
-                // спроба не має їх дописувати.
+                // ⚠ A rejected batch may have left changes in the context tracker that
+                // are no longer in the database (the write transaction was rolled back) — the next
+                // attempt must not write them again.
                 db.ChangeTracker.Clear();
             }
 
@@ -351,14 +351,14 @@ public sealed class IntegrationCellPatcher(
     private static List<string>? ClosedOf(WritePlan plan) => plan.SkippedClosed.Count == 0 ? null : plan.SkippedClosed;
 
     /// <summary>
-    /// Екземпляр, його живі колонки й маршрутизація Q-17. Один екземпляр — ті самі два запити, що й доти; пакет —
-    /// по одному на пакет.
+    /// The instance, its live columns and Q-17 routing. One instance — the same two queries as before; a batch —
+    /// one per batch.
     /// </summary>
     /// <remarks>
-    /// ⚠ Коди колонок беруться з опису таблиці, а не з мапінгу: мапінг
-    /// зберігає `ColumnDefId`, а шлях запису адресує КОДОМ. Переклад робимо
-    /// тут і в межах ЦІЄЇ таблиці — саме звуження до таблиці й було
-    /// виправленням `A7-27`.
+    /// ⚠ Column codes are taken from the table description, not from the mapping: the mapping
+    /// stores `ColumnDefId`, while the write path addresses by CODE. We do the translation
+    /// here and within THIS table — narrowing to the table was exactly
+    /// the fix of `A7-27`.
     /// </remarks>
     private async Task ResolveTargetsAsync(List<Target> targets, CancellationToken ct)
     {
@@ -395,8 +395,8 @@ public sealed class IntegrationCellPatcher(
                 continue;
             }
 
-            // ⛔ RS (Q5): інтеграція пише лише в оригінал аркуша. Адресати (MaterializationTargets, SourceEventSyncJob)
-            // копій не містять; екземпляр копії тут — помилка викликача, і мовчки писати в копію не можна.
+            // ⛔ RS (Q5): the integration writes only to the sheet original. The targets (MaterializationTargets, SourceEventSyncJob)
+            // do not contain copies; a copy instance here is a caller error, and silently writing to a copy is not allowed.
             if (instance.SheetCopyId is not null)
             {
                 target.Failure = new InvalidOperationException(
@@ -435,7 +435,7 @@ public sealed class IntegrationCellPatcher(
         }
     }
 
-    /// <summary>Те, що піде в обробник за одну спробу, і те, що лишено.</summary>
+    /// <summary>What goes into the handler for one attempt, and what is left out.</summary>
     private sealed record WritePlan(
         List<PatchRow> Rows,
         List<string> Kept,
@@ -444,49 +444,49 @@ public sealed class IntegrationCellPatcher(
         List<string> Rejected,
         List<string> SkippedClosed);
 
-    /// <summary>Маршрутизація Q-17 таблиці: опис таблиці й документ місячного проєкту.</summary>
+    /// <summary>Q-17 routing of the table: the table description and the monthly project document.</summary>
     private sealed record Routing(TableDef Table, MonthRoutingDocument Document);
 
     /// <summary>
-    /// Рядок, якого не було, створили між читанням обробника і вставкою:
-    /// <c>UQ_TableRow_Key</c> не пускає дубль, і <c>RowStore</c> дає
-    /// <c>ECR-ROW-0409</c> <c>rowKeyExists</c> (однина — один новий рядок у батчі).
+    /// A row that did not exist was created between the handler's read and the insert:
+    /// <c>UQ_TableRow_Key</c> does not allow a duplicate, and <c>RowStore</c> yields
+    /// <c>ECR-ROW-0409</c> <c>rowKeyExists</c> (singular — one new row in the batch).
     /// </summary>
     /// <remarks>
-    /// ⛔ RC15: і для комірок збору. Раніше повтор тут був лише для рядків подій; дві задачі матеріалізації,
-    /// що одночасно створюють той самий динамічний рядок (`SRC_GEN1`), програвша падала винятком без запису.
-    /// Повтор безпечний: <c>PlanAsync</c> перечитує рядки і пише в НАЯВНИЙ (версія), а не створює.
+    /// ⛔ RC15: for collection cells too. Previously the retry here was only for event rows; two materialization jobs
+    /// that simultaneously create the same dynamic row (`SRC_GEN1`) — the loser failed with an exception without writing.
+    /// The retry is safe: <c>PlanAsync</c> re-reads rows and writes to the EXISTING one (version) rather than creating.
     /// </remarks>
     private static bool IsCreatedMeanwhile(EcrException ex)
         => string.Equals(ex.ErrorCode, ErrorCodes.RowDuplicate, StringComparison.Ordinal)
            && ex.Details?.GetValueOrDefault("messageKey") is "err.ECR-ROW-0409.rowKeyExists";
 
     /// <summary>
-    /// Чи це гонка за рядок, яку знімає перечитування: версію змінили
-    /// (<c>ECR-CELL-0409</c>) або рядок, якого не було, щойно створили
-    /// (<c>ECR-ROW-0409</c> «ключі вже існують»).
+    /// Whether this is a row race removed by re-reading: the version was changed
+    /// (<c>ECR-CELL-0409</c>) or a row that did not exist was just created
+    /// (<c>ECR-ROW-0409</c> "keys already exist").
     /// </summary>
     private static bool IsRowRace(EcrException ex)
         => string.Equals(ex.ErrorCode, ErrorCodes.CellConflict, StringComparison.Ordinal)
            || (string.Equals(ex.ErrorCode, ErrorCodes.RowDuplicate, StringComparison.Ordinal)
                && ex.Details?.GetValueOrDefault("messageKey") is "err.ECR-ROW-0409.rowKeysExist");
 
-    /// <summary>Будує батч кожного екземпляра за ПОТОЧНИМ станом таблиці.</summary>
+    /// <summary>Builds the batch of each instance from the CURRENT table state.</summary>
     /// <remarks>
-    /// ⛔ Порядок читань — частина правила <c>D-118</c>, а не стиль. Спершу
-    /// ВЕРСІЇ рядків, потім правки людини, потім значення. Людина, що встигла
-    /// до читання версій, видна в журналі; людина, що встигла після, змінила
-    /// версію рядка, і обробник відхилить батч (<c>ECR-CELL-0409</c>) — а
-    /// повтор уже побачить її правку. Навпаки (журнал, потім версії) лишало б
-    /// вікно, у якому правку людини мовчки затирає інтеграція.
+    /// ⛔ The order of reads is part of the <c>D-118</c> rule, not style. First
+    /// row VERSIONS, then human edits, then values. A human who got in
+    /// before the version read is visible in the log; a human who got in after changed the
+    /// row version, and the handler will reject the batch (<c>ECR-CELL-0409</c>) — and the
+    /// retry will already see their edit. The reverse (log, then versions) would leave
+    /// a window in which the integration silently overwrites a human edit.
     /// <para>
-    /// ✎ D-603 (пакет): той самий порядок для всього пакета — кожне читання (рядки, позначки, значення, рішення доступу)
-    /// одне на пакет; відмова плану одного екземпляра — його наслідок, а не пакета.
+    /// ✎ D-603 (batch): the same order for the whole batch — each read (rows, marks, values, access decisions)
+    /// is one per batch; a plan refusal for one instance is its own consequence, not the batch's.
     /// </para>
     /// </remarks>
     private async Task PlanAsync(List<Target> targets, CancellationToken ct)
     {
-        // 1. Версії рядків.
+        // 1. Row versions.
         if (targets.Count == 1)
         {
             var only = targets[0];
@@ -508,8 +508,8 @@ public sealed class IntegrationCellPatcher(
             }
         }
 
-        // 2. Правки людини (журнал) — лише екземплярам, де є комірки не під прив'язкою PI.
-        // ✎ D-603: батч лише з комірок під прив'язкою PI журнал правок не читає зовсім — він їм не суддя.
+        // 2. Human edits (log) — only for instances that have cells not under a PI binding.
+        // ✎ D-603: a batch of only PI-bound cells does not read the edit log at all — it is not their judge.
         var manual = new Dictionary<Target, HashSet<string>>();
         foreach (var target in targets)
         {
@@ -522,7 +522,7 @@ public sealed class IntegrationCellPatcher(
                 .ConfigureAwait(false);
         }
 
-        // 3. Позначки ручного значення (D-603) — один запит на період пакета.
+        // 3. Manual value marks (D-603) — one query per batch period.
         var overridden = await OverriddenCellsAsync([.. targets.Where(t => t.Pending)], ct).ConfigureAwait(false);
 
         var candidates = new Dictionary<Target, List<(PlannedCell Cell, ColumnDef Column)>>();
@@ -535,7 +535,7 @@ public sealed class IntegrationCellPatcher(
             kept[target] = keptOfTarget;
         }
 
-        // 4. Чинні значення: без маршрутизації — одним читанням на пакет; з нею — логічний зріз екземпляра.
+        // 4. Effective values: without routing — one read per batch; with it — the instance's logical slice.
         var current = await CurrentValuesAsync([.. targets.Where(t => t.Pending && t.Routing is null)], candidates, ct)
             .ConfigureAwait(false);
 
@@ -550,7 +550,7 @@ public sealed class IntegrationCellPatcher(
                     ? current
                     : await LogicalValuesAsync(target.TableInstanceId, target.PeriodKey, ct).ConfigureAwait(false);
 
-                // ⚠ D-462: очищення (Value = null) рядка, якого ще немає, — не запис: створювати рядок заради порожнечі не можна.
+                // ⚠ D-462: clearing (Value = null) a row that does not exist yet is not a write: a row must not be created for the sake of emptiness.
                 var changed = candidates[target]
                     .Where(c => target.Existing.TryGetValue(c.Cell.RowKey, out var row)
                         ? !Unchanged(c.Cell, c.Column, row.Id, target.PeriodKey, values)
@@ -582,7 +582,7 @@ public sealed class IntegrationCellPatcher(
             }).ConfigureAwait(false);
         }
 
-        // 5. Підтвердження людини (ФВ-2.16) — двома пакетними рішеннями служби доступу.
+        // 5. Human confirmation (FV-2.16) — two batch decisions of the access service.
         var awaitingOf = await AwaitingConfirmationAsync([.. targets.Where(t => t.Pending)], changedOf, ct).ConfigureAwait(false);
 
         foreach (var target in targets.Where(t => t.Pending))
@@ -605,9 +605,9 @@ public sealed class IntegrationCellPatcher(
                     continue;
                 }
 
-                // ⚠ Наявний рядок — з його версією (оновлення), відсутній — `null`
-                // (створення, R-B2): рядок-адресат описаний у шаблоні, і його
-                // поява — не конфлікт.
+                // ⚠ An existing row — with its version (update), a missing one — `null`
+                // (create, R-B2): the target row is described in the template, and its
+                // appearance is not a conflict.
                 rows.Add(new PatchRow(group.Key, BaseVersion: row?.RowVersion, patchCells));
                 applied += patchCells.Count;
             }
@@ -622,7 +622,7 @@ public sealed class IntegrationCellPatcher(
         }
     }
 
-    /// <summary>Крок плану одного екземпляра: відмова — наслідок екземпляра (поштучний виклик її кидає далі).</summary>
+    /// <summary>A plan step for one instance: a refusal is the instance's consequence (the one-at-a-time call rethrows it).</summary>
     private static async Task PlanStepAsync(Target target, Func<Task> step)
     {
         if (!target.Pending)
@@ -641,20 +641,20 @@ public sealed class IntegrationCellPatcher(
     }
 
     /// <summary>
-    /// D-462 (Q-17, варіант A рішення власника продукту): змінені комірки колонок, чий власник — інший і ЗАКРИТИЙ
-    /// період (якір року): <c>rowKey:columnCode@periodKey</c>.
+    /// D-462 (Q-17, option A of the product owner's decision): changed cells of columns whose owner is another and CLOSED
+    /// period (the year anchor): <c>rowKey:columnCode@periodKey</c>.
     /// </summary>
     /// <remarks>
-    /// ⛔ Обробник запису відхиляє батч ЦІЛКОМ, якщо хоч одна комірка лягає в закритий період власника, — і
-    /// матеріалізація відкритого місяця падала через одну колонку закритого якоря. Тепер такі комірки знімаються з
-    /// батча до обробника (решта пишеться), а задача кладе подію в журнал покриття. Значень у переліку немає.
+    /// ⛔ The write handler rejects the WHOLE batch if even one cell lands in the owner's closed period, and
+    /// materialization of an open month failed because of one column of the closed anchor. Now such cells are removed from
+    /// the batch before the handler (the rest is written), and the job puts the event into the coverage log. There are no values in the list.
     /// <para>
-    /// ✎ recalc-window (рішення 9-A, план «вікно проєкту» §6 п. 8): «закритий» — за ПРАВИЛОМ ШАБЛОНУ документа
-    /// (<see cref="IPeriodStore.FindPeriodStatesAsync"/>: чинний стан на годиннику, вікно шаблону в проєкті, виняток
-    /// «місяць відкрито для документа»), а не за збереженим <c>doc.Period.State</c> проєкту. Доти: шаблон із власним
-    /// (вужчим) правилом уже закрив місяць, а стан проєкту ще <c>Grace</c> — комірки лишались у батчі, обробник запису
-    /// відхиляв його цілком, і матеріалізація відкритого місяця падала; і навпаки — місяць, відкритий для документа
-    /// винятком, знімався з батча, хоч обробник його прийняв би. Запит — один, як і доти.
+    /// ✎ recalc-window (decision 9-A, "project window" plan §6 item 8): "closed" — by the DOCUMENT TEMPLATE RULE
+    /// (<see cref="IPeriodStore.FindPeriodStatesAsync"/>: the effective state on the clock, the template window in the project, the exception
+    /// "month opened for the document"), not by the saved project <c>doc.Period.State</c>. Until then: a template with its own
+    /// (narrower) rule had already closed the month while the project state was still <c>Grace</c> — cells stayed in the batch, the write handler
+    /// rejected it entirely, and materialization of an open month failed; and vice versa — a month opened for the document
+    /// by an exception was removed from the batch although the handler would have accepted it. A single query, as before.
     /// </para>
     /// </remarks>
     private async Task<List<string>> ClosedOwnersAsync(
@@ -702,23 +702,23 @@ public sealed class IntegrationCellPatcher(
     }
 
     /// <summary>
-    /// Змінені значення рядків, яких колонка не прийме: <c>rowKey:columnCode</c>.
+    /// Changed row values the column will not accept: <c>rowKey:columnCode</c>.
     /// </summary>
     /// <remarks>
-    /// ⛔ Запис довідника має належати довіднику КОЛОНКИ і бути в обігу — ті
-    /// самі умови, якими обробник відхиляє батч (<c>C7</c>, <c>ECR-CELL-4223</c>:
-    /// чужий, відсутній, видалений, вимкнений, нечинний на останній день
-    /// періоду), і та сама проєкція (<see cref="RegistryStore.FindEntryStandingsAsync"/>).
-    /// Правила не підміняються: обробник перевірить ще раз; тут відсіюється
-    /// лише те, на чому він відхилив би ВЕСЬ батч подій через одну.
+    /// ⛔ A registry record must belong to the registry of the COLUMN and be in circulation — the same
+    /// conditions by which the handler rejects the batch (<c>C7</c>, <c>ECR-CELL-4223</c>:
+    /// foreign, missing, deleted, disabled, not effective on the last day of the
+    /// period), and the same projection (<see cref="RegistryStore.FindEntryStandingsAsync"/>).
+    /// The rules are not substituted: the handler will check again; here only that which it would use
+    /// to reject the WHOLE event batch because of one is filtered out.
     ///
-    /// ⚠ Лише змінені значення: те саме, що вже стоїть у комірці, обробник
-    /// пропускає без перевірки (<c>C7</c>), а до нього воно й не доходить.
+    /// ⚠ Only changed values: the same as what already stands in the cell, the handler
+    /// skips without checking (<c>C7</c>), and it does not reach it anyway.
     ///
-    /// ⚠ Вид значення й тип колонки: <see cref="IntegrationValueKind.Lookup"/> —
-    /// лише в колонку <c>Lookup</c> і навпаки (Id запису й число однаково цілі,
-    /// і в числовій колонці Id записався б мовчки); решту розбирає
-    /// <see cref="CellValueReader.Read"/> — той самий розбір, що в обробнику.
+    /// ⚠ Value kind and column type: <see cref="IntegrationValueKind.Lookup"/> —
+    /// only into a <c>Lookup</c> column and vice versa (a record Id and a number are both integers alike,
+    /// and an Id would be silently written into a numeric column); the rest is parsed by
+    /// <see cref="CellValueReader.Read"/> — the same parsing as in the handler.
     /// </remarks>
     private async Task<HashSet<string>> RejectedValuesAsync(
         long documentId,
@@ -757,12 +757,12 @@ public sealed class IntegrationCellPatcher(
                 .ConfigureAwait(false))
             .ToDictionary(s => s.Id);
 
-        // Дата чинності — останній день періоду: D-158, як в обробнику, пікері й OrphanScanner.
+        // The effective date is the last day of the period: D-158, as in the handler, the picker and OrphanScanner.
         var bounds = await new PeriodStore(db)
             .FindPeriodBoundsAsync(documentId, periodKey.Value, ct)
             .ConfigureAwait(false);
 
-        // PRMG: знімок груп оновлюється лише при незбігу реєстру (Land - недосяжно).
+        // PRMG: the group snapshot is refreshed only on a registry mismatch (Land — unreachable).
         await Application.Permits.Groups.LookupTargetMatcher.EnsureFreshOnMismatchAsync(
             groups,
             lookups.Where(l => standings.ContainsKey(l.EntryId)).Select(l => (l.RegistryDefId, standings[l.EntryId].RegistryDefId)),
@@ -770,8 +770,8 @@ public sealed class IntegrationCellPatcher(
 
         foreach (var (address, entryId, registryDefId) in lookups)
         {
-            // ⚠ Без профілю (null): Deny реєстру запису тут не відсіюється - запис від імені інтеграції; обробник
-            // PatchCells перевіряє ще раз із профілем виконавця (S18).
+            // ⚠ Without a profile (null): the registry Deny is not filtered out here — a write on behalf of the integration; the PatchCells
+            // handler checks again with the executor's profile (S18).
             if (!standings.TryGetValue(entryId, out var standing)
                 || !Application.Permits.Groups.LookupTargetMatcher.Belongs(groups, null, registryDefId, standing.RegistryDefId)
                 || standing.IsDeleted
@@ -785,7 +785,7 @@ public sealed class IntegrationCellPatcher(
         return rejected;
     }
 
-    /// <summary>Чи розбере колонка значення (<see cref="CellValueReader.Read"/>).</summary>
+    /// <summary>Whether the column will parse the value (<see cref="CellValueReader.Read"/>).</summary>
     private static bool Readable(PlannedCell cell, ColumnDef column)
     {
         try
@@ -800,18 +800,18 @@ public sealed class IntegrationCellPatcher(
     }
 
     /// <summary>
-    /// Відсів того, що лишається за людиною (<c>D-118</c>): повертає кандидатів
-    /// на запис, а лишене дописує в <paramref name="kept"/> (<c>rowKey:columnCode</c>).
+    /// Filtering out what stays with the human (<c>D-118</c>): returns the candidates
+    /// for writing, and appends what is kept to <paramref name="kept"/> (<c>rowKey:columnCode</c>).
     /// </summary>
-    /// <param name="cells">Значення для запису.</param>
-    /// <param name="columnById">Живі колонки таблиці.</param>
-    /// <param name="manual">Комірки з останньою правкою людини (<see cref="ManualCellsAsync"/>).</param>
-    /// <param name="kept">Лишене за людиною.</param>
-    /// <param name="overridden">✎ D-603: комірки з позначкою ручного значення (<see cref="OverriddenCellsAsync"/>).</param>
+    /// <param name="cells">Values to write.</param>
+    /// <param name="columnById">Live columns of the table.</param>
+    /// <param name="manual">Cells with the last human edit (<see cref="ManualCellsAsync"/>).</param>
+    /// <param name="kept">Kept for the human.</param>
+    /// <param name="overridden">✎ D-603: cells with a manual value mark (<see cref="OverriddenCellsAsync"/>).</param>
     /// <remarks>
-    /// ⛔ Один помічник на обидва методи порту — і комірки збору, і рядки
-    /// подій. Два відсіви одного правила розійшлися б так само, як розійшлася
-    /// адресація двох шляхів запису (<c>A7-27</c>).
+    /// ⛔ One helper for both port methods — both collection cells and event
+    /// rows. Two filters of one rule would diverge just as the
+    /// addressing of the two write paths diverged (<c>A7-27</c>).
     /// </remarks>
     private static List<(PlannedCell Cell, ColumnDef Column)> KeepManual(
         IReadOnlyList<PlannedCell> cells,
@@ -826,23 +826,23 @@ public sealed class IntegrationCellPatcher(
         {
             if (!columnById.TryGetValue(cell.ColumnDefId, out var column))
             {
-                // Колонки немає серед живих колонок цієї таблиці. Мапінги
-                // чужих таблиць сюди вже не доходять (задача звужує їх до
-                // таблиці екземпляра, суміжне D16-03), тож лишається
-                // видалена колонка — помилка конфігурації, і мовчати про
-                // неї не можна, але й падати посеред перенесення теж.
+                // The column is not among the live columns of this table. Mappings
+                // of other tables no longer reach here (the job narrows them to the
+                // table of the instance, adjacent D16-03), so what remains is
+                // a deleted column — a configuration error, and it must not be
+                // passed over silently, but must not crash in the middle of the transfer either.
                 kept.Add($"{cell.RowKey}:columnDef={cell.ColumnDefId}");
                 continue;
             }
 
-            // ⛔ Комірки, що їх правила людина, не чіпаємо (`D-118`). Ознака —
-            // походження останньої зміни в журналі комірок: `UserEdit` (сітка)
-            // і `Import` (книга Excel, D2-01) означають свідоме рішення, і
-            // інтеграція не має права його стерти.
+            // ⛔ Cells edited by a human are not touched (`D-118`). The sign is
+            // the origin of the last change in the cell log: `UserEdit` (grid)
+            // and `Import` (Excel workbook, D2-01) mean a deliberate decision, and
+            // the integration has no right to erase it.
             //
-            // ✎ D-603: комірку під прив'язкою PI (`Governed`) судить ЛИШЕ позначка ручного значення
-            // (`doc.CellFormulaOverride`): журнал тут бреше — людина, що стерла ручне значення, лишає останній
-            // запис людським, і PI не повернувся б ніколи.
+            // ✎ D-603: a cell under a PI binding (`Governed`) is judged ONLY by the manual value mark
+            // (`doc.CellFormulaOverride`): the log lies here — a human who erased the manual value leaves the last
+            // entry human, and PI would never return.
             var address = $"{cell.RowKey}:{column.Code}";
             if (cell.Governed ? overridden.Contains(address) : manual.Contains(address))
             {
@@ -850,10 +850,10 @@ public sealed class IntegrationCellPatcher(
                 continue;
             }
 
-            // ⛔ Z2-01: число межі (згортка, конверсія, точка події) — обчислене, а не введене: до `Scale`
-            // колонки (не більше 16) ДО відсіву незмінних і до обробника (<see cref="IntegrationValueScale"/>).
-            // Інакше колонка зі `Scale = 3` відхиляла `1.3333333333333333` (`ValidateValue` п. 7), обробник —
-            // увесь батч таблиці, а порівняння з чинним значенням бачило б «зміну» на кожному прогоні.
+            // ⛔ Z2-01: a boundary number (fold, conversion, event point) is calculated, not entered: rounded to the column's `Scale`
+            // (at most 16) BEFORE the filtering of unchanged values and before the handler (<see cref="IntegrationValueScale"/>).
+            // Otherwise a column with `Scale = 3` rejected `1.3333333333333333` (`ValidateValue` item 7), the handler — the
+            // whole table batch, and comparing with the effective value would see a "change" on every run.
             candidates.Add((cell.Value is null ? cell : cell with { Value = IntegrationValueScale.ToColumn(cell.Value, column) }, column));
         }
 
@@ -861,14 +861,14 @@ public sealed class IntegrationCellPatcher(
     }
 
     /// <summary>
-    /// ✎ D-603: комірки під прив'язкою PI (<see cref="PlannedCell.Governed"/>) з позначкою ручного значення
-    /// (<c>doc.CellFormulaOverride</c>, будь-якого виду): <c>rowKey:columnCode</c> кожного екземпляра.
+    /// ✎ D-603: cells under a PI binding (<see cref="PlannedCell.Governed"/>) with a manual value mark
+    /// (<c>doc.CellFormulaOverride</c>, of any kind): <c>rowKey:columnCode</c> of each instance.
     /// </summary>
     /// <remarks>
-    /// ⚠ Читається ПІСЛЯ версій рядків (порядок <see cref="PlanAsync"/>): позначку, поставлену після читання, супроводжує
-    /// запис людини в рядок — версія змінилася, обробник відхилить батч, повтор побачить позначку. Нуль запитів, якщо
-    /// керованих комірок немає або їхніх рядків ще немає (позначка без рядка неможлива). Пошук — за PK
-    /// <c>(PeriodKey, TableRowId, ColumnDefId)</c>; пакет — один запит на період.
+    /// ⚠ Read AFTER the row versions (the order of <see cref="PlanAsync"/>): a mark set after the read is accompanied by
+    /// a human write to the row — the version changed, the handler will reject the batch, the retry will see the mark. Zero queries if
+    /// there are no governed cells or their rows do not exist yet (a mark without a row is impossible). Lookup is by PK
+    /// <c>(PeriodKey, TableRowId, ColumnDefId)</c>; a batch — one query per period.
     /// </remarks>
     private async Task<Dictionary<Target, HashSet<string>>> OverriddenCellsAsync(List<Target> targets, CancellationToken ct)
     {
@@ -913,25 +913,25 @@ public sealed class IntegrationCellPatcher(
     }
 
     /// <summary>
-    /// Комірки, запис у які правило періоду дозволяє лише з підтвердженням
-    /// людини (<c>ФВ-2.16</c>, <c>AllowWithConfirmation</c>): <c>rowKey:columnCode</c> кожного екземпляра.
+    /// Cells into which the period rule allows writing only with human
+    /// confirmation (<c>FV-2.16</c>, <c>AllowWithConfirmation</c>): <c>rowKey:columnCode</c> of each instance.
     /// </summary>
     /// <remarks>
-    /// ⛔ Підтвердження — дія людини, а інтеграція підтверджувати не може і не
-    /// повинна: запис у таку комірку від технічного запису означав би
-    /// автоматичне підтвердження, якого ніхто не давав. Тому такі комірки НЕ
-    /// пишуться, а повертаються окремим переліком — задача кладе їх у журнал
-    /// покриття (<c>D-118</c>: «зібрано, але не записано» — не мовчки).
+    /// ⛔ Confirmation is a human action, and the integration cannot and must not
+    /// confirm: a write into such a cell from a technical write would mean
+    /// an automatic confirmation that nobody gave. So such cells are NOT
+    /// written, but returned as a separate list — the job puts them into the coverage
+    /// log (<c>D-118</c>: "collected but not written" — not silently).
     ///
-    /// ⚠ Питаємо ту саму службу доступу з тим самим профілем, яким рішення
-    /// ухвалить обробник запису, — не повторюємо правила тут. Решту відмов
-    /// (закритий період, поданий аркуш, обчислювана колонка) дає обробник, як
-    /// і доти: тут відсіюється лише те, що обробник ДОЗВОЛИВ би без
-    /// підтвердження, якого не було.
+    /// ⚠ We ask the same access service with the same profile with which the write handler
+    /// will make its decision — we do not repeat the rules here. The remaining refusals
+    /// (closed period, submitted sheet, calculated column) are given by the handler, as
+    /// before: here only what the handler WOULD have allowed without
+    /// a confirmation that was not given is filtered out.
     ///
-    /// ⚠ Нуль запитів, коли писати нічого: сторож області мапінгів
-    /// (<c>MaterializeMappingScopeTests</c>) ганяє патчер без служб доступу.
-    /// ✎ D-603 (пакет): один екземпляр — поштучні рішення, як і доти; кілька — два пакетні рішення на виклик.
+    /// ⚠ Zero queries when there is nothing to write: the mapping scope guard
+    /// (<c>MaterializeMappingScopeTests</c>) runs the patcher without access services.
+    /// ✎ D-603 (batch): one instance — one-at-a-time decisions, as before; several — two batch decisions per call.
     /// </remarks>
     private async Task<Dictionary<Target, HashSet<string>>> AwaitingConfirmationAsync(
         List<Target> targets,
@@ -1046,7 +1046,7 @@ public sealed class IntegrationCellPatcher(
         return result;
     }
 
-    /// <summary>Чинні значення комірок-кандидатів у наявних рядках — одним читанням на виклик.</summary>
+    /// <summary>Effective values of candidate cells in existing rows — one read per call.</summary>
     private async Task<IReadOnlyDictionary<CellAddress, CellValueData>> CurrentValuesAsync(
         List<Target> targets,
         Dictionary<Target, List<(PlannedCell Cell, ColumnDef Column)>> candidates,
@@ -1065,11 +1065,11 @@ public sealed class IntegrationCellPatcher(
     }
 
     /// <summary>
-    /// Чи застосовна до таблиці маршрутизація Q-17 (<c>Collection:MonthColumnRouting</c>, таблиця
-    /// <c>MonthsInColumns</c>, документ місячного проєкту).
+    /// Whether Q-17 routing applies to the table (<c>Collection:MonthColumnRouting</c>, table
+    /// <c>MonthsInColumns</c>, monthly project document).
     /// </summary>
     /// <remarks>
-    /// ⚠ Прапор вимкнено — жодного звернення до бази (як і решта споживачів роутера).
+    /// ⚠ The flag is off — no database access at all (like the rest of the router's consumers).
     /// </remarks>
     private async Task<Routing?> RoutingAsync(long documentId, int tableDefId, CancellationToken ct)
     {
@@ -1091,13 +1091,13 @@ public sealed class IntegrationCellPatcher(
     }
 
     /// <summary>
-    /// Чинні значення таблиці так, як їх бачить людина: ЛОГІЧНИЙ зріз (Q-17) — введені комірки колонок із чужим
-    /// власником узято з екземпляра-власника, на ідентифікаторах рядків екземпляра запиту (D-462).
+    /// Effective table values as a human sees them: the LOGICAL slice (Q-17) — entered cells of columns with a foreign
+    /// owner are taken from the owner instance, on the row identifiers of the request instance (D-462).
     /// </summary>
     /// <remarks>
-    /// ⛔ Фізичне читання за адресами екземпляра запиту (<see cref="CurrentValuesAsync"/>) для такої колонки не
-    /// бачить нічого — і незмінне значення щопрогону «змінювалося»: запис, «дотик» рядка і перерахунок на
-    /// кожен збір. Зріз читає <c>MonthRoutedCellStore</c> тим самим правилом, що й сітка.
+    /// ⛔ A physical read by the request instance addresses (<see cref="CurrentValuesAsync"/>) sees
+    /// nothing for such a column — and an unchanged value "changed" on every run: a write, a row "touch" and a recalculation on
+    /// every collection. The slice is read by <c>MonthRoutedCellStore</c> with the same rule as the grid.
     /// </remarks>
     private async Task<IReadOnlyDictionary<CellAddress, CellValueData>> LogicalValuesAsync(
         long tableInstanceId, PeriodKey periodKey, CancellationToken ct)
@@ -1113,14 +1113,14 @@ public sealed class IntegrationCellPatcher(
         return values;
     }
 
-    /// <summary>Чи збіглося б записане значення з чинним.</summary>
+    /// <summary>Whether the written value would match the effective one.</summary>
     /// <remarks>
-    /// ⚠ Порівняння — тим самим критерієм, яким обробник вирішує «зміни не
-    /// було» для журналу (`U-22`): значення, розібране за колонкою
-    /// (<see cref="CellValueReader.Read"/>), дорівнює збереженому як запис,
-    /// включно з <c>IsCalculated</c> і <c>IsEmpty</c>. Значення, яке колонка не
-    /// приймає, — «змінене»: відмову з причиною має дати обробник, а не
-    /// мовчазний пропуск тут.
+    /// ⚠ The comparison uses the same criterion by which the handler decides "there was no
+    /// change" for the log (`U-22`): the value parsed per the column
+    /// (<see cref="CellValueReader.Read"/>) equals the stored one as a record,
+    /// including <c>IsCalculated</c> and <c>IsEmpty</c>. A value the column does not
+    /// accept is "changed": the refusal with a reason must come from the handler, not from a
+    /// silent skip here.
     /// </remarks>
     private static bool Unchanged(
         PlannedCell cell,
@@ -1131,7 +1131,7 @@ public sealed class IntegrationCellPatcher(
     {
         var found = current.TryGetValue(new CellAddress(periodKey, rowId, column.Id), out var stored);
 
-        // ⚠ D-462: очищення — «незмінне», якщо комірки немає або вона вже порожня (інакше щопрогону запис і перерахунок).
+        // ⚠ D-462: clearing is "unchanged" if there is no cell or it is already empty (otherwise a write and recalculation on every run).
         if (cell.Value is null)
         {
             return !found || stored!.IsEmpty;
@@ -1153,16 +1153,16 @@ public sealed class IntegrationCellPatcher(
     }
 
     /// <summary>
-    /// Текст запиту «комірки, останню зміну яких зробила людина» — бойовий, його ж міряє тест.
+    /// The text of the "cells whose last change was made by a human" query is production, and the test measures it as well.
     /// </summary>
     /// <remarks>
-    /// ⛔ R5-Q1-01: <c>c.DocumentId = @document</c> — провідна колонка <c>IX_CellChange_Cell
-    /// (DocumentId, TableRowId, ColumnDefId, ChangedAt DESC)</c>. Без неї жоден індекс
-    /// <c>aud.CellChange</c> не давав seek (PK — <c>(ChangedAt, Id)</c>, партиції за <c>ChangedAt</c>),
-    /// і запит сканував УВЕСЬ журнал аудиту системи на кожен запис інтеграції, кожну спробу повтору
-    /// й кожну комірку поштучного фолбеку. Семантика та сама: журнал рядка екземпляра завжди
-    /// належить документу екземпляра, а з'єднання з <c>r.Id</c> і раніше відкидало аудит
-    /// видалених/перестворених рядків.
+    /// ⛔ R5-Q1-01: <c>c.DocumentId = @document</c> — the leading column of <c>IX_CellChange_Cell
+    /// (DocumentId, TableRowId, ColumnDefId, ChangedAt DESC)</c>. Without it no index of
+    /// <c>aud.CellChange</c> gave a seek (the PK is <c>(ChangedAt, Id)</c>, partitions by <c>ChangedAt</c>),
+    /// and the query scanned the ENTIRE system audit log for every integration write, every retry attempt
+    /// and every cell of the one-at-a-time fallback. The semantics are the same: the log of an instance row always
+    /// belongs to the instance's document, and the join with <c>r.Id</c> already discarded the audit of
+    /// deleted/recreated rows.
     /// </remarks>
     public const string ManualCellsSql = $"""
         WITH last_change AS (
@@ -1183,12 +1183,12 @@ public sealed class IntegrationCellPatcher(
         """;
 
     /// <summary>
-    /// Те саме для таблиці з маршрутизацією Q-17 (D-462): журнал комірок УСІХ екземплярів цієї таблиці документа
-    /// в році періоду — правка людини колонки з чужим власником лежить на фізичній адресі власника.
+    /// The same for a table with Q-17 routing (D-462): the cell log of ALL instances of this document table
+    /// in the period's year — a human edit of a column with a foreign owner lies at the owner's physical address.
     /// </summary>
     /// <remarks>
-    /// ⚠ Остання зміна (рядок, колонка) — серед усіх екземплярів року: у колонки один власник, а фізичні копії
-    /// в інших екземплярах (дані до ввімкнення маршрутизації) старші за його записи.
+    /// ⚠ The last change (row, column) — among all instances of the year: a column has one owner, and the physical copies
+    /// in other instances (data from before routing was enabled) are older than its writes.
     /// </remarks>
     public const string ManualCellsRoutedSql = $"""
         WITH last_change AS (
@@ -1211,7 +1211,7 @@ public sealed class IntegrationCellPatcher(
          WHERE lc.rn = 1 AND lc.Origin IN ({CellChangeOrigins.HumanOriginsSql});
         """;
 
-    /// <summary>Комірки таблиці з маршрутизацією Q-17, останню зміну яких зробила людина (D-462).</summary>
+    /// <summary>Cells of a table with Q-17 routing whose last change was made by a human (D-462).</summary>
     private Task<HashSet<string>> ManualCellsRoutedAsync(
         long documentId, int tableDefId, PeriodKey periodKey, CancellationToken ct)
         => ReadManualAsync(
@@ -1225,19 +1225,19 @@ public sealed class IntegrationCellPatcher(
             },
             ct);
 
-    /// <summary>Комірки, останню зміну яких зробила людина.</summary>
-    /// <param name="documentId">Документ екземпляра — провідна колонка індексу журналу (R5-Q1-01).</param>
-    /// <param name="tableInstanceId">Екземпляр таблиці.</param>
-    /// <param name="periodKey">Період.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <summary>Cells whose last change was made by a human.</summary>
+    /// <param name="documentId">The instance's document — the leading column of the log index (R5-Q1-01).</param>
+    /// <param name="tableInstanceId">Table instance.</param>
+    /// <param name="periodKey">Period.</param>
+    /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⚠ Сирий запит, а не LINQ: <c>aud.CellChange</c> — незмінний журнал, і
-    /// він навмисно НЕ є сутністю EF. Дати йому <c>DbSet</c> означало б
-    /// відкрити можливість писати в нього з коду застосунку, а «незмінний
-    /// журнал» тримається саме на тому, що такої можливості немає (B01 §6.4).
+    /// ⚠ A raw query, not LINQ: <c>aud.CellChange</c> is an immutable log, and
+    /// it is deliberately NOT an EF entity. Giving it a <c>DbSet</c> would mean
+    /// opening up the possibility of writing to it from application code, and an "immutable
+    /// log" holds exactly on there being no such possibility (B01 §6.4).
     ///
-    /// ⚠ Береться ОСТАННЯ зміна кожної комірки, а не будь-яка: комірку могли
-    /// спершу заповнити руками, а потім свідомо віддати інтеграції.
+    /// ⚠ The LAST change of each cell is taken, not any: a cell could
+    /// first be filled by hand and then deliberately handed over to the integration.
     /// </remarks>
     private Task<HashSet<string>> ManualCellsAsync(
         long documentId, long tableInstanceId, PeriodKey periodKey, CancellationToken ct)
@@ -1251,8 +1251,8 @@ public sealed class IntegrationCellPatcher(
             },
             ct);
 
-    /// <summary>Виконує запит «правки людини» власним з'єднанням: <c>rowKey:columnCode</c>.</summary>
-    /// <remarks>⚠ Одне місце відкриття з'єднання на обидва запити (сторож <c>OutboundConnectionPolicyTests</c>).</remarks>
+    /// <summary>Executes the "human edits" query on its own connection: <c>rowKey:columnCode</c>.</summary>
+    /// <remarks>⚠ One place for opening the connection for both queries (guard <c>OutboundConnectionPolicyTests</c>).</remarks>
     private async Task<HashSet<string>> ReadManualAsync(
         string sql, Action<Microsoft.Data.SqlClient.SqlParameterCollection> bind, CancellationToken ct)
     {
@@ -1278,7 +1278,7 @@ public sealed class IntegrationCellPatcher(
     }
 }
 
-/// <summary>Журнал покриття збору поверх <c>itg.CollectionCoverage</c>.</summary>
+/// <summary>Collection coverage log on top of <c>itg.CollectionCoverage</c>.</summary>
 public sealed class CoverageJournal(EcrDbContext db, IClock clock) : ICoverageJournal
 {
     /// <inheritdoc />

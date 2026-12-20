@@ -14,27 +14,27 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Ecr.Infrastructure.Integration;
 
 /// <summary>
-/// Доставка сповіщень поштою (<c>D-124</c>, <c>D-263</c>).
+/// Notification delivery by email (<c>D-124</c>, <c>D-263</c>).
 /// </summary>
 /// <remarks>
-/// ⛔ Пароль із конфігурації процесу береться **лише за іменем секрету** через
-/// <see cref="ISecretProvider"/> (`ФВ-6.11`); пароль з адмін-налаштувань лежить у базі ЗАШИФРОВАНИМ
-/// (DataProtection) і розшифровується тут, у момент відправки, ніколи не повертаючись в API.
+/// ⛔ The password from the process configuration is taken **only by secret name** via
+/// <see cref="ISecretProvider"/> (`FV-6.11`); the password from admin settings is stored in the database ENCRYPTED
+/// (DataProtection) and is decrypted here, at send time, never returning to the API.
 ///
-/// ⚠ Ефективні налаштування: УВІМКНЕНІ й повні налаштування з БД (<c>sys_ecr.SmtpSettings</c>)
-/// мають пріоритет над конфігурацією процесу (<c>Smtp:*</c>, залишається запасним шляхом).
-/// Результат кешується на <see cref="CacheTtl"/>; <see cref="Invalidate"/> (після PUT) скидає кеш.
-/// Недоступна БД — не привід мовчки слати «з нічого»: падаємо на конфігурацію, а кеш на цей збій
-/// не ставимо.
+/// ⚠ Effective settings: ENABLED and complete settings from the DB (<c>sys_ecr.SmtpSettings</c>)
+/// take precedence over the process configuration (<c>Smtp:*</c>, which remains the fallback path).
+/// The result is cached for <see cref="CacheTtl"/>; <see cref="Invalidate"/> (after PUT) resets the cache.
+/// An unavailable DB is not a reason to silently send "from nothing": we fall back to configuration, and do not
+/// cache this failure.
 ///
-/// ⚠ Без заданих `Host` і `From` відправник **не вважається налаштованим** і черга
-/// накопичує далі. Це не помилка конфігурації, а нормальний стан контуру, де
-/// пошту ще не підключили; задача каже про це вголос у зведенні, і події не
-/// позначаються невдалими.
+/// ⚠ Without `Host` and `From` set, the sender is **not considered configured** and the queue
+/// keeps accumulating. This is not a configuration error but a normal state of an environment where
+/// mail has not been connected yet; the job says so out loud in the digest, and events are not
+/// marked failed.
 ///
-/// ⚠ Збій відправки **не втрачає** повідомлення: виняток іде нагору, задача
-/// рахує спробу і лишає запис у черзі (`ФВ-12.4a` — три спроби, далі `Failed`).
-/// Проковтнути його тут означало б «надіслано» для листа, якого немає.
+/// ⚠ A send failure does **not lose** the message: the exception goes up, the job
+/// counts the attempt and leaves the record in the queue (`FV-12.4a` — three attempts, then `Failed`).
+/// Swallowing it here would mean "sent" for an email that does not exist.
 /// </remarks>
 public sealed class SmtpNotificationSender(
     IConfiguration configuration,
@@ -44,16 +44,16 @@ public sealed class SmtpNotificationSender(
     TimeProvider? time = null,
     ISmtpEndpointPolicy? endpointPolicy = null) : INotificationSender, ISmtpSettingsCache
 {
-    /// <summary>Скільки діє знімок ефективних налаштувань.</summary>
+    /// <summary>How long the effective settings snapshot is valid.</summary>
     public static readonly TimeSpan CacheTtl = TimeSpan.FromSeconds(30);
 
-    /// <summary>Порт за замовчуванням: submission із STARTTLS.</summary>
+    /// <summary>Default port: submission with STARTTLS.</summary>
     private const int DefaultPort = 587;
 
-    /// <summary>Скільки чекати на сервер, перш ніж вважати спробу невдалою.</summary>
+    /// <summary>How long to wait for the server before considering the attempt failed.</summary>
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
 
-    /// <summary>Запас жорсткої межі понад дедлайн.</summary>
+    /// <summary>Margin of the hard bound beyond the deadline.</summary>
     private static readonly TimeSpan HardStopGrace = TimeSpan.FromSeconds(5);
 
     private readonly ISecretProvider _secrets = secrets;
@@ -68,12 +68,12 @@ public sealed class SmtpNotificationSender(
     /// <inheritdoc />
     public bool IsConfigured => Current().IsConfigured;
 
-    /// <summary>Скільки разів налаштування читалися з БД — для тестів кешу.</summary>
+    /// <summary>How many times the settings were read from the DB — for cache tests.</summary>
     public int DatabaseReads { get; private set; }
 
     /// <summary>
-    /// Загальний дедлайн однієї відправки (з'єднання, рукостискання, передача). За замовчуванням — той
-    /// самий <see cref="Timeout"/>, на який розраховують черга й задачі; тести задають коротший.
+    /// The overall deadline of one send (connection, handshake, transfer). By default — the same
+    /// <see cref="Timeout"/> that the queue and jobs rely on; tests set a shorter one.
     /// </summary>
     public TimeSpan SendDeadline { get; init; } = Timeout;
 
@@ -105,8 +105,8 @@ public sealed class SmtpNotificationSender(
             throw new InvalidOperationException("No recipients determined.");
         }
 
-        // ⛔ S4 (ент6): політика напрямку діє на КОЖНЕ відправлення (і пробу, і чергу; БД і запасний Smtp:*):
-        // старі збережені значення з нестандартним портом чи loopback-хостом тут не проходять.
+        // ⛔ S4 (ent6): the direction policy applies to EVERY send (both a probe and the queue; the DB and the fallback Smtp:*):
+        // old stored values with a non-standard port or a loopback host do not pass here.
         if (!_endpointPolicy.IsPortAllowed(settings.Port)
             || !await _endpointPolicy.IsHostAllowedAsync(settings.Host!, SmtpEndpointStrictness.IsStrict, ct).ConfigureAwait(false))
         {
@@ -129,12 +129,12 @@ public sealed class SmtpNotificationSender(
 
         using var client = CreateClient(settings);
 
-        // ⛔ R5-E1/E1-01: `SmtpClient.Timeout` діє ЛИШЕ на синхронний `Send`; `SendMailAsync` без власного
-        // дедлайну чекає мовчазний сервер (неявний TLS на 465, напіввідкрите з'єднання) безстроково — і
-        // разом з ним `PeriodStateJob` під `DisallowConcurrentExecution`/applock: переходи періодів стоять.
-        // Тож дедлайн — зведеним токеном (скасування закриває з'єднання) плюс жорстка межа `WaitAsync` на
-        // випадок, якщо транспорт скасування не почує. Спрацювання — `TimeoutException`: звичайна
-        // відмова спроби (рядок `Failed`/лічильник черги), а не зупинка застосунку.
+        // ⛔ R5-E1/E1-01: `SmtpClient.Timeout` applies ONLY to the synchronous `Send`; `SendMailAsync` without its own
+        // deadline waits for a silent server (implicit TLS on 465, a half-open connection) indefinitely — and
+        // with it `PeriodStateJob` under `DisallowConcurrentExecution`/applock: period transitions stand still.
+        // So the deadline is a combined token (cancellation closes the connection) plus a hard `WaitAsync` bound in
+        // case the transport does not hear the cancellation. When it fires — a `TimeoutException`: an ordinary
+        // attempt failure (a `Failed` row / queue counter), not an application stop.
         try
         {
             await SendWithDeadlineAsync(token => client.SendMailAsync(message, token), SendDeadline, ct)
@@ -142,9 +142,9 @@ public sealed class SmtpNotificationSender(
         }
         catch (SmtpFailedRecipientException failure)
         {
-            // ⛔ J1-03: частину адресатів сервер відхилив на RCPT, але DATA пішла решті —
-            // `SmtpClient` кидає ПІСЛЯ відправки. Звичайний збій тут означав би повтор усім
-            // (до MaxAttempts копій тим, хто лист уже отримав). Відмова ВСІМ — як і була.
+            // ⛔ J1-03: some recipients were rejected by the server at RCPT, but DATA went to the rest —
+            // `SmtpClient` throws AFTER sending. An ordinary failure here would mean a retry to all
+            // (up to MaxAttempts copies for those who already received the email). A refusal for ALL — as it was.
             if (AsPartialDelivery(failure, message.To.Count) is { } partial)
             {
                 throw partial;
@@ -155,15 +155,15 @@ public sealed class SmtpNotificationSender(
     }
 
     /// <summary>
-    /// Чи відмова адресатів — ЧАСТКОВА доставка (сервер прийняв лист хоча б для одного).
+    /// Whether the recipient refusal is a PARTIAL delivery (the server accepted the email for at least one).
     /// </summary>
-    /// <param name="failure">Відмова <see cref="SmtpClient"/>.</param>
-    /// <param name="recipientCount">Скільки адресатів мав лист.</param>
-    /// <returns>Виняток часткової доставки; <c>null</c> — відхилено всіх (лист не пішов).</returns>
+    /// <param name="failure">The <see cref="SmtpClient"/> failure.</param>
+    /// <param name="recipientCount">How many recipients the email had.</param>
+    /// <returns>A partial delivery exception; <c>null</c> — all rejected (the email did not go).</returns>
     /// <remarks>
-    /// ⚠ <see cref="SmtpClient"/> кидає ДО DATA лише тоді, коли відхилено ВСІХ адресатів; інакше —
-    /// після відправки: <see cref="SmtpFailedRecipientException"/> для однієї відхиленої адреси,
-    /// <see cref="SmtpFailedRecipientsException"/> для кількох.
+    /// ⚠ <see cref="SmtpClient"/> throws BEFORE DATA only when ALL recipients are rejected; otherwise —
+    /// after sending: <see cref="SmtpFailedRecipientException"/> for one rejected address,
+    /// <see cref="SmtpFailedRecipientsException"/> for several.
     /// </remarks>
     internal static NotificationPartiallyDeliveredException? AsPartialDelivery(
         SmtpFailedRecipientException failure, int recipientCount)
@@ -178,12 +178,12 @@ public sealed class SmtpNotificationSender(
     }
 
     /// <summary>
-    /// Виконує <paramref name="send"/> не довше за <paramref name="deadline"/>; перевищення —
-    /// <see cref="TimeoutException"/>, скасування <paramref name="ct"/> — <see cref="OperationCanceledException"/>.
+    /// Runs <paramref name="send"/> for no longer than <paramref name="deadline"/>; exceeding it —
+    /// <see cref="TimeoutException"/>, cancellation of <paramref name="ct"/> — <see cref="OperationCanceledException"/>.
     /// </summary>
-    /// <param name="send">Відправка, що приймає зведений токен.</param>
-    /// <param name="deadline">Дедлайн.</param>
-    /// <param name="ct">Токен зупинки.</param>
+    /// <param name="send">The send accepting the combined token.</param>
+    /// <param name="deadline">Deadline.</param>
+    /// <param name="ct">Stop token.</param>
     internal static async Task SendWithDeadlineAsync(
         Func<CancellationToken, Task> send, TimeSpan deadline, CancellationToken ct)
     {
@@ -196,14 +196,14 @@ public sealed class SmtpNotificationSender(
 
         try
         {
-            // Запас понад дедлайн: спершу хай спрацює м'яке скасування (воно закриває з'єднання).
+            // Margin beyond the deadline: first let the soft cancellation fire (it closes the connection).
             await sending.WaitAsync(deadline + HardStopGrace, ct).ConfigureAwait(false);
         }
         catch (Exception error) when (!ct.IsCancellationRequested
                                        && error is OperationCanceledException or TimeoutException)
         {
-            // OCE — спрацював зведений токен; TimeoutException — жорстка межа: транспорт скасування не
-            // почув, задачу покидаємо (клієнт закриється `using`), але її виняток не лишається неспостереженим.
+            // OCE — the combined token fired; TimeoutException — the hard bound: the transport did not hear
+            // the cancellation, we abandon the task (the client is closed by `using`), but its exception does not stay unobserved.
             Observe(sending);
             throw new TimeoutException(
                 string.Create(CultureInfo.InvariantCulture, $"SMTP: the server did not respond within {deadline.TotalSeconds:0.#} s."),
@@ -219,20 +219,20 @@ public sealed class SmtpNotificationSender(
             TaskScheduler.Default);
 
     /// <summary>
-    /// Клієнт під ефективні налаштування. ⛔ S2 (ent6): без логіна — лише анонімна відправка. Інтегрована
-    /// автентифікація (<c>UseDefaultCredentials</c>, NTLM-дані облікового запису служби) НЕ підтримується:
-    /// з адмін-налаштувань вона відправила б дані служби на довільний хост. Те саме для запасного <c>Smtp:*</c>.
+    /// A client for the effective settings. ⛔ S2 (ent6): without a login — only anonymous sending. Integrated
+    /// authentication (<c>UseDefaultCredentials</c>, NTLM data of the service account) is NOT supported:
+    /// from admin settings it would send the service's data to an arbitrary host. The same for the fallback <c>Smtp:*</c>.
     /// </summary>
     private SmtpClient CreateClient(Effective settings)
         => BuildClient(
             settings.Host, settings.Port, settings.StartTls, settings.User, () => settings.PasswordOf(this));
 
-    /// <summary>Збирає клієнта; відкрито для тесту стану облікових даних (без мережі).</summary>
-    /// <param name="host">Хост.</param>
-    /// <param name="port">Порт.</param>
-    /// <param name="startTls">Чи вмикати STARTTLS.</param>
-    /// <param name="user">Логін; порожній — анонімно.</param>
-    /// <param name="password">Пароль (читається лише за наявності логіна).</param>
+    /// <summary>Builds the client; open for testing the credentials state (without a network).</summary>
+    /// <param name="host">Host.</param>
+    /// <param name="port">Port.</param>
+    /// <param name="startTls">Whether to enable STARTTLS.</param>
+    /// <param name="user">Login; empty — anonymous.</param>
+    /// <param name="password">Password (read only if there is a login).</param>
     public static SmtpClient BuildClient(string? host, int port, bool startTls, string? user, Func<string> password)
     {
         ArgumentNullException.ThrowIfNull(password);
@@ -276,7 +276,7 @@ public sealed class SmtpNotificationSender(
         }
     }
 
-    /// <summary>Налаштування з БД; <c>null</c> — немає, вимкнені, неповні або БД недоступна.</summary>
+    /// <summary>Settings from the DB; <c>null</c> — none, disabled, incomplete, or the DB is unavailable.</summary>
     private Effective? TryReadDatabase(out bool failed)
     {
         failed = false;
@@ -301,7 +301,7 @@ public sealed class SmtpNotificationSender(
                     row.PasswordProtected, "database")
                 : null;
         }
-#pragma warning disable CA1031 // Недоступна БД не має валити «чи налаштовано»: падаємо на конфігурацію процесу.
+#pragma warning disable CA1031 // An unavailable DB must not break "is it configured": we fall back to the process configuration.
         catch (Exception)
 #pragma warning restore CA1031
         {
@@ -327,7 +327,7 @@ public sealed class SmtpNotificationSender(
         return string.IsNullOrWhiteSpace(raw) ? null : raw;
     }
 
-    /// <summary>Знімок налаштувань, за якими йде відправка.</summary>
+    /// <summary>A snapshot of the settings the send uses.</summary>
     private sealed record Effective(
         string? Host, int Port, bool StartTls, string? From, string? FromName, string? User, string? SecretName,
         byte[]? PasswordProtected, string Source)
@@ -338,14 +338,14 @@ public sealed class SmtpNotificationSender(
         {
             if (PasswordProtected is { Length: > 0 } blob)
             {
-                // ⚠ Без розшифровувача блоб прочитати нічим: це помилка збірки, а не «вхід без пароля».
+                // ⚠ Without a decryptor the blob cannot be read: this is an assembly error, not "login without a password".
                 return owner._protector?.Unprotect(blob)
                        ?? throw new InvalidOperationException("The SMTP password is stored but there is no decryptor.");
             }
 
-            // ⚠ Ім'я секрету, а не пароль. Порожній секрет — це помилка
-            // конфігурації, а не «вхід без пароля»: другий варіант мовчки
-            // перетворив би автентифіковану відправку на анонімну.
+            // ⚠ A secret name, not a password. An empty secret is a configuration
+            // error, not "login without a password": the second variant would silently
+            // turn an authenticated send into an anonymous one.
             var secretName = SecretName
                              ?? throw new InvalidOperationException(
                                  "ECR_Smtp__User is set but ECR_Smtp__SecretName is not.");
