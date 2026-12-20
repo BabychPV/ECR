@@ -363,7 +363,7 @@ function ScheduleForm({
           ml="auto"
           loading={busy}
           disabled={problem !== null || !lookbackValid || !dirty || blocked}
-          // ⛔ Sends exactly what is in the field: clamping is the server's job, and then
+          // ⛔ Sends exactly what is in the field: clamping is left to the server, and then
           // the stored value matches what the person saw.
           onClick={() =>
             onSave({
