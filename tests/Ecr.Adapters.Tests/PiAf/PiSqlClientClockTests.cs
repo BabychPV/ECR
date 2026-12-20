@@ -178,6 +178,22 @@ public sealed class PiSqlClientClockTests
         Assert.Equal(PiSqlClientTimestampZone.ClientLocal, new PiSqlClientOptions(null).TimestampZone);
     }
 
+    /// <summary>
+    /// ✎ fx-pisql-timezone-utc AC-2: типово сесія драйвера в UTC (<c>Time Zone=UTC</c> у рядку з'єднання), тож параметр
+    /// <c>?</c> іде UTC, а час результату — UTC без переведення поясом машини, хоч би який пояс у клієнта (тут FLE з DST).
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public void Типово_параметр_і_результат_UTC_без_зсуву_поясом_машини()
+    {
+        var clock = new PiSqlClientClock(new PiSqlClientOptions(null) { ClientZone = Kyiv });
+
+        Assert.Equal(Raw(11, 9, 19), clock.Parameter("from", Utc(11, 9, 19)).Value);
+        Assert.Equal(Raw(7, 1, 19), clock.ToClient(Utc(7, 1, 19)));
+        Assert.Equal((Utc(11, 9, 19), DateTimeKind.Utc), (clock.FromClient(Raw(11, 9, 19)), clock.FromClient(Raw(11, 9, 19)).Kind));
+        Assert.Equal(Utc(10, 25, 1), clock.FromClient(Raw(10, 25, 1))); // осіння неоднозначна година FLE — без вгадування
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     public void Неіснуюча_година_весни_не_ламає_читання()
