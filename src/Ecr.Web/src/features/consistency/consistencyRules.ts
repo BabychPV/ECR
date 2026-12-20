@@ -22,6 +22,12 @@ export const ConsistencyRuleCodes = [
   'CALC_ISSUE_WITHOUT_RUN',
   'OUTPUT_WITHOUT_BINDING',
   'BINDING_DEAD_COLUMN',
+  'CALC_DUPLICATE_CURRENT_RESULT',
+  'CALC_CURRENT_RUN_NOT_SUCCEEDED',
+  'CALC_UNMARKED_INPUT_CHANGE',
+  'CALC_PERIOD_MIXED_RUNS',
+  'CALC_ORPHAN_CURRENT_RESULT',
+  'CALC_DUPLICATE_SOURCE_ROW',
 ] as const;
 
 /** Код правила, відомий клієнтові. */
@@ -62,6 +68,18 @@ export function ruleLabel(code: string): string {
       return t('consistency.rule.OUTPUT_WITHOUT_BINDING');
     case 'BINDING_DEAD_COLUMN':
       return t('consistency.rule.BINDING_DEAD_COLUMN');
+    case 'CALC_DUPLICATE_CURRENT_RESULT': // hardcode-ok: server rule code
+      return t('consistency.rule.CALC_DUPLICATE_CURRENT_RESULT');
+    case 'CALC_CURRENT_RUN_NOT_SUCCEEDED': // hardcode-ok: server rule code
+      return t('consistency.rule.CALC_CURRENT_RUN_NOT_SUCCEEDED');
+    case 'CALC_UNMARKED_INPUT_CHANGE': // hardcode-ok: server rule code
+      return t('consistency.rule.CALC_UNMARKED_INPUT_CHANGE');
+    case 'CALC_PERIOD_MIXED_RUNS': // hardcode-ok: server rule code
+      return t('consistency.rule.CALC_PERIOD_MIXED_RUNS');
+    case 'CALC_ORPHAN_CURRENT_RESULT': // hardcode-ok: server rule code
+      return t('consistency.rule.CALC_ORPHAN_CURRENT_RESULT');
+    case 'CALC_DUPLICATE_SOURCE_ROW': // hardcode-ok: server rule code
+      return t('consistency.rule.CALC_DUPLICATE_SOURCE_ROW');
     default:
       return code;
   }

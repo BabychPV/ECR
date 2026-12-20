@@ -94,6 +94,18 @@ function render(key: string, params: Record<string, string>): string | null {
       return t('consistency.finding.OUTPUT_WITHOUT_BINDING', params);
     case 'consistency.finding.BINDING_DEAD_COLUMN':
       return t('consistency.finding.BINDING_DEAD_COLUMN', params);
+    case 'consistency.finding.CALC_DUPLICATE_CURRENT_RESULT':
+      return t('consistency.finding.CALC_DUPLICATE_CURRENT_RESULT', params);
+    case 'consistency.finding.CALC_CURRENT_RUN_NOT_SUCCEEDED':
+      return t('consistency.finding.CALC_CURRENT_RUN_NOT_SUCCEEDED', params);
+    case 'consistency.finding.CALC_UNMARKED_INPUT_CHANGE':
+      return t('consistency.finding.CALC_UNMARKED_INPUT_CHANGE', params);
+    case 'consistency.finding.CALC_PERIOD_MIXED_RUNS':
+      return t('consistency.finding.CALC_PERIOD_MIXED_RUNS', params);
+    case 'consistency.finding.CALC_ORPHAN_CURRENT_RESULT':
+      return t('consistency.finding.CALC_ORPHAN_CURRENT_RESULT', params);
+    case 'consistency.finding.CALC_DUPLICATE_SOURCE_ROW':
+      return t('consistency.finding.CALC_DUPLICATE_SOURCE_ROW', params);
     default:
       return null;
   }

@@ -111,8 +111,9 @@ public sealed class DataIntegrityInvariantsTests(SqlServerFixture sql)
 
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
-    public void Every_rule_has_a_read_only_section()
+    public void Every_rule_has_a_read_only_section_and_is_known_to_the_job()
     {
+        Assert.All(DataIntegrityInvariantChecks.Rules, r => Assert.Contains(r, ConsistencyCheckJob.KnownRules));
         foreach (var rule in DataIntegrityInvariantChecks.Rules)
         {
             var code = string.Join(
