@@ -1,25 +1,25 @@
 namespace Ecr.Application.Ports;
 
 /// <summary>
-/// Скидання кешу профілів доступу ПРОЦЕСУ без зміни штампа безпеки — для змін
-/// грантів, яких відбиток груп у ключі кешу не бачить (перенос версії шаблону).
+/// Reset of the access profile cache of the PROCESS without changing the security stamp — for changes of
+/// grants that the group fingerprint in the cache key does not see (moving a template version).
 /// </summary>
 /// <remarks>
-/// ⚠ Кеш процесний: інші інстанси додатку скидаються лише за TTL
-/// (<c>Cache:AccessProfileSlidingMinutes</c>, 60 хв).
+/// ⚠ The cache is per process: other application instances are reset only by TTL
+/// (<c>Cache:AccessProfileSlidingMinutes</c>, 60 min).
 /// </remarks>
 public interface IAccessProfileInvalidator
 {
-    /// <summary>Видаляє ВСІ записи профілю користувача — за будь-якого штампа й відбитку груп.</summary>
-    /// <param name="userId">Користувач.</param>
+    /// <summary>Removes ALL profile entries of a user — for any stamp and group fingerprint.</summary>
+    /// <param name="userId">User.</param>
     public void InvalidateUser(int userId);
 
-    /// <summary>Скидає весь кеш профілів (fail-closed).</summary>
+    /// <summary>Resets the whole profile cache (fail-closed).</summary>
     public void InvalidateAll();
 
     /// <summary>
-    /// Скидання не вдалося навіть повне: кеш переходить у fail-closed (профілі не читаються й
-    /// не кешуються), доки не пройде успішний <see cref="InvalidateAll"/>; метрика збою росте.
+    /// Even the full reset failed: the cache goes fail-closed (profiles are neither read nor
+    /// cached) until a successful <see cref="InvalidateAll"/>; the failure metric grows.
     /// </summary>
     public void MarkInvalidationFailed();
 }

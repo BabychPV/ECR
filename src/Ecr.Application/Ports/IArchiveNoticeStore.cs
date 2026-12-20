@@ -1,42 +1,42 @@
 namespace Ecr.Application.Ports;
 
-/// <summary>Вид листа про архів, для якого пам'ятається останнє надсилання.</summary>
+/// <summary>Kind of archive mail for which the last send is remembered.</summary>
 public enum ArchiveNoticeKind : byte
 {
-    /// <summary>«Вікно закрите, рік не готовий до архіву».</summary>
+    /// <summary>"Window closed, year not ready for the archive".</summary>
     NotReady = 1,
 }
 
-/// <summary>Останній надісланий лист виду: відбиток причин і момент.</summary>
-/// <param name="BlockersHash">SHA-256 переліку причин (<c>ArchiveReadinessMailNotifier.BlockersHash</c>).</param>
-/// <param name="SentAt">Коли поставлено в чергу (UTC).</param>
+/// <summary>Last mail of a kind sent: fingerprint of the blockers and the moment.</summary>
+/// <param name="BlockersHash">SHA-256 of the blockers list (<c>ArchiveReadinessMailNotifier.BlockersHash</c>).</param>
+/// <param name="SentAt">When queued (UTC).</param>
 public sealed record ArchiveNotice(byte[] BlockersHash, DateTime SentAt);
 
 /// <summary>
-/// ✎ project-window (етап 7, порція 2, P2): приборкання повторів листів про архів — <c>sys_ecr.ArchiveNotice</c> (поза моделлю EF,
+/// ✎ project-window (stage 7, portion 2, P2): throttling of repeated archive mails — <c>sys_ecr.ArchiveNotice</c> (outside the EF model,
 /// <c>08-system-tables.sql</c>).
 /// </summary>
 /// <remarks>
-/// ⛔ Читання й запис — сирим SQL у транзакції викликача (позначка архіву, <c>IUnitOfWork.ExecuteInTransactionAsync</c>), без
-/// власного коміту: відбиток причин і рядок черги листа комітяться разом або жоден. <c>arc.*</c> не чіпається.
+/// ⛔ Reads and writes use raw SQL in the caller's transaction (archive mark, <c>IUnitOfWork.ExecuteInTransactionAsync</c>), without
+/// its own commit: the blockers fingerprint and the mail queue row are committed together or not at all. <c>arc.*</c> is not touched.
 /// </remarks>
 public interface IArchiveNoticeStore
 {
-    /// <summary>Останній лист виду для проєкту (під <c>UPDLOCK, HOLDLOCK</c>: два прогони не надішлють двох листів); <c>null</c> — не було.</summary>
-    /// <param name="projectId">Проєкт.</param>
-    /// <param name="kind">Вид.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <summary>Last mail of a kind for a project (under <c>UPDLOCK, HOLDLOCK</c>: two runs will not send two mails); <c>null</c> = none yet.</summary>
+    /// <param name="projectId">Project.</param>
+    /// <param name="kind">Kind.</param>
+    /// <param name="ct">Cancellation.</param>
     public Task<ArchiveNotice?> FindAsync(int projectId, ArchiveNoticeKind kind, CancellationToken ct);
 
-    /// <summary>Запам'ятовує надісланий лист (вставка або заміна).</summary>
-    /// <param name="projectId">Проєкт.</param>
-    /// <param name="kind">Вид.</param>
-    /// <param name="notice">Відбиток і момент.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <summary>Remembers a sent mail (insert or replace).</summary>
+    /// <param name="projectId">Project.</param>
+    /// <param name="kind">Kind.</param>
+    /// <param name="notice">Fingerprint and moment.</param>
+    /// <param name="ct">Cancellation.</param>
     public Task SaveAsync(int projectId, ArchiveNoticeKind kind, ArchiveNotice notice, CancellationToken ct);
 
-    /// <summary>Забуває всі листи проєкту (проєкт заархівовано: наступна неготовність — знову з першого листа).</summary>
-    /// <param name="projectId">Проєкт.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <summary>Forgets all mails of a project (project archived: the next unreadiness starts again from the first mail).</summary>
+    /// <param name="projectId">Project.</param>
+    /// <param name="ct">Cancellation.</param>
     public Task ClearAsync(int projectId, CancellationToken ct);
 }

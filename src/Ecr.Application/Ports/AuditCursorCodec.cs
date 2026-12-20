@@ -4,23 +4,23 @@ using System.Text;
 namespace Ecr.Application.Ports;
 
 /// <summary>
-/// Формат курсора журналів аудиту: <c>v2|порядок|ticks|id|userId|ім'я</c> у base64 (ім'я — останнє, може містити <c>|</c>).
+/// Audit log cursor format: <c>v2|order|ticks|id|userId|name</c> in base64 (the name is last and may contain <c>|</c>).
 /// </summary>
 /// <remarks>
-/// ⛔ Курсор несе порядок: читач відхиляє курсор чужого порядку (<c>auditCursorSortMismatch</c>), а не читає мовчки.
-/// Живе в Application, бо його будує не лише читач (<c>SheetActivityQuery</c> передає читачу позицію після рядка
-/// іншого джерела). Зіпсований або старий (лише <c>Id</c> / <c>ticks:id</c>) курсор — <see langword="null"/> (початок).
+/// ⛔ The cursor carries the sort order: the reader rejects a cursor of a different order (<c>auditCursorSortMismatch</c>) instead of reading it silently.
+/// Lives in Application because it is built by more than the reader (<c>SheetActivityQuery</c> hands the reader the position after a row
+/// from another source). A corrupted or old cursor (only <c>Id</c> / <c>ticks:id</c>) is <see langword="null"/> (the start).
 /// </remarks>
 public static class AuditCursorCodec
 {
     private const string Prefix = "v2";
 
-    /// <summary>Кодує позицію.</summary>
-    /// <param name="sort">Порядок, у якому курсор виданий.</param>
-    /// <param name="at">Момент останнього рядка (UTC).</param>
-    /// <param name="id">Його <c>Id</c>.</param>
-    /// <param name="userId">Автор (0 — немає); потрібен порядкам «за користувачем».</param>
-    /// <param name="name">Ключ імені автора; <see langword="null"/> — порожній.</param>
+    /// <summary>Encodes a position.</summary>
+    /// <param name="sort">The order the cursor was issued for.</param>
+    /// <param name="at">Moment of the last row (UTC).</param>
+    /// <param name="id">Its <c>Id</c>.</param>
+    /// <param name="userId">Author (0 = none); needed by the "by user" orders.</param>
+    /// <param name="name">Author name key; <see langword="null"/> = empty.</param>
     public static string Encode(AuditSort sort, DateTime at, long id, int userId, string? name)
         => Convert.ToBase64String(Encoding.UTF8.GetBytes(string.Join(
             '|',
@@ -31,8 +31,8 @@ public static class AuditCursorCodec
             userId.ToString(CultureInfo.InvariantCulture),
             name ?? string.Empty)));
 
-    /// <summary>Розбирає курсор; <see langword="null"/> — порожній, зіпсований або старий формат.</summary>
-    /// <param name="cursor">Значення від клієнта.</param>
+    /// <summary>Parses a cursor; <see langword="null"/> = empty, corrupted or old format.</summary>
+    /// <param name="cursor">Value from the client.</param>
     public static (AuditSort Sort, DateTime At, long Id, int UserId, string Name)? TryDecode(string? cursor)
     {
         if (string.IsNullOrWhiteSpace(cursor))
