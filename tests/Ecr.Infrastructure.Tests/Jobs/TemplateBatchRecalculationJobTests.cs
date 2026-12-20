@@ -180,6 +180,81 @@ public sealed class TemplateBatchRecalculationJobTests
         Assert.Equal((150, 6, TimeSpan.FromMinutes(5), 1), (configured.Size, configured.Spread, configured.TimeBudget, configured.RetryAloneMax));
     }
 
+    /// <summary>
+    /// Review L #1412 (MED): on the DB queue every document scope carries THIS job's claim (the per-document job takes the
+    /// chain/park path), and a chain step of a document continues the BATCH row with the cursor: the next execution resumes
+    /// that document from its step payload, then goes on with the next documents.
+    /// </summary>
+    [Fact]
+    public async Task On_the_queue_a_document_step_continues_the_batch_row_with_a_cursor_and_the_documents_carry_the_claim()
+    {
+        var claim = new JobClaimToken("ITemplateBatchRecalculationJob~x", Guid.NewGuid());
+        var world = new World(new TemplateBatchOptions(), claim);
+        var stepTwo = JsonSerializer.Serialize(
+            new RecalculationRequest(7, 72, PeriodKey: null, TriggeredByUserId: null, FanOutParentJobId: Parent, Year: Year,
+                Nightly: true, ChainAfter: 202601), WebJson);
+        world.Steps[72] = new Queue<string>([stepTwo]);
+
+        var continued = await Assert.ThrowsAsync<JobContinuedException>(() =>
+            world.Job.ExecuteAsync(Batch(71, 72, 73) with { Split = false }, new Progress(), CancellationToken.None));
+
+        Assert.Equal(202601, continued.SettleThrough);
+        var cursor = JsonSerializer.Deserialize<TemplateBatchRecalculationRequest>(continued.PayloadJson, WebJson)!;
+        Assert.Equal((1, stepTwo), (cursor.Next, cursor.Step));
+        Assert.Equal([71L, 72L], world.Runs.Select(r => r.Request.DocumentId));
+        Assert.All(world.Runs, r => Assert.Equal(claim, r.Claim));
+        await world.Queue.Received(1).UnparkAsync(claim, Arg.Any<CancellationToken>());
+
+        // Next execution of the same row: document 72 resumes from its step (not from its request), then 73; 71 not again.
+        world.Runs.Clear();
+        await world.Job.ExecuteAsync(continued.PayloadJson, new Progress(), CancellationToken.None);
+
+        Assert.Equal([(72L, true), (73L, false)], world.Runs.Select(r => (r.Request.DocumentId, r.FromStep)));
+        Assert.Equal(202601, world.Runs.First().Request.ChainAfter);
+        Assert.Empty(world.Chunks);
+        Assert.Empty(world.Fallbacks);
+    }
+
+    /// <summary>Review L #1412 (LOW): on the queue the time budget continues THIS row with the cursor, not a new chunk.</summary>
+    [Fact]
+    public async Task On_the_queue_the_time_budget_continues_the_row_with_the_cursor_instead_of_a_new_chunk()
+    {
+        var world = new World(
+            new TemplateBatchOptions { TimeBudget = TimeSpan.FromMinutes(10) }, new JobClaimToken("batch", Guid.NewGuid()))
+        {
+            PerDocument = TimeSpan.FromMinutes(6),
+        };
+
+        var continued = await Assert.ThrowsAsync<JobContinuedException>(() =>
+            world.Job.ExecuteAsync(Batch(81, 82, 83, 84) with { Split = false }, new Progress(), CancellationToken.None));
+
+        var cursor = JsonSerializer.Deserialize<TemplateBatchRecalculationRequest>(continued.PayloadJson, WebJson)!;
+        Assert.Equal((2, (string?)null), (cursor.Next, cursor.Step));
+        Assert.Equal([81L, 82L], world.Runs.Select(r => r.Request.DocumentId));
+        Assert.Empty(world.Chunks);
+    }
+
+    /// <summary>
+    /// Work a document hands to "after its row settles" (purge outside the lock) reaches THIS job's after-settle list, which
+    /// JobWorker runs after it settles the batch row; the document scope stays alive until then.
+    /// </summary>
+    [Fact]
+    public async Task After_settle_work_of_a_document_runs_after_the_batch_row_settles()
+    {
+        var world = new World(new TemplateBatchOptions(), new JobClaimToken("batch", Guid.NewGuid()));
+        world.AfterSettle.Add(91);
+
+        await world.Job.ExecuteAsync(Batch(91, 92) with { Split = false }, new Progress(), CancellationToken.None);
+
+        Assert.Empty(world.AfterSettleRan);
+        foreach (var work in world.Lease.TakeAfterSettle())
+        {
+            await work(CancellationToken.None);
+        }
+
+        Assert.Equal([91L], world.AfterSettleRan);
+    }
+
     private static TemplateBatchRecalculationRequest Batch(params long[] documents)
         => new(
             7,
@@ -190,7 +265,7 @@ public sealed class TemplateBatchRecalculationJobTests
             documents,
             Parent);
 
-    private sealed record Run(RecalculationRequest Request, object Instance);
+    private sealed record Run(RecalculationRequest Request, object Instance, JobClaimToken? Claim = null, bool FromStep = false);
 
     private sealed record ChunkCall(string Target, TemplateBatchRecalculationRequest Request, int? CreatedBy);
 
@@ -199,7 +274,7 @@ public sealed class TemplateBatchRecalculationJobTests
     /// <summary>Queue and per-document job fakes around the real shell.</summary>
     private sealed class World
     {
-        public World(TemplateBatchOptions options)
+        public World(TemplateBatchOptions options, JobClaimToken? claim = null)
         {
             var scheduler = Substitute.For<IBackgroundJobScheduler>();
             scheduler.EnqueueCoalescedAsync<ITemplateBatchRecalculationJob>(
@@ -220,10 +295,32 @@ public sealed class TemplateBatchRecalculationJobTests
                 });
 
             var services = new ServiceCollection();
-            services.AddScoped<IRecalculationJob>(_ => new FakeDocumentJob(this));
+            services.AddScoped<JobLeaseContext>();
+            services.AddScoped<IJobLeaseContext>(sp => sp.GetRequiredService<JobLeaseContext>());
+            services.AddScoped<IRecalculationJob>(sp => new FakeDocumentJob(this, sp.GetRequiredService<IJobLeaseContext>()));
+            if (claim is not null)
+            {
+                Lease.Bind(claim);
+                Queue.SupportsContinuation.Returns(true);
+            }
+
             Job = new TemplateBatchRecalculationJob(
-                services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), scheduler, options, Clock);
+                services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>(), scheduler, options, Clock,
+                lease: Lease, queue: Queue);
         }
+
+        /// <summary>Lease of the batch job itself (bound when the world has a claim), as JobWorker binds it.</summary>
+        public JobLeaseContext Lease { get; } = new();
+
+        public IJobQueue Queue { get; } = Substitute.For<IJobQueue>();
+
+        /// <summary>Per document: the next chain step it throws (payload), as a per-document job in chain mode does.</summary>
+        public Dictionary<long, Queue<string>> Steps { get; } = [];
+
+        /// <summary>Documents that hand "after settle" work to their lease (purge of superseded runs).</summary>
+        public HashSet<long> AfterSettle { get; } = [];
+
+        public List<long> AfterSettleRan { get; } = [];
 
         public TestClock Clock { get; } = new(new DateTime(2026, 12, 20, 1, 0, 0, DateTimeKind.Utc));
 
@@ -244,13 +341,29 @@ public sealed class TemplateBatchRecalculationJobTests
         public HashSet<long> Cancel { get; } = [];
     }
 
-    private sealed class FakeDocumentJob(World world) : IRecalculationJob
+    private sealed class FakeDocumentJob(World world, IJobLeaseContext lease) : IRecalculationJob
     {
         public Task ExecuteAsync(object? payload, IJobProgress progress, CancellationToken ct)
         {
-            var request = Assert.IsType<RecalculationRequest>(payload);
-            world.Runs.Enqueue(new Run(request, this));
+            var request = payload is string json
+                ? JsonSerializer.Deserialize<RecalculationRequest>(json, WebJson)!
+                : Assert.IsType<RecalculationRequest>(payload);
+            world.Runs.Enqueue(new Run(request, this, lease.Current, payload is string));
             world.Clock.Advance(world.PerDocument);
+
+            if (world.AfterSettle.Contains(request.DocumentId))
+            {
+                Assert.True(lease.TryRunAfterSettle(_ =>
+                {
+                    world.AfterSettleRan.Add(request.DocumentId);
+                    return Task.CompletedTask;
+                }));
+            }
+
+            if (world.Steps.TryGetValue(request.DocumentId, out var steps) && steps.Count > 0)
+            {
+                throw new JobContinuedException(steps.Dequeue(), TimeSpan.Zero, 202600 + steps.Count + 1);
+            }
 
             if (world.Cancel.Contains(request.DocumentId))
             {

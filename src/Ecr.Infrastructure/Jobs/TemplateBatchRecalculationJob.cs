@@ -23,6 +23,8 @@ namespace Ecr.Infrastructure.Jobs;
 /// <c>$.fanOutParentJobId</c>, so the batch counts against the schedule's ceiling (D-561) and is cancelled with it.
 /// </param>
 /// <param name="Split">True for a planned batch: the job first splits it into chunks; a chunk runs inline.</param>
+/// <param name="Next">Cursor: index of the first document this execution runs (the earlier ones are done).</param>
+/// <param name="Step">Cursor: payload of the next chain step of document <c>Next</c> (null: it starts from its request).</param>
 public sealed record TemplateBatchRecalculationRequest(
     int ProjectId,
     int TemplateVersionId,
@@ -31,7 +33,9 @@ public sealed record TemplateBatchRecalculationRequest(
     RecalculationRequest Template,
     IReadOnlyList<long> DocumentIds,
     string? FanOutParentJobId,
-    bool Split = true);
+    bool Split = true,
+    int Next = 0,
+    string? Step = null);
 
 /// <summary>Mass paths that plan template batches.</summary>
 public static class TemplateBatchModes
@@ -152,27 +156,45 @@ public static class TemplateBatchPlan
             CultureInfo.InvariantCulture, $"-{(request.Split ? "plan" : "chunk")}-d{request.DocumentIds[0]}");
     }
 }
-
 /// <summary>
 /// Runs <see cref="ITemplateBatchRecalculationJob"/>: a planned batch is split into chunks; a chunk recalculates its
 /// documents one by one, each through the per-document <see cref="IRecalculationJob"/> in its own scope, so the results are
 /// exactly those of the per-document jobs it replaces (the set-based prefetch of PR5 drops in behind this shell later).
 /// </summary>
+/// <remarks>
+/// ⛔ Review L #1412 (MED): on the DB queue the child scope is bound to THIS job's claim, so a document takes the queue path of
+/// a per-document job: chain steps (PSS-04/D-561: one period per step, the document lock and the executor slot are released
+/// between steps, the step is the duration unit) and parking of covered queued jobs of the same document (PSS-06). A step of
+/// a document continues THE BATCH row (<see cref="JobContinuedException"/> with the cursor <c>Next</c>/<c>Step</c>), so a
+/// crash or a lost lease never repeats documents already done. Without a claim (Quartz) a document runs whole, as a
+/// per-document job does there.
+/// </remarks>
 /// <param name="scopes">Scope per document: the per-document job keeps its own context and caches.</param>
-/// <param name="jobs">Queue (chunks, continuation, per-document fallback).</param>
+/// <param name="jobs">Queue (chunks, Quartz continuation, per-document fallback).</param>
 /// <param name="options">Settings.</param>
 /// <param name="clock">Clock of the time budget.</param>
 /// <param name="logger">Log.</param>
+/// <param name="lease">Claim of this job (DB queue); its after-settle list also takes the work of the document scopes.</param>
+/// <param name="queue">Queue: continuation support and unparking at a document boundary.</param>
 public sealed partial class TemplateBatchRecalculationJob(
     IServiceScopeFactory scopes,
     IBackgroundJobScheduler jobs,
     TemplateBatchOptions options,
     Domain.Abstractions.IClock clock,
-    ILogger<TemplateBatchRecalculationJob>? logger = null) : ITemplateBatchRecalculationJob
+    ILogger<TemplateBatchRecalculationJob>? logger = null,
+    IJobLeaseContext? lease = null,
+    IJobQueue? queue = null) : ITemplateBatchRecalculationJob
 {
     private static readonly JsonSerializerOptions PayloadOptions = new(JsonSerializerDefaults.Web);
 
     private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
+
+    private enum Outcome
+    {
+        Done,
+        Continued,
+        HandedOver,
+    }
 
     /// <inheritdoc />
     public async Task ExecuteAsync(object? payload, IJobProgress progress, CancellationToken ct)
@@ -200,60 +222,90 @@ public sealed partial class TemplateBatchRecalculationJob(
             }
         }
 
+        var claim = lease?.Current;
+        var inQueue = claim is not null && queue is { SupportsContinuation: true };
         var started = clock.UtcNow;
-        var done = 0;
         var fellBack = 0;
-        for (var i = 0; i < request.DocumentIds.Count; i++)
+        var count = request.DocumentIds.Count;
+        for (var i = request.Next; i < count; i++)
         {
             ct.ThrowIfCancellationRequested();
 
-            // The budget is checked BETWEEN documents: the rest goes to a continuation chunk, so one chunk never meets the
-            // worker's MaxDuration (30 min) and the schedule's ceiling frees a slot between steps.
-            if (i > 0 && clock.UtcNow - started >= options.TimeBudget)
+            // The budget is checked BETWEEN documents (at least one per execution): the rest continues, so one execution
+            // never meets the worker's MaxDuration (30 min). On the DB queue the cursor goes into THIS row (settled with it,
+            // nothing is done twice after a crash); without it (Quartz) into a new chunk.
+            if (i > request.Next && clock.UtcNow - started >= options.TimeBudget)
             {
+                LogContinued(_logger, request.ProjectId, request.TemplateVersionId, request.Year, i, count - i);
+                if (inQueue)
+                {
+                    throw new JobContinuedException(Serialize(request with { Next = i, Step = null }), TimeSpan.Zero, 0);
+                }
+
                 await EnqueueChunkAsync(request, [.. request.DocumentIds.Skip(i)], ct).ConfigureAwait(false);
-                LogContinued(_logger, request.ProjectId, request.TemplateVersionId, request.Year, i, request.DocumentIds.Count - i);
                 break;
             }
 
             var documentId = request.DocumentIds[i];
-            if (!await RunDocumentAsync(request, documentId, ct).ConfigureAwait(false))
+            var step = i == request.Next ? request.Step : null;
+            var (outcome, continued) = await RunDocumentAsync(request, documentId, step, claim, ct).ConfigureAwait(false);
+            switch (outcome)
             {
-                await EnqueueFallbackAsync(request, documentId, ct).ConfigureAwait(false);
-                fellBack++;
+                case Outcome.Continued:
+                    // A chain step of the document is committed: the batch row continues with the document's next step; the
+                    // document lock and the executor slot are free until the queue gives the row out again.
+                    throw new JobContinuedException(
+                        Serialize(request with { Next = i, Step = continued!.PayloadJson }), continued.Delay, continued.SettleThrough);
+                case Outcome.HandedOver:
+                    await EnqueueFallbackAsync(request, documentId, step, ct).ConfigureAwait(false);
+                    fellBack++;
+                    break;
+                case Outcome.Done:
+                default:
+                    break;
             }
 
-            done++;
-            await progress
-                .ReportAsync(done * 100 / request.DocumentIds.Count, null, ct)
-                .ConfigureAwait(false);
+            // Document boundary: whatever the finished document parked and did not settle goes back to the queue now, not
+            // at the end of the batch.
+            if (inQueue && i < count - 1)
+            {
+                await queue!.UnparkAsync(claim!, ct).ConfigureAwait(false);
+            }
+
+            await progress.ReportAsync((i + 1) * 100 / count, null, ct).ConfigureAwait(false);
         }
 
-        LogDone(_logger, request.ProjectId, request.TemplateVersionId, request.Year, done, fellBack);
+        LogDone(_logger, request.ProjectId, request.TemplateVersionId, request.Year, count - request.Next, fellBack);
     }
 
-    /// <summary>One document, alone, in its own scope; false: it falls back to its own per-document job.</summary>
-    private async Task<bool> RunDocumentAsync(TemplateBatchRecalculationRequest request, long documentId, CancellationToken ct)
+    /// <summary>One document (or its next chain step), alone, in its own scope bound to this job's claim.</summary>
+    private async Task<(Outcome Outcome, JobContinuedException? Continued)> RunDocumentAsync(
+        TemplateBatchRecalculationRequest request, long documentId, string? step, JobClaimToken? claim, CancellationToken ct)
     {
-        var child = request.Template with { DocumentId = documentId, Year = request.Year };
+        object child = step ?? (object)(request.Template with { DocumentId = documentId, Year = request.Year });
         for (var attempt = 0; ; attempt++)
         {
+            var scope = scopes.CreateAsyncScope();
             try
             {
-                var scope = scopes.CreateAsyncScope();
-                await using (scope.ConfigureAwait(false))
+                if (claim is not null)
                 {
-                    var job = scope.ServiceProvider.GetRequiredService<IRecalculationJob>();
-                    await job.ExecuteAsync(child, NoProgress.Instance, ct).ConfigureAwait(false);
+                    scope.ServiceProvider.GetService<JobLeaseContext>()?.Bind(claim);
                 }
 
-                return true;
+                var job = scope.ServiceProvider.GetRequiredService<IRecalculationJob>();
+                await job.ExecuteAsync(child, NoProgress.Instance, ct).ConfigureAwait(false);
+                return (Outcome.Done, null);
             }
-            catch (Exception ex) when (ex is JobDeferredException or JobContinuedException)
+            catch (JobContinuedException continued)
             {
-                // Document lock busy or a step continuation: the per-document job owns the wait and the next step.
-                LogHandedOver(_logger, documentId, ex is JobDeferredException ? "deferred" : "continued");
-                return false;
+                return (Outcome.Continued, continued);
+            }
+            catch (JobDeferredException)
+            {
+                // Document lock busy: the per-document job owns the wait (and the deferral ceiling).
+                LogHandedOver(_logger, documentId, "deferred");
+                return (Outcome.HandedOver, null);
             }
             catch (Exception ex) when (ex is not OperationCanceledException and not OutOfMemoryException)
             {
@@ -261,26 +313,75 @@ public sealed partial class TemplateBatchRecalculationJob(
                 LogDocumentFailed(_logger, documentId, attempt + 1, ex);
                 if (attempt >= options.RetryAloneMax)
                 {
-                    return false;
+                    return (Outcome.HandedOver, null);
                 }
             }
+            finally
+            {
+                await ReleaseScopeAsync(scope).ConfigureAwait(false);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Work the document handed to "after its row settles" (purge of superseded runs outside the document lock) goes to THIS
+    /// job's after-settle list with the scope it needs; without a claim it runs now. The scope is disposed after it.
+    /// </summary>
+    private async Task ReleaseScopeAsync(AsyncServiceScope scope)
+    {
+        var work = scope.ServiceProvider.GetService<JobLeaseContext>()?.TakeAfterSettle() ?? [];
+        if (work.Count > 0 && lease?.TryRunAfterSettle(token => RunAndDisposeAsync(work, scope, token)) == true)
+        {
+            return;
+        }
+
+        await RunAndDisposeAsync(work, scope, CancellationToken.None).ConfigureAwait(false);
+    }
+
+    private async Task RunAndDisposeAsync(
+        IReadOnlyList<Func<CancellationToken, Task>> work, AsyncServiceScope scope, CancellationToken ct)
+    {
+        try
+        {
+            foreach (var item in work)
+            {
+                try
+                {
+                    await item(ct).ConfigureAwait(false);
+                }
+#pragma warning disable CA1031 // After-settle work never changes the fate of the job (the nightly pass is its safety net).
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+#pragma warning restore CA1031
+                {
+                    LogAfterSettleFailed(_logger, ex);
+                }
+            }
+        }
+        finally
+        {
+            await scope.DisposeAsync().ConfigureAwait(false);
         }
     }
 
     private Task<string> EnqueueChunkAsync(
         TemplateBatchRecalculationRequest request, IReadOnlyList<long> chunk, CancellationToken ct)
     {
-        var next = request with { DocumentIds = chunk, Split = false };
+        var next = request with { DocumentIds = chunk, Split = false, Next = 0, Step = null };
         return jobs.EnqueueCoalescedAsync<ITemplateBatchRecalculationJob>(
             TemplateBatchPlan.TargetOf(next), next, ct, createdByUserId: null);
     }
 
-    private Task<string> EnqueueFallbackAsync(TemplateBatchRecalculationRequest request, long documentId, CancellationToken ct)
+    private Task<string> EnqueueFallbackAsync(
+        TemplateBatchRecalculationRequest request, long documentId, string? step, CancellationToken ct)
         => jobs.EnqueueCoalescedAsync<IRecalculationJob>(
             TemplateBatchModes.FallbackTargetOf(request.Mode, documentId, request.Year),
-            request.Template with { DocumentId = documentId, Year = request.Year },
+            (step is null ? null : JsonSerializer.Deserialize<RecalculationRequest>(step, PayloadOptions))
+            ?? request.Template with { DocumentId = documentId, Year = request.Year },
             ct,
             createdByUserId: null);
+
+    private static string Serialize(TemplateBatchRecalculationRequest request)
+        => JsonSerializer.Serialize(request, PayloadOptions);
 
     private static TemplateBatchRecalculationRequest Parse(object? payload)
     {
@@ -297,10 +398,10 @@ public sealed partial class TemplateBatchRecalculationJob(
     [LoggerMessage(Level = LogLevel.Information, Message = "Template batch: project {ProjectId}, template version {TemplateVersionId}, year {Year}: {Documents} documents split into {Chunks} chunks.")]
     private static partial void LogSplit(ILogger logger, int projectId, int templateVersionId, int year, int documents, int chunks);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Template batch: project {ProjectId}, template version {TemplateVersionId}, year {Year}: time budget reached after {Done} documents; {Left} continue in a new chunk.")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Template batch: project {ProjectId}, template version {TemplateVersionId}, year {Year}: time budget reached after document {Done}; {Left} continue.")]
     private static partial void LogContinued(ILogger logger, int projectId, int templateVersionId, int year, int done, int left);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Template batch: project {ProjectId}, template version {TemplateVersionId}, year {Year}: {Done} documents processed, {FellBack} handed to their own jobs.")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Template batch: project {ProjectId}, template version {TemplateVersionId}, year {Year}: {Done} documents processed in this execution, {FellBack} handed to their own jobs.")]
     private static partial void LogDone(ILogger logger, int projectId, int templateVersionId, int year, int done, int fellBack);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Template batch: document {DocumentId} handed to its own job ({Reason}).")]
@@ -308,6 +409,9 @@ public sealed partial class TemplateBatchRecalculationJob(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Template batch: document {DocumentId} failed (attempt {Attempt}).")]
     private static partial void LogDocumentFailed(ILogger logger, long documentId, int attempt, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Template batch: after-settle work of a document failed; the nightly pass repeats it.")]
+    private static partial void LogAfterSettleFailed(ILogger logger, Exception exception);
 
     /// <summary>Per-document progress is not shown: the batch reports its own.</summary>
     private sealed class NoProgress : IJobProgress
