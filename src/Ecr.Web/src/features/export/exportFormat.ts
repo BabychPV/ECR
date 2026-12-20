@@ -1,24 +1,24 @@
 import { t } from '@/shared/i18n';
 
 /*
- * ⚠ Окремим модулем від `ExportButton.tsx` (`D-132`): пунктам меню «More» сторінки документа потрібні
- * лише формати й підписи, а сама кнопка (задача експорту, опитування, тост) вантажиться з першим
- * запуском експорту. `ExportButton.tsx` реекспортує обидва.
+ * ⚠ A separate module from `ExportButton.tsx` (`D-132`): the «More» menu items of the document page need
+ * only the formats and labels, while the button itself (export job, polling, toast) is loaded with the first
+ * export start. `ExportButton.tsx` re-exports both.
  */
 
 /**
- * Формат вивантаження (ФВ-4.2). Ті самі три значення, що приймає сервер
- * (`POST …/export` тіло `ExportRequest.format`); четвертого немає й додавати
- * нема звідки — перелік валідних значень визначає СЕРВЕР (422
- * `err.ECR-REQ-0422.exportFormatUnknown` на будь-яке інше), тому клієнт не
- * дублює цю перевірку — він лише не дає обрати нічого поза цими трьома.
+ * Export format (ФВ-4.2). The same three values the server accepts
+ * (`POST …/export` body `ExportRequest.format`); there is no fourth and nothing to add
+ * it from — the list of valid values is defined by the SERVER (422
+ * `err.ECR-REQ-0422.exportFormatUnknown` for anything else), so the client does not
+ * duplicate this check — it only does not allow choosing anything outside these three.
  */
 export type ExportFormat = 'xlsx' | 'csv' | 'json';
 
 /**
- * Підписи перемикача формату — самі значення, а не переклад лейблів, беруться
- * з каталогу (`t()`), щоб не заводити четвертий літерал в UI поруч із трьома
- * дозволеними значеннями контракту.
+ * Format switch labels — the values themselves, not a translation of labels, are taken
+ * from the catalogue (`t()`), so as not to introduce a fourth literal in the UI next to the three
+ * allowed contract values.
  */
 export function exportFormatOptions(): { value: ExportFormat; label: string }[] {
   return [

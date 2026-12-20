@@ -9,11 +9,11 @@ import {
 } from '@/features/tables/relation';
 
 /**
- * Правила чернетки зв'язку між таблицями (`ФВ-2.12`).
+ * Rules of the table relation draft (`ФВ-2.12`).
  *
- * ⚠ Модуль без React і без мережі: перевіряється те, що форма ВІДПРАВИТЬ, і
- * те, чого вона не відправить. Рендер тієї самої логіки коштував би секунд і
- * доводив би те саме.
+ * ⚠ A module with no React and no network: what the form WILL SEND is checked, and
+ * what it will not send. Rendering the same logic would cost seconds and
+ * prove the same.
  */
 describe('Чернетка зв’язку між таблицями', () => {
   it('порожня чернетка не зберігається без коду', () => {
@@ -21,10 +21,10 @@ describe('Чернетка зв’язку між таблицями', () => {
   });
 
   /**
-   * ⛔ Мутаційний доказ, той самий, що й `table.test.ts` (Q-336): порожній
-   * код і недопустимий код мають РІЗНИТИСЯ, а не звалюватися в одне значення
-   * блокувальника, — інакше повідомлення на екрані не міняється, коли поле
-   * вже заповнене, але містить символи поза `[A-Za-z][A-Za-z0-9_]*`.
+   * ⛔ Mutation proof, the same as `table.test.ts` (Q-336): an empty
+   * code and an invalid code must DIFFER, not collapse into one blocker
+   * value — otherwise the message on screen does not change when the field
+   * is already filled but contains characters outside `[A-Za-z][A-Za-z0-9_]*`.
    */
   it('порожній код і недопустимий код — РІЗНІ причини', () => {
     const empty = whyCannotSave({ ...emptyDraft(), code: '' });
@@ -52,8 +52,8 @@ describe('Чернетка зв’язку між таблицями', () => {
       matchJson: '{"by":"RowKey"}',
     };
 
-    // ⛔ Те саме, що `CK_Rel_NotSelf` у схемі: без цієї відповіді користувач
-    // діставав би не відмову форми, а помилку бази.
+    // ⛔ The same as `CK_Rel_NotSelf` in the schema: without this answer the user
+    // would get not a form refusal but a database error.
     expect(whyCannotSave(draft)).toBe('Self');
   });
 
@@ -66,16 +66,16 @@ describe('Чернетка зв’язку між таблицями', () => {
       matchJson: '   ',
     };
 
-    // ⚠ Найтихіша з можливих порожнеч: зв'язок виглядає налаштованим і не
-    // з'єднує жодного рядка.
+    // ⚠ The quietest of possible emptinesses: a relation looks configured and
+    // joins no row.
     expect(whyCannotSave(draft)).toBe('Match');
   });
 
   /**
-   * ⛔ UI-аудит, lane 7 (`Q-337`): форма приймала геть будь-який текст у
+   * ⛔ UI audit, lane 7 (`Q-337`): the form accepted absolutely any text in
    * "Row matching" — `totally not valid syntax {{{ ??? nonsense_column_xyz`
-   * зберігався успішно (`200 OK`), і подальший `GET` підтверджував, що воно
-   * так і збереглося буквально.
+   * was saved successfully (`200 OK`), and a subsequent `GET` confirmed that it
+   * stayed saved literally.
    */
   it.each(['totally not valid syntax {{{ ??? nonsense_column_xyz', '{not even close to json', '[1, 2, 3'])(
     'синтаксично некоректний matchJson блокує збереження: %s',
@@ -93,11 +93,11 @@ describe('Чернетка зв’язку між таблицями', () => {
   );
 
   /**
-   * ⛔ `"true"` — валідний JSON, але не об'єкт. Для `Rollup`-зв'язку це
-   * семантично марний предикат (крос-джойн кожного рядка джерела з кожним
-   * рядком приймача) без жодного натяку, що це, ймовірно, не те, що малося
-   * на увазі. Взірець структурованого предиката в застосунку
-   * (`MethodologyRule`, `CalculationBinding`) — завжди JSON-об'єкт.
+   * ⛔ `"true"` — valid JSON, but not an object. For a `Rollup` relation this is
+   * a semantically useless predicate (a cross join of every source row with every
+   * target row) with no hint that this is probably not what was
+   * meant. The model of a structured predicate in the app
+   * (`MethodologyRule`, `CalculationBinding`) is always a JSON object.
    */
   it.each(['true', '42', '"just a string"', '[1, 2, 3]'])(
     'валідний JSON, що не є об\'єктом, теж блокує збереження: %s',
@@ -136,8 +136,8 @@ describe('Чернетка зв’язку між таблицями', () => {
       mapJson: '   ',
     });
 
-    // «Перенесення немає» і «перенесення описане порожнім рядком» — різні
-    // стани, і другий не має сенсу.
+    // «No transfer» and «transfer described by an empty string» are different
+    // states, and the second makes no sense.
     expect(body.mapJson).toBeNull();
     expect(body.matchJson).toBe('{"by":"RowKey"}');
   });
@@ -186,8 +186,8 @@ describe('Чернетка зв’язку між таблицями', () => {
       ],
     } as unknown as TemplateStructureDto;
 
-    // ⚠ Коди таблиць унікальні лише в межах аркуша: два `Main` у списку без
-    // коду аркуша не розрізнити.
+    // ⚠ Table codes are unique only within a sheet: two `Main`s in the list without
+    // the sheet code cannot be told apart.
     expect(tableOptions(structure)).toEqual([{ id: 5, label: 'Water · Main' }]);
   });
 });

@@ -1,32 +1,32 @@
 import type { RawWindow } from './api';
 
 /**
- * Пресети вікна «Дані з PI» (`D-463`).
+ * Window presets of «PI data» (`D-463`).
  *
- * ⚠ Період PI — річний, тому поруч із «останніми N днями» є календарні роки (поточний і попередній). Межі
- * календарного року — у UTC: сутність збору не належить проєкту, і пояс проєкту тут невідомий; межі періоду в
- * поясі проєкту показує комірковий вхід («Звідки це значення»), де проєкт відомий.
+ * ⚠ The PI period is annual, so next to «last N days» there are calendar years (current and previous). Calendar
+ * year bounds are in UTC: the collection entity does not belong to a project, and the project time zone is unknown here; period bounds in
+ * the project time zone are shown by the cell-level entry («Where this value comes from»), where the project is known.
  *
- * ⛔ Вікно не довше за 400 діб — стеля сервера (`RawDataQuery.MaxRangeDays`); жоден пресет її не перевищує.
+ * ⛔ The window is no longer than 400 days — the server ceiling (`RawDataQuery.MaxRangeDays`); no preset exceeds it.
  */
 export const RangePresets = ['24h', '7d', '30d', '90d', 'year', 'lastYear'] as const;
 export type RangePreset = (typeof RangePresets)[number];
 
-/** Пресет за замовчуванням — як вікно перегляду мапінгу. */
+/** Default preset — like the mapping view window. */
 export const DefaultPreset: RangePreset = '7d';
 
 const Day = 24 * 60 * 60 * 1000;
 
-/** Чи рядок — відомий пресет. */
+/** Whether a string is a known preset. */
 export function isRangePreset(value: string | null): value is RangePreset {
   return value !== null && (RangePresets as readonly string[]).includes(value);
 }
 
 /**
- * Межі вікна пресета відносно `now`.
+ * Preset window bounds relative to `now`.
  *
- * ⚠ «Останні N» округлюються вгору до цілої хвилини: інакше кожен рендер давав би нове вікно, новий ключ
- * запиту і нескінченні перезапити.
+ * ⚠ «Last N» is rounded up to a whole minute: otherwise each render would give a new window, a new request key
+ * and endless refetches.
  */
 export function presetWindow(preset: RangePreset, now: Date): RawWindow {
   const minute = Math.ceil(now.getTime() / 60_000) * 60_000;

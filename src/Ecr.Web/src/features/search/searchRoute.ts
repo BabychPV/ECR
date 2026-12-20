@@ -1,20 +1,20 @@
 import type { SearchHit } from './api';
 
 /**
- * Куди веде збіг пошуку даних (BE-19).
+ * Where a data search match leads (BE-19).
  *
- * ⚠ Сервер маршруту не віддає — лише `kind`/`id`/`code`; адресу будує клієнт
- * за тими самими шаблонами, що в `app/routes.ts`:
- *   документ  → `/documents/:id`
- *   шаблон    → `/admin/templates/:id` (картка шаблону)
- *   довідник  → `/admin/registries/:code/definition` (конструктор; саме туди
- *               веде й перелік довідників, `RegistriesPage.tsx`)
+ * ⚠ The server does not return a route — only `kind`/`id`/`code`; the client builds the address
+ * by the same templates as in `app/routes.ts`:
+ *   document  → `/documents/:id`
+ *   template  → `/admin/templates/:id` (template card)
+ *   registry  → `/admin/registries/:code/definition` (builder; the registry list
+ *               leads there too, `RegistriesPage.tsx`)
  *
- * ⚠ Документ відкривається БЕЗ `periodKey`: у збігу періоду немає, і
- * `DocumentPage` тоді бере поточний — це чесний дефолт, а не вигаданий період.
+ * ⚠ A document is opened WITHOUT `periodKey`: a match has no period, and
+ * `DocumentPage` then takes the current one — an honest default, not an invented period.
  *
- * ⛔ Невідомий `kind` дає `null`, а не здогад: пункт, що веде невідомо куди, —
- * гірший за відсутній. Палітра такі збіги не показує.
+ * ⛔ An unknown `kind` gives `null`, not a guess: an item that leads nowhere known is
+ * worse than none. The palette does not show such matches.
  */
 export function searchHitRoute(hit: SearchHit): string | null {
   switch (hit.kind) {
@@ -29,7 +29,7 @@ export function searchHitRoute(hit: SearchHit): string | null {
   }
 }
 
-/** Порядок груп у палітрі; він же — перелік відомих `kind`. */
+/** Order of groups in the palette; also the list of known `kind`s. */
 export const searchKinds = ['document', 'template', 'registry'] as const;
 
 export type SearchKind = (typeof searchKinds)[number];

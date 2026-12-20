@@ -6,8 +6,8 @@ import { PiEventAttributes } from '../PiEventAttributes';
 import type { PiEventAttributeView } from '../eventsApi';
 
 /**
- * D-465: таблиця атрибутів події PI в обох темах — без блокуючих порушень axe; порівняння — і кольором, і текстом
- * (бейдж + причина словами), таблиця має доступне ім'я.
+ * D-465: the PI event attribute table in both themes — no blocking axe violations; comparison by both colour and text
+ * (badge + reason in words), the table has an accessible name.
  */
 const Attributes: PiEventAttributeView[] = [
   {

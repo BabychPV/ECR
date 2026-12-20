@@ -6,7 +6,7 @@ import { lockFormError, lockRequest, MaxNoteLength, type LockForm } from '../row
 import { activeLocksByRow, belongsTo, pickedRowKeys, type LockTable } from '../rowLockModel';
 
 /**
- * ✎ B139 (B75): чиста логіка блокувань рядків і значок у першій колонці сітки.
+ * ✎ B139 (B75): pure row-lock logic and the badge in the first grid column.
  */
 const Table: LockTable = { sheetCode: 'S1', tableCode: 'T1', sheetCopyId: null };
 
@@ -40,7 +40,7 @@ describe('rowLockModel', () => {
   it('блокування належить таблиці лише за аркушем, таблицею і копією разом', () => {
     expect(belongsTo(lock(), Table)).toBe(true);
     expect(belongsTo(lock({ tableCode: 'T2' }), Table)).toBe(false);
-    // ⛔ Код таблиці унікальний лише в межах аркуша: той самий T1 іншого аркуша — чуже блокування.
+    // ⛔ A table code is unique only within a sheet: the same T1 of another sheet is someone else's lock.
     expect(belongsTo(lock({ sheetCode: 'S2' }), Table)).toBe(false);
     expect(belongsTo(lock({ sheetCopyId: 7 }), Table)).toBe(false);
     expect(belongsTo(lock({ sheetCopyId: 7 }), { ...Table, sheetCopyId: 7 })).toBe(true);
@@ -61,7 +61,7 @@ describe('rowLockModel', () => {
     expect(lockFormError(form({ rowKeys: [] }))).toBe('noRows');
     expect(lockFormError(form({ toDate: '' }))).toBe('dates');
     expect(lockFormError(form({ fromDate: 'not-a-date' }))).toBe('dates');
-    // ⛔ Мутація: прибрати порівняння дат — форма з кінцем раніше початку пішла б на сервер.
+    // ⛔ Mutation: remove the date comparison — a form with the end before the start would go to the server.
     expect(lockFormError(form({ toDate: '2026-11-09' }))).toBe('range');
     expect(lockFormError(form({ note: 'x'.repeat(MaxNoteLength + 1) }))).toBe('note');
     expect(lockFormError(form({ note: 'x'.repeat(MaxNoteLength) }))).toBeNull();
@@ -87,7 +87,7 @@ describe('rowLockModel', () => {
     expect(pickedRowKeys(rows, { fromRow: 1, toRow: 2 }, 0)).toEqual(['R2', 'R3']);
     expect(pickedRowKeys(rows, null, 0)).toEqual(['R1']);
     expect(pickedRowKeys(rows, null, null)).toEqual([]);
-    // Діапазон, що зачепив рядок підсумків (індекс 3), обрізається до рядків даних.
+    // A range that touched the totals row (index 3) is clipped to data rows.
     expect(pickedRowKeys(rows, { fromRow: 2, toRow: 3 }, null)).toEqual(['R3']);
   });
 });
@@ -113,7 +113,7 @@ describe('withRowLockMarks', () => {
     const first = marked[0] as ColumnRegular;
     const lockedProps = first.cellProperties?.({ model: { rowKey: 'R2' } } as never) as Record<string, unknown>;
     expect(lockedProps['data-row-lock']).toBe('5');
-    // Власна підказка комірки лишається, пояснення блокування додається.
+    // The cell's own hint stays, the lock explanation is appended.
     expect(String(lockedProps['title'])).toMatch(/^own hint\n/);
     expect(String(lockedProps['title'])).toContain('rowLock.badgeHint');
 
@@ -124,7 +124,7 @@ describe('withRowLockMarks', () => {
     expect(glyph?.props['data-row-lock-badge']).toBe('5');
     expect((value?.children as unknown[])[0]).toBe('Boiler');
 
-    // Незаблокований рядок: ні значка, ні атрибута.
+    // An unlocked row: no badge, no attribute.
     expect(first.cellTemplate?.(h, { model: { rowKey: 'R1' }, value: 'Pump' } as never, undefined as never)).toBe('Pump');
     expect((first.cellProperties?.({ model: { rowKey: 'R1' } } as never) as Record<string, unknown>)['data-row-lock']).toBeUndefined();
   });

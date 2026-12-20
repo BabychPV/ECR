@@ -3,13 +3,13 @@ import type { components } from '@/api/schema';
 import { fileNameOf } from '@/shared/download/fileName';
 
 /*
- * D-463 «Дані з PI» і «Звідки це значення» — клієнт до
- * `GET /api/v1/sources/{id}/raw-data/*` (Integration.View | Integration.Manage) і
- * `GET /api/v1/documents/{id}/tables/{instanceId}/cell-source*` (Document.View, рівно доступ до комірки).
+ * D-463 «PI data» and «Where this value comes from» — a client for
+ * `GET /api/v1/sources/{id}/raw-data/*` (Integration.View | Integration.Manage) and
+ * `GET /api/v1/documents/{id}/tables/{instanceId}/cell-source*` (Document.View, exactly access to the cell).
  *
- * ⚠ Лише вже зібране (`ext.RawDataPoint`): у PI наживо жоден запит тут не ходить.
- * ⚠ `decimal` сервер віддає РЯДКОМ (точність понад double); на графік числа йдуть через `Number()`,
- * у таблицю — як є.
+ * ⚠ Only what has already been collected (`ext.RawDataPoint`): no live request to PI is made here.
+ * ⚠ The server returns `decimal` as a STRING (precision beyond double); for the chart numbers go through `Number()`,
+ * into the table — as is.
  */
 export type RawDataTagsView = components['schemas']['RawDataTagsView'];
 export type RawDataTag = components['schemas']['RawDataTag'];
@@ -27,25 +27,25 @@ export type CellFoldView = components['schemas']['CellFoldView'];
 export type CellBindingView = components['schemas']['CellBindingView'];
 type CoverageEventPage = components['schemas']['PagedResultOfCoverageEventView'];
 
-/** Розмір сторінки таблиці точок. */
+/** Points table page size. */
 export const PointsPageSize = 100;
 
-/** Кошиків графіка: ширина ~1000 px дає ≤ 2 px на кошик — густіше око не розрізняє. */
+/** Chart buckets: a ~1000 px width gives ≤ 2 px per bucket — the eye does not tell denser apart. */
 export const ChartBuckets = 500;
 
-/** Вікно запиту в UTC (ISO). */
+/** Request window in UTC (ISO). */
 export interface RawWindow {
   readonly fromUtc: string;
   readonly toUtc: string;
 }
 
-/** Ряд адміністративного перегляду. */
+/** Administrative view series. */
 export interface RawSeriesRef extends RawWindow {
   readonly entityId: number;
   readonly path: string;
 }
 
-/** Комірка документа. */
+/** Document cell. */
 export interface CellRef {
   readonly documentId: number;
   readonly tableInstanceId: number;
@@ -62,33 +62,33 @@ function seriesQuery(ref: RawSeriesRef, extra: Record<string, string | null> = {
   return query.toString();
 }
 
-/** Сутність і її теги. */
+/** Entity and its tags. */
 export function fetchRawTags(entityId: number): Promise<RawDataTagsView> {
   return apiFetch<RawDataTagsView>(`/api/v1/sources/${String(entityId)}/raw-data/tags`);
 }
 
-/** Сторінка точок тега, новіші першими. */
+/** Page of tag points, newest first. */
 export function fetchRawPoints(ref: RawSeriesRef, cursor: string | null): Promise<RawPointPage> {
   const query = seriesQuery(ref, { cursor, limit: String(PointsPageSize) });
 
   return apiFetch<RawPointPage>(`/api/v1/sources/${String(ref.entityId)}/raw-data/points?${query}`);
 }
 
-/** Згорнутий ряд для графіка. */
+/** Aggregated series for the chart. */
 export function fetchRawSeries(ref: RawSeriesRef): Promise<RawSeriesView> {
   const query = seriesQuery(ref, { buckets: String(ChartBuckets) });
 
   return apiFetch<RawSeriesView>(`/api/v1/sources/${String(ref.entityId)}/raw-data/series?${query}`);
 }
 
-/** Покриття вікна збором і стан останнього прогону. */
+/** Window coverage by collection and the state of the last run. */
 export function fetchRawCoverage(entityId: number, window: RawWindow): Promise<RawCoverageView> {
   const query = new URLSearchParams({ fromUtc: window.fromUtc, toUtc: window.toUtc });
 
   return apiFetch<RawCoverageView>(`/api/v1/sources/${String(entityId)}/raw-data/coverage?${query.toString()}`);
 }
 
-/** Події журналу покриття сутності (чому зібране не лягло в документи), новіші першими. */
+/** Coverage journal events of an entity (why collected data did not land in documents), newest first. */
 export function fetchEntityCoverageEvents(
   entityId: number,
   cursor: string | null,
@@ -101,17 +101,17 @@ export function fetchEntityCoverageEvents(
   return apiFetch<CoverageEventPage>(`/api/v1/collection-runs/coverage-events?${query.toString()}`);
 }
 
-/** Завантажений CSV. */
+/** Downloaded CSV. */
 export interface RawExportFile {
   readonly blob: Blob;
   readonly fileName: string | null;
 }
 
 /**
- * CSV точок тега.
+ * CSV of tag points.
  *
- * ⛔ `fetch` → blob, а не посилання: відмову (`422` понад стелю, `403`) браузер за посиланням показав би сирим JSON.
- * ⚠ `method: 'GET'` явно — сторож `EndpointCoverageTests` виводить метод із назви функції.
+ * ⛔ `fetch` → blob, not a link: with a link the browser would show a refusal (`422` above the ceiling, `403`) as raw JSON.
+ * ⚠ `method: 'GET'` explicitly — the guard `EndpointCoverageTests` derives the method from the function name.
  */
 export async function fetchRawExport(ref: RawSeriesRef): Promise<RawExportFile> {
   const query = seriesQuery(ref);
@@ -131,7 +131,7 @@ function cellQuery(cell: CellRef, extra: Record<string, string | null> = {}): st
   return query.toString();
 }
 
-/** Звідки комірка отримує значення з PI. */
+/** Where a cell gets its PI value from. */
 export function fetchCellSource(cell: CellRef): Promise<CellSourceView> {
   const { documentId, tableInstanceId } = cell;
 
@@ -141,14 +141,14 @@ export function fetchCellSource(cell: CellRef): Promise<CellSourceView> {
 }
 
 /**
- * ✎ D-603: діапазон точок, відмінний від вікна комірки (`from`/`to`, UTC). Сервер приймає його лише з
- * `Integration.View`/`Integration.Manage`; без права — `404`, тож клієнт без права його не надсилає.
+ * ✎ D-603: a points range different from the cell window (`from`/`to`, UTC). The server accepts it only with
+ * `Integration.View`/`Integration.Manage`; without the right — `404`, so a client without the right does not send it.
  */
 function rangeParams(range: RawWindow | null): Record<string, string | null> {
   return range === null ? {} : { from: range.fromUtc, to: range.toUtc };
 }
 
-/** Сирі точки тега мапінгу за період комірки (або за діапазоном — з правом інтеграції). */
+/** Raw points of the mapping tag for the cell period (or for a range — with the integration right). */
 export function fetchCellPoints(
   cell: CellRef,
   mapId: number,
@@ -163,7 +163,7 @@ export function fetchCellPoints(
   );
 }
 
-/** Згорнутий ряд тега мапінгу за період комірки (або за діапазоном — з правом інтеграції). */
+/** Aggregated series of the mapping tag for the cell period (or for a range — with the integration right). */
 export function fetchCellSeries(cell: CellRef, mapId: number, range: RawWindow | null = null): Promise<RawSeriesView> {
   const { documentId, tableInstanceId } = cell;
   const query = cellQuery(cell, { mapId: String(mapId), buckets: String(ChartBuckets), ...rangeParams(range) });

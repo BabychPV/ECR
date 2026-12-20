@@ -5,12 +5,12 @@ import type { PaletteScreenGroup } from './commandItems';
 import { belongsToSomeoneElse, isPaletteHotkey } from './paletteHotkey';
 
 /**
- * Вхід у командну палітру з оболонки: кнопка в шапці й `Ctrl+K`/`⌘K`.
+ * Entry to the command palette from the shell: a header button and `Ctrl+K`/`⌘K`.
  *
- * ⛔ Сама палітра — ЛИШЕ динамічним `import()`. Оболонка потрапляє в кожен
- * маршрут бюджету `D-132`, тож у статичному бандлі лишається тільки цей файл:
- * кнопка й слухач клавіші. Статичний імпорт `DataSearchPalette` тут — дефект,
- * і його ловить `__tests__/SearchLauncher.lazy.test.tsx` («модуль палітри не
+ * ⛔ The palette itself — ONLY by dynamic `import()`. The shell lands in every
+ * route of the `D-132` budget, so only this file stays in the static bundle:
+ * the button and the key listener. A static import of `DataSearchPalette` here is a defect,
+ * and it is caught by `__tests__/SearchLauncher.lazy.test.tsx` («модуль палітри не
  * обчислено до першого відкриття»).
  */
 const loadPalette = () => import('./DataSearchPalette');
@@ -19,29 +19,29 @@ const DataSearchPalette = lazy(async () => ({
   default: (await loadPalette()).DataSearchPalette,
 }));
 
-/** Прогрів чанка за наміром (наведення/фокус на кнопці); відмова — не привід падати. */
+/** Chunk warm-up on intent (hover/focus on the button); a failure is no reason to crash. */
 function prefetchPalette(): void {
   loadPalette().catch(() => undefined);
 }
 
-/** Сталий порожній перелік: новий `[]` на кожен рендер скидав би мемо палітри. */
+/** Stable empty list: a new `[]` on every render would reset the palette memo. */
 const NoGroups: readonly PaletteScreenGroup[] = [];
 
 const isApple =
   typeof navigator !== 'undefined' && /Mac|iPhone|iPad/i.test(navigator.userAgent);
 
 /**
- * Кнопка пошуку в шапці і гаряча клавіша палітри.
+ * Search button in the header and the palette hotkey.
  *
- * `groups` — групи меню з пунктами, дозволеними користувачеві (UI-12): палітра
- * пропонує рівно ті екрани, що й меню (UI-30).
+ * `groups` — menu groups with items permitted to the user (UI-12): the palette
+ * offers exactly the screens the menu does (UI-30).
  */
 export function SearchLauncher({ groups = NoGroups }: { groups?: readonly PaletteScreenGroup[] } = {}): JSX.Element {
   const [opened, setOpened] = useState(false);
-  // Палітра монтується з першим відкриттям і далі лишається (анімація закриття).
+  // The palette is mounted on first open and then stays (closing animation).
   const [requested, setRequested] = useState(false);
   const returnTo = useRef<HTMLElement | null>(null);
-  // ✎ DOCUX (огляд UI 27.11): набране одразу після Ctrl+K, поки лінивий чанк палітри вантажиться й поле ще не у фокусі.
+  // ✎ DOCUX (UI review 27.11): text typed right after Ctrl+K while the lazy palette chunk is loading and the field is not yet focused.
   const typed = useRef('');
   const takeTyped = useCallback((): string => {
     const text = typed.current;
@@ -63,7 +63,7 @@ export function SearchLauncher({ groups = NoGroups }: { groups?: readonly Palett
     const target = returnTo.current;
     returnTo.current = null;
 
-    // ⚠ Після того, як діалог відпустить пастку фокуса, — тому наступним тактом.
+    // ⚠ After the dialog releases the focus trap — hence on the next tick.
     if (restoreFocus && target !== null) {
       setTimeout(() => {
         if (target.isConnected) target.focus();
@@ -75,7 +75,7 @@ export function SearchLauncher({ groups = NoGroups }: { groups?: readonly Palett
     const onKeyDown = (event: KeyboardEvent): void => {
       if (!isPaletteHotkey(event) || belongsToSomeoneElse(event)) return;
 
-      // ⚠ Інакше браузер забере `Ctrl+K` собі (пошук в адресному рядку).
+      // ⚠ Otherwise the browser would take `Ctrl+K` for itself (search in the address bar).
       event.preventDefault();
       open();
     };
@@ -84,8 +84,8 @@ export function SearchLauncher({ groups = NoGroups }: { groups?: readonly Palett
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open]);
 
-  // ✎ DOCUX: поки палітра відкривається, а її поле ще не у фокусі, символи не мають іти в сітку чи губитися — вони
-  // накопичуються тут і дописуються в поле, щойно воно отримає фокус (`takeTyped`).
+  // ✎ DOCUX: while the palette is opening and its field is not yet focused, characters must not go to the grid or be lost — they
+  // accumulate here and are appended to the field as soon as it gets focus (`takeTyped`).
   useEffect(() => {
     if (!opened) return undefined;
     const onKey = (event: KeyboardEvent): void => {
@@ -116,7 +116,7 @@ export function SearchLauncher({ groups = NoGroups }: { groups?: readonly Palett
         onFocus={prefetchPalette}
         leftSection={<SearchIcon />}
         rightSection={
-          // ⚠ Не `Kbd`: це ще один компонент у статичному бандлі кожного маршруту.
+          // ⚠ Not `Kbd`: this is one more component in the static bundle of every route.
           <Text span size="xs" ff="monospace" visibleFrom="sm" aria-hidden="true">
             {isApple ? '⌘K' : 'Ctrl K'}
           </Text>
@@ -142,7 +142,7 @@ export function SearchLauncher({ groups = NoGroups }: { groups?: readonly Palett
   );
 }
 
-/** Лупа — той самий лінійний стиль, що в `shared/ui/navIcons.tsx`. */
+/** Magnifier — the same line style as in `shared/ui/navIcons.tsx`. */
 function SearchIcon(): JSX.Element {
   return (
     <svg

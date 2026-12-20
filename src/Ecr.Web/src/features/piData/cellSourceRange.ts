@@ -1,19 +1,19 @@
 import type { CellSourceItem, RawWindow } from './api';
 
 /*
- * ✎ D-603 крок 9: чисті функції «Звідки це значення» — підпис проміжку прив'язки, межі довільного діапазону й посилання
- * на «Дані з PI». Окремо від компонентів (fast refresh) і без залежностей — у тому самому лінивому чанку `piData`.
+ * ✎ D-603 step 9: pure functions of «Where this value comes from» — binding span label, bounds of an arbitrary range and the link
+ * to «PI data». Separate from components (fast refresh) and dependency-free — in the same lazy `piData` chunk.
  */
 
-/** Найдовший довільний діапазон, діб — стеля сервера (`CellSourceHandler.MaxRangeDays`). */
+/** Longest arbitrary range, in days — the server ceiling (`CellSourceHandler.MaxRangeDays`). */
 export const MaxRangeDays = 366;
 
 const Day = 24 * 60 * 60 * 1000;
 
 /**
- * «Дані з PI» для тега джерела. Лише параметри, які сторінка читає з адреси: `entity`, `tag` і, якщо передано
- * `range`, — `from`/`to` (дати UTC `yyyy-MM-dd`, `to` ВКЛЮЧНО, як у полях діапазону; ✎ D-603 хвіст B), щоб сторінка
- * відкрилася на тому самому проміжку. ⛔ Шлях літеральний: фіча не імпортує `app/routes`.
+ * «PI data» for a source tag. Only the parameters the page reads from the address: `entity`, `tag` and, if
+ * `range` is passed, `from`/`to` (UTC dates `yyyy-MM-dd`, `to` INCLUSIVE, as in the range fields; ✎ D-603 tail B), so the page
+ * opens on the same span. ⛔ The path is literal: the feature does not import `app/routes`.
  */
 export function piDataHref(
   source: Pick<CellSourceItem, 'sourceEntityId' | 'sourcePath'>,
@@ -33,8 +33,8 @@ export function piDataHref(
 const IsoDate = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
- * Діапазон з адреси «Даних з PI» (`from`/`to` — дати `yyyy-MM-dd`, `to` включно); `null` — параметра немає, дата не
- * ISO, порядок обернений або довше за {@link MaxRangeDays} (тоді сторінка лишається на пресеті).
+ * Range from the «PI data» address (`from`/`to` — `yyyy-MM-dd` dates, `to` inclusive); `null` — no parameter, the date is not
+ * ISO, the order is reversed or longer than {@link MaxRangeDays} (then the page stays on the preset).
  */
 export function rangeOfUrl(from: string | null, to: string | null): RawWindow | null {
   if (from === null || to === null || !IsoDate.test(from) || !IsoDate.test(to)) return null;
@@ -43,8 +43,8 @@ export function rangeOfUrl(from: string | null, to: string | null): RawWindow | 
 }
 
 /**
- * Межі діапазону з дат (UTC): `to` — останній день ВКЛЮЧНО, тож кінець — наступна північ. `null` — дати немає,
- * порядок обернений або довше за {@link MaxRangeDays}.
+ * Range bounds from dates (UTC): `to` is the last day INCLUSIVE, so the end is the next midnight. `null` — no date,
+ * reversed order or longer than {@link MaxRangeDays}.
  */
 export function rangeOfDates(from: string, to: string): RawWindow | null {
   const start = Date.parse(`${from}T00:00:00Z`);
@@ -54,23 +54,23 @@ export function rangeOfDates(from: string, to: string): RawWindow | null {
   return { fromUtc: new Date(start).toISOString(), toUtc: new Date(end).toISOString() };
 }
 
-/** Дата (UTC) моменту для поля дати; для виключного кінця — день перед ним. */
+/** Date (UTC) of a moment for the date field; for an exclusive end — the day before it. */
 export function dateOf(iso: string, exclusiveEnd: boolean): string {
   const ms = Date.parse(iso) - (exclusiveEnd ? 1 : 0);
 
   return Number.isNaN(ms) ? '' : new Date(ms).toISOString().slice(0, 10);
 }
 
-/** Межі проміжку для підпису. */
+/** Span bounds for the label. */
 export interface WindowText {
   readonly from: string;
   readonly to: string;
 }
 
 /**
- * «26.12.2026 – 25.01.2027»: кінець вікна ВИКЛЮЧНИЙ, тож межа рівно опівночі показується останнім днем, що входить.
- * Вікно не по межах доби — з годинами (кінець як є, виключно). Рядки — `yyyy-MM-ddTHH:mm` у поясі проєкту від
- * сервера; арифметика в UTC лише як календар (без поясу браузера).
+ * «26.12.2026 – 25.01.2027»: the window end is EXCLUSIVE, so a bound exactly at midnight is shown as the last day included.
+ * A window not on day boundaries — with hours (the end as is, exclusive). Strings are `yyyy-MM-ddTHH:mm` in the project time zone from
+ * the server; UTC arithmetic only as a calendar (no browser time zone).
  */
 export function windowText(localFrom: string | null, localTo: string | null): WindowText | null {
   const from = parseLocal(localFrom);

@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 
-/** Кнопка «More» сторінки документа - справжній відкривач шторки (пункт меню зникає разом із меню). */
+/** The document page's «More» button - the real opener of the drawer (the menu item disappears together with the menu). */
 const DocumentMoreSelector = '[data-testid="document-more"]';
 
 const Focusable = 'button:not([disabled]), [href], input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -17,13 +17,13 @@ function insidePanel(element: Element, panelId: string): boolean {
 }
 
 /**
- * PB2-P2-3 (шторка учасників): фокус входить у шторку при відкритті і повертається на «More» після Esc/закриття.
+ * PB2-P2-3 (participants drawer): focus enters the drawer on opening and returns to «More» after Esc/closing.
  *
- * ⚠ Шторку відкриває пункт меню «More → Edit access», а меню знімається з дерева разом із пунктом: `DetailDrawer`
- * запам'ятовує відкривачем те, що у фокусі на кадрі відкриття, - тут це BODY, і повертати фокус не було куди. На
- * широкому екрані пастки фокуса немає, тож і всередину шторки фокус сам не входив.
+ * ⚠ The drawer is opened by the «More → Edit access» menu item, and the menu is removed from the tree together with the item: `DetailDrawer`
+ * remembers as the opener what is in focus on the opening frame - here that is BODY, and there was nowhere to return focus. On a
+ * wide screen there is no focus trap, so focus did not enter the drawer by itself either.
  *
- * @param ready Дані шторки приїхали (кнопки підвалу вже змонтовані) - тоді фокус на `[data-autofocus]`.
+ * @param ready The drawer data have arrived (the footer buttons are already mounted) - then focus on `[data-autofocus]`.
  */
 export function useDrawerFocus(panelId: string, opened: boolean, ready: boolean): void {
   const wasOpened = useRef(false);
@@ -34,7 +34,7 @@ export function useDrawerFocus(panelId: string, opened: boolean, ready: boolean)
       const dialog = panelDialog(panelId);
       const active = document.activeElement;
       if (dialog === null || dialog.contains(active)) return;
-      // Над шторкою вже відкрите вкладене вікно - фокус його, не наш.
+      // A nested window is already open over the drawer - focus is its, not ours.
       if (active instanceof HTMLElement && active !== document.body && active.closest('[role="dialog"]') !== null) return;
       const target = dialog.querySelector<HTMLElement>('[data-autofocus]') ?? dialog.querySelector<HTMLElement>(Focusable) ?? dialog;
       target.focus({ preventScroll: true });
@@ -51,7 +51,7 @@ export function useDrawerFocus(panelId: string, opened: boolean, ready: boolean)
     }
     if (!wasOpened.current) return undefined;
     wasOpened.current = false;
-    // Після власного повернення `DetailDrawer` (таймер 0): якщо воно вже кудись поставило фокус - не чіпаємо.
+    // After `DetailDrawer`'s own return (timer 0): if it has already put focus somewhere - we do not touch it.
     const timer = window.setTimeout(() => {
       const active = document.activeElement;
       const lost = active === null || active === document.body || !active.isConnected || insidePanel(active, panelId);

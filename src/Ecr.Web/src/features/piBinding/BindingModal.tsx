@@ -25,7 +25,7 @@ import { CalendarWindow } from './windowPresets';
 import { WindowEditor } from './WindowEditor';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 
-/** Вісім видів згортки — рівно `AggregationKind` контракту. */
+/** Eight kinds of aggregation — exactly the contract's `AggregationKind`. */
 export const AggregationKinds: readonly AggregationKind[] = [
   'Sum',
   'Avg',
@@ -37,23 +37,23 @@ export const AggregationKinds: readonly AggregationKind[] = [
   'TimeIntegral',
 ];
 
-/** Сторінка джерел — там майстер «Add PI data» заводить новий тег (майстер тут не вбудовується). */
+/** Sources page — the «Add PI data» wizard creates a new tag there (the wizard is not embedded here). */
 export const NewTagHref = '/admin/sources';
 
 export interface BindingModalProps {
   readonly target: BindingTarget;
   readonly opened: boolean;
   readonly onClose: () => void;
-  /** ✎ D-603: прив'язку створено, змінено чи знято — напр. сітка документа перечитує зріз (позначка «PI»). */
+  /** ✎ D-603: a binding was created, changed or removed — e.g. the document grid rereads the slice («PI» mark). */
   readonly onSaved?: (() => void) | undefined;
 }
 
 /**
- * ✎ D-603 крок 8: діалог «Прив'язати до PI…» — джерело (наявна сутність і тег), згортка й форма ряду, вікно комірки
- * з межами на рік, «застосувати до M1..M12 рядка». Нова прив'язка: спершу пробний запуск (`dryRun`) з відмовами по
- * місяцях, потім підтвердження — один `POST` на рядок. Наявна: `PUT` з `rowVersion` і «Зняти прив'язку» (`DELETE`).
+ * ✎ D-603 step 8: the «Bind to PI…» dialog — source (existing entity and tag), aggregation and row shape, cell window
+ * with year bounds, «apply to M1..M12 of the row». A new binding: first a dry run (`dryRun`) with per-month
+ * refusals, then confirmation — one `POST` per row. An existing one: `PUT` with `rowVersion` and «Remove binding» (`DELETE`).
  *
- * ⚠ Лінивий чанк (`useBindingModal`): ні конструктор, ні сітка не несуть цього коду, доки діалог не відкрили.
+ * ⚠ Lazy chunk (`useBindingModal`): neither the builder nor the grid carries this code until the dialog is opened.
  */
 export function BindingModal({ target, opened, onClose, onSaved }: BindingModalProps): JSX.Element {
   const editing = target.binding ?? null;
@@ -69,7 +69,7 @@ export function BindingModal({ target, opened, onClose, onSaved }: BindingModalP
   const [check, setCheck] = useState<RowCheck | null>(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
 
-  /** Будь-яка зміна форми робить попередню перевірку застарілою. */
+  /** Any form change makes the previous check stale. */
   const edit = <T,>(set: (value: T) => void) => (value: T): void => {
     set(value);
     setCheck(null);
@@ -133,7 +133,7 @@ export function BindingModal({ target, opened, onClose, onSaved }: BindingModalP
       onClose();
     },
     onError: (error) => {
-      // Між перевіркою й записом хтось зайняв місяць — перевірку треба повторити.
+      // Between the check and the write someone took the month — the check must be repeated.
       setCheck(null);
       showApiError(error);
     },
@@ -179,7 +179,7 @@ export function BindingModal({ target, opened, onClose, onSaved }: BindingModalP
     value: tag.sourcePath,
     label: tag.sourceUnitCode === null ? tag.sourcePath : `${tag.sourcePath} (${tag.sourceUnitCode})`,
   }));
-  // Тег, переданий ззовні (сітка, повторне відкриття), лишається видимим, навіть якщо його ще немає в переліку.
+  // A tag passed from outside (grid, reopening) stays visible even if it is not yet in the list.
   if (field !== null && field.length > 0 && !tagOptions.some((o) => o.value === field)) {
     tagOptions.unshift({ value: field, label: field });
   }
@@ -352,7 +352,7 @@ export function BindingModal({ target, opened, onClose, onSaved }: BindingModalP
   );
 }
 
-/** Підсумок пробного запуску: рядок на місяць — «буде прив'язано» або відмова з текстом сервера. */
+/** Dry-run summary: a row per month — «will be bound» or a refusal with the server text. */
 function CheckResult({ check, target }: { readonly check: RowCheck; readonly target: BindingTarget }): JSX.Element {
   // ✎ integ-pi-binding-next AC-2 (tester b88, 1366×768): the result appears below the window table, off screen —
   // scroll to it and focus it, so "will be bound" and the confirm button are visible without a manual scroll.

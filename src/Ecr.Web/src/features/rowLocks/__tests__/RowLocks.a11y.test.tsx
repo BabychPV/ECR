@@ -7,9 +7,9 @@ import RowLockDialog from '../RowLockDialog';
 import RowLocksPanel from '../RowLocksPanel';
 
 /**
- * ✎ B139 (B75): діалог «Заблокувати рядки…» і перелік блокувань в обох темах — без блокуючих порушень axe
- * (підписи полів дат і примітки, таблиця з заголовками колонок, кнопки «Зняти» з назвою рядка, контраст бейджа
- * «ще не почалось»).
+ * ✎ B139 (B75): the «Lock rows…» dialog and the lock list in both themes — no blocking axe violations
+ * (date and note field labels, a table with column headers, «Unlock» buttons with the row name, badge contrast
+ * «not started yet»).
  */
 function lock(over: Partial<RowLockDto> = {}): RowLockDto {
   return {

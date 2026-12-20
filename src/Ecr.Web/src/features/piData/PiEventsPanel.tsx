@@ -49,12 +49,12 @@ import { reasonLabel } from './piEventLabels';
 import { saveBlob } from '@/shared/download/saveBlob';
 
 /**
- * «Дані з PI» → «Події» (`D-465`): події PI (Event Frames) сутності-шаблону за вікно (до року) — що синк прочитав
- * з PI востаннє, у який рядок документа лягло, і чи збігається комірка (з причиною, якщо ні); журнал синку за
- * період, журнал видалень повною звіркою, CSV.
+ * «PI data» → «Events» (`D-465`): PI events (Event Frames) of the template entity for the window (up to a year) — what the sync read
+ * from PI last, which document row it landed in, and whether the cell matches (with a reason if not); the sync journal for the
+ * period, the deletion journal by full reconciliation, CSV.
  *
- * ⚠ Окремий лінивий чанк (`D-132`): сторінка часових рядів його не вантажить.
- * ⚠ Лише сховище: значення атрибутів — останнє прочитання синку; недоступний PI екран не ламає.
+ * ⚠ A separate lazy chunk (`D-132`): the time-series page does not load it.
+ * ⚠ Storage only: attribute values are the last sync read; an unavailable PI does not break the screen.
  */
 export default function PiEventsPanel({
   entityId,
@@ -547,7 +547,7 @@ function Section({
   );
 }
 
-/** «Експорт CSV» подій × полів за вікно: серверний потік зі стелею й подією безпеки; відмова — текстом сервера. */
+/** «Export CSV» of events × fields for the window: a server stream with a ceiling and a security event; a refusal — with the server text. */
 function ExportButton({ events }: { readonly events: PiEventsRef }): JSX.Element {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);

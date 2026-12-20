@@ -21,17 +21,17 @@ import {
 import type { TableRelationKind } from '@/api/types';
 
 /**
- * Форма зв'язку між таблицями — те, чим виконано `ФВ-2.13`.
+ * Relation form between tables — what `ФВ-2.13` is implemented with.
  *
- * ⛔ `NativeSelect`, а не `Select` Mantine. Причина не смакова: `Select`
- * рендериться в jsdom хвилинами (`D1-12`), тож форма на ньому лишилася б без
- * тесту — а тест на форму тут і є доказом того, що зв'язок налаштовується у
- * вебі. Нативний `<select>` до того ж працює з клавіатури й зі скрінрідером
- * без жодного нашого коду.
+ * ⛔ `NativeSelect`, not Mantine `Select`. The reason is not taste: `Select`
+ * renders in jsdom for minutes (`D1-12`), so the form on it would be left without
+ * a test — and the test on the form is the proof that a relation is configured
+ * on the web. A native `<select>` also works from the keyboard and with a screen reader
+ * without any code of ours.
  *
- * ⚠ Форма нічого не вирішує про стан версії. Чи можна правити — каже сервер
- * (`isEditable` у DTO), а відхиляє домен (`ECR-TMPL-0409`); тут лише
- * `disabled`, щоб людина не заповнювала те, що однаково не збережеться.
+ * ⚠ The form decides nothing about version state. Whether editing is allowed is told by the server
+ * (`isEditable` in the DTO), and the domain rejects (`ECR-TMPL-0409`); here only
+ * `disabled`, so a person does not fill in what will not be saved anyway.
  */
 export function RelationForm({
   draft,
@@ -50,16 +50,16 @@ export function RelationForm({
 }): JSX.Element {
   const blocker = whyCannotSave(draft);
 
-  // ⛔ D-230: для `Check` `MapJson` ОБОВ'ЯЗКОВИЙ (`left`/`right` колонок —
-  // `RelationSpecParser.ParseCheck`, інакше 422 `mapMissingField`). Аудит-пас 8
-  // колись вимкнув це поле для `Check` як «не застосовне» — і зв'язок цього
-  // виду став неможливо створити з веб-форми. Поле лишається активним, а для
-  // `Check` показує власну підказку формату.
+  // ⛔ D-230: for `Check` `MapJson` is REQUIRED (`left`/`right` of the columns —
+  // `RelationSpecParser.ParseCheck`, otherwise 422 `mapMissingField`). Audit pass 8
+  // once disabled this field for `Check` as «not applicable» — and a relation of this
+  // kind became impossible to create from the web form. The field stays active, and for
+  // `Check` it shows its own format hint.
   const isCheck = draft.relationKind === 'Check';
 
-  // ⚠ Порожній варіант стоїть першим і має порожнє значення: без нього
-  // нативний `<select>` показує першу таблицю як «обрану», хоча користувач
-  // не обирав нічого, — і зв'язок пішов би не туди мовчки.
+  // ⚠ The empty option comes first and has an empty value: without it
+  // a native `<select>` shows the first table as «chosen», though the user
+  // chose nothing — and the relation would silently go to the wrong place.
   const options = [
     { value: '', label: t('tables.pickTable') },
     ...tables.map((table) => ({ value: String(table.id), label: table.label })),
@@ -170,11 +170,11 @@ export function RelationForm({
 }
 
 /**
- * Підпис виду зв'язку.
+ * Relation kind label.
  *
- * ⛔ `switch` із явними ключами, а не зібраний `t(\`tables.kind.${kind}\`)`:
- * зібраний ключ невидимий для сторожа каталогу, і новий вид зв'язку з'явився
- * б на екрані як `⟦tables.kind.…⟧` (`D2-172`).
+ * ⛔ A `switch` with explicit keys, not an assembled `t(\`tables.kind.${kind}\`)`:
+ * an assembled key is invisible to the catalog guard, and a new relation kind would have appeared
+ * on screen as `⟦tables.kind.…⟧` (`D2-172`).
  */
 function kindLabel(kind: TableRelationKind): string {
   switch (kind) {
@@ -195,7 +195,7 @@ function kindLabel(kind: TableRelationKind): string {
   }
 }
 
-/** Підпис причини, з якої зберегти ще не можна. */
+/** Label of the reason why saving is not yet possible. */
 function blockerLabel(blocker: RelationBlocker): string {
   switch (blocker) {
     case 'CodeEmpty':
@@ -217,7 +217,7 @@ function blockerLabel(blocker: RelationBlocker): string {
   }
 }
 
-/** Підпис реакції на зміну джерела; той самий довід, що й для видів зв'язку. */
+/** Label of the source-change reaction; the same argument as for relation kinds. */
 export function onSourceChangeLabel(value: number): string {
   switch (value) {
     case 1:

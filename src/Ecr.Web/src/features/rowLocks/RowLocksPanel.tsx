@@ -9,27 +9,27 @@ import { useReleaseRowLock } from './useRowLocks';
 export interface RowLocksPanelProps {
   readonly documentId: number;
   readonly periodKey: number;
-  /** Блокування цієї таблиці (чинні й ще не початі). */
+  /** Locks of this table (current and not yet started). */
   readonly locks: readonly RowLockDto[];
-  /** Назва рядка людині за ключем (підпис або «рядок N»). */
+  /** Row name for a person by key (label or «row N»). */
   readonly rowName: (rowKey: string) => string;
   readonly onClose: () => void;
 }
 
 /**
- * ✎ B139 (B75): перелік блокувань рядків таблиці — хто, з якого й до якого дня, примітка — і «Зняти» там, де
- * сервер дозволяє (`canUnlock`: власник блокування або носій права `Document.RowLock`). Кнопки «Зняти» без
- * дозволу немає: вона гарантовано дала б `403`.
+ * ✎ B139 (B75): the list of the table's row locks — who, from which day to which, a note — and «Unlock» where
+ * the server allows (`canUnlock`: the lock owner or a holder of the `Document.RowLock` right). The «Unlock» button without
+ * permission is absent: it would certainly give `403`.
  *
- * ⚠ Зняття не видаляє історії (сервер ставить `ReleasedAt`), тож підтвердження не питаємо — блокування можна
- * поставити знову тим самим діалогом.
+ * ⚠ Unlocking does not delete history (the server sets `ReleasedAt`), so we do not ask for confirmation — a lock can be
+ * placed again with the same dialog.
  *
- * ⛔ Лінивий модуль (`D-132`).
+ * ⛔ Lazy module (`D-132`).
  */
 export default function RowLocksPanel({ documentId, periodKey, locks, rowName, onClose }: RowLocksPanelProps): JSX.Element {
   const [releasing, setReleasing] = useState<number | null>(null);
   const release = useReleaseRowLock(documentId, periodKey, () => setReleasing(null));
-  // ФВ-14.26: спінер не миттєво (короткий запит не блимає).
+  // ФВ-14.26: the spinner is not immediate (a short request does not flicker).
   const releaseLoading = usePendingLoading(release.isPending);
 
   return (

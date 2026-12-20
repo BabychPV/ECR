@@ -1,23 +1,23 @@
 import { EcrApiError, SheetBeingSubmittedMessageKey } from '@/api/client';
 
 /**
- * Відступи автоповтору синхронного застосування імпорту, мс (Z1-02).
+ * Back-off delays of the automatic retry of synchronous import apply, ms (Z1-02).
  *
- * ⚠ Об'єкт, а не голий масив, лише щоб тест міг скоротити очікування; у продукті не змінюється.
+ * ⚠ An object, not a bare array, only so that a test can shorten the wait; it does not change in the product.
  */
 export const importBusyRetry: { delaysMs: number[] } = { delaysMs: [2_000, 4_000, 8_000] };
 
 /**
- * Виконує застосування імпорту й повторює його, якщо сервер відмовив `409 sheetBeingSubmitted`.
+ * Performs the import apply and repeats it if the server refused with `409 sheetBeingSubmitted`.
  *
- * ⛔ Z1-02: сервер бере блокування аркушів книги в одній транзакції; перший аркуш чекає до 30 с, решта —
- * без черги (`EnterEditNoWaitAsync`, R7-Y2-02) і за зайнятості відмовляють `409 ECR-DOC-4091
- * sheetBeingSubmitted`. Це минуща відмова: транзакцію відкочено, нічого не записано, токен перегляду
- * лишився чинним (`ExcelImporter` прибирає його лише після коміту) — повтор тим самим запитом безпечний, а
- * «спробуйте за мить» без повтору змушував людину повторювати руками те, що клієнт зробить сам. Межа —
- * `importBusyRetry.delaysMs.length` повторів, далі людині показується та сама відмова.
+ * ⛔ Z1-02: the server takes the workbook's sheet locks in one transaction; the first sheet waits up to 30 s, the rest —
+ * without a queue (`EnterEditNoWaitAsync`, R7-Y2-02) and when busy refuse with `409 ECR-DOC-4091
+ * sheetBeingSubmitted`. This is a transient refusal: the transaction was rolled back, nothing was written, the review token
+ * stayed valid (`ExcelImporter` removes it only after commit) — a retry with the same request is safe, while
+ * «try again in a moment» without a retry made the person repeat by hand what the client will do itself. The limit is
+ * `importBusyRetry.delaysMs.length` retries, then the person is shown the same refusal.
  *
- * ⚠ Лише `sheetBeingSubmitted`: інші 409 (`sheetBeingEdited`, конфлікт версій) повтором не лікуються.
+ * ⚠ Only `sheetBeingSubmitted`: other 409s (`sheetBeingEdited`, version conflict) are not cured by retrying.
  */
 export async function withSheetBusyRetry<T>(run: () => Promise<T>): Promise<T> {
   for (let attempt = 0; ; attempt += 1) {

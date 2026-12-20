@@ -1,7 +1,7 @@
 /*
- * Командна палітра (UI-30) — за макетом `docs/design/hybrid/index.html`
+ * Command palette (UI-30) — per the mockup `docs/design/hybrid/index.html`
  * `.palette`, `.pal-in`, `.pal-list`, `.pal-g`, `.pi`, `.pal-f`.
- * Лише токени `--ecr-*`: обидві теми — з одного правила.
+ * Only `--ecr-*` tokens: both themes from one rule.
  */
 
 .ecr-palette {
@@ -13,7 +13,7 @@
   border: 1px solid var(--ecr-border);
 }
 
-/* Тіло діалогу Mantine — колонка: поле й підвал сталі, перелік гортається. */
+/* Mantine dialog body — a column: field and footer are fixed, the list scrolls. */
 .ecr-palette-main {
   display: flex;
   flex: 1;
@@ -21,7 +21,7 @@
   min-height: 0;
 }
 
-/* Назва діалогу — для читалки (aria-labelledby), видимої шапки макет не має. */
+/* Dialog title — for the screen reader (aria-labelledby); the mockup has no visible header. */
 .ecr-palette-title {
   position: absolute;
   width: 1px;

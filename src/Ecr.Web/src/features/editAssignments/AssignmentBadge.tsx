@@ -4,12 +4,12 @@ import { t } from '@/shared/i18n';
 import { badgeLook, type StatusTone } from '@/shared/ui/StatusBadge';
 
 /**
- * Статус передачі / виконавця.
+ * Status of a handover / executor.
  *
- * ⛔ Власний бейдж, а не `StatusBadge`: таблиця `kind × state` там закрита й у `shared/ui/**`
- * (EA-5a не чіпає спільне). Вигляд — ті самі токени `badgeLook`. Статус названий СЛОВОМ і
- * піктограмою-формою (`aria-hidden`), не лише кольором. Зелений не вживається (KIT §1.3):
- * «Валідовано» нейтральне, «Заповнено» — `info` (чекає дії власника), «Повернено» — `warning`.
+ * ⛔ Own badge, not `StatusBadge`: the `kind × state` table there is closed and in `shared/ui/**`
+ * (EA-5a does not touch shared things). The look — the same `badgeLook` tokens. The status is named with a WORD and
+ * a shape icon (`aria-hidden`), not only a colour. Green is not used (KIT §1.3):
+ * «Validated» is neutral, «Filled» — `info` (waits for the owner's action), «Returned» — `warning`.
  */
 const Tone: Readonly<Record<string, StatusTone>> = {
   Open: 'muted',
@@ -50,7 +50,7 @@ function label(state: string): string | null {
 
 export function AssignmentBadge({ state }: { readonly state: string }): JSX.Element {
   const known = Tone[state] !== undefined;
-  // Невідомий стан сервера — «увага» з сирим кодом, як в `StatusBadge`: мовчки сірим він не стає.
+  // Unknown server state — «attention» with the raw code, as in `StatusBadge`: it does not silently become grey.
   const tone: StatusTone = known ? (Tone[state] as StatusTone) : 'warning';
   const look = badgeLook(tone);
 

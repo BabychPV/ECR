@@ -23,10 +23,10 @@ import {
 import { makeSlice } from '../model';
 
 /**
- * Відповідність `api.ts` серверному контракту (`contracts/openapi.snapshot.json`): кожен виклик - існуюча пара
- * «метод + шлях», тіло має всі обов'язкові поля схеми й жодного зайвого. Це те, що пропустили типи 5a-5c: вони
- * були узгоджені самі з собою (`PUT` замість `POST`, `owner` замість `ownerDisplayName`, `userIds` замість
- * `memberUserIds`) і дали б 405/400 на живому сервері.
+ * Conformance of `api.ts` to the server contract (`contracts/openapi.snapshot.json`): every call is an existing
+ * «method + path» pair, the body has all required schema fields and no extra ones. This is what the types of 5a-5c missed: they
+ * were consistent only with themselves (`PUT` instead of `POST`, `owner` instead of `ownerDisplayName`, `userIds` instead of
+ * `memberUserIds`) and would have given 405/400 on a live server.
  */
 
 interface Schema {
@@ -72,14 +72,14 @@ function stubFetch(): void {
   );
 }
 
-/** Знаходить шаблон шляху зі схеми, якому відповідає фактична адреса. */
+/** Finds the schema's path template that matches the actual address. */
 function templateOf(path: string): string | undefined {
   return Object.keys(spec.paths).find((template) =>
     new RegExp(`^${template.replace(/\{[^}]+\}/g, '[^/]+')}$`).test(path),
   );
 }
 
-/** Рекурсивно: обов'язкові поля є, зайвих немає (для вкладених об'єктів схеми теж). */
+/** Recursively: required fields are present, no extra ones (for nested schema objects too). */
 function violations(value: unknown, schema: Schema, at: string): string[] {
   const resolved = deref(schema);
   if (value === null || typeof value !== 'object' || Array.isArray(value) || resolved.properties === undefined) return [];
@@ -103,7 +103,7 @@ const slice = makeSlice({ monthNumber: 1 });
 async function callEverything(): Promise<void> {
   await getEditAssignments(7);
   await upsertEditAssignment(7, { slice, recipientUserIds: [1], isExclusive: true, note: 'n', appliedSetId: 3, baseVersion: 'v' });
-  // D-443: учасник з рівнем і областю «таблиця»; передача власника.
+  // D-443: a participant with a level and the «table» scope; owner transfer.
   await upsertEditAssignment(7, { slice: makeSlice({ sheetCode: 'S', tableCode: 'T' }), recipientUserIds: [1], isExclusive: false, level: 'Approve' });
   await transferDocumentOwner(7, 5);
   await deleteEditAssignment(7, 2);
