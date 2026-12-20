@@ -24,6 +24,12 @@ public interface IExternalTableSource
     /// </summary>
     public TimeZoneInfo? DriverZone => null;
 
+    /// <summary>
+    /// fx-pisql-timezone-utc: zone in which the driver returned times BEFORE the conversion (rows stored before 2026-12-12);
+    /// defaults to <see cref="DriverZone"/>. PI SQL: the client machine zone, though the session is now UTC. Only for old forms.
+    /// </summary>
+    public TimeZoneInfo? LegacyDriverZone => DriverZone;
+
     /// <summary>Виконує налаштований запит <paramref name="queryKey"/> джерела і повертає всі рядки (до стелі).</summary>
     /// <param name="dataSourceId">Джерело (<c>ext.DataSource</c>).</param>
     /// <param name="queryKey">Ключ запиту в каналі налаштувань, напр. <c>Sql:CompositionQuery</c>.</param>
