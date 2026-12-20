@@ -248,6 +248,7 @@ public sealed partial class RecalculationJob
                 // Контекст (кеш зв'язок джерел) — на рік: документи джерела шукаються в межах року.
                 var contexts = years.ToDictionary(
                     y => y, y => new NightlyContext(request.ProjectId, y, request.NightlySkipUnchanged));
+                var picked = new List<RecalculationRequest>();
 
                 foreach (var documentId in await ProjectDocumentIdsAsync(request.ProjectId, ct).ConfigureAwait(false))
                 {
@@ -297,11 +298,12 @@ public sealed partial class RecalculationJob
                             continue;
                         }
 
-                        await scheduler
-                            .EnqueueCoalescedAsync<IRecalculationJob>(NightlyTargetOf(documentId, year), child, ct)
-                            .ConfigureAwait(false);
+                        picked.Add(child);
                     }
                 }
+
+                // integ-recalc-template-batch: documents of one template and year go to the queue as one template batch.
+                await EnqueueNightlyAsync(scheduler, request.ProjectId, parentId, picked, ct).ConfigureAwait(false);
             }
 
             run.Complete(
