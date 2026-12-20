@@ -266,6 +266,19 @@ public interface ICalculationBindingStore
     /// <summary>Ставить прив'язку в чергу на вставку; зберігає <c>IUnitOfWork</c>.</summary>
     /// <param name="binding">Нова прив'язка.</param>
     public void Add(CalculationBinding binding);
+    /// <summary>
+    /// Document periods whose tables are bound to the methodology (active bindings), with the period end date —
+    /// candidates for the recalculation after a methodology version is published (D-NEW, template batch AC-3).
+    /// </summary>
+    /// <param name="methodologyId">Methodology.</param>
+    /// <param name="endFrom">Lower bound of the period end date (inclusive): the version's EffectiveFrom.</param>
+    /// <param name="endBefore">Upper bound of the period end date (exclusive): the next version's EffectiveFrom; null — open.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Distinct (document, period) pairs; one query.</returns>
+    /// <remarks>Default — none (test fakes); the real store answers with one set-based query.</remarks>
+    public Task<IReadOnlyList<BoundDocumentPeriod>> ListBoundDocumentPeriodsAsync(
+        int methodologyId, DateOnly endFrom, DateOnly? endBefore, CancellationToken ct)
+        => Task.FromResult<IReadOnlyList<BoundDocumentPeriod>>([]);
 }
 
 /// <summary>Колонка-приймач прив'язки: усе, що про неї треба знати на запису.</summary>
@@ -310,3 +323,9 @@ public sealed record ActiveColumnBinding(
 /// <param name="Code">Код таблиці.</param>
 /// <param name="NameL10n">Назва таблиці мовами каталогу.</param>
 public sealed record BoundTableName(string Code, Ecr.Domain.ValueObjects.LocalizedText NameL10n);
+
+/// <summary>A document period bound to a methodology (<see cref="ICalculationBindingStore.ListBoundDocumentPeriodsAsync"/>).</summary>
+/// <param name="DocumentId">Document.</param>
+/// <param name="PeriodKey">Period key.</param>
+/// <param name="PeriodEnd">Period end date (the methodology version is resolved on it).</param>
+public sealed record BoundDocumentPeriod(long DocumentId, int PeriodKey, DateOnly PeriodEnd);

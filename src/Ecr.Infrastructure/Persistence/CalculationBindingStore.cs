@@ -495,5 +495,27 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
             .ConfigureAwait(false);
 
     /// <inheritdoc />
+    /// <remarks>One query: active bindings → table instances of documents → the project's period (end date in range).</remarks>
+    public async Task<IReadOnlyList<BoundDocumentPeriod>> ListBoundDocumentPeriodsAsync(
+        int methodologyId, DateOnly endFrom, DateOnly? endBefore, CancellationToken ct)
+    {
+        var rows = await (
+                from instance in db.TableInstances.AsNoTracking()
+                where db.CalculationBindings.Any(b => b.IsActive && b.MethodologyId == methodologyId && b.TableDefId == instance.TableDefId)
+                join document in db.Documents.AsNoTracking() on instance.DocumentId equals document.Id
+                join period in db.Periods.AsNoTracking()
+                    on new { document.ProjectId, instance.PeriodKeyValue } equals new { period.ProjectId, period.PeriodKeyValue }
+                where period.PeriodEnd >= endFrom && (endBefore == null || period.PeriodEnd < endBefore)
+                select new { instance.DocumentId, instance.PeriodKeyValue, period.PeriodEnd })
+            .Distinct()
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        return [.. rows
+            .OrderBy(r => r.DocumentId).ThenBy(r => r.PeriodKeyValue)
+            .Select(r => new BoundDocumentPeriod(r.DocumentId, r.PeriodKeyValue, r.PeriodEnd))];
+    }
+
+    /// <inheritdoc />
     public void Add(CalculationBinding binding) => db.CalculationBindings.Add(binding);
 }
