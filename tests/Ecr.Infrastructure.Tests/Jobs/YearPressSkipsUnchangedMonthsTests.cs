@@ -72,6 +72,9 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
     /// <summary>PR5: budget of a chain step continued in place (0 — one month per step, as before).</summary>
     private int _stepBudget;
 
+    /// <summary>The job of the last executed claim (PR5: per-press counters).</summary>
+    private RecalculationJob? _lastJob;
+
     private int _unitId;
 
     /// <summary>Методологія → версія, яку пише фейк оркестратора; <c>null</c> — лише базова версія.</summary>
@@ -802,6 +805,7 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
 
         await using var db = builder.CreateContext();
         var job = NewJob(builder, db, at, Scheduler(host), new FixedLease(step.Claim), host.Queue);
+        _lastJob = job;
         try
         {
             await job.ExecuteAsync(step.PayloadJson, new Progress(messages), CancellationToken.None);

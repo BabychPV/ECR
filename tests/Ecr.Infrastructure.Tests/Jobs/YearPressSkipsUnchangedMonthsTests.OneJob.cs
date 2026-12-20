@@ -41,6 +41,26 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
         Assert.Equal(Months, claims[0]);
     }
 
+    /// <summary>The source states (fingerprints of the document's sources) are read once per press, not once per month.</summary>
+    /// <remarks>MUTATION: drop the memo in <c>SourceStatesAsync</c> — red, six reads.</remarks>
+    [Fact]
+    public async Task Стан_джерел_читається_раз_на_натискання()
+    {
+        _withGraph = true;
+        var (builder, document) = await ArrangeAsync();
+        _stepBudget = 600_000;
+
+        await using var host = NewHost();
+        await Scheduler(host).EnqueueCoalescedAsync<IRecalculationJob>(
+            RecalculateDocumentHandler.YearScopedTargetOf(document.DocumentId, Year, null),
+            PressPayload(document, 202601, full: true), CancellationToken.None, Presser);
+        var steps = new List<int>();
+        Assert.True(await StepAsync(builder, host, Press, steps, null));
+
+        Assert.Equal(Months, steps);
+        Assert.Equal(1, _lastJob!.SourceStateReads);
+    }
+
     /// <summary>A cell edit of the document waits in the interactive lane — the press yields after the month, as before.</summary>
     /// <remarks>MUTATION: drop the waiting-edit check in <c>DbJobQueue.TryContinueInPlaceAsync</c> — red, all months in one claim.</remarks>
     [Fact]

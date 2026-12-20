@@ -4091,9 +4091,28 @@ public sealed partial class RecalculationJob(
                     .Distinct()
                     .ToListAsync(ct)
                     .ConfigureAwait(false);
-            return await new DocumentSourceIssues(db, dependencyGraph)
+            // ✎ PR5: the in-place steps of one press share the job cache — and the source fingerprints taken for it (12 reads
+            // of the sources' state per whole-document press before). A parked job brings a new source write: the foreign
+            // generation grows (ForgetForeignData) and the states are read again.
+            var key = string.Join(',', years.Order());
+            if (CalculationJobCache.Current is { } cache && _sourceStatesMemo is { } memo && ReferenceEquals(memo.Cache, cache)
+                && memo.Generation == cache.ForeignGeneration && memo.DocumentId == request.DocumentId
+                && string.Equals(memo.Years, key, StringComparison.Ordinal))
+            {
+                return memo.States;
+            }
+
+            SourceStateReads++;
+            var states = await new DocumentSourceIssues(db, dependencyGraph)
                 .SourceStatesJsonAsync(request.DocumentId, years, ct)
                 .ConfigureAwait(false);
+            if (CalculationJobCache.Current is { } current
+                && !string.Equals(states, DocumentSourceIssues.UnknownState, StringComparison.Ordinal))
+            {
+                _sourceStatesMemo = new SourceStatesMemo(current, current.ForeignGeneration, request.DocumentId, key, states);
+            }
+
+            return states;
         }
 #pragma warning disable CA1031 // Будь-який збій знімка — «невідомо» (позначка), а не зупинка перерахунку.
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -4102,6 +4121,15 @@ public sealed partial class RecalculationJob(
             return DocumentSourceIssues.UnknownState;
         }
     }
+
+    /// <summary>✎ PR5: source states of the press (<see cref="SourceStatesAsync"/>), valid for one job cache and generation.</summary>
+    private sealed record SourceStatesMemo(
+        CalculationJobCache Cache, long Generation, long DocumentId, string Years, string States);
+
+    private SourceStatesMemo? _sourceStatesMemo;
+
+    /// <summary>Source-state reads of this instance (<see cref="SourceStatesAsync"/>) — tests: once per press, not per month.</summary>
+    internal int SourceStateReads { get; private set; }
 
     /// <summary>✎ W15z M7: періоди документа з будь-яким затвердженим станом аркуша (оригінал чи копія).</summary>
     private async Task<HashSet<int>> ApprovedStatePeriodsAsync(long documentId, CancellationToken ct)
