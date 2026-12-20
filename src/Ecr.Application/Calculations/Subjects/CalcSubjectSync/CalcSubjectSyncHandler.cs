@@ -1242,7 +1242,7 @@ public sealed partial class CalcSubjectSyncHandler(
             {
                 LocalDate = day.Date,
                 PreviousFormHash = utcFormHash,
-                // ✎ fx-pisql-timezone-utc: старі форми — у поясі клієнта (legacyZone), навіть коли сесія драйвера вже в UTC.
+                // fx-pisql-timezone-utc: old forms are in the client zone (legacyZone) even when the driver session is UTC.
                 LegacyFormHashes = utcSource && legacyZone is not null ? LegacyHashes(row.Values, legacyZone, zone) : [],
             });
         }

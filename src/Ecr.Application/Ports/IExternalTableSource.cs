@@ -25,8 +25,8 @@ public interface IExternalTableSource
     public TimeZoneInfo? DriverZone => null;
 
     /// <summary>
-    /// ✎ fx-pisql-timezone-utc: пояс, у якому драйвер віддавав час ДО переведення (форми рядків, записані до 12.12); типово —
-    /// <see cref="DriverZone"/>. PI SQL: пояс машини-клієнта, хоч сесія драйвера тепер у UTC. Лише для розпізнавання старих форм.
+    /// fx-pisql-timezone-utc: zone in which the driver returned times BEFORE the conversion (rows stored before 2026-12-12);
+    /// defaults to <see cref="DriverZone"/>. PI SQL: the client machine zone, though the session is now UTC. Only for old forms.
     /// </summary>
     public TimeZoneInfo? LegacyDriverZone => DriverZone;
 

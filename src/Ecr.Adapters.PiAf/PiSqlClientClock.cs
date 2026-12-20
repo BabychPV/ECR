@@ -9,17 +9,19 @@ namespace Ecr.Adapters.PiAf;
 public enum PiSqlClientTimestampZone
 {
     /// <summary>
-    /// Місцевий час машини-клієнта (запасний режим): так поводиться драйвер PI SQL Client без ключа <c>Time Zone</c> —
-    /// виміряно 11.12 на живому AF (добові події 00:00–00:00 часу об'єкта приходили 21:00 у листопаді й 22:00 до 25.10 на
-    /// клієнті FLE, з переходом DST). Ключ у рядок з'єднання не додається; переведення — через пояс клієнта.
+    /// Місцевий час машини-клієнта: так поводиться драйвер PI SQL Client — виміряно 11.12 на живому AF
+    /// (добові події 00:00–00:00 часу об'єкта приходили 21:00 у листопаді й 22:00 до 25.10 на клієнті FLE, з переходом DST).
     /// </summary>
+    /// <remarks>fx-pisql-timezone-utc: fallback mode, no <c>Time Zone</c> key in the connection string.</remarks>
     ClientLocal,
 
-    /// <summary>
-    /// ✎ fx-pisql-timezone-utc: UTC (типово) — адаптер ставить у рядок з'єднання <c>Time Zone=UTC</c>
-    /// (<see cref="PiSqlClientClock.DriverTimeZone"/>), і драйвер віддає й приймає час (і текстом теж) в UTC — без
-    /// вгадування осінньої години DST. Виміряно 20.12: EF у AF 20:02:30Z без ключа — 23:02:30, з ключем — 20:02:30.
-    /// </summary>
+    /// <summary>UTC — для драйвера чи клієнта, що вже працює в UTC (перемикання без перезбирання).</summary>
+    /// <remarks>
+    /// fx-pisql-timezone-utc: the default. The adapter puts <c>Time Zone=UTC</c> into every connection string
+    /// (<see cref="PiSqlClientClock.DriverTimeZone"/>), so the driver returns and accepts times (text too) in UTC, with no
+    /// guessing of the ambiguous autumn DST hour. Measured 2026-12-20: an AF event at 20:02:30Z came back as 23:02:30
+    /// without the key and as 20:02:30 with it.
+    /// </remarks>
     Utc,
 }
 
@@ -41,8 +43,8 @@ public enum PiSqlClientTimestampZone
 /// </remarks>
 public sealed class PiSqlClientClock
 {
-    /// <summary>Годинник за налаштуваннями: <see cref="PiSqlClientTimestampZone.Utc"/> (типово) — UTC; інакше пояс клієнта.</summary>
-    /// <param name="options">Налаштування; <c>null</c> — типові (сесія драйвера в UTC).</param>
+    /// <summary>Годинник за налаштуваннями: <see cref="PiSqlClientTimestampZone.Utc"/> — UTC; інакше пояс клієнта.</summary>
+    /// <param name="options">Settings; <c>null</c> means the defaults (driver session in UTC).</param>
     public PiSqlClientClock(PiSqlClientOptions? options)
     {
         var client = options?.ClientZone ?? TimeZoneInfo.Local;
@@ -52,21 +54,21 @@ public sealed class PiSqlClientClock
         LegacyZone = client;
     }
 
-    /// <summary>Значення ключа ODBC <c>Time Zone</c> для сесії в UTC.</summary>
+    /// <summary>Value of the ODBC <c>Time Zone</c> key for a UTC driver session.</summary>
     public const string DriverTimeZoneUtc = "UTC";
 
     /// <summary>Пояс, у якому драйвер віддає й приймає час.</summary>
     public TimeZoneInfo Zone { get; }
 
     /// <summary>
-    /// ✎ fx-pisql-timezone-utc: значення ключа <c>Time Zone</c> рядка з'єднання (<c>UTC</c>); <c>null</c> — ключ не
-    /// ставиться (<see cref="PiSqlClientTimestampZone.ClientLocal"/>).
+    /// fx-pisql-timezone-utc: value of the connection string <c>Time Zone</c> key (<c>UTC</c>); <c>null</c> means no key
+    /// (<see cref="PiSqlClientTimestampZone.ClientLocal"/>).
     /// </summary>
     public string? DriverTimeZone { get; }
 
     /// <summary>
-    /// Пояс машини-клієнта, у якому записані форми часу до переведення (до 12.12): лише для їх розпізнавання синком потоків
-    /// (<c>LegacyHashes</c>), не для читання.
+    /// Client machine time zone in which rows stored before the conversion (before 2026-12-12) carry their times; used only
+    /// to recognise those old forms in the stream sync (<c>LegacyHashes</c>), never for reading.
     /// </summary>
     public TimeZoneInfo LegacyZone { get; }
 

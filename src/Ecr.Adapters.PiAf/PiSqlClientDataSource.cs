@@ -38,7 +38,7 @@ public sealed partial class PiSqlClientDataSource(
     public TimeZoneInfo? DriverZone => clock.Zone;
 
     /// <inheritdoc />
-    /// <remarks>✎ fx-pisql-timezone-utc: пояс машини-клієнта — у ньому записані форми часу до 12.12, хоч сесія тепер у UTC.</remarks>
+    /// <remarks>fx-pisql-timezone-utc: the client machine zone, in which pre-2026-12-12 rows were stored, though the session is now UTC.</remarks>
     public TimeZoneInfo? LegacyDriverZone => clock.LegacyZone;
 
     /// <summary>Тайм-аут команди ODBC (D-462); без налаштування — <see cref="PiSqlClientOptions.DefaultCommandTimeoutSeconds"/>.</summary>
@@ -1309,10 +1309,10 @@ public sealed partial class PiSqlClientDataSource(
     /// фігурні дужки, тож <c>;</c>/<c>}</c>/<c>=</c> у логіні чи паролі не додають ключів. Windows — як до змін: секрет
     /// середовища в <c>PWD</c>, якщо заданий.
     /// <para>
-    /// ✎ fx-pisql-timezone-utc: <paramref name="driverTimeZone"/> (типово <c>UTC</c>) — ключ <c>Time Zone</c> сесії драйвера:
-    /// без нього PI SQL Client віддає й приймає час у поясі машини-клієнта. Ставиться рівно один раз: наявний ключ (будь-який
-    /// регістр, будь-яке значення) замінюється, тож повторна збірка рядок не змінює (той самий пул ODBC). Жодної додаткової
-    /// команди до джерела. <c>null</c> — рядок без ключа (режим <see cref="PiSqlClientTimestampZone.ClientLocal"/>).
+    /// fx-pisql-timezone-utc: <paramref name="driverTimeZone"/> (default <c>UTC</c>) is the driver session <c>Time Zone</c>
+    /// key; without it PI SQL Client returns and accepts times in the client machine zone. Set exactly once: an existing key
+    /// (any case, any value) is replaced, so rebuilding gives the same string (same ODBC pool). No extra command to the
+    /// source. <c>null</c> leaves the string without the key (<see cref="PiSqlClientTimestampZone.ClientLocal"/>).
     /// </para>
     /// </remarks>
     internal static string BuildConnectionString(
@@ -1352,7 +1352,7 @@ public sealed partial class PiSqlClientDataSource(
         return builder.ConnectionString;
     }
 
-    /// <summary>Ключ ODBC пояса сесії драйвера PI SQL Client (саме з пробілом: <c>TimeZone</c> драйвер ігнорує — виміряно 20.12).</summary>
+    /// <summary>ODBC key of the PI SQL Client session zone (with the space: the driver ignores <c>TimeZone</c>, measured 2026-12-20).</summary>
     private const string DriverTimeZoneKey = "Time Zone";
 
     /// <summary>Значення ODBC у фігурних дужках: читається драйвером дослівно, з пробілами, <c>;</c> і <c>}</c>.</summary>

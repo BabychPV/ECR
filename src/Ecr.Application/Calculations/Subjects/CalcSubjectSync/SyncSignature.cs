@@ -107,8 +107,8 @@ public sealed record StreamQueryMode(
 /// <param name="DriverZone">Пояс драйвера транспорту (час переводиться в UTC); <c>null</c> — транспорт часу не переводить.</param>
 /// <param name="ConfigHash">Відбиток конфігурації (<see cref="SyncSignature.ConfigHash"/>).</param>
 /// <param name="LegacyZone">
-/// ✎ fx-pisql-timezone-utc: пояс форм часу до переведення (<see cref="IExternalTableSource.LegacyDriverZone"/>); <c>null</c> —
-/// <paramref name="DriverZone"/>.
+/// fx-pisql-timezone-utc: zone of pre-conversion time forms (<see cref="IExternalTableSource.LegacyDriverZone"/>); <c>null</c>
+/// means <paramref name="DriverZone"/>.
 /// </param>
 public sealed record StreamSyncSetup(StreamQueryMode Mode, TimeZoneInfo? DriverZone, string ConfigHash, TimeZoneInfo? LegacyZone = null)
 {
