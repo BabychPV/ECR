@@ -1,14 +1,14 @@
 /*
- * Підказка клавіш під таблицею і довідка (`UI-41`).
+ * Key hint under the table and the help (`UI-41`).
  *
- * ⚠ Вигляд — з макета `docs/design/hybrid/index.html`: дрібний приглушений текст рядка стану
- * (`.statusbar`, `--fs-xs`, `--muted`), `kbd` — моно на заглибленому тлі. Лише токени `--ecr-*`.
+ * ⚠ The look is from the mockup `docs/design/hybrid/index.html`: small muted status-line text
+ * (`.statusbar`, `--fs-xs`, `--muted`), `kbd` — mono on a recessed background. Only `--ecr-*` tokens.
  */
 .ecr-keyhint {
   display: flex;
   align-items: center;
   gap: 12px;
-  /* У рядку заголовка таблиці — праворуч; назва таблиці має пріоритет, підказка стискається. */
+  /* In the table heading row — on the right; the table name has priority, the hint shrinks. */
   margin-left: auto;
   flex: 0 1 auto;
   min-width: 0;
@@ -23,10 +23,10 @@
   white-space: nowrap;
 }
 
-/* Вузький екран: лише кнопка довідки (аркуш там однаково лише для читання, `UI-42`). */
+/* Narrow screen: only the help button (the sheet is read-only there anyway, `UI-42`). */
 /*
- * ✎ fg5 (live-прохід 08.11): на 375 px назва «Keyboard shortcuts» обрізалась до «Keyboard sho…» під кнопкою Refresh —
- * тепер на вузькому екрані лише значок (назва — в aria-label і title), нічого не обрізається.
+ * ✎ fg5 (live pass 08.11): at 375 px the label "Keyboard shortcuts" was truncated to "Keyboard sho…" under the Refresh button —
+ * now on a narrow screen only the icon (the name is in aria-label and title), nothing is truncated.
  */
 .ecr-keyhint-icon {
   display: none;
@@ -92,8 +92,8 @@
 }
 
 /*
- * ✎ DOCUX: легенда позначок комірок. Зразок — та сама розмітка класів, що справжня комірка (`cell-states.css`): тут лише
- * розмір і рамка сітки, щоб маркери (кути, смуги, слово «Required») мали де стати. Лише токени.
+ * ✎ DOCUX: legend of cell marks. The sample is the same class markup as a real cell (`cell-states.css`): here only the
+ * grid's size and border, so that the markers (corners, stripes, the word "Required") have somewhere to stand. Tokens only.
  */
 .ecr-legend-list {
   display: grid;

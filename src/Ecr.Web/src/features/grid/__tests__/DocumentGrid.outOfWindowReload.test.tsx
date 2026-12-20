@@ -9,15 +9,15 @@ import { resetOutOfWindowMarks } from '../outOfWindowMarks';
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
- * `ФВ-2.16`, `D-239`: значок «правка поза вікном» переживає перезавантаження.
+ * `ФВ-2.16`, `D-239`: the "edit outside the window" badge survives a reload.
  *
- * ⛔ Сценарій — рівно F5: жодного `PATCH` у цій вкладці не було, модуль
- * `outOfWindowMarks.ts` порожній, і значок може прийти лише зі зрізу
- * (`TableSliceDto.outOfWindowCells`). Доти сітка брала його тільки з відповіді
- * `PATCH` і після перезаходу показувала комірку як звичайну.
+ * ⛔ The scenario is exactly F5: no `PATCH` happened in this tab, the module
+ * `outOfWindowMarks.ts` is empty, and the badge can come only from the slice
+ * (`TableSliceDto.outOfWindowCells`). Before this, the grid took it only from the `PATCH`
+ * response and after a re-entry showed the cell as an ordinary one.
  *
- * RevoGrid підмінено заглушкою, що запам'ятовує колонки: перевіряються
- * атрибути комірки, які сітка віддає веб-компоненту.
+ * RevoGrid is replaced by a stub that remembers the columns: the cell
+ * attributes that the grid hands to the web component are checked.
  */
 
 type Column = {
@@ -118,8 +118,8 @@ describe('DocumentGrid: значок поза вікном після перез
   it('комірка з TableSliceDto.outOfWindowCells позначена без жодного PATCH', async () => {
     show(sliceFixture(['r2:C1']));
 
-    // ⛔ Мутація «не передавати slice.data?.outOfWindowCells у
-    // useOutOfWindowMarks» (стан до цього кроку) лишає r2 без значка.
+    // ⛔ The mutation "do not pass slice.data?.outOfWindowCells to
+    // useOutOfWindowMarks" (the state before this step) leaves r2 without a badge.
     await waitFor(() => expect(cellProps('r2')['data-out-of-window']).toBe('true'));
     expect(String(cellProps('r2')['class'])).toContain('ecr-cell-out-of-window');
 

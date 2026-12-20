@@ -10,12 +10,12 @@ import { DocumentGrid } from '../DocumentGrid';
 import type { PendingEdit } from '../useCellPatch';
 
 /**
- * `G1-04`: модель сітки = зріз + УСЕ незбережене. Доти в `source` потрапляли
- * лише відхилені правки, і сітка, змонтована при поверненні на аркуш (чи
- * перебудована після чужої відповіді), показувала в комірці з позначкою
- * «незбережено» старе число, а «Retry save» після мережевої відмови зникав.
+ * `G1-04`: grid model = slice + EVERYTHING unsaved. Until then only rejected edits
+ * got into `source`, and a grid mounted on returning to the sheet (or
+ * rebuilt after someone else's response) showed the old number in a cell marked
+ * "unsaved", and "Retry save" after a network failure disappeared.
  *
- * ⚠ Автозбереження приглушене: предмет — що показано, а не що надіслано.
+ * ⚠ Autosave is muted: the subject is what is shown, not what is sent.
  */
 vi.mock('@/features/grid/autosave', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/features/grid/autosave')>();
@@ -145,7 +145,7 @@ describe('DocumentGrid: незбережене видно в сітці (G1-04)'
     mockServer();
     show();
 
-    // ⛔ Мутація: повернути `shownOverrides` «лише відхилені» — тут буде 2.
+    // ⛔ Mutation: bring `shownOverrides` back to "only rejected" — here it will be 2.
     await waitFor(() => expect(screen.getByTestId('value-r2').textContent).toBe('7'));
     expect(screen.getByTestId('value-r1').textContent).toBe('1');
   });
@@ -171,9 +171,9 @@ describe('DocumentGrid: незбережене видно в сітці (G1-04)'
   });
 
   /*
-   * ⛔ X2-02: підтверджена підстава (`overrides`) перекривала НОВІШУ незбережену правку тієї
-   * самої комірки (вставка й Undo/Redo пишуть у сховище повз неї): «підтвердив 5 → вставив 7»
-   * показувало 5, хоча піде 7.
+   * ⛔ X2-02: the confirmed basis (`overrides`) overrode a NEWER unsaved edit of the same
+   * cell (paste and Undo/Redo write to the store bypassing it): "confirmed 5 → pasted 7"
+   * showed 5, although 7 will go.
    */
   it('підтверджене 5, потім незбережене 7 тієї самої комірки → на екрані 7, а не 5', async () => {
     confirmations = { 'r1:C1': 'Outside the permit window' };

@@ -1,26 +1,26 @@
 /**
- * Комірки `AllowWithConfirmation`, правку яких людина ПІДТВЕРДИЛА (`ФВ-2.16`).
+ * `AllowWithConfirmation` cells whose edit the person CONFIRMED (`ФВ-2.16`).
  *
- * ⛔ Сервер відхиляє батч правки людини з такою коміркою без прапорця
+ * ⛔ The server rejects a batch of the person's edits with such a cell without the flag
  * `confirmed` (`PatchCellsHandler.EnsureConfirmed`, `ECR-ACCS-0403`
- * `ConfirmationRequired`). Надсилають правки кілька шляхів — сітка (`save`),
- * документ за розмонтовану сітку (`saveOrphanSlice`), останній шанс перед
- * закриттям вкладки (`sendPatchBeacon`), — і всі збирають запит із СХОВИЩА
- * правок, у якому про підтвердження нічого немає. Тому факт підтвердження
- * лежить тут, а прапорець ставить сам `buildRequest`: жоден із шляхів не може
- * його забути.
+ * `ConfirmationRequired`). Edits are sent by several paths — the grid (`save`),
+ * the document on behalf of an unmounted grid (`saveOrphanSlice`), the last chance before
+ * closing the tab (`sendPatchBeacon`), — and all build the request from the edit STORE,
+ * which has nothing about confirmation. So the fact of confirmation
+ * lies here, and the flag is set by `buildRequest` itself: none of the paths can
+ * forget it.
  *
- * ⚠ Прапорець НЕ ставиться «завжди»: тоді серверна перевірка не ловила б
- * нічого — ні шлях клієнта, який обійшов діалог, ні правку, що стала вимагати
- * підтвердження вже після того, як її зробили (правило змінилося). Сюди
- * потрапляє лише те, що пройшло діалог.
+ * ⚠ The flag is NOT set "always": then the server check would catch
+ * nothing — neither a client path that bypassed the dialog, nor an edit that started requiring
+ * confirmation after it was made (the rule changed). Only what has passed the dialog
+ * gets here.
  *
- * ⚠ Позначка живе до закриття документа (`resetConfirmed` у
- * `useDocumentPending`): повтор тієї самої правки (відхилена й виправлена,
- * undo/redo) — це те саме рішення людини щодо тієї самої комірки.
+ * ⚠ The mark lives until the document closes (`resetConfirmed` in
+ * `useDocumentPending`): a retry of the same edit (rejected and fixed,
+ * undo/redo) is the same decision of the person about the same cell.
  */
 
-/** Позначені комірки за зрізом `tableInstanceId:periodKey`. */
+/** Marked cells by slice `tableInstanceId:periodKey`. */
 const confirmed = new Map<string, Set<string>>();
 
 interface CellRef {
@@ -36,7 +36,7 @@ function cellKeyOf(cell: CellRef): string {
   return `${cell.rowKey}:${cell.columnCode}`;
 }
 
-/** Людина підтвердила правку цих комірок. */
+/** The person confirmed the edit of these cells. */
 export function markConfirmed(
   tableInstanceId: number,
   periodKey: number,
@@ -50,7 +50,7 @@ export function markConfirmed(
   if (set.size > 0) confirmed.set(key, set);
 }
 
-/** Чи є серед правок хоч одна підтверджена — тоді батч їде з `confirmed`. */
+/** Whether at least one edit is confirmed — then the batch goes with `confirmed`. */
 export function hasConfirmed(
   tableInstanceId: number,
   periodKey: number,
@@ -66,7 +66,7 @@ export function hasConfirmed(
   return false;
 }
 
-/** Документ закрито — підтвердження більше нічого не значать. */
+/** The document is closed — confirmations no longer mean anything. */
 export function resetConfirmed(): void {
   confirmed.clear();
 }

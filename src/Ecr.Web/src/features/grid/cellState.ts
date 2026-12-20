@@ -4,55 +4,55 @@ import { manualCellOf, overridesFormula } from './formulaOverride';
 import { rowIndexOf } from './rowIndex';
 
 /**
- * Стан комірки (`ФВ-14.18`, `D-128`).
+ * Cell state (`ФВ-14.18`, `D-128`).
  *
- * ⛔ Порядок значень у типі — це порядок ПРІОРИТЕТУ, і він не довільний.
- * Комірка буває в кількох станах одночасно (незбережена правка в округленому
- * значенні; обчислена і водночас лише для читання), а показати можна один.
- * Обраний порядок відповідає одному правилу: **показуємо те, що користувач
- * може змінити просто зараз**.
+ * ⛔ The order of values in the type is the PRIORITY order, and it is not arbitrary.
+ * A cell can be in several states at once (an unsaved edit in a rounded
+ * value; computed and at the same time read-only), but only one can be shown.
+ * The chosen order follows one rule: **show what the user
+ * can change right now**.
  */
 export type CellStateName = 'orphaned' | 'dirty' | 'rounded' | 'calculated' | 'readOnly';
 
-/** Стани в порядку спадання пріоритету. */
+/** States in descending priority order. */
 const Priority: readonly CellStateName[] = [
-  // Осиротілий рядок першим: він блокує подання документа цілком (`ФВ-8.13`),
-  // і дізнатися про це з відмови `ECR-SUB-4221` — це дізнатися надто пізно.
+  // Orphaned row first: it blocks submitting the whole document (`ФВ-8.13`),
+  // and learning about it from the `ECR-SUB-4221` refusal is learning too late.
   'orphaned',
 
-  // Незбережена правка: єдиний стан, який зникне сам, щойно натиснути
-  // «Зберегти». Ховати його за «обчислена» означало б втратити правку мовчки.
+  // Unsaved edit: the only state that disappears by itself as soon as "Save"
+  // is pressed. Hiding it behind "computed" would mean losing the edit silently.
   'dirty',
 
-  // Округлення при вставці (`D-116`): показується лише на змінених комірках,
-  // інакше лічильник «округлено N значень» втрачає сенс.
+  // Rounding on paste (`D-116`): shown only on changed cells,
+  // otherwise the "N values rounded" counter loses its meaning.
   'rounded',
 
-  // Обчислена: не заборонена, але зміниться при наступному перерахунку.
+  // Computed: not forbidden, but will change on the next recalculation.
   'calculated',
 
-  // Лише читання — найширший і найтихіший стан, тому останній.
+  // Read-only — the widest and quietest state, hence the last one.
   'readOnly',
 ];
 
-/** Що клієнт знає про комірку понад те, що прийшло у зрізі. */
+/** What the client knows about a cell beyond what arrived in the slice. */
 export interface LocalCellFlags {
-  /** Ключі комірок із незбереженими правками. */
+  /** Keys of cells with unsaved edits. */
   readonly dirty: ReadonlySet<string>;
 
-  /** Ключі комірок, значення яких округлилося при вставці. */
+  /** Keys of cells whose value was rounded on paste. */
   readonly rounded: ReadonlySet<string>;
 }
 
-/** Порожній набір локальних позначок — для подань лише для читання. */
+/** Empty set of local marks — for read-only views. */
 export const NoLocalFlags: LocalCellFlags = { dirty: new Set(), rounded: new Set() };
 
 /**
- * Визначає стан комірки.
+ * Determines the cell state.
  *
- * ⚠ Чиста функція над зрізом і двома множинами — саме тому її можна перевірити
- * без монтування grid. Стан, обчислений усередині колбека RevoGrid,
- * перевірявся б лише через DOM веб-компонента, тобто на практиці ніколи.
+ * ⚠ A pure function over the slice and two sets — which is why it can be tested
+ * without mounting the grid. A state computed inside a RevoGrid callback
+ * could be checked only via the web component's DOM, i.e. in practice never.
  */
 export function cellStateOf(
   slice: TableSliceDto,
@@ -60,28 +60,28 @@ export function cellStateOf(
   column: ColumnDto,
   flags: LocalCellFlags = NoLocalFlags,
 
-  // ⛔ Аудит Етапу 3, лана "Documents core": після Submit ціла таблиця стає
+  // ⛔ Stage 3 audit, lane "Documents core": after Submit the whole table becomes
   // `readOnly` (`DocumentPage.tsx`: `readOnly = !isEditable(state)`,
-  // прокинуто в `DocumentGrid` → RevoGrid `readonly`), але `decide()` про це
-  // НІЧОГО не знає — сервер вирішує редагованість комірки з колонки/рядка/
-  // періоду/грантів, а не зі стану ПОДАННЯ (`AccessDecisionService.Decide`).
-  // Без цього прапорця комірка, яку жодне з тих правил не забороняє, після
-  // Submit лишалася або НЕ мала жодного стану (`active.readOnly === false`)
-  // — тобто виглядала звичайною редагованою, і клік по ній мовчки нічого не
-  // робив: ні заштрихованого фону, ні `cursor: not-allowed`, ні підказки,
-  // ЖОДНОГО сигналу в самій комірці (єдині натяки — бейдж статусу аркуша і
-  // зниклий тулбар імпорту, обидва ПОЗА сіткою).
+  // passed down to `DocumentGrid` → RevoGrid `readonly`), but `decide()` knows nothing about it
+  // — the server decides a cell's editability from the column/row/
+  // period/grants, not from the SUBMISSION state (`AccessDecisionService.Decide`).
+  // Without this flag a cell that none of those rules forbids remained, after
+  // Submit, either WITHOUT any state (`active.readOnly === false`)
+  // — i.e. looking like an ordinary editable one, and a click on it silently did nothing:
+  // no hatched background, no `cursor: not-allowed`, no hint,
+  // NO signal in the cell itself (the only hints — the sheet status badge and
+  // the vanished import toolbar, both OUTSIDE the grid).
   //
-  // ✎ P-1201-SUBMIT-LOCK: поданий аркуш замкнений для всіх; виняток — текст якоря (AN-142, `gridReadOnlyFor`).
+  // ✎ P-1201-SUBMIT-LOCK: a submitted sheet is locked for everyone; exception — the anchor text (AN-142, `gridReadOnlyFor`).
   gridReadOnly = false,
 
-  // ⛔ `CL-03`: тут стояв `slice.rows.find(...)` — лінійний пошук на КОЖНУ
-  // видиму комірку КОЖНОГО перемальовування. На 500×60 це 500 порівнянь на
-  // комірку, і платить за них найгарячіший колбек сітки (`cellProperties`).
+  // ⛔ `CL-03`: here stood `slice.rows.find(...)` — a linear search for EVERY
+  // visible cell on EVERY redraw. On 500×60 that is 500 comparisons per
+  // cell, paid by the hottest grid callback (`cellProperties`).
   //
-  // ⚠ Мапа мемоїзована за масивом `slice.rows` (`rowIndex.ts`), тож виклик
-  // без цього параметра нічого не будує заново. Параметр лишений явним для
-  // того, хто вже тримає мапу згори (`DocumentGrid` після `CL-04`).
+  // ⚠ The map is memoized by the `slice.rows` array (`rowIndex.ts`), so a call
+  // without this parameter builds nothing anew. The parameter is kept explicit for
+  // a caller that already holds the map from above (`DocumentGrid` after `CL-04`).
   rows: ReadonlyMap<string, RowDto> = rowIndexOf(slice),
 ): CellStateName | null {
   const key = cellKey(rowKey, column.code);
@@ -93,13 +93,13 @@ export function cellStateOf(
     dirty: flags.dirty.has(key),
     rounded: flags.rounded.has(key),
 
-    // ⚠ Обчислена комірка розпізнається за ПРИЧИНОЮ відмови, а не за окремим
-    // прапорцем: причину рахує сервер, і другий прапорець довелося б тримати
-    // синхронним із нею — тобто рано чи пізно він би розійшовся.
+    // ⚠ A computed cell is recognized by the refusal REASON, not by a separate
+    // flag: the server computes the reason, and a second flag would have to be kept
+    // in sync with it — i.e. sooner or later it would diverge.
     calculated:
       decision.reason === 'CalculatedCell' ||
-      // ✎ D-461: комірку формули, яку МОЖНА замінити ручним значенням, досі рахує формула — знак `ƒ` лишається,
-      // доки в ній немає ручного значення (тоді — власна позначка `ecr-cell-formula-manual`).
+      // ✎ D-461: a formula cell that CAN be replaced by a manual value is still computed by the formula — the `ƒ` sign stays
+      // until it has a manual value (then — its own mark `ecr-cell-formula-manual`).
       (decision.editable &&
         overridesFormula(slice, rowKey, column.code) &&
         manualCellOf(slice, rowKey, column.code) === null),
@@ -110,10 +110,10 @@ export function cellStateOf(
 }
 
 /**
- * Класи CSS для стану.
+ * CSS classes for the state.
  *
- * ⚠ Повертається рядок, а не об'єкт: `cellProperties` RevoGrid приймає саме
- * `class` рядком, і складання його на місці виклику розповзлося б по колонках.
+ * ⚠ A string is returned, not an object: RevoGrid's `cellProperties` accepts exactly
+ * `class` as a string, and building it at the call site would sprawl across columns.
  */
 export function cellStateClass(state: CellStateName | null): string {
   if (state === null) return '';
@@ -122,35 +122,35 @@ export function cellStateClass(state: CellStateName | null): string {
 }
 
 /**
- * ✎ D-442: клас сітки аркуша, у якому «лише читання» показується БЕЗ штриховки — затверджений аркуш
- * (макет `docs/design/hybrid/screen-document.js`: «Figures keep full contrast; nothing is hatched»).
+ * ✎ D-442: sheet grid class in which "read-only" is shown WITHOUT hatching — an approved sheet
+ * (mockup `docs/design/hybrid/screen-document.js`: «Figures keep full contrast; nothing is hatched»).
  *
- * ⛔ Знімається ЛИШЕ штриховка (`cell-states.css`, `.ecr-sheet-locked`): замок у куті комірки й
- * `cursor: not-allowed` лишаються — це другий носій стану за `D-128`, без якого «лише читання»
- * трималося б на самому сірому фоні.
+ * ⛔ ONLY the hatching is removed (`cell-states.css`, `.ecr-sheet-locked`): the lock in the cell corner and
+ * `cursor: not-allowed` stay — this is the second state carrier per `D-128`, without which "read-only"
+ * would rest on the gray background alone.
  *
- * ⚠ Поданий аркуш сюди не входить: штриховка на ньому лишається.
+ * ⚠ A submitted sheet is not included here: its hatching stays.
  */
 export function sheetLockClass(sheetState: string | undefined): string | undefined {
   return sheetState === 'Approved' ? 'ecr-sheet-locked' : undefined;
 }
 
 /**
- * Чи закритий СКЛАД рядків аркуша (додати / видалити рядок) за станом аркуша: створення й видалення рядків
- * сервер на `Submitted`/`Approved` відхиляє.
+ * Whether the sheet's row COMPOSITION (add / delete row) is closed by the sheet state: creating and deleting rows
+ * is rejected by the server on `Submitted`/`Approved`.
  */
 export function rowsLockedBySheet(sheetState: string | undefined): boolean {
   return sheetState === 'Submitted' || sheetState === 'Approved';
 }
 
 /**
- * AN-142 (Q-17): сітку ПОДАНОГО аркуша не замикають цілком, коли сервер сам віддав у зрізі бодай одну
- * редаговну комірку - текст якоря року (`Collection:MonthColumnRouting`) править і поданий аркуш, а решту
- * (числа, ключ, Lookup) сервер відмовляє `DocumentSubmitted` по комірці.
+ * AN-142 (Q-17): the grid of a SUBMITTED sheet is not locked entirely when the server itself returned in the slice at least one
+ * editable cell - the year anchor text (`Collection:MonthColumnRouting`) is edited even on a submitted sheet, while the rest
+ * (numbers, key, Lookup) the server refuses with `DocumentSubmitted` per cell.
  *
- * ⚠ Клієнт нічого не вгадує: рішення - лише `slice.cellPermissions` (`decide`). Поданий аркуш без жодної
- * редаговної комірки (звичайний випадок) лишається повністю «лише читання», як доти. `Approved` і чернетка
- * сюди не входять: перший замкнений, другий і так не `readOnly`.
+ * ⚠ The client guesses nothing: the decision is only `slice.cellPermissions` (`decide`). A submitted sheet with no
+ * editable cell (the usual case) stays fully "read-only", as before. `Approved` and a draft
+ * are not included here: the first is locked, the second is not `readOnly` anyway.
  */
 export function gridReadOnlyFor(pageReadOnly: boolean, sheetState: string | undefined, slice: TableSliceDto | undefined): boolean {
   if (!pageReadOnly || sheetState !== 'Submitted' || slice === undefined) return pageReadOnly;
@@ -164,7 +164,7 @@ export function gridReadOnlyFor(pageReadOnly: boolean, sheetState: string | unde
   return true;
 }
 
-/** `readOnly` → `read-only`; решта імен уже в потрібному вигляді. */
+/** `readOnly` → `read-only`; other names are already in the right form. */
 function kebab(state: CellStateName): string {
   return state.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
 }

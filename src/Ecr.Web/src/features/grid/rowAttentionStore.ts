@@ -1,66 +1,66 @@
 import { useSyncExternalStore } from 'react';
 
 /**
- * ✎ UAT 08.11: сховище «рядки, що потребують уваги» — без жодної залежності від сітки, щоб рядок стану
- * збереження й інспектор (чанк сторінки) не тягнули код сітки (`D-132`). Наповнює його `DocumentGrid`
+ * ✎ UAT 08.11: the "rows that need attention" store — with no dependency on the grid, so that the status line
+ * of saving and the inspector (page chunk) do not pull in the grid code (`D-132`). It is filled by `DocumentGrid`
  * (`rowAttention.ts`).
  */
 
-/** Рядок, що потребує уваги (зараз — лише втрачене посилання на довідник). */
+/** A row that needs attention (currently — only a lost reference to a lookup). */
 export interface RowAttentionItem {
-  /** `"{tableInstanceId}:{rowKey}"` — адреса пункту в Issues. */
+  /** `"{tableInstanceId}:{rowKey}"` — the item address in Issues. */
   readonly key: string;
   readonly tableInstanceId: number;
   readonly periodKey: number;
   readonly rowKey: string;
   readonly rowLabel: string;
-  /** Номер рядка на екрані (1-based); службовий GUID-ключ людині показується як «Row N». */
+  /** Row number on screen (1-based); the service GUID key is shown to the person as "Row N". */
   readonly rowOrdinal?: number;
-  /** Пояснення простими словами (без «окремого погодження»). */
+  /** Explanation in plain words (without "separate approval"). */
   readonly reason: string;
   /**
-   * ✎ F13-p210: `Warning` — попередження перевірки (дозвіл не покриває місяці лише з обчисленими значеннями):
-   * не помилка, нічого не блокує; немає — рядок з утраченим посиланням (помилка).
+   * ✎ F13-p210: `Warning` — a validation warning (the permit does not cover months with only computed values):
+   * not an error, blocks nothing; absent — a row with a lost reference (an error).
    */
   readonly severity?: 'Warning';
-  /** Куди веде «!»: для попередження — пункт перевірки в Issues (`data-inspector-finding`); немає — `key`. */
+  /** Where "!" leads: for a warning — the validation item in Issues (`data-inspector-finding`); absent — `key`. */
   readonly focusKey?: string;
 }
 
-/** Що відомо про одну таблицю. */
+/** What is known about one table. */
 export interface TableAttention {
   readonly tableInstanceId: number;
-  /** Шаблонна таблиця (адреса знахідок перевірки); немає — невідома. */
+  /** Template table (address of validation findings); absent — unknown. */
   readonly tableDefId?: number;
   readonly periodKey: number;
   readonly rows: readonly RowAttentionItem[];
-  /** Закриті колонки (відмова `PeriodClosed`) — «January–August»; `null` — немає. */
+  /** Closed columns (rejection `PeriodClosed`) — "January–August"; `null` — none. */
   readonly lockedMonths: string | null;
   /**
-   * ✎ 12.11 (людина, doc 96 T3_00): закриті місяці — по рядку, а не одним реченням на таблицю з сирими заголовками
-   * колонок. Немає — старий видавець (лише `lockedMonths`), Issues показує речення таблиці.
+   * ✎ 12.11 (human, doc 96 T3_00): closed months — per row, not one sentence per table with raw column
+   * headers. Absent — the old publisher (only `lockedMonths`), Issues shows the table's sentence.
    */
   readonly lockedRows?: readonly LockedRowItem[];
 }
 
-/** Рядок, у якому є комірки закритих місяців (відмова `PeriodClosed`). */
+/** A row that has cells of closed months (rejection `PeriodClosed`). */
 export interface LockedRowItem {
-  /** `"{tableInstanceId}:{rowKey}:locked"` — адреса пункту в Issues. */
+  /** `"{tableInstanceId}:{rowKey}:locked"` — the item address in Issues. */
   readonly key: string;
   readonly tableInstanceId: number;
   readonly periodKey: number;
   readonly rowKey: string;
-  /** Назва рядка (`label`); `null` — немає або збігається з кодом. */
+  /** Row name (`label`); `null` — none or equal to the code. */
   readonly rowName: string | null;
-  /** Номер рядка на екрані (1-based): службовий GUID-ключ у тексті замінюється ним («Row 3 (назва)»). */
+  /** Row number on screen (1-based): the service GUID key in the text is replaced by it ("Row 3 (name)"). */
   readonly rowOrdinal?: number;
-  /** Місяці закритих колонок рядка, 1..12, без повторів і за порядком. */
+  /** Months of the row's closed columns, 1..12, without repeats and in order. */
   readonly months: readonly number[];
-  /** Періоди цих місяців (`YYYYMM`), без повторів і за порядком, — для «Reopen … for this document…». */
+  /** Periods of these months (`YYYYMM`), without repeats and in order, — for "Reopen … for this document…". */
   readonly periodKeys: readonly number[];
-  /** Закриті колонки рядка назвами заголовків — лише в розгортанні. */
+  /** The row's closed columns by header names — only in the expanded view. */
   readonly columns: string;
-  /** Перша закрита колонка — куди веде клік (як у пункті перевірки). */
+  /** The first closed column — where a click leads (as in a validation item). */
   readonly columnCode: string;
 }
 
@@ -82,7 +82,7 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
-/** Сітка таблиці кладе свій стан; `null` — прибирає (розмонтування). Той самий об'єкт — без сповіщення. */
+/** The table grid puts its state; `null` — removes it (unmount). The same object — no notification. */
 export function publishTableAttention(tableInstanceId: number, value: TableAttention | null): void {
   const current = tables.get(tableInstanceId);
   if (value === null) {
@@ -95,13 +95,13 @@ export function publishTableAttention(tableInstanceId: number, value: TableAtten
   emit();
 }
 
-/** Знак «!» біля підпису рядка: просить Issues відкритися на цьому пункті. */
+/** The "!" mark next to the row label: asks Issues to open at this item. */
 export function requestAttentionFocus(key: string): void {
   focus = { key, seq: (focus?.seq ?? 0) + 1 };
   emit();
 }
 
-/** Таблиці періоду з чимось, що потребує уваги (рядки або закриті місяці). */
+/** Period tables with something that needs attention (rows or closed months). */
 export function attentionForPeriod(all: readonly TableAttention[], periodKey: number): TableAttention[] {
   return all.filter(
     (table) =>
@@ -110,7 +110,7 @@ export function attentionForPeriod(all: readonly TableAttention[], periodKey: nu
   );
 }
 
-/** Скільки рядків періоду потребують уваги. */
+/** How many rows of the period need attention. */
 export function attentionRowCount(all: readonly TableAttention[], periodKey: number): number {
   return attentionForPeriod(all, periodKey).reduce((sum, table) => sum + table.rows.length, 0);
 }
@@ -120,14 +120,14 @@ export function useTableAttention(): readonly TableAttention[] {
 }
 
 /**
- * ✎ F13-p210: знахідка перевірки (Issues), яку сітка показує на самому рядку. Джерело — результат перевірки, що
- * його вже читає сторінка документа (`ValidationFindingDto`); нового запиту немає.
+ * ✎ F13-p210: a validation finding (Issues) that the grid shows on the row itself. The source is the validation result that
+ * the document page already reads (`ValidationFindingDto`); there is no new request.
  */
 export interface RowFinding {
   readonly tableDefId: number;
   readonly rowKey: string;
   readonly columnCode: string | null;
-  /** Текст сервера, уже мовою читача: дозвіл, чинність, місяці і що зробити. */
+  /** Server text, already in the reader's language: permit, validity, months and what to do. */
   readonly message: string;
 }
 
@@ -136,10 +136,10 @@ export interface PeriodRowFindings {
   readonly findings: readonly RowFinding[];
 }
 
-/** Правило (h): дозвіл і місяці з даними (`PermitCoverageIssues.RowRuleCode`). */
+/** Rule (h): permit and months with data (`PermitCoverageIssues.RowRuleCode`). */
 export const PermitValidityRule = 'PERMIT-VALIDITY';
 
-/** Знахідка в тій формі, як її віддає сервер (підмножина `ValidationFindingDto`). */
+/** A finding in the form the server returns it (a subset of `ValidationFindingDto`). */
 interface FindingLike {
   readonly tableDefId: number;
   readonly rowKey: string | null;
@@ -149,7 +149,7 @@ interface FindingLike {
   readonly message: string;
 }
 
-/** Попередження правила дозволу, прив'язані до рядка (помилки й знахідки без рядка — ні). */
+/** Permit-rule warnings tied to a row (errors and findings without a row — no). */
 export function permitRowWarningsOf(messages: readonly FindingLike[]): RowFinding[] {
   return messages.flatMap((finding) =>
     finding.ruleCode === PermitValidityRule && finding.severity === 'Warning' && finding.rowKey !== null && finding.tableDefId > 0
@@ -160,7 +160,7 @@ export function permitRowWarningsOf(messages: readonly FindingLike[]): RowFindin
 
 let rowFindings: PeriodRowFindings | null = null;
 
-/** Сторінка документа кладе знахідки показаного результату перевірки; `null` — прибирає. */
+/** The document page puts the findings of the shown validation result; `null` — removes them. */
 export function publishRowFindings(value: PeriodRowFindings | null): void {
   if (rowFindings === value) return;
   if (
@@ -189,7 +189,7 @@ export function useRowFindings(): PeriodRowFindings | null {
   return useSyncExternalStore(subscribe, () => rowFindings, () => rowFindings);
 }
 
-/** Підписи рядків, відомі сіткам (`"{tableDefId}:{rowKey}"` → назва), — для адреси знахідки в Issues. */
+/** Row labels known to the grids (`"{tableDefId}:{rowKey}"` → name), — for the finding's address in Issues. */
 export function rowLabelsOf(all: readonly TableAttention[]): ReadonlyMap<string, string> {
   const labels = new Map<string, string>();
   for (const table of all) {
@@ -204,7 +204,7 @@ export function useAttentionFocus(): { readonly key: string; readonly seq: numbe
   return useSyncExternalStore(subscribe, () => focus, () => focus);
 }
 
-/** Лише для тестів: чисте сховище між тестами. */
+/** For tests only: a clean store between tests. */
 export function resetRowAttentionForTests(): void {
   tables.clear();
   focus = null;

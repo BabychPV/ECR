@@ -6,23 +6,23 @@ import { contrast } from '@/shared/theme/contrast';
 import { cellState, themeSurface } from '@/shared/theme/theme';
 
 /**
- * `ФВ-14.18` перевіряється ВИМІРЯНО (`D-140`).
+ * `ФВ-14.18` is checked by MEASUREMENT (`D-140`).
  *
- * ⛔ «Я подивився — стани розрізняються» не є доказом: людина з нормальним
- * зором не бачить того, що бачить оператор із дейтеранопією, а це близько
- * 6 % чоловіків. Директива №04 §6 порахувала первісну палітру і знайшла три
- * дефекти, жоден із яких не помітний оком.
+ * ⛔ "I looked — the states differ" is not proof: a person with normal
+ * vision does not see what an operator with deuteranopia sees, and that is about
+ * 6% of men. Directive #04 §6 computed the original palette and found three
+ * defects, none of which is visible to the eye.
  *
- * ⚠ Гейтяться чотири виміри; ще два йдуть у звіт і збірку не валять. Причина
- * названа в `ПП1-03`: потрібного значення для симуляцій **не існує для жодної
- * палітри** — п'ять станів у принципі не розділяються кольором для дихромата.
- * Гейт на неможливе змушує або підробити поріг, або викинути перевірку.
+ * ⚠ Four measurements are gated; two more go into the report and do not fail the build. The reason
+ * is named in `ПП1-03`: the required value for simulations **does not exist for any
+ * palette** — five states cannot in principle be separated by colour for a dichromat.
+ * A gate on the impossible forces you either to fake the threshold or to throw the check out.
  */
 const NAMES = Object.keys(cellState) as (keyof typeof cellState)[];
 const KINDS: Dichromacy[] = ['protanopia', 'deuteranopia', 'tritanopia'];
 const THEMES = ['light', 'dark'] as const;
 
-/** Усі пари станів — по них і рахується найгірший випадок. */
+/** All state pairs — the worst case is computed over them. */
 function pairs(): [keyof typeof cellState, keyof typeof cellState][] {
   const out: [keyof typeof cellState, keyof typeof cellState][] = [];
   for (let i = 0; i < NAMES.length; i++) {
@@ -36,9 +36,9 @@ describe('Гейт 1: другий носій унікальний', () => {
   it('ФВ-14.18: у кожного стану власна форма', () => {
     const shapes = NAMES.map((name) => cellState[name].shape);
 
-    // ⛔ Найнадійніша частина всієї конструкції: детермінована, помилитися
-    // неможливо, коштує три рядки. Саме вона, а не колір, доводить, що стани
-    // розрізняються для КОЖНОГО користувача (`ПК1-03`).
+    // ⛔ The most reliable part of the whole construction: deterministic, impossible
+    // to get wrong, costs three lines. It, not colour, proves that the states
+    // differ for EVERY user (`ПК1-03`).
     expect(new Set(shapes).size).toBe(NAMES.length);
   });
 
@@ -48,8 +48,8 @@ describe('Гейт 1: другий носій унікальний', () => {
       'utf8',
     );
 
-    // ⚠ Без цієї перевірки `shape` був би рядком, який ні до чого не
-    // зобов'язує: п'ять різних слів у файлі теми і жодної різниці на екрані.
+    // ⚠ Without this check `shape` would be a string that commits
+    // to nothing: five different words in the theme file and no difference on screen.
     for (const name of NAMES) {
       const slug = name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
       const rule = css.slice(css.indexOf(`.ecr-cell--${slug}`));
@@ -59,7 +59,7 @@ describe('Гейт 1: другий носій унікальний', () => {
       const shape = cellState[name].shape;
 
       if (shape.includes('lock')) {
-        // ✎ UAT 08.11: «лише читання» — замок у куті (маска SVG кольором лінії стану), без штрихування.
+        // ✎ UAT 08.11: "read-only" — a lock in the corner (SVG mask in the state line colour), no hatching.
         const after = css.slice(css.indexOf(`.ecr-cell--${slug}::after`));
         const afterBody = after.slice(0, after.indexOf('}'));
         expect(afterBody, `${name}: обіцяно замок`).toContain('mask');
@@ -94,7 +94,7 @@ describe('Гейт 1: другий носій унікальний', () => {
     };
     walk(root);
     expect(offenders).toEqual([]);
-    // Тема не обіцяє штрихування жодному стану: «лише читання» — замок.
+    // The theme promises hatching to no state: "read-only" is a lock.
     expect(cellState.readOnly.shape).toBe('lock');
     expect(NAMES.filter((name) => `${cellState[name].shape} ${cellState[name].marker}`.includes('hatch'))).toEqual([]);
   });
@@ -102,8 +102,8 @@ describe('Гейт 1: другий носій унікальний', () => {
 
 describe('Гейт 2: рамки різняться в нормальному зорі', () => {
   it.each(THEMES)('ФВ-14.18: %s — ΔE00 між рамками ≥ 20', (theme) => {
-    // ⚠ Поріг 20 не з голови: виміряний мінімум чинної палітри — 22.8 у
-    // світлій і 22.1 у темній, тобто вимога виконувана із запасом.
+    // ⚠ The threshold 20 is not made up: the measured minimum of the current palette is 22.8 in
+    // light and 22.1 in dark, i.e. the requirement is achievable with margin.
     for (const [a, b] of pairs()) {
       const distance = deltaE00(cellState[a][theme].line, cellState[b][theme].line);
 
@@ -114,9 +114,9 @@ describe('Гейт 2: рамки різняться в нормальному з
 
 describe('Гейт 3: рамка видима на обох фонах', () => {
   it.each(THEMES)('ФВ-14.17: %s — контраст рамки ≥ 3:1', (theme) => {
-    // ⛔ Рамка межує з ДВОМА фонами: власною заливкою і тлом сторінки.
-    // Перевірка лише проти одного пропустила б первісний `#f0b429`, який давав
-    // проти білого 1.8:1 — тобто носій інформації був майже невидимий.
+    // ⛔ The border adjoins TWO backgrounds: its own fill and the page background.
+    // A check against only one would have let through the original `#f0b429`, which gave
+    // 1.8:1 against white — i.e. the information carrier was almost invisible.
     for (const name of NAMES) {
       const token = cellState[name][theme];
 
@@ -131,9 +131,9 @@ describe('Гейт 3: рамка видима на обох фонах', () => {
 
 describe('Звіт без гейта: дихромазія і заливки', () => {
   it('ΔE00 між рамками у трьох симуляціях', () => {
-    // ⚠ НЕ гейт (`ПК1-03`): значення ≥ 20 при всіх трьох симуляціях не існує
-    // для жодної палітри — стеля близько 14.7. Число тут для того, щоб різке
-    // погіршення між прогонами було видно.
+    // ⚠ NOT a gate (`ПК1-03`): a value ≥ 20 under all three simulations does not exist
+    // for any palette — the ceiling is about 14.7. The number is here so that a sharp
+    // degradation between runs is visible.
     const report: string[] = [];
     let worst = Infinity;
 
@@ -151,16 +151,16 @@ describe('Звіт без гейта: дихромазія і заливки', (
       }
     }
 
-    // ⚠ М'який поріг: 10 — це «пара ще розрізнима», і його чинна палітра
-    // тримає (11.7 у світлій, 13.7 у темній). Якщо впаде нижче — це не
-    // катастрофа, але привід подивитися.
+    // ⚠ A soft threshold: 10 is "the pair is still distinguishable", and the current palette
+    // holds it (11.7 in light, 13.7 in dark). If it falls below — that is not
+    // a catastrophe, but a reason to take a look.
     expect(worst, `найгірша пара: ${report.join('; ')}`).toBeGreaterThan(10);
   });
 
   it('ΔL* між заливками — довідково', () => {
-    // ⛔ Заливки НЕ можуть нести розрізнення, і це не лагодиться: вони
-    // навмисно бліді, бо таблиця з насичених комірок непридатна для
-    // восьмигодинної роботи. Перевірка фіксує факт, а не вимогу.
+    // ⛔ Fills can NOT carry the distinction, and this cannot be fixed: they
+    // are deliberately pale, because a table of saturated cells is unfit for
+    // eight-hour work. The check records a fact, not a requirement.
     let minimum = Infinity;
 
     for (const theme of THEMES) {
@@ -172,8 +172,8 @@ describe('Звіт без гейта: дихромазія і заливки', (
       }
     }
 
-    // Саме тому гейт стоїть на формі: у градаціях сірого дві заливки можуть
-    // бути тим самим пікселем.
+    // That is why the gate stands on shape: in greyscale two fills can
+    // be the same pixel.
     expect(minimum).toBeLessThan(5);
   });
 });

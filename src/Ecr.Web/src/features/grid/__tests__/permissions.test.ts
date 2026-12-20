@@ -2,7 +2,7 @@
 import type { ColumnDto, TableSliceDto } from '@/api/types';
 import { addRowDenialOf, cellKey, confirmationOf, decide, guardOf } from '@/features/grid/permissions';
 
-/** Права по комірках приходять із сервера і показуються, а не вгадуються. */
+/** Cell permissions come from the server and are shown, not guessed. */
 function column(overrides: Partial<ColumnDto> = {}): ColumnDto {
   return {
     id: 1,
@@ -53,22 +53,22 @@ describe('Права по комірках', () => {
 
     expect(decision.editable).toBe(false);
 
-    // ⚠ Назва причини — ДОСЛІВНО серверна (`EditDenyReason.ColumnReadOnly`).
-    // До аудиту клієнт мав власну `ReadOnlyColumn`, і сервер із ним не
-    // збігався жодного разу (`A7-02`).
+    // ⚠ The reason name is VERBATIM the server's (`EditDenyReason.ColumnReadOnly`).
+    // Before the audit the client had its own `ReadOnlyColumn`, and the server never
+    // matched it (`A7-02`).
     expect(decision.reason).toBe('ColumnReadOnly');
   });
 
   it('ФВ-6.17: підказка показує причину заборони, а не просто «недоступно»', () => {
-    // ⚠ Користувач, який бачить сіру комірку без пояснення, іде до
-    // адміністратора, а той — до розробника.
+    // ⚠ A user who sees a grey cell without an explanation goes to the
+    // administrator, and the administrator goes to the developer.
     const decision = decide(slice({ [cellKey('R1', 'C1')]: 'PeriodClosed' }), 'R1', column());
 
     expect(decision.reason).toBe('PeriodClosed');
 
-    // ⚠ Перевіряється НАЗВАНА причина, а не конкретний текст: тексти живуть у
-    // каталозі на сервері (D-95), і тест, який їх повторює, ламався б від
-    // кожної правки формулювання, нічого при цьому не захищаючи.
+    // ⚠ The NAMED reason is checked, not a specific text: texts live in
+    // the catalog on the server (D-95), and a test repeating them would break on
+    // every wording change while protecting nothing.
     expect(decision.hint).toContain('PeriodClosed');
     expect(decision.hint).not.toBe(decide(slice({ [cellKey('R1', 'C1')]: 'NoGrant' }), 'R1', column()).hint);
   });
@@ -94,31 +94,31 @@ describe('Права по комірках', () => {
   });
 
   it('відсутність запису у словнику прав означає ДОЗВІЛ', () => {
-    // Сервер віддає лише відхилення: словник на 500×60 із дозволами на кожну
-    // комірку важив би більше за самі дані.
+    // The server returns only deviations: a dictionary for 500×60 with permissions for every
+    // cell would weigh more than the data itself.
     expect(decide(slice({}), 'R1', column()).editable).toBe(true);
   });
 
   it('невідома причина від сервера НЕ відкриває редагування', () => {
-    // ⛔ Нова причина на сервері інакше відкривала б редагування там, де його
-    // щойно заборонили.
+    // ⛔ A new reason on the server would otherwise open editing where it
+    // has just been forbidden.
     const decision = decide(slice({ [cellKey('R1', 'C1')]: 'СутоНоваПричина' }), 'R1', column());
 
     expect(decision.editable).toBe(false);
 
-    // ⚠ І не видає її за «немає права»: підмінити невідому причину знайомою
-    // означає збрехати користувачеві про те, чому комірка сіра.
+    // ⚠ And does not pass it off as "no right": substituting a familiar reason for an unknown one
+    // means lying to the user about why the cell is grey.
     expect(decision.reason).toBeNull();
 
-    // ⚠ Причина серверa доходить до користувача навіть без перекладу: інакше
-    // нова назва перетворюється на беззмістовне «недоступно».
+    // ⚠ The server's reason reaches the user even without a translation: otherwise
+    // a new name turns into a meaningless "unavailable".
     expect(decision.hint).toContain('СутоНоваПричина');
   });
 
   it('усі причини сервера мають власний текст, а не спільну заглушку', () => {
-    // Перелік звіряє з `EditDenyReason` архітектурний тест
-    // `Кожна_причина_заборони_має_підказку_на_клієнті`; тут перевіряється, що
-    // тексти РІЗНІ — інакше «є підказка» означало б те саме «недоступно».
+    // The list is checked against `EditDenyReason` by the architecture test
+    // `Кожна_причина_заборони_має_підказку_на_клієнті`; here we check that the
+    // texts are DIFFERENT — otherwise "there is a hint" would mean the same "unavailable".
     const reasons = ['PeriodClosed', 'DocumentSubmitted', 'SimulationReadOnly', 'ProjectArchived'];
 
     const hints = reasons.map(
@@ -129,10 +129,10 @@ describe('Права по комірках', () => {
   });
 
   it('Q-191: серверна причина переважає локальну евристику "обчислена колонка"', () => {
-    // Колонка обчислювана (локально дало б `CalculatedCell`), але сервер уже
-    // виніс причину вищого пріоритету за повною чергою `EditRules.CanEdit`
-    // (документ поданий — перевіряється РАНІШЕ за `CalculatedCell`). Клієнт
-    // мусить показати СЕРВЕРНУ причину, а не свою локальну здогадку.
+    // The column is computed (locally it would give `CalculatedCell`), but the server has already
+    // surfaced a higher-priority reason by the full `EditRules.CanEdit` queue
+    // (document submitted — checked EARLIER than `CalculatedCell`). The client
+    // must show the SERVER's reason, not its own local guess.
     const data = slice(
       { [cellKey('R1', 'C1')]: 'DocumentSubmitted' },
       [column({ dataType: 'Formula' })],
@@ -145,9 +145,9 @@ describe('Права по комірках', () => {
   });
 
   it('Q-191: серверна причина переважає локальну евристику "read-only колонка"', () => {
-    // Той самий випадок для другої локальної евристики: колонка read-only
-    // (локально дало б `ColumnReadOnly`), а проєкт архівований — причина, що
-    // стоїть значно вище в черзі сервера.
+    // The same case for the second local heuristic: the column is read-only
+    // (locally it would give `ColumnReadOnly`), but the project is archived — a reason that
+    // stands much higher in the server's queue.
     const data = slice(
       { [cellKey('R1', 'C1')]: 'ProjectArchived' },
       [column({ isReadOnly: true })],
@@ -160,8 +160,8 @@ describe('Права по комірках', () => {
   });
 
   it('сторож вставки і сіра комірка ніколи не розходяться', () => {
-    // Один предикат на обидві поведінки: інакше «комірка сіра» і «сюди не
-    // вставиться» відповідали б різними правилами.
+    // One predicate for both behaviours: otherwise "the cell is grey" and "it will not be pasted
+    // here" would answer by different rules.
     const data = slice({ [cellKey('R1', 'C1')]: 'DocumentSubmitted' });
 
     expect(guardOf(data)('R1', 'C1')).toBe(decide(data, 'R1', column()).hint);
@@ -181,8 +181,8 @@ describe('Підтвердження перед правкою (ФВ-2.16, #43)'
   });
 
   it('комірка лишається редаговною — AllowWithConfirmation не заборона', () => {
-    // ⚠ `#43` не про сіру комірку: `cellPermissions` для неї порожній,
-    // `decide(...).editable` — `true`. Гейт — окремий, у `onBeforeEdit`.
+    // ⚠ `#43` is not about a grey cell: `cellPermissions` is empty for it,
+    // `decide(...).editable` is `true`. The gate is separate, in `onBeforeEdit`.
     const data = slice({}, [column()], { [cellKey('R1', 'C1')]: 'Потрібне підтвердження.' });
 
     expect(decide(data, 'R1', column()).editable).toBe(true);
@@ -230,7 +230,7 @@ describe('addRowDenialOf (D9: «Add row» без гранту)', () => {
     const two: TableSliceDto = { ...base, rows: [...base.rows, { ...base.rows[0]!, rowKey: 'R2', ordinal: 2 }] };
 
     expect(addRowDenialOf(two)).toBeNull();
-    // усі колонки × усі рядки відхилені — причина з першої відхиленої
+    // all columns × all rows rejected — the reason is from the first rejected one
     const all = {
       ...denied,
       [cellKey('R1', 'C2')]: 'InsufficientGrantLevel',
