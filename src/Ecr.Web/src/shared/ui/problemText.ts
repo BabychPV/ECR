@@ -3,77 +3,77 @@ import { hasText, t } from '@/shared/i18n';
 import { formatPeriodKey } from '@/shared/format/periodKey';
 
 /**
- * Що з відмови сервера МОЖНА показати людині.
+ * What of a server failure CAN be shown to a person.
  *
- * ⛔ Рішення людини: «українську прибрати — має бути залежно від обраної
- * мови». Мов у продукті три (`D-95`: en, ru, kz), української серед них
- * немає взагалі — а серверні речення писалися нею.
+ * ⛔ Human decision: "remove Ukrainian — it must depend on the selected
+ * language". The product has three languages (`D-95`: en, ru, kz), Ukrainian is not among them
+ * at all — yet server sentences were written in it.
  *
- * ⛔ **Ключ розрізнення — розширення `messageKey`, а не мова тексту.**
- * Визначати мову рядка евристикою (кирилиця? довжина?) означало б вгадувати:
- * російський каталожний текст теж кирилицею, а казахський — тим паче.
- * Сервер натомість каже прямо: якщо у відповіді є `messageKey`, то `detail`
- * УЖЕ зібраний із каталогу мовою користувача (`ExceptionHandlingMiddleware
- * .ResolveGenericMessageAsync`), і його можна показувати. Якщо `messageKey`
- * немає — `detail` сирий, написаний розробником, і його показувати не можна.
+ * ⛔ **The distinguishing key is the presence of `messageKey`, not the text language.**
+ * Determining a string's language by heuristics (Cyrillic? length?) would mean guessing:
+ * Russian catalog text is also Cyrillic, and Kazakh even more so.
+ * The server instead says it directly: if the response has `messageKey`, then `detail`
+ * is ALREADY built from the catalog in the user's language (`ExceptionHandlingMiddleware
+ * .ResolveGenericMessageAsync`), and it can be shown. If there is no `messageKey`
+ * — `detail` is raw, written by a developer, and must not be shown.
  *
- * ⚠ Станом на 2026-09-20 таких «каталожних» кидків 63 — головні шляхи (вхід,
- * блокування, зміна пароля, доступ до документа, подання/погодження/
- * відхилення/повернення, створення документа й рядка, періоди, 500-та).
- * Решта ~382 переводяться фоном, і до того часу вони просто втрачають
- * подробицю, а не показують чужу мову.
+ * ⚠ As of 2026-09-20 there are 63 such "catalog" throws — the main paths (login,
+ * lockout, password change, document access, submit/approve/
+ * reject/return, document and row creation, periods, the 500).
+ * The remaining ~382 are being translated in the background, and until then they simply lose
+ * the detail rather than show a foreign language.
  *
- * ⚠ `title` показується ЗАВЖДИ: він і так із каталогу, це гарантує
- * серверний сторож `ErrorTitleCatalogTests`. Тобто користувач ніколи не
- * лишається без назви проблеми — втрачається лише конкретика там, де її ще
- * не переклали.
+ * ⚠ `title` is shown ALWAYS: it comes from the catalog anyway, which is guaranteed by
+ * the server guard `ErrorTitleCatalogTests`. That is, the user is never
+ * left without the problem name — only the specifics are lost where they have not yet
+ * been translated.
  */
 export interface ProblemText {
-  /** Назва проблеми — завжди з каталогу, завжди показується. */
+  /** Problem name — always from the catalog, always shown. */
   readonly title: string;
 
   /**
-   * Подробиця, яку МОЖНА показати: локалізована сервером.
+   * Detail that CAN be shown: localized by the server.
    *
-   * ⚠ `null` означає «подробиця є, але чужою мовою» АБО «подробиці немає» —
-   * і для екрана це одне й те саме: показувати нічого.
+   * ⚠ `null` means «there is a detail, but in a foreign language» OR «there is no detail» —
+   * and for the screen that is the same thing: show nothing.
    */
   readonly detail: string | null;
 
-  /** Стабільний код відмови; `null` — помилка не від нашого API. */
+  /** Stable failure code; `null` — the error is not from our API. */
   readonly code: string | null;
 
-  /** Ідентифікатор кореляції для підтримки; `null` — те саме. */
+  /** Correlation identifier for support; `null` — same. */
   readonly correlationId: string | null;
 
   /**
-   * Сире серверне речення, яке ми НЕ показали.
+   * The raw server sentence that we did NOT show.
    *
-   * ⛔ Не для екрана. Існує, щоб подробиця не зникала безслідно: розробник
-   * бачить її в діагностиці, а користувач — ні.
+   * ⛔ Not for the screen. Exists so the detail does not vanish without a trace: the developer
+   * sees it in diagnostics, the user does not.
    */
   readonly suppressed: string | null;
 }
 
 /**
- * Чи можна показати `detail` людині.
+ * Whether `detail` may be shown to a person.
  *
- * Два випадки, і обидва — перевірювана властивість, а не здогад про мову:
+ * Two cases, and both are a verifiable property, not a guess about language:
  *
- * 1. **`messageKey` у відповіді.** Сервер зібрав `detail` із каталогу мовою
- *    користувача (`ExceptionHandlingMiddleware.ResolveGenericMessageAsync`).
+ * 1. **`messageKey` in the response.** The server built `detail` from the catalog in the user's
+ *    language (`ExceptionHandlingMiddleware.ResolveGenericMessageAsync`).
  *
- * 2. **`status === 0` — відмову склав САМ КЛІЄНТ**, відповіді HTTP не було
- *    взагалі (`RenderErrorScreen`: зламаний рендер, застарілий чанк). Їхній
- *    текст англійський і написаний ЛІТЕРАЛОМ навмисно: саме в цих випадках
- *    каталог може бути недоступний, і звернення до нього дало б `⟦…⟧` замість
- *    пояснення (розбір — у коментарі `RenderErrorScreen.tsx`). Ховати їх
- *    означало б лишити «екран не показався» без жодної технічної подробиці —
- *    рівно те, проти чого написаний той компонент.
+ * 2. **`status === 0` — the failure was composed BY THE CLIENT ITSELF**, there was no HTTP response
+ *    at all (`RenderErrorScreen`: broken render, stale chunk). Their
+ *    text is English and written as a LITERAL on purpose: in exactly these cases
+ *    the catalog may be unavailable, and consulting it would yield `⟦…⟧` instead of
+ *    an explanation (analysis — in the comment of `RenderErrorScreen.tsx`). Hiding them
+ *    would leave «the screen did not show» without any technical detail —
+ *    exactly what that component was written against.
  *
- * ⛔ `status === 0` — не хитрий прапорець, а єдина властивість, якою
- * клієнтська відмова відрізняється від серверної: у неї немає коду
- * відповіді, бо немає й самої відповіді.
+ * ⛔ `status === 0` is not a clever flag but the only property by which a
+ * client failure differs from a server one: it has no response code,
+ * because there is no response itself.
  */
 function mayShowDetail(error: EcrApiError): boolean {
   if (error.problem.status === 0) return true;
@@ -84,28 +84,28 @@ function mayShowDetail(error: EcrApiError): boolean {
 }
 
 /**
- * Заголовок, який прийшов КЛЮЧЕМ, а не текстом.
+ * A title that arrived as a KEY, not as text.
  *
- * ⛔ Один такий випадок є, і він не помилка: `401` без тіла народжується на
- * КЛІЄНТІ (`api/client.ts`, редирект на вхід), а `shared/i18n` сам імпортує
- * `apiFetchIfChanged` із того ж файлу — виклик `t()` там замкнув би цикл
- * модулів. Тому клієнт кладе ключ, а розв'язує його шар показу.
+ * ⛔ There is one such case, and it is not an error: a `401` without a body is born on the
+ * CLIENT (`api/client.ts`, redirect to login), and `shared/i18n` itself imports
+ * `apiFetchIfChanged` from that same file — calling `t()` there would close a module
+ * cycle. So the client puts the key, and the display layer resolves it.
  *
- * ⚠ Форма ключа перевіряється РЕГУЛЯРКОЮ, а не спробою `t()`: відсутній ключ
- * `t()` повертає позначеним (`⟦…⟧`), тож «спробувати й подивитись» зробило б
- * із будь-якого людського заголовка позначений ключ на екрані. Заголовки
- * сервера — речення з пробілами, під цю форму не підпадають.
+ * ⚠ The key's shape is checked with a REGEX, not by trying `t()`: a missing key
+ * `t()` returns marked (`⟦…⟧`), so «try and see» would turn
+ * any human title into a marked key on screen. Server titles
+ * are sentences with spaces and do not match this shape.
  */
 const CatalogKey = /^err\.[A-Za-z0-9.-]+$/;
 
 function titleOf(problem: EcrApiError['problem']): string {
   if (CatalogKey.test(problem.title)) return t(problem.title);
 
-  // ⛔ X5-02: заголовок, рівний самому коду, — ознака, що сервер НЕ прочитав каталог
-  // (тимчасовий збій БД — каталог живе в ній же; збій читання). Тоді назву бере
-  // власний каталог клієнта: спершу `<messageKey>.title`, далі `err.<код>`. Без цього
-  // 503 `databaseBusy` показував людині «ECR-SYS-0503» замість назви проблеми.
-  // ⚠ Лише через `hasText`: відсутній ключ дав би `⟦…⟧` гірше за код.
+  // ⛔ X5-02: a title equal to the code itself is a sign the server did NOT read the catalog
+  // (temporary DB failure — the catalog lives in it too; read failure). Then the title is taken from the
+  // client's own catalog: first `<messageKey>.title`, then `err.<code>`. Without this,
+  // 503 `databaseBusy` showed the person «ECR-SYS-0503» instead of the problem name.
+  // ⚠ Only via `hasText`: a missing key would give `⟦…⟧`, worse than the code.
   if (problem.title === problem.errorCode) {
     const key = messageKeyOf(problem);
     const titleKey = key === null ? null : `${key}.title`;
@@ -123,11 +123,11 @@ function messageKeyOf(problem: EcrApiError['problem']): string | null {
 }
 
 /**
- * Подробиця з власного каталогу клієнта — коли сервер позначив відмову ключем,
- * але подробиці НЕ прислав (X5-02: тимчасовий збій БД або збій читання каталогу).
+ * Detail from the client's own catalog — when the server marked the failure with a key
+ * but did NOT send a detail (X5-02: temporary DB failure or catalog read failure).
  *
- * ⚠ Підстановки — з тих самих розширень відповіді (рядки й числа), що їх бере
- * серверний резолвер. Ключа в каталозі немає — подробиці немає (`null`), а не `⟦…⟧`.
+ * ⚠ Substitutions — from the same response extensions (strings and numbers) that the
+ * server resolver takes. No key in the catalog — no detail (`null`), not `⟦…⟧`.
  */
 function catalogDetailOf(problem: EcrApiError['problem']): string | null {
   const key = messageKeyOf(problem);
@@ -136,7 +136,7 @@ function catalogDetailOf(problem: EcrApiError['problem']): string | null {
   const params: Record<string, string | number> = {};
   for (const [name, value] of Object.entries(problem.extensions2 ?? {})) {
     if (name !== 'messageKey' && (typeof value === 'string' || typeof value === 'number')) {
-      // Ключ періоду (`202601`) людині — назвою місяця, як на сервері (`WithLocalizedPeriods`).
+      // Period key (`202601`) shown to a person as a month name, as on the server (`WithLocalizedPeriods`).
       params[name] = name === 'sourcePeriodKey' ? formatPeriodKey(Number(value)) || value : value;
     }
   }
@@ -145,19 +145,19 @@ function catalogDetailOf(problem: EcrApiError['problem']): string | null {
 }
 
 /**
- * Розбирає відмову на те, що показати, і те, що сховати.
+ * Splits a failure into what to show and what to hide.
  *
- * ⚠ Одна функція на всі три подачі (`ErrorAlert`, `AsyncBoundary`,
- * `showApiError`). Три копії цього правила означали б, що в одній із них
- * рано чи пізно лишиться голий `error.message` — і саме там українська
- * доживе до продакшену.
+ * ⚠ One function for all three presentations (`ErrorAlert`, `AsyncBoundary`,
+ * `showApiError`). Three copies of this rule would mean that in one of them
+ * a bare `error.message` would sooner or later remain — and that is where Ukrainian
+ * would survive to production.
  */
 export function problemText(error: unknown): ProblemText {
   if (!(error instanceof EcrApiError)) {
     /*
-     * ⚠ Не `String(error)` на екран: сюди потрапляє все, що не є нашою
-     * відмовою, — `TypeError`, помилка мережі, текст із чужої бібліотеки.
-     * Жодне з цього не перекладене й не призначене людині.
+     * ⚠ Not `String(error)` to the screen: everything that is not our own
+     * failure ends up here — `TypeError`, a network error, text from a foreign library.
+     * None of it is translated or meant for a person.
      */
     return {
       title: t('state.errorTitle'),
@@ -181,17 +181,17 @@ export function problemText(error: unknown): ProblemText {
 }
 
 /**
- * Текст провалу фонової задачі — за КОДОМ, з каталогу (`X-04`).
+ * Background job failure text — by CODE, from the catalog (`X-04`).
  *
- * ⛔ Не `JobStatus.error`. Той рядок — `ex.Message` із сервера
- * (`FinishAsync(..., errorMessage: ex.Message, ...)`): українське речення
- * розробника або взагалі текст СУБД («Violation of PRIMARY KEY…»). Він жив
- * на екрані поруч із локалізованою назвою — тобто англійський інтерфейс
- * показував дві причини однієї відмови, і одна з них — чужою мовою.
+ * ⛔ Not `JobStatus.error`. That string is `ex.Message` from the server
+ * (`FinishAsync(..., errorMessage: ex.Message, ...)`): a developer's Ukrainian
+ * sentence or even DBMS text («Violation of PRIMARY KEY…»). It lived
+ * on screen next to the localized title — so the English interface
+ * showed two reasons for one failure, and one of them in a foreign language.
  *
- * ⚠ Запасний текст — від викликача, а не загальний: «експорт не вдався»
- * каже більше, ніж «помилка», а невідомий код (сервер додав новий, рядка в
- * каталозі ще немає) не має перетворитися на `⟦err.…⟧`.
+ * ⚠ The fallback text comes from the caller, not a generic one: «export failed»
+ * says more than «error», and an unknown code (the server added a new one, the string is not yet in
+ * the catalog) must not turn into `⟦err.…⟧`.
  */
 export function errorCodeText(code: string | null | undefined, fallback: string): string {
   if (code === null || code === undefined || code === '') return fallback;
@@ -202,22 +202,22 @@ export function errorCodeText(code: string | null | undefined, fallback: string)
 }
 
 /**
- * Кладе сховану подробицю в діагностику.
+ * Puts the hidden detail into diagnostics.
  *
- * ⛔ `console.debug`, а не `warn`/`error`: це не поломка, а очікуваний стан
- * переходу — сервер ще не переклав цей кидок. Рівень `warn` привчив би
- * ігнорувати попередження, яких сотні.
+ * ⛔ `console.debug`, not `warn`/`error`: this is not a breakage but an expected
+ * transition state — the server has not yet translated this throw. The `warn` level would train
+ * people to ignore warnings, of which there are hundreds.
  *
- * ⚠ Викликається зі сторони ПОКАЗУ, а не з `problemText`: чиста функція, яку
- * можна спокійно кликати в рендері, не має писати в консоль на кожен
- * перемалюв.
+ * ⚠ Called from the DISPLAY side, not from `problemText`: a pure function that
+ * can safely be called in render must not write to the console on every
+ * repaint.
  */
 export function logSuppressedDetail(shown: ProblemText): void {
   if (shown.suppressed === null) return;
 
-  // ⚠ Без `eslint-disable`: правила `no-console` в конфігу немає, і
-  // придушення, яке нічого не придушує, лише псує лічильник придушень
-  // (`shared/__tests__/lintRules.test.ts` стежить за їх кількістю).
+  // ⚠ Without `eslint-disable`: there is no `no-console` rule in the config, and
+  // a suppression that suppresses nothing only spoils the suppression counter
+  // (`shared/__tests__/lintRules.test.ts` watches their count).
   console.debug('[ecr] failure detail not shown (no messageKey):', {
     code: shown.code,
     correlationId: shown.correlationId,

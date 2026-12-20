@@ -6,17 +6,17 @@ import { closeNotificationButtonProps, undoLabel as catalogUndoLabel } from './a
 import { logSuppressedDetail, problemText } from './problemText';
 
 /*
- * ⚠ Псевдоніми, а не прямі виклики `createElement(Button, …)`.
+ * ⚠ Aliases, not direct `createElement(Button, …)` calls.
  *
- * Компоненти Mantine ПОЛІМОРФНІ: їхній тип — перетин узагальнених сигнатур
- * (`component=` міняє набір допустимих пропів), і під
- * `exactOptionalPropertyTypes` він не звужується до `FunctionComponent<P>`,
- * якого чекає `createElement` (`TS2769`). У JSX цього не видно — там працює
- * інший шлях виводу типів, і саме тому решта файлів проблеми не має.
+ * Mantine components are POLYMORPHIC: their type is an intersection of generic signatures
+ * (`component=` changes the set of allowed props), and under
+ * `exactOptionalPropertyTypes` it does not narrow to `FunctionComponent<P>`,
+ * which `createElement` expects (`TS2769`). JSX does not show this — it uses a
+ * different type inference path, which is why the other files do not have the problem.
  *
- * ⚠ Звуження НЕ послаблює перевірку: перелічені тут пропи перевіряються далі
- * як завжди — зайвий або помилковий проп так само не скомпілюється. Втрачено
- * рівно одне — можливість передати сюди `component=`, яка тут і не потрібна.
+ * ⚠ Narrowing does NOT weaken the check: the props listed here are still checked
+ * as usual — an extra or wrong prop still will not compile. Exactly one thing is lost
+ * — the ability to pass `component=` here, which is not needed here anyway.
  */
 const UndoRow = Group as ComponentType<GroupProps & { children?: ReactNode }>;
 const UndoText = Text as ComponentType<TextProps & { children?: ReactNode }>;
@@ -25,62 +25,62 @@ const UndoButton = Button as ComponentType<
 >;
 
 /**
- * Доступне ім'я хрестика на сповіщенні (UI-прохід, F8).
+ * Accessible name of the close cross on a notification (UI pass, F8).
  *
- * ⛔ Mantine 7 малює цю кнопку через `<CloseButton>` БЕЗ тексту й без
+ * ⛔ Mantine 7 renders this button via `<CloseButton>` WITHOUT text and without
  * `aria-label` (`Notification.mjs`: `withCloseButton && <CloseButton iconSize
- * … {...closeButtonProps} />`), тобто читалка оголошує її просто «кнопка».
- * На відміну від стрілок лічильника `NumberInput` (яким Mantine сам ставить
- * `aria-hidden`, тобто з дерева доступності їх прибрано), хрестик тоста
- * ДОСЯЖНИЙ — і це єдина дія, якою сповіщення можна прибрати з екрана.
+ * … {...closeButtonProps} />`), so a screen reader announces it simply as "button".
+ * Unlike the `NumberInput` counter arrows (which Mantine itself marks
+ * `aria-hidden`, i.e. removed from the accessibility tree), the toast cross is
+ * REACHABLE — and it is the only action that can remove the notification from the screen.
  *
- * ✎ `X-26`: напис тепер із каталогу (`common.closeNotification`) з англійським
- * запасним — див. `a11yLabels.ts`. Раніше тут стояв літерал: ключа не було, а
- * голий `t()` без рядка показав би читалці позначений ключ (`⟦…⟧`).
+ * ✎ `X-26`: the label now comes from the catalog (`common.closeNotification`) with an English
+ * fallback — see `a11yLabels.ts`. Previously a literal stood here: the key did not exist, and
+ * a bare `t()` without a string would have shown the screen reader a marked key (`⟦…⟧`).
  *
- * ⚠ Експортується навмисно: `notifications.show(...)` кличуть і повз цей
- * модуль (`features/workflow/SheetActions.tsx`, `pages/DocumentPage.tsx`,
+ * ⚠ Exported on purpose: `notifications.show(...)` is also called outside this
+ * module (`features/workflow/SheetActions.tsx`, `pages/DocumentPage.tsx`,
  * `features/export/ExportButton.tsx`, `features/security/UserAccessEditor.tsx`,
  * `features/mapping/CreateMappingModal.tsx`, `pages/admin/SourcesPage.tsx`,
  * `pages/admin/PeriodsPage.tsx`, `pages/admin/SnapshotsPage.tsx`,
- * `pages/admin/GrantsPanel.tsx`), і другий літерал у кожному з них розійшовся
- * б із цим непомітно.
+ * `pages/admin/GrantsPanel.tsx`), and a second literal in each of them would
+ * drift from this one unnoticed.
  */
 export const notificationCloseButtonProps = closeNotificationButtonProps;
 
 /**
- * Показує причину відмови так, як її назвав сервер.
+ * Shows the failure reason as the server named it.
  *
- * ⛔ Саме `error.message`, а не «не вдалося». Відмови цієї системи змістовні:
- * «період закрито — спершу відкрийте період» (`ECR-PRD-4223`), «затвердження
- * відхилено: маршрут не містить вашої ролі» (`ECR-ACCS-0403`), «коментар при
- * відхиленні обов'язковий» (`ECR-DOC-0422`). Замінити їх на «щось пішло не
- * так» означає викинути єдину підказку, яка веде до дії (`ФВ-14.24`).
+ * ⛔ Exactly `error.message`, not "failed". Failures in this system are meaningful:
+ * "period closed — open the period first" (`ECR-PRD-4223`), "approval
+ * rejected: the route does not contain your role" (`ECR-ACCS-0403`), "comment on
+ * rejection is required" (`ECR-DOC-0422`). Replacing them with "something went
+ * wrong" throws away the only hint that leads to an action (`FV-14.24`).
  *
- * ⚠ Функція існує тому, що цей самий блок був скопійований у кожному екрані.
- * Скопійований — означає, що в одному з них рано чи пізно лишиться `String(error)`
- * без розбору, і саме там відмова стане німою.
+ * ⚠ The function exists because this same block was copied into every screen.
+ * Copied — meaning that sooner or later one of them is left with `String(error)`
+ * unparsed, and that is where the failure becomes silent.
  */
 export function showApiError(error: unknown): void {
   /*
-   * ✎ 2026-09-20, рішення людини: «українську прибрати — має бути залежно
-   * від обраної мови». Тут стояв `error.message` (`detail ?? title`) без
-   * розбору мови, а серверні речення писалися українською — якої в продукті
-   * немає (`D-95`: en, ru, kz).
+   * ✎ 2026-09-20, human decision: "remove Ukrainian — it must depend
+   * on the selected language". Here stood `error.message` (`detail ?? title`) without
+   * language handling, and server sentences were written in Ukrainian — which the product
+   * does not have (`D-95`: en, ru, kz).
    *
-   * ⚠ Тост, на відміну від `ErrorAlert`, НЕ має окремого заголовка: сховати
-   * неперекладену подробицю тут означає лишити саму назву проблеми. Тому,
-   * коли подробиці показати не можна, до назви додається КОД — з ним
-   * звернення в підтримку лишається однозначним, а без нього тост
-   * перетворився б на голе «Conflict» без жодної зачіпки.
+   * ⚠ A toast, unlike `ErrorAlert`, has NO separate title: hiding
+   * an untranslated detail here means leaving only the problem's name. So,
+   * when the details cannot be shown, a CODE is added to the name — with it
+   * a support request stays unambiguous, and without it the toast
+   * would become a bare "Conflict" with no lead.
    */
   const shown = problemText(error);
 
   logSuppressedDetail(shown);
 
-  // ⚠ `R-19`: код, складений транспортом (`HTTP-404`), не додається —
-  // «Not found · HTTP-404» повторює назву числом протоколу. Код сервера
-  // (`ECR-…`) лишається: він і є зачіпка для підтримки.
+  // ⚠ `R-19`: a code composed by the transport (`HTTP-404`) is not added —
+  // "Not found · HTTP-404" repeats the name with a protocol number. The server code
+  // (`ECR-…`) stays: it is the lead for support.
   const code = shown.code === null || isTransportErrorCode(shown.code) ? null : shown.code;
 
   notifications.show({
@@ -90,12 +90,12 @@ export function showApiError(error: unknown): void {
   });
 }
 
-/** Показує вже готовий текст відмови (локалізований викликачем) тим самим тостом помилки, що й `showApiError`. */
+/** Shows an already prepared failure text (localized by the caller) with the same error toast as `showApiError`. */
 export function showErrorText(message: string): void {
   notifications.show({ color: 'statusError', message, closeButtonProps: notificationCloseButtonProps });
 }
 
-/** Показує попередження (дія не виконана з відомої причини, не помилка запиту). */
+/** Shows a warning (action not performed for a known reason, not a request error). */
 export function showWarning(message: string): void {
   notifications.show({
     color: 'statusWarning',
@@ -104,7 +104,7 @@ export function showWarning(message: string): void {
   });
 }
 
-/** Показує підтвердження успішної дії. */
+/** Shows a confirmation of a successful action. */
 export function showDone(message: string): void {
   notifications.show({
     color: 'statusSuccess',
@@ -114,52 +114,52 @@ export function showDone(message: string): void {
 }
 
 /**
- * Скільки живе вікно «назад» (директива №15, §2, Шар 2: `ms = 8000`).
+ * How long the "undo" window lives (directive No. 15, §2, Layer 2: `ms = 8000`).
  *
- * ⚠ Вісім секунд — не «щоб довше повисіло»: це час, за який людина встигає
- * ПРОЧИТАТИ, що саме сталося, і лише тоді вирішити. Тост на 3–4 секунди
- * з кнопкою «назад» — це кнопка, якої встигають торкнутися випадково або не
- * встигають узагалі.
+ * ⚠ Eight seconds is not "to hang around longer": it is the time in which a person manages to
+ * READ what exactly happened and only then decide. A toast for 3–4 seconds
+ * with an "undo" button is a button that people touch by accident or
+ * fail to touch at all.
  */
 const UndoWindowMs = 8000;
 
-/** Номер тоста: id потрібен, щоб закрити СВІЙ тост, а не чийсь сусідній. */
+/** Toast number: the id is needed to close OWN toast, not a neighboring one. */
 let undoSequence = 0;
 
 /**
- * Тост із дією «назад» (`L7`: після дії — що сталося і що далі).
+ * Toast with an "undo" action (`L7`: after the action — what happened and what next).
  *
- * ⛔ **За замовчуванням — компенсація, а не відкладання.** `onUndo`
- * викликається РІВНО тоді, коли користувач натиснув «назад»; сама дія на цей
- * момент уже виконана викликачем. Так обрано тому, що відкладений варіант має
- * ціну, яку платить не той, хто його обрав: вкладку закривають, ноутбук
- * складають, мережа падає — і дія, про яку людині вже написали в минулому
- * часі («Документ подано»), не відбувається НІКОЛИ, а на екрані не лишається
- * жодного сліду. Повідомити про стан, якого потім не буде, гірше, ніж зробити
- * зайвий запит і скасувати його.
+ * ⛔ **By default — compensation, not deferral.** `onUndo`
+ * is called EXACTLY when the user pressed "undo"; the action itself at that
+ * moment has already been performed by the caller. This was chosen because the deferred variant has a
+ * cost paid by someone other than who chose it: the tab is closed, the laptop is
+ * folded, the network drops — and an action the person was already told about in the past
+ * tense ("Document submitted") never happens, and no trace is left
+ * on the screen. Reporting a state that will not exist later is worse than making
+ * an extra request and cancelling it.
  *
- * ⚠ Але відкладений варіант **доступний**, і саме цього вимагає директива
- * («виконується ПІСЛЯ спливу таймера або одразу з компенсацією — вирішується
- * на екрані»): функція повертає `Promise<boolean>` — `true`, якщо натиснули
- * «назад», `false`, якщо вікно збігло або тост закрили хрестиком. Екран, де
- * сервер НЕ вміє «назад», чекає на `false` і лише тоді робить запит:
+ * ⚠ But the deferred variant is **available**, and this is exactly what the directive requires
+ * ("executed AFTER the timer expires or immediately with compensation — decided
+ * on the screen"): the function returns `Promise<boolean>` — `true` if "undo"
+ * was pressed, `false` if the window expired or the toast was closed with the cross. A screen where the
+ * server CANNOT "undo" waits for `false` and only then makes the request:
  *
- *     if (!(await showUndo(msg, () => {}))) await api.delete(id);   // відкладено
- *     await api.delete(id); void showUndo(msg, () => api.restore(id)); // компенсація
+ *     if (!(await showUndo(msg, () => {}))) await api.delete(id);   // deferred
+ *     await api.delete(id); void showUndo(msg, () => api.restore(id)); // compensation
  *
- * ⛔ Таймер тут ВЛАСНИЙ, а не `autoClose` Mantine, хоча `autoClose` теж
- * заданий тим самим числом. `autoClose` вирішує, коли тост зникне з екрана;
- * `Promise` — коли вікно рішення ЗАКРИТЕ, а це обіцянка перед викликачем, і
- * вона не має залежати від того, чи змонтований `<Notifications />` і чи
- * доїхала анімація виходу.
+ * ⛔ The timer here is OWN, not Mantine's `autoClose`, although `autoClose` is
+ * also set to the same number. `autoClose` decides when the toast disappears from the screen;
+ * the `Promise` — when the decision window is CLOSED, and that is a promise to the caller,
+ * and it must not depend on whether `<Notifications />` is mounted and whether
+ * the exit animation finished.
  *
- * ⚠ Обіцянка виконується рівно один раз (`settled`): натиснута кнопка спершу
- * розв'язує `Promise`, і лише потім ховає тост — інакше `onClose` від
- * власного ж `hide` прочитався б як «вікно збігло».
+ * ⚠ The promise settles exactly once (`settled`): a pressed button first
+ * resolves the `Promise` and only then hides the toast — otherwise `onClose` from
+ * its own `hide` would be read as "window expired".
  *
- * ✎ `X-26`: `undoLabel` за замовчуванням — із каталогу (`common.undo`) з
- * англійським запасним (`a11yLabels.ts`), а не літерал. Викликач, у якого
- * свій підпис, і далі передає його сам.
+ * ✎ `X-26`: `undoLabel` defaults to the catalog (`common.undo`) with an
+ * English fallback (`a11yLabels.ts`), not a literal. A caller with its
+ * own label still passes it itself.
  */
 export function showUndo(
   message: string,
@@ -196,20 +196,20 @@ export function showUndo(
       autoClose: ms,
       closeButtonProps: notificationCloseButtonProps,
 
-      // Хрестик — теж відповідь «ні»: вікно закрите, дію не скасовано.
+      // The cross is also a "no" answer: the window is closed, the action is not cancelled.
       onClose: () => {
         settle(false);
       },
 
       /*
-       * ⚠ `createElement`, а не JSX: файл лишається `.ts`. Перейменування на
-       * `.tsx` заради двох вузлів зачепило б імпорти в тринадцяти місцях і
-       * прийшло б окремим PR-перейменуванням (CLAUDE.md §4) — ціна вища за
-       * незручність двох викликів.
+       * ⚠ `createElement`, not JSX: the file stays `.ts`. Renaming to
+       * `.tsx` for two nodes would touch imports in thirteen places and
+       * come as a separate rename PR (CLAUDE.md §4) — the cost is higher than the
+       * inconvenience of two calls.
        *
-       * ⚠ Саме `Button`, а не текст із `onClick`: «назад» має бути досяжним
-       * табом і спрацьовувати пробілом (`ФВ-14.19`), а читалка має почути
-       * роль, що обіцяє дію.
+       * ⚠ Exactly `Button`, not text with `onClick`: "undo" must be reachable
+       * by Tab and trigger with Space (`FV-14.19`), and a screen reader must hear a
+       * role that promises an action.
        */
       message: createElement(
         UndoRow,

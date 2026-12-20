@@ -2,25 +2,25 @@ import { useCallback, useState } from 'react';
 import { useDebouncedValue } from '@mantine/hooks';
 
 /**
- * Пауза після останньої клавіші, після якої текстовий/числовий фільтр
- * застосовується до запиту.
+ * Pause after the last keystroke, after which a text/numeric filter
+ * is applied to the query.
  */
 export const FilterDebounceMs = 300;
 
 /**
- * Значення фільтра, відкладене до паузи в наборі.
+ * Filter value, deferred until a pause in typing.
  *
- * ⛔ Поле й адреса оновлюються одразу — відкладається лише те, що йде в
- * `queryKey`. Без цього набір `R12345` у «Row key» журналу змін давав шість
- * запитів `GET /api/v1/audit/cells?…&rowKey=R`, `R1`, … — кожен по
- * партиціонованій таблиці (живий стенд, 2026-09-24).
+ * ⛔ The field and the address update immediately — only what goes into the
+ * `queryKey` is deferred. Without this, typing `R12345` into the change journal "Row key" produced six
+ * requests `GET /api/v1/audit/cells?…&rowKey=R`, `R1`, … — each against a
+ * partitioned table (live stand, 2026-09-24).
  *
- * ⚠ Лише для ПРИМІТИВІВ (`string | number | null`): `useDebouncedValue`
- * порівнює значення через `!==`, і новий об'єкт на кожному рендері
- * перезапускав би таймер без кінця.
+ * ⚠ For PRIMITIVES only (`string | number | null`): `useDebouncedValue`
+ * compares values with `!==`, and a new object on every render
+ * would restart the timer endlessly.
  *
- * ⚠ Перше значення (з адреси при відкритті сторінки) застосовується одразу,
- * без паузи: чекати тут нічого — людина ще нічого не набирала.
+ * ⚠ The first value (from the address on page open) is applied immediately,
+ * without a pause: there is nothing to wait for — the user has not typed anything yet.
  */
 export function useDebouncedFilter<T extends string | number | boolean | null>(value: T): T {
   const [debounced] = useDebouncedValue(value, FilterDebounceMs);
@@ -29,18 +29,18 @@ export function useDebouncedFilter<T extends string | number | boolean | null>(v
 }
 
 /**
- * Курсор сторінки («More»), прив'язаний до ЗАСТОСОВАНОГО фільтра.
+ * Page cursor ("More") bound to the APPLIED filter.
  *
- * ⛔ Курсор позначає позицію в конкретній видачі, тож зі зміною фільтра він
- * мусить зникнути — але разом із ВІДКЛАДЕНИМ значенням, а не з сирим. Скидання
- * з `onChange` поля (сире значення) давало після гортання зайвий запит
- * «старий фільтр, перша сторінка» ще до того, як минала пауза.
+ * ⛔ A cursor marks a position in a specific result set, so when the filter changes it
+ * must disappear — but together with the DEFERRED value, not the raw one. Resetting
+ * from the field's `onChange` (raw value) produced, after paging, an extra request
+ * "old filter, first page" before the pause had elapsed.
  *
- * Тому курсор не скидається руками взагалі: він дійсний, лише поки
- * `filterKey` той самий, для якого його отримано. Змінився ключ — курсор
- * `null`, у тому самому рендері, що й новий фільтр.
+ * So the cursor is not reset by hand at all: it is valid only while
+ * `filterKey` is the same one it was obtained for. If the key changed, the cursor is
+ * `null`, in the same render as the new filter.
  *
- * @param filterKey рядок, що однозначно описує застосований фільтр (без курсора).
+ * @param filterKey a string that uniquely describes the applied filter (without the cursor).
  */
 export function useFilterCursor(
   filterKey: string,

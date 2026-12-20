@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 
 /**
- * Кнопка меню, якому належить пункт `element` (Mantine: випадний список має `role="menu"` і `aria-labelledby` = id кнопки).
- * `null` - елемент не в меню.
+ * The menu button that owns the `element` item (Mantine: the dropdown has `role="menu"` and `aria-labelledby` = the button id).
+ * `null` - the element is not in a menu.
  */
 function menuTriggerOf(element: HTMLElement): HTMLElement | null {
   const labelledBy = element.closest('[role="menu"]')?.getAttribute('aria-labelledby');
@@ -11,7 +11,7 @@ function menuTriggerOf(element: HTMLElement): HTMLElement | null {
   return trigger instanceof HTMLElement ? trigger : null;
 }
 
-/** Останній відступ: заголовок сторінки (`h1`), щоб фокус не падав на `BODY`, коли нема ні елемента, ні кнопки меню. */
+/** Last fallback: the page heading (`h1`), so focus does not land on `BODY` when there is neither an element nor a menu button. */
 function focusHeading(): void {
   const heading = document.querySelector('h1');
   if (!(heading instanceof HTMLElement)) return;
@@ -20,13 +20,13 @@ function focusHeading(): void {
 }
 
 /**
- * Повертає фокус на елемент, що відкрив модалку/шторку, коли вона закрилась (Esc, хрестик, Cancel) або
- * зникла з дерева (PA-U-03).
+ * Returns focus to the element that opened a modal/drawer when it closed (Esc, close icon, Cancel) or
+ * disappeared from the tree (PA-U-03).
  *
- * ⛔ Власний `returnFocus` Mantine запам'ятовує елемент лише при ЗМІНІ `opened` з `false` на `true`. Діалоги
- * Permits монтуються вже відкритими (`?dialog=` в адресі, лінивий чанк після кліку), тож зміни не було, нічого
- * не запам'ятовано, і після Esc фокус падав на `BODY`. Тут елемент береться у `useLayoutEffect` на першому
- * відкритому коміті — до того, як пастка фокуса модалки перенесе фокус усередину.
+ * ⛔ Mantine's own `returnFocus` remembers the element only on a CHANGE of `opened` from `false` to `true`. The
+ * Permits dialogs are mounted already open (`?dialog=` in the address, a lazy chunk after a click), so there was no change, nothing
+ * was remembered, and after Esc focus fell on `BODY`. Here the element is taken in `useLayoutEffect` on the first
+ * open commit — before the modal's focus trap moves focus inside.
  */
 export function useRestoreFocus(opened: boolean, returnTo?: () => HTMLElement | null): void {
   const origin = useRef<HTMLElement | null>(null);
@@ -36,20 +36,20 @@ export function useRestoreFocus(opened: boolean, returnTo?: () => HTMLElement | 
   const provider = useRef(returnTo);
   provider.current = returnTo;
 
-  // ⛔ P3-F2: діалог відкрито ПУНКТОМ МЕНЮ («More» → «End this permit early…»): пункт зникає разом із випадним списком
-  // (у тому ж коміті чи за перехід), і запам'ятований елемент уже не в дереві - фокус падав на `BODY`. Порядок відступу:
-  // елемент → кнопка меню, якому належав пункт → `returnTo` виклику (кнопка, яку хук не бачив) → заголовок сторінки.
+  // ⛔ P3-F2: the dialog was opened by a MENU ITEM ("More" → "End this permit early…"): the item disappears together with the dropdown
+  // (in the same commit or on transition), and the remembered element is no longer in the tree - focus fell on `BODY`. Fallback order:
+  // element → the menu button that owned the item → the call's `returnTo` (a button the hook did not see) → page heading.
   const restore = (): void => {
-    // Діалог закрито після відкриття (а не просто перемальовано закритим): лише тоді щось повертаємо.
+    // The dialog was closed after being opened (not merely re-rendered closed): only then do we restore anything.
     if (!armed.current) return;
     armed.current = false;
     const element = origin.current;
     const trigger = fallback.current;
     origin.current = null;
     fallback.current = null;
-    // ⛔ Кнопка меню - ПЕРШОЮ: пункт меню ще в дереві, поки випадний список згасає (перехід `exit`), тож Esc одразу після
-    // відкриття діалогу фокусував би пункт, який за мить розмонтується, і фокус падав на `BODY` (trace e2e permitPage:
-    // `focus() on BUTTON[menuitem]` ... `removed menu`; CI-запуск lane/integ-y31).
+    // ⛔ The menu button comes FIRST: the menu item is still in the tree while the dropdown fades out (`exit` transition), so Esc right after
+    // opening the dialog would focus an item that is about to unmount, and focus fell on `BODY` (e2e permitPage trace:
+    // `focus() on BUTTON[menuitem]` ... `removed menu`; CI run lane/integ-y31).
     if (trigger?.isConnected === true) {
       trigger.focus({ preventScroll: true });
       return;
@@ -81,14 +81,14 @@ export function useRestoreFocus(opened: boolean, returnTo?: () => HTMLElement | 
     }
   });
 
-  // Зникнення з дерева (діалог рендериться лише за `?dialog=`): закриття без `opened === false`.
+  // Disappearance from the tree (the dialog renders only for `?dialog=`): closing without `opened === false`.
   useEffect(
     () => () => {
       restore();
-      // StrictMode (dev, стенд e2e) монтує ефекти двічі: повторний запуск має запам'ятати елемент знову.
+      // StrictMode (dev, e2e stand) mounts effects twice: the second run must remember the element again.
       wasOpened.current = false;
     },
-    // `restore` читає лише ref, тож залежностей немає.
+    // `restore` reads only a ref, so there are no dependencies.
     [],
   );
 }

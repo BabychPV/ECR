@@ -7,10 +7,10 @@ import { formatCount } from '@/shared/format';
 import { siteMomentText, wholeDaysUntil } from '@/shared/siteMoment';
 import { t } from '@/shared/i18n';
 
-/** Стан періоду так, як його віддає календар проєкту (`PeriodDto.state`). */
+/** Period state as the project calendar returns it (`PeriodDto.state`). */
 export type PeriodStateName = 'Scheduled' | 'Open' | 'Grace' | 'Closed';
 
-/** Найменше з календаря, що потрібне вибору періоду (UI-13). */
+/** The minimum from the calendar needed by period selection (UI-13). */
 export interface CalendarPeriod {
   readonly periodKey: number;
   readonly state: string;
@@ -19,12 +19,12 @@ export interface CalendarPeriod {
 }
 
 /**
- * Стан одного `periodKey` у всіх завантажених календарях разом (UI-13).
+ * State of one `periodKey` across all loaded calendars together (UI-13).
  *
- * ⚠ На переліку документів проєктів кілька, і той самий місяць може бути
- * відкритий в одних і закритий в інших. `uniform` — так, коли стан однаковий
- * у всіх; інакше `state` — «найвідкритіший» (Open → Grace → Scheduled →
- * Closed), а `inState`/`total` дають чесне «Open in 4 of 5 projects».
+ * ⚠ The document list has several projects, and the same month can be
+ * open in some and closed in others. `uniform` — true when the state is the same
+ * in all; otherwise `state` is the "most open" (Open → Grace → Scheduled →
+ * Closed), and `inState`/`total` give an honest "Open in 4 of 5 projects".
  */
 export interface PeriodStateSummary {
   readonly state: PeriodStateName;
@@ -32,13 +32,13 @@ export interface PeriodStateSummary {
   readonly inState: number;
   readonly total: number;
   /**
-   * Жорстке закриття (`endsAt`, виключна межа) — найраніше серед проєктів у цьому стані, для `Open` і `Grace`.
+   * Hard close (`endsAt`, exclusive bound) — the earliest among projects in this state, for `Open` and `Grace`.
    *
-   * ⛔ Не `graceEndsAt`: це початок пільги, а не закриття, і підпис Documents
-   * розходився з Periods на місяць (P2-1, приймальна RC8 №6; картка UI-13).
+   * ⛔ Not `graceEndsAt`: that is the start of grace, not the close, and the Documents label
+   * diverged from Periods by a month (P2-1, RC8 acceptance No. 6; card UI-13).
    */
   readonly closesAt: string | null;
-  /** Пояс проєкту, чия межа `closesAt`; у ньому й показується дата. */
+  /** Time zone of the project whose `closesAt` bound it is; the date is shown in it. */
   readonly closesZone: string;
 }
 
@@ -48,10 +48,10 @@ function isStateName(value: string): value is PeriodStateName {
   return (Precedence as readonly string[]).includes(value);
 }
 
-/** Зведення станів за `periodKey` з кількох календарів. Стан, якого клієнт не знає, пропускається. */
+/** Summary of states by `periodKey` from several calendars. A state the client does not know is skipped. */
 export function summarizePeriodStates(
   calendars: readonly (readonly CalendarPeriod[])[],
-  /** Пояс кожного календаря (`PeriodCalendarDto.timeZoneId`), в тому ж порядку; без нього — UTC. */
+  /** Time zone of each calendar (`PeriodCalendarDto.timeZoneId`), in the same order; without it — UTC. */
   zones: readonly string[] = [],
 ): ReadonlyMap<number, PeriodStateSummary> {
   const byKey = new Map<number, { period: CalendarPeriod; zone: string }[]>();
@@ -89,19 +89,19 @@ export function summarizePeriodStates(
 }
 
 /**
- * Скільки календарів проєктів летить у мережі одночасно (N4-08).
+ * How many project calendars are in flight on the network at once (N4-08).
  *
- * ⛔ `useQueries` без межі на 500 проєктів ставив 500 запитів одразу: сервер і браузер (6 з'єднань на хост)
- * захлинались, а перші екрани чекали в черзі. Рядки НЕ відкидаються (огляд періодів має показувати всі
- * проєкти) — понад межу календарі просто стартують пізніше, у міру того як попередні завершаться.
+ * ⛔ `useQueries` without a limit for 500 projects issued 500 requests at once: the server and browser (6 connections per host)
+ * choked, and the first screens waited in a queue. Rows are NOT dropped (the period overview must show all
+ * projects) — beyond the limit calendars simply start later, as the previous ones finish.
  */
 export const MaxConcurrentCalendars = 20;
 
 /**
- * Календарі проєктів ключем `['periods', id]` з обмеженою одночасністю (N4-08).
+ * Project calendars under key `['periods', id]` with limited concurrency (N4-08).
  *
- * ⚠ Ключ спільний із календарем сторінки періодів і автовибором періоду в `DocumentsPage`: вже закешований
- * календар не займає «місця» в черзі. Результати йдуть у порядку `projectIds`.
+ * ⚠ The key is shared with the periods page calendar and the period auto-selection in `DocumentsPage`: an already cached
+ * calendar does not take a "slot" in the queue. Results come in the order of `projectIds`.
  */
 export function useProjectCalendars(projectIds: readonly number[]): UseQueryResult<PeriodCalendarDto>[] {
   const client = useQueryClient();
@@ -110,7 +110,7 @@ export function useProjectCalendars(projectIds: readonly number[]): UseQueryResu
   return useQueries({
     queries: projectIds.map((id) => {
       const status = client.getQueryState(['periods', id])?.status;
-      // Завершений (дані чи помилка) не займає місця; решта — по черзі, поки вистачає бюджету.
+      // A finished one (data or error) takes no slot; the rest go in turn while the budget lasts.
       const settled = status === 'success' || status === 'error';
       const allowed = settled || budget > 0;
       if (!settled) budget -= 1;
@@ -125,18 +125,18 @@ export function useProjectCalendars(projectIds: readonly number[]): UseQueryResu
 }
 
 /**
- * Тягне календарі проєктів для `PeriodPicker` і віддає зведення нагору.
+ * Fetches project calendars for `PeriodPicker` and passes the summary upward.
  *
- * ⚠ Окремий компонент, а не хук у самому `PeriodPicker`: вибір періоду живе
- * й там, де `QueryClientProvider` немає (форми в тестах, діалоги), а хук
- * запиту поза ним падає. Монтується лише тоді, коли викликач назвав проєкти.
+ * ⚠ A separate component, not a hook in `PeriodPicker` itself: period selection lives
+ * also where there is no `QueryClientProvider` (forms in tests, dialogs), and a query hook
+ * outside it fails. Mounted only when the caller named projects.
  *
- * ⚠ Ключ запиту — той самий `['periods', id]`, що й в автовиборі періоду на
- * переліку документів і на сторінці документа: календар тягнеться один раз.
+ * ⚠ The query key is the same `['periods', id]` as in the period auto-selection on
+ * the document list and on the document page: the calendar is fetched once.
  *
- * ⛔ N4-06: відмова календаря ОДНОГО проєкту не ховає зведення решти. Раніше «готово» вимагало дані в усіх
- * календарів, тож один збій назавжди лишав вибір періоду без станів і дедлайнів для всіх проєктів. Тепер
- * зведення — за календарями, що завантажились, щойно жоден не чекає відповіді; збійний у підсумок не входить.
+ * ⛔ N4-06: a failure of ONE project's calendar does not hide the summary of the rest. Previously "ready" required data in all
+ * calendars, so a single failure left period selection forever without states and deadlines for all projects. Now
+ * the summary is over the calendars that have loaded, as soon as none is waiting for a response; a failed one is not included.
  */
 export function PeriodStatesLoader({
   projectIds,
@@ -149,7 +149,7 @@ export function PeriodStatesLoader({
 
   const loaded = calendars.filter((calendar) => calendar.data !== undefined);
   const ready = loaded.length > 0 && calendars.every((calendar) => calendar.status !== 'pending');
-  // ⚠ Залежність — відбиток даних, а не масив `useQueries` (він новий щоразу).
+  // ⚠ The dependency is a fingerprint of the data, not the `useQueries` array (it is new every time).
   const stamp = ready ? loaded.map((calendar) => calendar.dataUpdatedAt).join(',') : '';
 
   useEffect(() => {
@@ -161,13 +161,13 @@ export function PeriodStatesLoader({
           )
         : undefined,
     );
-    // ⚠ Лише `stamp`: він описує `loaded` повністю, а `onChange` — сеттер стану.
+    // ⚠ Only `stamp`: it fully describes `loaded`, and `onChange` is a state setter.
   }, [stamp]);
 
   return null;
 }
 
-/** Назва стану мовою інтерфейсу — ті самі рядки, що й у `StatusBadge` періоду. */
+/** State name in the interface language — the same strings as in the period `StatusBadge`. */
 export function periodStateLabel(state: PeriodStateName): string {
   return state === 'Open'
     ? t('status.period.Open')
@@ -179,8 +179,8 @@ export function periodStateLabel(state: PeriodStateName): string {
 }
 
 /**
- * Стан для людини: «Open» або, коли проєкти розходяться, «Open in 4 of 5
- * projects» (UI-13: судження про перелік із кількох проєктів).
+ * State for a person: "Open" or, when projects diverge, "Open in 4 of 5
+ * projects" (UI-13: judgment about a list of several projects).
  */
 export function periodStateText(summary: PeriodStateSummary): string {
   const label = periodStateLabel(summary.state);
@@ -190,7 +190,7 @@ export function periodStateText(summary: PeriodStateSummary): string {
     : t('period.stateInProjects', { state: label, count: summary.inState, total: summary.total });
 }
 
-/** Значок стану (макет: Open — коло, Grace і «ще не відкритий» — годинник, Closed — замок). */
+/** State badge (mockup: Open — circle, Grace and "not yet open" — clock, Closed — lock). */
 export function PeriodStateIcon({ state }: { state: PeriodStateName }): JSX.Element {
   return (
     <svg width={12} height={12} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden="true">
@@ -211,7 +211,7 @@ export function PeriodStateIcon({ state }: { state: PeriodStateName }): JSX.Elem
   );
 }
 
-/** Чип стану всередині контрола (макет `.period-state`): «○ Open». */
+/** State chip inside the control (mockup `.period-state`): "○ Open". */
 export function PeriodStateChip({ summary }: { summary: PeriodStateSummary }): JSX.Element {
   return (
     <span
@@ -226,12 +226,12 @@ export function PeriodStateChip({ summary }: { summary: PeriodStateSummary }): J
 }
 
 /**
- * «Open · closes in 12 days · 30 Sep 2026» (макет `10-docs-list-light.png`).
- * Лише для відкритого чи пільгового періоду й лише з датою в майбутньому.
+ * "Open · closes in 12 days · 30 Sep 2026" (mockup `10-docs-list-light.png`).
+ * Only for an open or grace period and only with a date in the future.
  *
- * ⚠ Дата й число днів — ті самі правила, що й на Periods (`wholeDaysUntil`,
- * `siteMomentText` з `inclusiveEnd`): останній день у поясі майданчика, повні
- * доби до жорсткого закриття (P2-1).
+ * ⚠ The date and number of days follow the same rules as on Periods (`wholeDaysUntil`,
+ * `siteMomentText` with `inclusiveEnd`): the last day in the site's time zone, full
+ * days until the hard close (P2-1).
  */
 export function deadlineText(summary: PeriodStateSummary, now: number = Date.now()): string | null {
   if (summary.closesAt === null) return null;
@@ -248,7 +248,7 @@ export function deadlineText(summary: PeriodStateSummary, now: number = Date.now
   ].join(' · ');
 }
 
-/** Підпис поруч із контролом; без дати закриття — нічого (`D15-06`). */
+/** Label next to the control; without a close date — nothing (`D15-06`). */
 export function PeriodDeadline({ summary }: { summary: PeriodStateSummary }): JSX.Element | null {
   const text = deadlineText(summary);
 
