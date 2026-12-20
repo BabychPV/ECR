@@ -1,16 +1,16 @@
 import { t } from '@/shared/i18n';
 
-/** Ключ рядка, доданого користувачем: GUID без дефісів (32 hex) — людині нічого не каже. */
+/** Key of a user-added row: a GUID without dashes (32 hex) - says nothing to a person. */
 export const OpaqueRowKey = /^[0-9a-f]{24,}$/i;
 
-/** Чи це службовий ключ (GUID), а не короткий код рядка шаблону («LTD-A01»). */
+/** Whether this is a service key (GUID) rather than a short template row code ("LTD-A01"). */
 export function isOpaqueRowKey(rowKey: string): boolean {
   return OpaqueRowKey.test(rowKey);
 }
 
 /**
- * ✎ integ-row-label-messages: рядок для людини за ключем. Короткий код («LTD-A02») — як є; службовий GUID — «Row N»
- * (номер на екрані, 1-based), а без номера — «this row»: сирі 32 символи в тексті не показуємо ніколи.
+ * ✎ integ-row-label-messages: a human-readable string by key. A short code ("LTD-A02") - as is; a service GUID - "Row N"
+ * (the on-screen number, 1-based), and without a number - "this row": we never show raw 32 characters in text.
  */
 export function rowKeyText(rowKey: string, ordinal?: number | null): string {
   if (!isOpaqueRowKey(rowKey)) return rowKey;
@@ -19,22 +19,22 @@ export function rowKeyText(rowKey: string, ordinal?: number | null): string {
 }
 
 /**
- * ✎ DOCUX: підпис рядка на ПОЧАТКУ рядка чи чипа — з великої літери («Row 18»). Той самий ключ «row {n}» стоїть і посеред
- * речення (історія дозволів), тож каталог лишається малим, а великою робить місце показу.
+ * ✎ DOCUX: a row label at the START of a line or chip - capitalized ("Row 18"). The same key "row {n}" also stands mid-
+ * sentence (permission history), so the catalog stays small, and the display place does the capitalizing.
  */
 export function atLineStart(text: string): string {
   return text.length === 0 ? text : text.charAt(0).toLocaleUpperCase() + text.slice(1);
 }
 
-/** Підстановки серверних повідомлень, у яких лежать ключі рядків (`RowKeyText.KeyParameters` сервера). */
+/** Substitutions of server messages that hold row keys (`RowKeyText.KeyParameters` on the server). */
 const RowKeyParams: readonly string[] = ['rowKey', 'rowKeys', 'sourceRow', 'row'];
 
-/** Службовий ключ усередині тексту (перелік через кому): межі — не літера/цифра. */
+/** A service key inside text (comma-separated list): boundaries - not a letter/digit. */
 const OpaqueRowKeyInText = /(?<![0-9A-Za-z])[0-9a-f]{24,}(?![0-9A-Za-z])/gi;
 
 /**
- * Підстановки для шаблону каталогу: службові ключі рядків у `rowKey`/`rowKeys`/`sourceRow` замінено позначкою
- * «(added by a user)» (`row.addedByUser`) — як це робить сервер (`RowKeyText.Humanize`); решта — без змін.
+ * Substitutions for a catalog template: service row keys in `rowKey`/`rowKeys`/`sourceRow` replaced by the mark
+ * "(added by a user)" (`row.addedByUser`) - as the server does (`RowKeyText.Humanize`); the rest - unchanged.
  */
 export function humanRowKeyParams(params: Record<string, string>): Record<string, string> {
   let result: Record<string, string> | null = null;

@@ -2,23 +2,23 @@ import { isContainerRendered } from './containerRendered';
 import { focusedCellOfEvent, type FocusedCell } from './selection';
 
 /**
- * ✎ integ-fx-grid-freshness AC-4 (тестер A-15): Home/End/PageUp/PageDown/Ctrl+Home/Ctrl+End у сітці не працювали — RevoGrid 4.11
- * їх не знає (`KeyboardService`: стрілки, Tab, Enter, символи), і End/PageDown прокручували СТОРІНКУ. Тепер, як в Excel:
- *  - Home / End — перша / остання комірка рядка;
- *  - Ctrl+Home / Ctrl+End — перша / остання комірка таблиці;
- *  - PageUp / PageDown — на сторінку рядків (висота видимого вікна сітки) угору / вниз, у тій самій колонці.
- * Сторінка не прокручується (`preventDefault`). У відкритому редакторі клавіші — курсору тексту, як і доти.
+ * ✎ integ-fx-grid-freshness AC-4 (tester A-15): Home/End/PageUp/PageDown/Ctrl+Home/Ctrl+End did not work in the grid - RevoGrid 4.11
+ * does not know them (`KeyboardService`: arrows, Tab, Enter, characters), and End/PageDown scrolled the PAGE. Now, like Excel:
+ *  - Home / End - first / last cell of the row;
+ *  - Ctrl+Home / Ctrl+End - first / last cell of the table;
+ *  - PageUp / PageDown - by a page of rows (height of the grid's visible window) up / down, in the same column.
+ * The page is not scrolled (`preventDefault`). In an open editor the keys go to the text cursor, as before.
  *
- * ⚠ Фокус DOM після кліку чи фіксації інколи лишається на `<body>` (RevoGrid гасить `mousedown`, `keyCommitGate.ts` T5-03),
- * а сітка однаково веде клавіатуру — тож клавіша з `<body>` належить сітці, з якою працювали останньою.
+ * ⚠ DOM focus after a click or commit sometimes stays on `<body>` (RevoGrid swallows `mousedown`, `keyCommitGate.ts` T5-03),
+ * while the grid still drives the keyboard - so a key from `<body>` belongs to the grid that was worked with last.
  */
 
 const EditWrapper = '.edit-input-wrapper';
 
-/** Скільки рядків у «сторінці», якщо висоти вікна сітки виміряти не вдалося. */
+/** How many rows are in a "page" if the grid window height could not be measured. */
 export const FallbackPageRows = 10;
 
-/** Розмір сітки: рядки даних, колонки (глобально, разом із закріпленими) і рядків на сторінку. */
+/** Grid size: data rows, columns (global, including pinned ones) and rows per page. */
 export interface GridExtent {
   readonly rows: number;
   readonly columns: number;
@@ -27,7 +27,7 @@ export interface GridExtent {
 
 type NavKey = Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>;
 
-/** Куди веде клавіша від комірки фокуса; `null` — це не клавіша переходу сітки. */
+/** Where the key leads from the focus cell; `null` - this is not a grid navigation key. */
 export function keyNavTarget(event: NavKey, focus: FocusedCell, extent: GridExtent): FocusedCell | null {
   if (event.altKey || event.shiftKey || extent.rows <= 0 || extent.columns <= 0) return null;
   const ctrl = event.ctrlKey || event.metaKey;
@@ -49,7 +49,7 @@ export function keyNavTarget(event: NavKey, focus: FocusedCell, extent: GridExte
   }
 }
 
-/** Скільки рядків видно у вікні сітки (рядок — `rowSize` пікселів). */
+/** How many rows are visible in the grid window (a row is `rowSize` pixels). */
 export function pageRowsOf(container: ParentNode, rowSize: number): number {
   const viewport = container.querySelector('revogr-viewport-scroll.rgCol');
   const height = viewport instanceof HTMLElement ? viewport.clientHeight : 0;
@@ -59,24 +59,24 @@ export function pageRowsOf(container: ParentNode, rowSize: number): number {
 }
 
 interface GridKeyNavOptions {
-  /** Розмір сітки зараз; `null` — зрізу ще немає. */
+  /** Current grid size; `null` - no slice yet. */
   readonly extent: () => GridExtent | null;
-  /** Скільки колонок закріплено зліва (для координат `focuscell`). */
+  /** How many columns are pinned on the left (for `focuscell` coordinates). */
   readonly pinnedStart: () => number;
-  /** Перейти до комірки (прокрутка + фокус RevoGrid). */
+  /** Go to a cell (scroll + RevoGrid focus). */
   readonly go: (cell: FocusedCell) => void;
 }
 
-/** Остання сітка сторінки, де була фокусована комірка чи клік (спільне для всіх встановлень). */
+/** The page's last grid where a cell was focused or clicked (shared across all installs). */
 let lastFocusedGrid: object | null = null;
 
-/** Встановлює Home/End/PageUp/PageDown на контейнері сітки; повертає відписку. */
+/** Installs Home/End/PageUp/PageDown on the grid container; returns an unsubscribe function. */
 export function installGridKeyNav(container: HTMLElement, options: GridKeyNavOptions): () => void {
   const doc = container.ownerDocument;
   const token = {};
   let focus: FocusedCell | null = null;
   let localActive = false;
-  // ✎ integ-fx-grid-requests AC-5: «клавіші з <body> — її» лише в останньої сітки, де фокусувалась комірка (на сторінці їх кілька).
+  // ✎ integ-fx-grid-requests AC-5: "keys from <body> are its" only for the last grid where a cell was focused (there are several on the page).
   const active = (): boolean => localActive && lastFocusedGrid === token;
 
   const onFocusCell = (event: Event): void => {
@@ -87,7 +87,7 @@ export function installGridKeyNav(container: HTMLElement, options: GridKeyNavOpt
     lastFocusedGrid = token;
   };
 
-  // Клік чи фокус поза сіткою (не `<body>`) — клавіші з `<body>` вже не її.
+  // A click or focus outside the grid (not `<body>`) - keys from `<body>` are no longer its.
   const onOutside = (event: Event): void => {
     const target = event.target;
     if (target === doc.body || target === doc.documentElement) return;

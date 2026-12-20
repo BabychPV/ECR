@@ -1,35 +1,35 @@
 import { useEffect, useReducer, useState } from 'react';
 
 /**
- * ⛔ integ-fx-grid-freshness AC-3 (тестер A-03: «100», введене по 60 мс/символ у свіжий документ, збережено як «10»): нове
- * `source` RevoGrid (`dataSourceChanged` → `setData`) посеред вводу перемальовує редактор — `revogr-edit` отримує новий
- * `editCell` із моделі, і набране після першого символу губиться. Фонове перечитування зрізу (кінець перерахунку, чужа
- * правка, «Refresh») тепер не доходить до сітки, доки редактор комірки відкритий: нові рядки віддаються, щойно він закрився.
+ * ⛔ integ-fx-grid-freshness AC-3 (tester A-03: "100" typed at 60 ms/char into a fresh document, saved as "10"): a new
+ * RevoGrid `source` (`dataSourceChanged` → `setData`) in the middle of typing redraws the editor - `revogr-edit` gets a new
+ * `editCell` from the model, and what was typed after the first character is lost. A background re-read of the slice (end of recalculation, someone else's
+ * edit, "Refresh") now does not reach the grid while the cell editor is open: new rows are handed over as soon as it closes.
  *
- * ⚠ Тримається лише `source` сітки: рядок формули, підсумки й «потрібне значення» читають свіжі рядки, як і доти.
+ * ⚠ Only the grid's `source` is held: the formula bar, totals and "needed value" read fresh rows, as before.
  */
 
 const EditWrapper = '.edit-input-wrapper';
 
-/** Як часто, поки рядки притримано, перевіряти, чи редактор уже закрився. */
+/** How often, while rows are held, to check whether the editor has already closed. */
 export const EditorCloseCheckMs = 50;
 
-/** Чи відкритий у контейнері редактор комірки RevoGrid. */
+/** Whether a RevoGrid cell editor is open in the container. */
 export function editorOpenIn(container: ParentNode | null): boolean {
   return container !== null && container.querySelector(EditWrapper) !== null;
 }
 
 /**
- * `value`, але поки в `containerOf()` відкритий редактор комірки — попереднє значення; нове віддається після закриття.
+ * `value`, but while an editor of a cell is open in `containerOf()` - the previous value; the new one is handed over after it closes.
  *
- * @param containerOf Контейнер сітки (читається щоразу: вузол з'являється після першого зрізу).
+ * @param containerOf Grid container (read each time: the node appears after the first slice).
  */
 export function useHeldWhileEditing<T>(value: T, containerOf: () => ParentNode | null): T {
   const [held, setHeld] = useState(value);
   const [, recheck] = useReducer((tick: number) => tick + 1, 0);
   const holding = held !== value && editorOpenIn(containerOf());
 
-  // Похідний стан (дозволений React-патерн): редактора немає — прийняти нове значення.
+  // Derived state (an allowed React pattern): no editor - accept the new value.
   if (held !== value && !holding) setHeld(value);
 
   useEffect(() => {
@@ -37,8 +37,8 @@ export function useHeldWhileEditing<T>(value: T, containerOf: () => ParentNode |
     const check = (): void => {
       if (!editorOpenIn(containerOf())) recheck();
     };
-    // ✎ integ-fx-grid-requests AC-4: редактор зникає — нові рядки віддаються СПОЛУКОЮ з цим (спостерігач DOM), а не за ≤ 50 мс:
-    // зафіксоване значення сітка малює з `source` (а не з власного сховища), тож у ці мілісекунди комірка «поверталась» до старого.
+    // ✎ integ-fx-grid-requests AC-4: the editor disappears - new rows are handed over IMMEDIATELY with this (a DOM observer), not within ≤ 50 ms:
+    // the grid draws the committed value from `source` (not from its own store), so in those milliseconds the cell "went back" to the old one.
     const container = containerOf();
     const observer = container !== null && typeof MutationObserver !== 'undefined' ? new MutationObserver(check) : null;
     if (container !== null) observer?.observe(container as Node, { childList: true, subtree: true });

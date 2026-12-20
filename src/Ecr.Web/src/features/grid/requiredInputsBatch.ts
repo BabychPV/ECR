@@ -6,19 +6,19 @@ import { getRequiredInputs, requiredInputsKey, type RequiredInputs } from './req
 export type DocumentRequiredInputs = components['schemas']['DocumentRequiredInputsDto'];
 
 /**
- * ✎ perf-missing-inputs-panel: перелік УСІХ таблиць документа за період одним запитом. Той самий префікс
- * `['required-inputs', documentId]`, що й у таблиці, — `refreshAllRequiredInputs` (requiredInputsServer) перечитує і його.
+ * ✎ perf-missing-inputs-panel: the list of ALL tables of the document for the period in one request. The same prefix
+ * `['required-inputs', documentId]` as in the table - `refreshAllRequiredInputs` (requiredInputsServer) re-reads it too.
  */
 export const documentRequiredInputsKey = (documentId: number, periodKey: number) =>
   ['required-inputs', documentId, 'period', periodKey] as const;
 
 /**
- * ✎ perf-missing-inputs-panel: перелік таблиці — з переліку ВСІХ таблиць документа за період
- * (`GET /documents/{id}/required-inputs?periodKey=`): запити таблиць аркуша, що стартують разом, отримують ОДИН спільний
- * запит документа (`fetchQuery` того самого ключа), а не по запиту на таблицю (doc 96: доти ~83 на період). Відповідь без
- * очікуваної форми (старший сервер, заглушка) чи без таблиці — `null`: «не перевірено», а не збій сторінки.
- * Інвалідовано лише таблицю (збережено її рядок — `refreshRequiredInputsAfterSave`) — запит самої таблиці, не всього документа;
- * інвалідовано і документ (`refreshAllRequiredInputs`) — знову один спільний запит документа.
+ * ✎ perf-missing-inputs-panel: the table's list - from the list of ALL document tables for the period
+ * (`GET /documents/{id}/required-inputs?periodKey=`): sheet table requests that start together get ONE shared
+ * document request (`fetchQuery` of the same key), not a request per table (doc 96: before, ~83 per period). A response without
+ * the expected shape (older server, stub) or without the table - `null`: "not checked", not a page failure.
+ * Only the table invalidated (its row saved - `refreshRequiredInputsAfterSave`) - the table's own request, not the whole document;
+ * the document invalidated too (`refreshAllRequiredInputs`) - again one shared document request.
  */
 export function getRequiredInputsFromDocument(
   queryClient: QueryClient,
@@ -39,7 +39,7 @@ export function getRequiredInputsFromDocument(
       queryFn: () =>
         apiFetch<DocumentRequiredInputs>(`/api/v1/documents/${String(documentId)}/required-inputs?periodKey=${String(periodKey)}`),
       staleTime: 30_000,
-      // Перелік документа живе, поки відкрито документ: інакше «перечитати все» після простою пішло б по таблиці.
+      // The document list lives while the document is open: otherwise "re-read all" after idling would go table by table.
       gcTime: 3_600_000,
       retry: false,
     })

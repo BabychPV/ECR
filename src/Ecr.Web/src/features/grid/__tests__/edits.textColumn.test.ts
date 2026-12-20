@@ -6,10 +6,10 @@ import { discardPendingRows, pendingSlice, putPendingEdit, resetPending } from '
 import type { PendingEdit } from '../useCellPatch';
 
 /**
- * `G1-06`: у текстовій колонці рядки, «рівні як числа» (`0012`/`12`,
- * `1.10`/`1.1`, `5`/`5.0`), — РІЗНІ значення. Доти `sameCellValue` зводив їх до
- * десяткового канону, і `captureEdit` повертав `null`: правки не було ні у
- * сховищі, ні в PATCH.
+ * `G1-06`: in a text column, strings "equal as numbers" (`0012`/`12`,
+ * `1.10`/`1.1`, `5`/`5.0`) are DIFFERENT values. Before, `sameCellValue` reduced them to the
+ * decimal canon, and `captureEdit` returned `null`: there was no edit either in the
+ * store or in the PATCH.
  */
 function column(dataType: string): ColumnDto {
   return {

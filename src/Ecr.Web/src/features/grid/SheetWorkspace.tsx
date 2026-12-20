@@ -19,15 +19,15 @@ import { buildTableTree, findByKey, lastTableStorageKey, resolveTable, tableUrlK
 import type { DocumentTableDto } from '@/api/types';
 import { publishShownTable } from './shownTable';
 
-/** Ширина, з якої дерево — шар поверх таблиці (макет: `@media (max-width:900px)`). */
+/** Width from which the tree is a layer over the table (mockup: `@media (max-width:900px)`). */
 export const NarrowNavigatorQuery = '(max-width: 900px)';
 
-/** Пам'ять «дерево сховане» між відкриттями документа (лише на широкому екрані): `1` сховане, `0` показане, немає — дефолт. */
+/** Memory of "tree hidden" between document openings (wide screen only): `1` hidden, `0` shown, absent — default. */
 const NavigatorHiddenKey = 'ecr.tableNavigator.hidden';
 
 const NavigatorId = 'ecr-table-navigator';
 
-/** Параметр адреси режиму «на весь екран» (`&full=1`): переживає перезавантаження й посилання. */
+/** URL parameter of the "full screen" mode (`&full=1`): survives reloads and links. */
 export const FullParam = 'full';
 
 const ExpandIcon = 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5';
@@ -39,19 +39,19 @@ type SheetWorkspaceProps = Pick<
 > &
   BottomBarProps;
 
-/** Дані для нижнього рядка (✎ ui-sheet-bottom): смуга аркушів + горизонтальна прокрутка таблиці в одному рядку. */
+/** Data for the bottom row (✎ ui-sheet-bottom): the sheet strip + the table's horizontal scroll in one row. */
 export type BottomBarRenderer = (scroll: ReactNode) => ReactNode;
 
 interface BottomBarProps {
-  /** Малює нижній рядок під таблицею; scroll — горизонтальна прокрутка таблиці для його правої частини. */
+  /** Renders the bottom row under the table; scroll — the table's horizontal scroll for its right part. */
   readonly bottomBar?: BottomBarRenderer | undefined;
-  /** Додаткові дії праворуч у смузі таблиці (CALC-RESULTS: «All months»). */
+  /** Extra actions on the right of the table strip (CALC-RESULTS: "All months"). */
   readonly tableBarEnd?: ReactNode | undefined;
 }
 
 /**
- * Esc виходить з повного екрана ЛИШЕ коли нічого іншого його не очікує: редактор комірки (Esc скасовує
- * правку), відкритий шар (діалог, меню, список) і поля вводу мають власний Esc.
+ * Esc exits full screen ONLY when nothing else is waiting for it: the cell editor (Esc cancels
+ * the edit), an open layer (dialog, menu, list) and input fields have their own Esc.
  */
 export function shouldExitOnEscape(event: KeyboardEvent): boolean {
   if (event.key !== 'Escape' || event.defaultPrevented) return false;
@@ -64,28 +64,28 @@ export function shouldExitOnEscape(event: KeyboardEvent): boolean {
   return document.querySelector(layers) === null;
 }
 
-/** Ctrl+Shift+Enter (Cmd на macOS) — не використовується ні сіткою, ні браузером. */
+/** Ctrl+Shift+Enter (Cmd on macOS) — used neither by the grid nor by the browser. */
 export function isFullToggleKey(event: KeyboardEvent): boolean {
   return event.key === 'Enter' && event.shiftKey && (event.ctrlKey || event.metaKey) && !event.altKey;
 }
 
 /**
- * Робоче місце аркуша (`UI-22`): ліворуч дерево таблиць зі станами, праворуч ОДНА таблиця.
+ * Sheet workspace (`UI-22`): on the left the tree of tables with states, on the right ONE table.
  *
- * Макет — `docs/design/hybrid/screen-document.js` (`.split > .side.doc-nav` + `.doc-work`,
- * `.tablebar` з перемикачем `panelL`), знімок `ui-adoption/mockup/02-doc-light.png`.
+ * Mockup — `docs/design/hybrid/screen-document.js` (`.split > .side.doc-nav` + `.doc-work`,
+ * `.tablebar` with the `panelL` toggle), screenshot `ui-adoption/mockup/02-doc-light.png`.
  *
- * ⚠ Вибрана таблиця — в адресі (`?table=<код>`, як `?sheet=`): посилання відновлює вибір.
- * `?view=all` — колишній стос усіх таблиць із лінивим монтуванням (`SheetTables`, `stack`):
- * у макеті його немає, лишений як запасний режим і для `e2e/lazyTables.spec.ts`.
+ * ⚠ The selected table is in the URL (`?table=<code>`, like `?sheet=`): a link restores the selection.
+ * `?view=all` — the former stack of all tables with lazy mounting (`SheetTables`, `stack`):
+ * it is not in the mockup, kept as a fallback mode and for `e2e/lazyTables.spec.ts`.
  *
- * ✎ ui-sheet-focus (A): панель має «‹ Сховати» у шапці і згортається у вузьку смужку з бейджем; на
- * аркуші з ОДНІЄЮ таблицею за замовчуванням згорнута. (B): `&full=1` — таблиця на весь екран (in-app:
- * `position: fixed`, решта сторінки `inert`; сітка НЕ перемонтовується, тож правки, Undo, виділення й
- * прокрутка зберігаються).
+ * ✎ ui-sheet-focus (A): the panel has "‹ Hide" in the header and collapses to a narrow strip with a badge; on a
+ * sheet with ONE table it is collapsed by default. (B): `&full=1` — the table at full screen (in-app:
+ * `position: fixed`, the rest of the page `inert`; the grid is NOT remounted, so edits, Undo, selection and
+ * scroll are preserved).
  *
- * ⚠ Живе в чанку сітки (`DocumentPage` бере його через `import()`), тож до бюджету маршруту
- * (`D-132`) не додає нічого.
+ * ⚠ Lives in the grid chunk (`DocumentPage` takes it via `import()`), so it adds nothing to the route
+ * budget (`D-132`).
  */
 export function SheetWorkspace({
   documentId,
@@ -105,7 +105,7 @@ export function SheetWorkspace({
   const live = useSheetLiveRefresh({ documentId, periodKey, tables });
 
   const narrow = useMediaQuery(NarrowNavigatorQuery, false, { getInitialValueInEffect: false }) === true;
-  // `null` — людина стан не обирала: аркуш з однією таблицею згорнутий, решта — розгорнуті.
+  // `null` — the person did not choose a state: a sheet with one table is collapsed, the rest are expanded.
   const [choice, setChoice] = useState<boolean | null>(readHidden);
   const hiddenWide = choice ?? tables.length <= 1;
   const [openNarrow, setOpenNarrow] = useState(false);
@@ -114,12 +114,12 @@ export function SheetWorkspace({
 
   const items = useMemo(() => buildTableTree(tables, status.data), [tables, status.data]);
 
-  // AN-69: позначки «рядки без правила» в дереві. Аркуш - оригінал або одна копія, тож копія береться з таблиць;
-  // запит той самий, що в панелі сторінки (один ключ - один запит), помилка читання тут мовчки без позначок.
+  // AN-69: "rows without a rule" marks in the tree. A sheet is the original or one copy, so the copy is taken from the tables;
+  // the request is the same as in the page panel (one key - one request), a read error here silently means no marks.
   const sheetCopyId = tables[0]?.sheetCopyId ?? null;
   const monthIssues = useCalculationIssues(documentId, periodKey, sheetCopyId);
-  // ✎ ux-b48-commit-requests: документ «рік» — коли Issues читає річний перелік (запит активний), бейджі дерева рахуються з НЬОГО: той самий
-  // перелік, що в панелі, і той самий момент (settle кладе його в кеш одразу), а не другий перелік, що відстає. Без запиту — як було.
+  // ✎ ux-b48-commit-requests: a "year" document — when Issues reads the yearly list (the query is active), the tree badges are counted from IT: the same
+  // list as in the panel, and the same moment (settle puts it in the cache at once), not a second list that lags behind. Without the query — as before.
   const yearIssues = useQuery({
     queryKey: calculationIssuesYearKey(documentId, periodKey, sheetCopyId),
     queryFn: () => getCalculationIssues(documentId, periodKey, sheetCopyId, true),
@@ -127,8 +127,8 @@ export function SheetWorkspace({
   });
   const yearListRead = useQueryClient().getQueryCache().find({ queryKey: calculationIssuesYearKey(documentId, periodKey, sheetCopyId), exact: true })?.isActive() === true;
   const issuesQuery = yearListRead && yearIssues.data !== undefined ? { ...monthIssues, data: yearIssues.data } : monthIssues;
-  // ✎ integ-required-inputs-submit-gap AC-3: бейдж таблиці не рахує «Missing input» поданого/затвердженого місяця (рядок «року» несе
-  // `monthNumber`; станів місяців читаємо лише коли такі рядки є — місячний документ нового запиту не робить).
+  // ✎ integ-required-inputs-submit-gap AC-3: the table badge does not count "Missing input" of a submitted/approved month (the "year" row carries
+  // `monthNumber`; month states are read only when such rows exist — a monthly document does not make a new request).
   const yearRows = Array.isArray(issuesQuery.data?.items) && issuesQuery.data.items.some((issue) => issue.monthNumber != null);
   const lockedMonths = useLockedMonths(documentId, periodKey, yearRows, tables);
   const issueCounts = useMemo(
@@ -137,10 +137,10 @@ export function SheetWorkspace({
   );
 
   /*
-   * ✎ integ-sheet-open-table AC-2: без адреси — остання переглянута таблиця аркуша > перша з проблемами > перша з даними >
-   * перша. Щойно відомі статуси й проблеми, вибір закріплюється (`pinned`) — далі він не «стрибає» від нових лічильників
-   * після збереження; адреса не змінюється (посилання й `focusMonth` інших частин сторінки лишаються як є). Показану
-   * таблицю бачить і чат (`shownTable`), і пам'ять аркуша.
+   * ✎ integ-sheet-open-table AC-2: without an address — the sheet's last viewed table > the first with problems > the first with data >
+   * the first. Once statuses and problems are known, the choice is pinned (`pinned`) — afterwards it does not "jump" because of new counters
+   * after saving; the address does not change (links and `focusMonth` of other parts of the page stay as they are). The shown
+   * table is seen by both the chat (`shownTable`) and the sheet memory.
    */
   const sheetIdentity = `${String(documentId)}|${tables[0]?.sheetCode ?? ''}|${String(tables[0]?.sheetCopyId ?? '')}`;
   const [pinned, setPinned] = useState<{ readonly sheet: string; readonly key: string } | null>(null);
@@ -164,14 +164,14 @@ export function SheetWorkspace({
   useEffect(() => () => publishShownTable(null), []);
 
   const work = useRef<HTMLDivElement>(null);
-  // Рамка панелі таблиці (сітки + нижній рядок) і слот, на якому останнім був фокус (режим «усі таблиці»).
+  // Frame of the table panel (grids + bottom row) and the slot that was last focused (the "all tables" mode).
   const panel = useRef<HTMLDivElement>(null);
   const [focusedSlot, setFocusedSlot] = useState<string | null>(null);
   const split = useRef<HTMLDivElement>(null);
   const fullBtn = useRef<HTMLButtonElement>(null);
-  // Таблиця, на заголовок якої перенести фокус після вибору в дереві (клік, Enter).
+  // The table whose header should receive focus after a selection in the tree (click, Enter).
   const [focusFor, setFocusFor] = useState<number | null>(null);
-  // Куди перенести фокус після згортання/розгортання панелі (кнопка, що натиснута, зникає).
+  // Where to move focus after collapsing/expanding the panel (the pressed button disappears).
   const focusAfterToggle = useRef<'rail' | 'hide' | null>(null);
 
   const select = useCallback(
@@ -199,14 +199,14 @@ export function SheetWorkspace({
     focusSoon(split.current?.querySelector<HTMLElement>(selector));
   }, [navigatorOpen]);
 
-  // Останній ВІДОМИЙ стан режиму: те, що вже закомічено, або те, що щойно запитано (`setFull`).
+  // The last KNOWN state of the mode: what is already committed, or what has just been requested (`setFull`).
   //
-  // ⛔ Флейк e2e `sheetFocus.spec.ts:121` (run 41186933182, спроба 1): react-router оновлює адресу
-  // одразу, а рендер — у `startTransition`; на повільному CI після виходу (Ctrl+Shift+Enter) дерево ще
-  // ~200 мс показувало «Exit full screen», і клік по кнопці, що брав рішення з відрендереного `full`,
-  // вдруге ВИМИКАВ уже вимкнений режим (адреса не мінялась). Тепер обидва входи (кнопка й клавіші)
-  // перемикають від цього ref: `setFull` пише в нього одразу, а рендер синхронізує лише при зміні `full`
-  // (layout-ефект — після коміту), тож застарілий перерендер старого дерева запит не перетирає.
+  // ⛔ e2e flake `sheetFocus.spec.ts:121` (run 41186933182, attempt 1): react-router updates the URL
+  // immediately, but the render happens in `startTransition`; on a slow CI after exit (Ctrl+Shift+Enter) the tree still
+  // showed "Exit full screen" for ~200 ms, and a click on the button, which took its decision from the rendered `full`,
+  // turned the already-off mode OFF a second time (the URL did not change). Now both entry points (button and keys)
+  // toggle from this ref: `setFull` writes to it at once, and the render syncs it only when `full` changes
+  // (layout effect — after commit), so a stale re-render of the old tree does not overwrite the request.
   const fullRef = useRef(full);
   useLayoutEffect(() => {
     fullRef.current = full;
@@ -221,14 +221,14 @@ export function SheetWorkspace({
     [setFullParam],
   );
 
-  // Клавіші: вхід/вихід Ctrl+Shift+Enter (capture — до сітки), Esc — лише за `shouldExitOnEscape`.
+  // Keys: enter/exit Ctrl+Shift+Enter (capture — before the grid), Esc — only per `shouldExitOnEscape`.
   //
-  // ⛔ Флейк e2e (Ctrl+Shift+Enter іноді «не вмикав» режим): обробник жив у ефекті із залежністю від
-  // `full` і `setFull`, тож між зміною адреси й перереєстрацією слухача лишалося вікно з ЗАСТАРІЛИМ `full`,
-  // а перемонтування сторінки після автозбереження давало два слухачі одночасно — другий (із протилежним
-  // `full`) скасовував рішення першого в тій самій події. Тепер слухач ОДИН на `view`, стан береться з
-  // актуальної адреси (не із замикання), `setFull` — через ref, а подію, яку вже обробили
-  // (`defaultPrevented`), другий слухач пропускає.
+  // ⛔ e2e flake (Ctrl+Shift+Enter sometimes "did not turn on" the mode): the handler lived in an effect depending on
+  // `full` and `setFull`, so between the URL change and listener re-registration there was a window with a STALE `full`,
+  // and remounting the page after autosave gave two listeners at once — the second (with the opposite
+  // `full`) cancelled the first's decision in the same event. Now there is ONE listener per `view`, the state is taken from
+  // the current URL (not from the closure), `setFull` goes through a ref, and an event that has already been handled
+  // (`defaultPrevented`) is skipped by the second listener.
   const setFullRef = useRef(setFull);
   setFullRef.current = setFull;
 
@@ -262,7 +262,7 @@ export function SheetWorkspace({
     return () => document.removeEventListener('keydown', onKey, true);
   }, [view]);
 
-  // Повний екран: усе, що не веде до таблиці, — `inert` (клавіатура й читалка не потрапляють у приховане).
+  // Full screen: everything that does not lead to the table is `inert` (keyboard and screen reader do not reach hidden content).
   useEffect(() => {
     if (!full) return;
     const touched: Element[] = [];
@@ -288,7 +288,7 @@ export function SheetWorkspace({
   const panelClass = bottomBar === undefined ? 'ecr-sheet-panel' : 'ecr-sheet-panel ecr-sheet-panel--bar';
 
   if (view === 'all') {
-    // Кілька таблиць: нижній рядок один, під останньою; прокрутка належить таблиці, де останнім був фокус.
+    // Several tables: one bottom row, under the last one; scrolling belongs to the table that was last focused.
     const hostOf = (): HTMLElement | null =>
       panel.current?.querySelector<HTMLElement>(focusedSlot === null ? '[data-table-mounted="true"]' : `[data-table-slot="${focusedSlot}"]`) ?? null;
     return (
@@ -381,7 +381,7 @@ export function SheetWorkspace({
         onSelect={(tableInstanceId) => {
           select(tableInstanceId);
           setFocusFor(tableInstanceId);
-          // ⚠ Вузький екран: дерево — шар поверх таблиці, після вибору він заважає.
+          // ⚠ Narrow screen: the tree is a layer over the table, and after a selection it gets in the way.
           if (narrow) setOpenNarrow(false);
         }}
       />
@@ -426,8 +426,8 @@ export function SheetWorkspace({
             selectedTableInstanceId={selectedId}
             onSelectTable={select}
             titleStart={full ? undefined : toggle}
-            // `UI-41`: видима підказка клавіш праворуч у рядку таблиці (у макеті — `aria-label` сітки
-            // і рядок стану внизу; під сіткою висотою 70vh її не було б видно без прокрутки).
+            // `UI-41`: a visible key hint on the right of the table row (in the mockup — the grid's `aria-label`
+            // and the status bar at the bottom; under a 70vh-high grid it would not be visible without scrolling).
             titleEnd={
               <>
                 {full && (
@@ -455,7 +455,7 @@ export function SheetWorkspace({
   );
 }
 
-/** ✎ integ-sheet-open-table: остання переглянута таблиця аркуша (ключ адреси); недоступне сховище — `null`. */
+/** ✎ integ-sheet-open-table: the sheet's last viewed table (URL key); storage unavailable — `null`. */
 function readLastTable(documentId: number, table: DocumentTableDto): string | null {
   try {
     return window.localStorage.getItem(lastTableStorageKey(documentId, table));
@@ -468,7 +468,7 @@ function writeLastTable(documentId: number, table: DocumentTableDto, key: string
   try {
     window.localStorage.setItem(lastTableStorageKey(documentId, table), key);
   } catch {
-    // Сховище недоступне (приватний режим) — аркуш просто відкриється за рештою правил.
+    // Storage unavailable (private mode) — the sheet simply opens by the remaining rules.
   }
 }
 
@@ -487,6 +487,6 @@ function writeHidden(hidden: boolean): void {
   try {
     window.localStorage.setItem(NavigatorHiddenKey, hidden ? '1' : '0');
   } catch {
-    // Сховище недоступне (приватний режим) — дерево просто не запам'ятає стан.
+    // Storage unavailable (private mode) — the tree simply will not remember the state.
   }
 }

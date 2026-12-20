@@ -6,11 +6,11 @@ import { TableNavigator } from '../TableNavigator';
 import { buildTableTree } from '../tableTreeModel';
 
 /**
- * Позначка «рядки без правила методології» в дереві таблиць (AN-69): число на рядку таблиці, у назві рядка дерева
- * - текст з лічильником; таблиця без проблем - без позначки.
+ * The "rows without a methodology rule" mark in the table tree (AN-69): a number on the table row, in the tree row name
+ * - text with a counter; a table without problems - without a mark.
  *
- * Мутаційний доказ (виконано, відновлено): умова `noRule > 0` -> `true` малює «0» і валить «нуль - без позначки»;
- * прибрати `noRuleText` з `aria-label` валить «доступна назва»; шукати лічильник не за `tableCode` валить «число».
+ * Mutation proof (done, restored): the condition `noRule > 0` -> `true` draws "0" and fails "zero - no mark";
+ * removing `noRuleText` from `aria-label` fails "accessible name"; looking for the counter not by `tableCode` fails "number".
  */
 function table(ordinal: number, name: string): DocumentTableDto {
   return {

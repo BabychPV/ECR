@@ -2,20 +2,20 @@ import { describe, expect, it } from 'vitest';
 import { readSeedEnCatalog } from '@/test/seedSql';
 
 /**
- * `U-17`, друга половина: самі ТЕКСТИ в каталозі.
+ * `U-17`, second half: the TEXTS themselves in the catalog.
  *
- * ⛔ Навіщо окремо від `DocumentGrid.saveRefusalOnce.test.tsx`. Той доводить,
- * що два місця малюються РІЗНИМИ ключами, — і лишився б зеленим, якби обидва
- * ключі несли те саме речення «Not saved — see the error above»: на екрані це
- * знову була б та сама відмова двічі, з тим самим посиланням «вище» на те,
- * що насправді нижче. Ключі — не текст; текст перевіряється по `09-seed.sql`.
+ * ⛔ Why separately from `DocumentGrid.saveRefusalOnce.test.tsx`. That one proves
+ * that the two places are drawn with DIFFERENT keys — and it would stay green if both
+ * keys carried the same sentence "Not saved — see the error above": on screen it
+ * would again be the same refusal twice, with the same "above" pointing at what
+ * is actually below. Keys are not text; text is checked against `09-seed.sql`.
  *
- * ⚠ Читається лише блок `MERGE` — так само, як у `a11yFixtures.tsx`: секції
- * «змінені тексти» й «прибрані ключі» над ним несуть СТАРІ значення, і саме
- * старе значення тут і шукається як помилка.
+ * ⚠ Only the `MERGE` block is read — the same as in `a11yFixtures.tsx`: the
+ * "changed texts" and "removed keys" sections above it carry OLD values, and it is
+ * the old value that is being looked for here as an error.
  */
 function mergeBlock(): string {
-  // ✎ en-каталог — порції `#UiEn` файлів seed/features (readSeedEnCatalog).
+  // ✎ en catalog — the `#UiEn` portions of the seed/features files (readSeedEnCatalog).
   return readSeedEnCatalog();
 }
 
@@ -36,14 +36,14 @@ describe('U-17 · тексти відмови збереження', () => {
     expect(mark).not.toBe('');
     expect(banner).not.toBe('');
 
-    // ⛔ Рівно та вада: одне речення, надруковане двічі поруч.
+    // ⛔ Exactly that defect: one sentence printed twice side by side.
     expect(mark.toLowerCase()).not.toBe(banner.toLowerCase());
   });
 
   it('жоден із них не відсилає «вище» — причина стоїть НИЖЧЕ позначки', () => {
-    // ⛔ «see the error above» у рядку кнопок вказувало на банер, який
-    // насправді під ним. Напрямок, названий неправильно, гірший за
-    // неназваний: людина шукає причину там, де її немає.
+    // ⛔ "see the error above" in the button row pointed to a banner that is
+    // actually below it. A direction named wrongly is worse than
+    // one not named: the person looks for the reason where it is not.
     for (const key of ['grid.saveFailedMark', 'grid.saveError']) {
       expect(value(key).toLowerCase(), key).not.toContain('above');
     }
