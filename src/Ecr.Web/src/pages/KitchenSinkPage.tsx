@@ -170,7 +170,7 @@ export function KitchenSinkPage(): JSX.Element {
       <Group gap="lg" align="flex-end">
         <div>
           <Text size="xs" c="dimmed" mb="xs">
-Theme
+            Theme
           </Text>
           <SegmentedControl
             value={colorScheme}
@@ -185,7 +185,7 @@ Theme
 
         <div>
           <Text size="xs" c="dimmed" mb="xs">
-Density
+            Density
           </Text>
           <SegmentedControl
             value={rows}
@@ -236,8 +236,8 @@ Density
 
       <Section title="Стани комірки (ФВ-14.18, D-128)">
         <Text size="sm" c="dimmed">
-Five states. Turn on "grayscale": if the states stop
-being distinguishable, the requirement is not met.
+          Five states. Turn on "grayscale": if the states stop
+          being distinguishable, the requirement is not met.
         </Text>
 
         <Table withTableBorder withColumnBorders className="ecr-sticky-head">
@@ -274,15 +274,15 @@ being distinguishable, the requirement is not met.
 
       <Section title="Стани подання (ФВ-14.21…14.25)">
         <Text size="sm" c="dimmed">
-Five `AsyncBoundary` states side by side: loading, empty, error,
-data, no permission. Empty and error must not look
-the same (`FV-14.22`, `A7-04`).
+          Five `AsyncBoundary` states side by side: loading, empty, error,
+          data, no permission. Empty and error must not look
+          the same (`FV-14.22`, `A7-04`).
         </Text>
 
         <Group align="stretch" grow>
           <Card withBorder>
             <Text size="xs" c="dimmed" mb="xs">
-Loading
+              Loading
             </Text>
             <AsyncBoundary isPending error={null} data={undefined} skeleton="table">
               {() => <div />}
@@ -291,7 +291,7 @@ Loading
 
           <Card withBorder>
             <Text size="xs" c="dimmed" mb="xs">
-Empty
+              Empty
             </Text>
             <AsyncBoundary<string[]>
               isPending={false}
@@ -310,7 +310,7 @@ Empty
         <Group align="stretch" grow>
           <Card withBorder>
             <Text size="xs" c="dimmed" mb="xs">
-Error
+              Error
             </Text>
             <AsyncBoundary
               isPending={false}
@@ -324,7 +324,7 @@ Error
 
           <Card withBorder>
             <Text size="xs" c="dimmed" mb="xs">
-Data
+              Data
             </Text>
             <AsyncBoundary<string[]>
               isPending={false}
@@ -348,7 +348,7 @@ Data
         <Group align="stretch" grow>
           <Card withBorder>
             <Text size="xs" c="dimmed" mb="xs">
-Error with correlation copy (`ErrorState`, lazy `CorrelationCopy`)
+              Error with correlation copy (`ErrorState`, lazy `CorrelationCopy`)
             </Text>
             <ErrorState
               error={sampleRefusal('cid-demo-copy')}
@@ -359,7 +359,7 @@ Error with correlation copy (`ErrorState`, lazy `CorrelationCopy`)
 
           <Card withBorder>
             <Text size="xs" c="dimmed" mb="xs">
-No permission (`ForbiddenState`, 403)
+              No permission (`ForbiddenState`, 403)
             </Text>
             <ForbiddenState
               error={
@@ -402,7 +402,7 @@ No permission (`ForbiddenState`, 403)
         <Group>
           <Badge>Default</Badge>
           <Badge color="statusWarning" variant="filled">
-Simulation
+            Simulation
           </Badge>
           <Badge color="statusError">Error</Badge>
         </Group>
@@ -410,9 +410,9 @@ Simulation
 
       <Section title="Текст і код (TwoLine, CodeText, KeyValue)">
         <Text size="sm" c="dimmed">
-A human label with the code under it, a monospace code and a "label
--> value" list. Empty pairs and an empty code are not drawn (`D15-06`) -
-the third row below does not show this pair at all.
+          A human label with the code under it, a monospace code and a "label
+          to value" list. Empty pairs and an empty code are not drawn (`D15-06`) -
+          the third row below does not show this pair at all.
         </Text>
 
         <Group align="flex-start" grow>
@@ -438,8 +438,8 @@ the third row below does not show this pair at all.
 
       <Section title="Підказка (Hint)">
         <Text size="sm" c="dimmed">
-Opens on hover and focus, closes with `Escape`; the description
-is available to screen readers even when closed (`aria-describedby`).
+          Opens on hover and focus, closes with `Escape`; the description
+          is available to screen readers even when closed (`aria-describedby`).
         </Text>
 
         <Group>
@@ -449,7 +449,7 @@ is available to screen readers even when closed (`aria-describedby`).
 
           <Hint label="Роз'яснення другорядної дії">
             <Button variant="subtle">
-Help
+              Help
             </Button>
           </Hint>
         </Group>
@@ -457,8 +457,8 @@ Help
 
       <Section title="Статус (StatusBadge)">
         <Text size="sm" c="dimmed">
-Tone and label together are the second carrier of meaning (`FV-14.18`); `quiet` is
-without fill, for dense tables.
+          Tone and label together are the second carrier of meaning (`FV-14.18`); `quiet` is
+          without fill, for dense tables.
         </Text>
 
         {/*
@@ -487,8 +487,8 @@ without fill, for dense tables.
 
       <Section title="Повідомлення (Banner, ResultBanner)">
         <Text size="sm" c="dimmed">
-Tone defines the ROLE of the live region, not only the color: `info`/`success` are
-`status` (polite), `warning`/`danger` are `alert` (assertive).
+          Tone defines the ROLE of the live region, not only the color: `info`/`success` are
+          `status` (polite), `warning`/`danger` are `alert` (assertive).
         </Text>
 
         <Stack gap="xs">
@@ -515,17 +515,17 @@ Tone defines the ROLE of the live region, not only the color: `info`/`success` a
 
       <Section title="Модальні вікна (ConfirmModal, ReasonModal)">
         <Text size="sm" c="dimmed">
-Default focus is on the SAFE action (`L6`): `Enter` does not perform
-the irreversible. The `ReasonModal` button is disabled while the reason is shorter than
-the threshold.
+          Default focus is on the SAFE action (`L6`): `Enter` does not perform
+          the irreversible. The `ReasonModal` button is disabled while the reason is shorter than
+          the threshold.
         </Text>
 
         <Group>
           <Button variant="default" onClick={() => setConfirmOpen(true)}>
-Open confirmation
+            Open confirmation
           </Button>
           <Button variant="default" onClick={() => setReasonOpen(true)}>
-Open reason
+            Open reason
           </Button>
         </Group>
 
@@ -557,9 +557,9 @@ Open reason
 
       <Section title="Шторка подробиць (DetailDrawer)">
         <Text size="sm" c="dimmed">
-State lives in the URL (`?panel=`): the drawer can be shared by link.
-On a wide screen the page behind stays live (no dimming
-and no focus trap).
+          State lives in the URL (`?panel=`): the drawer can be shared by link.
+          On a wide screen the page behind stays live (no dimming
+          and no focus trap).
         </Text>
 
         <Button variant="default" onClick={() => setPanel('kit-demo')}>
@@ -574,7 +574,7 @@ and no focus trap).
           closeLabel="Закрити шторку"
           footer={
             <Button variant="default" onClick={() => setPanel(null)}>
-Close
+              Close
             </Button>
           }
         >
@@ -589,8 +589,8 @@ Close
 
       <Section title="ErrorAlert (окремо, поза AsyncBoundary — напр. у формі)">
         <Text size="sm" c="dimmed">
-The same component as in the state boundary above: the code and correlation
-are always shown, the "retry" button only when there is something to retry.
+          The same component as in the state boundary above: the code and correlation
+          are always shown, the "retry" button only when there is something to retry.
         </Text>
 
         <ErrorAlert
@@ -617,9 +617,9 @@ are always shown, the "retry" button only when there is something to retry.
 
       <Section title="Набір, шар 3 (директива №15 §2)">
         <Text size="sm" c="dimmed">
-Four components that lists are built from. Turn on "grayscale":
-the tone of a problem indicator must stay distinguishable, because it
-is carried by more than color.
+          Four components that lists are built from. Turn on "grayscale":
+          the tone of a problem indicator must stay distinguishable, because it
+          is carried by more than color.
         </Text>
 
         <StatStrip
@@ -672,10 +672,10 @@ is carried by more than color.
 
         <Group>
           <Button variant="default" onClick={() => setWizard(true)}>
-Open wizard
+            Open wizard
           </Button>
           <Text size="xs" c="dimmed">
-The wizard is closed by default - `L2`.
+            The wizard is closed by default - `L2`.
           </Text>
         </Group>
 
@@ -732,8 +732,8 @@ The wizard is closed by default - `L2`.
 
       <Section title="Довгий рядок (ФВ-14.30)">
         <Text size="sm" c="dimmed">
-Kazakh and Russian are 20-40 % longer than English; the layout must not
-break.
+          Kazakh and Russian are 20-40 % longer than English; the layout must not
+          break.
         </Text>
 
         <Group grow maw={420}>
