@@ -3,44 +3,44 @@ using Ecr.Domain.Entities.Configuration;
 
 namespace Ecr.Adapters.Excel;
 
-// ⚠ CA1822 (методи можна зробити статичними) вимкнено свідомо. Обидва класи
-// названі КОНСТРУКТОРОМ `ExcelExporter` у контракті пакета (`05g` §1) і
-// живуть у контейнері як співавтори. Статичні методи зробили б параметри
-// конструктора зайвими — і контракт, і можливість підмінити поведінку в
-// тестах зникли б заради економії, якої не існує: обидва класи без стану і
-// створюються один раз як Singleton.
+// ⚠ CA1822 (methods can be made static) is disabled deliberately. Both classes
+// are named by the CONSTRUCTOR `ExcelExporter` in the package contract (`05g` §1) and
+// live in the container as collaborators. Static methods would make the constructor
+// parameters redundant - and both the contract and the ability to replace behavior in
+// tests would be lost to save something that does not exist: both classes are stateless and
+// created once as a Singleton.
 #pragma warning disable CA1822
 
 /// <summary>
-/// Переносить стилі шаблону (<c>cfg.StyleDef</c>) у формати ClosedXML і назад.
+/// Transfers template styles (<c>cfg.StyleDef</c>) to ClosedXML formats and back.
 /// </summary>
 /// <remarks>
-/// ⚠ Клас навмисно **без залежностей і без стану**: стиль — це чиста функція
-/// від опису. Тримати тут книгу або кеш означало б, що два експорти, які
-/// йдуть паралельно, впливають один на одного.
+/// ⚠ The class is deliberately **dependency-free and stateless**: a style is a pure function
+/// of its description. Holding a workbook or cache here would mean two exports running
+/// in parallel affect each other.
 /// </remarks>
 public sealed class StyleMapper
 {
-    /// <summary>Колір заливки обчислених комірок.</summary>
+    /// <summary>Fill color of computed cells.</summary>
     /// <remarks>
-    /// ⚠ Обчислена комірка позначається **видимо**, а не лише замком. Книгу
-    /// правлять поза системою, і людина має бачити, що це поле рахується, ще
-    /// до того, як спробує його змінити: при зворотному імпорті таку правку
-    /// буде відхилено (<c>ECR-CELL-4221</c>), і без позначки це виглядало б
-    /// як втрата роботи.
+    /// ⚠ A computed cell is marked **visibly**, not only by a lock. The workbook
+    /// is edited outside the system, and the person must see that this field is computed even
+    /// before trying to change it: on reverse import such an edit
+    /// will be rejected (<c>ECR-CELL-4221</c>), and without the mark it would look
+    /// like lost work.
     /// </remarks>
     public static XLColor CalculatedFill => XLColor.FromArgb(0xEF, 0xEF, 0xEF);
 
-    /// <summary>Колір заливки заголовків.</summary>
+    /// <summary>Fill color of headers.</summary>
     public static XLColor HeaderFill => XLColor.FromArgb(0xDD, 0xE5, 0xF0);
 
-    /// <summary>Кладе опис стилю на комірку або діапазон.</summary>
-    /// <param name="target">Стиль ClosedXML, який змінюємо.</param>
-    /// <param name="style">Опис із <c>cfg.StyleDef</c>; <c>null</c> — не чіпати.</param>
+    /// <summary>Applies a style description to a cell or range.</summary>
+    /// <param name="target">The ClosedXML style being changed.</param>
+    /// <param name="style">Description from <c>cfg.StyleDef</c>; <c>null</c> - leave untouched.</param>
     /// <remarks>
-    /// Кожне поле застосовується лише тоді, коли воно задане. Підставляти
-    /// «типове» значення замість порожнього означало б затерти стиль, який
-    /// комірка вже має від колонки чи таблиці.
+    /// Each field is applied only when it is set. Substituting a
+    /// "default" value for an empty one would wipe a style that the
+    /// cell already has from the column or table.
     /// </remarks>
     public void Apply(IXLStyle? target, StyleDef? style)
     {
@@ -93,12 +93,12 @@ public sealed class StyleMapper
     }
 
     /// <summary>
-    /// Кладе стиль РЯДКА шаблону на комірки даних: лише ЗАДАНІ складові (D-393, шар «рядок» над колонкою).
+    /// Applies the template ROW style to data cells: only SET components (D-393, "row" layer above the column).
     /// </summary>
     /// <remarks>
-    /// ⚠ На відміну від <see cref="Apply"/> (шапка/колонка) жирність, курсив і перенос лише ВМИКАЮТЬСЯ: стиль
-    /// рядка без жирності не скидає жирність колонки. Формат числа рядка НЕ застосовується: формат відображення
-    /// колонки (<c>DisplayFormat</c>/<c>Scale</c>) тут важливіший, інакше число в рядку «поїде» відносно колонки.
+    /// ⚠ Unlike <see cref="Apply"/> (header/column), bold, italic and wrap are only TURNED ON: a row
+    /// style without bold does not reset the column's bold. The row number format is NOT applied: the column display format
+    /// (<c>DisplayFormat</c>/<c>Scale</c>) matters more here, otherwise a number in the row would "drift" relative to the column.
     /// </remarks>
     public void ApplyRowStyle(IXLStyle? target, StyleDef? style)
     {
@@ -155,14 +155,14 @@ public sealed class StyleMapper
         ApplyBorders(target, style.BorderJson);
     }
 
-    /// <summary>Ставить формат відображення колонки.</summary>
-    /// <param name="target">Стиль ClosedXML.</param>
-    /// <param name="displayFormat">Формат із <c>ColumnDef.DisplayFormat</c>.</param>
-    /// <param name="scale">Кількість знаків після коми; використовується, якщо формату немає.</param>
+    /// <summary>Sets the column display format.</summary>
+    /// <param name="target">The ClosedXML style.</param>
+    /// <param name="displayFormat">Format from <c>ColumnDef.DisplayFormat</c>.</param>
+    /// <param name="scale">Number of decimal places; used if there is no format.</param>
     /// <remarks>
-    /// ⚠ Точність відображення береться з <c>Scale</c>, а не «як вийде».
-    /// Число, показане з іншою кількістю знаків, ніж у системі, під час
-    /// звірки читається як розбіжність — і його починають шукати.
+    /// ⚠ Display precision is taken from <c>Scale</c>, not "whatever comes out".
+    /// A number shown with a different number of places than in the system is read
+    /// as a discrepancy during reconciliation - and people start looking for it.
     /// </remarks>
     public void ApplyNumberFormat(IXLStyle? target, string? displayFormat, byte? scale)
     {
@@ -177,10 +177,10 @@ public sealed class StyleMapper
             return;
         }
 
-        // ✎ AN-70 (правило людини 02.11): scale ≤ MaxPaddedScale — формат комірки, доповнення нулями до scale;
-        // більший scale — точність СХОВИЩА (Land: 16), не формат: «0.0000000000000000» показував би «3.0000000000000000».
-        // Такий стовпець лишається у форматі «Загальний» (найкоротший запис, без округлення до scale) — як сітка
-        // клієнта (`shared/format/number.ts`, `MaxPaddedScale`).
+        // ✎ AN-70 (human rule 02.11): scale ≤ MaxPaddedScale - cell format, zero-padded to scale;
+        // a larger scale is STORAGE precision (Land: 16), not a format: "0.0000000000000000" would show "3.0000000000000000".
+        // Such a column stays in the "General" format (shortest representation, no rounding to scale) - like the client
+        // grid (`shared/format/number.ts`, `MaxPaddedScale`).
         if (scale is { } digits && digits <= MaxPaddedScale)
         {
             target.NumberFormat.Format = digits == 0 ? "0" : "0." + new string('0', digits);
@@ -188,13 +188,13 @@ public sealed class StyleMapper
     }
 
     /// <summary>
-    /// Найбільший <c>Scale</c> колонки, що читається як формат (доповнення нулями). Дзеркало
-    /// <c>MaxPaddedScale</c> клієнта (<c>src/Ecr.Web/src/shared/format/number.ts</c>) — одне правило для сітки й книги.
+    /// Largest column <c>Scale</c> read as a format (zero padding). Mirrors the client's
+    /// <c>MaxPaddedScale</c> (<c>src/Ecr.Web/src/shared/format/number.ts</c>) - one rule for the grid and the workbook.
     /// </summary>
     public const byte MaxPaddedScale = 6;
 
-    /// <summary>Накладає результат умовного форматування (ФВ-2.6/2.7) на комірку.</summary>
-    /// <remarks>Лише задані складові: колір теми (<c>null</c>) лишає колір колонки.</remarks>
+    /// <summary>Applies the conditional formatting result (FV-2.6/2.7) to a cell.</summary>
+    /// <remarks>Only set components: a theme color (<c>null</c>) leaves the column color.</remarks>
     public void ApplyConditional(IXLStyle? target, Ecr.Application.Templates.CellFormatDto? format)
     {
         if (target is null || format is null)
@@ -217,8 +217,8 @@ public sealed class StyleMapper
             target.Font.Bold = true;
         }
 
-        // CELL-STYLE L6: штрих «неактуальної комірки» (як lightTrellis оригіналу). Заливка, якщо задана,
-        // лишається фоном штриху; штрих малюється сірим.
+        // CELL-STYLE L6: the "stale cell" hatch (like the original's lightTrellis). The fill, if set,
+        // stays as the hatch background; the hatch is drawn in gray.
         if (format.Pattern == Ecr.Domain.Entities.Configuration.ConditionalFormatRule.PatternHatch)
         {
             if (format.BackgroundHex is null)
@@ -232,13 +232,13 @@ public sealed class StyleMapper
     }
 
     /// <summary>
-    /// Накладає користувацьке оформлення комірки (заливка/колір тексту/жирність, CELL-STYLE L3b)
-    /// поверх стилю колонки і ДО умовного форматування.
+    /// Applies user cell styling (fill/text color/bold, CELL-STYLE L3b)
+    /// on top of the column style and BEFORE conditional formatting.
     /// </summary>
     /// <remarks>
-    /// ⚠ Та сама форма й семантика складових, що й у <see cref="ApplyConditional"/>: лише задані; жирність
-    /// лише вмикається (<c>IsBold = false</c> — «не задано», а не «зняти жирність колонки»).
-    /// Некоректний колір відкидається мовчки — експорт не падає через оформлення (у базі діє CHECK на <c>#rrggbb</c>).
+    /// ⚠ The same shape and semantics of components as in <see cref="ApplyConditional"/>: only set ones; bold
+    /// is only turned on (<c>IsBold = false</c> means "not set", not "remove column bold").
+    /// An incorrect color is dropped silently - export does not fail over styling (the database has a CHECK on <c>#rrggbb</c>).
     /// </remarks>
     public void ApplyUserStyle(IXLStyle? target, Ecr.Application.Templates.CellFormatDto? format)
     {
@@ -281,7 +281,7 @@ public sealed class StyleMapper
         return true;
     }
 
-    /// <summary>Позначає комірку як таку, що рахується системою.</summary>
+    /// <summary>Marks a cell as computed by the system.</summary>
     public void MarkCalculated(IXLStyle? target)
     {
         if (target is null)
@@ -293,7 +293,7 @@ public sealed class StyleMapper
         target.Protection.Locked = true;
     }
 
-    /// <summary>Оформлює заголовок.</summary>
+    /// <summary>Styles the header.</summary>
     public void MarkHeader(IXLStyle? target)
     {
         if (target is null)
@@ -307,12 +307,12 @@ public sealed class StyleMapper
         target.Border.BottomBorder = XLBorderStyleValues.Thin;
     }
 
-    /// <summary>Межі з <c>BorderJson</c>.</summary>
+    /// <summary>Borders from <c>BorderJson</c>.</summary>
     /// <remarks>
-    /// Формат — <c>{"top":1,"right":1,"bottom":2,"left":1}</c>, де число це
-    /// товщина: 0 немає, 1 тонка, 2 середня, 3 товста. Нерозпізнане значення
-    /// ігнорується: вигадана межа гірша за відсутню, бо виглядає як рішення
-    /// того, хто налаштовував шаблон.
+    /// Format - <c>{"top":1,"right":1,"bottom":2,"left":1}</c>, where the number is the
+    /// thickness: 0 none, 1 thin, 2 medium, 3 thick. An unrecognized value
+    /// is ignored: an invented border is worse than a missing one, because it looks like a decision
+    /// by whoever configured the template.
     /// </remarks>
     private static void ApplyBorders(IXLStyle target, string? borderJson)
     {
@@ -329,9 +329,9 @@ public sealed class StyleMapper
         }
         catch (System.Text.Json.JsonException)
         {
-            // ⚠ Зіпсований JSON стилю не валить експорт документа. Книга без
-            // рамки лишається читабельною; виняток тут коштував би всієї
-            // операції через оформлення.
+            // ⚠ Corrupted style JSON does not fail the document export. A workbook without a
+            // border stays readable; an exception here would cost the whole
+            // operation over styling.
             return;
         }
 

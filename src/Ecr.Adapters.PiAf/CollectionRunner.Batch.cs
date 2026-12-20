@@ -4,68 +4,68 @@ using Ecr.Domain.Entities.External;
 
 namespace Ecr.Adapters.PiAf;
 
-/// <summary>Пакетне читання й читання наперед (аудит продуктивності P7).</summary>
+/// <summary>Batch reading and read-ahead (performance audit P7).</summary>
 public sealed partial class CollectionRunner
 {
-    /// <summary>Скільки пакетних читань одного прогону йде одночасно, коли в джерела стеля не задана.</summary>
+    /// <summary>How many batch reads of one run go concurrently when the source has no ceiling set.</summary>
     /// <remarks>
-    /// Чотири запити одночасно при RTT 100–300 мс дають наздоганянню 30 діб погодинно (720 інтервалів)
-    /// хвилину-дві замість годин, лишаючись одним «звичайним» клієнтом для PI Web API (PI AF деградує для всіх
-    /// клієнтів, див. <see cref="MaxPointsPerRequest"/>). Quartz може виконувати кілька прогонів різних сутностей
-    /// паралельно — межа діє на кожен прогін окремо.
+    /// Four concurrent requests at an RTT of 100-300 ms give a 30-day hourly catch-up (720 intervals)
+    /// a minute or two instead of hours, remaining a single "ordinary" client for the PI Web API (PI AF degrades for all
+    /// clients, see <see cref="MaxPointsPerRequest"/>). Quartz may run several runs of different entities
+    /// in parallel - the limit applies to each run separately.
     /// </remarks>
     public const int DefaultMaxParallelReads = 4;
 
-    /// <summary>Межа одночасних читань прогону джерела: <c>ext.DataSource.MaxParallel</c>, інакше дефолт.</summary>
+    /// <summary>Limit of concurrent reads of a source run: <c>ext.DataSource.MaxParallel</c>, otherwise the default.</summary>
     /// <remarks>
-    /// ⛔ Раніше поле з'єднання «Макс. паралельність» перевірялося (1..32) і зберігалося, але збирач його не
-    /// читав — завжди 4. Тепер прогін джерела X тримає в мережі не більше X.MaxParallel читань. Послідовні
-    /// адаптери (Sql, PiSqlClient — без <see cref="IBatchCollectionSource"/>) читають по одному запиту, тобто
-    /// стелю не перевищують за будь-якого значення ≥ 1: паралелити їх тут не можна — адаптер ходить у той
-    /// самий <c>DbContext</c> прогону (<c>FindDataSourceAsync</c>).
+    /// ⛔ Previously the connection field "Max parallelism" was validated (1..32) and stored, but the collector did not
+    /// read it - always 4. Now a run of source X keeps no more than X.MaxParallel reads on the network. Sequential
+    /// adapters (Sql, PiSqlClient - without <see cref="IBatchCollectionSource"/>) read one request at a time, i.e.
+    /// do not exceed the ceiling for any value ≥ 1: they cannot be parallelized here - the adapter uses the same
+    /// <c>DbContext</c> of the run (<c>FindDataSourceAsync</c>).
     /// </remarks>
     internal static int ParallelReadsOf(DataSource source)
         => source.MaxParallel > 0 ? source.MaxParallel : DefaultMaxParallelReads;
 
-    /// <summary>Скільки атрибута прочитано в поточному інтервалі.</summary>
-    /// <param name="path">Шлях атрибута.</param>
-    /// <param name="cursor">Початок інтервалу.</param>
+    /// <summary>How much of the attribute has been read in the current interval.</summary>
+    /// <param name="path">Attribute path.</param>
+    /// <param name="cursor">Start of the interval.</param>
     private sealed class PathCursor(string path, DateTime cursor)
     {
         public string Path { get; } = path;
 
-        /// <summary>Перший НЕпрочитаний момент (межа ≥, див. <see cref="Carried"/>).</summary>
+        /// <summary>First UNread moment (bound ≥, see <see cref="Carried"/>).</summary>
         public DateTime Cursor { get; set; } = cursor;
 
-        /// <summary>Точки з мітками ≥ курсора, які вже прочитано попередньою сторінкою.</summary>
+        /// <summary>Points with timestamps ≥ cursor that were already read by the previous page.</summary>
         public Dictionary<DateTime, int> Carried { get; set; } = [];
 
         public int Pages { get; set; }
 
         /// <summary>
-        /// Мітки, які джерело віддало за шматок (D-462): основа видалення зниклих точок; <c>null</c> — не ведуться.
+        /// Timestamps the source returned for the chunk (D-462): the basis for deleting vanished points; <c>null</c> - not tracked.
         /// </summary>
         public HashSet<DateTime>? Seen { get; set; }
 
-        /// <summary>Міток забагато (<see cref="CollectionRunnerOptions.MaxTrackedTimestamps"/>): видалення за шматок не буде.</summary>
+        /// <summary>Too many timestamps (<see cref="CollectionRunnerOptions.MaxTrackedTimestamps"/>): no per-chunk deletion.</summary>
         public bool Untracked { get; set; }
 
         /// <summary>
-        /// ✎ Аудит 31.10 (G1/G5/G6): чому відповідь за шматок не годиться як доказ відсутності точок (мітка поза
-        /// шматком — ознака зсуву поясу; запасна адреса; відповідь із пропусками чи самих помилок); <c>null</c> —
-        /// годиться. Прочитане зберігається, видалення зниклих за шматок — ні.
+        /// ✎ Audit 31.10 (G1/G5/G6): why the chunk response is not valid proof that points are absent (a timestamp outside
+        /// the chunk - a sign of a time zone shift; fallback address; a response with gaps or only errors); <c>null</c> -
+        /// valid. What was read is saved, deletion of vanished points per chunk is not.
         /// </summary>
         public string? RemovalUnsafe { get; set; }
     }
 
-    /// <summary>Один раунд пакетного читання: сторінка кожного атрибута з його курсора.</summary>
+    /// <summary>One round of batch reading: a page of each attribute from its cursor.</summary>
     /// <remarks>
-    /// ⚠ Запити будуються ДО першого <c>await</c>: курсори читаються в момент
-    /// виклику, а не тоді, коли дійде черга до мережі.
-    /// ⚠ Відмова адаптера цілком — це відмова кожного атрибута раунду з тією ж
-    /// класифікацією, що в <see cref="ReadAsync"/> (<see cref="Refused"/>):
-    /// автентифікація окремо (<c>H-20</c>), код каталогу — власний, решта —
-    /// «джерело недоступне». Скасування летить далі.
+    /// ⚠ Requests are built BEFORE the first <c>await</c>: cursors are read at the moment
+    /// of the call, not when the network's turn comes.
+    /// ⚠ A whole-adapter failure is a failure of every attribute of the round with the same
+    /// classification as in <see cref="ReadAsync"/> (<see cref="Refused"/>):
+    /// authentication separately (<c>H-20</c>), catalog code - its own, the rest -
+    /// "source unavailable". Cancellation propagates.
     /// </remarks>
     private async Task<IReadOnlyList<ReadOutcome>> ReadRoundAsync(
         IBatchCollectionSource batch,
@@ -91,7 +91,7 @@ public sealed partial class CollectionRunner
 
         try
         {
-            // source-test-hang: WaitAsync — ліміт прогону повертає керування, навіть якщо адаптер ігнорує токен.
+            // source-test-hang: WaitAsync - the run limit returns control even if the adapter ignores the token.
             var items = await batch.ReadBatchAsync(dataSource, requests, ct).WaitAsync(ct).ConfigureAwait(false);
 
             return items.Count == requests.Count
@@ -113,24 +113,24 @@ public sealed partial class CollectionRunner
     private ReadOutcome Outcome(BatchReadItem item) => item switch
     {
         { Collected: { } collected } => new ReadOutcome(collected, null, null),
-        // ⛔ Та сама класифікація, що в ReadAsync: автентифікація окремо, код
-        // каталогу — власним кодом і ключем, сирий виняток — 0503.
+        // ⛔ The same classification as in ReadAsync: authentication separately, the
+        // catalog code - with its own code and key, a raw exception - 0503.
         { Error: { } ex } => Refused(ex),
         _ => new ReadOutcome(null, SourceUnavailable, null),
     };
 
-    /// <summary>Перші раунди наступних інтервалів, запущені наперед, — не більше заданої кількості.</summary>
+    /// <summary>First rounds of the following intervals, started ahead - no more than the given number.</summary>
     /// <remarks>
-    /// ⚠ Наперед іде ЛИШЕ читання з джерела. Збереження, покриття, пауза
-    /// мапінгів і рішення про відмову — як і раніше, по черзі інтервалів у
-    /// потоці прогону: сховище — один <c>DbContext</c>, і паралельних звернень
-    /// до нього тут немає. Прочитане наперед для інтервалу, до якого прогін
-    /// не дійшов (відмова, годинник), просто відкидається — покриття за нього
-    /// не пишеться.
+    /// ⚠ Only reading from the source goes ahead. Saving, coverage, mapping
+    /// pause and the failure decision stay, as before, interval by interval in
+    /// the run's thread: the storage is one <c>DbContext</c>, and there are no parallel calls
+    /// to it here. What was read ahead for an interval the run
+    /// never reached (failure, clock) is simply discarded - coverage for it
+    /// is not written.
     /// <para>
-    /// Одночасно в мережі — не більше <c>limit</c> запитів: <see cref="Take"/>
-    /// тримає запущеними поточний інтервал і <c>limit − 1</c> наступних, а
-    /// хвости поточного читаються, коли його перший раунд уже завершився.
+    /// At most <c>limit</c> requests are on the network at once: <see cref="Take"/>
+    /// keeps the current interval and <c>limit - 1</c> following ones running, and
+    /// the tails of the current one are read once its first round has finished.
     /// </para>
     /// </remarks>
     private sealed class ReadAhead(
@@ -144,7 +144,7 @@ public sealed partial class CollectionRunner
         private readonly Dictionary<int, (List<PathCursor> Cursors, Task<IReadOnlyList<ReadOutcome>> Round)> started = [];
         private int next;
 
-        /// <summary>Перший раунд інтервалу <paramref name="index"/>; наступні — запускаються наперед.</summary>
+        /// <summary>First round of interval <paramref name="index"/>; the following ones are started ahead.</summary>
         public (List<PathCursor> Cursors, Task<IReadOnlyList<ReadOutcome>> Round) Take(int index)
         {
             next = Math.Max(next, index);
@@ -159,7 +159,7 @@ public sealed partial class CollectionRunner
             return taken;
         }
 
-        /// <summary>Скасовує й дочікується прочитаного наперед, до якого прогін не дійшов.</summary>
+        /// <summary>Cancels and awaits what was read ahead but not reached by the run.</summary>
         public async ValueTask DisposeAsync()
         {
             await stop.CancelAsync().ConfigureAwait(false);
@@ -172,7 +172,7 @@ public sealed partial class CollectionRunner
                 }
                 catch (OperationCanceledException)
                 {
-                    // Саме цього й просили: читання наперед більше не потрібне.
+                    // That is exactly what was asked: read-ahead is no longer needed.
                 }
             }
 

@@ -13,19 +13,19 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Ecr.Adapters.PiAf;
 
 /// <summary>
-/// Виконує збір: ідемпотентно, з catch-up і журналом покриття (ФВ-11.3).
+/// Performs collection: idempotently, with catch-up and a coverage log (FV-11.3).
 /// </summary>
 /// <remarks>
-/// Обслуговування AF відбуватиметься незалежно від нашої згоди, тому простій
-/// джерела має бути **затримкою, а не втратою**. Ознака здоров'я — журнал
-/// покриття, а не тиша: система, яка «нічого не повідомляє», і система, яка
-/// «нічого не зібрала», ззовні виглядають однаково.
+/// AF maintenance will happen regardless of our consent, so a source
+/// outage must be a **delay, not a loss**. The health indicator is the coverage
+/// log, not silence: a system that "reports nothing" and a system that
+/// "collected nothing" look the same from outside.
 /// <para>
-/// ⛔ Рівно одна відмова з цього правила випадає — <c>401</c>/<c>403</c>
-/// (<c>H-20</c>). Вона не затримка: облікові дані не полагодяться самі, і
-/// наздоганяння стукатиме в ті самі двері щоночі, щоразу рапортуючи успіх із
-/// нулем рядків. Такий прогін обривається одразу, стає <c>Failed</c> і не
-/// лишає по собі роботи в черзі.
+/// ⛔ Exactly one failure is an exception to this rule - <c>401</c>/<c>403</c>
+/// (<c>H-20</c>). It is not a delay: credentials will not fix themselves, and
+/// catch-up would knock on the same door every night, each time reporting success with
+/// zero rows. Such a run is aborted immediately, becomes <c>Failed</c> and
+/// leaves no work behind in the queue.
 /// </para>
 /// </remarks>
 public sealed partial class CollectionRunner(
@@ -38,84 +38,84 @@ public sealed partial class CollectionRunner(
     int? maxPagesPerRead = null,
     CollectionRunnerOptions? options = null) : ICollectionRunner
 {
-    /// <summary>Нарізка на шматки й видалення зниклих точок (D-462); <c>null</c> — обидва вимкнені.</summary>
+    /// <summary>Chunking and deletion of vanished points (D-462); <c>null</c> - both disabled.</summary>
     /// <remarks>
-    /// ⚠ Без параметра (прямий конструктор у тестах) — поведінка до D-462: інтервал читається цілком, сирі точки
-    /// не видаляються. Контейнер передає налаштовані значення завжди (<c>AddPiAfAdapters</c>).
+    /// ⚠ Without the parameter (direct constructor in tests) - pre-D-462 behavior: the interval is read whole, raw points
+    /// are not deleted. The container always passes the configured values (<c>AddPiAfAdapters</c>).
     /// </remarks>
     private readonly CollectionRunnerOptions settings = options ?? CollectionRunnerOptions.Off;
 
-    /// <summary>Лог збоїв прогону; без реєстрації (тести) — порожній.</summary>
+    /// <summary>Run failure log; without registration (tests) - empty.</summary>
     private readonly ILogger log = (ILogger?)logger ?? NullLogger.Instance;
 
-    /// <summary>Стеля точок на один запит до джерела.</summary>
+    /// <summary>Ceiling of points per request to the source.</summary>
     /// <remarks>
-    /// PI AF на надмірний запит відповідає деградацією **всім** клієнтам,
-    /// зокрема тим, що не наші. Батч обмежений з поваги до чужих клієнтів, а
-    /// не з любові до сторінкування.
+    /// PI AF answers an excessive request with degradation for **all** clients,
+    /// including those that are not ours. The batch is limited out of respect for other people's clients, not
+    /// out of love for paging.
     /// </remarks>
     public const int MaxPointsPerRequest = 5_000;
 
-    /// <summary>Стеля тривалості ОДНОГО прогону збору (Q-250).</summary>
+    /// <summary>Ceiling of the duration of ONE collection run (Q-250).</summary>
     /// <remarks>
-    /// ⚠ П'ятнадцять хвилин — не з довідника постачальника (задокументованого
-    /// SLA відповіді PI Web API в цьому репозиторії немає), а практичний
-    /// поріг: `GetAsync` у гіршому разі — це ~96 с на один запит
-    /// (30-секундний таймаут HttpClient (`Q-250`, `DependencyInjection.cs`)
-    /// плюс паузи ретраю 2 с і 4 с), а `RunAsync` іде по інтервалах
-    /// наздоганяння (до 45 діб, див. <see cref="CatchUpLookback"/>) — без
-    /// стелі «напівживе» джерело (відповідає, але повільно) тримало б воркер
-    /// Quartz годинами замість хвилин.
+    /// ⚠ Fifteen minutes is not from the vendor's reference (there is no documented
+    /// PI Web API response SLA in this repository) but a practical
+    /// threshold: `GetAsync` in the worst case is ~96 s per request
+    /// (30-second HttpClient timeout (`Q-250`, `DependencyInjection.cs`)
+    /// plus retry pauses of 2 s and 4 s), and `RunAsync` goes through the catch-up
+    /// intervals (up to 45 days, see <see cref="CatchUpLookback"/>) - without
+    /// a ceiling a "half-alive" source (responds, but slowly) would hold a Quartz
+    /// worker for hours instead of minutes.
     /// <para>
-    /// ✎ P7: для PI Web API (адаптер з <see cref="IBatchCollectionSource"/>)
-    /// читання тепер ГРУПОВЕ й паралельне — один <c>streamsets/recorded</c> на
-    /// інтервал для всіх атрибутів, до <see cref="DefaultMaxParallelReads"/>
-    /// інтервалів одночасно, тож за ліміт прогону вміщується наздоганяння на
-    /// сотні інтервалів. Послідовно, по запиту на пару інтервал/атрибут, читає
-    /// лише адаптер без цієї здатності (PiSqlClient) — для нього п'ятнадцять
-    /// хвилин так само дають запас на кілька десятків повільних пар.
+    /// ✎ P7: for the PI Web API (an adapter with <see cref="IBatchCollectionSource"/>)
+    /// reading is now BATCHED and parallel - one <c>streamsets/recorded</c> per
+    /// interval for all attributes, up to <see cref="DefaultMaxParallelReads"/>
+    /// intervals at once, so catch-up over hundreds of intervals fits within the run limit.
+    /// One request per interval/attribute pair, sequentially, is read
+    /// only by an adapter without this capability (PiSqlClient) - for it fifteen
+    /// minutes likewise give a reserve for a few dozen slow pairs.
     /// </para>
     /// </remarks>
     public static TimeSpan DefaultMaxRunDuration => TimeSpan.FromMinutes(15);
 
-    /// <summary>Тривалість цього прогону: параметр конструктора або дефолт.</summary>
+    /// <summary>Duration of this run: the constructor parameter or the default.</summary>
     /// <remarks>
-    /// ⚠ Необов'язковий параметр конструктора, а не мутабельне статичне поле:
-    /// тести підставляють коротший ліміт, не ділячи один спільний стан між
-    /// паралельними прогонами. DI (<c>AddScoped&lt;ICollectionRunner,
-    /// CollectionRunner&gt;</c>) не знає типу <c>TimeSpan?</c> і підставляє
-    /// значення параметра за замовчуванням — це штатна поведінка вбудованого
-    /// контейнера, не обхідний прийом.
+    /// ⚠ An optional constructor parameter, not a mutable static field:
+    /// tests substitute a shorter limit without sharing one common state between
+    /// parallel runs. DI (<c>AddScoped&lt;ICollectionRunner,
+    /// CollectionRunner&gt;</c>) does not know the type <c>TimeSpan?</c> and substitutes
+    /// the parameter's default value - this is the standard behavior of the built-in
+    /// container, not a workaround.
     /// </remarks>
     private readonly TimeSpan runDuration = maxRunDuration ?? DefaultMaxRunDuration;
 
-    /// <summary>Стеля сторінок на одну пару інтервал/атрибут за прогін (аудит B3).</summary>
+    /// <summary>Ceiling of pages per interval/attribute pair per run (audit B3).</summary>
     /// <remarks>
-    /// ⚠ Судження, не вимога: 200 сторінок по <see cref="MaxPointsPerRequest"/>
-    /// — мільйон точок, тобто майже два роки хвилинного тега. Це запобіжник від
-    /// джерела, що віддає нескінченно (тоді годинник прогону спрацював би
-    /// значно пізніше), а не робочий режим: прочитане покривається, решту
-    /// бере наздоганяння з місця зупинки.
+    /// ⚠ A judgment, not a requirement: 200 pages of <see cref="MaxPointsPerRequest"/>
+    /// is a million points, i.e. almost two years of a one-minute tag. It is a safeguard against a
+    /// source that returns endlessly (the run clock would then fire
+    /// much later), not a working mode: what was read is covered, the rest
+    /// is picked up by catch-up from where it stopped.
     /// </remarks>
     public const int DefaultMaxPagesPerRead = 200;
 
-    /// <summary>Стеля сторінок цього прогону: параметр конструктора (тести) або дефолт.</summary>
+    /// <summary>Page ceiling of this run: the constructor parameter (tests) or the default.</summary>
     private readonly int maxPages = maxPagesPerRead is > 0 ? maxPagesPerRead.Value : DefaultMaxPagesPerRead;
 
     /// <summary>
-    /// Наскільки глибоко кожен прогін заглядає назад по прогалини.
+    /// How far back each run looks for gaps.
     /// </summary>
     /// <remarks>
-    /// ⚠ Сорок п'ять діб — це звітний місяць плюс пільговий строк. Дірка,
-    /// старша за це, вже не наздоганяння: період за неї або закрито, або
-    /// закривають зараз, і латати його мовчки фоновою задачею не можна —
-    /// потрібна людина.
+    /// ⚠ Forty-five days is a reporting month plus a grace period. A hole
+    /// older than that is no longer catch-up: the period for it is either closed or
+    /// being closed now, and it must not be silently patched by a background job -
+    /// a person is needed.
     /// </remarks>
     public static TimeSpan CatchUpLookback => TimeSpan.FromDays(45);
 
     private const string SourceUnavailable = "ECR-INT-0503";
 
-    /// <summary>Джерело відмовило в автентифікації — не те саме, що недоступність (<c>H-20</c>).</summary>
+    /// <summary>The source refused authentication - not the same as unavailability (<c>H-20</c>).</summary>
     private const string AuthenticationRefused = "ECR-INT-0502";
 
     /// <inheritdoc />
@@ -134,13 +134,13 @@ public sealed partial class CollectionRunner(
                          ?? throw Unavailable(
                              $"Джерело {entity.DataSourceId} не існує або вимкнене.",
                              sourceEntityId,
-                             // Той самий ключ і те саме речення, що SqlDataSource.cs: той самий факт.
+                             // The same key and the same sentence as SqlDataSource.cs: the same fact.
                              "err.ECR-INT-0503.sourceMissing",
                              ("dataSourceId", entity.DataSourceId.ToString(System.Globalization.CultureInfo.InvariantCulture)));
 
-        // ⚠ Транспорт — це НАЛАШТУВАННЯ, а не гілка коду (ФВ-11.2). Адаптер
-        // обирається за Transport джерела; додати третій транспорт означає
-        // зареєструвати ще одну реалізацію, а не правити цей метод.
+        // ⚠ Transport is a SETTING, not a code branch (FV-11.2). The adapter
+        // is chosen by the source's Transport; adding a third transport means
+        // registering another implementation, not editing this method.
         var adapter = sources.FirstOrDefault(s => s.Transport == dataSource.Transport)
                       ?? throw Unavailable(
                           $"Транспорт {dataSource.Transport} не зареєстровано.",
@@ -153,17 +153,17 @@ public sealed partial class CollectionRunner(
         var window = new TimeInterval(fromUtc, toUtc);
         var (work, requested) = await PlanAsync(sourceEntityId, fromUtc, toUtc, ct).ConfigureAwait(false);
 
-        // ⚠ Наздоганяння — це прогалини ПОЗА запитаним діапазоном, а не кількість інтервалів: запитаний діапазон
-        // тепер іде шматками (D-462), і «більше одного інтервалу» вже не означає прогалин.
+        // ⚠ Catch-up is gaps OUTSIDE the requested range, not the number of intervals: the requested range
+        // now goes in chunks (D-462), and "more than one interval" no longer means gaps.
         var isCatchUp = work.Count > requested;
 
         var runId = await store
             .StartRunAsync(sourceEntityId, work.Min(w => w.FromUtc), toUtc, isCatchUp, null, ct)
             .ConfigureAwait(false);
 
-        // ⛔ Огляд #1092: розгортання атрибута шаблону ходить у PI — тому ПІСЛЯ старту прогону і з тією самою обробкою
-        // відмови, що й читання: недоступне джерело дає рядок прогону «Degraded» зі звичайним ключем, а не виняток
-        // без журналу.
+        // ⛔ Review #1092: expanding a template attribute goes to PI - therefore AFTER the run starts and with the same failure
+        // handling as reading: an unavailable source gives a "Degraded" run row with the usual key, not an exception
+        // without a log.
         List<string> paths;
         IReadOnlyDictionary<string, string> elementIds;
         try
@@ -171,7 +171,7 @@ public sealed partial class CollectionRunner(
             (paths, elementIds) = await AddressesAsync(adapter, entity, maps, ct, store as ISourceElementKeyStore, sourceEntityId)
                 .ConfigureAwait(false);
 
-            // ✎ all1217-pi-data-flow: елементи за ID — одним запитом на прогін, до читання значень.
+            // ✎ all1217-pi-data-flow: elements by ID - one query per run, before reading values.
             if (elementIds.Count > 0 && adapter is IElementIdPrimingSource priming)
             {
                 await priming.PrimeElementIdsAsync(entity.DataSourceId, [.. elementIds.Values.Distinct(StringComparer.OrdinalIgnoreCase)], ct)
@@ -212,12 +212,12 @@ public sealed partial class CollectionRunner(
 
         if (paths.Count == 0)
         {
-            // ⛔ PI-FLOW-C: шаблон елементів, вʼюха, шаблон подій, атрибут шаблону подій без мапінгів (чи атрибут
-            // шаблону без елементів) точками не збираються — рядок прогону «Succeeded», нуль точок і зрозуміла
-            // причина, а не виняток.
-            // ⛔ Огляд #1092: але нічого не прочитано — і watermark розкладу рухатися НЕ МАЄ (інакше збір, що тихо
-            // втратив адреси, виглядав би зібраним «до» моменту). Підсумок `NothingRead`: задача фіксує прогін
-            // розкладу без watermark; рядок прогону й прогрес лишаються чесними: джерело не відмовляло.
+            // ⛔ PI-FLOW-C: an element template, view, event template, an event template attribute without mappings (or a template
+            // attribute without elements) are not collected as points - the run row is "Succeeded", zero points and a clear
+            // reason, not an exception.
+            // ⛔ Review #1092: but nothing was read - and the schedule watermark MUST NOT advance (otherwise a collection that silently
+            // lost addresses would look collected "up to" the moment). The `NothingRead` result: the job records the schedule run
+            // without a watermark; the run row and progress stay honest: the source did not refuse.
             await store.FinishRunAsync(runId, "Succeeded", 0, null, ct).ConfigureAwait(false);
             await progress
                 .ReportKeyAsync(100, "jobs.collectionNothingToRead", Params(("kind", entity.Kind.ToString())), ct)
@@ -229,38 +229,38 @@ public sealed partial class CollectionRunner(
         var covered = new List<TimeInterval>();
         var retrieved = 0;
 
-        // Найраніша мітка записаної точки (аудит I1-01): від неї задача ставить матеріалізацію.
+        // Earliest timestamp of a written point (audit I1-01): the job starts materialization from it.
         DateTime? earliestWritten = null;
         string? failureCode = null;
 
-        // ⚠ U12: причина — конверт (ключ + параметри, `Q-326`), а не готове
-        // речення: `ErrorMessage` прогону читають мовою ЧИТАЧА (шухляда
-        // прогону, зведення), а мова в момент запису невідома.
+        // ⚠ U12: the reason is an envelope (key + parameters, `Q-326`), not a ready
+        // sentence: the run's `ErrorMessage` is read in the READER's language (run
+        // drawer, summary), and the language at write time is unknown.
         JobProgressMessageEnvelope? failureReason = null;
         var step = 0;
 
-        // ⚠ «Джерело нас у цьому прогоні вже пускало». Саме цим відрізняється
-        // прострочений квиток від неправильних облікових даних: перший
-        // з'являється ПІСЛЯ успішних відповідей, другі — з першої ж.
+        // ⚠ "The source has let us in during this run already". This is what distinguishes
+        // an expired ticket from wrong credentials: the former
+        // appears AFTER successful responses, the latter - from the very first.
         var accepted = false;
 
-        // ⚠ Друга спроба на прогін одна. Без лічильника «перездобути квиток»
-        // перетворилося б на нескінченний цикл рівно тоді, коли джерело
-        // відмовляє стало.
+        // ⚠ There is one second attempt per run. Without a counter, "re-acquire the ticket"
+        // would turn into an infinite loop exactly when the source
+        // keeps refusing.
         var reacquired = false;
 
-        // ⚠ D-462: момент, з якого ПРОДОВЖИТИ запитаний діапазон, якщо прогін обірвав годинник (Q-250);
-        // `null` — запитаний діапазон пройдено до кінця (або прогін обірвано не годинником).
+        // ⚠ D-462: the moment from which to RESUME the requested range if the run was cut off by the clock (Q-250);
+        // `null` - the requested range was completed (or the run was cut off by something other than the clock).
         DateTime? resumeFrom = null;
 
-        // Атрибути, чиї мапінги цей прогін поставив на паузу (ФВ-16.9).
+        // Attributes whose mappings this run paused (FV-16.9).
         var pausedPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        // ⚠ Інтервал, що читається зараз, і межа, до якої він прочитаний
-        // ДОСТОВІРНО (усіма атрибутами). Потрібні, коли прогін обривається
-        // посеред сторінкування (watchdog, скасування, збій): покриття
-        // пишеться за фактично прочитане, і наздоганяння продовжує звідси, а
-        // не з початку інтервалу (аудит B3).
+        // ⚠ The interval being read now and the bound up to which it has been read
+        // RELIABLY (by all attributes). Needed when a run is cut off
+        // in the middle of paging (watchdog, cancellation, failure): coverage
+        // is written for what was actually read, and catch-up continues from here, not
+        // from the start of the interval (audit B3).
         TimeInterval? inFlight = null;
         var inFlightReached = DateTime.MinValue;
 
@@ -269,41 +269,41 @@ public sealed partial class CollectionRunner(
                 ? [.. covered, new TimeInterval(open.FromUtc, inFlightReached)]
                 : covered;
 
-        // ⚠ Годинник прогону (Q-250): рахує ЛИШЕ звідси, а не з початку
-        // методу — підготовка вище (пошук сутності, мапінгів, планування)
-        // у джерело не ходить і в цей ліміт не входить. Пов'язаний із
-        // зовнішнім `ct`: скасування задачі ззовні (Quartz `Interrupt`)
-        // скасовує й watchdog теж, і catch нижче навмисно відрізняє один
-        // випадок від іншого за станом САМЕ зовнішнього токена.
+        // ⚠ Run clock (Q-250): counts ONLY from here, not from the start of
+        // the method - preparation above (entity lookup, mappings, planning)
+        // does not go to the source and is not included in this limit. Linked to
+        // the external `ct`: cancelling the job from outside (Quartz `Interrupt`)
+        // cancels the watchdog too, and the catch below deliberately tells one
+        // case from the other by the state of precisely the external token.
         using var watchdog = CancellationTokenSource.CreateLinkedTokenSource(ct);
         watchdog.CancelAfter(runDuration);
         var runToken = watchdog.Token;
 
-        // P7: адаптер, що читає атрибути пакетом, отримує один запит на
-        // інтервал замість одного на атрибут, а наступні інтервали читаються
-        // наперед (не більше MaxParallel джерела одночасно). Адаптер без цієї
-        // здатності (PiSqlClient) читається, як і раніше, послідовно.
+        // P7: an adapter that reads attributes as a batch gets one request per
+        // interval instead of one per attribute, and the following intervals are read
+        // ahead (no more than the source's MaxParallel at once). An adapter without this
+        // capability (PiSqlClient) is read sequentially, as before.
         var batch = adapter as IBatchCollectionSource;
 
-        // Одна прочитана сторінка одного атрибута: зберегти прочитане й
-        // вирішити, чи читати далі (true — є хвіст, курсор просунуто).
-        // Спільна для послідовного й пакетного читання — B3 живе в одному місці.
+        // One read page of one attribute: save what was read and
+        // decide whether to read on (true - there is a tail, the cursor advanced).
+        // Shared by sequential and batch reading - B3 lives in one place.
         async Task<bool> ApplyPageAsync(PathCursor state, ReadOutcome outcome, TimeInterval interval)
         {
             if (outcome.Collected is not { } result)
             {
                 failureCode ??= outcome.ErrorCode ?? SourceUnavailable;
 
-                // ⚠ Відмова з кодом каталогу несе ВЛАСНИЙ ключ і параметри
-                // адаптера (`Reason`); лише сирий виняток — речення як є.
+                // ⚠ A failure with a catalog code carries the adapter's OWN key and parameters
+                // (`Reason`); only a raw exception - the sentence as is.
                 failureReason ??= outcome.Reason ?? SourceDetail(outcome.Message);
 
                 if (IsDataRefusal(outcome))
                 {
-                    // ⛔ Застряглий інтервал видно в журналі покриття: джерело
-                    // ВІДПОВІДАЄ, але цих даних не віддає, і наздоганяння
-                    // стукатиме в них щоразу. Подія — не покриття: інтервал
-                    // лишається прогалиною.
+                    // ⛔ A stuck interval is visible in the coverage log: the source
+                    // RESPONDS, but does not return this data, and catch-up
+                    // would knock on it every time. The event is not coverage: the interval
+                    // stays a gap.
                     await store
                         .RecordCoverageEventAsync(
                             sourceEntityId,
@@ -329,7 +329,7 @@ public sealed partial class CollectionRunner(
 
             accepted = true;
 
-            // ✎ Аудит 31.10 (G5/G6): запасна адреса (може відставати) і відповідь, що не доводить відсутності.
+            // ✎ Audit 31.10 (G5/G6): the fallback address (may lag) and a response that does not prove absence.
             if (result.ServedBySecondary && !settings.DeleteMissingOnSecondary)
             {
                 state.RemovalUnsafe ??= "secondary";
@@ -342,10 +342,10 @@ public sealed partial class CollectionRunner(
 
             Track(state, result.Points, interval, window);
 
-            // ⚠ Успішні точки зберігаються НАВІТЬ при частковій
-            // відмові батча: викинути прочитане через те, що хвіст
-            // діапазону не дався, означало б читати його вдруге —
-            // і так до наступної відмови.
+            // ⚠ Successful points are saved EVEN on a partial
+            // batch failure: discarding what was read because the tail
+            // of the range did not come through would mean reading it a second time -
+            // and so on until the next failure.
             var saved = await SaveAsync(
                     runId, sourceEntityId, Fresh(result.Points, state.Carried), maps, units, pausedPaths, ct)
                 .ConfigureAwait(false);
@@ -374,32 +374,32 @@ public sealed partial class CollectionRunner(
             {
                 state.Cursor = interval.ToUtc;
 
-                // ⛔ D-462: атрибут прочитано в шматку ПОВНІСТЮ й без відмов — лише тепер відомо, яких точок у
-                // джерелі за цей шматок більше немає.
+                // ⛔ D-462: the attribute was read in the chunk COMPLETELY and without failures - only now is it known which points
+                // in the source no longer exist for this chunk.
                 if (await RemoveMissingAsync(runId, sourceEntityId, state, interval, window, pausedPaths)
                         .ConfigureAwait(false) > 0
                     && (earliestWritten is null || interval.FromUtc < earliestWritten))
                 {
-                    // Видалене — теж зміна сирого шару: матеріалізація мусить її побачити.
+                    // A deletion is also a change of the raw layer: materialization must see it.
                     earliestWritten = interval.FromUtc;
                 }
 
                 return false;
             }
 
-            // Батч обрізано стелею: наступна сторінка — з першого
-            // непрочитаного моменту. Адаптери віддають хвіст як
-            // [мітка ОСТАННЬОЇ точки, кінець) — тобто межу ВКЛЮЧНО
-            // (≥): точки з тією самою міткою, що не влізли в батч,
-            // інакше загубилися б. Уже прочитані з цією міткою
-            // наступна сторінка поверне вдруге — їх відкидає Fresh.
+            // The batch was truncated by the ceiling: the next page starts from the first
+            // unread moment. Adapters return the tail as
+            // [timestamp of the LAST point, end) - i.e. the bound INCLUSIVE
+            // (≥): points with the same timestamp that did not fit in the batch
+            // would otherwise be lost. Those already read with this timestamp
+            // will be returned again by the next page - Fresh discards them.
             var next = result.FailedIntervals.Min(i => i.FromUtc);
 
             if (next <= state.Cursor)
             {
-                // Уся сторінка — одна мітка: ≥ не просуває курсора,
-                // а > загубив би точки. Далі цей атрибут у цьому
-                // інтервалі прочитати неможливо — так і пишемо.
+                // The whole page is one timestamp: ≥ does not advance the cursor,
+                // and > would lose points. This attribute cannot be read further in this
+                // interval - so we write it down as such.
                 failureCode ??= SourceUnavailable;
                 failureReason ??= Reason(
                     "jobs.collectionSameTimestamp",
@@ -429,15 +429,15 @@ public sealed partial class CollectionRunner(
             return true;
         }
 
-        // Пакетне читання інтервалу: раунд — одна сторінка кожного ще не
-        // дочитаного атрибута; перший раунд уже запущено наперед. Повертає
-        // межу, до якої інтервал прочитали ВСІ атрибути.
+        // Batch reading of an interval: a round is one page of each not yet
+        // fully read attribute; the first round has already been started ahead. Returns
+        // the bound up to which ALL attributes have read the interval.
         async Task<DateTime> ReadBatchedAsync(
             TimeInterval interval, (List<PathCursor> Cursors, Task<IReadOnlyList<ReadOutcome>> Round) first)
         {
-            // Атрибут на паузі (зокрема поставлений на неї вже ПІСЛЯ запуску
-            // читання наперед) у цьому інтервалі не читається й тримає його
-            // непокритим — як і в послідовному читанні.
+            // An attribute on pause (including one paused AFTER read-ahead
+            // started) is not read in this interval and keeps it
+            // uncovered - just as in sequential reading.
             var floor = paths.Any(pausedPaths.Contains) ? interval.FromUtc : interval.ToUtc;
             var open = first.Cursors;
             var round = first.Round;
@@ -451,8 +451,8 @@ public sealed partial class CollectionRunner(
 
                 if (outcomes.Any(o => o.Unauthorized))
                 {
-                    // Та сама єдина друга спроба на прогін, що й у послідовному
-                    // читанні (квиток міг протухнути), — для відмовлених атрибутів.
+                    // The same single second attempt per run as in sequential
+                    // reading (the ticket may have expired) - for the refused attributes.
                     if ((accepted || outcomes.Any(o => o.Collected is not null)) && !reacquired)
                     {
                         reacquired = true;
@@ -528,8 +528,8 @@ public sealed partial class CollectionRunner(
                 inFlight = interval;
                 inFlightReached = interval.FromUtc;
 
-                // Межа, до якої інтервал прочитали ВСІ вже пройдені атрибути.
-                // `step` — порядковий номер цього інтервалу в `work`.
+                // The bound up to which ALL the attributes passed so far have read the interval.
+                // `step` is the ordinal number of this interval in `work`.
                 var reachedAll = ahead is null
                     ? interval.ToUtc
                     : await ReadBatchedAsync(interval, ahead.Take(step)).ConfigureAwait(false);
@@ -539,25 +539,25 @@ public sealed partial class CollectionRunner(
                     var path = paths[index];
                     var lastPath = index == paths.Count - 1;
 
-                    // Мапінг, поставлений на паузу через зміну одиниці, у
-                    // цьому прогоні більше не читається; інтервал лишається
-                    // непокритим лише в ЦЬОМУ прогоні. ⛔ X3-01: наздоганяння
-                    // цю дірку НЕ забере — наступні прогони паузного шляху не
-                    // читають і закривають покриття сутності за рештою
-                    // атрибутів. Дочитування ставить рішення людини
-                    // (`AcceptSourceUnitChangeHandler`, від моменту паузи).
+                    // A mapping paused because of a unit change is no longer
+                    // read in this run; the interval stays
+                    // uncovered only in THIS run. ⛔ X3-01: catch-up
+                    // will NOT pick up this hole - subsequent runs do not read the paused
+                    // path and close the entity coverage along with the remaining
+                    // attributes. Re-reading is set by the human's decision
+                    // (`AcceptSourceUnitChangeHandler`, from the moment of the pause).
                     if (pausedPaths.Contains(path))
                     {
                         reachedAll = interval.FromUtc;
                         continue;
                     }
 
-                    // ⛔ Аудит B3: інтервал читається СТОРІНКАМИ до кінця, а не
-                    // одним запитом зі стелею. Раніше хвіст понад
-                    // MaxPointsPerRequest лише знімав покриття, і кожен прогін
-                    // перечитував ті самі перші 5000 точок — решта не
-                    // збиралася НІКОЛИ, а прогін ставав «Degraded» з
-                    // неправдивим «джерело недоступне».
+                    // ⛔ Audit B3: the interval is read in PAGES to the end, not
+                    // by a single request with a ceiling. Previously the tail beyond
+                    // MaxPointsPerRequest only dropped coverage, and every run
+                    // re-read the same first 5000 points - the rest was
+                    // NEVER collected, and the run became "Degraded" with a
+                    // false "source unavailable".
                     var state = new PathCursor(path, interval.FromUtc);
 
                     while (true)
@@ -569,11 +569,11 @@ public sealed partial class CollectionRunner(
 
                         if (outcome.Unauthorized)
                         {
-                            // ⚠ Єдиний виняток із заборони повторювати: квиток міг
-                            // просто протухнути посеред довгого прогону. Запит
-                            // адаптера перескладається з нуля — секрет читається на
-                            // кожне звернення, — тож це справді ПЕРЕЗДОБУТТЯ, а не
-                            // той самий заголовок удруге.
+                            // ⚠ The only exception to the ban on retrying: the ticket might
+                            // simply have expired in the middle of a long run. The adapter
+                            // request is rebuilt from scratch - the secret is read on
+                            // every call - so this is truly RE-ACQUISITION, not
+                            // the same header a second time.
                             if (accepted && !reacquired)
                             {
                                 reacquired = true;
@@ -585,10 +585,10 @@ public sealed partial class CollectionRunner(
 
                             if (outcome.Unauthorized)
                             {
-                                // ⛔ Прогін обривається ТУТ. Решта інтервалів і
-                                // атрибутів не читається: ті самі облікові дані
-                                // дадуть ту саму відмову, а прогін від цього стане
-                                // лише довшим (`H-20`).
+                                // ⛔ The run is aborted HERE. The remaining intervals and
+                                // attributes are not read: the same credentials
+                                // will give the same refusal, and the run would only
+                                // get longer (`H-20`).
                                 throw await FailAuthenticationAsync(
                                     runId, sourceEntityId, entity.Code, CoveredWithInFlight(), retrieved,
                                     outcome.Message)
@@ -617,9 +617,9 @@ public sealed partial class CollectionRunner(
                     }
                 }
 
-                // ⛔ Покриття пишеться ЛИШЕ за фактично прочитане ВСІМА
-                // атрибутами. Записане наперед покриття — це дірка, яку більше
-                // ніхто не знайде: наздоганяння шукає прогалини саме тут.
+                // ⛔ Coverage is written ONLY for what was actually read by ALL
+                // attributes. Coverage written ahead is a hole that nobody will find
+                // again: catch-up looks for gaps exactly here.
                 if (reachedAll > interval.FromUtc)
                 {
                     covered.Add(new TimeInterval(interval.FromUtc, reachedAll));
@@ -639,10 +639,10 @@ public sealed partial class CollectionRunner(
         }
         catch (BusinessRuleException ex)
         {
-            // Правило, що зупиняє весь прогін: те, що вже прочитано,
-            // лишається, покриття за незавершені інтервали — ні. (Зміна
-            // одиниці сюди більше не доходить — вона ставить на паузу лише
-            // свій мапінг, див. SaveAsync.)
+            // A rule that stops the whole run: what was already read
+            // stays, coverage for unfinished intervals does not. (A unit
+            // change no longer reaches here - it pauses only
+            // its own mapping, see SaveAsync.)
             await store
                 .WriteCoverageAsync(runId, sourceEntityId, CoveredWithInFlight(), CancellationToken.None)
                 .ConfigureAwait(false);
@@ -660,25 +660,25 @@ public sealed partial class CollectionRunner(
         }
         catch (OperationCanceledException) when (watchdog.IsCancellationRequested && !ct.IsCancellationRequested)
         {
-            // ⚠ Це спрацював НАШ watchdog (Q-250), а не зовнішнє скасування
-            // задачі: за зовнішнього скасування `ct.IsCancellationRequested`
-            // теж було б true, і цей `when` навмисно не ловив би виняток —
-            // він пройшов би далі так само, як і до цієї зміни, а не
-            // прикидався б «Degraded» прогоном, що завершився сам.
+            // ⚠ This is OUR watchdog (Q-250) firing, not an external cancellation
+            // of the job: on external cancellation `ct.IsCancellationRequested`
+            // would be true too, and this `when` deliberately would not catch the exception -
+            // it would pass on just as before this change, rather than
+            // pretending to be a "Degraded" run that finished by itself.
             //
-            // ⛔ Не rethrow. Джерело, що відповідає, але надто повільно, —
-            // це затримка (ФВ-11.3), а не збій: непрочитане нижче піде в
-            // ту саму гілку `Degraded`, що й звичайна відмова джерела, і
-            // наздоганяння забере його наступного разу без втрати даних.
-            // Прочитані до обриву сторінки інтервалу — теж покриття: інакше
-            // наступний прогін почав би цей інтервал спочатку і знову вперся б
-            // у той самий ліміт (аудит B3).
+            // ⛔ No rethrow. A source that responds but too slowly -
+            // is a delay (FV-11.3), not a failure: what is unread below goes into
+            // the same `Degraded` branch as an ordinary source failure, and
+            // catch-up will pick it up next time without data loss.
+            // Pages of the interval read before the cut-off are coverage too: otherwise
+            // the next run would start this interval from scratch and hit
+            // the same limit again (audit B3).
             covered = CoveredWithInFlight();
 
-            // ⛔ D-462: запитаний діапазон, що не вклався в годинник, продовжується з ПЕРШОГО непрочитаного
-            // шматка (з точністю до прочитаних сторінок), а не з початку — інакше довгий ручний збір щоразу
-            // перечитував би ту саму голову й упирався в той самий ліміт. Шматки запитаного діапазону — перші
-            // `requested` у `work`, тож `step` поза ними означає, що запитане вже пройдено.
+            // ⛔ D-462: a requested range that did not fit the clock is resumed from the FIRST unread
+            // chunk (to the precision of read pages), not from the start - otherwise a long manual collection every time
+            // would re-read the same head and hit the same limit. The chunks of the requested range are the first
+            // `requested` in `work`, so a `step` beyond them means the requested range is already done.
             if (step < requested)
             {
                 resumeFrom = inFlight is { } open && inFlightReached > open.FromUtc
@@ -695,14 +695,14 @@ public sealed partial class CollectionRunner(
         }
         catch (OperationCanceledException ex) when (ct.IsCancellationRequested)
         {
-            // ⚠ Скасування ЗЗОВНІ (Quartz `Interrupt`, зупинка сервісу) —
-            // не збій і не мовчанка (аудит B4). Прогін закривається як
-            // «Degraded»: непрочитане лишилося без покриття і піде в
-            // наздоганяння, як за відмови джерела. Окремого статусу
-            // «Cancelled» журнал прогонів не знає
-            // (`CollectionRunHandlers.KnownStates`), а вводити його — це вже
-            // зміна контракту й екрана, не цього виправлення. Виняток іде
-            // далі: задача мусить побачити, що її скасували.
+            // ⚠ EXTERNAL cancellation (Quartz `Interrupt`, service stop) -
+            // is neither a failure nor silence (audit B4). The run is closed as
+            // "Degraded": what is unread stays without coverage and goes
+            // to catch-up, as on a source failure. The run log knows no separate
+            // "Cancelled" status
+            // (`CollectionRunHandlers.KnownStates`), and introducing it is a
+            // contract and screen change, not part of this fix. The exception goes
+            // on: the job must see that it was cancelled.
             await CloseAfterFailureAsync(
                     runId, sourceEntityId, CoveredWithInFlight(), "Degraded", retrieved,
                     Encode(WithCode(SourceUnavailable, Reason("jobs.collectionCancelled"))),
@@ -712,14 +712,14 @@ public sealed partial class CollectionRunner(
         }
         catch (Exception ex) when (ex is not SourceAuthenticationException)
         {
-            // ⛔ Аудит B4: будь-що, крім правила й watchdog, — збій сховища
-            // (`DbUpdateException`), прогресу, самого збирача — раніше вилітало
-            // повз `WriteCoverageAsync`/`FinishRunAsync`, і `itg.CollectionRun`
-            // лишався «Running» НАЗАВЖДИ, а покриття вже прочитаних інтервалів
-            // губилося. Тепер: покриття — за повністю прочитане, прогін —
-            // «Failed» із причиною, виняток — далі (не ковтаємо: задача має
-            // стати невдалою, а причина — потрапити в журнал задачі).
-            // Відмова в автентифікації сюди не йде: її прогін уже закрито
+            // ⛔ Audit B4: anything other than a rule and the watchdog - a storage failure
+            // (`DbUpdateException`), progress, the collector itself - used to fly out
+            // past `WriteCoverageAsync`/`FinishRunAsync`, and `itg.CollectionRun`
+            // stayed "Running" FOREVER, and coverage of already read intervals
+            // was lost. Now: coverage - for what was fully read, the run -
+            // "Failed" with a reason, the exception - onward (we do not swallow it: the job must
+            // become failed, and the reason must reach the job log).
+            // An authentication failure does not come here: its run is already closed
             // (`FailAuthenticationAsync`).
             await CloseAfterFailureAsync(
                     runId, sourceEntityId, CoveredWithInFlight(), CollectionFailure.FailedStatus, retrieved,
@@ -733,9 +733,9 @@ public sealed partial class CollectionRunner(
         {
             await store.WriteCoverageAsync(runId, sourceEntityId, covered, ct).ConfigureAwait(false);
 
-            // ⚠ Відмова джерела — «Degraded», а не «Failed», і виняток НЕ
-            // кидається: діапазон лишився непокритим, наздоганяння візьме його
-            // наступного разу. Це затримка, а не збій.
+            // ⚠ A source failure is "Degraded", not "Failed", and the exception is NOT
+            // thrown: the range stayed uncovered, catch-up will take it
+            // next time. This is a delay, not a failure.
             await store
                 .FinishRunAsync(
                     runId,
@@ -749,9 +749,9 @@ public sealed partial class CollectionRunner(
         }
         catch (Exception ex)
         {
-            // Те саме правило, що й вище: прогін не лишається «Running».
-            // ⚠ Покриття вдруге НЕ пишеться (`[]`): якщо впав саме його запис,
-            // повтор додав би ті самі інтервали ще раз поверх уже відстежених.
+            // The same rule as above: the run does not stay "Running".
+            // ⚠ Coverage is NOT written a second time (`[]`): if it was its write that failed,
+            // a retry would add the same intervals again on top of already tracked ones.
             await CloseAfterFailureAsync(
                     runId, sourceEntityId, [], CollectionFailure.FailedStatus, retrieved,
                     Encode(FailureReason("jobs.collectionCloseFailed", "jobs.collectionCloseFailedInternal", ex, runId)),
@@ -768,10 +768,10 @@ public sealed partial class CollectionRunner(
                 ct)
             .ConfigureAwait(false);
 
-        // ⛔ Аудит I1-01: від найранішої ЗАПИСАНОЇ точки, а не лише покритого інтервалу. Точки
-        // пишуться й за непокритий хвіст (сторінки до обриву, атрибути, що встигли), тож у комірки
-        // треба перенести все, що змінилося. Не від початку прогалини: прогалина, за яку джерело
-        // нічого не дало, щопрогону ставила б матеріалізацію (і SkippedPeriodClosed) закритому місяцю.
+        // ⛔ Audit I1-01: from the earliest WRITTEN point, not just the covered interval. Points
+        // are written for the uncovered tail too (pages before the cut-off, attributes that managed), so the cells
+        // need to carry over everything that changed. Not from the start of the gap: a gap for which the source
+        // gave nothing would schedule materialization (and SkippedPeriodClosed) for a closed month on every run.
         return new CollectionRunSummary(
             earliestWritten is { } changed && changed < fromUtc ? changed : fromUtc,
             retrieved,
@@ -779,18 +779,18 @@ public sealed partial class CollectionRunner(
             ResumeFromUtc: resumeFrom);
     }
 
-    /// <summary>Конверт причини (<c>Q-326</c>): ключ каталогу й параметри підстановки.</summary>
+    /// <summary>Reason envelope (<c>Q-326</c>): catalog key and substitution parameters.</summary>
     private static JobProgressMessageEnvelope Reason(string key, params (string Name, string Value)[] parameters)
         => new(key, parameters.Length == 0 ? null : Params(parameters));
 
-    /// <summary>Причина відмови з кодом попереду — та сама форма «код: причина», що й до U12.</summary>
+    /// <summary>Failure reason with the code first - the same "code: reason" form as before U12.</summary>
     private static JobProgressMessageEnvelope WithCode(string code, JobProgressMessageEnvelope reason)
         => new("jobs.collectionRunReason", Params(("code", code)), reason);
 
-    /// <summary>Текст відмови від адаптера; <c>null</c> — адаптер нічого не сказав.</summary>
+    /// <summary>Failure text from the adapter; <c>null</c> - the adapter said nothing.</summary>
     /// <remarks>
-    /// ⚠ Сам текст — ДАНІ джерела (мова транспорту чи сервера PI), не наше
-    /// формулювання: він іде параметром як є, перекладається лише рамка.
+    /// ⚠ The text itself is source DATA (the language of the transport or PI server), not our
+    /// wording: it goes as a parameter as is, only the frame is translated.
     /// </remarks>
     private static JobProgressMessageEnvelope? SourceDetail(string? detail)
         => string.IsNullOrWhiteSpace(detail) ? null : Reason("jobs.collectionSourceError", ("detail", Trim(detail)));
@@ -804,34 +804,34 @@ public sealed partial class CollectionRunner(
 
     private static string Instant(DateTime value) => value.ToString("O", CultureInfo.InvariantCulture);
 
-    /// <summary>Вільний текст — не довший за <see cref="MaxDetailLength"/> (стовпець <c>nvarchar(2000)</c>).</summary>
+    /// <summary>Free text - no longer than <see cref="MaxDetailLength"/> (column <c>nvarchar(2000)</c>).</summary>
     private static string Trim(string text) => JobProgressMessageCodec.Shorten(text, MaxDetailLength);
 
     /// <summary>
-    /// Закриває прогін як невдалий через відмову в автентифікації і віддає
-    /// виняток, яким його треба обірвати.
+    /// Closes the run as failed due to an authentication failure and returns
+    /// the exception with which it must be aborted.
     /// </summary>
-    /// <param name="runId">Прогін збору.</param>
-    /// <param name="sourceEntityId">Сутність джерела.</param>
-    /// <param name="sourceCode">Код сутності — його шукатиме людина у зведенні.</param>
-    /// <param name="covered">Інтервали, прочитані ПОВНІСТЮ до відмови.</param>
-    /// <param name="retrieved">Скільки точок устигли записати.</param>
-    /// <param name="detail">Текст відмови від адаптера; без стека (ФВ-6.11).</param>
-    /// <returns>Виняток, який обриває прогін.</returns>
+    /// <param name="runId">Collection run.</param>
+    /// <param name="sourceEntityId">Source entity.</param>
+    /// <param name="sourceCode">Entity code - what a person will look for in the summary.</param>
+    /// <param name="covered">Intervals read COMPLETELY before the failure.</param>
+    /// <param name="retrieved">How many points managed to be written.</param>
+    /// <param name="detail">Failure text from the adapter; without a stack (FV-6.11).</param>
+    /// <returns>The exception that aborts the run.</returns>
     /// <remarks>
-    /// ⛔ Повертає виняток, а не кидає його сам: інакше компілятор не бачив би,
-    /// що виконання далі не йде, і за викликом лишалася б гілка «збір триває»,
-    /// яку ніхто ніколи не виконає, — а такі гілки згодом починають правити
-    /// всерйоз.
+    /// ⛔ Returns the exception rather than throwing it itself: otherwise the compiler would not see
+    /// that execution does not continue, and after the call there would remain a "collection continues" branch
+    /// that nobody will ever execute - and such branches later start being edited
+    /// seriously.
     ///
-    /// ⚠ Покриття за ПРОЧИТАНІ до відмови інтервали пишеться. Викидати його
-    /// разом із прогоном означало б збирати їх удруге після того, як облікові
-    /// дані полагодять.
+    /// ⚠ Coverage for intervals READ before the failure is written. Throwing it away
+    /// together with the run would mean collecting them a second time after the credentials
+    /// are fixed.
     ///
-    /// ⚠ <c>CancellationToken.None</c> навмисно: журнал прогону має закритися
-    /// навіть тоді, коли задачу вже скасували, — інакше прогін лишиться
-    /// «Running» назавжди, і його чекатимуть замість того, щоб дивитися на
-    /// джерело.
+    /// ⚠ <c>CancellationToken.None</c> deliberately: the run log must close
+    /// even when the job has already been cancelled - otherwise the run stays
+    /// "Running" forever, and it will be waited on instead of looking at
+    /// the source.
     /// </remarks>
     private async Task<Exception> FailAuthenticationAsync(
         long runId,
@@ -847,8 +847,8 @@ public sealed partial class CollectionRunner(
             .WriteCoverageAsync(runId, sourceEntityId, covered, CancellationToken.None)
             .ConfigureAwait(false);
 
-        // ⚠ U12: у журнал прогону — конверт (ключ `jobs.collectionAuthRefused`),
-        // його розпізнає CollectionFailure.IsAuthenticationRefusal за ключем.
+        // ⚠ U12: the run log gets an envelope (key `jobs.collectionAuthRefused`),
+        // recognized by CollectionFailure.IsAuthenticationRefusal by the key.
         await store
             .FinishRunAsync(
                 runId,
@@ -864,10 +864,10 @@ public sealed partial class CollectionRunner(
             message,
             new Dictionary<string, object?>
             {
-                // ⚠ Лише Details несе ключ — `message` (вище) лишається текстом:
-                // він іде в негайний алерт (`CollectionJob.AlertAuthenticationAsync`)
-                // і в журнал задачі, а messageKey впливає лише на Detail
-                // http-відповіді (ResolveGenericMessageAsync), не на ex.Message.
+                // ⚠ Only Details carries the key - `message` (above) stays text:
+                // it goes to the immediate alert (`CollectionJob.AlertAuthenticationAsync`)
+                // and the job log, while messageKey only affects the Detail
+                // of the http response (ResolveGenericMessageAsync), not ex.Message.
                 ["messageKey"] = "err.ECR-INT-0502.authenticationRefused",
                 ["sourceEntityId"] = sourceEntityId.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 ["sourceCode"] = sourceCode,
@@ -875,23 +875,23 @@ public sealed partial class CollectionRunner(
     }
 
     /// <summary>
-    /// Закриває прогін після непередбаченого винятку: покриття за ПОВНІСТЮ
-    /// прочитане, статус і причина — у <c>itg.CollectionRun</c>, сам виняток — у лог.
+    /// Closes the run after an unexpected exception: coverage for FULLY
+    /// read intervals, status and reason go to <c>itg.CollectionRun</c>, the exception itself goes to the log.
     /// </summary>
-    /// <param name="runId">Прогін збору.</param>
-    /// <param name="sourceEntityId">Сутність джерела.</param>
-    /// <param name="covered">Повністю прочитані інтервали; <c>[]</c> — покриття вже писали.</param>
-    /// <param name="status">Статус закриття.</param>
-    /// <param name="retrieved">Скільки точок устигли записати.</param>
-    /// <param name="message">Причина для журналу прогону — без стека (ФВ-6.11).</param>
-    /// <param name="cause">Виняток, що обірвав прогін; стек іде лише в лог.</param>
+    /// <param name="runId">Collection run.</param>
+    /// <param name="sourceEntityId">Source entity.</param>
+    /// <param name="covered">Fully read intervals; <c>[]</c> - coverage was already written.</param>
+    /// <param name="status">Closing status.</param>
+    /// <param name="retrieved">How many points managed to be written.</param>
+    /// <param name="message">Reason for the run log - without a stack (FV-6.11).</param>
+    /// <param name="cause">The exception that aborted the run; the stack goes to the log only.</param>
     /// <remarks>
-    /// ⚠ <c>CancellationToken.None</c> — з тієї ж причини, що в
-    /// <see cref="FailAuthenticationAsync"/>: журнал має закритися й тоді,
-    /// коли задачу вже скасували.
+    /// ⚠ <c>CancellationToken.None</c> - for the same reason as in
+    /// <see cref="FailAuthenticationAsync"/>: the log must close even
+    /// when the job has already been cancelled.
     /// <para>
-    /// ⛔ Власна відмова закриття (база лежить) лише логується і НЕ підміняє
-    /// первинного винятку: викликач кидає далі саме причину, а не наслідок.
+    /// ⛔ The close's own failure (the database is down) is only logged and does NOT replace
+    /// the primary exception: the caller keeps throwing the cause, not the consequence.
     /// </para>
     /// </remarks>
     private async Task CloseAfterFailureAsync(
@@ -921,10 +921,10 @@ public sealed partial class CollectionRunner(
         }
     }
 
-    /// <summary>Тип і найглибше повідомлення винятку — без стека.</summary>
+    /// <summary>Type and the deepest message of an exception - without the stack.</summary>
     /// <remarks>
-    /// ⚠ Найглибше: у <c>DbUpdateException</c> власний текст — «див. внутрішній
-    /// виняток», і саме внутрішній каже, ЯКЕ обмеження порушено.
+    /// ⚠ The deepest: in <c>DbUpdateException</c> the own text is "see inner
+    /// exception", and it is the inner one that says WHICH constraint was violated.
     /// </remarks>
     private static string Describe(Exception ex, long runId)
         => SafeErrorText.IsOwn(ex)
@@ -943,15 +943,15 @@ public sealed partial class CollectionRunner(
     private static partial void LogRunNotClosed(
         ILogger logger, long runId, int sourceEntityId, Exception exception);
 
-    /// <summary>Скільки символів тексту від адаптера входить у журнал прогону.</summary>
+    /// <summary>How many characters of text from the adapter go into the run log.</summary>
     /// <remarks>
-    /// <c>itg.CollectionRun.ErrorMessage</c> — <c>nvarchar(2000)</c>. Причина
-    /// відмови має вміститися РАЗОМ із нашим формулюванням, інакше запис
-    /// обрізала б база, і обрізала б саме те, що ми додали.
+    /// <c>itg.CollectionRun.ErrorMessage</c> is <c>nvarchar(2000)</c>. The failure
+    /// reason must fit TOGETHER with our wording, otherwise the database
+    /// would truncate the record, and truncate exactly what we added.
     /// </remarks>
     private const int MaxDetailLength = 900;
 
-    /// <summary>Наше формулювання плюс причина від джерела.</summary>
+    /// <summary>Our wording plus the reason from the source.</summary>
     private static string Compose(string message, string? detail)
     {
         if (string.IsNullOrWhiteSpace(detail))
@@ -964,23 +964,23 @@ public sealed partial class CollectionRunner(
         return $"{message} Причина від джерела: {trimmed}";
     }
 
-    /// <summary>Що читати: запитаний діапазон плюс давніші прогалини — шматками (D-462).</summary>
-    /// <returns>Інтервали для читання і скільки перших із них — шматки запитаного діапазону.</returns>
+    /// <summary>What to read: the requested range plus older gaps - in chunks (D-462).</summary>
+    /// <returns>Intervals to read and how many of the first ones are chunks of the requested range.</returns>
     /// <remarks>
-    /// ⛔ Аудит I1-04: запитаний діапазон йде ПЕРШИМ, прогалини — за ним (давнє
-    /// першим уже серед них). Покриття пишеться на сутність, тож атрибут, що
-    /// стабільно відмовляє (видалений в AF, <c>ECR-INT-0503</c>/<c>0422</c>),
-    /// тримає прогалину до 45 діб відкритою, і кожен прогін перечитує її для
-    /// всіх атрибутів. Коли свіжий діапазон стояв останнім, послідовний адаптер
-    /// (PiSqlClient) вичерпував ліміт прогону (<see cref="DefaultMaxRunDuration"/>)
-    /// на прогалині, і нові дані ВСІХ атрибутів сутності не надходили зовсім.
-    /// Прогалина від порядку не страждає: прочитане до обриву покривається
-    /// (аудит B3), і наступний прогін продовжує з місця зупинки.
+    /// ⛔ Audit I1-04: the requested range goes FIRST, gaps after it (the oldest
+    /// first among them). Coverage is written per entity, so an attribute that
+    /// stably fails (deleted in AF, <c>ECR-INT-0503</c>/<c>0422</c>)
+    /// keeps a gap of up to 45 days open, and every run re-reads it for
+    /// all attributes. When the fresh range was last, a sequential adapter
+    /// (PiSqlClient) exhausted the run limit (<see cref="DefaultMaxRunDuration"/>)
+    /// on the gap, and new data for ALL attributes of the entity did not arrive at all.
+    /// A gap does not suffer from the order: what was read before the cut-off is covered
+    /// (audit B3), and the next run continues from where it stopped.
     /// <para>
-    /// ⛔ D-462: і запитаний діапазон, і прогалини ріжуться на шматки <see cref="CollectionRunnerOptions.ChunkSize"/>
-    /// за зростанням часу. Послідовний адаптер читає інтервал атрибут за атрибутом, а покриття рахується лише
-    /// за прочитане ВСІМА атрибутами — річний інтервал п'ятдесяти тегів не покривався жодною хвилиною, доки
-    /// його не дочитано цілком, і обрив годинником губив усе. Шматок — одиниця покриття й продовження.
+    /// ⛔ D-462: both the requested range and the gaps are cut into chunks of <see cref="CollectionRunnerOptions.ChunkSize"/>
+    /// in increasing time order. A sequential adapter reads an interval attribute by attribute, and coverage is counted only
+    /// for what ALL attributes read - a yearly interval of fifty tags was not covered by a single minute until
+    /// it was read completely, and a clock cut-off lost everything. A chunk is the unit of coverage and continuation.
     /// </para>
     /// </remarks>
     private async Task<(List<TimeInterval> Work, int Requested)> PlanAsync(
@@ -990,9 +990,9 @@ public sealed partial class CollectionRunner(
             .PlanAsync(sourceEntityId, fromUtc - CatchUpLookback, ct)
             .ConfigureAwait(false);
 
-        // Запитаний діапазон читається ЗАВЖДИ, навіть якщо покриття за нього
-        // вже є: джерело переписує значення заднім числом, і «вже збирали» не
-        // означає «те саме число».
+        // The requested range is ALWAYS read, even if coverage for it
+        // already exists: the source rewrites values retroactively, and "already collected" does not
+        // mean "the same number".
         var work = Chunks(new TimeInterval(fromUtc, toUtc), settings.ChunkSize).ToList();
         var requested = work.Count;
 
@@ -1005,13 +1005,13 @@ public sealed partial class CollectionRunner(
         return (work, requested);
     }
 
-    /// <summary>Ріже інтервал на шматки не довші за <paramref name="size"/>; <c>null</c> — інтервал цілком.</summary>
-    /// <param name="interval">Інтервал.</param>
-    /// <param name="size">Довжина шматка.</param>
-    /// <returns>Шматки за зростанням часу, без проміжків і перекриттів.</returns>
+    /// <summary>Cuts an interval into chunks no longer than <paramref name="size"/>; <c>null</c> - the whole interval.</summary>
+    /// <param name="interval">Interval.</param>
+    /// <param name="size">Chunk length.</param>
+    /// <returns>Chunks in increasing time order, without gaps or overlaps.</returns>
     /// <remarks>
-    /// ⚠ Межі шматків — від ПОЧАТКУ інтервалу, а не вирівняні на добу: продовження (D-462) стартує з довільної
-    /// мітки, і вирівнювання дало б перший шматок-обрізок без жодної користі.
+    /// ⚠ Chunk boundaries are from the START of the interval, not aligned to the day: a continuation (D-462) starts from an arbitrary
+    /// timestamp, and alignment would give a first stub chunk with no benefit.
     /// </remarks>
     internal static IEnumerable<TimeInterval> Chunks(TimeInterval interval, TimeSpan? size)
     {
@@ -1028,11 +1028,11 @@ public sealed partial class CollectionRunner(
         }
     }
 
-    /// <summary>Запам'ятовує мітки сторінки, якщо шматок підлягає видаленню зниклих точок (D-462).</summary>
-    /// <param name="state">Курсор атрибута в шматку.</param>
-    /// <param name="points">Сира сторінка — разом із точками, які попередня сторінка вже віддала.</param>
-    /// <param name="interval">Шматок.</param>
-    /// <param name="window">Запитаний діапазон прогону.</param>
+    /// <summary>Remembers the page timestamps if the chunk is subject to deletion of vanished points (D-462).</summary>
+    /// <param name="state">Attribute cursor in the chunk.</param>
+    /// <param name="points">Raw page - together with the points the previous page already returned.</param>
+    /// <param name="interval">Chunk.</param>
+    /// <param name="window">Requested range of the run.</param>
     private void Track(PathCursor state, IReadOnlyList<SourceDataPoint> points, TimeInterval interval, TimeInterval window)
     {
         if (!settings.DeleteMissingPoints || state.Untracked || !InWindow(interval, window))
@@ -1046,18 +1046,18 @@ public sealed partial class CollectionRunner(
         {
             state.Seen.Add(point.Timestamp);
 
-            // ⛔ Аудит 31.10 (G1): мітка ПОЗА запитаним шматком [from, to) — ознака, що джерело віддає час в іншій
-            // шкалі (RTQP без поясу, переозначений як UTC, а насправді місцевий): тоді «чого немає серед міток» —
-            // не те, чого немає в PI, і видалення стирало б незачеплену частину кожного шматка щопрогону. Саме
-            // тлумачення поясу не змінюється — лише видалення за такий шматок не ведеться.
+            // ⛔ Audit 31.10 (G1): a timestamp OUTSIDE the requested chunk [from, to) - a sign that the source returns time in a different
+            // scale (RTQP without a zone, redefined as UTC but actually local): then "what is not among the timestamps" is
+            // not what is absent in PI, and deletion would erase the untouched part of each chunk on every run. The
+            // interpretation of the zone itself does not change - only deletion for such a chunk is not performed.
             if (point.Timestamp < interval.FromUtc || point.Timestamp >= interval.ToUtc)
             {
                 state.RemovalUnsafe ??= "outOfChunk";
             }
         }
 
-        // ⚠ Запобіжник пам'яті, а не правило: шматок, у якому атрибут має понад стелю міток, видаленню не
-        // підлягає зовсім (краще зайва точка, ніж набір міток на сотні мегабайт).
+        // ⚠ A memory safeguard, not a rule: a chunk in which an attribute has more timestamps than the ceiling is not subject to deletion
+        // at all (better an extra point than a set of timestamps of hundreds of megabytes).
         if (state.Seen.Count > CollectionRunnerOptions.MaxTrackedTimestamps)
         {
             state.Seen = null;
@@ -1065,30 +1065,30 @@ public sealed partial class CollectionRunner(
         }
     }
 
-    /// <summary>Шматок лежить у ЗАПИТАНОМУ діапазоні прогону (вікні), а не в прогалині наздоганяння.</summary>
+    /// <summary>The chunk lies in the REQUESTED range of the run (the window), not in a catch-up gap.</summary>
     private static bool InWindow(TimeInterval interval, TimeInterval window)
         => interval.FromUtc >= window.FromUtc && interval.ToUtc <= window.ToUtc;
 
     /// <summary>
-    /// Видаляє сирі точки атрибута, яких джерело за ПОВНІСТЮ прочитаний шматок вікна більше не віддає (D-462).
+    /// Deletes raw points of an attribute that the source no longer returns for a FULLY read chunk of the window (D-462).
     /// </summary>
-    /// <param name="runId">Прогін.</param>
-    /// <param name="sourceEntityId">Сутність.</param>
-    /// <param name="state">Курсор атрибута: шматок дочитано, мітки — у <see cref="PathCursor.Seen"/>.</param>
-    /// <param name="interval">Шматок.</param>
-    /// <param name="window">Запитаний діапазон прогону.</param>
-    /// <param name="pausedPaths">Атрибути на паузі — їхніх точок цей прогін не писав і не видаляє.</param>
-    /// <returns>Скільки точок видалено.</returns>
+    /// <param name="runId">Run.</param>
+    /// <param name="sourceEntityId">Entity.</param>
+    /// <param name="state">Attribute cursor: the chunk is fully read, the timestamps are in <see cref="PathCursor.Seen"/>.</param>
+    /// <param name="interval">Chunk.</param>
+    /// <param name="window">Requested range of the run.</param>
+    /// <param name="pausedPaths">Attributes on pause - this run did not write their points and does not delete them.</param>
+    /// <returns>How many points were deleted.</returns>
     /// <remarks>
-    /// ⛔ Видаляється ЛИШЕ за шматок, який атрибут дочитав до кінця без жодної відмови (виклик — з гілки
-    /// «хвоста немає»: жодної помилки транспорту, відмови, часткової відмови чи обриву годинником) і лише у вікні
-    /// (запитаний діапазон). Успішна ПОРОЖНЯ відповідь — теж відповідь (рішення власника продукту, D-462):
-    /// видаляються всі наші точки шматка, а кількість видаленого — у журнал (Information), щоб мовчазний збій
-    /// архіву було видно. Помилка порожнечею не вважається ніколи — до цієї гілки вона не доходить.
+    /// ⛔ Deletion happens ONLY for a chunk that the attribute read to the end without a single failure (the call is from the
+    /// "no tail" branch: no transport error, failure, partial failure or clock cut-off) and only in the window
+    /// (the requested range). A successful EMPTY response is also a response (product owner decision, D-462):
+    /// all our points of the chunk are deleted, and the number deleted goes to the log (Information), so that a silent archive
+    /// failure would be visible. An error is never considered emptiness - it does not reach this branch.
     /// <para>
-    /// ⚠ Наслідки — тим самим шляхом, що й будь-яка зміна сирого шару: матеріалізація перерахує період (вікно
-    /// матеріалізації містить вікно збору), патчер не чіпає правок людини, закритих періодів і поданих аркушів, а
-    /// перерахунок ставить <c>ICalculationTrigger</c>, лише якщо число в комірці справді змінилося.
+    /// ⚠ The consequences go the same way as any change of the raw layer: materialization recalculates the period (the
+    /// materialization window contains the collection window), the patcher does not touch human edits, closed periods and submitted sheets, and
+    /// recalculation triggers <c>ICalculationTrigger</c> only if the number in the cell actually changed.
     /// </para>
     /// </remarks>
     private async Task<int> RemoveMissingAsync(
@@ -1109,8 +1109,8 @@ public sealed partial class CollectionRunner(
             return 0;
         }
 
-        // ⚠ Без токена прогону: видалення — одна коротка інструкція під локом таблиці, мітки вже прочитано, і
-        // обрив посеред означав би лише повтор наступного разу.
+        // ⚠ Without the run token: deletion is one short statement under a table lock, the timestamps are already read, and
+        // a cut-off in the middle would only mean a repeat next time.
         var removed = await store
             .DeleteMissingRawPointsAsync(
                 sourceEntityId, state.Path, interval.FromUtc, interval.ToUtc, seen, CancellationToken.None)
@@ -1136,11 +1136,11 @@ public sealed partial class CollectionRunner(
     private static partial void LogPointsRemoved(
         ILogger logger, long runId, int sourceEntityId, string sourcePath, int removed, DateTime fromUtc, DateTime toUtc);
 
-    /// <summary>Читає один інтервал одного атрибута, перетворюючи відмову на результат.</summary>
+    /// <summary>Reads one interval of one attribute, turning a failure into a result.</summary>
     /// <remarks>
-    /// ⚠ Виняток джерела гаситься тут і лише тут. Вище він означав би, що
-    /// недоступність AF валить усю задачу — і разом із нею інтервали, які
-    /// прочиталися.
+    /// ⚠ A source exception is extinguished here and only here. Higher up it would mean that
+    /// AF unavailability brings down the whole job - and with it the intervals that
+    /// were read.
     /// </remarks>
     private async Task<ReadOutcome> ReadAsync(
         IExternalDataSource adapter,
@@ -1159,10 +1159,10 @@ public sealed partial class CollectionRunner(
 
         try
         {
-            // ⛔ source-test-hang: драйвер ODBC (PI SQL Client) на напіввідкритому сокеті не виконує ні CommandTimeout,
-            // ні скасування токена — без WaitAsync годинник прогону (watchdog, ліміт прогону) спрацьовував би, лише коли
-            // стек TCP Windows закриє сокет (хвилини). Покинуте читання адаптер закриває сам: токен уже скасовано, і
-            // з'єднання не повертається в оренду (ConnectionSlot).
+            // ⛔ source-test-hang: the ODBC driver (PI SQL Client) on a half-open socket honors neither CommandTimeout
+            // nor token cancellation - without WaitAsync the run clock (watchdog, run limit) would fire only when
+            // the Windows TCP stack closes the socket (minutes). The adapter closes an abandoned read itself: the token is already cancelled, and
+            // the connection is not returned to the pool (ConnectionSlot).
             return new ReadOutcome(
                 await adapter.ReadAsync(request, ct).WaitAsync(ct).ConfigureAwait(false), null, null);
         }
@@ -1172,10 +1172,10 @@ public sealed partial class CollectionRunner(
         }
         catch (SourceAuthenticationException ex)
         {
-            // ⛔ Відмова в автентифікації НЕ зводиться до «джерело недоступне»
-            // (`H-20`). Саме тут її раніше й губили: гілка нижче гасила будь-який
-            // виняток у звичайний збій, після якого прогін ішов у наздоганяння
-            // і завершувався успішно.
+            // ⛔ An authentication failure is NOT reduced to "source unavailable"
+            // (`H-20`). This is exactly where it used to be lost: the branch below extinguished any
+            // exception into an ordinary failure, after which the run went to catch-up
+            // and finished successfully.
             return new ReadOutcome(null, ex.ErrorCode, ex.Message, Unauthorized: true);
         }
         catch (Exception ex)
@@ -1184,20 +1184,20 @@ public sealed partial class CollectionRunner(
         }
     }
 
-    /// <summary>Відмова адаптера — результатом читання, з класифікацією за типом винятку.</summary>
+    /// <summary>An adapter failure - as a read result, classified by exception type.</summary>
     /// <remarks>
-    /// ⛔ Виняток із кодом каталогу (<see cref="EcrException"/>,
-    /// <see cref="DomainException"/>) зберігає ВЛАСНИЙ код, ключ
-    /// (<c>Details["messageKey"]</c>) і параметри. Раніше будь-який виняток
-    /// ставав <c>ECR-INT-0503</c> з реченням адаптера: «дані джерела
-    /// нечитабельні» (<c>ECR-INT-0422</c> <c>.timestampUnreadable</c>, HSE301 A7)
-    /// видавалося за «джерело недоступне», а причина йшла українським
-    /// реченням на будь-якій мові інтерфейсу.
+    /// ⛔ An exception with a catalog code (<see cref="EcrException"/>,
+    /// <see cref="DomainException"/>) keeps its OWN code, key
+    /// (<c>Details["messageKey"]</c>) and parameters. Previously any exception
+    /// became <c>ECR-INT-0503</c> with the adapter's sentence: "source data
+    /// unreadable" (<c>ECR-INT-0422</c> <c>.timestampUnreadable</c>, HSE301 A7)
+    /// was passed off as "source unavailable", and the reason went as a Ukrainian
+    /// sentence in any UI language.
     /// <para>
-    /// Лише сирі винятки транспорту (<see cref="HttpRequestException"/>,
-    /// <c>SqlException</c>, тайм-аут тощо) — <c>ECR-INT-0503</c>, як і раніше.
-    /// Текст — без стека (ФВ-6.11): він іде в <c>itg.CollectionRun</c>, а цей
-    /// журнал видно в інтерфейсі обслуговування.
+    /// Only raw transport exceptions (<see cref="HttpRequestException"/>,
+    /// <c>SqlException</c>, timeout, etc.) are <c>ECR-INT-0503</c>, as before.
+    /// The text is without a stack (FV-6.11): it goes to <c>itg.CollectionRun</c>, and this
+    /// log is visible in the maintenance interface.
     /// </para>
     /// </remarks>
     private ReadOutcome Refused(Exception ex) => ex switch
@@ -1211,15 +1211,15 @@ public sealed partial class CollectionRunner(
     };
 
     /// <summary>
-    /// Сирий виняток транспорту: <see cref="ReadOutcome.Message"/> лишається англійським текстом для журналу, а причина
-    /// для читача — КЛЮЧ каталогу (b29, adapters-language): раніше цей текст їхав у <c>jobs.collectionSourceError</c>
-    /// параметром <c>detail</c> як є, тобто англійською в російському чи казахському інтерфейсі.
+    /// A raw transport exception: <see cref="ReadOutcome.Message"/> stays English text for the log, and the reason
+    /// for the reader is a catalog KEY (b29, adapters-language): previously this text went into <c>jobs.collectionSourceError</c>
+    /// as the <c>detail</c> parameter as is, i.e. in English in a Russian or Kazakh interface.
     /// </summary>
     private ReadOutcome UnexpectedSourceOutcome(Exception ex)
     {
         var message = UnexpectedSourceFailure(ex, out var correlationId);
 
-        // Власний виняток продукту (без коду каталогу) несе власний текст розробника — він іде як є (`SourceDetail`).
+        // The product's own exception (without a catalog code) carries the developer's own text - it goes as is (`SourceDetail`).
         JobProgressMessageEnvelope? reason = ex switch
         {
             HttpRequestException { StatusCode: { } status }
@@ -1234,8 +1234,8 @@ public sealed partial class CollectionRunner(
     }
 
     /// <summary>
-    /// Правило, що зупинило прогін: з ключем каталогу в <c>Details</c> — вкладена причина мовою читача
-    /// (<c>jobs.collectionRuleFailedKeyed</c>); без ключа — речення винятку як є (<c>jobs.collectionRuleFailed</c>, старі рядки).
+    /// A rule that stopped the run: with a catalog key in <c>Details</c> - a nested reason in the reader's language
+    /// (<c>jobs.collectionRuleFailedKeyed</c>); without a key - the exception sentence as is (<c>jobs.collectionRuleFailed</c>, old rows).
     /// </summary>
     private static JobProgressMessageEnvelope RuleFailedReason(BusinessRuleException ex)
         => ex.Details?.GetValueOrDefault("messageKey") is string { Length: > 0 }
@@ -1243,8 +1243,8 @@ public sealed partial class CollectionRunner(
             : Reason("jobs.collectionRuleFailed", ("code", ex.ErrorCode), ("error", Trim(ex.Message)));
 
     /// <summary>
-    /// Причина збою прогону: власний виняток — його текст (<paramref name="ownKey"/>, параметр <c>error</c>); решта —
-    /// ключ <paramref name="internalKey"/> із типом, кодом і номером прогону (текст винятку в журнал сервера, ФВ-6.11).
+    /// Run failure reason: the product's own exception - its text (<paramref name="ownKey"/>, parameter <c>error</c>); the rest -
+    /// key <paramref name="internalKey"/> with type, code and run number (the exception text goes to the server log, FV-6.11).
     /// </summary>
     private static JobProgressMessageEnvelope FailureReason(string ownKey, string internalKey, Exception ex, long runId)
         => SafeErrorText.IsOwn(ex)
@@ -1253,13 +1253,13 @@ public sealed partial class CollectionRunner(
                 internalKey, ("type", ex.GetType().Name), ("code", SafeErrorText.CodeOf(ex)),
                 ("run", runId.ToString(CultureInfo.InvariantCulture)));
 
-    /// <summary>Текст відмови сирого винятку транспорту — без його <c>Message</c>.</summary>
+    /// <summary>Failure text of a raw transport exception - without its <c>Message</c>.</summary>
     /// <remarks>
-    /// ⛔ SEC (TIER2): <c>Message</c> винятку транспорту (<c>HttpRequestException</c>,
-    /// <c>SqlException</c>, <c>SocketException</c>) називає хост, порт, URL, сервер; він
-    /// лягав у <c>itg.CollectionRun.ErrorMessage</c>, прогрес і далі до клієнта та
-    /// сповіщень. Тепер: код відповіді HTTP (якщо є) або код каталогу плюс кореляція;
-    /// повний виняток — у журналі сервера за тією ж кореляцією.
+    /// ⛔ SEC (TIER2): the <c>Message</c> of a transport exception (<c>HttpRequestException</c>,
+    /// <c>SqlException</c>, <c>SocketException</c>) names the host, port, URL, server; it
+    /// landed in <c>itg.CollectionRun.ErrorMessage</c>, progress and further to the client and
+    /// notifications. Now: the HTTP response code (if any) or the catalog code plus a correlation;
+    /// the full exception is in the server log under the same correlation.
     /// </remarks>
     private string UnexpectedSourceFailure(Exception ex, out string correlationId)
     {
@@ -1276,7 +1276,7 @@ public sealed partial class CollectionRunner(
         Message = "CollectionRunner: джерело відмовило несподіваним винятком; кореляція {CorrelationId}.")]
     private static partial void LogSourceReadFailed(ILogger logger, string correlationId, Exception exception);
 
-    /// <summary>Код каталогу помилок: <c>ECR-&lt;ОБЛАСТЬ&gt;-&lt;NNNN&gt;</c>.</summary>
+    /// <summary>Error catalog code: <c>ECR-&lt;AREA&gt;-&lt;NNNN&gt;</c>.</summary>
     private static bool IsCatalogCode(string? code)
         => code is not null && CatalogCode().IsMatch(code);
 
@@ -1284,11 +1284,11 @@ public sealed partial class CollectionRunner(
     private static partial System.Text.RegularExpressions.Regex CatalogCode();
 
     /// <summary>
-    /// Причина відмови з кодом каталогу: ключ адаптера й підстановки; без ключа — речення як є.
+    /// Failure reason with a catalog code: the adapter's key and substitutions; without a key - the sentence as is.
     /// </summary>
     /// <remarks>
-    /// ⚠ Параметри — рядками, кожен не довший за <see cref="MaxParamLength"/>:
-    /// причина лягає і в <c>ErrorMessage</c> прогону, і в <c>Details</c> події
+    /// ⚠ Parameters are strings, each no longer than <see cref="MaxParamLength"/>:
+    /// the reason goes both into the run's <c>ErrorMessage</c> and the event's <c>Details</c>
     /// (<c>nvarchar(1000)</c>).
     /// </remarks>
     private static JobProgressMessageEnvelope? CodedReason(IReadOnlyDictionary<string, object?>? details, string message)
@@ -1309,16 +1309,16 @@ public sealed partial class CollectionRunner(
         return new JobProgressMessageEnvelope(key, parameters.Count == 0 ? null : parameters);
     }
 
-    /// <summary>Стеля одного параметра причини від адаптера.</summary>
+    /// <summary>Ceiling of one failure reason parameter from the adapter.</summary>
     private const int MaxParamLength = 200;
 
     /// <summary>
-    /// Відмова ДАНИХ, а не джерела: код каталогу, що не є ні недоступністю
-    /// (<c>0503</c>), ні автентифікацією (<c>0502</c>), і власна причина-ключ.
+    /// A DATA failure, not a source failure: a catalog code that is neither unavailability
+    /// (<c>0503</c>) nor authentication (<c>0502</c>), and its own reason key.
     /// </summary>
     /// <remarks>
-    /// ⚠ Недоступне джерело — затримка (ФВ-11.3), вона минає сама й подією в
-    /// журналі покриття не є; нечитабельні дані самі не минуть.
+    /// ⚠ An unavailable source is a delay (FV-11.3), it passes by itself and is not an event in
+    /// the coverage log; unreadable data will not pass by itself.
     /// </remarks>
     private static bool IsDataRefusal(ReadOutcome outcome)
         => outcome is { Collected: null, Unauthorized: false, Reason: not null, ErrorCode: { } code }
@@ -1326,14 +1326,14 @@ public sealed partial class CollectionRunner(
            && code != AuthenticationRefused;
 
     /// <summary>
-    /// Перевіряє одиниці й зберігає точки. Мапінг, чия одиниця змінилася,
-    /// стає на паузу з позначкою, а його точки не пишуться (ФВ-16.9).
+    /// Checks units and saves points. A mapping whose unit changed
+    /// is paused with a mark, and its points are not written (FV-16.9).
     /// </summary>
     /// <remarks>
-    /// ⛔ Зупиняється МАПІНГ, а не прогін: раніше `ECR-INT-0422` валив увесь
-    /// збір сутності, і атрибути з правильною одиницею теж лишалися без даних.
-    /// Мовчазної конверсії як не було, так і немає — жодна точка зміненого
-    /// атрибута не пишеться, доки людина не вирішить.
+    /// ⛔ The MAPPING stops, not the run: previously `ECR-INT-0422` brought down the entire
+    /// entity collection, and attributes with the correct unit were left without data too.
+    /// There was no silent conversion before and there is none now - no point of a changed
+    /// attribute is written until a person decides.
     /// </remarks>
     private async Task<SaveOutcome> SaveAsync(
         long runId,
@@ -1364,8 +1364,8 @@ public sealed partial class CollectionRunner(
             }
 
             var actualCode = point.SourceUnitSymbol!;
-            // ⛔ Z2-02: символ PI (`Sm3/d`) → одиниця довідника тим самим правилом, що й перевірка вище: інакше пауза
-            // не знала б нової одиниці, і прийняти її без вибору вручну було б неможливо (`pendingUnitNotInCatalog`).
+            // ⛔ Z2-02: PI symbol (`Sm3/d`) → catalog unit by the same rule as the check above: otherwise the pause
+            // would not know the new unit, and accepting it without a manual choice would be impossible (`pendingUnitNotInCatalog`).
             int? actualId = BoundaryUnitConversion.ResolveSourceSymbol(actualCode, units)?.Id;
 
             await store
@@ -1388,19 +1388,19 @@ public sealed partial class CollectionRunner(
             ? 0
             : await store.UpsertRawPointsAsync(runId, sourceEntityId, accepted, ct).ConfigureAwait(false);
 
-        // Мітка — з того, що пішло в сховище; без записаного матеріалізувати нема чого.
+        // The timestamp comes from what went to the storage; if nothing was written there is nothing to materialize.
         return new SaveOutcome(written, unitChange, written > 0 ? accepted.Min(p => p.Timestamp) : null);
     }
 
     /// <summary>
-    /// Точки сторінки без тих, що попередня сторінка вже віддала (межа ≥).
+    /// Page points without those the previous page already returned (bound ≥).
     /// </summary>
-    /// <param name="points">Сторінка в порядку джерела.</param>
-    /// <param name="carried">Скільки точок з кожною міткою ≥ курсора вже прочитано.</param>
+    /// <param name="points">Page in source order.</param>
+    /// <param name="carried">How many points with each timestamp ≥ cursor have already been read.</param>
     /// <remarks>
-    /// ⚠ Відкидається рівно стільки перших точок із міткою, скільки їх уже
-    /// прочитано, — не «всі з цією міткою»: точки з однаковою міткою, що не
-    /// влізли в попередній батч, ідуть після прочитаних і мають лишитися.
+    /// ⚠ Exactly as many first points with the timestamp are discarded as have already been
+    /// read - not "all with this timestamp": points with an identical timestamp that did not
+    /// fit in the previous batch come after those read and must stay.
     /// </remarks>
     private static IReadOnlyList<SourceDataPoint> Fresh(
         IReadOnlyList<SourceDataPoint> points, Dictionary<DateTime, int> carried)
@@ -1427,10 +1427,10 @@ public sealed partial class CollectionRunner(
         return fresh;
     }
 
-    /// <summary>Скільки точок із кожною міткою ≥ <paramref name="cursor"/> є на сторінці.</summary>
+    /// <summary>How many points with each timestamp ≥ <paramref name="cursor"/> are on the page.</summary>
     /// <remarks>
-    /// Рахується за СИРОЮ сторінкою, разом із відкинутими дублями: вони теж
-    /// лежать у ≥ курсора і наступна сторінка поверне їх знову.
+    /// Counted over the RAW page, including discarded duplicates: they too
+    /// lie at ≥ cursor and the next page will return them again.
     /// </remarks>
     private static Dictionary<DateTime, int> Carried(IReadOnlyList<SourceDataPoint> points, DateTime cursor)
     {
@@ -1449,30 +1449,30 @@ public sealed partial class CollectionRunner(
 
     private static DateTime Min(DateTime a, DateTime b) => a < b ? a : b;
 
-    /// <summary>Підсумок збереження батча.</summary>
-    /// <param name="Written">Скільки точок записано.</param>
-    /// <param name="UnitChange">Причина-конверт про зміну одиниці; <c>null</c> — не було.</param>
-    /// <param name="Earliest">Найраніша мітка записаних точок; <c>null</c> — нічого не записано.</param>
+    /// <summary>Batch save result.</summary>
+    /// <param name="Written">How many points were written.</param>
+    /// <param name="UnitChange">Envelope reason for a unit change; <c>null</c> - there was none.</param>
+    /// <param name="Earliest">Earliest timestamp of the written points; <c>null</c> - nothing was written.</param>
     private sealed record SaveOutcome(int Written, JobProgressMessageEnvelope? UnitChange, DateTime? Earliest);
 
-    /// <summary>Атрибути, які читаємо для сутності.</summary>
+    /// <summary>Attributes we read for the entity.</summary>
     /// <remarks>
-    /// Мапінги полів задають, ЩО саме читати. Якщо їх немає, читається сама
-    /// сутність — це нормальний випадок для одноатрибутного тега.
+    /// Field mappings define WHAT to read. If there are none, the entity
+    /// itself is read - this is the normal case for a single-attribute tag.
     /// <para>
-    /// ⛔ FEATURE-PI-DATA-FLOW §2.9: сутність, збережена пласким каталогом, має код <c>0001|Name_En</c> і шлях
-    /// <c>0001</c> (ім'я елемента) — шлях давав пару (0001, 0001) → 0 точок. Шлях без <c>|</c>, що є префіксом
-    /// коду до <c>|</c>, — це шлях елемента, а адреса атрибута — код.
+    /// ⛔ FEATURE-PI-DATA-FLOW §2.9: an entity saved by the flat catalog has code <c>0001|Name_En</c> and path
+    /// <c>0001</c> (the element name) - the path gave the pair (0001, 0001) → 0 points. A path without <c>|</c> that is a prefix of
+    /// the code before <c>|</c> is an element path, and the attribute address is the code.
     /// </para>
     /// <para>
-    /// PI-FLOW-C: види, що не є атрибутами (шаблон елементів, вʼюха, шаблон подій, атрибут шаблону подій), БЕЗ
-    /// мапінгів точками не збираються — порожньо. ⛔ Огляд #1092: мапінги — першими і за будь-якого виду: задача
-    /// збору запускає цей прогін для шаблону подій саме тоді, коли мапінги Є, і вид перед ними губив точки мовчки.
+    /// PI-FLOW-C: kinds that are not attributes (element template, view, event template, event template attribute) WITHOUT
+    /// mappings are not collected as points - empty. ⛔ Review #1092: mappings first and for any kind: the collection
+    /// job launches this run for an event template exactly when mappings EXIST, and the kind ahead of them lost points silently.
     /// </para>
     /// <para>
-    /// ⛔ Огляд #1092: шлях, що починається з <c>?</c>, — навігаційний токен каталогу (<c>?element=ID</c>,
-    /// <c>?template=…</c>; <c>?</c> заборонений в іменах AF), а не адреса: його немає (рядки, збережені до
-    /// виправлення клієнта, читаються за кодом — для елемента це його ім'я).
+    /// ⛔ Review #1092: a path that starts with <c>?</c> is a catalog navigation token (<c>?element=ID</c>,
+    /// <c>?template=...</c>; <c>?</c> is forbidden in AF names), not an address: it does not exist (rows saved before the
+    /// client fix are read by code - for an element it is its name).
     /// </para>
     /// </remarks>
     internal static List<string> Paths(SourceEntity entity, IReadOnlyList<EntityFieldMap> maps)
@@ -1501,36 +1501,36 @@ public sealed partial class CollectionRunner(
     }
 
     /// <summary>
-    /// <see cref="Paths"/> + PI-FLOW-C (DESIGN §1a): атрибут шаблону без мапінгів (<c>шаблон|атрибут</c>) адаптер
-    /// розгортає на <c>елемент|атрибут</c> кожного елемента шаблону; сирі ключі — <c>елемент|атрибут</c>.
+    /// <see cref="Paths"/> + PI-FLOW-C (DESIGN §1a): a template attribute without mappings (<c>template|attribute</c>) is expanded by the adapter
+    /// to <c>element|attribute</c> of each template element; raw keys are <c>element|attribute</c>.
     /// </summary>
     internal static async Task<List<string>> PathsAsync(
         IExternalDataSource adapter, SourceEntity entity, IReadOnlyList<EntityFieldMap> maps, CancellationToken ct)
         => (await AddressesAsync(adapter, entity, maps, ct).ConfigureAwait(false)).Paths;
 
     /// <summary>
-    /// ✎ all1217-pi-data-flow: адреси збору + ID елемента AF кожної адреси (де відомий). Імена елементів AF НЕ унікальні
-    /// (живе джерело: два «1300-EDV-001» у різних гілках) — адаптер читає за ID, коли він є
-    /// (<see cref="CollectionRequest.ElementId"/>); ім'я в адресі лишається для показу й природного ключа точки.
+    /// ✎ all1217-pi-data-flow: collection addresses + the AF element ID of each address (where known). AF element names are NOT unique
+    /// (live source: two "1300-EDV-001" in different branches) - the adapter reads by ID when it is present
+    /// (<see cref="CollectionRequest.ElementId"/>); the name in the address stays for display and the point's natural key.
     /// </summary>
     /// <remarks>
     /// <list type="bullet">
-    /// <item>елемент / атрибут елемента з <see cref="SourceElementIdState.Resolved"/> — ID сутності для кожної адреси, чий
-    /// елемент — <see cref="SourceEntity.ElementName"/>;</item>
-    /// <item><see cref="SourceElementIdState.Ambiguous"/> — відмова <c>ECR-INT-0422</c> (<c>elementAmbiguous</c>): система не
-    /// вгадує, котрий із однойменних елементів мався на увазі; адміністратор обирає в переліку звірки;</item>
-    /// <item>атрибут шаблону — розгортання з ID кожного елемента; однойменні елементи шаблону отримують різні адреси
-    /// <c>ім'я{ID}|атрибут</c> (<c>{}</c> заборонені в іменах AF — збігу зі справжнім ім'ям немає), а не зливаються в одну.</item>
+    /// <item>element / element attribute with <see cref="SourceElementIdState.Resolved"/> - the entity ID for each address whose
+    /// element is <see cref="SourceEntity.ElementName"/>;</item>
+    /// <item><see cref="SourceElementIdState.Ambiguous"/> - refusal <c>ECR-INT-0422</c> (<c>elementAmbiguous</c>): the system does not
+    /// guess which of the same-named elements was meant; the administrator chooses in the reconciliation list;</item>
+    /// <item>template attribute - expansion with the ID of each element; same-named template elements get different addresses
+    /// <c>name{ID}|attribute</c> (<c>{}</c> are forbidden in AF names - there is no clash with a real name), rather than being merged into one.</item>
     /// </list>
     /// </remarks>
-    /// <param name="adapter">Адаптер джерела.</param>
-    /// <param name="entity">Сутність збору.</param>
-    /// <param name="maps">Мапінги сутності.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="adapter">Source adapter.</param>
+    /// <param name="entity">Collection entity.</param>
+    /// <param name="maps">Entity mappings.</param>
+    /// <param name="ct">Cancellation.</param>
     /// <param name="keyStore">
-    /// ✎ огляд L #1312 MED-2: пам'ять виданих адрес; <c>null</c> — без пам'яті (однойменні — усі <c>ім'я{ID}</c>).
+    /// ✎ review L #1312 MED-2: memory of issued addresses; <c>null</c> - no memory (same-named ones are all <c>name{ID}</c>).
     /// </param>
-    /// <param name="sourceEntityId">Сутність, чиї адреси памʼятаються.</param>
+    /// <param name="sourceEntityId">Entity whose addresses are remembered.</param>
     internal static async Task<(List<string> Paths, IReadOnlyDictionary<string, string> ElementIds)> AddressesAsync(
         IExternalDataSource adapter, SourceEntity entity, IReadOnlyList<EntityFieldMap> maps, CancellationToken ct,
         ISourceElementKeyStore? keyStore = null, int sourceEntityId = 0)
@@ -1564,8 +1564,8 @@ public sealed partial class CollectionRunner(
             return (paths, ids);
         }
 
-        // ✎ огляд L #1312 MED-2: видані адреси (адреса → ID елемента) — ключ точки не переїжджає, коли в AF зʼявляється
-        // однойменний елемент; нові видачі запамʼятовуються до читання значень.
+        // ✎ review L #1312 MED-2: issued addresses (address → element ID) - the point key does not move when a same-named
+        // element appears in AF; new issues are remembered before reading values.
         IReadOnlyDictionary<string, string> owners = keyStore is null
             ? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
             : await keyStore.GetElementKeysAsync(sourceEntityId, ct).ConfigureAwait(false);
@@ -1604,13 +1604,13 @@ public sealed partial class CollectionRunner(
         return (expanded, ids);
     }
 
-    /// <summary>Ключ відмови: ім'я елемента неоднозначне (<see cref="SourceElementIdState.Ambiguous"/>).</summary>
+    /// <summary>Failure key: the element name is ambiguous (<see cref="SourceElementIdState.Ambiguous"/>).</summary>
     public const string ElementAmbiguousKey = "err.ECR-INT-0422.elementAmbiguous";
 
-    /// <summary>Елемент адреси <c>елемент|атрибут</c> (або вся адреса без <c>|</c>).</summary>
+    /// <summary>Element of the address <c>element|attribute</c> (or the whole address without <c>|</c>).</summary>
     /// <remarks>
-    /// ✎ огляд L #1312 MED-2 (аудит споживачів): суфікс <c>{ID}</c> тут НАВМИСНО не зрізається — адреса <c>ім'я{ID}|атрибут</c>
-    /// несе власний ID (<c>PiSqlClientElementIds.RequestElementId</c>), і ID сутності не має його перекрити. Читання імені —
+    /// ✎ review L #1312 MED-2 (consumer audit): the <c>{ID}</c> suffix is DELIBERATELY not trimmed here - the address <c>name{ID}|attribute</c>
+    /// carries its own ID (<c>PiSqlClientElementIds.RequestElementId</c>), and the entity ID must not override it. Reading the name -
     /// <c>PiSqlClientDataSource.Split</c> / <c>ElementNameOf</c>.
     /// </remarks>
     private static string ElementOf(string path)
@@ -1622,11 +1622,11 @@ public sealed partial class CollectionRunner(
     private static int Percent(int done, int total)
         => total <= 0 ? 100 : Math.Clamp(done * 100 / total, 0, 99);
 
-    /// <summary>Джерело недоступне з однієї з трьох причин — кожна свій <c>messageKey</c>.</summary>
-    /// <param name="message">Запасне речення сервера (журнал; резолвер підміняє його клієнту).</param>
-    /// <param name="sourceEntityId">Сутність джерела, що запустила прогін.</param>
-    /// <param name="messageKey">Ключ каталогу — той самий факт незалежно від того, ЩО саме недоступне.</param>
-    /// <param name="extra">Додаткова підстановка (`dataSourceId`/`transport`) — сирим рядком.</param>
+    /// <summary>The source is unavailable for one of three reasons - each with its own <c>messageKey</c>.</summary>
+    /// <param name="message">Fallback server sentence (log; the resolver replaces it for the client).</param>
+    /// <param name="sourceEntityId">Source entity that started the run.</param>
+    /// <param name="messageKey">Catalog key - the same fact regardless of WHAT exactly is unavailable.</param>
+    /// <param name="extra">Additional substitution (`dataSourceId`/`transport`) - as a raw string.</param>
     private static BusinessRuleException Unavailable(
         string message, int sourceEntityId, string messageKey, (string Key, string Value)? extra = null)
     {
@@ -1644,23 +1644,23 @@ public sealed partial class CollectionRunner(
         return new(SourceUnavailable, message, details);
     }
 
-    /// <summary>Результат однієї спроби читання.</summary>
-    /// <param name="Collected">Прочитане; <c>null</c> — джерело відмовило.</param>
-    /// <param name="ErrorCode">Код відмови; <c>null</c> — відмови не було.</param>
-    /// <param name="Message">Текст відмови — без стека (ФВ-6.11).</param>
+    /// <summary>Result of one read attempt.</summary>
+    /// <param name="Collected">What was read; <c>null</c> - the source refused.</param>
+    /// <param name="ErrorCode">Failure code; <c>null</c> - there was no failure.</param>
+    /// <param name="Message">Failure text - without a stack (FV-6.11).</param>
     /// <param name="Unauthorized">
-    /// <c>true</c> — джерело відмовило в автентифікації (<c>H-20</c>): такий
-    /// збій не йде в наздоганяння і не повторюється.
+    /// <c>true</c> - the source refused authentication (<c>H-20</c>): such a
+    /// failure does not go to catch-up and is not retried.
     /// </param>
     /// <param name="Reason">
-    /// Причина відмови з кодом каталогу — ключ і параметри адаптера
-    /// (<see cref="CodedReason"/>); <c>null</c> — сирий виняток або відмови не було.
+    /// Failure reason with a catalog code - the adapter's key and parameters
+    /// (<see cref="CodedReason"/>); <c>null</c> - a raw exception or there was no failure.
     /// </param>
     /// <remarks>
-    /// ⚠ Поле зветься <c>Collected</c>, а не <c>Result</c>, свідомо:
-    /// архітектурне правило 5 забороняє блокувальні <c>.Result</c> і шукає їх
-    /// текстом. Властивість із такою назвою робила б правило шумним — а
-    /// правило, яке звикли гасити винятками, перестає ловити справжні випадки.
+    /// ⚠ The field is called <c>Collected</c>, not <c>Result</c>, deliberately:
+    /// architecture rule 5 forbids blocking <c>.Result</c> and searches for it
+    /// by text. A property with that name would make the rule noisy - and
+    /// a rule that people are used to silencing with exceptions stops catching real cases.
     /// </remarks>
     private sealed record ReadOutcome(
         CollectionResult? Collected,

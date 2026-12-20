@@ -5,23 +5,23 @@ using Ecr.Application.Integration;
 namespace Ecr.Adapters.PiAf;
 
 /// <summary>
-/// Перевірка IP у МОМЕНТ підключення (захист від DNS-rebinding): ім'я хоста
-/// може вказувати на дозволену адресу під час збереження джерела, а потім —
-/// на loopback/link-local/metadata. Блок-лист застосовується до кожної
-/// розв'язаної A/AAAA-адреси, яку справді використає сокет.
+/// IP check at CONNECT time (protection against DNS rebinding): a host name
+/// may point to an allowed address when the source is saved, and later -
+/// to loopback/link-local/metadata. The block list is applied to each
+/// resolved A/AAAA address that the socket will actually use.
 /// </summary>
 /// <remarks>
-/// Підміняється лише сокет: URL, заголовок <c>Host</c> і SPN для
-/// Kerberos/NTLM лишаються за іменем хоста з адреси (SocketsHttpHandler бере їх
-/// з URI, а не з кінцевої точки сокета). Приватні IP для DNS-імен дозволені
-/// (корпоративний AF-сервер), лише блок-лист. Ліміт: запит через системний
-/// проксі перевіряє адресу проксі, а не кінцевого хоста.
+/// Only the socket is replaced: the URL, the <c>Host</c> header and the SPN for
+/// Kerberos/NTLM stay with the host name from the address (SocketsHttpHandler takes them
+/// from the URI, not from the socket endpoint). Private IPs for DNS names are allowed
+/// (corporate AF server), only the block list applies. Limitation: a request through the system
+/// proxy checks the proxy address, not the final host.
 /// </remarks>
 public static class GuardedSocketConnect
 {
     /// <summary>
-    /// Перевіряє розв'язані адреси: порожній набір чи заборона за <see cref="DataSourceEndpointPolicy.IsResolvedNameForbidden"/>
-    /// — відмова; повертає лише кандидатів для сокета (без зонованих fe80).
+    /// Checks resolved addresses: an empty set or a prohibition per <see cref="DataSourceEndpointPolicy.IsResolvedNameForbidden"/>
+    /// is a rejection; returns only candidates for the socket (without zoned fe80).
     /// </summary>
     public static IReadOnlyList<IPAddress> Validate(string host, IReadOnlyList<IPAddress> resolved)
     {
@@ -32,8 +32,8 @@ public static class GuardedSocketConnect
             throw new HttpRequestException($"Хост «{host}» не розв'язався в жодну адресу.");
         }
 
-        // fx-linklocal-resolve: спільне правило імені — зонована fe80 (власний інтерфейс Windows) поруч із
-        // маршрутизованими не відмовляє, але й кандидатом для сокета не стає.
+        // fx-linklocal-resolve: a shared name rule - a zoned fe80 (the Windows own interface) next to
+        // routable ones does not cause rejection, but does not become a socket candidate either.
         if (DataSourceEndpointPolicy.IsResolvedNameForbidden(resolved, ip => DataSourceEndpointPolicy.IsBlocked(ip)))
         {
             throw new HttpRequestException(
@@ -43,7 +43,7 @@ public static class GuardedSocketConnect
         return DataSourceEndpointPolicy.ConnectableAddresses(resolved);
     }
 
-    /// <summary>Колбек <see cref="SocketsHttpHandler.ConnectCallback"/> із перевіркою IP.</summary>
+    /// <summary>Callback for <see cref="SocketsHttpHandler.ConnectCallback"/> with the IP check.</summary>
     public static ValueTask<Stream> ConnectAsync(SocketsHttpConnectionContext context, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -51,7 +51,7 @@ public static class GuardedSocketConnect
         return ConnectAsync(context.DnsEndPoint.Host, context.DnsEndPoint.Port, ResolveAsync, OpenAsync, ct);
     }
 
-    /// <summary>Тестований варіант: резолвер і «відкривач» з'єднання підставляються.</summary>
+    /// <summary>Testable variant: the resolver and the connection "opener" are injected.</summary>
     public static async ValueTask<Stream> ConnectAsync(
         string host,
         int port,

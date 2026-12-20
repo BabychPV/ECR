@@ -3,30 +3,30 @@ using Ecr.Application.Ports;
 namespace Ecr.Adapters.Excel;
 
 /// <summary>
-/// Таблиця з чинною прив'язкою «рядки з дозволу» (Permits, PM-10) не приймає з книги Excel значень зіставлених колонок
-/// (ключ рядка, ліміт, довідкові).
+/// A table with an active "rows from permit" binding (Permits, PM-10) does not accept values of the mapped columns from an Excel workbook
+/// (row key, limit, reference columns).
 /// </summary>
 /// <remarks>
 /// <para>
-/// ⚠ Значення зіставлених колонок пише машина. Ліміти й довідкові колонки вже закриті рішенням доступу («лише для
-/// читання»), але ключова колонка такою бути не зобов'язана, і книга переписала б ключ рядка дозволу. Вимога захисту не
-/// має залежати від того, як налаштовано колонку.
+/// ⚠ The values of mapped columns are written by the machine. Limit and reference columns are already closed by the access decision ("read-only"),
+/// but the key column is not required to be, and the workbook would overwrite the permit row key. The protection requirement must
+/// not depend on how the column is configured.
 /// </para>
 /// <para>
-/// Нових рядків книга не створює й без дозволу (імпорт відхиляє їх <c>ECR-ROW-0404</c>), тож охоронець їх не торкається.
-/// Відмова - існуючий ключ причини <c>deny.ColumnReadOnly</c>: нових ключів каталогу немає. Решта колонок наявних рядків
-/// (факти) імпортується як завжди.
+/// The workbook does not create new rows even without a permit (the import rejects them with <c>ECR-ROW-0404</c>), so the guard does not touch them.
+/// The rejection uses the existing reason key <c>deny.ColumnReadOnly</c>: there are no new catalog keys. The remaining columns of existing rows
+/// (facts) are imported as usual.
 /// </para>
 /// </remarks>
 public static class PermitBoundImportGuard
 {
-    /// <summary>Код причини відмови - той самий, що й у рішень доступу.</summary>
+    /// <summary>Rejection reason code - the same as in access decisions.</summary>
     public const string ReasonCode = "ECR-ACCS-0403";
 
-    /// <summary>Прибирає зі змін diff значення зіставлених колонок; вони переходять у відмови.</summary>
-    /// <param name="diff">Diff таблиці.</param>
-    /// <param name="lockedColumnCodes">Коди зіставлених колонок (усі ролі).</param>
-    /// <returns>Diff без заборонених змін.</returns>
+    /// <summary>Removes values of mapped columns from the diff changes; they become rejections.</summary>
+    /// <param name="diff">Table diff.</param>
+    /// <param name="lockedColumnCodes">Codes of mapped columns (all roles).</param>
+    /// <returns>Diff without the forbidden changes.</returns>
     public static TableDiff Apply(TableDiff diff, IReadOnlySet<string> lockedColumnCodes)
     {
         ArgumentNullException.ThrowIfNull(diff);

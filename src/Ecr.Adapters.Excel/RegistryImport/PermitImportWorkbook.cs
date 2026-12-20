@@ -16,7 +16,7 @@ public sealed class PermitImportWorkbook : IPermitImportWorkbook
     /// <summary>Most columns read.</summary>
     public const int MaxColumns = 128;
 
-    /// <summary>Обраного аркуша немає серед видимих аркушів книги.</summary>
+    /// <summary>The selected sheet is not among the visible sheets of the workbook.</summary>
     public const string SheetNotInBook = "err.ECR-IMP-0422.permitImportSheetMissing";
 
     /// <inheritdoc />
@@ -39,7 +39,7 @@ public sealed class PermitImportWorkbook : IPermitImportWorkbook
                       "ECR-IMP-0422",
                       "The chosen sheet is missing in the file.",
 
-                      // AU-13 P3-3: не текст імпорту документа («перейменували після експорту») - книга дозволу довільна.
+                      // AU-13 P3-3: not the document import text ("renamed after export") - a permit workbook is arbitrary.
                       new Dictionary<string, object?> { ["messageKey"] = SheetNotInBook, ["sheet"] = sheet });
 
             var grid = new ClosedXmlImportGrid(chosen);

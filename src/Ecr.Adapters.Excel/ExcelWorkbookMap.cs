@@ -1,77 +1,77 @@
 namespace Ecr.Adapters.Excel;
 
 /// <summary>
-/// Карта книги: що де лежить у вивантаженому <c>.xlsx</c>.
+/// Workbook map: what lies where in the exported <c>.xlsx</c>.
 /// </summary>
 /// <remarks>
-/// ⚠ Пишеться в **прихований аркуш** книги при експорті і читається при
-/// імпорті. Карта називає таблиці, колонки й рядки КОДАМИ, але місце кожного
-/// з них у книзі — ПОЗИЦІЄЮ на момент експорту: Excel про карту не знає й
-/// нічого в ній не оновлює. ⛔ Y5-01 (аудит 7): тому сортування, вставка чи
-/// видалення рядка або колонки ловиться відбитками підписів рядків і
-/// заголовків колонок (<see cref="LayoutFingerprint"/>) — розбіжність стає
-/// відмовою таблиці, а не правдоподібним diff зі зсунутими значеннями.
+/// ⚠ Written to a **hidden worksheet** of the workbook at export and read at
+/// import. The map names tables, columns and rows by CODES, but the place of each
+/// of them in the workbook is a POSITION at export time: Excel does not know about the map and
+/// updates nothing in it. ⛔ Y5-01 (audit 7): therefore sorting, inserting or
+/// deleting a row or column is caught by fingerprints of row labels and
+/// column headers (<see cref="LayoutFingerprint"/>) - a mismatch becomes a
+/// table rejection, not a plausible diff with shifted values.
 /// <para>
-/// ⚠ Карта несе <see cref="PeriodKey"/>, бо порт імпорту його не приймає:
-/// <c>PreviewAsync(documentId, file, ct)</c>. Період, узятий «поточний»,
-/// клав би дані минулого місяця в поточний рівно тоді, коли звіт здають, —
-/// у перші дні наступного періоду.
+/// ⚠ The map carries <see cref="PeriodKey"/>, because the import port does not accept it:
+/// <c>PreviewAsync(documentId, file, ct)</c>. A period taken as "current"
+/// would put last month's data into the current one exactly when the report is submitted -
+/// in the first days of the next period.
 /// </para>
 /// </remarks>
-/// <param name="DocumentId">Документ, з якого вивантажено.</param>
-/// <param name="PeriodKey">Період вивантаження.</param>
-/// <param name="TemplateVersionId">Версія шаблону, за якою будувалася книга.</param>
-/// <param name="Tables">Блоки таблиць у книзі.</param>
+/// <param name="DocumentId">Document exported from.</param>
+/// <param name="PeriodKey">Export period.</param>
+/// <param name="TemplateVersionId">Template version the workbook was built from.</param>
+/// <param name="Tables">Table blocks in the workbook.</param>
 public sealed record ExcelWorkbookMap(
     long DocumentId,
     int PeriodKey,
     int TemplateVersionId,
     IReadOnlyList<ExcelTableBlock> Tables)
 {
-    /// <summary>Ім'я прихованого аркуша з картою.</summary>
+    /// <summary>Name of the hidden worksheet holding the map.</summary>
     /// <remarks>
-    /// Починається з підкреслення, щоб не збігтися з жодним кодом аркуша
-    /// шаблону: аркуш карти, перезаписаний аркушем даних, зробив би книгу
-    /// неімпортовною без жодного повідомлення.
+    /// Starts with an underscore so as not to coincide with any template sheet
+    /// code: a map sheet overwritten by a data sheet would make the workbook
+    /// non-importable without any message.
     /// </remarks>
     public const string SheetName = "_ecr";
 
     /// <summary>
-    /// Скільки символів карти лягає в одну комірку.
+    /// How many map characters fit into one cell.
     /// </summary>
     /// <remarks>
-    /// ⛔ Excel не приймає в комірку більше за 32 767 символів, і карта
-    /// реального документа цю межу переходить: дев'яносто таблиць по сорок
-    /// колонок дають сотні кілобайт JSON. До `A7-29` карта писалася ОДНИМ
-    /// значенням, тому експорт будь-якого несинтетичного документа падав —
-    /// уже після того, як книга була побудована.
+    /// ⛔ Excel does not accept more than 32 767 characters in a cell, and the map
+    /// of a real document exceeds this limit: ninety tables of forty
+    /// columns give hundreds of kilobytes of JSON. Before `A7-29` the map was written as ONE
+    /// value, so export of any non-synthetic document failed -
+    /// after the workbook had already been built.
     ///
-    /// ⚠ Межа взята з запасом: у комірку йде UTF-16, і рівно 32 767 —
-    /// це стеля, а не робоче значення.
+    /// ⚠ The limit is taken with a margin: UTF-16 goes into the cell, and exactly 32 767 is
+    /// a ceiling, not a working value.
     /// </remarks>
     public const int ChunkSize = 30_000;
 }
 
-/// <summary>Блок однієї таблиці в книзі.</summary>
-/// <param name="TableInstanceId">Екземпляр таблиці — саме в нього повертається імпорт.</param>
-/// <param name="TableDefId">Опис таблиці.</param>
-/// <param name="TableCode">Код таблиці; ним адресують формули.</param>
-/// <param name="SheetName">Аркуш книги, на якому лежить блок.</param>
-/// <param name="HeaderRow">Номер рядка заголовків.</param>
-/// <param name="Columns">Колонки блоку.</param>
-/// <param name="Rows">Рядки блоку.</param>
+/// <summary>Block of one table in the workbook.</summary>
+/// <param name="TableInstanceId">Table instance - import returns exactly to it.</param>
+/// <param name="TableDefId">Table definition.</param>
+/// <param name="TableCode">Table code; formulas address by it.</param>
+/// <param name="SheetName">Workbook sheet the block lies on.</param>
+/// <param name="HeaderRow">Header row number.</param>
+/// <param name="Columns">Block columns.</param>
+/// <param name="Rows">Block rows.</param>
 /// <param name="GroupRows">
-/// Групи заголовків колонок: скільки рядків груп лежить НАД рядком заголовків
-/// (<paramref name="HeaderRow"/> - це завжди ОСТАННІЙ рядок шапки, рядок підписів колонок; дані йдуть одразу після нього).
-/// <c>null</c> - груп немає (блок такий, як до появи груп; у карту поле не пишеться).
+/// Column header groups: how many group rows lie ABOVE the header row
+/// (<paramref name="HeaderRow"/> is always the LAST row of the header, the column label row; data follows right after it).
+/// <c>null</c> - no groups (the block is as before groups appeared; the field is not written to the map).
 /// </param>
 /// <param name="Groups">
-/// Відбиток комірок рядків груп (<see cref="LayoutFingerprint"/>): рядок за рядком згори донизу, по колонці на комірку;
-/// звіряється з книгою як заголовки колонок. <c>null</c> - груп немає.
+/// Fingerprint of the group-row cells (<see cref="LayoutFingerprint"/>): row by row top to bottom, one column per cell;
+/// checked against the workbook like column headers. <c>null</c> - no groups.
 /// </param>
 /// <param name="SheetCopyId">
-/// RS: копія аркуша, якій належить блок (<c>null</c> — оригінал). Лише для побудови формул експорту (посилання копії —
-/// на таблиці своєї копії); у карту НЕ пишеться: імпорт маршрутизує за <paramref name="TableInstanceId"/>.
+/// RS: the sheet copy the block belongs to (<c>null</c> - the original). Only for building export formulas (references of a copy point
+/// to tables of its own copy); NOT written to the map: import routes by <paramref name="TableInstanceId"/>.
 /// </param>
 public sealed record ExcelTableBlock(
     long TableInstanceId,
@@ -90,21 +90,21 @@ public sealed record ExcelTableBlock(
     [property: System.Text.Json.Serialization.JsonIgnore]
     long? SheetCopyId = null)
 {
-    /// <summary>Рядок з назвою таблиці: над групами (якщо є) і рядком заголовків.</summary>
+    /// <summary>Row with the table name: above the groups (if any) and the header row.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public int TitleRow => HeaderRow - 1 - (GroupRows ?? 0);
 }
 
-/// <summary>Колонка блоку.</summary>
-/// <param name="ColumnDefId">Опис колонки.</param>
-/// <param name="Code">Код колонки.</param>
-/// <param name="Number">Номер стовпця в книзі, з одиниці.</param>
-/// <param name="IsCalculated">Комірки колонки рахує система — правки відхиляються (<c>ECR-CELL-4221</c>).</param>
-/// <param name="LookupRegistryDefId">Довідник підстановки; <c>null</c> — не підстановка.</param>
+/// <summary>Block column.</summary>
+/// <param name="ColumnDefId">Column definition.</param>
+/// <param name="Code">Column code.</param>
+/// <param name="Number">Column number in the workbook, from one.</param>
+/// <param name="IsCalculated">The system calculates the column's cells - edits are rejected (<c>ECR-CELL-4221</c>).</param>
+/// <param name="LookupRegistryDefId">Lookup reference book; <c>null</c> - not a lookup.</param>
 /// <param name="Header">
-/// ⛔ Y5-01. Відбиток заголовка колонки на момент експорту (<see cref="LayoutFingerprint"/>):
-/// вставлена чи видалена в Excel колонка зсуває заголовки, і імпорт відмовляє таблицю,
-/// а не читає значення сусідньої колонки. <c>null</c> — книгу вивантажено до появи поля.
+/// ⛔ Y5-01. Fingerprint of the column header at export time (<see cref="LayoutFingerprint"/>):
+/// a column inserted or deleted in Excel shifts the headers, and import rejects the table
+/// instead of reading the neighbouring column's values. <c>null</c> - the workbook was exported before the field appeared.
 /// </param>
 public sealed record ExcelColumnRef(
     int ColumnDefId,
@@ -116,37 +116,37 @@ public sealed record ExcelColumnRef(
         Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     string? Header = null);
 
-/// <summary>Рядок блоку.</summary>
-/// <param name="RowKey">Ідентичність рядка в системі.</param>
-/// <param name="Number">Номер рядка в книзі, з одиниці.</param>
+/// <summary>Block row.</summary>
+/// <param name="RowKey">Row identity in the system.</param>
+/// <param name="Number">Row number in the workbook, from one.</param>
 /// <param name="Calc">
-/// Відбитки обчислюваних комірок рядка на момент експорту
-/// (<see cref="CalculatedCellFingerprint"/>); <c>null</c> — у блоці немає
-/// обчислюваних колонок або книгу вивантажено до появи поля.
+/// Fingerprints of the row's calculated cells at export time
+/// (<see cref="CalculatedCellFingerprint"/>); <c>null</c> - the block has no
+/// calculated columns or the workbook was exported before the field appeared.
 /// </param>
 /// <param name="Version">
-/// ⛔ D1-02 (HU-13 Q1, варіант A). Версія рядка (<c>rowversion</c> у Base64,
-/// як у <c>IRowStore.GetRowVersionsBatchAsync</c>) на момент ЕКСПОРТУ.
-/// Перегляд імпорту звіряє її з поточною: рядок, змінений після експорту
-/// кимось іншим, не перезаписується значенням зі старої книги мовчки, а
-/// стає відмовою-конфліктом (<see cref="ImportMessageKeys.RowChangedSinceExport"/>).
-/// <c>null</c> — книгу вивантажено до появи поля (або рядок без версії):
-/// тоді поведінка колишня, «книга проти поточного».
+/// ⛔ D1-02 (HU-13 Q1, option A). Row version (<c>rowversion</c> in Base64,
+/// as in <c>IRowStore.GetRowVersionsBatchAsync</c>) at EXPORT time.
+/// The import preview compares it with the current one: a row changed after export
+/// by someone else is not silently overwritten with a value from the old workbook, but
+/// becomes a conflict rejection (<see cref="ImportMessageKeys.RowChangedSinceExport"/>).
+/// <c>null</c> - the workbook was exported before the field appeared (or the row has no version):
+/// then the behaviour is the former one, "workbook against current".
 /// </param>
 /// <param name="Cells">
-/// ⛔ AN-118 (R1-01, HU-14 Q2). Відбитки ВВЕДЕНИХ комірок рядка на момент
-/// експорту (<see cref="EnteredCellFingerprint"/>). У рядку з конфліктом
-/// версії перезаписати можна лише комірку, яку людина в книзі змінила; та, що
-/// збігається з відбитком, — не її правка, і чуже новіше значення в ній
-/// лишається. <c>null</c> — у блоці немає введених колонок або книгу
-/// вивантажено до появи поля: тоді конфліктом стає кожна комірка «книга ≠
-/// поточне», а перегляд попереджає (<see cref="ImportMessageKeys.OutdatedWorkbook"/>).
+/// ⛔ AN-118 (R1-01, HU-14 Q2). Fingerprints of the row's ENTERED cells at
+/// export time (<see cref="EnteredCellFingerprint"/>). In a row with a version
+/// conflict only a cell the person changed in the workbook may be overwritten; one that
+/// matches the fingerprint is not their edit, and someone else's newer value in it
+/// stays. <c>null</c> - the block has no entered columns or the workbook was
+/// exported before the field appeared: then every cell "workbook ≠
+/// current" becomes a conflict, and the preview warns (<see cref="ImportMessageKeys.OutdatedWorkbook"/>).
 /// </param>
 /// <param name="Label">
-/// ⛔ Y5-01. Відбиток підпису рядка (стовпець праворуч від колонок даних) на момент
-/// експорту (<see cref="LayoutFingerprint"/>): відсортований, вставлений чи видалений у
-/// Excel рядок зсуває підписи, і імпорт відмовляє таблицю, а не кладе значення в чужий
-/// рядок. <c>null</c> — книгу вивантажено до появи поля.
+/// ⛔ Y5-01. Fingerprint of the row label (the column right of the data columns) at
+/// export time (<see cref="LayoutFingerprint"/>): a row sorted, inserted or deleted in
+/// Excel shifts the labels, and import rejects the table instead of putting values into someone else's
+/// row. <c>null</c> - the workbook was exported before the field appeared.
 /// </param>
 public sealed record ExcelRowRef(
     string RowKey,
