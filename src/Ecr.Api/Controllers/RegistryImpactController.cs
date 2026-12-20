@@ -17,8 +17,8 @@ namespace Ecr.Api.Controllers;
 public sealed class RegistryImpactController(GetRegistryImpactHandler impact, RecalculateImpactedHandler recalculate) : ControllerBase
 {
     /// <summary>
-    /// Documents of OPEN periods whose results are calculated by a methodology that reads the registry.
-    /// Rights <c>Registry.View</c> and <c>Calculation.View</c> (in the document's project).
+    /// Документи ВІДКРИТИХ періодів, чиї результати пораховано методологією, що читає довідник.
+    /// Права <c>Registry.View</c> і <c>Calculation.View</c> (у проєкті документа).
     /// </summary>
     /// <param name="code">Registry code.</param>
     /// <param name="ct">Cancellation token.</param>
@@ -31,14 +31,14 @@ public sealed class RegistryImpactController(GetRegistryImpactHandler impact, Re
         => Ok(await impact.HandleAsync(code, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Queues a recalculation of affected documents. Rights <c>Calculation.Recalculate</c> in the project
-    /// of each document and access to the registry.
+    /// Ставить перерахунок зачеплених документів у чергу. Права <c>Calculation.Recalculate</c> у проєкті
+    /// кожного документа і доступ до довідника.
     /// </summary>
     /// <param name="code">Registry code.</param>
     /// <param name="request">Documents from the <c>impact</c> list (<c>null</c> means all accessible) and a reason.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⚠ <c>202</c>: the queue calculates, not the request. One <c>jobId</c> per set; state — GET /api/v1/jobs/{jobId}.
+    /// ⚠ <c>202</c>: рахує черга, а не запит. Один <c>jobId</c> на набір; стан — GET /api/v1/jobs/{jobId}.
     /// </remarks>
     [HttpPost("{code}/recalculate-impacted")]
     [ProducesResponseType<Contracts.JobAcceptedResponse>(StatusCodes.Status202Accepted)]

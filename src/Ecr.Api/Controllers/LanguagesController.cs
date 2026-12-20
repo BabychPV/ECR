@@ -27,18 +27,18 @@ public sealed class LanguagesController(IUiStringCatalog catalog) : ControllerBa
     /// Без права: перелік мов не є таємницею, а потрібен кожному екрану, що
     /// має локалізовану назву.
     ///
-    /// ⛔ ✎ 2026-09-19 (<c>BE-07</c>): the sentence "it is not returned anonymously either -
-    /// the sign-in page picks the language from the browser and the saved choice, it does not
-    /// need the registry" is NO LONGER VALID and is therefore removed rather than left next to the new
-    /// truth. The sign-in screen mockup gives a language choice as an explicit switch, not only
-    /// guessing from the browser, and the anonymous list for it is returned by
+    /// ⛔ ✎ 2026-09-19 (<c>BE-07</c>): речення «анонімно теж не віддається —
+    /// сторінка входу обирає мову з браузера і збереженого вибору, реєстр їй не
+    /// потрібен» БІЛЬШЕ НЕ ЧИННЕ і тому прибране, а не лишене поруч із новою
+    /// правдою. Макет екрана входу дає вибір мови явним перемикачем, а не лише
+    /// вгадуванням із браузера, і перелік для нього віддає анонімний
     /// <c>GET /api/v1/public/bootstrap</c> (<see cref="PublicController"/>).
     /// ЦЕЙ маршрут лишається закритим: він обслуговує редактор перекладів і
     /// поля локалізованих назв, тобто вже автентифіковані екрани, і відкривати
     /// його заради екрана входу не було потреби.
     ///
-    /// ✎ AN-40 / L9-13: each language carries <c>hasTranslations</c> - the language switcher in the user menu no longer pulls
-    /// the full catalogs of all languages to decide which to show.
+    /// ✎ AN-40 / L9-13: кожна мова несе <c>hasTranslations</c> — перемикач мови в меню користувача більше не тягне
+    /// повні каталоги всіх мов, щоб вирішити, які показувати.
     /// </remarks>
     /// <param name="ct">Токен скасування.</param>
     [HttpGet]

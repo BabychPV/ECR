@@ -29,7 +29,7 @@ public sealed class SystemHealthController(
     IAuthenticationSchemeProvider schemes) : ControllerBase
 {
     /// <summary>
-    /// Version, start time, environment, notification transport, log folder. Right <c>System.ViewHealth</c>.
+    /// Версія, час старту, середовище, транспорт сповіщень, тека журналу. Право <c>System.ViewHealth</c>.
     /// </summary>
     /// <param name="ct">Токен скасування.</param>
     [HttpGet("facts")]
@@ -59,11 +59,11 @@ public sealed class SystemHealthController(
     }
 
     /// <summary>
-    /// Ready-made command for the DBA to create the next partitions. Right <c>System.ViewHealth</c>.
+    /// Готова команда для DBA на створення наступних партицій. Право <c>System.ViewHealth</c>.
     /// </summary>
     /// <param name="ct">Токен скасування.</param>
     /// <remarks>
-    /// ⛔ TEXT only (<c>D15-12</c>): the application does not execute DDL (<c>D-66</c>).
+    /// ⛔ Лише ТЕКСТ (<c>D15-12</c>): застосунок не виконує DDL (<c>D-66</c>).
     /// </remarks>
     [HttpGet("partitions/script")]
     [Produces("text/plain")]
@@ -84,8 +84,8 @@ public sealed class SystemHealthController(
         => Ok(await orphans.HandleAsync(ct).ConfigureAwait(false));
 
     /// <summary>
-    /// ✎ access-gaps AC-19: rebind all such transfers (in batches of up to 200) to the document owners; a disabled owner —
-    /// skipped. Right <c>Document.AdministerAll</c>; each is an audit event <c>EditAssignmentIssuerReassigned</c>.
+    /// ✎ access-gaps AC-19: переприв'язати всі такі передачі (порцією до 200) до власників документів; вимкнений власник —
+    /// пропуск. Право <c>Document.AdministerAll</c>; кожна — подія аудиту <c>EditAssignmentIssuerReassigned</c>.
     /// </summary>
     /// <param name="ct">Токен скасування.</param>
     [HttpPost("orphaned-edit-assignments/reassign")]

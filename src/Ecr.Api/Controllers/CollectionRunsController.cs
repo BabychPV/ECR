@@ -55,12 +55,12 @@ public sealed class CollectionRunsController(
         => Ok(await get.HandleAsync(id, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Coverage log events: skipping a closed period, conflict with a manual
-    /// value, point ceiling (INT-3.3, <c>D-118</c>). Newest first.
+    /// Події журналу покриття: пропуск закритого періоду, конфлікт із ручним
+    /// значенням, стеля точок (ІНТ-3.3, <c>D-118</c>). Новіші першими.
     /// </summary>
     /// <remarks>
-    /// ⚠ A literal segment, not <c>{id}</c>: the <c>{id:long}</c> constraint in the
-    /// run detail keeps these two routes from matching each other.
+    /// ⚠ Літеральний сегмент, а не <c>{id}</c>: обмеження <c>{id:long}</c> у
+    /// деталі прогону не дає цим двом маршрутам збігтися.
     /// </remarks>
     /// <param name="dataSource">Only events of this connection's entities.</param>
     /// <param name="entity">Only events of this collection entity.</param>

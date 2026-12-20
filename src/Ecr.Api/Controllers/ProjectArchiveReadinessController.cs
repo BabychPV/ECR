@@ -43,9 +43,9 @@ public sealed class ProjectArchiveReadinessController(ArchiveReadinessHandlers h
 
     /// <summary>«Не подається»: знімає аркуш (чи весь документ) з очікування за період (чи весь рік) з причиною.</summary>
     /// <remarks>
-    /// <c>409 ECR-PRD-0409</c>: <c>waiverSubmittedOrApproved</c> (the scope includes a submitted or approved one),
-    /// <c>waiverExists</c>, <c>projectArchivedWaiver</c>; <c>422</c>: reason empty or too long, period not from the project,
-    /// nothing to take off; <c>404</c> — the document (composition row) is not in the project or is invisible.
+    /// <c>409 ECR-PRD-0409</c>: <c>waiverSubmittedOrApproved</c> (серед охоплених є поданий чи погоджений),
+    /// <c>waiverExists</c>, <c>projectArchivedWaiver</c>; <c>422</c>: причина порожня чи задовга, період не з проєкту,
+    /// нічого знімати; <c>404</c> — документа (рядка складу) немає в проєкті або він невидимий.
     /// </remarks>
     /// <param name="projectId">Project.</param>
     /// <param name="request">Target and reason.</param>

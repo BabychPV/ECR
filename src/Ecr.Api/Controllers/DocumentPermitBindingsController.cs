@@ -25,9 +25,9 @@ public sealed class DocumentPermitBindingsController(
     /// <param name="periodKey">Document period <c>YYYYMM</c>.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⚠ The permission is the same as for adding a row to this table; a closed period and a submitted or approved sheet
-    /// are rejected with <c>403 ECR-ACCS-0403</c> (<c>addRowDenied</c>). Values are overwritten only where the last cell change
-    /// is from the permit. Rows that are no longer in the permit remain and are returned in <c>removedFromPermit</c>.
+    /// ⚠ Право - те саме, що на додавання рядка в цю таблицю; закритий період і поданий чи затверджений аркуш
+    /// відхиляються <c>403 ECR-ACCS-0403</c> (<c>addRowDenied</c>). Значення переписуються лише там, де остання зміна
+    /// комірки - від дозволу. Рядки, яких у дозволі більше немає, лишаються й повертаються в <c>removedFromPermit</c>.
     /// </remarks>
     [HttpPost("permit-bindings/{code}/refresh")]
     [ProducesResponseType<PermitRefreshResultDto>(StatusCodes.Status200OK)]

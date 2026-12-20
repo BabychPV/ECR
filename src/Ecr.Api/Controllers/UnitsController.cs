@@ -30,8 +30,8 @@ public sealed class UnitsController(
     /// <param name="request">New symbols, name, factor and offset.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// Requires <c>If-Match</c> with <c>rowVersion</c>: missing — <c>422 ECR-REQ-0422</c>,
-    /// a foreign version — <c>409 ECR-UOM-0409</c>. The code, dimension and base-unit flag do not change.
+    /// Потребує <c>If-Match</c> із <c>rowVersion</c>: немає — <c>422 ECR-REQ-0422</c>,
+    /// чужа версія — <c>409 ECR-UOM-0409</c>. Код, розмірність і ознака базової не змінюються.
     /// </remarks>
     [HttpPut("{id:int}")]
     [ProducesResponseType<UnitDetail>(StatusCodes.Status200OK)]
@@ -63,8 +63,8 @@ public sealed class UnitsController(
     /// <param name="id">Unit identifier.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⛔ A unit with references is not deleted — <c>409 ECR-UOM-0409</c>, and
-    /// the list of dependents is in <c>details.references</c>.
+    /// ⛔ Одиниця з посиланнями не видаляється — <c>409 ECR-UOM-0409</c>, а
+    /// перелік залежних лежить у <c>details.references</c>.
     /// </remarks>
     [HttpDelete("{id:int}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]

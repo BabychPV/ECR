@@ -35,10 +35,10 @@ public sealed class DocumentWorkflowHistoryController(
         => Ok(await submissionTarget.HandleAsync(id, sheetDefId, periodKey, ct, sheetCopyId).ConfigureAwait(false));
 
     /// <summary>
-    /// ✎ perf-live-doc96 / perf-doc93: submission targets of several sheets in one request — for each the same as
-    /// <c>GET …/submission-target</c>; a sheet for which that would deny is an item without <c>target</c>. Compact form
-    /// (<see cref="CompactSubmissionTargetItemDto"/>): the month state — once per month, not in every monthly column
-    /// (the full batch form <c>GET …/submission-targets</c> was removed: its only consumer was the client). Permission <c>Document.View</c>.
+    /// ✎ perf-live-doc96 / perf-doc93: цілі подання кількох аркушів одним запитом — для кожного те саме, що
+    /// <c>GET …/submission-target</c>; аркуш, для якого той відмовив би, — елемент без <c>target</c>. Компактна форма
+    /// (<see cref="CompactSubmissionTargetItemDto"/>): стан місяця — один раз на місяць, а не в кожній місячній колонці
+    /// (повна пакетна форма <c>GET …/submission-targets</c> прибрана: її єдиним споживачем був клієнт). Право <c>Document.View</c>.
     /// </summary>
     /// <param name="id">Document.</param>
     /// <param name="periodKey">Period open on screen.</param>
@@ -63,16 +63,16 @@ public sealed class DocumentWorkflowHistoryController(
     }
 
     /// <summary>
-    /// Who submitted, approved, rejected or returned the document's sheets, and when, for the
-    /// period; newest first, at most 200 events. Permission <c>Document.View</c>.
+    /// Хто й коли подав, погодив, відхилив або повернув аркуші документа за
+    /// період; найновіші перші, не більше 200 подій. Право <c>Document.View</c>.
     /// </summary>
     /// <param name="id">Document.</param>
     /// <param name="periodKey">Period.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <param name="sheetCopyId">Sheet copy (RS); without it - the original (for the log - only events of the originals).</param>
     /// <param name="year">
-    /// ✎ LAND-YEAR L6: a yearly-layout document — events of all months of the period's year, each with <c>periodKey</c>; any other
-    /// layout — as without the flag.
+    /// ✎ LAND-YEAR L6: документ річної розкладки — події всіх місяців року періоду, кожна з <c>periodKey</c>; інша
+    /// розкладка — як без прапора.
     /// </param>
     [HttpGet("{id:long}/workflow/history")]
     [ProducesResponseType<IReadOnlyList<WorkflowEventDto>>(StatusCodes.Status200OK)]
@@ -83,9 +83,9 @@ public sealed class DocumentWorkflowHistoryController(
         => Ok(await history.HandleAsync(id, periodKey, ct, sheetCopyId, year).ConfigureAwait(false));
 
     /// <summary>
-    /// Log of actions on a sheet for a period (History panel): value edits by people (grid, import, approver edit)
-    /// and process actions with a comment; newest first, keyset (50 by default, up to 100). Permission <c>Document.View</c>;
-    /// a sheet closed to the reader - <c>404</c>, like a nonexistent document; closed tables do not get into the log.
+    /// Журнал дій на аркуші за період (панель History): правки значень людьми (сітка, імпорт, правка погоджувача)
+    /// і дії процесу з коментарем; найновіші перші, keyset (50 за замовчуванням, до 100). Право <c>Document.View</c>;
+    /// аркуш, закритий читачеві, - <c>404</c>, як неіснуючий документ; закриті таблиці в журнал не потрапляють.
     /// </summary>
     /// <param name="id">Document.</param>
     /// <param name="sheetDefId">Sheet.</param>
@@ -96,8 +96,8 @@ public sealed class DocumentWorkflowHistoryController(
     /// <param name="cursor">Cursor of the next page.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <param name="year">
-    /// ✎ LAND-YEAR L6: a yearly-layout document — the log of all months of the period's year, merged by time; a row carries its own
-    /// <c>periodKey</c>. Any other layout — as without the flag.
+    /// ✎ LAND-YEAR L6: документ річної розкладки — журнал усіх місяців року періоду, злитий за часом; рядок несе свій
+    /// <c>periodKey</c>. Інша розкладка — як без прапора.
     /// </param>
     [HttpGet("{id:long}/sheets/{sheetDefId:int}/activity")]
     [ProducesResponseType<Ecr.Application.Audit.SheetActivityPage>(StatusCodes.Status200OK)]
@@ -109,10 +109,10 @@ public sealed class DocumentWorkflowHistoryController(
         => Ok(await sheetActivity.HandleAsync(id, sheetDefId, periodKey, author, includeSystem, limit, cursor, ct, year).ConfigureAwait(false));
 
     /// <summary>
-    /// Recall of a submitted sheet by the author: <c>Submitted → Draft</c> with a reason.
-    /// The grant level is the same as for submission.
+    /// Відкликання поданого аркуша автором: <c>Submitted → Draft</c> з причиною.
+    /// Рівень гранта — той самий, що для подання.
     /// </summary>
-    /// <remarks><c>409</c> — the sheet is not submitted or the first route step has already been signed.</remarks>
+    /// <remarks><c>409</c> — аркуш не поданий або перший крок маршруту вже підписано.</remarks>
     [HttpPost("{id:long}/recall")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -137,8 +137,8 @@ public sealed class DocumentWorkflowHistoryController(
         => Ok(await recall.CanRecallAsync(id, sheetDefId, periodKey, ct, sheetCopyId).ConfigureAwait(false));
 
     /// <summary>
-    /// Whether the current user can decide on a submitted sheet (Approve/Reject): only the approver of the current
-    /// route step. Nobody can edit a submitted sheet (P-1201-SUBMIT-LOCK). Permission <c>Document.View</c>.
+    /// Чи може поточний користувач вирішувати щодо поданого аркуша (Approve/Reject): лише погоджувач поточного кроку
+    /// маршруту. Правити подане не може ніхто (P-1201-SUBMIT-LOCK). Право <c>Document.View</c>.
     /// </summary>
     /// <param name="id">Document.</param>
     /// <param name="sheetDefId">Sheet.</param>

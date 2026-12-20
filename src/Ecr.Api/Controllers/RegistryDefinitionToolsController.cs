@@ -27,8 +27,8 @@ public sealed class RegistryDefinitionToolsController(CheckRegistryKeyHandler ch
     /// <param name="request">Key fields in part order and text comparison.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⛔ The same algorithm as key publishing: "no duplicates" here means that publishing
-    /// will not reject with <c>409 existingDuplicates</c> on the same data.
+    /// ⛔ Той самий алгоритм, що й публікація ключа: «дублікатів немає» тут означає, що публікація
+    /// не відмовить <c>409 existingDuplicates</c> на тих самих даних.
     /// </remarks>
     [HttpPost("{code}/keys/check")]
     [ProducesResponseType<RegistryKeyCheckResponse>(StatusCodes.Status200OK)]

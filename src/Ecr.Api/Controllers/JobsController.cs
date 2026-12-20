@@ -16,13 +16,13 @@ public sealed class JobsController(
     CancelJobHandler cancel) : ControllerBase
 {
     /// <summary>
-    /// Latest background jobs. Right <c>System.ViewHealth</c> - or
-    /// <c>mine=true</c> for OWN jobs (BE-08).
+    /// Останні фонові задачі. Право <c>System.ViewHealth</c> — або
+    /// <c>mine=true</c> для ВЛАСНИХ задач (BE-08).
     /// </summary>
     /// <param name="state">
-    /// Job state: <c>Queued</c>, <c>Running</c>, <c>Succeeded</c>,
-    /// <c>Failed</c>, <c>Cancelled</c>. Unknown - <c>422</c>, not an empty
-    /// list.
+    /// Стан задачі: <c>Queued</c>, <c>Running</c>, <c>Succeeded</c>,
+    /// <c>Failed</c>, <c>Cancelled</c>. Невідомий — <c>422</c>, а не порожній
+    /// перелік.
     /// </param>
     /// <param name="code">Job code (type), as in <c>JobSummary.jobCode</c>.</param>
     /// <param name="mine">Own jobs only; does not require <c>System.ViewHealth</c>.</param>
@@ -34,7 +34,7 @@ public sealed class JobsController(
     /// <param name="parentJobId">Only child jobs of this schedule (project recalculation -> documents).</param>
     /// <param name="hideChildren">Without child jobs of the schedule - a project recalculation as a single row.</param>
     /// <param name="kind">
-    /// Job kind: <c>projectRecalculation</c> or <c>documentRecalculation</c>. Unknown - <c>422</c>.
+    /// Вид задачі: <c>projectRecalculation</c> або <c>documentRecalculation</c>. Невідомий — <c>422</c>.
     /// </param>
     /// <param name="ct">Скасування.</param>
     /// <remarks>
@@ -42,16 +42,16 @@ public sealed class JobsController(
     /// її GUID: перелік — єдиний спосіб дізнатися, ЩО впало, а не лише
     /// перевірити те, про що вже здогадався (`ФВ-12.4`).
     /// <para>
-    /// ⛔ <b>The job's author CANNOT be named from the request.</b> The action does not have and
-    /// will not have a user-identifier parameter: <c>mine=true</c> is
-    /// an access boundary (own jobs are visible without <c>System.ViewHealth</c>, Q-156),
-    /// and a "whose jobs" parameter would turn this exemption into a way to read
-    /// someone else's queue. The owner is taken only from <c>ICurrentUser</c> in the handler.
+    /// ⛔ <b>Автора задачі НЕ МОЖНА назвати з запиту.</b> Дія не має і не
+    /// матиме параметра з ідентифікатором користувача: <c>mine=true</c> —
+    /// межа доступу (власні задачі видно без <c>System.ViewHealth</c>, Q-156),
+    /// і параметр «чиї задачі» перетворив би це звільнення на спосіб читати
+    /// чужу чергу. Власник береться лише з <c>ICurrentUser</c> в обробнику.
     /// </para>
     /// <para>
-    /// ⛔ Without <c>mine</c> and without the right - <c>403</c>, not an empty list:
-    /// "there are no jobs" and "they are not shown to you" are different responses, and the first
-    /// would be untrue here.
+    /// ⛔ Без <c>mine</c> і без права — <c>403</c>, а не порожній перелік:
+    /// «задач немає» і «вам їх не показують» — різні відповіді, і перша з них
+    /// тут була б неправдою.
     /// </para>
     /// </remarks>
     [HttpGet]
@@ -76,12 +76,12 @@ public sealed class JobsController(
             .ConfigureAwait(false));
 
     /// <summary>
-    /// Job state by its identifier. Right <c>System.ViewHealth</c>.
+    /// Стан задачі за її ідентифікатором. Право <c>System.ViewHealth</c>.
     /// </summary>
     /// <remarks>
-    /// Anything longer than ~5 s goes to the background and returns <c>jobId</c>; the UI shows progress
-    /// through this endpoint. A job that does not exist is a 404, not an empty
-    /// state: otherwise the client would poll a non-existent identifier forever.
+    /// Усе, що довше за ~5 с, іде у фон і повертає <c>jobId</c>; саме через цей
+    /// ендпоінт UI показує прогрес. Задача, якої немає, — це 404, а не порожній
+    /// стан: інакше клієнт нескінченно опитував би неіснуючий ідентифікатор.
     /// </remarks>
     [HttpGet("{jobId}")]
     [ProducesResponseType<JobStatus>(StatusCodes.Status200OK)]
@@ -94,12 +94,12 @@ public sealed class JobsController(
     }
 
     /// <summary>
-    /// Manual restart of a failed job. Someone else's or a system job - right <c>System.RunJob</c>
-    /// (S-2, D-496); one's own - the author (directive no. 11, T10 #40; UX-09).
+    /// Ручний перезапуск проваленої задачі. Чужу чи системну — право <c>System.RunJob</c>
+    /// (S-2, D-496); свою — автор (директива №11, T10 #40; UX-09).
     /// </summary>
     /// <remarks>
-    /// ⚠ The same <c>jobId</c> is "queued" again - not a new identifier:
-    /// a client already showing this job keeps polling the same
+    /// ⚠ Той самий <c>jobId</c> знову «у черзі» — не новий ідентифікатор:
+    /// клієнт, що вже показує цю задачу, продовжує опитувати той самий
     /// <c>GET /jobs/{jobId}</c>.
     /// </remarks>
     [HttpPost("{jobId}/restart")]
@@ -114,23 +114,23 @@ public sealed class JobsController(
     }
 
     /// <summary>
-    /// Asks a job to finish. Someone else's or a system job - right <c>System.RunJob</c>
-    /// (S-2, D-496); one's own - the author without the right (Q-156).
+    /// Просить задачу завершитися. Чужу чи системну — право <c>System.RunJob</c>
+    /// (S-2, D-496); свою — автор без права (Q-156).
     /// </summary>
     /// <remarks>
-    /// ⚠ <c>202</c>, not <c>204</c>: cancellation is a request, not a kill.
-    /// The job sees the token and ends with state <c>Cancelled</c> at the nearest
-    /// batch boundary, so at the moment of the response it is STILL RUNNING. The client reads
-    /// the state with the same <c>GET /jobs/{jobId}</c> with which it already shows progress.
+    /// ⚠ <c>202</c>, а не <c>204</c>: скасування — прохання, не вбивство.
+    /// Задача бачить токен і закривається станом <c>Cancelled</c> на найближчій
+    /// межі батчу, тож у мить відповіді вона ЩЕ ВИКОНУЄТЬСЯ. Клієнт дочитує
+    /// стан тим самим <c>GET /jobs/{jobId}</c>, яким уже показує прогрес.
     /// <para>
     /// ⛔ До цього маршруту зупинити двадцятихвилинний перерахунок з інтерфейсу
     /// було нічим: <c>CancelAsync</c> кликало лише витіснення зсередини
     /// (<c>D2-64</c>).
     /// </para>
     /// <para>
-    /// ⚠ <c>jobId</c> contains <c>#</c> (<c>IRecalculationJob#42</c>), and in a
-    /// URL that starts a fragment - the client must encode the segment
-    /// (<c>encodeURIComponent</c>). This is exactly what broke step 17 of <c>smoke.ps1</c>.
+    /// ⚠ <c>jobId</c> містить <c>#</c> (<c>IRecalculationJob#42</c>), а той в
+    /// URL починає фрагмент — клієнт зобов'язаний кодувати сегмент
+    /// (<c>encodeURIComponent</c>). Саме на цьому падав крок 17 <c>smoke.ps1</c>.
     /// </para>
     /// </remarks>
     [HttpPost("{jobId}/cancel")]

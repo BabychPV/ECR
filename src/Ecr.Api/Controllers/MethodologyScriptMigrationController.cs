@@ -24,16 +24,16 @@ public sealed class MethodologyScriptMigrationController(
     ScriptRunGate gate) : ControllerBase
 {
     /// <summary>
-    /// Reconciles the <c>package.json</c> package with the database and writes shadow texts. Right <c>Calculation.Publish</c>.
+    /// Звіряє пакет <c>package.json</c> з базою й записує тіньові тексти. Право <c>Calculation.Publish</c>.
     /// </summary>
     /// <param name="request">Package: versions with text and source fingerprint.</param>
     /// <param name="dryRun"><c>true</c> - only check, write nothing.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// For each version the source fingerprint is recomputed FROM THE DATABASE with the same algorithm as in the tool
-    /// (<c>Fingerprint</c>); if it does not match - refusal for that version. The text must compile without diagnostics, together with
-    /// environment checks. Versions are processed independently: the response lists the status of each
-    /// (<c>applied</c>, <c>wouldApply</c>, <c>refused</c> with a reason key). The version engine does not change.
+    /// Для кожної версії відбиток джерела перераховується З БАЗИ тим самим алгоритмом, що й в інструменті
+    /// (<c>Fingerprint</c>); не збігся — відмова для цієї версії. Текст мусить компілюватися без діагностик, разом із
+    /// перевірками оточення. Версії обробляються незалежно: відповідь перелічує статус кожної
+    /// (<c>applied</c>, <c>wouldApply</c>, <c>refused</c> з ключем причини). Рушій версії не змінюється.
     /// </remarks>
     [HttpPost("script-migration/apply")]
     [ProducesResponseType<ApplyScriptPackageResponse>(StatusCodes.Status200OK)]
@@ -44,16 +44,16 @@ public sealed class MethodologyScriptMigrationController(
         => Ok(await apply.HandleAsync(request, dryRun, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Switches the engine of a group of published versions in one transaction. Right <c>Calculation.Publish</c>.
+    /// Перемикає рушій групи опублікованих версій однією транзакцією. Право <c>Calculation.Publish</c>.
     /// </summary>
     /// <param name="request">Versions, engine (<c>Script</c> or <c>Formulas</c>), reason.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// To <c>Script</c>: every version has text that compiles without diagnostics, and the composition derived from the script
-    /// (outputs with unit and a "by substances" flag, substances, imports) matches the existing one - otherwise
-    /// <c>422 switchChecksFailed</c> with a list of discrepancies; the library and all its importers - in one request
-    /// (<c>422 switchGroupIncomplete</c> names the missing versions). Then read tables and dependencies are written.
-    /// To <c>Formulas</c>: a simple switch, read tables are removed. Old formulas are not deleted.
+    /// На <c>Script</c>: у кожної версії є текст, що компілюється без діагностик, а склад, виведений зі скрипта
+    /// (виходи з одиницею й ознакою «по речовинах», речовини, імпорти), збігається з наявним — інакше
+    /// <c>422 switchChecksFailed</c> з переліком розбіжностей; бібліотека й усі її імпортери — в одному запиті
+    /// (<c>422 switchGroupIncomplete</c> називає відсутні версії). Тоді записуються таблиці читання й залежності.
+    /// На <c>Formulas</c>: просте перемикання, таблиці читання знімаються. Старі формули не видаляються.
     /// </remarks>
     [HttpPost("script-migration/switch")]
     [ProducesResponseType<SwitchScriptEngineResponse>(StatusCodes.Status200OK)]
@@ -66,15 +66,15 @@ public sealed class MethodologyScriptMigrationController(
         => Ok(await switchEngine.HandleAsync(request, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// ✎ P-1124-2: one-time final migration of NON-current versions (superseded and drafts) from formulas to script with the same version
-    /// Id. Right <c>Calculation.Publish</c>.
+    /// ✎ P-1124-2: одноразове остаточне перенесення НЕ чинних версій (витіснених і чернеток) з формул на скрипт тим самим Id
+    /// версії. Право <c>Calculation.Publish</c>.
     /// </summary>
     /// <param name="request">Versions with the hash of the proven text and the source of proof, reason.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// Atomic: any problem (current version, different hash, unproven, does not compile, different composition) -
-    /// <c>422 finalizeRefused</c>, nothing is changed. Before switching, the formula content is written to the journal
-    /// (<c>aud.PublicationEvent</c>, <c>scriptMigration.finalize</c>). When no versions remain on formulas -
+    /// Атомарно: будь-яка проблема (чинна версія, інший хеш, недоведена, не компілюється, інший склад) —
+    /// <c>422 finalizeRefused</c>, нічого не змінено. Перед перемиканням вміст формул пишеться в журнал
+    /// (<c>aud.PublicationEvent</c>, <c>scriptMigration.finalize</c>). Коли версій на формулах немає —
     /// <c>409 finalizeNothingLeft</c>.
     /// </remarks>
     [HttpPost("script-migration/finalize")]
@@ -87,8 +87,8 @@ public sealed class MethodologyScriptMigrationController(
         => Ok(await finalizeFormulas.HandleAsync(request, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Version parity on a document: the saved (shadow) script against the formula engine on all document tables for
-    /// the period to which the methodology is bound. Right <c>Calculation.Publish</c> and access to the document.
+    /// Паритет версії на документі: збережений (тіньовий) скрипт проти рушія формул на всіх таблицях документа за
+    /// період, до яких прив'язана методологія. Право <c>Calculation.Publish</c> і доступ до документа.
     /// </summary>
     /// <param name="id">Methodology.</param>
     /// <param name="vid">Version.</param>

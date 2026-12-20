@@ -32,8 +32,8 @@ public sealed class ConditionalFormatsController(
     }
 
     /// <summary>
-    /// Replaces the rule set of a draft version (an empty list — remove all).
-    /// Permission <c>Template.Edit</c>; in a frozen version — <c>409 ECR-TMPL-0409</c>.
+    /// Замінює набір правил версії-чернетки (порожній список — прибрати всі).
+    /// Право <c>Template.Edit</c>; у замороженій версії — <c>409 ECR-TMPL-0409</c>.
     /// </summary>
     /// <param name="id">Draft version.</param>
     /// <param name="request">The full rule set; the order within a column is the order in the list.</param>
@@ -62,6 +62,6 @@ public sealed class ConditionalFormatsController(
     }
 }
 
-/// <summary>Body of <c>PUT …/conditional-formats</c>.</summary>
-/// <param name="Rules">The full rule set of the version.</param>
+/// <summary>Тіло <c>PUT …/conditional-formats</c>.</summary>
+/// <param name="Rules">Повний набір правил версії.</param>
 public sealed record SaveConditionalFormatsRequest(IReadOnlyList<ConditionalFormatRuleDto> Rules);

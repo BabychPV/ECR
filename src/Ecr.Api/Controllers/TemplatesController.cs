@@ -35,7 +35,7 @@ public sealed class TemplatesController(
         => Ok(await list.HandleAsync(new CursorRequest(limit == 0 ? 50 : limit, cursor), q, ct)
             .ConfigureAwait(false));
 
-    /// <summary>Creates a template. Permission <c>Template.Edit</c>.</summary>
+    /// <summary>Створює шаблон. Право <c>Template.Edit</c>.</summary>
     [HttpPost]
     [ProducesResponseType<Contracts.TemplateIdResponse>(StatusCodes.Status201Created)]
     public async Task<IActionResult> Create([FromBody] CreateTemplateRequest request, CancellationToken ct)
@@ -47,7 +47,7 @@ public sealed class TemplatesController(
     }
 
     /// <summary>
-    /// Template card together with the dependents counter. Permission <c>Template.View</c>.
+    /// Картка шаблону разом із лічильником залежних. Право <c>Template.View</c>.
     /// </summary>
     /// <remarks>
     /// ⛔ Лічильник їде ТУТ, а не окремим ендпоінтом. Архівування без нього —
@@ -61,12 +61,12 @@ public sealed class TemplatesController(
     public async Task<IActionResult> Card(int id, CancellationToken ct)
         => Ok(await card.HandleAsync(id, ct).ConfigureAwait(false));
 
-    /// <summary>Changes the template name. Permission <c>Template.Edit</c>.</summary>
+    /// <summary>Змінює назву шаблону. Право <c>Template.Edit</c>.</summary>
     /// <remarks>
-    /// ⚠ The request deliberately has NO code: it is a business key and immutable. A field that is
-    /// accepted and silently ignored is worse than a missing one — it promises an action.
-    /// The template model also has no per-language description (there is no column for it in
-    /// <c>cfg.Template</c>), so the card edits just the name.
+    /// ⚠ Коду в запиті НЕМАЄ навмисно: він бізнес-ключ і незмінний. Поле, яке
+    /// приймають і мовчки ігнорують, гірше за відсутнє — воно обіцяє дію.
+    /// Опису мовами в моделі шаблону теж немає (колонки під нього в
+    /// <c>cfg.Template</c> не існує), тож картка редагує саме назву.
     /// </remarks>
     [HttpPut("{id:int}")]
     [ProducesResponseType<Ecr.Application.Ports.TemplateCard>(StatusCodes.Status200OK)]
@@ -82,13 +82,13 @@ public sealed class TemplatesController(
     }
 
     /// <summary>
-    /// Archives a template: it is no longer offered for new documents.
-    /// Permission <c>Template.Edit</c>.
+    /// Архівує шаблон: для нових документів він більше не пропонується.
+    /// Право <c>Template.Edit</c>.
     /// </summary>
     /// <remarks>
-    /// ⛔ Existing documents keep working — a document stays on its
-    /// template version forever (human decision on <c>Q15-05</c>). Repeated archiving is
-    /// <c>409 ECR-TMPL-0409</c> from the domain, not from this controller.
+    /// ⛔ Наявні документи працюють далі — документ назавжди лишається на своїй
+    /// версії шаблону (рішення людини на <c>Q15-05</c>). Повторне архівування —
+    /// <c>409 ECR-TMPL-0409</c> від домену, не від цього контролера.
     /// </remarks>
     [HttpPost("{id:int}/archive")]
     [ProducesResponseType<Ecr.Application.Ports.TemplateCard>(StatusCodes.Status200OK)]
@@ -98,11 +98,11 @@ public sealed class TemplatesController(
     public async Task<IActionResult> Archive(int id, CancellationToken ct)
         => Ok(await archive.HandleAsync(id, archived: true, ct).ConfigureAwait(false));
 
-    /// <summary>Returns an archived template to circulation. Permission <c>Template.Edit</c>.</summary>
+    /// <summary>Повертає архівований шаблон в обіг. Право <c>Template.Edit</c>.</summary>
     /// <remarks>
-    /// ⚠ The action exists so that archiving is not a one-way door: without it
-    /// an accidental click would be fixed by a database query bypassing the product.
-    /// A template that is already in circulation yields <c>409 ECR-TMPL-0409</c>.
+    /// ⚠ Дія існує, щоб архівування не було дверима в один бік: без неї
+    /// помилкове натискання виправлялося б запитом до бази повз продукт.
+    /// Шаблон, який і так в обігу, — <c>409 ECR-TMPL-0409</c>.
     /// </remarks>
     [HttpPost("{id:int}/restore")]
     [ProducesResponseType<Ecr.Application.Ports.TemplateCard>(StatusCodes.Status200OK)]
@@ -113,14 +113,14 @@ public sealed class TemplatesController(
         => Ok(await archive.HandleAsync(id, archived: false, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// ✎ B151: how many documents of a template are allowed in a project — one or as many as desired. Permission <c>Template.Edit</c>.
+    /// ✎ B151: скільки документів шаблону дозволено в проєкті — один чи скільки завгодно. Право <c>Template.Edit</c>.
     /// </summary>
     /// <remarks>
-    /// Enabling "one document per project" when some project already has several documents of the template is
-    /// <c>409 ECR-TMPL-0409</c> (<c>singleDocumentDuplicates</c>) with a list of the visible duplicates.
-    /// ✎ P-1129-ACCESS (AC-7): <c>maxDocumentsPerProject</c> — a numeric limit (without both fields — no limit); less than the existing
-    /// number of documents in the project — <c>409 ECR-TMPL-0409</c> (<c>documentLimitBelowExisting</c>).
-    /// ✎ b14 (D-579): <c>yearEditWindow</c> — "edit window = project year + offset" (not passed — unchanged).
+    /// Увімкнення «один документ на проєкт», коли в якомусь проєкті документів шаблону вже кілька, —
+    /// <c>409 ECR-TMPL-0409</c> (<c>singleDocumentDuplicates</c>) з переліком видимих дублікатів.
+    /// ✎ P-1129-ACCESS (AC-7): <c>maxDocumentsPerProject</c> — ліміт числом (без обох полів — без ліміту); менший за наявну
+    /// кількість документів у проєкті — <c>409 ECR-TMPL-0409</c> (<c>documentLimitBelowExisting</c>).
+    /// ✎ b14 (D-579): <c>yearEditWindow</c> — «вікно редагування = рік проєкту + зміщення» (не передано — без змін).
     /// </remarks>
     [HttpPut("{id:int}/document-policy")]
     [ProducesResponseType<Ecr.Application.Ports.TemplateCard>(StatusCodes.Status200OK)]
@@ -143,7 +143,7 @@ public sealed class TemplatesController(
             .ConfigureAwait(false));
     }
 
-    /// <summary>Page of template versions. Permission <c>Template.View</c>.</summary>
+    /// <summary>Сторінка версій шаблону. Право <c>Template.View</c>.</summary>
     /// <remarks>
     /// ⛔ Q-225: previously `new CursorRequest()`, always the default limit of 50,
     /// with no way for the client to pass `cursor` or `limit`. A template
@@ -159,8 +159,8 @@ public sealed class TemplatesController(
             .ConfigureAwait(false));
 
     /// <summary>
-    /// Versions of SEVERAL templates in ONE call — not one per template.
-    /// Permission <c>Template.View</c>.
+    /// Версії ДЕКІЛЬКОХ шаблонів ОДНИМ зверненням — не по одному на шаблон.
+    /// Право <c>Template.View</c>.
     /// </summary>
     /// <remarks>
     /// ⛔ BR-07: перелік шаблонів (`/admin/templates`) читав версії ОКРЕМИМ
@@ -208,14 +208,14 @@ public sealed record RenameTemplateRequest(IReadOnlyDictionary<string, string> N
 
 /// <summary>✎ B151 / P-1129-ACCESS (AC-7): запит на ліміт документів шаблону на проєкт.</summary>
 /// <param name="SingleDocumentPerProject">
-/// ⚠ DEPRECATED (one more release): <c>true</c> — one template document per project; <c>false</c> — no limit. Applies only when
-/// <paramref name="MaxDocumentsPerProject"/> is not passed.
+/// ⚠ ЗАСТАРІЛО (ще один реліз): <c>true</c> — один документ шаблону на проєкт; <c>false</c> — без ліміту. Діє, лише коли
+/// <paramref name="MaxDocumentsPerProject"/> не передано.
 /// </param>
 /// <param name="YearEditWindow">
-/// ✎ b14 (D-579): <c>true</c> — annual data is edited in the "project year + offset" window; <c>false</c> — by period state;
-/// <c>null</c> (not passed) — unchanged.
+/// ✎ b14 (D-579): <c>true</c> — річні дані правляться у вікні «рік проєкту + зміщення»; <c>false</c> — за станом періоду;
+/// <c>null</c> (не передано) — без змін.
 /// </param>
-/// <param name="MaxDocumentsPerProject">Limit ≥ 1; <c>null</c> (not passed, together with the boolean) — no limit.</param>
+/// <param name="MaxDocumentsPerProject">Ліміт ≥ 1; <c>null</c> (не передано, разом із булевим) — без ліміту.</param>
 public sealed record SetTemplateDocumentPolicyRequest(
     bool? SingleDocumentPerProject = null, bool? YearEditWindow = null, int? MaxDocumentsPerProject = null);
 

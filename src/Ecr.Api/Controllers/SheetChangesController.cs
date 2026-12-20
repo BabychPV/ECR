@@ -14,7 +14,7 @@ namespace Ecr.Api.Controllers;
 public sealed class SheetChangesController(GetSheetChangesHandler changes) : ControllerBase
 {
     /// <summary>
-    /// Marker of sheet data changes for a period. Right <c>Document.View</c>; access as for reading the sheet.
+    /// Маркер змін даних аркуша за період. Право <c>Document.View</c>; доступ — як на читання аркуша.
     /// </summary>
     /// <param name="id">Document.</param>
     /// <param name="sheetDefId">Sheet.</param>
@@ -23,12 +23,12 @@ public sealed class SheetChangesController(GetSheetChangesHandler changes) : Con
     /// <param name="ct">Cancellation token.</param>
     /// <param name="sheetCopyId">RS: sheet copy (<c>sheetCopyId</c> from <c>GET …/tables</c>); without it — the original.</param>
     /// <remarks>
-    /// <c>changed = true</c> — after <c>since</c> someone else changed the data of the sheet's visible tables; the caller's own writes
-    /// only move the marker. A hidden table does not get into <c>changedTables</c>; an invisible document and a
-    /// hidden sheet — <c>404 ECR-DOC-0404</c>. A corrupted marker — like the first poll. <c>Cache-Control: no-store</c>.
-    /// ✎ LIVE-STATUS: <c>sheetStatus</c>/<c>statusRevision</c> — the sheet approval state; <c>statusChanged</c> — it
-    /// changed after <c>since</c> (any transition). The response carries an <c>ETag</c> (everything except the marker); <c>If-None-Match</c>
-    /// with a match — <c>304</c> without a body (the sheet state and data are the same for the reader; the marker stays the previous one).
+    /// <c>changed = true</c> — після <c>since</c> дані видимих таблиць аркуша змінив хтось інший; власні записи
+    /// викликача лише пересувають маркер. Схована таблиця не потрапляє в <c>changedTables</c>; невидимий документ і
+    /// схований аркуш — <c>404 ECR-DOC-0404</c>. Зіпсований маркер — як перше опитування. <c>Cache-Control: no-store</c>.
+    /// ✎ LIVE-STATUS: <c>sheetStatus</c>/<c>statusRevision</c> — стан погодження аркуша; <c>statusChanged</c> — він
+    /// змінився після <c>since</c> (будь-який перехід). Відповідь несе <c>ETag</c> (усе, крім маркера); <c>If-None-Match</c>
+    /// зі збігом — <c>304</c> без тіла (стан і дані аркуша для читача ті самі; маркер лишається попередній).
     /// </remarks>
     [HttpGet("{id:long}/sheets/{sheetDefId:int}/changes")]
     [ProducesResponseType<SheetChangesDto>(StatusCodes.Status200OK)]

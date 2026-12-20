@@ -67,8 +67,8 @@ public sealed class PermitsController(
         => Ok(await get.HandleAsync(id, asOf, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// "Where used": documents, period, sheet-table-row or header field where the permit is chosen as a value. Right
-    /// <c>Registry.View</c>; the response includes only documents of projects the reader can see (<c>Document.View</c>).
+    /// «Де використано»: документи, період, аркуш-таблиця-рядок чи поле шапки, де дозвіл обрано значенням. Право
+    /// <c>Registry.View</c>; у відповідь потрапляють лише документи проєктів, які читач бачить (<c>Document.View</c>).
     /// </summary>
     /// <param name="id">Permit identifier.</param>
     /// <param name="periodKey">Only this period (<c>YYYYNN</c>): period cells and headers of documents with tables in it.</param>
@@ -83,8 +83,8 @@ public sealed class PermitsController(
         => Ok(await usages.HandleAsync(id, periodKey, limit, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Changes the header of a draft or a current permit (not expired). Right <c>Registry.EditData</c>. The
-    /// <c>rowVersion</c> token is from the last read.
+    /// Змінює шапку чернетки чи чинного дозволу (не закінченого). Право <c>Registry.EditData</c>. Токен
+    /// <c>rowVersion</c> - з останнього читання.
     /// </summary>
     /// <param name="id">Permit identifier.</param>
     /// <param name="request">New header values and token.</param>
@@ -134,8 +134,8 @@ public sealed class PermitsController(
         => Ok(await end.HandleAsync(id, request, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Renews a permit: a new draft with a copy of the header and all rows; start = end of the current one. Right
-    /// <c>Registry.EditData</c>. The body is optional.
+    /// Поновлює дозвіл: нова чернетка з копією шапки й усіх рядків; початок = кінець поточного. Право
+    /// <c>Registry.EditData</c>. Тіло необов'язкове.
     /// </summary>
     /// <param name="id">Permit identifier.</param>
     /// <param name="request">Optional end of the new permit.</param>

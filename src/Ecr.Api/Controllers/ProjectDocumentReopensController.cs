@@ -17,7 +17,7 @@ public sealed class ProjectDocumentReopensController(ListProjectDocumentReopensH
     /// Діючі винятки видимих документів проєкту (за місяцем і номером документа) і чи може викликач закрити їх.
     /// </summary>
     /// <remarks>
-    /// <c>404</c> — the project is invisible or missing. Documents the caller cannot see are not included in the response.
+    /// <c>404</c> — проєкт невидимий або відсутній. Документи, яких викликач не бачить, у відповідь не потрапляють.
     /// </remarks>
     [HttpGet]
     [ProducesResponseType<ProjectDocumentReopens>(StatusCodes.Status200OK)]

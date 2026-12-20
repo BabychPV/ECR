@@ -29,8 +29,8 @@ public sealed class EntityFieldMapsController(
     DeleteEntityFieldMapHandler delete) : ControllerBase
 {
     /// <summary>
-    /// Creates a mapping. Right <c>Integration.Manage</c>.
-    /// A second (entity, field) pair with the same field - <c>409 ECR-INT-0409</c>.
+    /// Заводить мапінг. Право <c>Integration.Manage</c>.
+    /// Друга пара (сутність, поле) з тим самим полем - <c>409 ECR-INT-0409</c>.
     /// </summary>
     /// <param name="request">Source entity together with the mapping setup.</param>
     /// <param name="ct">Cancellation.</param>
@@ -59,7 +59,7 @@ public sealed class EntityFieldMapsController(
     }
 
     /// <summary>
-    /// Suspends a mapping. Right <c>Integration.Manage</c> (<c>BE-27</c>).
+    /// Призупиняє мапінг. Право <c>Integration.Manage</c> (<c>BE-27</c>).
     /// </summary>
     /// <param name="id">Mapping.</param>
     /// <param name="ct">Cancellation.</param>
@@ -77,7 +77,7 @@ public sealed class EntityFieldMapsController(
         => Ok(await pause.HandleAsync(id, paused: true, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Returns a suspended mapping to collection. Right <c>Integration.Manage</c>.
+    /// Повертає призупинений мапінг у збір. Право <c>Integration.Manage</c>.
     /// </summary>
     /// <param name="id">Mapping.</param>
     /// <param name="ct">Cancellation.</param>
@@ -90,17 +90,17 @@ public sealed class EntityFieldMapsController(
         => Ok(await pause.HandleAsync(id, paused: false, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Accepts a new source unit (<c>FR-16.9</c>). Right <c>Integration.Manage</c>.
+    /// Приймає нову одиницю джерела (<c>ФВ-16.9</c>). Право <c>Integration.Manage</c>.
     /// </summary>
     /// <param name="id">Mapping.</param>
     /// <param name="request">The unit the source returns now.</param>
     /// <param name="ct">Cancellation.</param>
     /// <remarks>
-    /// ⛔ A unit change at the source STOPS collection (<c>ECR-INT-0422</c>) and is not
-    /// accepted by code: a silent conversion "as it seems" gives plausible
-    /// numbers whose errors are found at reconciliation a month later. This action is the only
-    /// way out of that state, and therefore it leaves a trace in the security journal: who,
-    /// when, from which unit to which.
+    /// ⛔ Зміна одиниці в джерелі ЗУПИНЯЄ збір (<c>ECR-INT-0422</c>) і не
+    /// приймається кодом: мовчазна конверсія «як здається» дає правдоподібні
+    /// числа, помилку в яких знаходять на звірці через місяць. Ця дія — єдиний
+    /// вихід із того стану, і тому вона лишає слід у журналі безпеки: хто,
+    /// коли, з якої одиниці на яку.
     /// </remarks>
     [HttpPost("{id:int}/accept-unit-change")]
     [ProducesResponseType<EntityFieldMapDto>(StatusCodes.Status200OK)]
@@ -115,17 +115,17 @@ public sealed class EntityFieldMapsController(
             .ConfigureAwait(false));
 
     /// <summary>
-    /// Deletes a mapping. Right <c>Integration.Manage</c> (<c>BE-27</c>).
+    /// Видаляє мапінг. Право <c>Integration.Manage</c> (<c>BE-27</c>).
     /// </summary>
     /// <param name="id">Mapping.</param>
     /// <param name="ct">Cancellation.</param>
     /// <remarks>
-    /// ⛔ A mapping through which data has already been collected is NOT deleted -
-    /// <c>409 ECR-INT-0409</c> with the point count and window bounds in
-    /// <c>details</c>. A silent disappearance would leave <c>ext.RawDataPoint</c> points
-    /// without any explanation of their unit and where they
-    /// were written. In response the client offers a pause rather than a retry - the same
-    /// pattern as "N cells reference the reference-book record".
+    /// ⛔ Мапінг, за яким уже зібрано дані, НЕ видаляється —
+    /// <c>409 ECR-INT-0409</c> з лічильником точок і межами вікна в
+    /// <c>details</c>. Мовчазне зникнення лишило б точки
+    /// <c>ext.RawDataPoint</c> без пояснення того, у якій вони одиниці й куди
+    /// лягали. Клієнт у відповідь пропонує паузу, а не повтор запиту — той
+    /// самий шаблон, що й «на запис довідника посилаються N комірок».
     /// </remarks>
     [HttpDelete("{id:int}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -140,9 +140,9 @@ public sealed class EntityFieldMapsController(
     }
 }
 
-/// <summary>Request to accept a source unit change (<c>FR-16.9</c>).</summary>
+/// <summary>Запит на приймання зміни одиниці джерела (<c>ФВ-16.9</c>).</summary>
 /// <param name="SourceUnitId">
-/// The reference-book unit the source returns now; <c>null</c> - the one the collection noticed
+/// Одиниця довідника, яку джерело віддає тепер; <c>null</c> — та, що помітив збір
 /// (<c>pendingSourceUnitChange.actualUnitId</c>).
 /// </param>
 public sealed record AcceptSourceUnitChangeRequest(int? SourceUnitId);

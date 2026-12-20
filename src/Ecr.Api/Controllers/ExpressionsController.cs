@@ -43,12 +43,12 @@ public sealed class ExpressionsController(
     /// <param name="ct">Cancellation token.</param>
     /// <returns>Remarks with positions, the result type and skipped checks.</returns>
     /// <remarks>
-    /// ⛔ <c>200</c> means "validation ran", NOT "no remarks" -
-    /// the same as in <c>POST /documents/{id}/validate</c>. Rejecting with
-    /// <c>422</c> on every intermediate state of the text would be wrong in substance:
-    /// the user types an expression character by character, and half of the states are syntactically
-    /// invalid by construction. A transport error and an unfinished formula are different
-    /// events, and an identical code would make them indistinguishable.
+    /// ⛔ <c>200</c> означає «перевірка виконалася», а НЕ «зауважень немає» —
+    /// так само, як у <c>POST /documents/{id}/validate</c>. Відмовляти
+    /// <c>422</c> на кожен проміжний стан тексту було б неправильно за суттю:
+    /// користувач друкує вираз посимвольно, і половина станів синтаксично
+    /// невалідна за побудовою. Помилка транспорту і незакінчена формула — різні
+    /// події, і однаковий код зробив би їх нерозрізнюваними.
     /// </remarks>
     [HttpPost("validate")]
     [RequestSizeLimit(MaxExpressionBodyBytes)]
@@ -102,7 +102,7 @@ public sealed class ExpressionsController(
 /// <param name="Expression">Expression text.</param>
 /// <param name="Dialect">Dialect (<c>D-113</c>).</param>
 /// <param name="TemplateVersionId">
-/// Template version; <c>null</c> - only syntax is checked.
+/// Версія шаблону; <c>null</c> — перевіряється лише синтаксис.
 /// </param>
 /// <param name="TableDefId">The table the expression lives in.</param>
 /// <param name="RowKey">Formula row; <c>null</c> for column-level formulas.</param>

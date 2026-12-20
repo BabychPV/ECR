@@ -33,14 +33,14 @@ public sealed class SourceEventsController(
     DeleteSourceEventMapHandler delete) : ControllerBase
 {
     /// <summary>
-    /// Catalog of the source's event templates and their attributes. Right <c>Integration.View</c> or <c>Integration.Manage</c>.
+    /// Каталог шаблонів подій джерела й їхніх атрибутів. Право <c>Integration.View</c> або <c>Integration.Manage</c>.
     /// </summary>
     /// <param name="id">Data source.</param>
     /// <param name="ct">Cancellation.</param>
     /// <remarks>
-    /// Writes nothing. Without a configured catalog query — <c>422 ECR-INT-0422</c>
-    /// (<c>.eventQueryNotConfigured</c>, <c>.queryKindNotConfigured</c> or <c>.queryKindNotSupported</c>): the "not
-    /// configured" state, not an empty list. An unavailable source — <c>503 ECR-INT-0503</c>.
+    /// Нічого не пише. Без налаштованого запиту каталогу — <c>422 ECR-INT-0422</c>
+    /// (<c>.eventQueryNotConfigured</c>, <c>.queryKindNotConfigured</c> чи <c>.queryKindNotSupported</c>): стан
+    /// «не налаштовано», а не порожній список. Недоступне джерело — <c>503 ECR-INT-0503</c>.
     /// </remarks>
     [HttpGet("data-sources/{id:int}/event-templates")]
     [ProducesResponseType<IReadOnlyList<SourceEventTemplate>>(StatusCodes.Status200OK)]
@@ -51,7 +51,7 @@ public sealed class SourceEventsController(
         => Ok(await templates.HandleAsync(id, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Trial read of template events for a window — without writing. Right <c>Integration.Manage</c>.
+    /// Пробне читання подій шаблону за вікно — без запису. Право <c>Integration.Manage</c>.
     /// </summary>
     /// <param name="id">Data source.</param>
     /// <param name="request">Template, window (30 days by default), attributes, event ceiling (20 by default, up to 100).</param>
@@ -67,8 +67,8 @@ public sealed class SourceEventsController(
         => Ok(await probe.HandleAsync(id, request, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Entity events table: the "event ↔ row" link state, time in the project time zone and UTC, row key, document and
-    /// period. Rights — <c>Read</c> on the mapping document; invisible documents do not exist for the user.
+    /// Таблиця подій сутності: стан зв'язку «подія ↔ рядок», час у поясі проєкту й UTC, ключ рядка, документ і
+    /// період. Права — <c>Read</c> на документ мапінгу; невидимі документи для користувача не існують.
     /// </summary>
     /// <param name="id">Event template entity.</param>
     /// <param name="mapId">Only this mapping.</param>
@@ -103,7 +103,7 @@ public sealed class SourceEventsController(
             .ConfigureAwait(false));
 
     /// <summary>
-    /// "Fetch from PI now": queues synchronization of the entity's events. Right <c>Integration.Manage</c>.
+    /// «Отримати з PI зараз»: ставить синхронізацію подій сутності в чергу. Право <c>Integration.Manage</c>.
     /// </summary>
     /// <param name="id">Сутність-шаблон подій.</param>
     /// <param name="body">
@@ -116,9 +116,9 @@ public sealed class SourceEventsController(
     /// </param>
     /// <param name="ct">Скасування.</param>
     /// <remarks>
-    /// A repeated press merges with a job that is already waiting or running (target <c>source-events-e{id}</c>) — the same
-    /// job as the scheduled one; a confirmed one has its own target <c>source-events-e{id}-confirm</c>. No active
-    /// event mapping — <c>422</c>.
+    /// Повторне натискання зливається з задачею, що вже чекає чи виконується (ціль <c>source-events-e{id}</c>), — та
+    /// сама задача, що й за розкладом; підтверджена — власна ціль <c>source-events-e{id}-confirm</c>. Немає активного
+    /// мапінгу подій — <c>422</c>.
     /// </remarks>
     [RejectTrashedSource(SourceDeletionKind.SourceEntity)]
     [HttpPost("sources/{id:int}/source-events/sync")]
@@ -157,14 +157,14 @@ public sealed class SourceEventsController(
         => Ok(await maps.GetAsync(id, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Creates an event mapping "template → document dynamic table". Right <c>Integration.Manage</c> and the
-    /// <c>Manage</c> grant on the document's project.
+    /// Заводить мапінг подій «шаблон → динамічна таблиця документа». Право <c>Integration.Manage</c> і грант
+    /// <c>Manage</c> на проєкт документа.
     /// </summary>
     /// <param name="request">Entity, document, table, volume mode, narrowing, fields.</param>
     /// <param name="ct">Cancellation.</param>
     /// <remarks>
-    /// Fields must contain <c>$start</c> and <c>$end</c> on Date columns (<c>422 ECR-INT-0422</c>). The trace is in the
-    /// structural change log.
+    /// Поля обов'язково містять <c>$start</c> і <c>$end</c> на Date-колонки (<c>422 ECR-INT-0422</c>). Слід — у
+    /// журналі структурних змін.
     /// </remarks>
     [RejectTrashedSource(SourceDeletionKind.SourceEntity, Body = "SourceEntityId")]
     [HttpPost("source-event-maps")]
@@ -177,8 +177,8 @@ public sealed class SourceEventsController(
         => Ok(await create.HandleAsync(request, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Full replacement of mapping settings: volume mode, narrowing, fields, <c>isActive</c> (pause and resume).
-    /// Right <c>Integration.Manage</c> and the <c>Manage</c> grant on the document's project.
+    /// Повна заміна налаштувань мапінгу: режим об'єму, звуження, поля, <c>isActive</c> (пауза й відновлення).
+    /// Право <c>Integration.Manage</c> і грант <c>Manage</c> на проєкт документа.
     /// </summary>
     /// <param name="id">Mapping.</param>
     /// <param name="request">New settings.</param>
@@ -194,13 +194,13 @@ public sealed class SourceEventsController(
         => Ok(await update.HandleAsync(id, request, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Deletes an event mapping for which nothing has been synchronized yet. Right <c>Integration.Manage</c> and the
-    /// <c>Manage</c> grant on the document's project.
+    /// Видаляє мапінг подій, за яким ще нічого не синхронізовано. Право <c>Integration.Manage</c> і грант
+    /// <c>Manage</c> на проєкт документа.
     /// </summary>
     /// <param name="id">Mapping.</param>
     /// <param name="ct">Cancellation.</param>
     /// <remarks>
-    /// A mapping with "event ↔ row" links — <c>409 ECR-INT-0409</c>: the way out is pause (<c>isActive = false</c>).
+    /// Мапінг зі зв'язками «подія ↔ рядок» — <c>409 ECR-INT-0409</c>: вихід — пауза (<c>isActive = false</c>).
     /// </remarks>
     [HttpDelete("source-event-maps/{id:int}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]

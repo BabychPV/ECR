@@ -19,16 +19,16 @@ namespace Ecr.Api.Controllers;
 public sealed class FormulaManualOverrideController(FormulaManualOverrideHandler handler) : ControllerBase
 {
     /// <summary>
-    /// Enables/disables a manual value instead of the formula; <c>dryRun</c> - only a count of existing manual values
-    /// (for a warning before disabling).
+    /// Вмикає/вимикає ручне значення замість формули; <c>dryRun</c> — лише лічильник наявних ручних значень
+    /// (для попередження перед вимкненням).
     /// </summary>
     /// <param name="id">Template version (any state).</param>
     /// <param name="formulaId">Version formula.</param>
     /// <param name="request">New state and <c>dryRun</c>.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// <c>403</c> - no <c>Template.Edit</c>; <c>404 ECR-TMPL-0404</c> - the version has no such (live) formula.
-    /// Disabling does not erase existing manual values - it only forbids new ones.
+    /// <c>403</c> — немає <c>Template.Edit</c>; <c>404 ECR-TMPL-0404</c> — у версії немає такої (живої) формули.
+    /// Вимкнення наявні ручні значення не стирає — лише забороняє нові.
     /// </remarks>
     [HttpPut]
     [ProducesResponseType<FormulaManualOverrideResult>(StatusCodes.Status200OK)]

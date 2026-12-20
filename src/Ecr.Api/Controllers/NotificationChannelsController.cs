@@ -39,9 +39,9 @@ public sealed class NotificationChannelsController(
 
     /// <summary>Змінює назву, стан і несекретні параметри.</summary>
     /// <remarks>
-    /// ⛔ <c>settings.host</c>, <c>port</c>, <c>useTls</c>, <c>from</c> are not
-    /// accepted: the SMTP transport is an application setting, and a channel does not
-    /// override it (<c>422 ECR-REQ-0422</c>).
+    /// ⛔ <c>settings.host</c>, <c>port</c>, <c>useTls</c>, <c>from</c> не
+    /// приймаються: транспорт SMTP — налаштування застосунку, і канал його не
+    /// перевизначає (<c>422 ECR-REQ-0422</c>).
     /// </remarks>
     [HttpPut("{id:int}")]
     [ProducesResponseType<NotificationChannelView>(StatusCodes.Status200OK)]
@@ -69,8 +69,8 @@ public sealed class NotificationChannelsController(
 
     /// <summary>Замінює секрет (пароль SMTP або URL вебхука Teams); порожній — прибирає.</summary>
     /// <remarks>
-    /// ⛔ Webhook URL: only <c>https</c> and a host from the list
-    /// <c>Notifications:WebhookAllowedHostSuffixes</c>, otherwise <c>422 ECR-REQ-0422</c>.
+    /// ⛔ URL вебхука: лише <c>https</c> і хост із переліку
+    /// <c>Notifications:WebhookAllowedHostSuffixes</c>, інакше <c>422 ECR-REQ-0422</c>.
     /// </remarks>
     [HttpPut("{id:int}/secret")]
     [ProducesResponseType<NotificationChannelView>(StatusCodes.Status200OK)]
@@ -84,7 +84,7 @@ public sealed class NotificationChannelsController(
         return Ok(await secret.HandleAsync(id, request.Secret, ct).ConfigureAwait(false));
     }
 
-    /// <summary>Sends a test message; a channel refusal is <c>ok: false</c>, not a request error.</summary>
+    /// <summary>Шле пробне повідомлення; відмова каналу — <c>ok: false</c>, а не помилка запиту.</summary>
     [HttpPost("{id:int}/test")]
     [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting(Ecr.Api.Security.SmtpTestRateLimitPolicy.PolicyName)]
     [ProducesResponseType<NotificationTestResult>(StatusCodes.Status200OK)]
@@ -107,6 +107,6 @@ public sealed record CreateNotificationChannelRequest(
 public sealed record UpdateNotificationChannelRequest(
     string Name, bool IsEnabled, NotificationChannelSettingsInput? Settings = null);
 
-/// <summary>Body for replacing the secret.</summary>
-/// <param name="Secret">New secret; <c>null</c> or empty - remove.</param>
+/// <summary>Тіло заміни секрету.</summary>
+/// <param name="Secret">Новий секрет; <c>null</c> або порожній — прибрати.</param>
 public sealed record ReplaceNotificationChannelSecretRequest(string? Secret);

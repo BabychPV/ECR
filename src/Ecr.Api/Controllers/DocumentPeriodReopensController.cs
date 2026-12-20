@@ -34,13 +34,13 @@ public sealed class DocumentPeriodReopensController(
         => Ok(await get.HandleAsync(documentId, periodKey, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Opens a closed month for this document only until <c>openUntil</c> (<c>null</c> — end of the site's day).
-    /// An active exception is replaced by the new term and reason.
+    /// Відкриває закритий місяць лише для цього документа до <c>openUntil</c> (<c>null</c> — кінець доби майданчика).
+    /// Діючий виняток замінюється новим строком і причиною.
     /// </summary>
     /// <remarks>
-    /// <c>403</c> — no <c>Period.Reopen</c> permission in the project; <c>404</c> — the document is invisible or there is no month;
-    /// <c>409 ECR-PRD-0409</c> — the month is not closed or the project is archived; <c>422 ECR-PRD-0422</c> — the reason is empty
-    /// or too long, the term is not in the future.
+    /// <c>403</c> — немає права <c>Period.Reopen</c> у проєкті; <c>404</c> — документ невидимий або місяця немає;
+    /// <c>409 ECR-PRD-0409</c> — місяць не закритий або проєкт архівований; <c>422 ECR-PRD-0422</c> — причина порожня
+    /// чи задовга, строк не в майбутньому.
     /// </remarks>
     [HttpPost]
     [ProducesResponseType<DocumentPeriodReopenView>(StatusCodes.Status200OK)]
@@ -63,7 +63,7 @@ public sealed class DocumentPeriodReopensController(
     /// цього документа. Нічого відкритого — нічого не робить.
     /// </summary>
     /// <remarks>
-    /// <c>403</c> — no <c>Period.Reopen</c> permission in the project; <c>404</c> — the document is invisible. The log
+    /// <c>403</c> — немає права <c>Period.Reopen</c> у проєкті; <c>404</c> — документ невидимий. Журнал
     /// <c>DocumentPeriodReopen/Close</c>.
     /// </remarks>
     [HttpDelete]

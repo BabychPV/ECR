@@ -30,9 +30,9 @@ public sealed class ProjectStreamEnforcementController(
         => Ok(await preview.HandleAsync(id, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Switches the stream rules on the project with a mandatory reason. Enabling (<c>Enforced</c>) rejects with
-    /// <c>409 streamEnforcementViolations</c> while violations exist; disabling (<c>Legacy</c>) does not check violations. An archived
-    /// project returns 409. The change is recorded in the structural change log.
+    /// Перемикає правила потоків на проєкті з обов'язковою причиною. Увімкнення (<c>Enforced</c>) відмовляє
+    /// <c>409 streamEnforcementViolations</c>, поки є порушення; вимкнення (<c>Legacy</c>) порушень не перевіряє. Архівований
+    /// проєкт — 409. Запис — у журнал структурних змін.
     /// </summary>
     /// <param name="id">Project.</param>
     /// <param name="request">Level and reason.</param>

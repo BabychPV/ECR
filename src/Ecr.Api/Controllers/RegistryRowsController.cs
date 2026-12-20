@@ -28,8 +28,8 @@ public sealed class RegistryRowsController(
     private const string FieldFilterPrefix = "field.";
 
     /// <summary>
-    /// Registry rows with field values, paged by cursor. Right <c>Registry.View</c> or
-    /// the <c>Read</c> grant on the registry.
+    /// Рядки довідника зі значеннями полів, сторінками за курсором. Право <c>Registry.View</c> або
+    /// грант <c>Read</c> на довідник.
     /// </summary>
     /// <param name="code">Registry code.</param>
     /// <param name="asOf">Business validity date; mandatory for a temporal registry.</param>
@@ -73,13 +73,13 @@ public sealed class RegistryRowsController(
     }
 
     /// <summary>
-    /// Batch write of registry rows (RT-14): <c>upsert</c> and <c>delete</c> in one transaction.
-    /// Right <c>Registry.EditData</c> or the <c>Write</c> grant on the registry.
+    /// Пакетний запис рядків довідника (RT-14): <c>upsert</c> і <c>delete</c> однією транзакцією.
+    /// Право <c>Registry.EditData</c> або грант <c>Write</c> на довідник.
     /// </summary>
     /// <remarks>
-    /// The report is always 200, like CSV import: row errors (including <c>ECR-REG-4093 entryChanged</c> for
-    /// a stale <c>baseVersion</c> and <c>4092 keyTaken</c>) are data for the grid. At least one error or
-    /// <c>dryRun</c> — nothing is written. 409 — only a key race during the write.
+    /// Звіт — завжди 200, як імпорт CSV: помилки рядків (зокрема <c>ECR-REG-4093 entryChanged</c> для
+    /// застарілого <c>baseVersion</c> і <c>4092 keyTaken</c>) — дані для сітки. Хоч одна помилка або
+    /// <c>dryRun</c> — не записано нічого. 409 — лише гонка за ключем під час запису.
     /// </remarks>
     /// <param name="code">Registry code.</param>
     /// <param name="request">Batch rows, ≤ 2000.</param>
@@ -99,12 +99,12 @@ public sealed class RegistryRowsController(
         => Ok(await saveBatch.HandleAsync(code, request, dryRun, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Entry history of a registry (RT-15): who, when and what changed — newest first. Right
-    /// <c>Registry.View</c> or the <c>Read</c> grant on the registry.
+    /// Історія запису довідника (RT-15): хто, коли й що змінив — від найновішого. Право
+    /// <c>Registry.View</c> або грант <c>Read</c> на довідник.
     /// </summary>
     /// <remarks>
-    /// The source is the system versions of the entry and values (<c>FOR SYSTEM_TIME ALL</c>), so any write path
-    /// has history: form, batch, CSV, sync. A deleted entry also has history; an entry of another registry —
+    /// Джерело — системні версії запису й значень (<c>FOR SYSTEM_TIME ALL</c>), тож історію має будь-який
+    /// шлях запису: форма, пакет, CSV, синк. Видалений запис теж має історію; запис іншого довідника —
     /// <c>404</c>.
     /// </remarks>
     /// <param name="code">Registry code.</param>
@@ -125,16 +125,16 @@ public sealed class RegistryRowsController(
         => Ok(await getHistory.HandleAsync(code, id, new CursorRequest(limit, cursor), ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Export of registry entries to CSV or XLSX (RT-16): entries valid on <c>asOf</c>, references —
-    /// by codes. Right <c>Registry.View</c> or the <c>Read</c> grant on the registry.
+    /// Експорт записів довідника в CSV або XLSX (RT-16): записи, чинні на <c>asOf</c>, посилання —
+    /// кодами. Право <c>Registry.View</c> або грант <c>Read</c> на довідник.
     /// </summary>
     /// <remarks>
-    /// Format — <c>?format=csv|xlsx</c>; without it — by <c>Accept</c> (<c>text/csv</c> or the Excel workbook
-    /// type), otherwise CSV. CSV is accepted back by import (<c>POST …/entries/import</c>) unchanged. The ceiling is
-    /// <c>Registries:ExportMaxRows</c> (50 000): beyond it — <c>422</c>, not a truncated file.
-    /// <c>?includeChildren=true</c> adds the child registries of the composition (FR-8.16), recursively: CSV — a ZIP
-    /// archive (<c>01-PARENT.csv</c>, <c>02-PART.csv</c>…, the number is the import order), XLSX — a sheet per
-    /// registry. Each child requires the same read; the ceiling is for all registries together.
+    /// Формат — <c>?format=csv|xlsx</c>; без нього — за <c>Accept</c> (<c>text/csv</c> або тип книги
+    /// Excel), інакше CSV. CSV приймає назад імпорт (<c>POST …/entries/import</c>) без змін. Стеля —
+    /// <c>Registries:ExportMaxRows</c> (50 000): понад неї — <c>422</c>, а не обрізаний файл.
+    /// <c>?includeChildren=true</c> додає дочірні довідники композиції (ФВ-8.16), рекурсивно: CSV — архів
+    /// ZIP (<c>01-БАТЬКО.csv</c>, <c>02-ЧАСТИНА.csv</c>…, номер — порядок імпорту), XLSX — аркуш на
+    /// довідник. Кожен дочірній вимагає того самого читання; стеля — на всі довідники разом.
     /// </remarks>
     /// <param name="code">Registry code.</param>
     /// <param name="format"><c>csv</c> or <c>xlsx</c>.</param>

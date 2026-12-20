@@ -12,8 +12,8 @@ namespace Ecr.Api.Controllers;
 public sealed class DocumentSourceTemplatesController(GetDocumentSourceTemplatesHandler sources) : ControllerBase
 {
     /// <summary>
-    /// Templates whose documents this document reads directly (<c>DOCVALUE</c> in formulas of the template or of methodologies that write
-    /// into it), by template Id. Empty — the document reads no sources. Permission <c>Document.View</c>; an invisible document — 404.
+    /// Шаблони, документи яких цей документ читає напряму (<c>DOCVALUE</c> у формулах шаблону чи методологій, що в нього
+    /// пишуть), за Id шаблону. Порожньо — документ джерел не читає. Право <c>Document.View</c>; невидимий документ — 404.
     /// </summary>
     /// <param name="id">Document.</param>
     /// <param name="ct">Cancellation token.</param>

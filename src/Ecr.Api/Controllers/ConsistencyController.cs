@@ -28,14 +28,14 @@ public sealed class ConsistencyController(
     RunConsistencyCheckHandler run) : ControllerBase
 {
     /// <summary>
-    /// Overall finding counters by severity for the indicators strip.
-    /// Permission <c>System.ViewHealth</c>.
+    /// Загальні лічильники знахідок за вагою для смуги показників.
+    /// Право <c>System.ViewHealth</c>.
     /// </summary>
     /// <remarks>
-    /// ⚠ Counters are computed over the WHOLE log, not the page: the page
-    /// is cursor-based, and a sum over it would lie about the system state. Without the permission —
-    /// <c>403</c>, not zeros. Findings are not distinguished by project (the log
-    /// is system-level, the permission is administrative), so there are no hidden documents here.
+    /// ⚠ Лічильники рахуються по ВСЬОМУ журналу, а не по сторінці: сторінка
+    /// курсорна, і сума по ній збрехала б про стан системи. Без права —
+    /// <c>403</c>, а не нулі. Знахідки не розрізняються за проєктами (журнал
+    /// системний, право адміністративне), тож прихованих документів тут немає.
     /// </remarks>
     [HttpGet("summary")]
     [ProducesResponseType<ConsistencySummary>(StatusCodes.Status200OK)]
@@ -45,20 +45,20 @@ public sealed class ConsistencyController(
         => Ok(await summary.HandleAsync(openOnly, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Consistency check findings. Permission <c>System.ViewHealth</c>.
+    /// Знахідки перевірки узгодженості. Право <c>System.ViewHealth</c>.
     /// </summary>
     /// <remarks>
-    /// ⛔ Before this endpoint NOBODY read <c>aud.ConsistencyIssue</c> —
-    /// neither server nor client. The product showed only the count by type
-    /// (the <c>ecr.consistency.issues</c> counter), i.e. "there are 12 findings
-    /// <c>BROKEN_FK</c>" with no way to find out where exactly.
+    /// ⛔ До цього ендпоінта <c>aud.ConsistencyIssue</c> не читав НІХТО —
+    /// ні сервер, ні клієнт. З продукту було видно лише кількість за типом
+    /// (лічильник <c>ecr.consistency.issues</c>), тобто «є 12 знахідок
+    /// <c>BROKEN_FK</c>» без жодного способу дізнатися, де саме.
     ///
     /// ⚠ Пагінація курсорна: таблиця росте від кожного нічного прогону, і
     /// стеля одного проходу — тисяча знахідок.
     ///
-    /// ⚠ <c>message</c> in the response is Ukrainian text written by the
-    /// job itself. It is NOT localized: the string catalog exists for API denials
-    /// (<c>err.*</c>), not for this log.
+    /// ⚠ <c>message</c> у відповіді — український текст, який записала сама
+    /// задача. Він НЕ локалізується: каталог рядків існує для відмов API
+    /// (<c>err.*</c>), не для цього журналу.
     /// </remarks>
     [HttpGet("issues")]
     [ProducesResponseType<ConsistencyIssuePage>(StatusCodes.Status200OK)]
@@ -90,19 +90,19 @@ public sealed class ConsistencyController(
     }
 
     /// <summary>
-    /// Running the consistency check on demand. Permission <c>System.RunJob</c>.
+    /// Прогін перевірки узгодженості на вимогу. Право <c>System.RunJob</c>.
     /// </summary>
     /// <remarks>
-    /// ⛔ <c>System.RunJob</c> is one of eight permissions that the seed issues and that no
-    /// handler checked (<c>BE-28</c>). This is its first caller.
+    /// ⛔ <c>System.RunJob</c> — одне з восьми прав, які сід видає і які не
+    /// перевіряв жоден обробник (<c>BE-28</c>). Це його перший викликач.
     ///
-    /// ⚠ <c>202</c>, not <c>200</c>: the check walks all partitions and cannot
-    /// fit into the response. The client reads the state with the same
-    /// <c>GET /api/v1/jobs/{jobId}</c> that already shows any progress.
+    /// ⚠ <c>202</c>, не <c>200</c>: перевірка ходить по всіх партиціях і в
+    /// відповідь укластися не може. Стан клієнт дочитує тим самим
+    /// <c>GET /api/v1/jobs/{jobId}</c>, яким уже показує будь-який прогрес.
     ///
-    /// ⚠ A check that is already queued or already running — <c>409</c>
-    /// (<c>ECR-JOB-0409</c>) with its <c>jobId</c>, not a second full walk of the
-    /// same tables.
+    /// ⚠ Перевірка вже в черзі або вже виконується — <c>409</c>
+    /// (<c>ECR-JOB-0409</c>) із її <c>jobId</c>, а не другий повний обхід тих
+    /// самих таблиць.
     /// </remarks>
     [HttpPost("run")]
     [ProducesResponseType<Contracts.JobAcceptedResponse>(StatusCodes.Status202Accepted)]
@@ -124,6 +124,6 @@ public sealed class ConsistencyController(
 
 /// <summary>Запит на прогін перевірки узгодженості.</summary>
 /// <param name="Reason">
-/// Reason; mandatory, goes to the security log (<c>aud.SecurityEvent</c>).
+/// Причина; обов'язкова, потрапляє в журнал безпеки (<c>aud.SecurityEvent</c>).
 /// </param>
 public sealed record RunConsistencyCheckRequest(string Reason);

@@ -59,9 +59,9 @@ public sealed class DocumentAfterSaveController(
     public const int MaxMonths = 13;
 
     /// <summary>
-    /// End of a recalculation queued by an edit: the job state (waits up to <paramref name="waitMs"/> while it is queued or
-    /// running) together with the document calculation state for the period, read AFTER the job ended. Permission — as in
-    /// <c>GET /jobs/{jobId}</c> and <c>calc-status</c>.
+    /// Кінець перерахунку, поставленого правкою: стан задачі (чекає до <paramref name="waitMs"/>, поки вона в черзі чи
+    /// виконується) разом зі станом розрахунку документа за період, прочитаним ПІСЛЯ кінця задачі. Право — як у
+    /// <c>GET /jobs/{jobId}</c> і <c>calc-status</c>.
     /// </summary>
     /// <param name="id">Document.</param>
     /// <param name="jobId">The edit's recalculation job.</param>
@@ -77,14 +77,14 @@ public sealed class DocumentAfterSaveController(
     /// <param name="year">Issues of all months of the year (a "year" document), like <c>calculation-issues?year=true</c>.</param>
     /// <param name="tableStatus">Return the table state for the period too (like <c>GET …/tables/status</c>).</param>
     /// <remarks>
-    /// Did not wait for the end — a response with the current job state (<c>Queued</c>/<c>Running</c>), the client asks again. No job —
-    /// <c>404</c>, like <c>GET /jobs/{jobId}</c>.
+    /// Не дочекався — відповідь із поточним станом задачі (<c>Queued</c>/<c>Running</c>), клієнт питає знову. Задачі немає —
+    /// <c>404</c>, як і <c>GET /jobs/{jobId}</c>.
     ///
-    /// ✎ fx-cell-commit-3-requests (cell commit ≤ 3 requests): what the page used to re-read with SEPARATE requests after the job ended
-    /// (slices, calculation issues, table state) — in this same response, read AFTER the job ended by the same
-    /// handlers (the same permissions: a table the person cannot see is simply absent from the response). Only when the job has finished and
-    /// written something (<c>writtenCount</c> ≠ 0 or unknown): nothing written — the client re-reads nothing. A read without
-    /// side effects — therefore it stays a <c>GET</c>.
+    /// ✎ fx-cell-commit-3-requests (коміт комірки ≤ 3 запити): те, що сторінка перечитувала ОКРЕМИМИ запитами по кінцю задачі
+    /// (зрізи, проблеми розрахунку, стан таблиць), — у цій самій відповіді, прочитане ПІСЛЯ кінця задачі тими самими
+    /// обробниками (ті самі права: таблиці, якої людина не бачить, у відповіді просто немає). Лише коли задача завершилась і
+    /// щось записала (<c>writtenCount</c> ≠ 0 або невідомо): нічого не записано — клієнт нічого й не перечитує. Читання без
+    /// побічних дій — тому лишається <c>GET</c>.
     /// </remarks>
     [HttpGet("{id:long}/jobs/{jobId}/settle")]
     [ProducesResponseType<JobSettleResponse>(StatusCodes.Status200OK)]
@@ -187,8 +187,8 @@ public sealed class DocumentAfterSaveController(
     }
 
     /// <summary>
-    /// Quiet check after saving: checks the months of the saved cells (like <c>POST …/validate</c> for each), and in the same
-    /// response — the table state, the calculation state and, for a "year" document, the yearly check result. Permission — as in
+    /// Тиха перевірка після збереження: перевіряє місяці збережених комірок (як <c>POST …/validate</c> на кожен), і в тій самій
+    /// відповіді — стан таблиць, стан розрахунку і, для документа «рік», річний результат перевірки. Право — як у
     /// <c>validate</c>.
     /// </summary>
     /// <param name="id">Document.</param>
@@ -294,8 +294,8 @@ public sealed class DocumentAfterSaveController(
 /// <param name="Job">Job state — the same as <c>GET /jobs/{jobId}</c>.</param>
 /// <param name="CalcStatus">Document calculation state for the period — the same as <c>calc-status</c>, read after the job.</param>
 /// <param name="Slices">
-/// ✎ fx-cell-commit-3-requests: slices of the tables named in the request (<c>tables</c>), read after the job ended — only when it
-/// finished and wrote something; otherwise <c>null</c>. A table the person cannot see is absent here.
+/// ✎ fx-cell-commit-3-requests: зрізи названих у запиті таблиць (<c>tables</c>), прочитані після кінця задачі, — лише коли вона
+/// завершилась і щось записала; інакше <c>null</c>. Таблиці, якої людина не бачить, тут немає.
 /// </param>
 /// <param name="CalculationIssues">Calculation issues (request <c>issues=true</c>) after the job ended; otherwise <c>null</c>.</param>
 /// <param name="TableStatus">Table state for the period (request <c>tableStatus=true</c>) after the job ended; otherwise <c>null</c>.</param>

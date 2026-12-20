@@ -39,8 +39,8 @@ public sealed class DocumentEditAssignmentsController(
 
     /// <summary>Створює або змінює передачу зрізу (upsert за зрізом; повтор ідемпотентний).</summary>
     /// <remarks>
-    /// <c>422</c> — exceeding one's own permissions, an assignee without access to the document, an invalid slice;
-    /// <c>409</c> — stale <c>baseVersion</c>.
+    /// <c>422</c> — вихід за власні права, виконавець без доступу до документа, некоректний зріз;
+    /// <c>409</c> — застаріла <c>baseVersion</c>.
     /// </remarks>
     [HttpPost]
     [ProducesResponseType<EditAssignmentDto>(StatusCodes.Status200OK)]

@@ -91,9 +91,9 @@ public sealed class PiRawDataController(RawDataHandler rawData, IConfiguration c
 
     /// <summary>Точки тега у CSV потоком, за зростанням часу.</summary>
     /// <remarks>
-    /// Ceiling <c>Integration:RawDataExportMaxRows</c> (default 100,000); above it - <c>422 auditExportTooLarge</c>
-    /// before the first byte. UTF-8 with BOM; time - UTC ISO 8601; text values starting with <c>= + - @</c>
-    /// are neutralized. The export is recorded as the security event <c>PiRawDataExported</c> (without values).
+    /// Стеля <c>Integration:RawDataExportMaxRows</c> (типово 100 000); понад неї — <c>422 auditExportTooLarge</c>
+    /// до першого байта. UTF-8 з BOM; час — UTC ISO 8601; текстові значення, що починаються з <c>= + - @</c>,
+    /// нейтралізуються. Експорт пишеться подією безпеки <c>PiRawDataExported</c> (без значень).
     /// </remarks>
     /// <param name="id">Collection entity.</param>
     /// <param name="path">Tag.</param>

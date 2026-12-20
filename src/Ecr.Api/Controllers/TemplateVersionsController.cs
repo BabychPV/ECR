@@ -55,7 +55,7 @@ public sealed class TemplateVersionsController(
     Ecr.Api.Auth.CurrentUser currentUser) : ControllerBase
 {
     /// <summary>
-    /// ✎ LAND-YEAR L0b: aliases of the version's methodology monthly inputs (<c>cfg.MonthInputAlias</c>). Permission
+    /// ✎ LAND-YEAR L0b: псевдоніми місячних входів методологій версії (<c>cfg.MonthInputAlias</c>). Право
     /// <c>Template.View</c>.
     /// </summary>
     /// <param name="id">Version.</param>
@@ -74,10 +74,10 @@ public sealed class TemplateVersionsController(
     /// <param name="request">The full new set (empty — remove all).</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// A published/deprecated version — <c>409 ECR-TMPL-0409</c>. The set is checked by the publication rules: the target is a live
-    /// monthly column of the same table with the same month, the name does not match a column code, the version is
-    /// <c>YearWithMonthColumns</c>, the table is <c>MonthsInColumns</c>; an unknown address or a duplicate — also. Any defect —
-    /// <c>422 ECR-TMPL-0422</c> (<c>monthInputAliasInvalid</c>), nothing is written.
+    /// Опублікована/застаріла версія — <c>409 ECR-TMPL-0409</c>. Набір перевіряється правилами публікації: ціль — жива
+    /// місячна колонка тієї самої таблиці з тим самим місяцем, ім'я не збігається з кодом колонки, версія
+    /// <c>YearWithMonthColumns</c>, таблиця <c>MonthsInColumns</c>; невідома адреса чи дублікат — теж. Будь-яка хиба —
+    /// <c>422 ECR-TMPL-0422</c> (<c>monthInputAliasInvalid</c>), нічого не записано.
     /// </remarks>
     [HttpPut("month-input-aliases")]
     [ProducesResponseType<MonthInputAliasesDto>(StatusCodes.Status200OK)]
@@ -93,15 +93,15 @@ public sealed class TemplateVersionsController(
     }
 
     /// <summary>
-    /// D-474: sets the draft layout — a document copy per month or per year with months in columns.
-    /// Permission <c>Template.Edit</c>.
+    /// D-474: задає розкладку чернетки — копія документа на місяць або рік із місяцями в колонках.
+    /// Право <c>Template.Edit</c>.
     /// </summary>
     /// <param name="id">Draft version.</param>
     /// <param name="request">New layout.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// A published version rejects the edit (<c>ECR-TMPL-0409</c>); a version with documents —
-    /// <c>ECR-SCHM-0409</c>: the layout determines which period a cell belongs to.
+    /// Опублікована версія відхиляє правку (<c>ECR-TMPL-0409</c>); версія з документами —
+    /// <c>ECR-SCHM-0409</c>: розкладка визначає, якому періоду належить комірка.
     /// </remarks>
     [HttpPut("layout")]
     [ProducesResponseType<TemplateLayoutDto>(StatusCodes.Status200OK)]
@@ -117,16 +117,16 @@ public sealed class TemplateVersionsController(
     }
 
     /// <summary>
-    /// ✎ B75: sets the approval mode of a draft — with submission and approval (<c>SubmitApprove</c>) or without them
-    /// (<c>None</c>: values are immediately available to reporting, submission/approval/recall — <c>422 workflowDisabled</c>).
-    /// Permission <c>Template.Edit</c>.
+    /// ✎ B75: задає режим погодження чернетки — з поданням і затвердженням (<c>SubmitApprove</c>) або без них
+    /// (<c>None</c>: значення одразу доступні звітності, подання/затвердження/відкликання — <c>422 workflowDisabled</c>).
+    /// Право <c>Template.Edit</c>.
     /// </summary>
     /// <param name="id">Draft version.</param>
     /// <param name="request">New mode.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// A published version rejects the edit (<c>ECR-TMPL-0409</c>); a version with documents — <c>ECR-SCHM-0409</c>;
-    /// <c>None</c> for a version with its own approval route — <c>ECR-TMPL-0422</c> (<c>workflowModeHasRoute</c>).
+    /// Опублікована версія відхиляє правку (<c>ECR-TMPL-0409</c>); версія з документами — <c>ECR-SCHM-0409</c>;
+    /// <c>None</c> для версії з власним маршрутом погодження — <c>ECR-TMPL-0422</c> (<c>workflowModeHasRoute</c>).
     /// </remarks>
     [HttpPut("workflow-mode")]
     [ProducesResponseType<TemplateWorkflowModeDto>(StatusCodes.Status200OK)]
@@ -142,16 +142,16 @@ public sealed class TemplateVersionsController(
     }
 
     /// <summary>
-    /// Discards an unfinished draft together with its structure. Permission <c>Template.Publish</c>.
+    /// Відкидає незавершену чернетку разом з її структурою. Право <c>Template.Publish</c>.
     /// </summary>
     /// <param name="id">Draft version.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⛔ Only a <c>Draft</c> that nothing outside its configuration references (project, document,
-    /// approval route, mapping, methodology input, a clone of it) — otherwise <c>409 ECR-TMPL-0409</c> with
-    /// the list of usages. A published version is not deleted but taken out of circulation (<c>deprecate</c>).
-    /// Sheets, tables, columns, rows, formulas, rules, styles, header fields and resource grants
-    /// are deleted in one transaction together with a record in the security journal.
+    /// ⛔ Лише <c>Draft</c>, на яку ніщо поза її конфігурацією не посилається (проєкт, документ,
+    /// маршрут погодження, мапінг, вхід методики, клон від неї) — інакше <c>409 ECR-TMPL-0409</c> з
+    /// переліком використань. Опубліковану версію не видаляють, а виводять з обігу (<c>deprecate</c>).
+    /// Аркуші, таблиці, колонки, рядки, формули, правила, стилі, поля шапки й ресурсні гранти
+    /// видаляються однією транзакцією разом із записом у журнал безпеки.
     /// </remarks>
     [HttpDelete]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -180,22 +180,22 @@ public sealed class TemplateVersionsController(
     }
 
     /// <summary>
-    /// Publishes a version. Permission <c>Template.Publish</c>.
+    /// Публікує версію. Право <c>Template.Publish</c>.
     /// </summary>
     /// <param name="id">Draft version.</param>
     /// <param name="request">Reason for publication.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// After publication the structure is immutable: a DB trigger rejects a structural
-    /// <c>UPDATE</c> and lets a presentational one through. A cycle in the formula graph is an error of
-    /// **publication** (<c>ECR-TMPL-4221</c>), not of runtime (FR-9.4).
+    /// Після публікації структура незмінна: тригер БД відхиляє структурний
+    /// <c>UPDATE</c>, презентаційний пропускає. Цикл у графі формул — помилка
+    /// **публікації** (<c>ECR-TMPL-4221</c>), а не рантайму (ФВ-9.4).
     ///
-    /// ⛔ The reason is mandatory — the same pattern as <c>PublishMethodologyRequest.ChangeReason</c>
-    /// (`FR-14.7`, `MethodologiesController`) and the neighbouring <see cref="DeprecateVersionRequest"/>
-    /// below: before this the field did not exist at all, and the publication journal carried
-    /// the literal <c>"Publish"</c> — a string that LOOKS like a reason but is not one,
-    /// and identical for every publication without exception. A year later "Publish" in
-    /// the journal does not answer the question "why exactly was this version put into circulation".
+    /// ⛔ Причина обов'язкова — той самий патерн, що й <c>PublishMethodologyRequest.ChangeReason</c>
+    /// (`ФВ-14.7`, `MethodologiesController`) і сусідній <see cref="DeprecateVersionRequest"/>
+    /// нижче: до цього поле не існувало взагалі, і журнал публікацій ніс
+    /// літерал <c>"Publish"</c> — рядок, що ВИГЛЯДАЄ як причина, але нею не є,
+    /// і однаковий для кожної публікації без винятку. За рік «Publish» у
+    /// журналі не відповідає на питання «чому саме цю версію ввели в обіг».
     /// </remarks>
     [HttpPost("publish")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -213,14 +213,14 @@ public sealed class TemplateVersionsController(
     }
 
     /// <summary>
-    /// Takes a version out of circulation. Permission <c>Template.Publish</c>.
+    /// Виводить версію з обігу. Право <c>Template.Publish</c>.
     /// </summary>
     /// <remarks>
-    /// ⛔ A rollback (<c>FR-7.8</c>) is a transition to <c>Deprecated</c>, NOT
-    /// a deletion: projects, submitted forms, snapshots and the
-    /// audit reference the version. The state existed since Stage 1 and was unreachable — nobody
-    /// could move a version into it, i.e. a rollback was impossible in
-    /// principle, and the only "rollback" left was deletion.
+    /// ⛔ Відкат (<c>ФВ-7.8</c>) — це переведення в <c>Deprecated</c>, а НЕ
+    /// видалення: на версію посилаються проєкти, подані форми, зрізи й
+    /// аудит. Стан існував від Етапу 1 і був недосяжний — перевести
+    /// версію в нього не міг ніхто, тобто відкат був неможливий у
+    /// принципі, а єдиним «відкатом» лишалося видалення.
     /// </remarks>
     /// <param name="id">Version.</param>
     /// <param name="request">Reason for the rollback.</param>
@@ -245,12 +245,12 @@ public sealed class TemplateVersionsController(
         => await diff.HandleAsync(id, otherId, ct).ConfigureAwait(false);
 
     /// <summary>
-    /// Patch of the presentation layer of a published version. Permission <c>Template.Edit</c>.
+    /// Патч презентаційного шару опублікованої версії. Право <c>Template.Edit</c>.
     /// </summary>
     /// <remarks>
-    /// The only change allowed after publication. Increments
-    /// <c>PresentationRevision</c> in a single statement with <c>OUTPUT</c> (R-B7) —
-    /// which is why the cache key <c>v{id}:r{rev}</c> needs no invalidation.
+    /// Єдина зміна, дозволена після публікації. Інкрементує
+    /// <c>PresentationRevision</c> одним statement із <c>OUTPUT</c> (R-B7) —
+    /// саме тому ключ кешу <c>v{id}:r{rev}</c> не потребує інвалідації.
     /// </remarks>
     [HttpPatch("presentation")]
     // ⛔ The response type is declared EXPLICITLY, and the body is a named record, not an
@@ -275,13 +275,13 @@ public sealed class TemplateVersionsController(
     }
 
     /// <summary>
-    /// Replaces the WHOLE tree of column header groups of a table (up to 3 levels). Permission <c>Template.Edit</c>.
+    /// Замінює ВСЕ дерево груп заголовків колонок таблиці (до 3 рівнів). Право <c>Template.Edit</c>.
     /// </summary>
     /// <remarks>
-    /// A presentational operation: works on a published version too, raises <c>PresentationRevision</c>.
-    /// Groups are matched by code; removed groups release their columns. A group's columns must be adjacent by
-    /// <c>Ordinal</c> (<c>ECR-TMPL-4229</c>). Assigning a column to a group is the ordinary field <c>ColumnDef.HeaderGroupId</c>
-    /// in <c>PATCH …/presentation</c>.
+    /// Презентаційна операція: працює й на опублікованій версії, піднімає <c>PresentationRevision</c>.
+    /// Групи зіставляються за кодом; прибрані групи звільняють колонки. Колонки групи мають бути суміжними за
+    /// <c>Ordinal</c> (<c>ECR-TMPL-4229</c>). Призначення колонки групі — звичайне поле <c>ColumnDef.HeaderGroupId</c>
+    /// у <c>PATCH …/presentation</c>.
     /// </remarks>
     [HttpPut("tables/{tableId:int}/header-groups")]
     [ProducesResponseType<ReplaceHeaderGroupsResponse>(StatusCodes.Status200OK)]
@@ -299,10 +299,10 @@ public sealed class TemplateVersionsController(
         return Ok(new ReplaceHeaderGroupsResponse(result.PresentationRevision, result.Groups));
     }
 
-    /// <summary>Version structure for the client. Permission <c>Template.View</c>.</summary>
+    /// <summary>Структура версії для клієнта. Право <c>Template.View</c>.</summary>
     /// <remarks>
-    /// Cached by the key <c>v{id}:r{rev}</c> (FR-2.5, <c>D-16</c>) — but
-    /// only for a PUBLISHED version; returned with an <c>ETag</c>.
+    /// Кешується за ключем <c>v{id}:r{rev}</c> (ФВ-2.5, <c>D-16</c>) — але
+    /// лише для ОПУБЛІКОВАНОЇ версії; віддається з <c>ETag</c>.
     /// </remarks>
     [HttpGet("structure")]
     [ProducesResponseType<TemplateStructureDto>(StatusCodes.Status200OK)]
@@ -337,13 +337,13 @@ public sealed class TemplateVersionsController(
     }
 
     /// <summary>
-    /// The <c>period × sheet</c> access matrix for the builder. Permission <c>Template.View</c>.
+    /// Матриця доступу <c>період × аркуш</c> для конструктора. Право <c>Template.View</c>.
     /// </summary>
     /// <remarks>
-    /// ⛔ It is built by the same calculator as access in a document
-    /// (<c>FR-2.18</c>): a second implementation "for viewing" would show not what
-    /// the system actually does, and the view would stop catching an error in
-    /// the rules — i.e. it would do exactly the opposite of what it exists for.
+    /// ⛔ Будується тим самим обчислювачем, що й доступ у документі
+    /// (<c>ФВ-2.18</c>): друга реалізація «для перегляду» показувала б не те,
+    /// що система робить насправді, і перегляд перестав би ловити помилку в
+    /// правилах — тобто робив би рівно протилежне тому, заради чого існує.
     /// </remarks>
     [HttpGet("access-matrix")]
     [ProducesResponseType<AccessMatrixDto>(StatusCodes.Status200OK)]
@@ -351,18 +351,18 @@ public sealed class TemplateVersionsController(
         => await accessMatrix.HandleAsync(id, ct).ConfigureAwait(false);
 
     /// <summary>
-    /// Relations between version tables. Permission <c>Template.View</c>.
+    /// Зв'язки між таблицями версії. Право <c>Template.View</c>.
     /// </summary>
     /// <param name="id">Version.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⚠ An empty list is a legitimate response: the mechanism is optional
-    /// (<c>FR-2.12</c>), and a template without any relation works the same.
+    /// ⚠ Порожній перелік — законна відповідь: механізм опційний
+    /// (<c>ФВ-2.12</c>), і шаблон без жодного зв'язку працює так само.
     ///
-    /// ⛔ That is exactly why the response is an envelope with <c>isEditable</c>, not a bare array:
-    /// with an empty list an array says nothing about the version state, and the client
-    /// would show a "new relation" button on a published version, where the server
-    /// will refuse anyway.
+    /// ⛔ Саме тому відповідь — конверт із <c>isEditable</c>, а не голий масив:
+    /// на порожньому переліку масив нічого не каже про стан версії, і клієнт
+    /// показав би кнопку «новий зв'язок» на опублікованій версії, де сервер
+    /// однаково відмовить.
     /// </remarks>
     [HttpGet("relations")]
     [ProducesResponseType<TableRelationsDto>(StatusCodes.Status200OK)]
@@ -372,20 +372,20 @@ public sealed class TemplateVersionsController(
         => Ok(await listRelations.HandleAsync(id, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Writes a relation between draft tables. Permission <c>Template.Edit</c>.
+    /// Записує зв'язок між таблицями чернетки. Право <c>Template.Edit</c>.
     /// </summary>
     /// <param name="id">Draft version.</param>
     /// <param name="code">Relation code.</param>
     /// <param name="request">Relation settings.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⛔ This is <c>FR-2.13</c> itself: relations are configured on the web, not in configs
-    /// or code. That is why the route exists separately from the presentation patch — the latter deliberately
-    /// rejects everything structural, and a relation is structural.
+    /// ⛔ Це і є <c>ФВ-2.13</c>: зв'язки налаштовуються у вебі, а не в конфігах
+    /// чи коді. Тому маршрут існує окремо від патча презентації — той свідомо
+    /// відхиляє все структурне, а зв'язок структурний.
     ///
-    /// ⚠ <c>PUT</c> by code: creation and change are the same action, because the address is set by
-    /// the caller (<c>D2-147</c>). The version state is checked by the domain, not by this action:
-    /// a published one rejects the edit itself (<c>ECR-TMPL-0409</c>, <c>FR-7.1</c>).
+    /// ⚠ <c>PUT</c> за кодом: створення й зміна — та сама дія, бо адресу задає
+    /// викликач (<c>D2-147</c>). Стан версії перевіряє домен, а не ця дія:
+    /// опублікована відхиляє правку сама (<c>ECR-TMPL-0409</c>, <c>ФВ-7.1</c>).
     /// </remarks>
     [HttpPut("relations/{code}")]
     [ProducesResponseType<TableRelationDto>(StatusCodes.Status200OK)]
@@ -414,7 +414,7 @@ public sealed class TemplateVersionsController(
     }
 
     /// <summary>
-    /// Removes a relation from a draft. Permission <c>Template.Edit</c>.
+    /// Прибирає зв'язок із чернетки. Право <c>Template.Edit</c>.
     /// </summary>
     /// <param name="id">Draft version.</param>
     /// <param name="code">Relation code.</param>
@@ -431,7 +431,7 @@ public sealed class TemplateVersionsController(
     }
 
     /// <summary>
-    /// Writes a draft sheet. Permission <c>Template.Edit</c>.
+    /// Записує аркуш чернетки. Право <c>Template.Edit</c>.
     /// </summary>
     /// <param name="id">Draft version.</param>
     /// <param name="code">Sheet code.</param>
@@ -442,10 +442,10 @@ public sealed class TemplateVersionsController(
     /// (`ФВ-2.1`..`ФВ-2.5`): до цього аркуш, таблицю, колонку чи рядок
     /// створював лише офлайновий генератор тестових даних.
     ///
-    /// ⚠ <c>PUT</c> by code — the same form as <c>relations/{code}</c>
-    /// above: creation and change are one action, because the address is set by the caller
-    /// (<c>D2-147</c>). The version state is checked by the domain: a published one rejects
-    /// the edit itself (<c>ECR-TMPL-0409</c>, <c>FR-7.1</c>).
+    /// ⚠ <c>PUT</c> за кодом — та сама форма, що й <c>relations/{code}</c>
+    /// вище: створення й зміна є однією дією, бо адресу задає викликач
+    /// (<c>D2-147</c>). Стан версії перевіряє домен: опублікована відхиляє
+    /// правку сама (<c>ECR-TMPL-0409</c>, <c>ФВ-7.1</c>).
     /// </remarks>
     [HttpPut("sheets/{code}")]
     [ProducesResponseType<SheetDto>(StatusCodes.Status200OK)]
@@ -469,7 +469,7 @@ public sealed class TemplateVersionsController(
     }
 
     /// <summary>
-    /// Removes a sheet from a draft (softly, <c>FR-7.6</c>). Permission <c>Template.Edit</c>.
+    /// Прибирає аркуш із чернетки (м'яко, <c>ФВ-7.6</c>). Право <c>Template.Edit</c>.
     /// </summary>
     /// <param name="id">Draft version.</param>
     /// <param name="code">Sheet code.</param>
@@ -486,7 +486,7 @@ public sealed class TemplateVersionsController(
     }
 
     /// <summary>
-    /// Writes a table on a draft sheet. Permission <c>Template.Edit</c>.
+    /// Записує таблицю на аркуші чернетки. Право <c>Template.Edit</c>.
     /// </summary>
     /// <param name="id">Draft version.</param>
     /// <param name="sheetCode">Code of the sheet the table belongs to.</param>
@@ -494,8 +494,8 @@ public sealed class TemplateVersionsController(
     /// <param name="request">Table settings.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⛔ The second vertical slice of authoring template structure through the API
-    /// (<c>W5.1</c>), the same pattern as <c>sheets/{code}</c> above
+    /// ⛔ Другий вертикальний зріз авторства структури шаблону через API
+    /// (<c>W5.1</c>), той самий патерн, що й <c>sheets/{code}</c> вище
     /// (<c>W5.0</c>).
     ///
     /// ⚠ A table is addressed by TWO codes — <c>{sheetCode}/tables/{code}</c>,
@@ -507,9 +507,9 @@ public sealed class TemplateVersionsController(
     /// in `sheets/{code}`: the address is set by the caller (<c>D2-147</c>), and
     /// the sheet identifier is unknown to the client until the structure is first read.
     ///
-    /// ⚠ <c>PUT</c> by code: creation and change are one idempotent action. The version
-    /// state is checked by the domain: a published one rejects the edit itself
-    /// (<c>ECR-TMPL-0409</c>, <c>FR-7.1</c>).
+    /// ⚠ <c>PUT</c> за кодом: створення й зміна — одна ідемпотентна дія. Стан
+    /// версії перевіряє домен: опублікована відхиляє правку сама
+    /// (<c>ECR-TMPL-0409</c>, <c>ФВ-7.1</c>).
     /// </remarks>
     [HttpPut("sheets/{sheetCode}/tables/{code}")]
     [ProducesResponseType<TableDto>(StatusCodes.Status200OK)]
@@ -534,9 +534,9 @@ public sealed class TemplateVersionsController(
     }
 
     /// <summary>
-    /// ✎ R3 row-active-condition F2 (AC-1): the table rule "Rows excluded when" in a DRAFT template version — the status column,
-    /// the values at which a row counts, "empty = does not count", "status is mandatory". Permission <c>Template.Edit</c>.
-    /// A published version — 409 <c>ECR-TMPL-0409</c> (change by a new version, AC-4).
+    /// ✎ R3 row-active-condition F2 (AC-1): правило таблиці «Rows excluded when» у ЧЕРНЕТЦІ версії шаблону — колонка статусу,
+    /// значення, при яких рядок рахується, «порожньо = не рахується», «статус обов'язковий». Право <c>Template.Edit</c>.
+    /// Опублікована версія — 409 <c>ECR-TMPL-0409</c> (зміна — новою версією, AC-4).
     /// </summary>
     /// <param name="id">Draft version.</param>
     /// <param name="sheetCode">Sheet code.</param>
@@ -564,7 +564,7 @@ public sealed class TemplateVersionsController(
     }
 
     /// <summary>
-    /// Writes a column or row formula of a draft (<c>W5.3</c>). Permission <c>Template.Edit</c>.
+    /// Записує формулу колонки чи рядка чернетки (<c>W5.3</c>). Право <c>Template.Edit</c>.
     /// </summary>
     /// <param name="id">Draft version.</param>
     /// <param name="tableDefId">Table that owns the target.</param>
@@ -573,24 +573,24 @@ public sealed class TemplateVersionsController(
     /// <param name="request">Expression and dialect.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⚠ The address is <c>(tableDefId, scope, target)</c>, not a code: <c>FormulaDef</c>
-    /// has no identity of its own apart from the column or row it computes
-    /// (see <c>FormulaDefHandlers.cs</c>).
+    /// ⚠ Адреса — <c>(tableDefId, scope, target)</c>, а не код: <c>FormulaDef</c>
+    /// не має власної ідентичності окремо від колонки чи рядка, який обчислює
+    /// (див. <c>FormulaDefHandlers.cs</c>).
     ///
-    /// ⛔ <c>target</c> means DIFFERENT things depending on <c>scope</c>, deliberately:
-    /// for <c>column</c> it is the numeric <c>ColumnDefId</c> already assigned by the server
-    /// (the same as <c>TemplateColumnDto.Id</c>), and for
-    /// <c>row</c> — the <c>RowKey</c> AS TEXT. <c>RowDef.Id</c> does not work as an
-    /// address: the version structure (<c>TemplateRowDto</c>) does not show the client
-    /// a numeric row identifier at all, only <c>RowKey</c> — addressing
-    /// through <c>Id</c> would make this branch callable only from Swagger. Since
-    /// <c>RowKey</c> is unique only WITHIN A TABLE (a business key, not a
-    /// surrogate), the table is named in the address explicitly — the same
-    /// <c>tableDefId</c> segment as for a column, for the sake of one address form for both
-    /// scopes.
+    /// ⛔ <c>target</c> означає РІЗНЕ залежно від <c>scope</c>, і це навмисно:
+    /// при <c>column</c> це вже присвоєний сервером числовий
+    /// <c>ColumnDefId</c> (той самий, що й <c>TemplateColumnDto.Id</c>), а при
+    /// <c>row</c> — <c>RowKey</c> ТЕКСТОМ. <c>RowDef.Id</c> не годиться за
+    /// адресу: структура версії (<c>TemplateRowDto</c>) взагалі не показує
+    /// клієнту числового ідентифікатора рядка, лише <c>RowKey</c> — адресація
+    /// через <c>Id</c> зробила б цю гілку викликаною лише з Swagger. Оскільки
+    /// <c>RowKey</c> унікальний лише В МЕЖАХ ТАБЛИЦІ (бізнес-ключ, не
+    /// сурогатний), таблицю названо в адресі явно — той самий сегмент
+    /// <c>tableDefId</c>, що й для колонки, заради однієї форми адреси на обидві
+    /// області.
     ///
-    /// ⚠ <c>PUT</c> — the same form as <c>sheets/{code}</c>: creation and
-    /// change are one action, because the address is set by the caller, not the server (<c>D2-147</c>).
+    /// ⚠ <c>PUT</c> — та сама форма, що й <c>sheets/{code}</c>: створення й
+    /// зміна є однією дією, бо адресу задає викликач, а не сервер (<c>D2-147</c>).
     /// </remarks>
     [HttpPut("tables/{tableDefId:int}/formulas/{scope:regex(^(column|row)$)}/{target}")]
     [ProducesResponseType<FormulaDto>(StatusCodes.Status200OK)]
@@ -615,8 +615,8 @@ public sealed class TemplateVersionsController(
     }
 
     /// <summary>
-    /// Writes the formula of ONE cell of a draft version's table (scope
-    /// <c>Cell</c>, D1). Permission <c>Template.Edit</c>.
+    /// Записує формулу ОДНІЄЇ комірки таблиці версії-чернетки (область
+    /// <c>Cell</c>, D1). Право <c>Template.Edit</c>.
     /// </summary>
     /// <param name="id">Draft version.</param>
     /// <param name="tableDefId">Table that owns the cell.</param>
@@ -625,11 +625,11 @@ public sealed class TemplateVersionsController(
     /// <param name="request">Expression and dialect.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⚠ A separate route, not one more <c>{scope}</c> value: a cell address is
-    /// a PAIR (row, column), and the single <c>{target}</c> segment cannot hold it without
-    /// concatenation that would have to be parsed back. The cell's column must be
-    /// computed (<c>ECR-TMPL-4227</c>, as for <c>column</c>); an overlap with a
-    /// column or row formula of the same cell is rejected by PUBLICATION (V-03).
+    /// ⚠ Окремий маршрут, а не ще одне значення <c>{scope}</c>: адреса комірки —
+    /// ПАРА (рядок, колонка), і єдиний сегмент <c>{target}</c> її не вміщає без
+    /// склеювання, яке довелося б розбирати назад. Колонка комірки мусить бути
+    /// обчислюваною (<c>ECR-TMPL-4227</c>, як і для <c>column</c>); перетин із
+    /// колонковою чи рядковою формулою тієї ж комірки відхиляє ПУБЛІКАЦІЯ (V-03).
     /// </remarks>
     [HttpPut("tables/{tableDefId:int}/formulas/cell/{rowKey}/{columnDefId:int}")]
     [ProducesResponseType<FormulaDto>(StatusCodes.Status200OK)]
@@ -655,18 +655,18 @@ public sealed class TemplateVersionsController(
     }
 
     /// <summary>
-    /// The full content of one column — what the <c>PUT</c> below accepts and returns.
-    /// Permission <c>Template.View</c>.
+    /// Повний склад однієї колонки — те, що приймає й повертає <c>PUT</c> нижче.
+    /// Право <c>Template.View</c>.
     /// </summary>
     /// <param name="id">Template version.</param>
     /// <param name="tableId">Table that owns the column.</param>
     /// <param name="code">Column code.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⛔ X-02: the column edit form opens from this response, not from the
-    /// poor column description in <c>GET …/structure</c>. Otherwise the <c>PUT</c> (full
-    /// replacement) wiped the column's precision, unit, reference list, default value and
-    /// style on every re-save.
+    /// ⛔ X-02: форма правки колонки відкривається з цієї відповіді, а не з
+    /// бідного опису колонки в <c>GET …/structure</c>. Інакше <c>PUT</c> (заміна
+    /// цілком) стирав точність, одиницю, довідник, значення за замовчуванням і
+    /// стиль колонки при кожному повторному збереженні.
     /// </remarks>
     [HttpGet("tables/{tableId:int}/columns/{code}")]
     [ProducesResponseType<ColumnDefDto>(StatusCodes.Status200OK)]
@@ -676,7 +676,7 @@ public sealed class TemplateVersionsController(
         => Ok(await getColumn.HandleAsync(id, tableId, code, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Writes a draft table column. Permission <c>Template.Edit</c>.
+    /// Записує колонку таблиці чернетки. Право <c>Template.Edit</c>.
     /// </summary>
     /// <param name="id">Draft version.</param>
     /// <param name="tableId">Table that owns the column.</param>
@@ -684,13 +684,13 @@ public sealed class TemplateVersionsController(
     /// <param name="request">Column settings.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⛔ The second vertical slice of authoring template structure through the API
-    /// (`W5.2`, modelled on <c>sheets/{code}</c> above, `W5.0`).
+    /// ⛔ Другий вертикальний зріз авторства структури шаблону через API
+    /// (`W5.2`, за зразком <c>sheets/{code}</c> вище, `W5.0`).
     ///
-    /// ⚠ A table is addressed by the numeric <c>tableId</c>, not by a pair of sheet
-    /// and table codes — the same form as <c>SaveTableRelationRequest</c>
-    /// above (<c>SourceTableDefId</c>/<c>TargetTableDefId</c>): the client already has
-    /// <c>TableDto.Id</c> from the previous <c>GET …/structure</c>.
+    /// ⚠ Таблиця адресується числовим <c>tableId</c>, а не парою кодів
+    /// аркуша й таблиці — та сама форма, що й <c>SaveTableRelationRequest</c>
+    /// вище (<c>SourceTableDefId</c>/<c>TargetTableDefId</c>): клієнт уже має
+    /// <c>TableDto.Id</c> з попереднього <c>GET …/structure</c>.
     /// </remarks>
     [HttpPut("tables/{tableId:int}/columns/{code}")]
     [ProducesResponseType<ColumnDefDto>(StatusCodes.Status200OK)]
@@ -719,17 +719,17 @@ public sealed class TemplateVersionsController(
     }
 
     /// <summary>
-    /// Writes a batch of draft table columns in one request and one transaction. Permission <c>Template.Edit</c>.
+    /// Записує пачку колонок таблиці чернетки одним запитом і однією транзакцією. Право <c>Template.Edit</c>.
     /// </summary>
     /// <param name="id">Draft version.</param>
     /// <param name="tableId">Table that owns the columns.</param>
     /// <param name="request">Batch columns: code and settings, as in <c>PUT …/columns/{code}</c>; up to 500.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⛔ G13 (Land): writing 5000 template columns one by one took hours — every <c>PUT</c> reads the whole
-    /// version structure. Here it is read once; the checks are the same as in a single <c>PUT</c>, and run BEFORE the write:
-    /// the batch is applied entirely or changes nothing. Create or change — by code, as in a single write.
-    /// The response — the columns in request order.
+    /// ⛔ G13 (Land): по одній колонці 5000 колонок шаблону писалися годинами — кожен <c>PUT</c> читає всю
+    /// структуру версії. Тут вона читається раз; перевірки ті самі, що в одиночному <c>PUT</c>, і йдуть ДО запису:
+    /// пачка застосовується цілком або не змінює нічого. Створення чи зміна — за кодом, як в одиночному записі.
+    /// Відповідь — колонки в порядку запиту.
     /// </remarks>
     [HttpPut("tables/{tableId:int}/columns")]
     [ProducesResponseType<IReadOnlyList<ColumnDefDto>>(StatusCodes.Status200OK)]
@@ -757,7 +757,7 @@ public sealed class TemplateVersionsController(
     }
 
     /// <summary>
-    /// Removes a table from a draft sheet (softly, <c>FR-7.6</c>). Permission <c>Template.Edit</c>.
+    /// Прибирає таблицю з аркуша чернетки (м'яко, <c>ФВ-7.6</c>). Право <c>Template.Edit</c>.
     /// </summary>
     /// <param name="id">Draft version.</param>
     /// <param name="sheetCode">Code of the sheet the table belongs to.</param>
@@ -775,7 +775,7 @@ public sealed class TemplateVersionsController(
     }
 
     /// <summary>
-    /// Removes a column from a draft (softly, <c>FR-7.6</c>). Permission <c>Template.Edit</c>.
+    /// Прибирає колонку з чернетки (м'яко, <c>ФВ-7.6</c>). Право <c>Template.Edit</c>.
     /// </summary>
     /// <param name="id">Draft version.</param>
     /// <param name="tableId">Table that owns the column.</param>
@@ -793,8 +793,8 @@ public sealed class TemplateVersionsController(
     }
 
     /// <summary>
-    /// Header fields of the version's document — a whole-document level, not a table level.
-    /// Permission <c>Template.View</c>.
+    /// Поля шапки документа версії — рівень усього документа, не таблиці.
+    /// Право <c>Template.View</c>.
     /// </summary>
     /// <param name="id">Template version.</param>
     /// <param name="ct">Cancellation token.</param>
@@ -805,8 +805,8 @@ public sealed class TemplateVersionsController(
         => Ok(await headerFields.HandleAsync(id, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Creates or changes a document header field of a draft version. Permission
-    /// <c>Template.Edit</c>. The same draft→publish path as <c>PUT …/columns/{code}</c>.
+    /// Створює або змінює поле шапки документа версії-чернетки. Право
+    /// <c>Template.Edit</c>. Той самий draft→publish шлях, що <c>PUT …/columns/{code}</c>.
     /// </summary>
     /// <param name="id">Draft version.</param>
     /// <param name="code">Field code.</param>
@@ -834,8 +834,8 @@ public sealed class TemplateVersionsController(
     }
 
     /// <summary>
-    /// List of version styles — for choosing an existing style while
-    /// designing a template. Permission <c>Template.View</c>.
+    /// Перелік стилів версії — для вибору наявного стилю під час
+    /// конструювання шаблону. Право <c>Template.View</c>.
     /// </summary>
     /// <param name="id">Version.</param>
     /// <param name="ct">Cancellation token.</param>
@@ -884,7 +884,7 @@ public sealed class TemplateVersionsController(
     }
 
     /// <summary>
-    /// Writes a fixed-table row of a draft. Permission <c>Template.Edit</c>.
+    /// Записує рядок фіксованої таблиці чернетки. Право <c>Template.Edit</c>.
     /// </summary>
     /// <param name="id">Draft version.</param>
     /// <param name="tableId">Table that owns the row.</param>
@@ -892,9 +892,9 @@ public sealed class TemplateVersionsController(
     /// <param name="request">Row settings.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⛔ The third vertical slice of authoring template structure through the API
-    /// (`W5.2`). A row and a column are siblings under the same table, so
-    /// they are addressed the same way: <c>tables/{tableId}</c>, not by table code.
+    /// ⛔ Третій вертикальний зріз авторства структури шаблону через API
+    /// (`W5.2`). Рядок і колонка — сиблінги під тією самою таблицею, тому
+    /// адресуються однаково: <c>tables/{tableId}</c>, а не кодом таблиці.
     /// </remarks>
     [HttpPut("tables/{tableId:int}/rows/{code}")]
     [ProducesResponseType<RowDefDto>(StatusCodes.Status200OK)]
@@ -920,7 +920,7 @@ public sealed class TemplateVersionsController(
     }
 
     /// <summary>
-    /// Removes a row from a draft (softly, <c>FR-7.6</c>). Permission <c>Template.Edit</c>.
+    /// Прибирає рядок із чернетки (м'яко, <c>ФВ-7.6</c>). Право <c>Template.Edit</c>.
     /// </summary>
     /// <param name="id">Draft version.</param>
     /// <param name="tableId">Table that owns the row.</param>
@@ -937,7 +937,7 @@ public sealed class TemplateVersionsController(
         return NoContent();
     }
     /// <summary>
-    /// Removes a formula from a draft (softly, <c>FR-7.6</c>). Permission <c>Template.Edit</c>.
+    /// Прибирає формулу з чернетки (м'яко, <c>ФВ-7.6</c>). Право <c>Template.Edit</c>.
     /// </summary>
     /// <param name="id">Draft version.</param>
     /// <param name="tableDefId">Table that owns the target.</param>
@@ -959,7 +959,7 @@ public sealed class TemplateVersionsController(
     }
 
     /// <summary>
-    /// Removes a cell formula from a draft (softly, <c>FR-7.6</c>). Permission <c>Template.Edit</c>.
+    /// Прибирає формулу комірки з чернетки (м'яко, <c>ФВ-7.6</c>). Право <c>Template.Edit</c>.
     /// </summary>
     /// <param name="id">Draft version.</param>
     /// <param name="tableDefId">Table that owns the cell.</param>
@@ -1002,7 +1002,7 @@ public sealed class TemplateVersionsController(
     };
 
     /// <summary>
-    /// Validation rules of a table. Permission <c>Template.View</c>.
+    /// Правила валідації таблиці. Право <c>Template.View</c>.
     /// </summary>
     /// <param name="id">Template version.</param>
     /// <param name="tableId">Table.</param>
@@ -1019,7 +1019,7 @@ public sealed class TemplateVersionsController(
         => Ok(await listValidationRules.HandleAsync(id, tableId, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Writes a validation rule of a draft table. Permission <c>Template.Edit</c>.
+    /// Записує правило валідації таблиці чернетки. Право <c>Template.Edit</c>.
     /// </summary>
     /// <param name="id">Draft version.</param>
     /// <param name="tableId">Table that owns the rule.</param>
@@ -1027,11 +1027,11 @@ public sealed class TemplateVersionsController(
     /// <param name="request">Rule settings.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⚠ Nested under the TABLE (<c>tables/{tableId}</c>), not under a sheet or version:
-    /// the entity itself is addressed by the table
-    /// (<c>UQ_ValidationRule</c> on <c>(TableDefId, Code)</c>), and the same code
-    /// in different tables of a version means different rules. <c>PUT</c> by code — the same
-    /// form as <c>sheets/{code}</c> above (<c>D2-147</c>).
+    /// ⚠ Вкладено в ТАБЛИЦЮ (<c>tables/{tableId}</c>), а не в аркуш чи версію:
+    /// сама сутність адресується таблицею
+    /// (<c>UQ_ValidationRule</c> на <c>(TableDefId, Code)</c>), і той самий код
+    /// у різних таблицях версії — різні правила. <c>PUT</c> за кодом — та сама
+    /// форма, що й <c>sheets/{code}</c> вище (<c>D2-147</c>).
     /// </remarks>
     [HttpPut("tables/{tableId:int}/validation-rules/{code}")]
     [ProducesResponseType<ValidationRuleDto>(StatusCodes.Status200OK)]
@@ -1056,7 +1056,7 @@ public sealed class TemplateVersionsController(
     }
 
     /// <summary>
-    /// Removes a validation rule from a draft table (physically). Permission <c>Template.Edit</c>.
+    /// Прибирає правило валідації з таблиці чернетки (фізично). Право <c>Template.Edit</c>.
     /// </summary>
     /// <param name="id">Draft version.</param>
     /// <param name="tableId">Table that owns the rule.</param>
@@ -1074,18 +1074,18 @@ public sealed class TemplateVersionsController(
     }
 
     /// <summary>
-    /// Creates a new period access rule of a draft. Permission <c>Template.Edit</c>.
+    /// Заводить нове правило доступу до періоду чернетки. Право <c>Template.Edit</c>.
     /// </summary>
     /// <param name="id">Draft version.</param>
     /// <param name="request">Rule kind and settings.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⛔ <c>POST</c>, NOT <c>PUT</c> by code, unlike
-    /// <c>sheets/{code}</c> and <c>validation-rules/{code}</c> above:
-    /// <c>PeriodAccessRuleDef</c> has no <c>Code</c> field and no
-    /// unique index (only <c>CK_PAR_Target</c>/<c>CK_PAR_Range</c>/
-    /// <c>CK_PAR_Kind</c>) — the only address the entity has is its <c>Id</c>,
-    /// assigned by the database only AFTER creation. In more detail —
+    /// ⛔ <c>POST</c>, а НЕ <c>PUT</c> за кодом, на відміну від
+    /// <c>sheets/{code}</c> і <c>validation-rules/{code}</c> вище:
+    /// <c>PeriodAccessRuleDef</c> не має поля <c>Code</c> і жодного
+    /// унікального індексу (лише <c>CK_PAR_Target</c>/<c>CK_PAR_Range</c>/
+    /// <c>CK_PAR_Kind</c>) — єдина адреса, яку сутність має, це <c>Id</c>,
+    /// призначений базою вже ПІСЛЯ створення. Детальніше —
     /// <c>PeriodAccessRuleHandlers.cs</c>.
     /// </remarks>
     [HttpPost("period-access-rules")]
@@ -1112,7 +1112,7 @@ public sealed class TemplateVersionsController(
     }
 
     /// <summary>
-    /// Changes an existing period access rule. Permission <c>Template.Edit</c>.
+    /// Змінює наявне правило доступу до періоду. Право <c>Template.Edit</c>.
     /// </summary>
     /// <param name="id">Draft version.</param>
     /// <param name="ruleId">Rule.</param>
@@ -1146,7 +1146,7 @@ public sealed class TemplateVersionsController(
     }
 
     /// <summary>
-    /// Removes a period access rule (physically). Permission <c>Template.Edit</c>.
+    /// Прибирає правило доступу до періоду (фізично). Право <c>Template.Edit</c>.
     /// </summary>
     /// <param name="id">Draft version.</param>
     /// <param name="ruleId">Rule.</param>
@@ -1172,11 +1172,11 @@ public sealed class TemplateVersionsController(
 
 /// <summary>Запит на публікацію версії.</summary>
 /// <param name="Reason">
-/// Reason; goes into the publication journal. Mandatory and non-empty —
-/// the same pattern as <c>PublishMethodologyRequest.ChangeReason</c>
-/// (FR-14.7): "why this version was put into circulation" is a question that a year later
-/// must have an answer, not the literal <c>"Publish"</c>, identical for every
-/// publication.
+/// Причина; потрапляє в журнал публікацій. Обов'язкова і непорожня —
+/// той самий патерн, що й <c>PublishMethodologyRequest.ChangeReason</c>
+/// (ФВ-14.7): «чому цю версію ввели в обіг» — питання, на яке через рік
+/// має бути відповідь, а не літерал <c>"Publish"</c>, однаковий для кожної
+/// публікації.
 /// </param>
 public sealed record PublishVersionRequest(string Reason);
 
@@ -1188,8 +1188,8 @@ public sealed record PublishVersionRequest(string Reason);
 /// </param>
 public sealed record DeprecateVersionRequest(string Reason);
 
-/// <summary>Request to clone a version.</summary>
-/// <param name="NewVersion">Number of the new version.</param>
+/// <summary>Запит на клонування версії.</summary>
+/// <param name="NewVersion">Номер нової версії.</param>
 public sealed record CloneVersionRequest(string NewVersion);
 
 /// <summary>✎ R3 F2 (AC-1): body of <c>PUT …/tables/{code}/row-exclusion</c>.</summary>
@@ -1221,12 +1221,12 @@ public sealed record SaveTableRelationRequest(
     byte OnSourceChange,
     bool IsActive);
 
-/// <summary>New revision of the presentation layer.</summary>
-/// <param name="PresentationRevision">Revision; part of the metadata cache key (D-16).</param>
+/// <summary>Нова ревізія презентаційного шару.</summary>
+/// <param name="PresentationRevision">Ревізія; входить у ключ кешу метаданих (D-16).</param>
 public sealed record PresentationRevisionResponse(int PresentationRevision);
 
-/// <summary>Request to replace the tree of column header groups of a table.</summary>
-/// <param name="Groups">The whole tree (flat list); an empty list removes all groups.</param>
+/// <summary>Запит заміни дерева груп заголовків колонок таблиці.</summary>
+/// <param name="Groups">Усе дерево (плоский список); порожній список прибирає всі групи.</param>
 public sealed record ReplaceHeaderGroupsRequest(IReadOnlyList<HeaderGroupInputDto> Groups);
 
 /// <summary>Group tree after replacement and the new revision of the presentation layer.</summary>
@@ -1241,8 +1241,8 @@ public sealed record ReplaceHeaderGroupsResponse(int PresentationRevision, IRead
 /// <param name="IsMandatory">Whether the sheet is mandatory for the document composition.</param>
 /// <param name="IsVisible">Sheet visibility.</param>
 /// <param name="IsCopyable">
-/// RS: the sheet can be copied in a document. <c>null</c> — do not change (a new sheet — no); this way an old client that does not know the field
-/// does not reset the flag on save. Clearing the flag does not delete existing copies.
+/// RS: аркуш можна копіювати в документі. <c>null</c> — не змінювати (новий аркуш — ні); так старий клієнт, що поля не знає,
+/// не скидає позначку при збереженні. Зняття позначки наявних копій не видаляє.
 /// </param>
 public sealed record SaveSheetDefRequest(
     IReadOnlyDictionary<string, string> NameL10n,
@@ -1310,8 +1310,8 @@ public sealed record SaveColumnDefRequest(
     bool? IsMonthColumn = null,
     byte? MonthNumber = null);
 
-/// <summary>Body of the batch write of table columns (<c>PUT …/tables/{tableId}/columns</c>, G13).</summary>
-/// <param name="Columns">Batch columns; at most 500; distinct codes.</param>
+/// <summary>Тіло пакетного запису колонок таблиці (<c>PUT …/tables/{tableId}/columns</c>, G13).</summary>
+/// <param name="Columns">Колонки пачки; не більше 500; коди різні.</param>
 public sealed record SaveColumnsBatchRequest(IReadOnlyList<SaveColumnBatchItem> Columns);
 
 /// <summary>Batch column: code and the same settings as in <see cref="SaveColumnDefRequest"/>.</summary>
@@ -1399,21 +1399,21 @@ public sealed record SaveStyleDefRequest(
 /// <param name="IsReadOnly">Manual input forbidden.</param>
 /// <param name="StyleId">Row style (<c>cfg.StyleDef</c> of this version); <c>null</c> — no style.</param>
 /// <param name="CellDefaults">
-/// ✎ B175: default values of the row's cells, column code → text (Lookup — an entry code; <c>""</c> — remove
-/// the column default). <c>null</c> — leave existing ones; <c>{}</c> — remove all.
+/// ✎ B175: значення комірок рядка за замовчуванням, код колонки → текст (Lookup — код запису; <c>""</c> — прибрати
+/// дефолт колонки). <c>null</c> — не чіпати наявні; <c>{}</c> — прибрати всі.
 /// </param>
 /// <param name="ExportName">
-/// ✎ no-hardcode-templates: "name for calculations" — the indicator name under which methodologies read the row from the source document
-/// (<c>DOCVALUE</c>); <c>""</c> — the row is not exported; the row key is the default name. <c>null</c>/absent — do NOT
-/// touch the existing one.
+/// ✎ no-hardcode-templates: «назва для розрахунків» — ім'я показника, під яким рядок читають методології з документа-джерела
+/// (<c>DOCVALUE</c>); <c>""</c> — рядок не експортується; ключ рядка — назва за замовчуванням. <c>null</c>/відсутній — НЕ
+/// чіпати наявну.
 /// </param>
 /// <param name="ExportAliases">
-/// ✎ no-hardcode-templates: names that the row provides as a fallback source → priority (lower — earlier). <c>null</c> — do not touch;
-/// <c>{}</c> — remove.
+/// ✎ no-hardcode-templates: імена, які рядок дає як запасне джерело, → пріоритет (менше — раніше). <c>null</c> — не чіпати;
+/// <c>{}</c> — прибрати.
 /// </param>
 /// <param name="CalculationRole">
-/// ✎ no-hardcode PR11: the row's role in the calculation of a "months in columns" table (input / calculated / calculated-guard whose
-/// zero zeroes the month table). <c>null</c>/absent — do NOT touch the existing one.
+/// ✎ no-hardcode PR11: роль рядка в розрахунку таблиці «місяці в колонках» (вхід / розрахунковий / розрахунковий-запобіжник, чий
+/// нуль обнуляє таблицю місяця). <c>null</c>/відсутній — НЕ чіпати наявну.
 /// </param>
 public sealed record SaveRowDefRequest(
     IReadOnlyDictionary<string, string> LabelL10n,

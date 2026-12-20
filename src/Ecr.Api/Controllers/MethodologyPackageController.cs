@@ -19,8 +19,8 @@ public sealed class MethodologyPackageController(
     ImportMethodologyScriptPackageHandler import) : ControllerBase
 {
     /// <summary>
-    /// Exports the selected script methodology versions as one file (without database Ids); the libraries they import
-    /// are added automatically. Right <c>Calculation.View</c>.
+    /// Вивантажує вибрані скриптові версії методологій одним файлом (без Id бази); бібліотеки, які вони імпортують,
+    /// додаються самі. Право <c>Calculation.View</c>.
     /// </summary>
     /// <param name="request">Versions (one per methodology).</param>
     /// <param name="ct">Cancellation token.</param>
@@ -45,8 +45,8 @@ public sealed class MethodologyPackageController(
     }
 
     /// <summary>
-    /// Imports a package: a plan (<c>dryRun=true</c>) or writes the selected methodologies as DRAFTS (<c>dryRun=false</c> with
-    /// the plan's <c>planHash</c>). Existing ones are not changed. Right <c>Calculation.EditFormula</c>.
+    /// Імпортує пакет: план (<c>dryRun=true</c>) або запис вибраних методологій ЧЕРНЕТКАМИ (<c>dryRun=false</c> з
+    /// <c>planHash</c> плану). Наявне не змінюється. Право <c>Calculation.EditFormula</c>.
     /// </summary>
     /// <param name="request">Package, methodology selection and plan hash.</param>
     /// <param name="dryRun"><c>true</c> - write nothing, only a report.</param>

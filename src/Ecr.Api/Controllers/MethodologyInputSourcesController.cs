@@ -17,8 +17,8 @@ public sealed class MethodologyInputSourcesController(
     MethodologyVersionScope scope) : ControllerBase
 {
     /// <summary>
-    /// For each field read by the version script - the source entities (PI etc.) that populate it; and the methodology's calculation
-    /// flows with a source entity. Read-only; right <c>Calculation.View</c>.
+    /// Для кожного поля, яке читає скрипт версії, — сутності джерел (PI тощо), що його заповнюють; і потоки розрахунку
+    /// методології з сутністю джерела. Лише читання; право <c>Calculation.View</c>.
     /// </summary>
     /// <param name="id">Methodology.</param>
     /// <param name="vid">Version.</param>

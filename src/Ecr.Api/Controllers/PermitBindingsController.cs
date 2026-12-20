@@ -23,8 +23,8 @@ public sealed class PermitBindingsController(
     /// <param name="id">Template version.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⚠ An empty list is a legitimate response (the mechanism is optional); the response is an envelope with <c>isEditable</c>, so the client does not
-    /// show "new binding" where the version is frozen.
+    /// ⚠ Порожній перелік - законна відповідь (механізм опційний); відповідь - конверт із <c>isEditable</c>, щоб клієнт не
+    /// показував «нова прив'язка» там, де версія заморожена.
     /// </remarks>
     [HttpGet("permit-bindings")]
     [ProducesResponseType<PermitBindingsDto>(StatusCodes.Status200OK)]
@@ -43,16 +43,16 @@ public sealed class PermitBindingsController(
         => Ok(await get.HandleAsync(id, code, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Creates or replaces a draft binding (columns are replaced entirely). Right <c>Template.Edit</c>.
+    /// Створює або замінює прив'язку чернетки (колонки замінюються цілком). Право <c>Template.Edit</c>.
     /// </summary>
     /// <param name="id">Draft version.</param>
     /// <param name="code">Binding code (unique across the whole system).</param>
     /// <param name="request">Binding settings.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⚠ <c>PUT</c> by code: creation and change are the same action. <c>409 ECR-PRM-4101</c> - the sheet table is already taken or the
-    /// code is taken; <c>422 ECR-PRM-0422</c> - the binding does not compose (<c>details.caseKeys</c> - all cases);
-    /// <c>409 ECR-TMPL-0409</c> - the version is frozen.
+    /// ⚠ <c>PUT</c> за кодом: створення й зміна - та сама дія. <c>409 ECR-PRM-4101</c> - таблицю аркуша вже зайнято чи
+    /// код зайнятий; <c>422 ECR-PRM-0422</c> - прив'язка не складається (<c>details.caseKeys</c> - усі випадки);
+    /// <c>409 ECR-TMPL-0409</c> - версія заморожена.
     /// </remarks>
     [HttpPut("permit-bindings/{code}")]
     [ProducesResponseType<PermitBindingDto>(StatusCodes.Status200OK)]
@@ -83,8 +83,8 @@ public sealed class PermitBindingsController(
     }
 
     /// <summary>
-    /// Sheet preview through the user's eyes: the chosen permit, columns with roles, rows from the permit, warnings. Right
-    /// <c>Template.View</c>; with <c>documentId</c> - also <c>Document.View</c>.
+    /// Перегляд аркуша очима користувача: обраний дозвіл, колонки з ролями, рядки з дозволу, попередження. Право
+    /// <c>Template.View</c>; з <c>documentId</c> - ще й <c>Document.View</c>.
     /// </summary>
     /// <param name="id">Template version.</param>
     /// <param name="code">Binding code.</param>
@@ -95,8 +95,8 @@ public sealed class PermitBindingsController(
     /// <param name="permitEntryId">Permit entered manually (<c>FromHeaderLookup</c>); overrides the document header field.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⚠ Permit not found - is a <c>200</c> with <c>permit.reasonIfNone</c> (<c>noFacility</c>, <c>noPermit</c>,
-    /// <c>headerEmpty</c>, <c>headerUnknown</c>), not an error: this is exactly what the preview must show.
+    /// ⚠ Дозвіл не знайдено - це <c>200</c> із <c>permit.reasonIfNone</c> (<c>noFacility</c>, <c>noPermit</c>,
+    /// <c>headerEmpty</c>, <c>headerUnknown</c>), а не помилка: саме це перегляд і має показати.
     /// </remarks>
     [HttpGet("permit-bindings/{code}/preview")]
     [ProducesResponseType<PermitBindingPreviewDto>(StatusCodes.Status200OK)]

@@ -25,10 +25,10 @@ public sealed class RegistryDeletionController(RegistryDeletionHandler deletion)
         => Ok(await deletion.ListArchivedAsync(ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Preview of archiving and deletion: the registry's own rows (entries, values, keys, relations, fields,
-    /// rules, draft, history) and blocking references (template columns of any version, header fields, fields of other
-    /// registries, usage edges, methodology scripts by compiled codes, expressions, source-document links,
-    /// external sources and keys, permits, document data, system registries). Right <c>Registry.Delete</c>.
+    /// Попередній перегляд архівування й видалення: власні рядки довідника (записи, значення, ключі, зв'язки, поля,
+    /// правила, чернетка, історія) і посилання, що заважають (колонки шаблонів будь-якої версії, поля шапки, поля інших
+    /// довідників, ребра використання, скрипти методологій за компільованими кодами, вирази, зв'язки документа-джерела,
+    /// зовнішні джерела й ключі, дозволи, дані документів, системні довідники). Право <c>Registry.Delete</c>.
     /// </summary>
     /// <param name="code">Registry code.</param>
     /// <param name="ct">Cancellation token.</param>
@@ -40,9 +40,9 @@ public sealed class RegistryDeletionController(RegistryDeletionHandler deletion)
         => Ok(await deletion.PreviewAsync(code, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Step 1: archives an unused registry — it disappears from selection lists and editors, new bindings are rejected,
-    /// data and history stay. The reason is mandatory (<c>422 ECR-REG-0422</c>); refusal <c>409 ECR-REG-0409</c>:
-    /// <c>registryAlreadyArchived</c>, <c>registrySystem</c>, <c>registryInUse</c>. Security event <c>RegistryArchived</c>.
+    /// Крок 1: архівує невикористаний довідник — зникає з переліків вибору й редакторів, нові прив'язки відмовляють,
+    /// дані й історія лишаються. Причина обов'язкова (<c>422 ECR-REG-0422</c>); відмова <c>409 ECR-REG-0409</c>:
+    /// <c>registryAlreadyArchived</c>, <c>registrySystem</c>, <c>registryInUse</c>. Подія безпеки <c>RegistryArchived</c>.
     /// </summary>
     /// <param name="code">Registry code.</param>
     /// <param name="request">Reason.</param>
@@ -60,8 +60,8 @@ public sealed class RegistryDeletionController(RegistryDeletionHandler deletion)
     }
 
     /// <summary>
-    /// Restores a registry from the archive. The reason is mandatory; refusal <c>409</c>: <c>registryNotArchived</c>,
-    /// <c>registrySystem</c>. Security event <c>RegistryRestored</c>.
+    /// Повертає довідник з архіву. Причина обов'язкова; відмова <c>409</c>: <c>registryNotArchived</c>,
+    /// <c>registrySystem</c>. Подія безпеки <c>RegistryRestored</c>.
     /// </summary>
     /// <param name="code">Registry code.</param>
     /// <param name="request">Reason.</param>
@@ -79,11 +79,11 @@ public sealed class RegistryDeletionController(RegistryDeletionHandler deletion)
     }
 
     /// <summary>
-    /// Step 2: deletes an ARCHIVED unused registry permanently — irreversible. The body is the typed code (exact match) and
-    /// a reason (<c>422 ECR-REG-0422</c>: <c>purgeCodeMismatch</c>, <c>deletionReasonRequired</c>). Blockers are checked
-    /// again in the deletion transaction; refusal <c>409 ECR-REG-0409</c>: <c>registryNotArchived</c>, <c>registrySystem</c>,
-    /// <c>registryInUse</c>, <c>registryChangedDuringPurge</c>. The history of temporal tables and the logs stay.
-    /// Security event <c>RegistryDeleted</c>.
+    /// Крок 2: видаляє АРХІВОВАНИЙ невикористаний довідник остаточно — незворотно. Тіло — набраний код (точний збіг) і
+    /// причина (<c>422 ECR-REG-0422</c>: <c>purgeCodeMismatch</c>, <c>deletionReasonRequired</c>). Блокери перевіряються
+    /// знову в транзакції видалення; відмова <c>409 ECR-REG-0409</c>: <c>registryNotArchived</c>, <c>registrySystem</c>,
+    /// <c>registryInUse</c>, <c>registryChangedDuringPurge</c>. Історія темпоральних таблиць і журнали лишаються.
+    /// Подія безпеки <c>RegistryDeleted</c>.
     /// </summary>
     /// <param name="code">Registry code.</param>
     /// <param name="request">Typed code and reason.</param>

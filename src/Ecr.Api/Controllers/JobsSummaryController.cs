@@ -19,16 +19,16 @@ namespace Ecr.Api.Controllers;
 public sealed class JobsSummaryController(GetJobsSummaryHandler summary) : ControllerBase
 {
     /// <summary>
-    /// Queue counters for the metrics strip: running, queued, failures and
-    /// successes per day, average start delay. Right <c>System.ViewHealth</c>
-    /// - or <c>mine=true</c> for OWN jobs.
+    /// Лічильники черги для смуги показників: виконуються, у черзі, провали й
+    /// успіхи за добу, середня затримка старту. Право <c>System.ViewHealth</c>
+    /// — або <c>mine=true</c> для ВЛАСНИХ задач.
     /// </summary>
     /// <param name="mine">Own jobs only; does not require <c>System.ViewHealth</c>.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⛔ The same boundary as in the list: without <c>mine</c> and without the right - <c>403</c>,
-    /// not zeros; there is no author-identifier parameter. Only numbers are
-    /// returned - without failure text and without links to documents.
+    /// ⛔ Та сама межа, що в переліку: без <c>mine</c> і без права — <c>403</c>,
+    /// не нулі; параметра з ідентифікатором автора немає. Віддаються лише
+    /// числа — без тексту провалів і без посилань на документи.
     /// </remarks>
     [HttpGet("summary")]
     [ProducesResponseType<JobsSummary>(StatusCodes.Status200OK)]

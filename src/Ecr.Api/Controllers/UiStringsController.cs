@@ -50,10 +50,10 @@ public sealed class UiStringsController(
         return File(bytes, "text/csv; charset=utf-8", $"ui-strings-{lang}.csv");
     }
 
-    /// <summary>Import of a translation from CSV. Permission <c>System.ManageLocalization</c>.</summary>
+    /// <summary>Імпорт перекладу з CSV. Право <c>System.ManageLocalization</c>.</summary>
     /// <remarks>
-    /// The report is always 200: row errors are data for the terminologist. If there is at least one
-    /// error or <c>dryRun</c> — nothing is written. The file ceiling is
+    /// Звіт — завжди 200: помилки рядків є даними для термінолога. Є хоч одна
+    /// помилка або <c>dryRun</c> — не записано нічого. Стеля файлу —
     /// <c>Localization:ImportMaxBytes</c>.
     /// </remarks>
     /// <param name="lang">Translation language.</param>
@@ -97,11 +97,11 @@ public sealed class UiStringsController(
             .ConfigureAwait(false));
     }
 
-    /// <summary>Translation coverage by language. Permission <c>System.ManageLocalization</c>.</summary>
+    /// <summary>Покриття перекладу по мовах. Право <c>System.ManageLocalization</c>.</summary>
     /// <remarks>
-    /// ⚠ The literal segment <c>coverage</c> beats the <c>{lang}</c> template under
-    /// the routing rules; there is no language with such a code — a language code is
-    /// <c>char(2..5)</c> of the registry.
+    /// ⚠ Літеральний сегмент <c>coverage</c> виграє в шаблону <c>{lang}</c> за
+    /// правилами маршрутизації; мови з таким кодом не буває — код мови це
+    /// <c>char(2..5)</c> реєстру.
     /// </remarks>
     /// <param name="ct">Токен скасування.</param>
     [HttpGet("coverage")]
@@ -115,9 +115,9 @@ public sealed class UiStringsController(
     /// <c>System.ManageLocalization</c>.
     /// </summary>
     /// <remarks>
-    /// The catalog <c>GET {lang}</c> substitutes a missing translation with the default
-    /// language, and the missing one is invisible there. Here <c>value = null</c> means
-    /// exactly "no translation".
+    /// Каталог <c>GET {lang}</c> підміняє відсутній переклад мовою за
+    /// замовчуванням, і відсутнє там невидиме. Тут <c>value = null</c> означає
+    /// рівно «перекладу немає».
     /// </remarks>
     /// <param name="lang">Language; empty means the default language.</param>
     /// <param name="missingOnly">Only strings without a translation.</param>
@@ -133,10 +133,10 @@ public sealed class UiStringsController(
 
     /// <summary>Каталог рядків для мови.</summary>
     /// <remarks>
-    /// Each scope has its **own** <c>ETag = revision</c>; on
-    /// <c>If-None-Match</c> with a match — <c>304</c>. A missing translation
-    /// is replaced by the default language, and a missing key is returned
-    /// as the key itself — an empty label in the UI is worse than an English one.
+    /// Кожна область має **власний** <c>ETag = revision</c>; на
+    /// <c>If-None-Match</c> зі збігом — <c>304</c>. Відсутній переклад
+    /// підмінюється мовою за замовчуванням, а відсутній ключ повертається
+    /// як сам ключ — порожній підпис у UI гірший за англійський.
     /// </remarks>
     /// <param name="lang">UI language.</param>
     /// <param name="scope"><c>public</c> or <c>private</c>.</param>
@@ -209,6 +209,6 @@ public sealed class UiStringsController(
 /// <param name="Scope">Scope: 0 — public, 1 — private (<c>D-114</c>).</param>
 public sealed record SetUiStringRequest(string Value, UiStringScope Scope);
 
-/// <summary>Catalog version after the write.</summary>
-/// <param name="Revision">Version; serves as the <c>ETag</c>.</param>
+/// <summary>Версія каталогу після запису.</summary>
+/// <param name="Revision">Версія; слугує <c>ETag</c>.</param>
 public sealed record UiStringRevisionResponse(int Revision);

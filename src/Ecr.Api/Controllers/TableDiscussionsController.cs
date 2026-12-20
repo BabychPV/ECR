@@ -31,10 +31,10 @@ public sealed class TableDiscussionsController(
 {
     /// <summary>Підсумок чатів усіх таблиць документа одним запитом (лічильники й «непрочитано»).</summary>
     /// <remarks>
-    /// Returns only tables the user sees and where there are messages. <c>404 ECR-DOC-0404</c> — the document is invisible.
-    /// Each row carries the chat <c>revision</c> (grows on new/edit/delete). The response carries an <c>ETag</c> from all
-    /// fields; <c>If-None-Match</c> → <c>304</c> without a body (live-refresh polling). TC02: copy rows carry
-    /// <c>sheetCopyId</c>, and <c>key</c> is "CODE" (original) or "CODE#sheetCopyId" (copy), like <c>sheetStates</c> in <c>GET …/tables</c>.
+    /// Віддає лише таблиці, які користувач бачить і де є повідомлення. <c>404 ECR-DOC-0404</c> — документ невидимий.
+    /// Кожен рядок несе <c>revision</c> чату (росте на нове/правку/видалення). Відповідь несе <c>ETag</c> з усіх
+    /// полів; <c>If-None-Match</c> → <c>304</c> без тіла (опитування живого оновлення). TC02: рядки копій несуть
+    /// <c>sheetCopyId</c>, а <c>key</c> — «КОД» (оригінал) чи «КОД#sheetCopyId» (копія), як <c>sheetStates</c> у <c>GET …/tables</c>.
     /// </remarks>
     [HttpGet("discussions/summary")]
     [ProducesResponseType<TableDiscussionSummaryDto>(StatusCodes.Status200OK)]
@@ -66,9 +66,9 @@ public sealed class TableDiscussionsController(
     /// <param name="sheetCode">✎ P-1129-ACCESS: code of the table's sheet; mandatory when the table code is present in several sheets.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// The response carries an <c>ETag</c> (chat revision + reader rights); <c>If-None-Match</c> → <c>304</c> without a body.
-    /// <c>422 ECR-REQ-0422</c> — <c>before</c> together with <c>after</c>, invalid bounds. <c>404</c> — the document or table is invisible,
-    /// or <c>sheetCopyId</c> is not a copy of this table's sheet (the same response as for a hidden table).
+    /// Відповідь несе <c>ETag</c> (ревізія чату + права читача); <c>If-None-Match</c> → <c>304</c> без тіла.
+    /// <c>422 ECR-REQ-0422</c> — <c>before</c> разом з <c>after</c>, недійсні межі. <c>404</c> — документ чи таблиця невидимі,
+    /// або <c>sheetCopyId</c> не копія аркуша цієї таблиці (та сама відповідь, що й для схованої таблиці).
     /// </remarks>
     [HttpGet("tables/{tableCode}/messages")]
     [ProducesResponseType<TableDiscussionPageDto>(StatusCodes.Status200OK)]
@@ -104,13 +104,13 @@ public sealed class TableDiscussionsController(
         [FromQuery] long? sheetCopyId, [FromQuery] string? sheetCode, CancellationToken ct)
         => Ok(await queries.MentionCandidatesAsync(documentId, tableCode, q, periodKey, sheetCopyId, sheetCode, ct).ConfigureAwait(false));
 
-    /// <summary>Writes a message to the table chat. Right <c>Document.Discuss</c>.</summary>
+    /// <summary>Пише повідомлення в чат таблиці. Право <c>Document.Discuss</c>.</summary>
     /// <remarks>
-    /// <c>403 ECR-AUTH-0403</c> — no <c>Document.Discuss</c>; <c>403 ECR-ACCS-0403</c> (<c>discussionPeriodForbidden</c>) —\n    /// a role narrowed by periods does not see this period; <c>404 ECR-DOC-0404</c> — the document or table is invisible;
-    /// <c>422 ECR-REQ-0422</c> (<c>discussionBodyInvalid</c>) — empty or too long text, invalid period,
-    /// too many mentions; <c>409 ECR-PRD-0409</c> (<c>projectArchivedNoChat</c>) — the project is archived, the chat is read-only;
-    /// <c>429</c> — request limit. A retry with the same <c>clientMessageId</c> — <c>200</c> with the existing message. Mentions of users without access are silently dropped — the response
-    /// contains only the accepted ones.
+    /// <c>403 ECR-AUTH-0403</c> — немає <c>Document.Discuss</c>; <c>403 ECR-ACCS-0403</c> (<c>discussionPeriodForbidden</c>) —\n    /// роль, звужена періодами, не бачить цей період; <c>404 ECR-DOC-0404</c> — документ чи таблиця невидимі;
+    /// <c>422 ECR-REQ-0422</c> (<c>discussionBodyInvalid</c>) — порожній чи задовгий текст, недійсний період,
+    /// забагато згадок; <c>409 ECR-PRD-0409</c> (<c>projectArchivedNoChat</c>) — проєкт заархівований, чат лише для читання;
+    /// <c>429</c> — ліміт запитів. Повтор з тим самим <c>clientMessageId</c> — <c>200</c> з існуючим повідомленням. Згадки користувачів без доступу мовчки відкидаються — у відповіді
+    /// лише прийняті.
     /// </remarks>
     [HttpPost("tables/{tableCode}/messages")]
     [EnableRateLimiting(TableDiscussionPostRateLimitPolicy.PolicyName)] // S-6: 20/min per user — as promised in the 429 description
@@ -132,9 +132,9 @@ public sealed class TableDiscussionsController(
 
     /// <summary>Правка свого повідомлення впродовж 15 хвилин після створення.</summary>
     /// <remarks>
-    /// <c>403 ECR-ACCS-0403</c> (<c>discussionEditForbidden</c>) — the message is someone else's; <c>422 ECR-REQ-0422</c>
-    /// (<c>discussionEditWindowClosed</c>) — the window is closed, (<c>discussionMessageDeleted</c>) — already deleted,
-    /// (<c>discussionBodyInvalid</c>) — invalid text; <c>404</c> — the table is invisible or the message is not in this chat.
+    /// <c>403 ECR-ACCS-0403</c> (<c>discussionEditForbidden</c>) — повідомлення чуже; <c>422 ECR-REQ-0422</c>
+    /// (<c>discussionEditWindowClosed</c>) — вікно закрито, (<c>discussionMessageDeleted</c>) — вже видалено,
+    /// (<c>discussionBodyInvalid</c>) — текст недійсний; <c>404</c> — таблиця невидима чи повідомлення немає в цьому чаті.
     /// </remarks>
     [HttpPatch("tables/{tableCode}/messages/{messageId:long}")]
     [ProducesResponseType<TableDiscussionMessageDto>(StatusCodes.Status200OK)]
@@ -146,10 +146,10 @@ public sealed class TableDiscussionsController(
         [FromBody] EditTableDiscussionMessageRequest request, [FromQuery] long? sheetCopyId, [FromQuery] string? sheetCode, CancellationToken ct)
         => Ok(await commands.EditAsync(documentId, tableCode, messageId, request, sheetCopyId, sheetCode, ct).ConfigureAwait(false));
 
-    /// <summary>Soft deletion: one's own message or any — with the <c>Document.DiscussModerate</c> right.</summary>
+    /// <summary>М'яке видалення: власне повідомлення або будь-яке — з правом <c>Document.DiscussModerate</c>.</summary>
     /// <remarks>
-    /// A repeated deletion — <c>204</c> without changes. <c>403 ECR-ACCS-0403</c> (<c>discussionDeleteForbidden</c>) — someone else's without
-    /// the moderation right; <c>404</c> — the table is invisible or the message is not in this chat.
+    /// Повторне видалення — <c>204</c> без змін. <c>403 ECR-ACCS-0403</c> (<c>discussionDeleteForbidden</c>) — чуже без
+    /// права модерації; <c>404</c> — таблиця невидима чи повідомлення немає в цьому чаті.
     /// </remarks>
     [HttpDelete("tables/{tableCode}/messages/{messageId:long}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]

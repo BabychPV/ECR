@@ -39,7 +39,7 @@ public sealed class PermitTypesController(
         => Ok(await list.HandleAsync(new CursorRequest(limit == 0 ? 50 : limit, cursor), category, status, q, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Full definition of a type: the draft if there is one, otherwise the published one. Right <c>Registry.View</c>.
+    /// Повне визначення типу: чернетка, якщо вона є, інакше опубліковане. Право <c>Registry.View</c>.
     /// </summary>
     /// <param name="code">Type code.</param>
     /// <param name="ct">Cancellation token.</param>
@@ -50,8 +50,8 @@ public sealed class PermitTypesController(
         => Ok(await get.HandleAsync(code, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// How many permits of the type and how many rows in each of its published tables (counts only; PM-03b2).
-    /// Right <c>Registry.View</c>, as for reading a type.
+    /// Скільки дозволів типу і скільки рядків у кожній його опублікованій таблиці (лише кількості; PM-03b2).
+    /// Право <c>Registry.View</c>, як у читання типу.
     /// </summary>
     /// <param name="code">Type code.</param>
     /// <param name="ct">Cancellation token.</param>
@@ -77,8 +77,8 @@ public sealed class PermitTypesController(
     }
 
     /// <summary>
-    /// Replaces the definition DRAFT entirely (tables, columns, lists, checks). Right
-    /// <c>Permit.EditType</c>. The <c>rowVersion</c> token is from the last read.
+    /// Замінює ЧЕРНЕТКУ визначення цілком (таблиці, стовпці, списки, перевірки). Право
+    /// <c>Permit.EditType</c>. Токен <c>rowVersion</c> - з останнього читання.
     /// </summary>
     /// <param name="code">Type code.</param>
     /// <param name="request">Full composition and token.</param>
@@ -94,7 +94,7 @@ public sealed class PermitTypesController(
         => Ok(await replace.HandleAsync(code, request, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Deletes a never-published type with no permits. Right <c>Permit.EditType</c>.
+    /// Видаляє ніколи не опублікований тип без дозволів. Право <c>Permit.EditType</c>.
     /// </summary>
     /// <param name="code">Type code.</param>
     /// <param name="ct">Cancellation token.</param>
@@ -126,7 +126,7 @@ public sealed class PermitTypesController(
         => Ok(await publish.HandleAsync(code, request, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Opens a draft of a new version of a published type. Right <c>Permit.EditType</c>.
+    /// Відкриває чернетку нової версії опублікованого типу. Право <c>Permit.EditType</c>.
     /// </summary>
     /// <param name="code">Type code.</param>
     /// <param name="ct">Cancellation token.</param>

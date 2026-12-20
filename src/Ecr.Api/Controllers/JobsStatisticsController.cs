@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.RateLimiting;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>Performance statistics of background jobs.</summary>
+/// <summary>Статистика продуктивності фонових задач.</summary>
 /// <remarks>
 /// ⚠ A separate controller on the <c>api/v1/jobs</c> prefix - for the same reason as
 /// <see cref="JobsSummaryController"/>: <see cref="JobsController"/> is created manually in several tests. The literal
@@ -18,9 +18,9 @@ namespace Ecr.Api.Controllers;
 public sealed class JobsStatisticsController(GetJobStatisticsHandler statistics) : ControllerBase
 {
     /// <summary>
-    /// Statistics of completed runs over the window <c>[from, to)</c> compared with the previous window
-    /// <c>[compareFrom, from)</c>: totals, groups (type / project / document / author), longest runs and hourly
-    /// load. Right <c>System.ViewHealth</c> - or <c>mine=true</c> for OWN runs.
+    /// Статистика завершених запусків за вікно <c>[from, to)</c> у порівнянні з попереднім вікном
+    /// <c>[compareFrom, from)</c>: підсумок, групи (тип / проєкт / документ / автор), найдовші запуски й погодинне
+    /// навантаження. Право <c>System.ViewHealth</c> — або <c>mine=true</c> для ВЛАСНИХ запусків.
     /// </summary>
     /// <param name="from">Start of the window (inclusive).</param>
     /// <param name="to">End of the window (exclusive); the window is up to 32 days.</param>
@@ -29,8 +29,8 @@ public sealed class JobsStatisticsController(GetJobStatisticsHandler statistics)
     /// <param name="mine">Own runs only; does not require <c>System.ViewHealth</c>.</param>
     /// <param name="ct">Cancellation.</param>
     /// <remarks>
-    /// ⛔ The same boundary as in the list: without <c>mine</c> and without the right - <c>403</c>, not empty statistics. Changes
-    /// nothing. The source is the history of completed runs (<c>itg.JobRunHistory</c>), not the <c>/jobs</c> journal.
+    /// ⛔ Та сама межа, що в переліку: без <c>mine</c> і без права — <c>403</c>, не порожня статистика. Нічого не
+    /// змінює. Джерело — історія завершених запусків (<c>itg.JobRunHistory</c>), а не журнал <c>/jobs</c>.
     /// </remarks>
     [HttpGet("statistics")]
     // ⛔ S-9 (audit 17.12): a heavy query without a rate limit - the same limit as in search (30 per 10 s per user).

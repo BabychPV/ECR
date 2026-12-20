@@ -19,18 +19,18 @@ namespace Ecr.Api.Controllers;
 public sealed class ArchiveTransferManualRunController(ArchiveTransferManualRunHandler handler) : ControllerBase
 {
     /// <summary>
-    /// Queues the nightly transfer conductor now, with a compressed schedule. Permission <c>System.RunJob</c>. Test
-    /// stands only.
+    /// Ставить нічний диригент перенесення в чергу зараз, зі стиснутим розкладом. Право <c>System.RunJob</c>. Лише тестові
+    /// стенди.
     /// </summary>
     /// <remarks>
-    /// The same path as at night: plan → announcement (banner, emails) → after <c>Testing:ArchiveTransferManualRunAnnounceSeconds</c>
-    /// (default 30 s) a pause → waiting for running jobs up to <c>Testing:ArchiveTransferManualRunDrainSeconds</c> (default 120 s)
-    /// → restore from the archive by queue → transfer of ready years → <c>finally</c>: the pause state is cleared. The <c>itg.MaintenanceRun</c>
-    /// (<c>archive-transfer</c>) journal steps have <c>manual: true</c>; security event
-    /// <c>ArchiveTransferManualRunRequested</c>. State — <c>GET /api/v1/jobs/{jobId}</c>.
+    /// Той самий шлях, що вночі: план → оголошення (банер, листи) → через <c>Testing:ArchiveTransferManualRunAnnounceSeconds</c>
+    /// (типово 30 с) пауза → очікування запущених задач до <c>Testing:ArchiveTransferManualRunDrainSeconds</c> (типово 120 с)
+    /// → повернення з архіву за чергою → перенесення готових років → <c>finally</c>: стан паузи знято. Кроки журналу
+    /// <c>itg.MaintenanceRun</c> (<c>archive-transfer</c>) мають <c>manual: true</c>; подія безпеки
+    /// <c>ArchiveTransferManualRunRequested</c>. Стан — <c>GET /api/v1/jobs/{jobId}</c>.
     /// <para>
-    /// <c>404</c> — manual run disabled by configuration; <c>403</c> — no <c>System.RunJob</c>; <c>409</c>
-    /// (<c>ECR-JOB-0409</c>) — the conductor is already running (maintenance window announced or pause, or a job is queued/running).
+    /// <c>404</c> — ручний запуск вимкнено конфігурацією; <c>403</c> — немає <c>System.RunJob</c>; <c>409</c>
+    /// (<c>ECR-JOB-0409</c>) — диригент уже йде (вікно обслуговування оголошено чи пауза, або задача в черзі/виконується).
     /// </para>
     /// </remarks>
     /// <param name="ct">Скасування.</param>

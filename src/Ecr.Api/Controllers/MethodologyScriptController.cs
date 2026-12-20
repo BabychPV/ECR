@@ -42,16 +42,16 @@ public sealed class MethodologyScriptController(
     }
 
     /// <summary>
-    /// Saves the draft script text. Right <c>Calculation.EditFormula</c>.
+    /// Зберігає текст скрипта чернетки. Право <c>Calculation.EditFormula</c>.
     /// </summary>
     /// <param name="id">Methodology.</param>
     /// <param name="vid">Draft version with the <c>Script</c> engine.</param>
     /// <param name="request">Text and, if needed, the hash the editor started from.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// The text is always saved, even with errors; outputs, substances, imports and read tables
-    /// are materialized only when there are no diagnostics. Not a draft or not a script - <c>409 scriptNotEditable</c>;
-    /// <c>expectedHash</c> did not match - <c>409 scriptChanged</c>.
+    /// Текст зберігається завжди, навіть із помилками; виходи, речовини, імпорти й таблиці читання
+    /// матеріалізуються лише коли діагностик немає. Не чернетка чи не скрипт — <c>409 scriptNotEditable</c>;
+    /// <c>expectedHash</c> не збігся — <c>409 scriptChanged</c>.
     /// </remarks>
     [HttpPut]
     [ProducesResponseType<MethodologyScriptDto>(StatusCodes.Status200OK)]

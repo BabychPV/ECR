@@ -65,7 +65,7 @@ public sealed class ApprovalRoutesController(
     }
 
     /// <summary>
-    /// Project exception for a template. Permission <c>Project.Manage</c> in the project and the <c>Manage</c> grant on the project.
+    /// Виняток проєкту для шаблону. Право <c>Project.Manage</c> у проєкті й грант <c>Manage</c> на проєкт.
     /// </summary>
     /// <param name="id">Project.</param>
     /// <param name="templateId">Template.</param>
@@ -79,7 +79,7 @@ public sealed class ApprovalRoutesController(
         => await getRoute.HandleAsync(new ApprovalRouteScope(id, templateId), ct).ConfigureAwait(false);
 
     /// <summary>
-    /// Replaces the project exception for a template. Permission <c>Project.Manage</c> in the project and the <c>Manage</c> grant on the project.
+    /// Замінює виняток проєкту для шаблону. Право <c>Project.Manage</c> у проєкті й грант <c>Manage</c> на проєкт.
     /// </summary>
     /// <param name="id">Project.</param>
     /// <param name="templateId">Template.</param>
@@ -116,8 +116,8 @@ public sealed class ApprovalRoutesController(
     }
 
     /// <summary>
-    /// Project templates (primary and attached) with the route in effect for each. Permission <c>Project.Manage</c> in the project and
-    /// the <c>Manage</c> grant on the project.
+    /// Шаблони проєкту (основний і приєднані) з маршрутом, що діє для кожного. Право <c>Project.Manage</c> у проєкті й
+    /// грант <c>Manage</c> на проєкт.
     /// </summary>
     /// <param name="id">Project.</param>
     /// <param name="ct">Cancellation token.</param>
@@ -165,7 +165,7 @@ public sealed class ApprovalRoutesController(
     }
 
     /// <summary>
-    /// Roles for route steps (identifier, code, name). Permission <c>Security.ManageRoles</c>, <c>Template.Edit</c> or
+    /// Ролі для кроків маршруту (ідентифікатор, код, назва). Право <c>Security.ManageRoles</c>, <c>Template.Edit</c> або
     /// <c>Project.Manage</c>.
     /// </summary>
     /// <param name="ct">Токен скасування.</param>
@@ -176,6 +176,6 @@ public sealed class ApprovalRoutesController(
         => Ok(await approverRoles.HandleAsync(ct).ConfigureAwait(false));
 }
 
-/// <summary>✎ B155: restart count request (C-8).</summary>
-/// <param name="RoleIds">Proposed step roles; <c>null</c> — any change; equal to the existing ones — 0.</param>
+/// <summary>✎ B155: запит підрахунку перезапуску (C-8).</summary>
+/// <param name="RoleIds">Запропоновані ролі кроків; <c>null</c> — будь-яка зміна; рівні наявним — 0.</param>
 public sealed record ApprovalRoutePreviewRequest(IReadOnlyList<int>? RoleIds);

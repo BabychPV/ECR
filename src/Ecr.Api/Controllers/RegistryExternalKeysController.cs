@@ -25,8 +25,8 @@ public sealed class RegistryExternalKeysController(
     UnbindRegistryExternalKeyHandler unbind) : ControllerBase
 {
     /// <summary>
-    /// Links of registry entries, by ascending <c>id</c>. Right <c>Registry.View</c>
-    /// or the <c>Read</c> grant on the registry.
+    /// Зв'язки записів довідника, за зростанням <c>id</c>. Право <c>Registry.View</c>
+    /// або грант <c>Read</c> на довідник.
     /// </summary>
     /// <param name="code">Registry code.</param>
     /// <param name="entryId">Only links of this entry.</param>
@@ -51,17 +51,17 @@ public sealed class RegistryExternalKeysController(
             .ConfigureAwait(false));
 
     /// <summary>
-    /// Binds an entry to a source element. Right <c>Registry.EditData</c> or the
-    /// <c>Write</c> grant on the registry.
+    /// Прив'язує запис до елемента джерела. Право <c>Registry.EditData</c> або грант
+    /// <c>Write</c> на довідник.
     /// </summary>
     /// <param name="code">Registry code.</param>
     /// <param name="command">Entry, source, identifier in the source.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⛔ The "source + identifier" pair is already bound (to any entry) —
-    /// <c>409 ECR-REG-0409</c> (<c>externalKeyTaken</c>), not a second row: the same
-    /// source element cannot point to two entries. An entry of another registry or a
-    /// deleted one — <c>404</c>.
+    /// ⛔ Пара «джерело + ідентифікатор» уже прив'язана (до будь-якого запису) —
+    /// <c>409 ECR-REG-0409</c> (<c>externalKeyTaken</c>), а не другий рядок: той самий
+    /// елемент джерела не може вказувати на два записи. Запис чужого довідника або
+    /// видалений — <c>404</c>.
     /// </remarks>
     [RejectTrashedSource(SourceDeletionKind.DataSource, Body = "DataSourceId")] // ✎ #1300: a connection from the trash is not a target
     [HttpPost]
@@ -81,7 +81,7 @@ public sealed class RegistryExternalKeysController(
     }
 
     /// <summary>
-    /// Unbinds. Right <c>Registry.EditData</c> or the <c>Write</c> grant on the registry.
+    /// Відв'язує. Право <c>Registry.EditData</c> або грант <c>Write</c> на довідник.
     /// </summary>
     /// <param name="code">Registry code.</param>
     /// <param name="id">Link.</param>

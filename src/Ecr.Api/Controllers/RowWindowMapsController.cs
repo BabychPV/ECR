@@ -46,14 +46,14 @@ public sealed class RowWindowMapsController(
         => Ok(await maps.GetAsync(id, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Creates a row window binding. Right <c>Integration.Manage</c> and the <c>Manage</c> grant on every project that
-    /// uses the target column.
+    /// Заводить прив'язку вікна рядка. Право <c>Integration.Manage</c> і грант <c>Manage</c> на кожен проєкт, що
+    /// використовує колонку-ціль.
     /// </summary>
     /// <param name="request">Table, columns (target, start, end, selector), fold, unit, thresholds, sources.</param>
     /// <param name="ct">Cancellation.</param>
     /// <remarks>
-    /// Window — columns of type <c>Date</c>, target — <c>Decimal</c> (<c>422 ECR-INT-0422</c>); a second binding for the same
-    /// target column — <c>409 ECR-INT-0409</c>. The trace is in the structural change log.
+    /// Вікно — колонки типу <c>Date</c>, ціль — <c>Decimal</c> (<c>422 ECR-INT-0422</c>); друга прив'язка на ту саму
+    /// колонку-ціль — <c>409 ECR-INT-0409</c>. Слід — у журналі структурних змін.
     /// </remarks>
     [RejectTrashedSource(SourceDeletionKind.SourceEntity, Body = "SourceEntityId")]
     [HttpPost]
@@ -70,8 +70,8 @@ public sealed class RowWindowMapsController(
     }
 
     /// <summary>
-    /// Full replacement of the binding settings: window, selector, fold, thresholds, <c>isActive</c> (pause and resume),
-    /// sources. The table and target column do not change. Right <c>Integration.Manage</c> and the <c>Manage</c> grant.
+    /// Повна заміна налаштувань прив'язки: вікно, селектор, згортка, пороги, <c>isActive</c> (пауза й відновлення),
+    /// джерела. Таблиця й колонка-ціль не змінюються. Право <c>Integration.Manage</c> і грант <c>Manage</c>.
     /// </summary>
     /// <param name="id">Binding.</param>
     /// <param name="request">New settings; <c>rowVersion</c> — the version the client saw.</param>
@@ -87,12 +87,12 @@ public sealed class RowWindowMapsController(
         => Ok(await update.HandleAsync(id, request, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Deletes a binding for which nothing has been pulled yet. Right <c>Integration.Manage</c> and the <c>Manage</c> grant.
+    /// Видаляє прив'язку, за якою ще нічого не підтягнуто. Право <c>Integration.Manage</c> і грант <c>Manage</c>.
     /// </summary>
     /// <param name="id">Binding.</param>
     /// <param name="ct">Cancellation.</param>
     /// <remarks>
-    /// A binding with provenance records — <c>409 ECR-INT-0409</c>: the way out is pause (<c>isActive = false</c>).
+    /// Прив'язка із записами провенансу — <c>409 ECR-INT-0409</c>: вихід — пауза (<c>isActive = false</c>).
     /// </remarks>
     [HttpDelete("{id:int}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]

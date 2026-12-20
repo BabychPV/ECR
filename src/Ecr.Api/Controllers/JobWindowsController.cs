@@ -34,8 +34,8 @@ public sealed class JobWindowsController(JobWindowHandlers handlers) : Controlle
         => Ok(await handlers.PreviewAsync(code, request, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Saves the site's deployment windows with a reason (<c>System.ManageJobSchedules</c>); 422 - invalid list or no
-    /// reason. An empty list - no windows.
+    /// Зберігає вікна викладки майданчика з причиною (<c>System.ManageJobSchedules</c>); 422 — недійсний перелік або немає
+    /// причини. Порожній перелік — вікон немає.
     /// </summary>
     /// <param name="request">List of <c>HH:mm-HH:mm</c> comma-separated, and a reason.</param>
     /// <param name="ct">Cancellation.</param>

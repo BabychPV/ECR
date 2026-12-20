@@ -52,8 +52,8 @@ public sealed class PermitGroupsController(
     }
 
     /// <summary>
-    /// Changes the name, description and activity of a group (deactivation - <c>isActive = false</c>; a group in use cannot be deleted).
-    /// Right <c>Permit.EditType</c>. The <c>rowVersion</c> token is from the last read.
+    /// Змінює назву, опис і активність групи (деактивація - <c>isActive = false</c>; використану групу видаляти не можна).
+    /// Право <c>Permit.EditType</c>. Токен <c>rowVersion</c> - з останнього читання.
     /// </summary>
     /// <param name="code">Group code.</param>
     /// <param name="request">Name, description, activity, token.</param>
@@ -68,8 +68,8 @@ public sealed class PermitGroupsController(
         => Ok(await update.HandleAsync(code, request, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Replaces the group composition entirely (the only way to change composition): codes of PUBLISHED types in display order. A type may be
-    /// in several groups. Right <c>Permit.EditType</c>. The <c>rowVersion</c> token is from the last read.
+    /// Замінює склад групи цілком (єдиний шлях зміни складу): коди ОПУБЛІКОВАНИХ типів у порядку показу. Тип може бути
+    /// у кількох групах. Право <c>Permit.EditType</c>. Токен <c>rowVersion</c> - з останнього читання.
     /// </summary>
     /// <param name="code">Group code.</param>
     /// <param name="request">Type codes and token.</param>
@@ -84,8 +84,8 @@ public sealed class PermitGroupsController(
         => Ok(await replaceTypes.HandleAsync(code, request, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Deletes a group not used by any template (otherwise <c>409 ECR-PRM-4098</c>: deactivation only).
-    /// Right <c>Permit.EditType</c>.
+    /// Видаляє групу, яку не використовує жоден шаблон (інакше <c>409 ECR-PRM-4098</c>: лише деактивація).
+    /// Право <c>Permit.EditType</c>.
     /// </summary>
     /// <param name="code">Group code.</param>
     /// <param name="ct">Cancellation token.</param>

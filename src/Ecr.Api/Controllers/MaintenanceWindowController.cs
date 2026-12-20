@@ -15,11 +15,11 @@ namespace Ecr.Api.Controllers;
 [Authorize]
 public sealed class MaintenanceWindowController(IMaintenanceWindow window) : ControllerBase
 {
-    /// <summary>Current maintenance window; <c>window = null</c> means there is no window.</summary>
+    /// <summary>Чинне вікно обслуговування; <c>window = null</c> — вікна немає.</summary>
     /// <remarks>
-    /// No permission needed: any signed-in user must know that saving may pause; the response carries
-    /// nothing secret (state, year, time bounds). Read with a node cache of ~5 s (<see cref="IMaintenanceWindow"/>);
-    /// an expired state = no window. <c>Cache-Control: no-store</c>.
+    /// Без права: будь-який користувач, що увійшов, має знати, що збереження може стати на паузу; відповідь не несе
+    /// нічого таємного (стан, рік, межі часу). Читається з кешем вузла ~5 с (<see cref="IMaintenanceWindow"/>);
+    /// прострочений стан = вікна немає. <c>Cache-Control: no-store</c>.
     /// </remarks>
     /// <param name="ct">Токен скасування.</param>
     [HttpGet]

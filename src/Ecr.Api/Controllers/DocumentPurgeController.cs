@@ -15,9 +15,9 @@ namespace Ecr.Api.Controllers;
 public sealed class DocumentPurgeController(PurgeDocumentHandler purge) : ControllerBase
 {
     /// <summary>
-    /// Preview of deleting a document WITH DATA — counts of cells, results, runs, issues, approvals,
-    /// chat messages, months; archived periods (B69), source event maps and documents that read this one (B80) — then
-    /// <c>blocker</c> names the reason. Permission <c>Project.DeleteWithData</c> (global, SystemAdministrator only).
+    /// Попередній перегляд видалення документа З ДАНИМИ — кількості комірок, результатів, прогонів, проблем, погоджень,
+    /// повідомлень чату, місяці; заархівовані періоди (B69), мапи подій джерела і документи, що читають цей (B80), — тоді
+    /// <c>blocker</c> називає причину. Право <c>Project.DeleteWithData</c> (глобальне, лише SystemAdministrator).
     /// </summary>
     /// <param name="id">Document.</param>
     /// <param name="ct">Cancellation token.</param>
@@ -28,12 +28,12 @@ public sealed class DocumentPurgeController(PurgeDocumentHandler purge) : Contro
     public async Task<ActionResult<DocumentPurgePreviewDto>> DeletionPreview(long id, CancellationToken ct)
         => Ok(await purge.PreviewAsync(id, ct).ConfigureAwait(false));
 
-    /// <summary>Deletes a document of any state with ALL its data — irreversibly. Permission <c>Project.DeleteWithData</c>.</summary>
+    /// <summary>Видаляє документ будь-якого стану з УСІМА даними — незворотно. Право <c>Project.DeleteWithData</c>.</summary>
     /// <remarks>
-    /// The body — the typed document key (exact match) and a mandatory reason (<c>422 ECR-DOC-0422</c>: <c>purgeCodeMismatch</c>,
-    /// <c>purgeReasonRequired</c>). Denial <c>409 ECR-DOC-0409</c>: <c>purgeArchived</c> (B69), <c>purgeHasEventMap</c>,
-    /// <c>purgeHasDependants</c> (B80). One transaction; security log event <c>DocumentDeletedWithData</c> with the reason and
-    /// summary. The project and neighboring documents remain.
+    /// Тіло — набраний ключ документа (точний збіг) і обов'язкова причина (<c>422 ECR-DOC-0422</c>: <c>purgeCodeMismatch</c>,
+    /// <c>purgeReasonRequired</c>). Відмова <c>409 ECR-DOC-0409</c>: <c>purgeArchived</c> (B69), <c>purgeHasEventMap</c>,
+    /// <c>purgeHasDependants</c> (B80). Одна транзакція; подія журналу безпеки <c>DocumentDeletedWithData</c> з причиною й
+    /// підсумком. Проєкт і сусідні документи лишаються.
     /// </remarks>
     /// <param name="id">Document.</param>
     /// <param name="request">Key and reason.</param>

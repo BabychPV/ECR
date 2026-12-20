@@ -16,16 +16,16 @@ namespace Ecr.Api.Controllers;
 public sealed class TemplateImportController(ImportTemplatePackageHandler import) : ControllerBase
 {
     /// <summary>
-    /// Plan or record of a template package import: the template (new or a new version of an existing one, always a draft), each dependency, blockers,
-    /// the impact on SSRS reports and the plan hash. Right <c>Template.Import</c>.
+    /// План або запис імпорту пакета шаблону: шаблон (новий чи нова версія наявного, завжди чернетка), кожна залежність, блокери,
+    /// вплив на звіти SSRS і хеш плану. Право <c>Template.Import</c>.
     /// </summary>
     /// <param name="request">Package, dependency consents, plan hash.</param>
     /// <param name="dryRun"><c>true</c> — report only, nothing is written.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// Package format or limits — <c>422 ECR-REQ-0422</c>; blockers — <c>422 ECR-TMPL-0422</c> with a report; the plan is stale —
-    /// <c>409 ECR-TMPL-0409</c> with a new report. The write (<c>dryRun=false</c>) creates a draft in one transaction; creating
-    /// dependencies by import is not available yet (<c>422</c>).
+    /// Формат чи межі пакета — <c>422 ECR-REQ-0422</c>; блокери — <c>422 ECR-TMPL-0422</c> зі звітом; план застарів —
+    /// <c>409 ECR-TMPL-0409</c> з новим звітом. Запис (<c>dryRun=false</c>) створює чернетку однією транзакцією; створення
+    /// залежностей імпортом ще недоступне (<c>422</c>).
     /// </remarks>
     [HttpPost("import")]
 

@@ -14,8 +14,8 @@ namespace Ecr.Api.Controllers;
 public sealed class DependencyGraphController(GetDependencyGraphHandler graph) : ControllerBase
 {
     /// <summary>
-    /// Graph: nodes (templates, reference books, methodologies), edges with kind and evidence, collapsed "source → consumer" links,
-    /// calculation order levels, cycles and build remarks; <c>revision</c> — the input data revision. Permission
+    /// Граф: вузли (шаблони, довідники, методології), ребра з видом і доказами, згорнуті зв'язки «джерело → споживач»,
+    /// рівні порядку обчислення, цикли й зауваження побудови; <c>revision</c> — ревізія вхідних даних. Право
     /// <c>Calculation.ManageSourceBinding</c>.
     /// </summary>
     /// <param name="ct">Токен скасування.</param>

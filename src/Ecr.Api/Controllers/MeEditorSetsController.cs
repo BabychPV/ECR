@@ -24,7 +24,7 @@ public sealed class MeEditorSetsController(EditorSetsHandler sets) : ControllerB
     public async Task<IActionResult> Create([FromBody] SaveEditorSetRequest request, CancellationToken ct)
         => Ok(await sets.CreateAsync(request, ct).ConfigureAwait(false));
 
-    /// <summary>Changes the name and members of a set (<c>baseVersion</c> is required).</summary>
+    /// <summary>Змінює назву й склад набору (<c>baseVersion</c> обов'язкова).</summary>
     [HttpPut("{setId:int}")]
     [ProducesResponseType<EditorSetDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

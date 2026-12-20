@@ -62,7 +62,7 @@ public sealed class DocumentsController(
     /// (Adapters.Excel) - this ceiling is only for the compressed file.
     /// </remarks>
     public const long MaxImportBodyBytes = 30_000_000;
-    /// <summary>List of documents. Right <c>Document.View</c>.</summary>
+    /// <summary>Перелік документів. Право <c>Document.View</c>.</summary>
     /// <remarks>
     /// The aggregate document state is <b>computed by query</b> from <c>wf.ApprovalState</c>
     /// and is not stored as a field (<c>D-93</c>): a scalar status would be a second
@@ -128,9 +128,9 @@ public sealed class DocumentsController(
     /// <c>Document.View</c>.
     /// </summary>
     /// <remarks>
-    /// ⛔ The same visibility boundary as the list above (projects with a role + grant documents D-443 with computed bounds), and
-    /// documents where anything is closed to the reader are not counted: the choice does not name people the list would not show.
-    /// No more than 50 rows (<c>ListDocumentsHandler.MaxOwners</c>); the rest is found by <c>q</c> (name substring).
+    /// ⛔ Та сама межа видимості, що й перелік вище (проєкти з роллю + документи-надання D-443 з порахованими межами), а
+    /// документи, де читачеві закрито хоч щось, не рахуються: вибір не називає людей, яких перелік не показав би.
+    /// Не більше 50 рядків (<c>ListDocumentsHandler.MaxOwners</c>); решту знаходить <c>q</c> (підрядок імені).
     /// </remarks>
     [HttpGet("owners")]
     [ProducesResponseType<DocumentOwnersResponse>(StatusCodes.Status200OK)]
@@ -143,8 +143,8 @@ public sealed class DocumentsController(
     /// <c>Document.View</c>.
     /// </summary>
     /// <remarks>
-    /// ⛔ The same visibility boundary as the list: a version present only in invisible documents is not named. The version is by
-    /// <c>periodKey</c> (without it - the project's current version), as in the "Version" column. No more than 200 versions.
+    /// ⛔ Та сама межа видимості, що й перелік: версія, наявна лише в невидимих документах, не називається. Версія — за
+    /// <c>periodKey</c> (без нього — чинна версія проєкту), як у колонці «Version». Не більше 200 версій.
     /// </remarks>
     [HttpGet("template-versions")]
     [ProducesResponseType<DocumentTemplateVersionsResponse>(StatusCodes.Status200OK)]
@@ -157,23 +157,23 @@ public sealed class DocumentsController(
     /// <c>Document.View</c>.
     /// </summary>
     /// <remarks>
-    /// ⛔ The boundary is the same as in the list (projects with a read grant and the <c>Document.View</c> right): a year of invisible
-    /// projects only is not named. One query instead of each project's calendar.
+    /// ⛔ Межа — та сама, що в переліку (проєкти з грантом читання і правом <c>Document.View</c>): рік лише невидимих
+    /// проєктів не називається. Один запит замість календаря кожного проєкту.
     /// </remarks>
     [HttpGet("years")]
     [ProducesResponseType<DocumentYearsResponse>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Years(CancellationToken ct)
         => Ok(await listYears.HandleAsync(ct).ConfigureAwait(false));
 
-    /// <summary>List summary for a period (<c>BE-09</c>). Right <c>Document.View</c>.</summary>
+    /// <summary>Зведення переліку за період (<c>BE-09</c>). Право <c>Document.View</c>.</summary>
     /// <remarks>
-    /// ⚠ Counts only documents the user SEES - by the same grant boundary
-    /// as the list above; otherwise the strip and the table under it would diverge.
-    /// A month (<c>periodKey</c>) or ✎ 2026-11-07 (Period clarity) a year (<c>year</c> without <c>periodKey</c>) is required - by
-    /// the same year rule as the list state filter; without both the document state is not defined (<c>D-93</c>), 422.
-    /// For a year <c>staleResultsCount</c>/<c>staleResultsMineCount</c> are 0 (staleness belongs to a month).
-    /// ✎ B147 (B75): documents of a template version without submission and approval - a separate number <c>noApproval</c>, outside
-    /// the five state numbers (the same is given by the list filter <c>state=NoApproval</c>).
+    /// ⚠ Лічить лише документи, які користувач БАЧИТЬ, — тією самою межею
+    /// грантів, що й перелік вище; інакше смуга й таблиця під нею розійдуться.
+    /// Потрібен місяць (<c>periodKey</c>) або ✎ 2026-11-07 (Period clarity) рік (<c>year</c> без <c>periodKey</c>) — за
+    /// тим самим правилом року, що й фільтр стану переліку; без обох стан документа не визначений (<c>D-93</c>), 422.
+    /// За рік <c>staleResultsCount</c>/<c>staleResultsMineCount</c> — 0 (застарілість належить місяцю).
+    /// ✎ B147 (B75): документи версії шаблону без подання й затвердження — окреме число <c>noApproval</c>, поза
+    /// п'ятьма числами стану (те саме дає фільтр <c>state=NoApproval</c> переліку).
     /// </remarks>
     [HttpGet("summary")]
     [ProducesResponseType<Ecr.Application.Documents.Dto.DocumentListSummaryResponse>(StatusCodes.Status200OK)]
@@ -181,7 +181,7 @@ public sealed class DocumentsController(
         [FromQuery] int? periodKey, [FromQuery] int? projectId, [FromQuery] int? year, CancellationToken ct)
         => Ok(await listSummary.HandleAsync(projectId, periodKey, year, ct).ConfigureAwait(false));
 
-    /// <summary>Creates a document. Right <c>Document.Create</c>.</summary>
+    /// <summary>Створює документ. Право <c>Document.Create</c>.</summary>
     [HttpPost]
     [ProducesResponseType<Contracts.DocumentIdResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status409Conflict)] // ✎ B151: documentExistsForTemplate (+ other create 409s)
@@ -196,7 +196,7 @@ public sealed class DocumentsController(
         return Created($"/api/v1/documents/{documentId}", new Contracts.DocumentIdResponse(documentId));
     }
 
-    /// <summary>A document and its sheets. Right <c>Document.View</c>.</summary>
+    /// <summary>Документ і його аркуші. Право <c>Document.View</c>.</summary>
     [HttpGet("{id:long}")]
     [ProducesResponseType<Ecr.Application.Ports.DocumentSummary>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -228,11 +228,11 @@ public sealed class DocumentsController(
             : Ok(document);
     }
 
-    /// <summary>Deletes a draft document. Right <c>Document.Delete</c>.</summary>
+    /// <summary>Видаляє документ-чернетку. Право <c>Document.Delete</c>.</summary>
     /// <remarks>
-    /// Drafts only: if at least one sheet is submitted, approved, rejected or has already
-    /// gone through approval - <c>409</c> <c>ECR-DOC-0409</c> with a reason.
-    /// Someone else's document - <c>404</c>, same as a non-existent one.
+    /// Лише чернетку: хоч один аркуш поданий, погоджений, відхилений або вже
+    /// проходив погодження — <c>409</c> <c>ECR-DOC-0409</c> із причиною.
+    /// Чужий документ — <c>404</c>, як і неіснуючий.
     /// </remarks>
     [HttpDelete("{id:long}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -245,10 +245,10 @@ public sealed class DocumentsController(
         return NoContent();
     }
 
-    /// <summary>Changes the document business key (FR-3.9). Right <c>Document.ChangeKey</c>.</summary>
+    /// <summary>Змінює бізнес-ключ документа (ФВ-3.9). Право <c>Document.ChangeKey</c>.</summary>
     /// <remarks>
-    /// A reason is required (<c>422</c>); a taken key, a stale <c>expectedBusinessKey</c>
-    /// or a submitted/approved sheet - <c>409</c> <c>ECR-DOC-0409</c>.
+    /// Причина обов'язкова (<c>422</c>); ключ зайнятий, застарілий <c>expectedBusinessKey</c>
+    /// або аркуш поданий/погоджений — <c>409</c> <c>ECR-DOC-0409</c>.
     /// </remarks>
     [HttpPost("{id:long}/business-key")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -266,7 +266,7 @@ public sealed class DocumentsController(
         return NoContent();
     }
 
-    /// <summary>Current document header values. Right <c>Document.View</c>.</summary>
+    /// <summary>Поточні значення шапки документа. Право <c>Document.View</c>.</summary>
     [HttpGet("{id:long}/header")]
     [ProducesResponseType<DocumentHeaderDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -274,9 +274,9 @@ public sealed class DocumentsController(
         => Ok(await getHeader.HandleAsync(id, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Updates the document header field values. Right - a <c>Write</c> grant on
-    /// the document's project (through <c>IAccessDecisionService</c>, like <c>PATCH
-    /// …/cells</c> - without a separate functional right).
+    /// Оновлює значення полів шапки документа. Право — грант <c>Write</c> на
+    /// проєкт документа (через <c>IAccessDecisionService</c>, як і <c>PATCH
+    /// …/cells</c> — без окремого функціонального права).
     /// </summary>
     [HttpPatch("{id:long}/header")]
     [ProducesResponseType<DocumentHeaderDto>(StatusCodes.Status200OK)]
@@ -292,7 +292,7 @@ public sealed class DocumentsController(
         return Ok(await patchHeader.HandleAsync(id, request, ct).ConfigureAwait(false));
     }
 
-    /// <summary>Document validation. Right <c>Document.View</c>.</summary>
+    /// <summary>Валідація документа. Право <c>Document.View</c>.</summary>
     /// <remarks>
     /// Returns messages of three levels. Saving is blocked <b>only</b> by a cell-level
     /// <c>Error</c> (R-B3); row-level and table-level ones are returned in the response and
@@ -336,34 +336,34 @@ public sealed class DocumentsController(
     }
 
     /// <summary>
-    /// Latest validation result. Right <c>Document.View</c>.
+    /// Останній результат перевірки. Право <c>Document.View</c>.
     /// </summary>
     /// <remarks>
-    /// ⛔ A read, not a rerun (directive no. 09 `W8` item 3, `S-19`).
-    /// The summary had been stored for a long time (`FR-5.19`), and nobody could read it:
-    /// <c>IValidationResultStore.GetLatestAsync</c> had no calls.
-    /// The cost is visible on screen - the list of remarks lived exactly until the page
-    /// reload, and to see it again the operator had to RUN
-    /// the validation again.
+    /// ⛔ Читання, а не повторний прогін (директива №09 `W8` п.3, `S-19`).
+    /// Підсумок зберігався давно (`ФВ-5.19`), і прочитати його не міг ніхто:
+    /// <c>IValidationResultStore.GetLatestAsync</c> не мав жодного виклику.
+    /// Ціна видна на екрані — перелік зауважень жив рівно до перезавантаження
+    /// сторінки, і щоб побачити його знову, оператор мусив ЗАПУСТИТИ
+    /// перевірку заново.
     ///
-    /// ⚠ "No remarks" and "not yet validated" are different answers, and showing
-    /// the first instead of the second means telling an untruth about readiness. Therefore
-    /// an unvalidated document returns <c>validated: false</c>, not an empty
-    /// list on its own.
+    /// ⚠ «Зауважень немає» і «ще не перевіряли» — різні відповіді, і показувати
+    /// першу замість другої означає повідомити неправду про готовність. Тому
+    /// неперевірений документ віддає <c>validated: false</c>, а не порожній
+    /// перелік сам по собі.
     ///
-    /// ✎ `X-32`: until then this distinction was carried by a <c>404</c> response. But "not yet
-    /// validated" is the normal state of every new document, not an error:
-    /// EVERY opening of such a document produced a red line in the browser console
-    /// ("Failed to load resource: 404") and a failed request in the network -
-    /// noise that makes real failures stop being noticed. Now it is a <c>200</c>
-    /// with the same meaning, in a named field.
+    /// ✎ `X-32`: доти це розрізнення несла відповідь <c>404</c>. Але «ще не
+    /// перевіряли» — звичайний стан кожного нового документа, а не помилка:
+    /// КОЖНЕ відкриття такого документа давало червоний рядок у консолі
+    /// браузера («Failed to load resource: 404») і невдалий запит у мережі —
+    /// шум, за яким справжні відмови перестають помічати. Тепер це <c>200</c>
+    /// з тим самим змістом, названим полем.
     /// </remarks>
     /// <param name="id">Document.</param>
     /// <param name="periodKey">Period.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <param name="year">
-    /// ✎ LAND-YEAR L6: a yearly-layout document - the latest results of all months of the period's year together, each remark with the
-    /// <c>periodKey</c> of the run that produced it; another layout - one period.
+    /// ✎ LAND-YEAR L6: документ річної розкладки — останні результати всіх місяців року періоду разом, кожне зауваження з
+    /// <c>periodKey</c> прогону, що його дав; інша розкладка — один період.
     /// </param>
     [HttpGet("{id:long}/validation")]
     [ProducesResponseType<ValidationResultResponse>(StatusCodes.Status200OK)]
@@ -417,11 +417,11 @@ public sealed class DocumentsController(
                 ValidatedAt: DateTime.SpecifyKind(stored.RunAt, DateTimeKind.Utc)));
     }
 
-    /// <summary>Recalculation of a document, or of just one of its sheets. Right <c>Document.View</c> in the document's project + visibility (Read); project recalculation - <c>Calculation.Recalculate</c>.</summary>
+    /// <summary>Перерахунок документа, або лише одного його аркуша. Право <c>Document.View</c> у проєкті документа + видимість (Read); проєктний перерахунок — <c>Calculation.Recalculate</c>.</summary>
     /// <remarks>
-    /// A long operation - goes to the background with progress; returns <c>jobId</c>, not the result.
-    /// <c>SheetDefId</c> narrows the recalculation to one sheet (Q-331); without it -
-    /// the whole document, as before.
+    /// Довга операція — у фон із прогресом; повертає <c>jobId</c>, а не результат.
+    /// <c>SheetDefId</c> звужує перерахунок до одного аркуша (Q-331); без нього —
+    /// увесь документ, як і раніше.
     /// </remarks>
     [HttpPost("{id:long}/recalculate")]
     [Ecr.Api.Security.DocumentRecalculateQuota]
@@ -450,7 +450,7 @@ public sealed class DocumentsController(
     }
 
     /// <summary>
-    /// Versions the document can be moved to (FR-7.5). Right <c>Template.Edit</c>.
+    /// Версії, на які можна перенести документ (ФВ-7.5). Право <c>Template.Edit</c>.
     /// </summary>
     [HttpGet("{id:long}/migrate-version")]
     [ProducesResponseType<Application.Documents.VersionMigration.DocumentVersionMigrationTargetsDto>(StatusCodes.Status200OK)]
@@ -460,21 +460,21 @@ public sealed class DocumentsController(
         => Ok(await migrateVersion.ListTargetsAsync(id, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Moves a document to a new template version (FR-7.5). Right <c>Template.Edit</c>.
+    /// Переносить документ на нову версію шаблону (ФВ-7.5). Право <c>Template.Edit</c>.
     /// </summary>
     /// <remarks>
-    /// ⚠ The template version lives on the project, so all documents of the project are moved
-    /// together - the report says how many (<c>documentCount</c>). <c>dryRun = true</c>
-    /// only counts the consequences and changes nothing. The <c>Safe</c> mode refuses if
-    /// at least one entered value would disappear or change meaning,
-    /// <c>Presentation</c> - on any structural difference between versions
-    /// (<c>422 ECR-SCHM-0422</c>). Submitted or approved sheets - <c>409 ECR-DOC-0409</c>.
-    /// Moving a large project (millions of values) takes tens of minutes, longer than proxy and
-    /// browser timeouts. With <c>async = true</c> (not a dry run) it runs as a background job: <c>202</c> with <c>jobId</c>,
-    /// progress and result - <c>GET /jobs/{jobId}</c>; rights and target checks are the same and immediate (<c>404</c>, <c>403</c>,
-    /// <c>409</c>, <c>422</c>), data-based refusals (<c>ECR-SCHM-0422</c>) are returned by the job in state <c>Failed</c> with a code.
-    /// A repeated request from the same author while the project move is running returns the same <c>jobId</c>; someone else's -
-    /// <c>409 ECR-JOB-0409</c>. A dry run is always synchronous.
+    /// ⚠ Версія шаблону живе на проєкті, тож переносяться всі документи проєкту
+    /// разом — звіт каже скільки (<c>documentCount</c>). <c>dryRun = true</c>
+    /// лише рахує наслідки й нічого не змінює. Режим <c>Safe</c> відмовляє, якщо
+    /// зникло б або змінило тлумачення бодай одне введене значення,
+    /// <c>Presentation</c> — на будь-яку структурну різницю версій
+    /// (<c>422 ECR-SCHM-0422</c>). Подані чи затверджені аркуші — <c>409 ECR-DOC-0409</c>.
+    /// Перенос великого проєкту (мільйони значень) триває десятки хвилин, що довше за таймаути проксі й
+    /// браузера. З <c>async = true</c> (не сухий прогін) він іде фоновою задачею: <c>202</c> з <c>jobId</c>,
+    /// прогрес і підсумок — <c>GET /jobs/{jobId}</c>; перевірки прав і цілі — ті самі й одразу (<c>404</c>, <c>403</c>,
+    /// <c>409</c>, <c>422</c>), відмови за даними (<c>ECR-SCHM-0422</c>) задача повертає станом <c>Failed</c> з кодом.
+    /// Повторний запит того самого автора, поки перенос проєкту йде, повертає той самий <c>jobId</c>; чужий —
+    /// <c>409 ECR-JOB-0409</c>. Сухий прогін завжди синхронний.
     /// </remarks>
     [HttpPost("{id:long}/migrate-version")]
     [ProducesResponseType<Application.Documents.VersionMigration.DocumentVersionMigrationDto>(StatusCodes.Status200OK)]
@@ -512,9 +512,9 @@ public sealed class DocumentsController(
 
     /// <summary>Подання аркуша на погодження.</summary>
     /// <remarks>
-    /// FR-5.19: with unconfirmed warnings - <c>422</c> <c>ECR-SUB-4221</c> with
-    /// <c>messageKey = err.ECR-SUB-4221.warningsNeedConfirmation</c> and a list;
-    /// a repeat with <c>acknowledgeWarnings = true</c> submits and writes the confirmation to the audit.
+    /// ФВ-5.19: при непідтверджених попередженнях — <c>422</c> <c>ECR-SUB-4221</c> з
+    /// <c>messageKey = err.ECR-SUB-4221.warningsNeedConfirmation</c> і переліком;
+    /// повтор із <c>acknowledgeWarnings = true</c> подає й пише підтвердження в аудит.
     /// </remarks>
     [HttpPost("{id:long}/submit")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -550,9 +550,9 @@ public sealed class DocumentsController(
     }
 
     /// <summary>
-    /// B80 N5 (D-554): what approving or returning to work a sheet of the source document will affect - dependent documents and
-    /// months (already approved), the link policy (<c>None</c> | <c>Warn</c> | <c>ConfirmWithReason</c> | <c>Block</c>)
-    /// and the impact fingerprint for <c>confirmedImpact</c>. Visibility - as for the action itself.
+    /// B80 N5 (D-554): що зачепить затвердження чи повернення в роботу аркуша документа-джерела — залежні документи й
+    /// місяці (які вже затверджено), політика зв'язки (<c>None</c> | <c>Warn</c> | <c>ConfirmWithReason</c> | <c>Block</c>)
+    /// і відбиток впливу для <c>confirmedImpact</c>. Видимість — як у самої дії.
     /// </summary>
     /// <param name="id">Source document.</param>
     /// <param name="sheetDefId">Sheet.</param>
@@ -574,9 +574,9 @@ public sealed class DocumentsController(
         => Ok(await sourceImpact.HandleAsync(id, sheetDefId, periodKey, action, sheetCopyId, ct, months).ConfigureAwait(false));
 
     /// <summary>
-    /// B80 N5 (D-554, human decision 19.11): an administrator explicitly asks to recalculate also APPROVED dependent consumer documents
-    /// of the source sheet. Right <c>Calculation.RecalculateApprovedDependents</c> (otherwise 403), a reason is required (422),
-    /// the impact fingerprint is from <c>GET …/source-impact?action=edit</c> (stale - 409). Everything is logged.
+    /// B80 N5 (D-554, рішення людини 19.11): адміністратор явно просить перерахувати і ЗАТВЕРДЖЕНІ залежні документи-споживачі
+    /// аркуша-джерела. Право <c>Calculation.RecalculateApprovedDependents</c> (інакше 403), причина обов'язкова (422),
+    /// відбиток впливу — з <c>GET …/source-impact?action=edit</c> (застарілий — 409). Усе логується.
     /// </summary>
     /// <param name="id">Source document.</param>
     /// <param name="request">Sheet, period, fingerprint and reason.</param>
@@ -599,7 +599,7 @@ public sealed class DocumentsController(
         => request is null ? null : new Application.Ports.SourceImpactConfirmation(request.Hash, request.Reason, request.RecalculateApproved);
 
     /// <summary>
-    /// Reopens a submitted document. Right <c>Document.Reopen</c>.
+    /// Відкриває поданий документ. Право <c>Document.Reopen</c>.
     /// </summary>
     /// <remarks>
     /// Reopening a document in a <b>closed period</b> is rejected
@@ -625,8 +625,8 @@ public sealed class DocumentsController(
     }
 
     /// <summary>
-    /// Adds an empty sheet copy ("Add copy"): the same tables and formulas, without data, in EVERY period. Right
-    /// <c>Document.Create</c> + write to the project.
+    /// Додає порожню копію аркуша («Додати копію»): ті самі таблиці й формули, без даних, у КОЖНОМУ періоді. Право
+    /// <c>Document.Create</c> + запис у проєкт.
     /// </summary>
     /// <param name="id">Document.</param>
     /// <param name="sheetDefId">Original sheet (the copy source is always the original).</param>
@@ -671,14 +671,14 @@ public sealed class DocumentsController(
     }
 
     /// <summary>
-    /// Deletes a sheet copy with data of all periods; the remaining copies of the group are renumbered. Right <c>Document.Create</c> + write to the project.
+    /// Видаляє копію аркуша з даними всіх періодів; решта копій групи перенумеровується. Право <c>Document.Create</c> + запис у проєкт.
     /// </summary>
     /// <param name="id">Document.</param>
     /// <param name="sheetCopyId">Copy (<c>sheetCopyId</c> from <c>GET …/tables</c>).</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// <c>409</c> <c>ECR-DOC-0409</c>: <c>sheetCopyIsOriginal</c> - this is the original; <c>sheetCopyHasWorkflow</c> - the copy is submitted or
-    /// approved in at least one period (<c>periodKey</c>, <c>status</c>). Submission snapshots remain.
+    /// <c>409</c> <c>ECR-DOC-0409</c>: <c>sheetCopyIsOriginal</c> — це оригінал; <c>sheetCopyHasWorkflow</c> — копія подана чи
+    /// затверджена хоч в одному періоді (<c>periodKey</c>, <c>status</c>). Зрізи подань лишаються.
     /// </remarks>
     [HttpDelete("{id:long}/sheet-copies/{sheetCopyId:long}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -693,7 +693,7 @@ public sealed class DocumentsController(
     }
 
     /// <summary>
-    /// Document tables for a period. Right <c>Document.View</c>.
+    /// Таблиці документа за період. Право <c>Document.View</c>.
     /// </summary>
     /// <remarks>
     /// ⚠ Grid reads and writes by <c>TableInstanceId</c>, and an instance exists <b>for
@@ -707,25 +707,25 @@ public sealed class DocumentsController(
         => Ok(await tables.HandleAsync(id, periodKey, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Fill state of document tables for a period. Right <c>Document.View</c>.
+    /// Заповненість таблиць документа за період. Право <c>Document.View</c>.
     /// </summary>
     /// <param name="id">Document.</param>
     /// <param name="periodKey">Period; table instances exist separately for each (R-A6).</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⚠ A separate route, not fields in <c>DocumentTableDto</c> of the neighboring
-    /// <c>GET …/tables</c>: that one returns the STRUCTURE (what is in the document) and
-    /// is read once on opening, while this is the STATE (how much is entered), which
-    /// changes after every write. Merging them would mean either
-    /// rereading the structure for a counter, or showing the counter
-    /// as of the moment the page was opened.
+    /// ⚠ Окремий маршрут, а не поля в <c>DocumentTableDto</c> сусіднього
+    /// <c>GET …/tables</c>: той віддає СТРУКТУРУ (що є в документі) і
+    /// читається один раз на відкриття, а це — СТАН (скільки введено), який
+    /// змінюється після кожного запису. Склеїти їх означало б або
+    /// перечитувати структуру заради лічильника, або показувати лічильник
+    /// із моменту відкриття сторінки.
     ///
-    /// ⛔ <c>errorCount</c>/<c>warningCount</c> arrive as <c>null</c> until the
-    /// document for this period has been validated. A zero here would be the same
-    /// untruth as "0 remarks" for an unvalidated document
-    /// (<c>A7-28</c>): the client must be able to show "-", not
-    /// a green zero. The neighboring <c>GET …/validation</c> keeps the same split
-    /// with the field <c>validated: false</c> (`X-32`).
+    /// ⛔ <c>errorCount</c>/<c>warningCount</c> приходять <c>null</c>, доки
+    /// документ за цей період не перевіряли. Нуль тут був би тією самою
+    /// неправдою, що й «0 зауважень» у неперевіреного документа
+    /// (<c>A7-28</c>): у клієнта має лишитися змога показати «—», а не
+    /// зелений нуль. Сусідній <c>GET …/validation</c> тримає той самий поділ
+    /// полем <c>validated: false</c> (`X-32`).
     /// </remarks>
     [HttpGet("{id:long}/tables/status")]
     [ProducesResponseType<IReadOnlyList<Ecr.Application.Documents.Dto.TableStatusDto>>(StatusCodes.Status200OK)]
@@ -733,21 +733,21 @@ public sealed class DocumentsController(
         => Ok(await tableStatus.HandleAsync(id, periodKey, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Numbers produced by methodology calculation. Right <c>Calculation.View</c>.
+    /// Числа, які дав розрахунок методологій. Право <c>Calculation.View</c>.
     /// </summary>
     /// <param name="id">Document.</param>
     /// <param name="periodKey">Period; results are partitioned by it.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⛔ A separate route, not a field of the table slice, and this is <c>D-69</c>: a methodology
-    /// result does NOT go into <c>doc.CellValue</c> - otherwise the nightly
-    /// recalculation would write tens of millions of rows into document partitions. It
-    /// reaches the document by reference through <c>cfg.CalculationBinding</c>.
+    /// ⛔ Окремий маршрут, а не поле зрізу таблиці, і це <c>D-69</c>: результат
+    /// методології НЕ потрапляє в <c>doc.CellValue</c> — інакше нічний
+    /// перерахунок писав би десятки мільйонів рядків у партиції документів. У
+    /// документ він приходить посиланням через <c>cfg.CalculationBinding</c>.
     ///
-    /// ⛔ Until then there was NOWHERE to see this number: the recalculation ended in success,
-    /// the value landed in <c>calc.CalculationResult</c>, and no route
-    /// returned it. So the question "did the methodology calculate correctly" had exactly
-    /// one answer - <c>SELECT</c> in the database.
+    /// ⛔ Доти побачити це число було НІДЕ: перерахунок завершувався успіхом,
+    /// значення лягало в <c>calc.CalculationResult</c>, і жоден маршрут його не
+    /// віддавав. Тобто питання «чи порахувала методологія правильно» мало рівно
+    /// одну відповідь — <c>SELECT</c> у базі.
     ///
     /// ⚠ Віддаються числа АКТУАЛЬНОГО прогону, не останнього за часом: прогін,
     /// який упав, лишає по собі частину рядків, і суміш двох версій методології
@@ -761,8 +761,8 @@ public sealed class DocumentsController(
         => Ok(await calculationResults.HandleAsync(id, periodKey, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// "Calculation results" summary for a year (CALC-RESULTS.md): months, tables with counters of outputs and "problems",
-    /// filter options - without numbers. Right <c>Calculation.View</c>.
+    /// Зведення «Calculation results» за рік (CALC-RESULTS.md): місяці, таблиці з лічильниками виходів і «проблем»,
+    /// варіанти фільтрів — без чисел. Право <c>Calculation.View</c>.
     /// </summary>
     /// <param name="id">Document.</param>
     /// <param name="year">Year (2000…2100).</param>
@@ -773,8 +773,8 @@ public sealed class DocumentsController(
     /// <param name="problems"><c>true</c> - only "problem" outputs.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⚠ A year overview in one request (all numbers) weighed 9 MB on the Land document; now the summary is kilobytes and the numbers are
-    /// pages of the table (<c>…/year/rows</c>). Counters are computed with the same filters as the pages.
+    /// ⚠ Огляд року одним запитом (усі числа) важив 9 МБ на документі Land; тепер зведення — кілобайти, а числа —
+    /// сторінками таблиці (<c>…/year/rows</c>). Лічильники рахуються з тими самими фільтрами, що й сторінки.
     /// </remarks>
     [HttpGet("{id:long}/calculation-results/year/summary")]
     [ProducesResponseType<Application.Documents.CalculationYear.CalculationYearSummaryDto>(StatusCodes.Status200OK)]
@@ -799,8 +799,8 @@ public sealed class DocumentsController(
     /// <param name="year">Year (2000…2100).</param>
     /// <param name="table">Table key from the summary (<c>tables[].key</c>).</param>
     /// <param name="cursor">
-    /// Cursor of the next page (<c>nextCursor</c> of the previous); empty - the first. A corrupted one, or one issued before
-    /// a recalculation or with different filters - 422, the client reads the table from the start.
+    /// Курсор наступної сторінки (<c>nextCursor</c> попередньої); порожньо — перша. Зіпсований або виданий до
+    /// перерахунку чи з іншими фільтрами — 422, клієнт читає таблицю з початку.
     /// </param>
     /// <param name="limit">Page size (1…1000, default 200).</param>
     /// <param name="q">Search.</param>
@@ -810,7 +810,7 @@ public sealed class DocumentsController(
     /// <param name="problems">Only "problem" ones.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⛔ A table the reader cannot see - 200 with <c>total = 0</c>, like a table without outputs (no existence oracle).
+    /// ⛔ Таблиця, якої читач не бачить, — 200 із <c>total = 0</c>, як таблиця без виходів (без оракула існування).
     /// </remarks>
     [HttpGet("{id:long}/calculation-results/year/rows")]
     [ProducesResponseType<Application.Documents.CalculationYear.CalculationYearRowsDto>(StatusCodes.Status200OK)]
@@ -831,8 +831,8 @@ public sealed class DocumentsController(
             .ConfigureAwait(false));
 
     /// <summary>
-    /// Export of the year overview to <c>.xlsx</c> (in the background, like document export). Right <c>Document.Export</c> and
-    /// <c>Calculation.View</c>; the workbook is fetched through <c>GET …/export/{exportId}</c>.
+    /// Експорт огляду року в <c>.xlsx</c> (фоном, як експорт документа). Право <c>Document.Export</c> і
+    /// <c>Calculation.View</c>; книгу забирають через <c>GET …/export/{exportId}</c>.
     /// </summary>
     /// <param name="id">Document.</param>
     /// <param name="request">Year, layout, outputs "as filtered".</param>
@@ -856,7 +856,7 @@ public sealed class DocumentsController(
     }
 
     /// <summary>
-    /// State of the document's current run for a period: rows without a rule (D14). Right <c>Calculation.View</c>.
+    /// Стан актуального прогону документа за період: рядки без правила (D14). Право <c>Calculation.View</c>.
     /// </summary>
     /// <remarks>
     /// ⚠ Інформація, а не помилка: рядок, якому не підійшло жодне правило (напр. статус не Running), у розрахунку
@@ -869,15 +869,15 @@ public sealed class DocumentsController(
         => Ok(await calculationRunStatus.HandleAsync(id, periodKey, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Current calculation problems of a document for a period and sheet copy: rows without a rule (AN-69). Right <c>Document.View</c>.
+    /// Поточні проблеми розрахунку документа за період і копію аркуша: рядки без правила (AN-69). Право <c>Document.View</c>.
     /// </summary>
     /// <remarks>
-    /// ⚠ Only current problems of the latest pass; without <c>sheetCopyId</c> - the original sheet. Rows of hidden tables
-    /// are absent from the response; an invisible document - 404.
+    /// ⚠ Лише поточні проблеми останнього проходу; без <c>sheetCopyId</c> — оригінал аркуша. Рядки схованих таблиць
+    /// у відповіді відсутні; невидимий документ — 404.
     ///
-    /// ✎ LAND-YEAR L6: a yearly-layout document - each row carries <c>monthNumber</c> (month of the run); with
-    /// <c>year=true</c> - problems of all months of the period's year together (read bounds - of its own month). Another layout -
-    /// <c>monthNumber = null</c>, the flag changes nothing.
+    /// ✎ LAND-YEAR L6: документ річної розкладки — кожен рядок несе <c>monthNumber</c> (місяць прогону); з
+    /// <c>year=true</c> — проблеми всіх місяців року періоду разом (межі читання — свого місяця). Інша розкладка —
+    /// <c>monthNumber = null</c>, прапор нічого не змінює.
     /// </remarks>
     [HttpGet("{id:long}/calculation-issues")]
     [ProducesResponseType<Ecr.Application.Calculations.Dto.CalculationIssuesDto>(StatusCodes.Status200OK)]
@@ -887,12 +887,12 @@ public sealed class DocumentsController(
         => Ok(await calculationIssues.HandleAsync(id, periodKey, sheetCopyId, ct, year).ConfigureAwait(false));
 
     /// <summary>
-    /// ✎ D-565 (PERF-03): calculation steps of one row in the current run - "which step failed and with which inputs" for a
-    /// <c>StepError</c> problem. Right <c>Calculation.View</c>.
+    /// ✎ D-565 (PERF-03): кроки розрахунку одного рядка в актуальному прогоні — «який крок упав і з якими входами» для
+    /// проблеми <c>StepError</c>. Право <c>Calculation.View</c>.
     /// </summary>
     /// <remarks>
-    /// ⚠ There may be no steps because the run did not record them (methodology tracing disabled): the fact of the run is in the response
-    /// (<c>notRecordedMethodologyIds</c>), not an empty result. An invisible document or hidden table - 404.
+    /// ⚠ Кроків може не бути, бо прогін їх не записав (трасування методології вимкнено): факт прогону — у відповіді
+    /// (<c>notRecordedMethodologyIds</c>), а не порожнеча. Невидимий документ чи схована таблиця — 404.
     /// </remarks>
     [HttpGet("{id:long}/calculation-steps")]
     [ProducesResponseType<CalculationStepsDto>(StatusCodes.Status200OK)]
@@ -902,7 +902,7 @@ public sealed class DocumentsController(
         CancellationToken ct)
         => Ok(await calculationSteps.HandleAsync(id, periodKey, tableInstanceId, rowKey, ct).ConfigureAwait(false));
 
-    /// <summary>Export to <c>.xlsx</c>. Right <c>Document.Export</c>.</summary>
+    /// <summary>Експорт у <c>.xlsx</c>. Право <c>Document.Export</c>.</summary>
     [HttpPost("{id:long}/export")]
     [EnableRateLimiting(DocumentExportRateLimitPolicy.PolicyName)] // PT-6: 6/min per user
     [ProducesResponseType<Contracts.JobAcceptedResponse>(StatusCodes.Status202Accepted)]
@@ -927,13 +927,13 @@ public sealed class DocumentsController(
     }
 
     /// <summary>
-    /// Returns the built workbook. Right <c>Document.Export</c>.
+    /// Віддає побудовану книгу. Право <c>Document.Export</c>.
     /// </summary>
     /// <remarks>
-    /// ⚠ The export identifier arrives in the job's progress message:
-    /// that is why the build returns <c>202</c> with <c>jobId</c>, not a file.
-    /// The workbook lives for an hour - there is no point in keeping it longer, it is a snapshot of the data at
-    /// the moment of the build.
+    /// ⚠ Ідентифікатор експорту приходить у повідомленні прогресу задачі:
+    /// саме тому побудова повертає <c>202</c> з <c>jobId</c>, а не файл.
+    /// Книга живе годину — довше тримати немає сенсу, це знімок даних на
+    /// момент побудови.
     /// </remarks>
     [HttpGet("{id:long}/export/{exportId}")]
     // ⚠ Here the response is a FILE, not JSON, so it has no schema and cannot
@@ -989,7 +989,7 @@ public sealed class DocumentsController(
     }
 
     /// <summary>
-    /// Applying a previously previewed import. Right <c>Document.Import</c>.
+    /// Застосування раніше переглянутого імпорту. Право <c>Document.Import</c>.
     /// </summary>
     /// <remarks>
     /// ⚠ 202 з jobId — лише для diff, що перевищує поріг
@@ -1022,20 +1022,20 @@ public sealed class DocumentsController(
 /// <summary>Request to create a document.</summary>
 /// <param name="ProjectId">Project.</param>
 /// <param name="TemplateVersionId">
-/// Optional. ⛔ `V-11`: a document is created on the PROJECT's template version;
-/// the field, if set, must match it (otherwise <c>422</c>
-/// <c>err.ECR-DOC-0422.versionNotProject</c>). The client does not need to send it:
-/// the sheet composition for the dialog is given by <c>GET /projects/{id}/document-template</c>.
+/// Необов'язкове. ⛔ `V-11`: документ заводиться на версії шаблону ПРОЄКТУ;
+/// поле, якщо задане, мусить із нею збігатися (інакше <c>422</c>
+/// <c>err.ECR-DOC-0422.versionNotProject</c>). Клієнту його надсилати не треба:
+/// склад аркушів для діалогу дає <c>GET /projects/{id}/document-template</c>.
 /// </param>
 /// <param name="SheetDefIds">Аркуші, які входять у документ.</param>
 /// <param name="Name">
-/// Human-readable document name in the catalog languages; <c>null</c> - no name.
-/// Optional and purely presentational: <c>BusinessKey</c> remains the technical
-/// key regardless of it (directive "human-readable document name").
+/// Людське ім'я документа мовами каталогу; <c>null</c> — без імені.
+/// Опційне і суто презентаційне: <c>BusinessKey</c> лишається технічним
+/// ключем незалежно від нього (директива "людське ім'я документа").
 /// </param>
 /// <param name="TemplateId">
-/// ✎ B74 P3 (D-576): the project template the document is created under; <c>null</c> - the main template. The version is the current version
-/// of this template in the project; a template outside the project - <c>422 err.ECR-DOC-0422.templateNotInProject</c>.
+/// ✎ B74 P3 (D-576): шаблон проєкту, за яким заводиться документ; <c>null</c> — основний шаблон. Версія — чинна версія
+/// цього шаблону в проєкті; шаблон поза проєктом — <c>422 err.ECR-DOC-0422.templateNotInProject</c>.
 /// </param>
 public sealed record CreateDocumentRequest(
     int ProjectId,
@@ -1044,21 +1044,21 @@ public sealed record CreateDocumentRequest(
     int? TemplateVersionId = null,
     int? TemplateId = null);
 
-/// <summary>An action on a document within one period.</summary>
-/// <param name="PeriodKey">Period; <c>Year*100 + Number</c> (R-A6).</param>
+/// <summary>Дія над документом у межах одного періоду.</summary>
+/// <param name="PeriodKey">Період; <c>Рік*100 + Номер</c> (R-A6).</param>
 public sealed record DocumentPeriodRequest(int PeriodKey);
 
 /// <summary>Request to recalculate a document (Q-331).</summary>
 /// <param name="PeriodKey">Period; <c>Year*100 + Number</c> (R-A6).</param>
 /// <param name="SheetDefId">
-/// Sheet; <c>null</c> - the whole document (behavior before Q-331). If set -
-/// narrows the recalculation to ONE sheet (parity directive with the old
-/// system, gap 2): input data is read as before from the whole
-/// document, only WHAT IS WRITTEN is narrowed.
+/// Аркуш; <c>null</c> — увесь документ (поведінка до Q-331). Заданий —
+/// звужує перерахунок до ОДНОГО аркуша (директива паритету зі старою
+/// системою, прогалина 2): вхідні дані читаються як і раніше з усього
+/// документа, звужується лише те, ЩО ЗАПИСУЄТЬСЯ.
 /// </param>
 /// <param name="Full">
-/// ✎ PERF-01 (D-564a): a yearly-layout document - "Full recalculation" of all open months of the year (right
-/// <c>Calculation.Recalculate</c>, otherwise 403). <c>false</c> (default) - only months with changed inputs and the month on screen.
+/// ✎ PERF-01 (D-564a): документ річної розкладки — «Повний перерахунок» усіх відкритих місяців року (право
+/// <c>Calculation.Recalculate</c>, інакше 403). <c>false</c> (типово) — лише місяці зі зміненими входами й місяць на екрані.
 /// </param>
 public sealed record RecalculateDocumentRequest(int PeriodKey, int? SheetDefId = null, bool Full = false);
 
@@ -1069,7 +1069,7 @@ public sealed record RecalculateDocumentRequest(int PeriodKey, int? SheetDefId =
 /// Подавач підтвердив попередження валідації (ФВ-5.19); без цього подання
 /// аркуша з попередженнями відхиляється з їхнім переліком.
 /// </param>
-/// <param name="SheetCopyId">RS: sheet copy (<c>sheetCopyId</c> from <c>GET …/tables</c>); <c>null</c> - the original.</param>
+/// <param name="SheetCopyId">RS: копія аркуша (<c>sheetCopyId</c> з <c>GET …/tables</c>); <c>null</c> — оригінал.</param>
 public sealed record SheetWorkflowRequest(
     int SheetDefId, int PeriodKey, bool AcknowledgeWarnings = false, long? SheetCopyId = null);
 
@@ -1081,9 +1081,9 @@ public sealed record SheetWorkflowRequest(
 /// <param name="SheetCopyId">RS: sheet copy; <c>null</c> - the original.</param>
 /// <param name="ConfirmedImpact">B80 N5: confirmation of the impact on dependent documents (required by the source link policy).</param>
 /// <param name="ExpectedStatusRevision">
-/// ✎ Audit BL-1: the approval-state revision the approver saw (<c>statusRevision</c> from <c>GET …/changes</c>); a different one at
-/// the moment of the decision - <c>409 err.ECR-DOC-0409.approvalStateChanged</c> (with the current <c>statusRevision</c>). Optional:
-/// without it the server does not compare (old client; a month of a yearly sheet the approver did not open).
+/// ✎ Аудит BL-1: ревізія стану погодження, яку бачив погоджувач (<c>statusRevision</c> з <c>GET …/changes</c>); інша на
+/// момент рішення — <c>409 err.ECR-DOC-0409.approvalStateChanged</c> (з поточною <c>statusRevision</c>). Необов'язкова:
+/// без неї сервер не порівнює (старий клієнт; місяць річного аркуша, який погоджувач не відкривав).
 /// </param>
 public sealed record ApproveSheetRequest(
     int SheetDefId, int PeriodKey, bool Approved, string? Reason, long? SheetCopyId = null,
@@ -1101,8 +1101,8 @@ public sealed record RecalculateApprovedDependentsRequest(int SheetDefId, int Pe
 /// <param name="Hash">Impact fingerprint from <c>GET …/source-impact</c> (<c>impactHash</c>); stale - <c>409 impactChanged</c>.</param>
 /// <param name="Reason">Reason; required under the <c>ConfirmWithReason</c> policy, goes to the security journal.</param>
 /// <param name="RecalculateApproved">
-/// B80 N5 (human decision 19.11): "also recalculate approved dependents" - only with the right
-/// <c>Calculation.RecalculateApprovedDependents</c> (otherwise 403), a reason is required (otherwise 422), everything is journaled.
+/// B80 N5 (рішення людини 19.11): «перерахувати також затверджені залежні» — лише з правом
+/// <c>Calculation.RecalculateApprovedDependents</c> (інакше 403), причина обов'язкова (інакше 422), усе в журналі.
 /// </param>
 public sealed record ConfirmedImpactRequest(string? Hash, string? Reason, bool RecalculateApproved = false);
 
@@ -1130,43 +1130,43 @@ public sealed record ChangeDocumentKeyRequest(string? BusinessKey, string? Expec
 /// <param name="Mode">Mode; without it - <c>Safe</c>.</param>
 /// <param name="DryRun"><c>true</c> - report only, no changes (always synchronous: it is fast).</param>
 /// <param name="Async">
-/// <c>true</c> - the move (not a dry run) runs as a BACKGROUND job: the response is <c>202</c> with <c>jobId</c>, state -
-/// <c>GET /jobs/{jobId}</c>. Default <c>false</c> - as before, synchronous with <c>200</c> and a report
-/// (backward compatibility for external callers; the web client passes <c>true</c>).
+/// <c>true</c> — перенос (не сухий прогін) іде ФОНОВОЮ задачею: відповідь <c>202</c> з <c>jobId</c>, стан —
+/// <c>GET /jobs/{jobId}</c>. Типово <c>false</c> — як і раніше, синхронно з <c>200</c> і звітом
+/// (зворотна сумісність зовнішніх викликачів; веб-клієнт передає <c>true</c>).
 /// </param>
 /// <param name="TableRenames">
-/// Optional "was -> became" map of table (and column) codes for a structure renamed in the target version
-/// (e.g. <c>T9a_03 → T9a_17a</c>): without it a table with a new code is "new" and the old one is "gone", and values entered in it
-/// block the move (<c>dataLoss</c>). Applies only where there is no match by code; a contradiction with the version
-/// pair - <c>422 ECR-SCHM-0422</c> (<c>renameConflict</c>). Rights are the same as for the move.
+/// Необов'язкова мапа «було → стало» кодів таблиць (і колонок) для структури, перейменованої в цільовій версії
+/// (напр. <c>T9a_03 → T9a_17a</c>): без неї таблиця з новим кодом — «нова», а стара — «зникла», і введені в неї
+/// значення блокують перенос (<c>dataLoss</c>). Діє лише там, де відповідника за кодом немає; суперечність парі
+/// версій — <c>422 ECR-SCHM-0422</c> (<c>renameConflict</c>). Права ті самі, що й у переносу.
 /// </param>
 /// <param name="AcceptGuardedOverwrite">
-/// ACC-OW (optional; absent or <c>null</c> = <c>false</c>): <c>true</c> - do not refuse <c>guardedWithData</c> where the "changed interpretation" is only a NEW cell
-/// formula of the target version on a cell with an already entered value (the <c>CellFormula</c> field in the report): the value
-/// moves over, and the recalculation after the move replaces it with the formula result. Default <c>false</c> (behavior without
-/// the flag is unchanged). Other <c>guardedWithData</c> classes (narrowing, type, unit, reference book, required-ness, row
-/// mode) and submitted/approved sheets (<c>409 sheetsLocked</c>) are NOT lifted by the flag. What will be overwritten,
-/// the dry run shows before consent: <c>guardedOverwritable</c>, <c>guardedOverwrittenItems</c>.
+/// ACC-OW (необов'язкове; відсутнє або <c>null</c> = <c>false</c>): <c>true</c> — не відмовляти <c>guardedWithData</c> там, де «змінене тлумачення» — це лише НОВА комірочна
+/// формула цільової версії на комірці з уже введеним значенням (поле <c>CellFormula</c> у звіті): значення
+/// переїздить, а перерахунок після переносу замінює його результатом формули. Типово <c>false</c> (поведінка без
+/// прапора незмінна). Інші класи <c>guardedWithData</c> (звуження, тип, одиниця, довідник, обов'язковість, режим
+/// рядків) і подані/затверджені аркуші (<c>409 sheetsLocked</c>) прапор НЕ знімає. Те, що буде перезаписано,
+/// сухий прогін показує до згоди: <c>guardedOverwritable</c>, <c>guardedOverwrittenItems</c>.
 /// </param>
 /// <param name="LookupRemaps">
-/// Optional maps of Lookup entries by HEADER fields: <c>[{target:{kind:"header",code}, mappings:[{from,to}]}]</c>, where
-/// <c>from</c> is an entry of the source reference book, <c>to</c> - of the target version's reference book. They apply only to a field whose
-/// reference book changed between versions (otherwise the target in the report has <c>applied = false</c>). A full map (every used value
-/// has a suitable counterpart: exists, in the new reference book, active, not deleted, valid in the project window) removes
-/// <c>guardedWithData</c> from the field and rewrites the header value in the same transaction; a partial one - <c>422 ECR-SCHM-0422</c>
-/// (<c>migrateLookupNotMapped</c>), nothing written. Extra pairs are ignored. Lookup columns (<c>kind = column</c>)
-/// are not supported (<c>422 migrateLookupRemapInvalid</c>). No recalculation is queued. Without the field the behavior is unchanged.
+/// Необов'язкові мапи записів Lookup по полях ШАПКИ: <c>[{target:{kind:"header",code}, mappings:[{from,to}]}]</c>, де
+/// <c>from</c> — запис вихідного довідника, <c>to</c> — запису довідника цільової версії. Діють лише для поля, чий
+/// довідник між версіями змінився (інакше ціль у звіті має <c>applied = false</c>). Повна мапа (кожне вжите значення
+/// має придатний відповідник: існує, у новому довіднику, активний, не видалений, чинний у вікні проєкту) знімає з поля
+/// <c>guardedWithData</c> і переписує значення в шапці в тій самій транзакції; часткова — <c>422 ECR-SCHM-0422</c>
+/// (<c>migrateLookupNotMapped</c>), нічого не записано. Зайві пари ігноруються. Колонки Lookup (<c>kind = column</c>)
+/// не підтримуються (<c>422 migrateLookupRemapInvalid</c>). Перерахунок не ставиться. Без поля поведінка незмінна.
 /// </param>
 /// <param name="BackupConfirmation">
-/// Confirmation of a database backup before the move (path and/or backup time, up to 500 characters). Optional for small
-/// projects; when 500,000 values or more are moved - required: without it <c>422 ECR-SCHM-0422</c>
-/// (<c>migrateBackupRequired</c>), nothing written. The value is written to the security journal (start and end of the move).
+/// Підтвердження резервної копії бази перед переносом (шлях і/або час бекапу, до 500 символів). Необов'язкове для малих
+/// проєктів; коли переноситься 500 000 значень і більше — обов'язкове: без нього <c>422 ECR-SCHM-0422</c>
+/// (<c>migrateBackupRequired</c>), нічого не записано. Значення пишеться в журнал безпеки (початок і завершення переносу).
 /// </param>
 /// <param name="AllowLockedDocuments">
-/// Optional (absent or <c>null</c> = <c>false</c>): consent to rewrite Lookup values in the HEADER of documents that have
-/// submitted or approved sheets (<c>lookupRemaps</c>). Without consent such documents - <c>422 ECR-SCHM-0422</c>
-/// (<c>migrateLookupLockedDocuments</c>), nothing written; their count is shown by the dry run before consent
-/// (<c>lockedDocumentCount</c>). Does not affect submitted/approved sheets (<c>409 sheetsLocked</c>) or a move without maps.
+/// Необов'язкове (відсутнє або <c>null</c> = <c>false</c>): згода переписати значення Lookup у ШАПЦІ документів, що мають
+/// подані чи затверджені аркуші (<c>lookupRemaps</c>). Без згоди такі документи — <c>422 ECR-SCHM-0422</c>
+/// (<c>migrateLookupLockedDocuments</c>), нічого не записано; їх кількість сухий прогін показує до згоди
+/// (<c>lockedDocumentCount</c>). Не впливає на подані/затверджені аркуші (<c>409 sheetsLocked</c>) і на перенос без мап.
 /// </param>
 /// <param name="Range">
 /// RPT-STABLE Part B. Move scope: <c>WholeProject</c> (default; behavior as before - all project periods, at any
@@ -1180,7 +1180,7 @@ public sealed record ChangeDocumentKeyRequest(string? BusinessKey, string? Expec
 /// <c>migrateFromMonthInvalid</c>, <c>migrateFromMonthBeforeSegment</c>, <c>migrateWholeProjectMultiVersion</c>,
 /// <c>migrateTargetNotPublished</c>.
 /// </param>
-/// <param name="FromPeriodKey">Period X (<c>Year*100+No</c>) for <c>Range = FromMonth</c>; ignored for <c>WholeProject</c>.</param>
+/// <param name="FromPeriodKey">Період X (<c>Рік*100+№</c>) для <c>Range = FromMonth</c>; для <c>WholeProject</c> ігнорується.</param>
 public sealed record MigrateDocumentVersionRequest(
     int TargetVersionId,
     Application.Documents.VersionMigration.VersionMigrationMode? Mode,
@@ -1196,9 +1196,9 @@ public sealed record MigrateDocumentVersionRequest(
 
 /// <summary>Запит на експорт.</summary>
 /// <param name="IncludeFormulas">
-/// Add formulas to the export (FR-4.2): <c>xlsx</c> - translate expressions into
-/// Excel syntax; <c>csv</c>/<c>json</c> - the raw expression in the language of the project's
-/// expression editor (no translation, since there is no cell grid there).
+/// Додати формули у вивантаження (ФВ-4.2): <c>xlsx</c> — транслювати вирази в
+/// Excel-синтаксис; <c>csv</c>/<c>json</c> — сирий вираз мовою редактора
+/// виразів проєкту (без трансляції, бо там немає сітки клітинок).
 /// </param>
 /// <param name="IncludeStyles">Carry over template styles.</param>
 /// <param name="Language">Language of headings.</param>
@@ -1236,11 +1236,11 @@ public sealed record CalculationYearExportRequest(
 /// <summary>Request to apply an import.</summary>
 /// <param name="PreviewToken">Token of the previously built diff.</param>
 /// <param name="OverwriteRows">
-/// ✎ AN-114 (D-338). Rows for which the person deliberately overwrites other people's edits
-/// made after the workbook export (preview conflicts
-/// <c>err.ECR-CELL-0409.importRowChangedSinceExport</c>, their values -
-/// <c>ImportPreview.overwritable</c>). Absent/empty - conflicting rows are not
-/// applied, the rest are (AN-103). A row that was not such a conflict -
+/// ✎ AN-114 (D-338). Рядки, для яких людина свідомо перезаписує чужі правки,
+/// зроблені після експорту книги (конфлікти перегляду
+/// <c>err.ECR-CELL-0409.importRowChangedSinceExport</c>, їхні значення —
+/// <c>ImportPreview.overwritable</c>). Відсутнє/порожнє — конфліктні рядки не
+/// застосовуються, решта — так (AN-103). Рядок, що не був таким конфліктом, —
 /// 422 <c>ECR-IMP-0422</c> (<c>overwriteNotConflict</c>).
 /// </param>
 public sealed record ImportApplyRequest(
@@ -1251,8 +1251,8 @@ public sealed record ImportApplyRequest(
 /// <param name="PeriodKey">The period the validation was run for.</param>
 /// <param name="Messages">Remarks of ALL levels.</param>
 /// <param name="Validated">
-/// Whether the document has been validated at all for this period. <c>false</c> - validation has not yet
-/// been run, and an empty <c>Messages</c> then does NOT mean "no remarks"
+/// Чи документ за цей період узагалі перевіряли. <c>false</c> — перевірку ще не
+/// запускали, і порожній <c>Messages</c> тоді НЕ означає «зауважень немає»
 /// (`X-32`, `A7-28`).
 /// </param>
 /// <remarks>
@@ -1260,11 +1260,11 @@ public sealed record ImportApplyRequest(
 /// whether it can be submitted is made by the client by the presence of an <c>Error</c> level.
 /// </remarks>
 /// <param name="ValidatedAt">
-/// ✎ UAT 08.11 (d4): when the validation ran (UTC); <c>null</c> - validation has not yet been run. An empty list
-/// of Issues without this moment does not say WHEN exactly "nothing was found".
+/// ✎ UAT 08.11 (d4): коли виконано перевірку (UTC); <c>null</c> — перевірку ще не запускали. Порожній перелік
+/// Issues без цього моменту не каже, КОЛИ саме «нічого не знайдено».
 /// </param>
 /// <param name="ValidatedPeriods">
-/// ✎ LAND-YEAR L6: only <c>year=true</c> - the months of the year that were validated (ascending); <c>null</c> - a single period.
+/// ✎ LAND-YEAR L6: лише <c>year=true</c> — місяці року, які перевіряли (за зростанням); <c>null</c> — один період.
 /// </param>
 public sealed record ValidationResultResponse(
     long DocumentId,
@@ -1293,25 +1293,25 @@ public sealed record ValidationResultResponse(
 /// a remark from which it could not navigate to the cell unambiguously.
 /// </remarks>
 /// <param name="DisplayCode">
-/// Code for showing to a person (A3): for a Check finding - the relation code without the service <c>REL-</c> and the suffix
-/// <c>_vN</c> (version number) appended by the template clone; for other rules - the same <c>RuleCode</c>.
-/// ⛔ <c>RuleCode</c> is NOT changed: <c>GetValidationResultHandler</c> matches stored findings with
-/// relations by it, and the client - the finding's address.
+/// Код для показу людині (A3): для знахідки Check — код зв'язку без службових <c>REL-</c> і суфікса
+/// <c>_vN</c> (номер версії), який дописує клон шаблону; для решти правил — той самий <c>RuleCode</c>.
+/// ⛔ <c>RuleCode</c> НЕ змінюється: за ним <c>GetValidationResultHandler</c> зіставляє збережені знахідки
+/// із зв'язками, а клієнт — адресу знахідки.
 /// </param>
 /// <param name="ColumnHeader">
-/// ✎ D-584: column heading in the reader's language (from the template version snapshot); <c>null</c> - no column or unknown.
+/// ✎ D-584: заголовок колонки мовою читача (зі знімка версії шаблону); <c>null</c> — без колонки чи невідомо.
 /// </param>
 /// <param name="Methodologies">
-/// ✎ D-584: codes of methodologies that need the column (<c>ECR-CALC-0437</c>); <c>null</c> - for other remarks.
+/// ✎ D-584: коди методологій, яким потрібна колонка (<c>ECR-CALC-0437</c>); <c>null</c> — для решти зауважень.
 /// </param>
 /// <param name="PeriodKey">
-/// ✎ LAND-YEAR L6: only <c>GET …/validation?year=true</c> - the period of the validation run that produced the remark (a month of the year);
-/// <c>null</c> - a single-period response.
+/// ✎ LAND-YEAR L6: лише <c>GET …/validation?year=true</c> — період прогону перевірки, що дав зауваження (місяць року);
+/// <c>null</c> — відповідь одного періоду.
 /// </param>
 /// <param name="MessageKey">
-/// ✎ P-1204-ISSUES-FINAL (issues-dedup-gates AC-0): the catalog key of an engine/submission-gate message (<c>err.ECR-SUB-4221.…</c>) -
-/// the KIND of the finding without parsing text and without <c>tableDefId</c>; <c>null</c> - a table-rule finding. The key parameters are not
-/// returned outward (the Check source values are only in the stored result). The anonymized "hidden" one is returned by the key
+/// ✎ P-1204-ISSUES-FINAL (issues-dedup-gates AC-0): ключ каталогу повідомлення двигуна/воріт подання (<c>err.ECR-SUB-4221.…</c>) —
+/// ВИД знахідки без розбору тексту й без <c>tableDefId</c>; <c>null</c> — знахідка правила таблиці. Параметри ключа назовні
+/// не віддаються (значення джерела Check — лише в збереженому результаті). Знеособлене «приховане» віддається ключем
 /// <c>err.ECR-SUB-4221.hiddenIssues</c>.
 /// </param>
 public sealed record ValidationFindingDto(

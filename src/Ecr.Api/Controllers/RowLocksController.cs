@@ -33,16 +33,16 @@ public sealed class RowLocksController(
         => Ok(await get.HandleAsync(documentId, periodKey, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Locks table rows (all or nothing). The document owner with Write level on the table or a holder of the right
-    /// <c>Document.RowLock</c>; whoever locks becomes the lock owner.
+    /// Блокує рядки таблиці (усе або нічого). Власник документа з рівнем Write на таблицю або носій права
+    /// <c>Document.RowLock</c>; той, хто блокує, стає власником блокування.
     /// </summary>
     /// <param name="documentId">Document.</param>
     /// <param name="request">Rows, dates, note.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// <c>403</c> — no right, project archived or being archived, period closed; <c>404</c> — the document, table or
-    /// row is missing or invisible; <c>409 rowAlreadyLocked</c> — the row is already locked for this time;
-    /// <c>422 lockRangeInvalid</c> — the range is empty or has passed.
+    /// <c>403</c> — немає права, проєкт в архіві чи архівується, період закрито; <c>404</c> — документ, таблиця чи
+    /// рядок відсутні або невидимі; <c>409 rowAlreadyLocked</c> — рядок уже заблоковано на цей час;
+    /// <c>422 lockRangeInvalid</c> — проміжок порожній або минув.
     /// </remarks>
     [HttpPost]
     [ProducesResponseType<IReadOnlyList<RowLockDto>>(StatusCodes.Status200OK)]

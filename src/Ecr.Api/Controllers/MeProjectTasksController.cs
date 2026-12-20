@@ -11,11 +11,11 @@ namespace Ecr.Api.Controllers;
 public sealed class MeProjectTasksController(ListMyProjectTasksHandler tasks) : ControllerBase
 {
     /// <summary>
-    /// Project tasks, computed on the fly (they disappear as soon as the condition is met): <c>ActivateProject</c> - draft of next
-    /// year, the caller is a recipient of year-transition notifications with the "My tasks" channel; <c>ArchiveSheets</c> - the window is closed,
-    /// and the year is not archived because of unsubmitted or unapproved sheets (the caller manages the project and sees all documents);
-    /// <c>AssignYearSource</c> - the project flow lacks a source project of documents for the year (the caller manages the project).
-    /// Only projects the caller can see; without forbidden ones.
+    /// Завдання проєктів, рахуються на льоту (зникають, щойно умову виконано): <c>ActivateProject</c> — чернетка наступного
+    /// року, викликач — отримувач сповіщень переходу року з каналом «Мої завдання»; <c>ArchiveSheets</c> — вікно закрите,
+    /// а рік не архівується через не подані чи не погоджені аркуші (викликач керує проєктом і бачить усі документи);
+    /// <c>AssignYearSource</c> — потоку проєкту бракує проєкту-джерела документів на рік (викликач керує проєктом).
+    /// Лише проєкти, які викликач бачить; без заборонених.
     /// </summary>
     /// <param name="limit">Page size 1..200 (default 50).</param>
     /// <param name="cursor">Cursor from the previous response.</param>

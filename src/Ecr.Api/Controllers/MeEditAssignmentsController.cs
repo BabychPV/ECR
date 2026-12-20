@@ -11,8 +11,8 @@ namespace Ecr.Api.Controllers;
 public sealed class MeEditAssignmentsController(ListMyEditAssignmentsHandler mine) : ControllerBase
 {
     /// <summary>
-    /// My handovers: <c>role=assignee</c> - to be done; <c>role=owner</c> - awaiting my validation;
-    /// without <c>role</c> - both lists. Only the caller's own rows, without the names of other assignees.
+    /// Мої передачі: <c>role=assignee</c> — виконати; <c>role=owner</c> — чекають моєї валідації;
+    /// без <c>role</c> — обидва списки. Лише рядки самого викликача, без імен інших виконавців.
     /// </summary>
     [HttpGet]
     [ProducesResponseType<MyEditAssignmentsDto>(StatusCodes.Status200OK)]

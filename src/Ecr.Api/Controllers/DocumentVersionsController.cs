@@ -12,7 +12,7 @@ public sealed class DocumentVersionsController(
     ListDocumentVersionsHandler list,
     CompareDocumentVersionsHandler compare) : ControllerBase
 {
-    /// <summary>Document submission slices for a period, newest first, at most 200. Permission <c>Document.View</c>.</summary>
+    /// <summary>Зрізи подання документа за період, найновіші перші, не більше 200. Право <c>Document.View</c>.</summary>
     [HttpGet("{id:long}/versions")]
     [ProducesResponseType<IReadOnlyList<DocumentVersionDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -20,8 +20,8 @@ public sealed class DocumentVersionsController(
         => Ok(await list.HandleAsync(id, periodKey, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Difference between version <c>from</c> and version <c>to</c> (or the current state, <c>to=current</c>):
-    /// changed cells, added and deleted rows; each list — at most 1000, the rest — <c>truncated</c>.
+    /// Різниця версії <c>from</c> і версії <c>to</c> (або поточного стану, <c>to=current</c>):
+    /// змінені комірки, додані й видалені рядки; кожен перелік — не більше 1000, решта — <c>truncated</c>.
     /// </summary>
     [HttpGet("{id:long}/compare")]
     [ProducesResponseType<DocumentCompareDto>(StatusCodes.Status200OK)]

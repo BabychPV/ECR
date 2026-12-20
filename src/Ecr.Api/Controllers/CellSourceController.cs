@@ -25,8 +25,8 @@ public sealed class CellSourceController(CellSourceHandler cellSource) : Control
     /// <param name="rowKey">Row key.</param>
     /// <param name="columnDefId">Column (<c>ColumnDto.id</c> of the slice).</param>
     /// <param name="from">
-    /// ✎ D-603: start of an arbitrary point range (UTC) — only with <c>Integration.View</c>/<c>Integration.Manage</c>;
-    /// without the permission — <c>404</c>, like an invisible cell. Together with <paramref name="to"/>, no longer than 366 days.
+    /// ✎ D-603: початок довільного діапазону точок (UTC) — лише з <c>Integration.View</c>/<c>Integration.Manage</c>;
+    /// без права — <c>404</c>, як невидима комірка. Разом із <paramref name="to"/>, не довше 366 діб.
     /// </param>
     /// <param name="to">✎ D-603: end of the range (UTC, exclusive).</param>
     /// <param name="ct">Cancellation.</param>

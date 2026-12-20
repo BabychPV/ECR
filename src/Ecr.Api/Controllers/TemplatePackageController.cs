@@ -17,7 +17,7 @@ namespace Ecr.Api.Controllers;
 public sealed class TemplatePackageController(ExportTemplatePackageHandler export) : ControllerBase
 {
     /// <summary>
-    /// Exports a template version as an <c>ecr-template-package</c> v1 package (a JSON file, without database Ids). Right
+    /// Вивантажує версію шаблону пакетом <c>ecr-template-package</c> v1 (JSON-файл, без Id бази). Право
     /// <c>Template.View</c>.
     /// </summary>
     /// <param name="id">Template version.</param>

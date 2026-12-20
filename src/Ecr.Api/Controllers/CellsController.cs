@@ -121,8 +121,8 @@ public sealed class CellsController(
 
     /// <summary>Пакетна зміна комірок.</summary>
     /// <remarks>
-    /// Partial application is forbidden: a conflict in any row rejects
-    /// the whole batch with a list of discrepancies (409 <c>ECR-CELL-0409</c>).
+    /// Часткове застосування заборонене: конфлікт у будь-якому рядку відхиляє
+    /// весь батч із переліком розбіжностей (409 <c>ECR-CELL-0409</c>).
     /// </remarks>
     [HttpPatch("cells")]
     [ProducesResponseType<PatchCellsResponse>(StatusCodes.Status200OK)]
@@ -177,8 +177,8 @@ public sealed class CellsController(
 
     /// <summary>Користувацьке оформлення комірок: заливка, колір тексту, жирність.</summary>
     /// <remarks>
-    /// Not data: the value, row version and recalculation are not touched. Non-disclosure — as in
-    /// <c>PATCH …/cells</c>: a foreign/invisible instance and document — the same 404.
+    /// Не дані: значення, версія рядка й перерахунок не зачіпаються. Нерозкриття — як у
+    /// <c>PATCH …/cells</c>: чужий/невидимий екземпляр і документ — однакова 404.
     /// </remarks>
     [HttpPatch("tables/{tableInstanceId:long}/cell-styles")]
     [ProducesResponseType<PatchCellStylesResponse>(StatusCodes.Status200OK)]

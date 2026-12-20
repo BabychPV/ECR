@@ -14,9 +14,9 @@ public sealed class RequiredInputsController(
     GetRequiredInputsHandler requiredInputs, GetDocumentRequiredInputsHandler documentRequiredInputs) : ControllerBase
 {
     /// <summary>
-    /// ✎ perf-missing-inputs-panel: empty required methodology inputs of ALL visible tables of a document for a period — one
-    /// request instead of one per table; the number of database calls does not depend on the number of tables and rows. Right
-    /// <c>Document.View</c>; a document invisible in the period is 404; hidden tables are not in the list, hidden columns neither.
+    /// ✎ perf-missing-inputs-panel: порожні обов'язкові входи методологій УСІХ видимих таблиць документа за період — один
+    /// запит замість запиту на кожну таблицю; число звернень до бази не залежить від кількості таблиць і рядків. Право
+    /// <c>Document.View</c>; невидимий у періоді документ — 404; схованих таблиць у переліку немає, схованих колонок — теж.
     /// </summary>
     /// <param name="id">Document.</param>
     /// <param name="periodKey">Period (the same as in <c>GET …/tables</c>).</param>
@@ -32,9 +32,9 @@ public sealed class RequiredInputsController(
     }
 
     /// <summary>
-    /// Cells of a table where a required methodology input is empty (<c>ECR-CALC-0437</c>): rows with at least one entered
-    /// value and the predefined template rows. <c>level = block</c> will not let the sheet be submitted (Q6) or the row saved. Right
-    /// <c>Document.View</c>; access as in the snapshot (a hidden table and someone else's instance are 404, hidden columns are absent).
+    /// Комірки таблиці, де порожній обов'язковий вхід методології (<c>ECR-CALC-0437</c>): рядки з хоч одним введеним
+    /// значенням і наперед задані рядки шаблону. <c>level = block</c> не дасть подати аркуш (Q6) і зберегти рядок. Право
+    /// <c>Document.View</c>; доступ як у зрізу (схована таблиця й чужий екземпляр — 404, сховані колонки відсутні).
     /// </summary>
     /// <param name="id">Document.</param>
     /// <param name="tableInstanceId">Table instance.</param>

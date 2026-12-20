@@ -30,9 +30,9 @@ public sealed class CalcSubjectsController(
     ReopenCalcSubjectPeriodHandler reopen) : ControllerBase
 {
     /// <summary>
-    /// ✎ integ-pi-source-wizard lane 5: "Add input from PI" — a collection entity with column roles becomes a stream input (source,
-    /// event ID, key, range, date, watermark and the <c>Input</c> view columns — from the roles; the rest of the configuration unchanged).
-    /// Permission <c>Integration.Manage</c>; columns are checked on the first rows of the view, as when changing a stream.
+    /// ✎ integ-pi-source-wizard lane 5: «Add input from PI» — сутність збору з ролями колонок стає входом потоку (джерело,
+    /// ID події, ключ, діапазон, дата, водяний знак і колонки вигляду <c>Input</c> — з ролей; решта конфігурації без змін).
+    /// Право <c>Integration.Manage</c>; колонки перевіряються на перших рядках вʼюхи, як при зміні потоку.
     /// </summary>
     /// <param name="id">Stream.</param>
     /// <param name="body">Collection entity.</param>
@@ -181,9 +181,9 @@ public sealed class CalcSubjectsController(
         => Ok(await service.ApproveAsync(id, periodKey, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// ✎ project-window (stage 4, §7.6): returns an approved period to work (Approved → Open) with a mandatory reason. Permission
-    /// <c>Calculation.ReopenSubjectPeriod</c>; 409 — the period is not approved, the month has no single owner project, the owner
-    /// is outside the project window or in the archive; 422 — no reason. The entry goes to the structural change log.
+    /// ✎ project-window (етап 4, §7.6): повертає погоджений період у роботу (Approved → Open) з обов'язковою причиною. Право
+    /// <c>Calculation.ReopenSubjectPeriod</c>; 409 — період не погоджено, місяць не має єдиного проєкту-власника, власник
+    /// поза вікном проєкту або в архіві; 422 — причини немає. Запис — у журнал структурних змін.
     /// </summary>
     /// <param name="id">Subject.</param>
     /// <param name="periodKey">Period YYYYMM.</param>
@@ -203,8 +203,8 @@ public sealed class CalcSubjectsController(
     }
 
     /// <summary>
-    /// ✎ project-window ("year → source project" screen): source project entries of the calculation documents by the period's years
-    /// (<c>Calculation.View</c>); <c>canManage</c> — whether the caller can change them.
+    /// ✎ project-window (екран «рік → проєкт-джерело»): записи проєкту-джерела документів розрахунку за роками періоду
+    /// (<c>Calculation.View</c>); <c>canManage</c> — чи може викликач їх змінювати.
     /// </summary>
     /// <param name="id">Subject.</param>
     /// <param name="ct">Cancellation.</param>
@@ -231,11 +231,11 @@ public sealed class CalcSubjectsController(
         => Ok(await service.ListSourceYearCandidatesAsync(id, year, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// ✎ project-window: sets the source project for a year — adds an entry or replaces the project (<c>Integration.Manage</c> +
-    /// <c>Calculation.ManageSourceBinding</c>, like changing a stream). 422 — year out of range, no such project, project does not match
-    /// the year, no change reason (<c>reason</c> is mandatory, up to 400 characters, goes to the log); 409 — project in the archive, the year
-    /// has approved months or the entry for this year was just created by another request. The same project again — no change. The entry goes to the
-    /// structural change log.
+    /// ✎ project-window: ставить проєкт-джерело на рік — додає запис або заміняє проєкт (<c>Integration.Manage</c> +
+    /// <c>Calculation.ManageSourceBinding</c>, як зміна потоку). 422 — рік поза межами, проєкту немає, проєкт не відповідає
+    /// рокові, немає причини зміни (<c>reason</c> обов'язкова, до 400 символів, іде в журнал); 409 — проєкт в архіві, рік
+    /// має погоджені місяці або запис на цей рік щойно створив інший запит. Той самий проєкт повторно — без змін. Запис — у журнал
+    /// структурних змін.
     /// </summary>
     /// <param name="id">Subject.</param>
     /// <param name="year">Period year.</param>
@@ -255,9 +255,9 @@ public sealed class CalcSubjectsController(
     }
 
     /// <summary>
-    /// ✎ project-window: removes the source project entry for a year (permissions — as when changing a stream). 409 — the year has approved months;
-    /// 422 — no reason (<c>reason</c> in the request body is mandatory, up to 400 characters, goes to the log) or the year is out of range;
-    /// no entry — no change. The entry goes to the structural change log.
+    /// ✎ project-window: прибирає запис проєкту-джерела на рік (права — як у зміни потоку). 409 — рік має погоджені місяці;
+    /// 422 — немає причини (<c>reason</c> у тілі запиту обов'язкова, до 400 символів, іде в журнал) або рік поза межами;
+    /// запису немає — без змін. Запис — у журнал структурних змін.
     /// </summary>
     /// <param name="id">Subject.</param>
     /// <param name="year">Period year.</param>

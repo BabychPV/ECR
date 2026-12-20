@@ -19,15 +19,15 @@ public sealed class GroupAssignmentsController(
     public async Task<IActionResult> List(CancellationToken ct)
         => Ok(await list.HandleAsync(ct).ConfigureAwait(false));
 
-    /// <summary>Assigns a role to a group by SID or by name <c>DOMAIN\Group</c>.</summary>
+    /// <summary>Призначає роль групі за SID або іменем <c>ДОМЕН\Група</c>.</summary>
     /// <remarks>
-    /// ⛔ A role with dangerous permissions - only with <c>confirmDangerous: true</c>,
-    /// otherwise <c>409 ECR-SEC-0409</c> with a list in <c>details</c>. A duplicate -
-    /// the same code; a name that does not resolve - <c>422 ECR-REQ-0422</c>.
+    /// ⛔ Роль із небезпечними правами — лише з <c>confirmDangerous: true</c>,
+    /// інакше <c>409 ECR-SEC-0409</c> з переліком у <c>details</c>. Дублікат —
+    /// той самий код; ім'я, що не резолвиться, — <c>422 ECR-REQ-0422</c>.
     ///
-    /// ⚠ <c>effectiveAfterNextSignIn: true</c> - this SID had no
-    /// assignments before, so the cookie of already signed-in group members lacks it (`#419`),
-    /// and the role will take effect for them from the next sign-in. Revocation takes effect immediately.
+    /// ⚠ <c>effectiveAfterNextSignIn: true</c> — на цей SID раніше не було
+    /// призначень, тож у cookie вже залогінених членів групи його немає (`#419`),
+    /// і роль подіє для них з наступного входу. Відкликання діє негайно.
     /// </remarks>
     [HttpPost]
     [ProducesResponseType<GroupRoleAssignedResult>(StatusCodes.Status201Created)]
@@ -67,9 +67,9 @@ public sealed class GroupAssignmentsController(
 /// <param name="ValidTo">End of validity (inclusive); <c>null</c> - indefinite.</param>
 /// <param name="ConfirmDangerous">Confirmation of granting a role with dangerous permissions.</param>
 /// <param name="Scope">
-/// Scope (FR-6.14): the role applies only in the listed projects; <c>null</c> -
-/// in all. A non-existent or invisible project - <c>422 ECR-REQ-0422</c>, without
-/// <c>Manage</c> on the project - <c>403 ECR-AUTH-0403</c>.
+/// Область дії (ФВ-6.14): роль діє лише в перелічених проєктах; <c>null</c> —
+/// в усіх. Неіснуючий або невидимий проєкт — <c>422 ECR-REQ-0422</c>, без
+/// <c>Manage</c> на проєкт — <c>403 ECR-AUTH-0403</c>.
 /// </param>
 public sealed record AssignGroupRoleRequest(
     int RoleId, string Principal, DateOnly? ValidFrom = null, DateOnly? ValidTo = null, bool? ConfirmDangerous = null,

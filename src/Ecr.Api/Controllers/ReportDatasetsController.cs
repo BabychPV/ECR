@@ -34,8 +34,8 @@ public sealed class ReportDatasetsController(
         => Ok(await queries.ListAsync(templateCode, includeArchived, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Deletes a dataset that was never published, together with its draft. A published dataset is not deleted (409): it
-    /// is archived. Right <c>ReportDataset.Edit</c>; the action is in the publication log.
+    /// Видаляє набір, який ніколи не публікувався, разом із чернеткою. Опублікований набір не видаляється (409): його
+    /// архівують. Право <c>ReportDataset.Edit</c>; дія — у журналі публікацій.
     /// </summary>
     /// <param name="id">Dataset.</param>
     /// <param name="ct">Cancellation.</param>
@@ -65,7 +65,7 @@ public sealed class ReportDatasetsController(
         int id, [FromBody] ArchiveReportDatasetRequest request, CancellationToken ct)
         => Ok(await lifecycle.ArchiveAsync(id, request, ct).ConfigureAwait(false));
 
-    /// <summary>Creates a dataset with a first draft. The body is the definition; the exchange file <c>ecr-report-dataset.json</c> has the same shape.</summary>
+    /// <summary>Створює набір із першою чернеткою. Тіло — опис; файл обміну <c>ecr-report-dataset.json</c> має ту саму форму.</summary>
     [HttpPost]
     [ProducesResponseType<ReportDatasetSavedDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
@@ -108,8 +108,8 @@ public sealed class ReportDatasetsController(
         => Ok(await publish.HandleAsync(id, request, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// First data rows of a dataset for one project. A separate right <c>ReportDataset.PreviewData</c>; each call is in the
-    /// security log.
+    /// Перші рядки даних набору для одного проєкту. Окреме право <c>ReportDataset.PreviewData</c>; кожен виклик — у
+    /// журналі безпеки.
     /// </summary>
     [HttpPost("{id:int}/draft/preview")]
     [ProducesResponseType<DatasetPreview>(StatusCodes.Status200OK)]
@@ -126,7 +126,7 @@ public sealed class ReportDatasetsController(
     public async Task<ActionResult<IReadOnlyList<ReportDatasetRevisionInfo>>> Revisions(int id, CancellationToken ct)
         => Ok(await queries.ListRevisionsAsync(id, ct).ConfigureAwait(false));
 
-    /// <summary>Dataset definition file (<c>ecr-report-dataset.json</c>): the draft, or without it the active revision.</summary>
+    /// <summary>Файл опису набору (<c>ecr-report-dataset.json</c>): чернетка, а без неї — діюча редакція.</summary>
     [HttpGet("{id:int}/export")]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(FileResult))]
     [Produces("application/json")]
@@ -140,9 +140,9 @@ public sealed class ReportDatasetsController(
     }
 
     /// <summary>
-    /// PI-FLOW-B (<c>D-600</c>): "Show chain" for a dataset column — per source: template table column → the methodology
-    /// that writes it, → the fields the script reads, → the collection entity → the data source. By the draft, or without it by the active
-    /// revision. Metadata only; right <c>ReportDataset.View</c>.
+    /// PI-FLOW-B (<c>D-600</c>): «Показати ланцюг» колонки набору — по кожному джерелу: колонка таблиці шаблону → методологія,
+    /// що її пише, → поля, які читає скрипт, → сутність збору → джерело даних. За чернеткою, а без неї — за діючою
+    /// редакцією. Лише метадані; право <c>ReportDataset.View</c>.
     /// </summary>
     /// <param name="id">Dataset.</param>
     /// <param name="column">Dataset column code.</param>
@@ -250,8 +250,8 @@ public sealed class ReportDatasetsController(
         => Ok(await queries.DescribeSourceAsync(templateCode, sheetCode, tableCode, shape, ct, calcSubjectCode).ConfigureAwait(false));
 
     /// <summary>
-    /// Calculation streams for the "External calculation" source (integ-calc-pi-3): code, name, whether active, permit type,
-    /// methodology. Metadata only; right <c>ReportDataset.View</c>.
+    /// Потоки розрахунку для джерела «Зовнішній розрахунок» (integ-calc-pi-3): код, назва, чи діє, тип дозволу,
+    /// методологія. Лише метадані; право <c>ReportDataset.View</c>.
     /// </summary>
     /// <param name="ct">Скасування.</param>
     [HttpGet("calc-subjects")]

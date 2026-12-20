@@ -18,8 +18,8 @@ namespace Ecr.Api.Controllers;
 public sealed class CampaignController(GetCampaignDocumentsHandler documents) : ControllerBase
 {
     /// <summary>
-    /// ✎ campaign-attention (B1/B2/B4): the campaign BY DOCUMENTS of all projects of the period — totals, projects and a page of rows
-    /// "worst first". Permission <c>Report.ViewCampaign</c>.
+    /// ✎ campaign-attention (B1/B2/B4): кампанія ПО ДОКУМЕНТАХ усіх проєктів періоду — підсумки, проєкти й сторінка рядків
+    /// «спершу найгірші». Право <c>Report.ViewCampaign</c>.
     /// </summary>
     /// <param name="periodKey">Campaign period (<c>Year*100 + Number</c>).</param>
     /// <param name="filter">Chip: <c>Attention</c> (default), <c>Overdue</c>, <c>AtRisk</c>, <c>Rework</c>, <c>OnTrack</c>, <c>Done</c>, <c>All</c>; stream band — <c>HasDraft</c>, <c>HasSubmitted</c>, <c>HasRejected</c>.</param>
@@ -29,7 +29,7 @@ public sealed class CampaignController(GetCampaignDocumentsHandler documents) : 
     /// <param name="limit">Page size (1–100, default 50).</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⛔ There is no grant limit (<c>Q15-07</c>); the names of those who must act are an extension of B2 (owner decision 16.12), see
+    /// ⛔ Межі грантів немає (<c>Q15-07</c>); імена тих, хто має діяти, — розширення B2 (рішення власника 16.12), див.
     /// <see cref="GetCampaignDocumentsHandler"/>.
     /// </remarks>
     [HttpGet("documents")]

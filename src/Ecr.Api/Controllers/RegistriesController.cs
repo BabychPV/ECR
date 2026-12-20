@@ -46,12 +46,12 @@ public sealed class RegistriesController(
         => Ok(await systemCodes.HandleAsync(ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Minimal information about a Lookup TARGET registry by Id — for showing the current target of a column or header field that is not
-    /// in the list (<c>unlisted</c>). Right <c>Registry.View</c> or the <c>Read</c> grant on this registry.
+    /// Мінімальні відомості про довідник-ЦІЛЬ Lookup за Id - для показу поточної цілі колонки чи поля шапки, якої немає
+    /// в переліку (<c>unlisted</c>). Право <c>Registry.View</c> або грант <c>Read</c> на цей довідник.
     /// </summary>
     /// <remarks>
-    /// ⛔ S18: a nonexistent Id and a forbidden registry give ONE <c>404 ECR-REG-0404</c> (the response contains only the passed Id);
-    /// without the right and without the grant — <c>403</c> equally for an existing and a nonexistent Id.
+    /// ⛔ S18: неіснуючий Id і довідник під забороною дають ОДНУ <c>404 ECR-REG-0404</c> (у відповіді лише переданий Id);
+    /// без права й без гранта - <c>403</c> однаково для існуючого й неіснуючого Id.
     /// </remarks>
     /// <param name="id">Registry identifier (<c>lookupRegistryDefId</c> of the column or field).</param>
     /// <param name="ct">Cancellation token.</param>
@@ -61,14 +61,14 @@ public sealed class RegistriesController(
     public async Task<ActionResult<RegistryTargetDto>> Target(int id, CancellationToken ct)
         => Ok(await getTarget.HandleAsync(id, ct).ConfigureAwait(false));
 
-    /// <summary>List of registries. Right <c>Registry.View</c>.</summary>
+    /// <summary>Перелік довідників. Право <c>Registry.View</c>.</summary>
     /// <param name="includePermitHeaders">
-    /// <c>true</c> - additionally return the header registries of published permit types (code <c>PRM_</c> + type code) as a Lookup target
-    /// of a header field and a template column. Same rights; by default these registries are hidden.
+    /// <c>true</c> - додатково віддати реєстри шапок опублікованих типів дозволів (код <c>PRM_</c> + код типу) як ціль Lookup
+    /// поля шапки й колонки шаблону. Права ті самі; за замовчуванням ці реєстри приховані.
     /// </param>
     /// <param name="documentId">
-    /// Only the Lookup targets of this document (columns and header) that the reader may choose: the right is <c>Registry.View</c> (global or from
-    /// a role on the document's project) or a grant; without description fields and counters. An invisible document is 404.
+    /// Лише цілі Lookup цього документа (колонки й шапка), які читач може обирати: право - <c>Registry.View</c> (глобально чи з
+    /// ролі на проєкт документа) або грант; без полів опису й лічильників. Невидимий документ - 404.
     /// </param>
     /// <param name="ct">Токен скасування.</param>
     [HttpGet]
@@ -86,10 +86,10 @@ public sealed class RegistriesController(
     /// <param name="dto">Code, name in the catalog languages and temporality.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⛔ Fields are created by a SEPARATE action — the same <c>PUT …/{code}/definition</c>
-    /// that already edits an existing registry (`FR-8.12`). A registry without any field
-    /// violates nothing: the key field requirement is checked only when
-    /// saving the definition, when there are already fields to check.
+    /// ⛔ Поля заводяться ОКРЕМОЮ дією — тим самим <c>PUT …/{code}/definition</c>,
+    /// що вже редагує наявний довідник (`ФВ-8.12`). Довідник без жодного поля
+    /// нічого не порушує: обов'язковість ключового поля перевіряється лише при
+    /// збереженні опису, коли поля вже є що перевіряти.
     /// </remarks>
     [HttpPost]
     [ProducesResponseType<RegistryDefDto>(StatusCodes.Status201Created)]
@@ -106,7 +106,7 @@ public sealed class RegistriesController(
     }
 
     /// <summary>
-    /// Registry entries as of a date. Right <c>Registry.View</c>.
+    /// Записи довідника на дату. Право <c>Registry.View</c>.
     /// </summary>
     /// <param name="code">Registry code.</param>
     /// <param name="asOf">Period date.</param>
@@ -116,12 +116,12 @@ public sealed class RegistriesController(
     /// (активні, чинні бодай один день вікна), а <paramref name="asOf"/> не потрібен. Невидимий документ - 404.
     /// </param>
     /// <param name="level">
-    /// HSE401: hierarchical registry level code (<c>level=</c> from the column filter) — only entries of this level.
+    /// HSE401: код рівня ієрархічного довідника (<c>level=</c> із фільтра колонки) - лише записи цього рівня.
     /// </param>
     /// <param name="ct">Токен скасування.</param>
     /// <param name="accessDocumentId">
-    /// The document whose cell an entry is chosen for: the <c>Registry.View</c> right is also taken from the role on its project. The set of entries
-    /// does not change (unlike <paramref name="documentId"/>) — <paramref name="asOf"/> applies. An invisible document is 404.
+    /// Документ, у комірку якого обирається запис: право <c>Registry.View</c> береться й з ролі на його проєкт. Набір записів
+    /// не змінює (на відміну від <paramref name="documentId"/>) - діє <paramref name="asOf"/>. Невидимий документ - 404.
     /// </param>
     /// <remarks>
     /// <paramref name="asOf"/> обов'язковий за змістом: довідники темпоральні,
@@ -142,14 +142,14 @@ public sealed class RegistriesController(
         => Ok(await getEntries.HandleAsync(code, asOf, parentEntryId, documentId, level, ct, accessDocumentId).ConfigureAwait(false));
 
     /// <summary>
-    /// Full registry definition for the builder. Right <c>Registry.View</c>.
+    /// Повний опис довідника для конструктора. Право <c>Registry.View</c>.
     /// </summary>
     /// <param name="code">Registry code.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⛔ Fields, relations, rules and mapping — in ONE response (<c>FR-8.12</c>).
-    /// They describe one object and are read together; four requests would give
-    /// four different points in time on one screen.
+    /// ⛔ Поля, зв'язки, правила і мапінг — ОДНІЄЮ відповіддю (<c>ФВ-8.12</c>).
+    /// Вони описують один об'єкт і читаються разом; чотири запити давали б
+    /// чотири різні моменти часу на одному екрані.
     /// </remarks>
     [HttpGet("{code}/definition")]
     [ProducesResponseType<RegistryDefinitionDto>(StatusCodes.Status200OK)]
@@ -159,9 +159,9 @@ public sealed class RegistriesController(
         => Ok(await getDefinition.HandleAsync(code, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Saves and immediately publishes the registry definition: fields and rules. Rights
-    /// <c>Registry.EditDefinition</c> and <c>Registry.Publish</c> (`BE-24`: without the
-    /// second the route would bypass publishing a draft).
+    /// Зберігає і одразу публікує опис довідника: поля і правила. Права
+    /// <c>Registry.EditDefinition</c> і <c>Registry.Publish</c> (`BE-24`: без
+    /// другого маршрут обходив би публікацію чернетки).
     /// </summary>
     /// <param name="code">Registry code.</param>
     /// <param name="dto">Full state of the definition after the edit.</param>
@@ -203,10 +203,10 @@ public sealed class RegistriesController(
         => Ok(await getDraft.HandleAsync(code, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Saves the definition draft; the published definition does not change. Right
-    /// <c>Registry.EditDefinition</c> (`BE-24`). Requires the <c>If-Match</c> header with the
-    /// <c>definitionVersion</c> of the definition the form was built from: without it <c>422 ECR-REQ-0422</c>
-    /// (<c>definitionVersionRequired</c>), another version — <c>409 ECR-REG-0409</c> (<c>definitionChanged</c>).
+    /// Зберігає чернетку опису; опублікований опис не змінюється. Право
+    /// <c>Registry.EditDefinition</c> (`BE-24`). Потребує заголовок <c>If-Match</c> з
+    /// <c>definitionVersion</c> опису, з якого збудовано форму: без нього <c>422 ECR-REQ-0422</c>
+    /// (<c>definitionVersionRequired</c>), інша версія — <c>409 ECR-REG-0409</c> (<c>definitionChanged</c>).
     /// </summary>
     /// <param name="code">Registry code.</param>
     /// <param name="request">Full state of fields and rules, reason, draft version.</param>
@@ -225,7 +225,7 @@ public sealed class RegistriesController(
     }
 
     /// <summary>
-    /// Discards the definition draft without publishing. Right <c>Registry.EditDefinition</c> (`BE-24`).
+    /// Скасовує чернетку опису без публікації. Право <c>Registry.EditDefinition</c> (`BE-24`).
     /// </summary>
     /// <param name="code">Код довідника.</param>
     /// <param name="rowVersion">
@@ -244,7 +244,7 @@ public sealed class RegistriesController(
     }
 
     /// <summary>
-    /// Publishes the definition draft. Right <c>Registry.Publish</c> (`BE-24`).
+    /// Публікує чернетку опису. Право <c>Registry.Publish</c> (`BE-24`).
     /// </summary>
     /// <param name="code">Registry code.</param>
     /// <param name="request">Version of the draft being published.</param>
@@ -260,7 +260,7 @@ public sealed class RegistriesController(
             await publish.HandleAsync(code, request, ct).ConfigureAwait(false)));
 
     /// <summary>
-    /// History of registry definition changes. Right <c>Registry.View</c>.
+    /// Історія змін опису довідника. Право <c>Registry.View</c>.
     /// </summary>
     /// <param name="code">Registry code.</param>
     /// <param name="ct">Cancellation token.</param>
@@ -277,15 +277,15 @@ public sealed class RegistriesController(
         => Ok(await getHistory.HandleAsync(code, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Where the registry is used. Right <c>Registry.EditDefinition</c> (`BE-24`).
+    /// Де використано довідник. Право <c>Registry.EditDefinition</c> (`BE-24`).
     /// </summary>
     /// <param name="code">Registry code.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⛔ References to the REGISTRY itself, not to a single entry: columns of
-    /// <c>Lookup</c> templates, fields of neighboring registries, substances of
-    /// methodologies, entities of external sources. The response is needed BEFORE changing the
-    /// definition — today a registry can be republished blindly.
+    /// ⛔ Посилання на сам ДОВІДНИК, а не на окремий його запис: колонки
+    /// шаблонів типу <c>Lookup</c>, поля сусідніх довідників, речовини
+    /// методологій, сутності зовнішніх джерел. Відповідь потрібна ДО зміни
+    /// опису — сьогодні перевипустити довідник можна наосліп.
     /// <para>
     /// ⚠ <c>total</c> і довжина <c>items</c> — різні числа: перелік обрізаний
     /// сторінкою, лічильник чесний.
@@ -298,15 +298,15 @@ public sealed class RegistriesController(
         => Ok(await getUsage.HandleAsync(code, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Where ONE registry entry is used: documents in whose cells or header it appears (FR-8.14).
-    /// Right <c>Registry.EditDefinition</c>; documents — only of projects where the reader has <c>Document.View</c>.
+    /// Де використовується ОДИН запис довідника: документи, у комірках чи шапці яких він стоїть (ФВ-8.14).
+    /// Право <c>Registry.EditDefinition</c>; документи — лише проєктів, де читач має <c>Document.View</c>.
     /// </summary>
     /// <param name="code">Registry code.</param>
     /// <param name="entryId">Entry of this registry.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// One row per document (kind <c>document</c>), the first <c>20</c>; <c>total</c> — all visible documents.
-    /// Someone else's or a nonexistent entry — <c>404 ECR-REG-0404</c>, not "zero documents".
+    /// Один рядок на документ (вид <c>document</c>), перші <c>20</c>; <c>total</c> — усі видимі документи.
+    /// Чужий або неіснуючий запис — <c>404 ECR-REG-0404</c>, а не «нуль документів».
     /// </remarks>
     [HttpGet("{code}/entries/{entryId:long}/usage")]
     [ProducesResponseType<UsageResponse>(StatusCodes.Status200OK)]
@@ -319,9 +319,9 @@ public sealed class RegistriesController(
     /// <param name="dto">Entry description.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// <c>Registry.EditData</c> and <c>Registry.EditDefinition</c> are different rights:
-    /// changing values and changing the registry's field composition may be done by
-    /// different users.
+    /// <c>Registry.EditData</c> і <c>Registry.EditDefinition</c> — різні права:
+    /// змінювати значення і змінювати склад полів довідника може не той самий
+    /// користувач.
     /// </remarks>
     [HttpPost("{code}/entries")]
     // ⛔ The response type is declared EXPLICITLY, and the body is a named record, not an
@@ -355,14 +355,14 @@ public sealed class RegistriesController(
     }
 
     /// <summary>
-    /// Import of registry entries from CSV. Right <c>Registry.EditData</c> (`BE-24`).
+    /// Імпорт записів довідника з CSV. Право <c>Registry.EditData</c> (`BE-24`).
     /// </summary>
     /// <remarks>
-    /// The report is always 200: row errors are data for the importer.
-    /// At least one error or <c>dryRun</c> — nothing is written. The file ceiling is
-    /// <c>Registries:ImportMaxBytes</c>. Columns are the field codes of the PUBLISHED
-    /// definition plus <c>code</c>; value validation is the same as for manual
-    /// editing of an entry (<see cref="UpsertRegistryEntryHandler"/>).
+    /// Звіт — завжди 200: помилки рядків є даними для того, хто імпортує.
+    /// Хоч одна помилка або <c>dryRun</c> — не записано нічого. Стеля файлу —
+    /// <c>Registries:ImportMaxBytes</c>. Колонки — коди полів ОПУБЛІКОВАНОГО
+    /// опису плюс <c>code</c>; валідація значень — та сама, що при ручному
+    /// редагуванні запису (<see cref="UpsertRegistryEntryHandler"/>).
     /// </remarks>
     /// <param name="code">Registry code.</param>
     /// <param name="dryRun">Check only.</param>
@@ -408,15 +408,15 @@ public sealed class RegistriesController(
     }
 
     /// <summary>
-    /// One registry entry in full: the name in all languages and field values.
-    /// Right <c>Registry.View</c>.
+    /// Один запис довідника цілком: назва всіма мовами й значення полів.
+    /// Право <c>Registry.View</c>.
     /// </summary>
     /// <param name="code">Registry code.</param>
     /// <param name="id">Entry.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <param name="accessDocumentId">
-    /// The document in which the entry name is shown: the <c>Registry.View</c> right is also taken from the role on its project — then without field
-    /// values. An invisible document is 404.
+    /// Документ, у якому показується назва запису: право <c>Registry.View</c> береться й з ролі на його проєкт - тоді без значень
+    /// полів. Невидимий документ - 404.
     /// </param>
     /// <remarks>
     /// ⛔ X-03/R-04: форма правки запису відкривається з цієї відповіді, а не з
@@ -430,15 +430,15 @@ public sealed class RegistriesController(
         => Ok(await getEntry.HandleAsync(code, id, ct, accessDocumentId).ConfigureAwait(false));
 
     /// <summary>
-    /// Changes the validity window of an entry. Right <c>Registry.EditData</c>.
+    /// Змінює вікно дії запису. Право <c>Registry.EditData</c>.
     /// </summary>
     /// <param name="code">Registry code.</param>
     /// <param name="id">Entry.</param>
     /// <param name="request">New window.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// An entry is not deleted but closed by a date: a cell stores
-    /// the <c>Id</c>, and deletion would make historical documents unreadable.
+    /// Запис не видаляється, а закривається датою: у комірці зберігається
+    /// <c>Id</c>, і видалення зробило б історичні документи нечитабельними.
     /// </remarks>
     [HttpPost("{code}/entries/{id:long}/validity")]
     [ProducesResponseType<AffectedRowsResponse>(StatusCodes.Status200OK)]
@@ -457,19 +457,19 @@ public sealed class RegistriesController(
     }
 
     /// <summary>
-    /// Deletes a registry entry. Right <c>Registry.EditData</c> (FR-8.6).
+    /// Видаляє запис довідника. Право <c>Registry.EditData</c> (ФВ-8.6).
     /// </summary>
     /// <param name="code">Registry code.</param>
     /// <param name="id">Entry.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⛔ An entry referenced by data is not deleted — <c>409 ECR-REG-0409</c>
-    /// with the number of references in <c>details.references</c>. In response the client
-    /// offers to close the entry by a date (<c>POST …/validity</c>) rather than repeating
-    /// the attempt: a retry would give the same refusal, because what must change is not the request but the intent.
+    /// ⛔ Запис, на який посилаються дані, не видаляється — <c>409 ECR-REG-0409</c>
+    /// з кількістю посилань у <c>details.references</c>. Клієнт у відповідь
+    /// пропонує закрити запис датою (<c>POST …/validity</c>), а не повторює
+    /// спробу: повтор дасть ту саму відмову, бо змінити треба не запит, а намір.
     /// <para>
-    /// ⚠ <c>code</c> in the path is checked by the handler: an entry of another registry —
-    /// <c>404</c>, not a silent deletion "because the id matched".
+    /// ⚠ <c>code</c> у шляху перевіряється обробником: запис чужого довідника —
+    /// <c>404</c>, а не мовчазне видалення «бо id збігся».
     /// </para>
     /// </remarks>
     [HttpDelete("{code}/entries/{id:long}")]
@@ -534,22 +534,22 @@ public sealed record SwitchSourceKindRequest(
 /// <param name="To">Validity end; <c>null</c> means unbounded.</param>
 public sealed record SetValidityRequest(DateOnly? From, DateOnly? To);
 
-/// <summary>New registry definition version after saving.</summary>
-/// <param name="DefinitionVersion">Definition version; grows with any change to the field and rule composition.</param>
+/// <summary>Нова версія опису довідника після збереження.</summary>
+/// <param name="DefinitionVersion">Версія опису; росте від зміни складу полів і правил.</param>
 public sealed record RegistryDefinitionVersionResponse(int DefinitionVersion);
 
-/// <summary>Registry entry identifier.</summary>
-/// <param name="Id">Entry.</param>
+/// <summary>Ідентифікатор запису довідника.</summary>
+/// <param name="Id">Запис.</param>
 public sealed record RegistryEntryIdResponse(long Id)
 {
     /// <summary>
-    /// Violations of registry rules of levels <c>Info</c>/<c>Warning</c> (RT-17a, §7.1): the entry is saved, but
-    /// the rule is not satisfied. Empty — no violations. Level <c>Error</c> does not get here — it
-    /// rejects the entry (<c>422 ECR-REG-4221</c>).
+    /// Порушення правил довідника рівнів <c>Info</c>/<c>Warning</c> (RT-17a, §7.1): запис збережено, але
+    /// правило не виконане. Порожньо — порушень немає. Рівень <c>Error</c> сюди не потрапляє — він
+    /// відхиляє запис (<c>422 ECR-REG-4221</c>).
     /// </summary>
     public IReadOnlyList<Ecr.Application.Registries.Rules.RegistryRuleViolationDto> Warnings { get; init; } = [];
 }
 
-/// <summary>How many rows the operation affected.</summary>
-/// <param name="AffectedRows">Count.</param>
+/// <summary>Скільки рядків зачепила операція.</summary>
+/// <param name="AffectedRows">Кількість.</param>
 public sealed record AffectedRowsResponse(int AffectedRows);

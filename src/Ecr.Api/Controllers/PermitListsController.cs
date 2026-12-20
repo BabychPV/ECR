@@ -18,7 +18,7 @@ public sealed class PermitListsController(
     ChangePermitListItemsHandler change) : ControllerBase
 {
     /// <summary>
-    /// All lists with the number of values and the columns that use them (published types). Right <c>Registry.View</c>.
+    /// Усі списки з кількістю значень і стовпцями, що їх беруть (опубліковані типи). Право <c>Registry.View</c>.
     /// </summary>
     /// <param name="ct">Токен скасування.</param>
     [HttpGet]
@@ -36,8 +36,8 @@ public sealed class PermitListsController(
         => Ok(await get.HandleAsync(key, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Adds, changes and removes list values: all or nothing. Shared reference book - right <c>Registry.EditData</c> (or
-    /// a grant on it), "type-only" - <c>Permit.EditType</c>; a table of the same permit - <c>422</c>.
+    /// Додає, змінює й прибирає значення списку: усе або нічого. Спільний довідник - право <c>Registry.EditData</c> (або
+    /// грант на нього), «лише для типу» - <c>Permit.EditType</c>; таблиця того самого дозволу - <c>422</c>.
     /// </summary>
     /// <param name="key">List key.</param>
     /// <param name="request">Changes (1..200).</param>

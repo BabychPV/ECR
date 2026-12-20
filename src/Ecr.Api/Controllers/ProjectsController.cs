@@ -38,8 +38,8 @@ public sealed class ProjectsController(
     ChangeDocumentAccessModeHandler changeAccessMode) : ControllerBase
 {
     /// <summary>
-    /// B74 P3 (D-576): project templates — the primary and attached ones, with the current version of each. Right <c>Document.View</c> in
-    /// the project; an invisible project returns <c>404</c>, like a nonexistent one (S17).
+    /// B74 P3 (D-576): шаблони проєкту — основний і приєднані, з чинною версією кожного. Право <c>Document.View</c> у
+    /// проєкті; невидимий проєкт — <c>404</c>, як неіснуючий (S17).
     /// </summary>
     /// <param name="id">Project.</param>
     /// <param name="ct">Cancellation token.</param>
@@ -50,13 +50,13 @@ public sealed class ProjectsController(
         => Ok(await listTemplates.HandleAsync(id, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// B74 P3 (D-576): attaches a template to the project with a chosen version. Right <c>Project.Manage</c> in the project and the grant
+    /// B74 P3 (D-576): приєднує шаблон до проєкту з обраною версією. Право <c>Project.Manage</c> у проєкті й грант
     /// <c>Manage</c>.
     /// </summary>
     /// <remarks>
     /// <c>409 ECR-PRD-0409</c>: <c>templateAlreadyAttached</c>, <c>projectArchivedTemplates</c>; <c>409 ECR-TMPL-0409</c> —
-    /// archived template; <c>422 ECR-TMPL-0422 yearlyProjectNeedsYearLayout</c> — a yearly project and a "copy per
-    /// month" version.
+    /// архівований шаблон; <c>422 ECR-TMPL-0422 yearlyProjectNeedsYearLayout</c> — річний проєкт і версія «копія на
+    /// місяць».
     /// </remarks>
     /// <param name="id">Project.</param>
     /// <param name="request">Template version.</param>
@@ -80,7 +80,7 @@ public sealed class ProjectsController(
     /// B74 P3 (D-576): від'єднує шаблон від проєкту. Право — як приєднання.
     /// </summary>
     /// <remarks>
-    /// <c>404 ECR-TMPL-0404 templateNotInProject</c>; <c>409 ECR-PRD-0409</c>: <c>templateHasDocuments</c> (the count in
+    /// <c>404 ECR-TMPL-0404 templateNotInProject</c>; <c>409 ECR-PRD-0409</c>: <c>templateHasDocuments</c> (кількість у
     /// <c>documentCount</c>), <c>primaryTemplate</c>, <c>templateHasRoute</c>, <c>projectArchivedTemplates</c>.
     /// </remarks>
     /// <param name="id">Project.</param>
@@ -98,12 +98,12 @@ public sealed class ProjectsController(
     }
 
     /// <summary>
-    /// Timeline of project template versions (RPT-STABLE Part B): which version applies from which period. Right
-    /// <c>Document.View</c> and a visible project.
+    /// Часова шкала версій шаблону проєкту (RPT-STABLE Part B): з якого періоду яка версія діє. Право
+    /// <c>Document.View</c> і видимий проєкт.
     /// </summary>
     /// <remarks>
-    /// An empty <c>items</c> means the project is on one (current) version for all periods. <c>currentVersionId</c> is the version for NEW
-    /// periods. An invisible project returns the same <c>404</c> as a nonexistent one.
+    /// Порожній <c>items</c> — проєкт на одній (чинній) версії всі періоди. <c>currentVersionId</c> — версія для НОВИХ
+    /// періодів. Невидимий проєкт — той самий <c>404</c>, що й неіснуючий.
     /// </remarks>
     /// <param name="id">Project.</param>
     /// <param name="ct">Cancellation token.</param>
@@ -114,7 +114,7 @@ public sealed class ProjectsController(
         int id, CancellationToken ct)
         => Ok(await templateTimeline.HandleAsync(id, ct).ConfigureAwait(false));
 
-    /// <summary>List of projects. Right <c>Document.View</c>.</summary>
+    /// <summary>Перелік проєктів. Право <c>Document.View</c>.</summary>
     [HttpGet]
     // ⛔ The response type is declared explicitly — otherwise the client describes it with a handwritten
     // interface and gets a field name wrong (`A7-16`, `A7-32`).
@@ -127,13 +127,13 @@ public sealed class ProjectsController(
             .ConfigureAwait(false));
 
     /// <summary>
-    /// Period policies for the project creation form. Right <c>Project.Manage</c>.
+    /// Політики періодів для форми створення проєкту. Право <c>Project.Manage</c>.
     /// </summary>
     /// <remarks>
-    /// ⛔ Without this list the form has nothing to choose a policy from, sends
-    /// a request without one — and the server rejects it with <c>ECR-PRD-0422</c>. So
-    /// project creation, i.e. the FIRST step of working with the system, did not work
-    /// from the UI at all (<c>A7-56</c>).
+    /// ⛔ Без цього переліку форма не має з чого вибирати політику, надсилає
+    /// запит без неї — і сервер відхиляє його з <c>ECR-PRD-0422</c>. Так
+    /// створення проєкту, тобто ПЕРШИЙ крок роботи із системою, не працювало
+    /// з інтерфейсу взагалі (<c>A7-56</c>).
     /// </remarks>
     [HttpGet("period-policies")]
     [ProducesResponseType<IReadOnlyList<Ecr.Application.Projects.PeriodPolicyDto>>(StatusCodes.Status200OK)]
@@ -142,12 +142,12 @@ public sealed class ProjectsController(
         => Ok(await policies.HandleAsync(ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Creates a period policy. Right <c>Project.Manage</c> (T6/#37).
+    /// Створює політику періодів. Право <c>Project.Manage</c> (T6/#37).
     /// </summary>
     /// <remarks>
-    /// ⛔ Before this there was no way to create a policy other than seeding or a
-    /// DBA by hand: the project's yearly grace period (<c>Project.YearGraceOffsetDays</c>)
-    /// was the literal <c>45</c> regardless of which policy was chosen.
+    /// ⛔ До цього годі було завести політику інакше, ніж сідингом або рукою
+    /// DBA: річний пільговий строк проєкту (<c>Project.YearGraceOffsetDays</c>)
+    /// стояв літералом <c>45</c> незалежно від того, яку політику обрали.
     /// </remarks>
     [HttpPost("period-policies")]
     [ProducesResponseType<Ecr.Application.Projects.PeriodPolicyDto>(StatusCodes.Status201Created)]
@@ -168,13 +168,13 @@ public sealed class ProjectsController(
     }
 
     /// <summary>
-    /// Changes the offsets of an existing period policy. Right <c>Project.Manage</c>
+    /// Змінює offsets наявної політики періодів. Право <c>Project.Manage</c>
     /// (T6/#37).
     /// </summary>
     /// <remarks>
-    /// ⚠ Projects that already reference this policy pick up the new offsets
-    /// on the next idempotent <c>GET …/periods</c> — the boundaries of existing
-    /// periods are recomputed there every time (FR-1.5).
+    /// ⚠ Проєкти, які вже посилаються на цю політику, підхоплюють нові offsets
+    /// на наступному ідемпотентному <c>GET …/periods</c> — межі наявних
+    /// періодів перераховуються там щоразу (ФВ-1.5).
     /// </remarks>
     [HttpPut("period-policies/{id:int}")]
     [ProducesResponseType<Ecr.Application.Projects.PeriodPolicyDto>(StatusCodes.Status200OK)]
@@ -195,12 +195,12 @@ public sealed class ProjectsController(
     }
 
     /// <summary>
-    /// Project template version and sheets for a new document. Right
-    /// <c>Document.Create</c> and the <c>Write</c> grant on the project (V-12).
+    /// Версія шаблону проєкту й аркуші для нового документа. Право
+    /// <c>Document.Create</c> і грант <c>Write</c> на проєкт (V-12).
     /// </summary>
     /// <remarks>
-    /// ⚠ Does not require <c>Template.View</c>: this is not viewing a template but exactly what
-    /// a document cannot be created without — the project determines the version.
+    /// ⚠ Не потребує <c>Template.View</c>: це не перегляд шаблону, а рівно те,
+    /// без чого не створити документ, — версію визначає проєкт.
     /// </remarks>
     [HttpGet("{id:int}/document-template")]
     [ProducesResponseType<Ecr.Application.Documents.DocumentTemplateDto>(StatusCodes.Status200OK)]
@@ -212,7 +212,7 @@ public sealed class ProjectsController(
         => await documentTemplate.HandleAsync(id, templateId, ct).ConfigureAwait(false);
 
     /// <summary>
-    /// Approval route of the project. Right <c>Project.Manage</c>.
+    /// Маршрут погодження проєкту. Право <c>Project.Manage</c>.
     /// </summary>
     /// <remarks>
     /// ⚠ Відповідь є завжди: «маршруту немає» — стан налаштування, а не
@@ -229,7 +229,7 @@ public sealed class ProjectsController(
         => await getRoute.HandleAsync(id, ct).ConfigureAwait(false);
 
     /// <summary>
-    /// Replaces the approval route of the project. Right <c>Project.Manage</c>.
+    /// Замінює маршрут погодження проєкту. Право <c>Project.Manage</c>.
     /// </summary>
     /// <remarks>
     /// ⛔ Заміна НАБОРОМ кроків, а не поштучна правка: маршрут — це
@@ -253,17 +253,17 @@ public sealed class ProjectsController(
         return Ok(new Contracts.AffectedStepsResponse(steps));
     }
 
-    /// <summary>Creates a project. Right <c>Project.Manage</c>.</summary>
+    /// <summary>Створює проєкт. Право <c>Project.Manage</c>.</summary>
     /// <remarks>
-    /// <c>TimeZoneId</c> is set here and is **not changed** after the first
-    /// period is opened (<c>ECR-PRD-0409</c>): period boundaries are computed in the
-    /// site time zone, and changing the zone retroactively would shift already submitted reporting.
+    /// <c>TimeZoneId</c> задається тут і **не змінюється** після відкриття
+    /// першого періоду (<c>ECR-PRD-0409</c>): межі періодів рахуються в поясі
+    /// майданчика, і зміна поясу заднім числом зсунула б уже подану звітність.
     ///
-    /// ⛔ Only an IANA identifier (<c>Asia/Atyrau</c>). A Windows identifier
-    /// (<c>Central Asia Standard Time</c>) and an offset (<c>+05:00</c>) are
-    /// <c>ECR-CFG-4221</c>: an offset changes with daylight saving time, and
-    /// a Windows identifier loses the country on the way back
-    /// (<c>Asia/Aqtau</c> comes back as <c>Asia/Tashkent</c>).
+    /// ⛔ Тільки ідентифікатор IANA (<c>Asia/Atyrau</c>). Windows-ідентифікатор
+    /// (<c>Central Asia Standard Time</c>) і зсув (<c>+05:00</c>) — це
+    /// <c>ECR-CFG-4221</c>: зсув міняється переходом на літній час, а
+    /// Windows-ідентифікатор на зворотному шляху втрачає державу
+    /// (<c>Asia/Aqtau</c> повертається як <c>Asia/Tashkent</c>).
     /// </remarks>
     [HttpPost]
     [ProducesResponseType<Contracts.ProjectIdResponse>(StatusCodes.Status201Created)]
@@ -302,7 +302,7 @@ public sealed class ProjectsController(
     }
 
     /// <summary>
-    /// Activates the project. Right <c>Project.Manage</c>.
+    /// Активує проєкт. Право <c>Project.Manage</c>.
     /// </summary>
     /// <remarks>
     /// ⛔ Без цього маршруту проєкт лишається чернеткою назавжди, періоди не
@@ -319,12 +319,12 @@ public sealed class ProjectsController(
     }
 
     /// <summary>
-    /// Marks the project as archived. Right <c>Project.Manage</c>.
+    /// Позначає проєкт заархівованим. Право <c>Project.Manage</c>.
     /// </summary>
     /// <remarks>
-    /// ⚠ This is a mark, not a data transfer: a separate job physically moves
-    /// the data to <c>arc.*</c>, as a deliberate human step.
-    /// Allowed only when all periods are closed (`D-123`).
+    /// ⚠ Це позначка, а не перенесення даних: фізично в <c>arc.*</c> їх
+    /// переносить окрема задача, і робить це свідомим кроком людини.
+    /// Дозволено лише коли всі періоди закриті (`D-123`).
     /// </remarks>
     [HttpPost("{id:int}/archive")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -338,12 +338,12 @@ public sealed class ProjectsController(
     }
 
     /// <summary>
-    /// Deletes the project. Right <c>Project.Manage</c> and the <c>Manage</c> grant on the project (UAT 08.11).
+    /// Видаляє проєкт. Право <c>Project.Manage</c> і грант <c>Manage</c> на проєкт (UAT 08.11).
     /// </summary>
     /// <remarks>
-    /// Only a DRAFT without documents and without history (calculation runs, snapshots, archivals); the deletion is written to the
-    /// change log. Otherwise <c>409 ECR-PRD-0409</c> with a condition key: <c>deleteNotDraft</c> (state and number of
-    /// documents in the details), <c>deleteHasDocuments</c>, <c>deleteHasHistory</c>. An invisible project returns <c>404</c>.
+    /// Лише ЧЕРНЕТКА без документів і без історії (прогони розрахунків, зрізи, архівації); видалення пишеться в
+    /// журнал змін. Інакше — <c>409 ECR-PRD-0409</c> з ключем умови: <c>deleteNotDraft</c> (стан і кількість
+    /// документів у подробицях), <c>deleteHasDocuments</c>, <c>deleteHasHistory</c>. Невидимий проєкт — <c>404</c>.
     /// </remarks>
     /// <param name="id">Project.</param>
     /// <param name="ct">Cancellation token.</param>
@@ -360,9 +360,9 @@ public sealed class ProjectsController(
     }
 
     /// <summary>
-    /// ✎ 25.11: preview of deleting a project WITH DATA — documents with keys, counts of cells, results,
-    /// issues, approvals, months; archived periods (B69) and documents of other projects that read this one (B80) — then
-    /// <c>blocker</c> names the reason. Right <c>Project.DeleteWithData</c> (global, SystemAdministrator only).
+    /// ✎ 25.11: попередній перегляд видалення проєкту З ДАНИМИ — документи з ключами, кількості комірок, результатів,
+    /// проблем, погоджень, місяці; заархівовані періоди (B69) і документи інших проєктів, що читають цей (B80), — тоді
+    /// <c>blocker</c> називає причину. Право <c>Project.DeleteWithData</c> (глобальне, лише SystemAdministrator).
     /// </summary>
     /// <param name="id">Project.</param>
     /// <param name="ct">Cancellation token.</param>
@@ -374,13 +374,13 @@ public sealed class ProjectsController(
         => Ok(await purge.PreviewAsync(id, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// ✎ 25.11: deletes a project of any state with ALL its data — irreversible. Right <c>Project.DeleteWithData</c>.
+    /// ✎ 25.11: видаляє проєкт будь-якого стану з УСІМА даними — незворотно. Право <c>Project.DeleteWithData</c>.
     /// </summary>
     /// <remarks>
-    /// The body is the typed project code (exact match) and a mandatory reason (<c>422 ECR-PRD-0422</c>: <c>purgeCodeMismatch</c>,
-    /// <c>purgeReasonRequired</c>). Rejection <c>409 ECR-PRD-0409</c>: <c>purgeArchived</c> (the archive is immutable, B69),
-    /// <c>purgeHasDependants</c> (documents of other projects read this one, B80). One transaction; security log event
-    /// <c>ProjectDeletedWithData</c> with the reason and a summary.
+    /// Тіло — набраний код проєкту (точний збіг) і обов'язкова причина (<c>422 ECR-PRD-0422</c>: <c>purgeCodeMismatch</c>,
+    /// <c>purgeReasonRequired</c>). Відмова <c>409 ECR-PRD-0409</c>: <c>purgeArchived</c> (архів незмінний, B69),
+    /// <c>purgeHasDependants</c> (документи інших проєктів читають цей, B80). Одна транзакція; подія журналу безпеки
+    /// <c>ProjectDeletedWithData</c> з причиною й підсумком.
     /// </remarks>
     /// <param name="id">Project.</param>
     /// <param name="request">Code and reason.</param>
@@ -398,7 +398,7 @@ public sealed class ProjectsController(
         return NoContent();
     }
 
-    /// <summary>Clones the project together with its settings. Right <c>Project.Manage</c>.</summary>
+    /// <summary>Клонує проєкт разом із налаштуваннями. Право <c>Project.Manage</c>.</summary>
     [HttpPost("{id:int}/clone")]
     [ProducesResponseType<Contracts.ProjectIdResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -412,14 +412,14 @@ public sealed class ProjectsController(
     }
 
     /// <summary>
-    /// Sets the current period of the project. Right <c>Period.Configure</c>.
+    /// Встановлює поточний період проєкту. Право <c>Period.Configure</c>.
     /// </summary>
     /// <remarks>
-    /// ⚠ <c>CurrentPeriod</c> is a UI hint, **not** an access rule
-    /// (<c>D-77</c>): it does not affect the write-right decision at all.
-    /// <c>null</c> in <c>PinnedPeriodId</c> returns the <c>Auto</c> mode.
-    /// <para>✎ 2026-11-07 (Period clarity, item c): DEPRECATED — the setting moved to the project settings
-    /// (<c>…/settings/current-period</c>); the route remains for the old client.</para>
+    /// ⚠ <c>CurrentPeriod</c> — підказка UI, а **не** правило доступу
+    /// (<c>D-77</c>): на рішення про право запису він не впливає взагалі.
+    /// <c>null</c> у <c>PinnedPeriodId</c> повертає режим <c>Auto</c>.
+    /// <para>✎ 2026-11-07 (Period clarity, п. c): ЗАСТАРІЛО — налаштування переїхало в налаштування проєкту
+    /// (<c>…/settings/current-period</c>); маршрут лишається для старого клієнта.</para>
     /// </remarks>
     [Obsolete("Use PUT /api/v1/projects/{id}/settings/current-period (Period clarity, 2026-11-07).")]
     [HttpPut("{id:int}/current-period")]
@@ -438,9 +438,9 @@ public sealed class ProjectsController(
     }
 
     /// <summary>
-    /// The project's "current period" setting: mode <c>Auto</c> (by date) or <c>Pinned</c>. Right <c>Document.View</c>.
+    /// Налаштування «поточний період» проєкту: режим <c>Auto</c> (за датою) або <c>Pinned</c>. Право <c>Document.View</c>.
     /// </summary>
-    /// <remarks>✎ 2026-11-07 (Period clarity, item c). The current period is a UI hint, not an access rule (<c>D-77</c>).</remarks>
+    /// <remarks>✎ 2026-11-07 (Period clarity, п. c). Поточний період — підказка UI, не правило доступу (<c>D-77</c>).</remarks>
     [HttpGet("{id:int}/settings/current-period")]
     [ProducesResponseType<CurrentPeriodSettingDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -448,8 +448,8 @@ public sealed class ProjectsController(
         => Ok(await currentPeriodSetting.GetAsync(id, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Changes the current period mode: <c>Pinned</c> (period + reason) or <c>Auto</c>. Right <c>Period.Configure</c>
-    /// and Manage on the project.
+    /// Змінює режим поточного періоду: <c>Pinned</c> (період + причина) або <c>Auto</c>. Право <c>Period.Configure</c>
+    /// і Manage на проєкт.
     /// </summary>
     [HttpPut("{id:int}/settings/current-period")]
     [ProducesResponseType<CurrentPeriodSettingDto>(StatusCodes.Status200OK)]
@@ -466,8 +466,8 @@ public sealed class ProjectsController(
     }
 
     /// <summary>
-    /// "Return to automatic": removes the pin, the current period is immediately by date. Right <c>Period.Configure</c>
-    /// and Manage on the project.
+    /// «Повернути автоматичний»: знімає закріплення, поточний період одразу — за датою. Право <c>Period.Configure</c>
+    /// і Manage на проєкт.
     /// </summary>
     [HttpDelete("{id:int}/settings/current-period/pin")]
     [ProducesResponseType<CurrentPeriodSettingDto>(StatusCodes.Status200OK)]
@@ -478,7 +478,7 @@ public sealed class ProjectsController(
             .ConfigureAwait(false));
 
     /// <summary>
-    /// Changes the site time zone of the project. Right <c>Project.Manage</c> (T6/#52).
+    /// Змінює пояс майданчика проєкту. Право <c>Project.Manage</c> (T6/#52).
     /// </summary>
     /// <remarks>
     /// ⚠ Allowed only while no project period has left the
@@ -502,13 +502,13 @@ public sealed class ProjectsController(
     }
 
     /// <summary>
-    /// ✎ P-1129-ACCESS: switches the document access mode of the project. Rights <c>Project.Manage</c> (and the Manage grant) and
+    /// ✎ P-1129-ACCESS: перемикає режим доступу до документів проєкту. Права <c>Project.Manage</c> (і грант Manage) та
     /// <c>Security.ManageRoles</c>.
     /// </summary>
     /// <remarks>
-    /// <c>OwnerScoped</c>: roles apply only to own documents, others' — via transfers or <c>Document.ViewAll</c>; approved by the
-    /// owner or a holder of <c>Document.ApproveAny</c>. Enabling rejects with <c>409 ECR-PRJ-4091 accessModeBusy</c> with reasons
-    /// (<c>items</c>) while there are submitted sheets, transfers sent to the owner, or transfers from a non-owner. Takes effect from the next request.
+    /// <c>OwnerScoped</c>: ролі діють лише у власних документах, чужі — за передачами чи <c>Document.ViewAll</c>; погоджує
+    /// власник або носій <c>Document.ApproveAny</c>. Увімкнення відмовляє <c>409 ECR-PRJ-4091 accessModeBusy</c> з причинами
+    /// (<c>items</c>), поки є подані аркуші, надіслані власникові передачі чи передачі від не-власника. Діє з наступного запиту.
     /// </remarks>
     /// <param name="id">Project.</param>
     /// <param name="request">Mode.</param>
@@ -539,19 +539,19 @@ public sealed class ProjectsController(
             new Dictionary<string, object?> { ["messageKey"] = "err.ECR-REQ-0422.documentAccessModeInvalid" });
 
     /// <summary>
-    /// Recalculation of the WHOLE project. Right <c>Calculation.Recalculate</c>.
+    /// Перерахунок УСЬОГО проєкту. Право <c>Calculation.Recalculate</c>.
     /// </summary>
     /// <remarks>
-    /// ⛔ Q-151/Q-162 (phase 1 audit). <c>RunCalculationHandler</c> existed,
-    /// was tested and had nothing to call it: no controller
-    /// referenced it. The job it enqueues
-    /// (<c>IRecalculationJob</c>) now really recalculates all documents of the
-    /// project when <c>periodKey</c> is <c>null</c> (full year) or the period
-    /// spans several documents (Q-162: previously `DocumentId = 0` silently
-    /// returned zero recalculated bindings).
+    /// ⛔ Q-151/Q-162 (аудит фази 1). <c>RunCalculationHandler</c> існував,
+    /// був протестований і не мав звідки його викликати: жоден контролер
+    /// на нього не посилався. Задача, яку він ставить у чергу
+    /// (<c>IRecalculationJob</c>), тепер справді перераховує всі документи
+    /// проєкту, коли <c>periodKey</c> — <c>null</c> (повний рік) чи період
+    /// охоплює кілька документів (Q-162: раніше `DocumentId = 0` мовчки
+    /// повертав нуль перерахованих прив'язок).
     /// <para>
-    /// A long operation — in the background, like document recalculation: returns
-    /// <c>jobId</c>, not the result.
+    /// Довга операція — у фон, як і перерахунок документа: повертає
+    /// <c>jobId</c>, а не результат.
     /// </para>
     /// </remarks>
     [HttpPost("{id:int}/recalculate")]
@@ -581,8 +581,8 @@ public sealed class ProjectsController(
     /// <summary>Project period calendar. Right <c>Document.View</c>.</summary>
     /// <param name="id">Project.</param>
     /// <param name="withSheetCounts">
-    /// Add to each period the number of unsubmitted sheets (<c>notSubmittedSheets</c>, UI-33); without the flag the field is
-    /// <c>null</c>. A reader who has sheet-hiding tools gets <c>null</c> even with the flag.
+    /// Додати до кожного періоду кількість не поданих аркушів (<c>notSubmittedSheets</c>, UI-33); без прапорця поле
+    /// <c>null</c>. Читачу, що має інструменти приховування аркушів, віддається <c>null</c> і з прапорцем.
     /// </param>
     /// <param name="ct">Токен скасування.</param>
     [HttpGet("{id:int}/periods")]
@@ -621,16 +621,16 @@ public sealed record ChangeDocumentAccessModeRequest(Ecr.Domain.Enums.DocumentAc
 /// <param name="TemplateVersionId">Template version used to fill documents.</param>
 /// <param name="PeriodPolicyId">Period offset policy.</param>
 /// <param name="CustomPeriodCount">
-/// Number of periods for <c>PeriodKind = "Custom"</c> (T6/#36); ignored for the other
-/// periodicities. Must divide the year evenly (1..12), otherwise
+/// Кількість періодів для <c>PeriodKind = "Custom"</c> (T6/#36); для решти
+/// періодичностей ігнорується. Має ділити рік нарівно (1..12), інакше
 /// <c>ECR-PRD-4224</c>.
 /// </param>
 /// <param name="TemplateVersionIds">
-/// ✎ B74 P3 (D-576): versions of several templates of a "year · object" project; the first (or <c>TemplateVersionId</c>) is the primary
-/// template, the rest are attached in the same commit. Each template once (<c>422 ECR-TMPL-0422 duplicateTemplate</c>).
+/// ✎ B74 P3 (D-576): версії кількох шаблонів проєкту «рік · об'єкт»; перша (або <c>TemplateVersionId</c>) — основний
+/// шаблон, решта приєднуються тим самим комітом. Кожен шаблон — один раз (<c>422 ECR-TMPL-0422 duplicateTemplate</c>).
 /// </param>
 /// <param name="DocumentAccessMode">
-/// ✎ AC-35: document access mode; the owner mode by default. An explicit <c>Legacy</c> requires <c>Security.ManageRoles</c>.
+/// ✎ AC-35: режим доступу до документів; типово режим власника. Явний <c>Legacy</c> потребує <c>Security.ManageRoles</c>.
 /// </param>
 /// <param name="ExcludeFromSources">
 /// ✎ no-hardcode-templates PR6: документи проєкту не є джерелом даних для інших шаблонів (проєкт золотих тестів).
@@ -655,8 +655,8 @@ public sealed record CreateProjectRequest(
     Ecr.Domain.Enums.DocumentAccessMode? DocumentAccessMode = null,
     bool ExcludeFromSources = false);
 
-/// <summary>B74 P3 (D-576): attaching a template to a project.</summary>
-/// <param name="TemplateVersionId">Template version — with it the template joins the project (new documents are created from it).</param>
+/// <summary>B74 P3 (D-576): приєднання шаблону до проєкту.</summary>
+/// <param name="TemplateVersionId">Версія шаблону — з нею шаблон стає в проєкт (за нею заводяться нові документи).</param>
 public sealed record AttachProjectTemplateRequest(int TemplateVersionId);
 
 /// <summary>Запит на заміну маршруту погодження.</summary>
@@ -666,8 +666,8 @@ public sealed record AttachProjectTemplateRequest(int TemplateVersionId);
 /// </param>
 public sealed record ReplaceApprovalRouteRequest(IReadOnlyList<int> RoleIds);
 
-/// <summary>Request to clone a project.</summary>
-/// <param name="Code">Code of the new project.</param>
+/// <summary>Запит на клонування проєкту.</summary>
+/// <param name="Code">Код нового проєкту.</param>
 public sealed record CloneProjectRequest(string Code);
 
 /// <summary>Request to change the current period.</summary>
@@ -682,8 +682,8 @@ public sealed record SetCurrentPeriodRequest(int? PinnedPeriodId, string? Reason
 public sealed record CurrentPeriodSettingRequest(
     Ecr.Domain.Enums.CurrentPeriodMode Mode, int? PinnedPeriodId = null, string? Reason = null);
 
-/// <summary>Request to recalculate the whole project (Q-151).</summary>
-/// <param name="PeriodKey">Period; <c>null</c> means the full year, all project documents.</param>
+/// <summary>Запит на перерахунок усього проєкту (Q-151).</summary>
+/// <param name="PeriodKey">Період; <c>null</c> — повний рік, усі документи проєкту.</param>
 /// <remarks>
 /// ✎ 07.11 (D-468): the <c>approvalId</c> field is gone — approval of recalculating a closed period was removed
 /// (there is one path — Reopen). An old client that still sends it gets the same response: the extra field is ignored.
@@ -723,6 +723,6 @@ public sealed record UpdatePeriodPolicyRequest(
     [property: System.Text.Json.Serialization.JsonRequired] int HardCloseOffsetDays,
     [property: System.Text.Json.Serialization.JsonRequired] int YearGraceOffsetDays);
 
-/// <summary>Request to change the site time zone of a project (T6/#52).</summary>
-/// <param name="TimeZoneId">New zone — an IANA identifier (<c>Asia/Atyrau</c>).</param>
+/// <summary>Запит на зміну поясу майданчика проєкту (T6/#52).</summary>
+/// <param name="TimeZoneId">Новий пояс — ідентифікатор IANA (<c>Asia/Atyrau</c>).</param>
 public sealed record ChangeProjectTimeZoneRequest(string TimeZoneId);

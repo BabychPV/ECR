@@ -11,9 +11,9 @@ namespace Ecr.Api.Controllers;
 public sealed class MeApprovalQueueController(ListMyApprovalQueueHandler queue) : ControllerBase
 {
     /// <summary>
-    /// Submitted sheets the current user can approve right now: the document and sheet are visible to them, the step
-    /// of the approval route is their role, the grant level is at least <c>Approve</c>, and they are not the submitter.
-    /// Oldest submissions first; without names of hidden entities.
+    /// Подані аркуші, які поточний користувач може затвердити зараз: документ і аркуш видимі йому, крок
+    /// маршруту погодження — його ролі, рівень гранта не нижчий за <c>Approve</c>, подав не він сам.
+    /// Найдавніші подання першими; без імен схованого.
     /// </summary>
     /// <param name="limit">Page size 1..200 (default 50).</param>
     /// <param name="cursor">Cursor from the previous response.</param>

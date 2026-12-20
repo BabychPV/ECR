@@ -11,22 +11,22 @@ namespace Ecr.Api.Controllers;
 public sealed class PeriodsController(ReopenPeriodHandler reopen) : ControllerBase
 {
     /// <summary>
-    /// Reopens a closed period. Right <c>Period.Reopen</c>.
+    /// Відкриває закритий період. Право <c>Period.Reopen</c>.
     /// </summary>
     /// <remarks>
     /// Reopening a period and reopening a document are <b>different</b> operations with
     /// different rights (<c>D-67</c>). A reason is required: a closed period
     /// is a submitted reporting state, and changing it must be explained in the audit.
     /// <para>
-    /// ⚠ This is the <b>only</b> manual change of period state (human decision
-    /// <c>Q15-02</c>, directive no. 15 <c>BE-29</c>). <c>Open</c>, <c>Close</c> and
-    /// <c>Archive</c> remain with <c>PeriodStateJob</c> - period state has
-    /// one calendar, not two sources.
+    /// ⚠ Це <b>єдина</b> ручна зміна стану періоду (рішення людини
+    /// <c>Q15-02</c>, директива №15 <c>BE-29</c>). <c>Open</c>, <c>Close</c> і
+    /// <c>Archive</c> лишаються за <c>PeriodStateJob</c> — стан періоду має
+    /// один календар, а не два джерела.
     /// </para>
     /// <para>
-    /// ⛔ Reopening a period that is not closed - <c>409 ECR-PRD-0409</c>, a reason made of
-    /// only whitespace - <c>422 ECR-PRD-0422</c>. Both refusals are decided by the domain
-    /// (<c>Period.Reopen</c>), not by this controller.
+    /// ⛔ Відкриття не закритого періоду — <c>409 ECR-PRD-0409</c>, причина з
+    /// самих пробілів — <c>422 ECR-PRD-0422</c>. Обидві відмови ухвалює домен
+    /// (<c>Period.Reopen</c>), а не цей контролер.
     /// </para>
     /// </remarks>
     [HttpPost("{id:int}/reopen")]
@@ -47,11 +47,11 @@ public sealed class PeriodsController(ReopenPeriodHandler reopen) : ControllerBa
     }
 }
 
-/// <summary>Request to reopen a period.</summary>
-/// <param name="Reason">Reason; required, goes into the audit.</param>
+/// <summary>Запит на відкриття періоду.</summary>
+/// <param name="Reason">Причина; обов'язкова, потрапляє в аудит.</param>
 /// <param name="Until">
-/// Until when the period stays open; <c>null</c> - until the end of
-/// the current day in the site's time zone.
+/// До якого моменту період лишається відкритим; <c>null</c> — до кінця
+/// поточної доби в поясі майданчика.
 /// </param>
 /// <remarks>
 /// ⛔ <c>null</c> is NOT "indefinitely", although that very word stood here.

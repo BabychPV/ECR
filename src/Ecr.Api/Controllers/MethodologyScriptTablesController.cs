@@ -11,8 +11,8 @@ namespace Ecr.Api.Controllers;
 public sealed class MethodologyScriptTablesController(GetScriptTablesHandler tables) : ControllerBase
 {
     /// <summary>
-    /// Live tables by code - columns (type, unit, month) and monthly input aliases for editor hints.
-    /// Right <c>Calculation.View</c>.
+    /// Живі таблиці за кодами — колонки (тип, одиниця, місяць) і псевдоніми місячних входів для підказок редактора.
+    /// Право <c>Calculation.View</c>.
     /// </summary>
     /// <param name="codes">Table codes, comma-separated (up to 50); <c>Template.Table</c> - with the template code.</param>
     /// <param name="ct">Cancellation token.</param>

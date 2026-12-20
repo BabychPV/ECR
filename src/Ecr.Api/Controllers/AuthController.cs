@@ -130,12 +130,12 @@ public sealed class AuthController(
     /// <summary>Sign-out due to inactivity: the tab timer reached the limit (D-471).</summary>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⚠ Unlike <c>POST /api/v1/logout</c>, the stamp is NOT rotated: inactivity of one tab (browser) must not
-    /// sign the same person out of another device where they are working (D-471).
+    /// ⚠ На відміну від <c>POST /api/v1/logout</c>, штамп НЕ прокручується: бездіяльність однієї вкладки (браузера) не
+    /// має виводити ту саму людину з іншого пристрою, де вона працює (D-471).
     ///
-    /// ⛔ PT2-1: "a copy of this cookie is equally dead" was untrue — the action moment lives in the cookie ITSELF, so a copy
-    /// could be "kept alive" by requests for up to 12 h. Now exactly this session is revoked (<c>sec.RevokedSession</c>):
-    /// the server rejects the cookie and its copies, the user's other sessions live.
+    /// ⛔ PT2-1: «копія цієї cookie однаково мертва» було неправдою — момент дії лежить у САМІЙ cookie, тож копію
+    /// можна було «підтримувати» запитами до 12 год. Тепер відкликається саме цей сеанс (<c>sec.RevokedSession</c>):
+    /// cookie і її копії сервер відкидає, інші сеанси користувача живуть.
     /// </remarks>
     [HttpPost("logout/idle")]
     [Authorize]
@@ -319,7 +319,7 @@ public sealed record LocalLoginRequest(string UserName, string Password);
 /// <param name="SimulatedForUserName">Name of the one being simulated — for the "Viewing as …" banner (V-06).</param>
 /// <param name="SimulationSessionId">Simulation session of this sign-in — to end it from any tab.</param>
 /// <param name="OwnsDocumentsIn">P-1129-ACCESS: owner-mode projects where the user sees only own documents (role on the project, no Document.ViewAll).</param>
-/// <param name="IdleTimeoutMinutes">Sign-out after this many minutes without actions (D-471); the warning comes a minute before. <c>/me</c> always fills it.</param>
+/// <param name="IdleTimeoutMinutes">Вихід після стількох хвилин без дій (D-471); попередження — за хвилину. <c>/me</c> заповнює завжди.</param>
 public sealed record CurrentUserDto(
     int UserId,
     string? UserName,

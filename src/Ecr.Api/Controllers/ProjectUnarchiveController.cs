@@ -25,14 +25,14 @@ public sealed class ProjectUnarchiveController(UnarchiveProjectHandler handler) 
         => Ok(await handler.GetStateAsync(projectId, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Returns the project to work: if the year was not transferred — immediately (<c>state = Active</c>); if transferred — a nightly return of the year
-    /// (<c>state = PendingRestore</c>, <c>restoreRequestId</c>). The new window is at least today + 7 days (P9).
+    /// Повертає проєкт у роботу: рік не переносився — одразу (<c>state = Active</c>); перенесено — нічне повернення року
+    /// (<c>state = PendingRestore</c>, <c>restoreRequestId</c>). Нове вікно — щонайменше до сьогодні + 7 днів (П9).
     /// </summary>
     /// <remarks>
-    /// ⚠ Both results are <c>200</c>: <c>202</c> in this API means a job with a <c>jobId</c>, and a queue request is not a job.
-    /// <c>409 ECR-PRD-0409</c>: <c>unarchivePending</c> (already queued), <c>unarchiveNotArchived</c>,
+    /// ⚠ Обидва результати — <c>200</c>: <c>202</c> у цьому API означає задачу з <c>jobId</c>, а запит черги — не задача.
+    /// <c>409 ECR-PRD-0409</c>: <c>unarchivePending</c> (уже поставлено), <c>unarchiveNotArchived</c>,
     /// <c>unarchiveInProgress</c>, <c>templateWindowWider</c>; <c>422</c>: <c>unarchiveReasonRequired</c>,
-    /// <c>unarchiveWindowTooShort</c>, offset out of range; <c>403</c> — no right, no grant, or not all documents visible.
+    /// <c>unarchiveWindowTooShort</c>, зміщення поза межами; <c>403</c> — без права, гранта чи видимості всіх документів.
     /// </remarks>
     /// <param name="projectId">Project.</param>
     /// <param name="request">Reason (mandatory, ≤ 400) and the new own window offset.</param>
@@ -48,11 +48,11 @@ public sealed class ProjectUnarchiveController(UnarchiveProjectHandler handler) 
         => Ok(await handler.HandleAsync(projectId, request, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// ✎ archive-tails: cancels the queued nightly return — the request becomes <c>Cancelled</c>, the project stays in the archive.
+    /// ✎ archive-tails: скасовує поставлене нічне повернення — запит стає <c>Cancelled</c>, проєкт лишається в архіві.
     /// </summary>
     /// <remarks>
-    /// Rights as in <c>POST</c>. <c>409 ECR-PRD-0409</c>: <c>unarchiveNotPending</c> (nothing queued),
-    /// <c>unarchiveCancelTooLate</c> (nightly maintenance has already started); <c>404</c> — the project is invisible.
+    /// Права — як у <c>POST</c>. <c>409 ECR-PRD-0409</c>: <c>unarchiveNotPending</c> (нічого не поставлено),
+    /// <c>unarchiveCancelTooLate</c> (нічне обслуговування вже почалось); <c>404</c> — проєкт невидимий.
     /// </remarks>
     /// <param name="projectId">Project.</param>
     /// <param name="ct">Cancellation token.</param>

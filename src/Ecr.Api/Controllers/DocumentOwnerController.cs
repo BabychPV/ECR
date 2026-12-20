@@ -19,8 +19,8 @@ public sealed class DocumentOwnerController(TransferDocumentOwnerHandler transfe
 {
     /// <summary>Передає власність документа.</summary>
     /// <remarks>
-    /// <c>403</c> — the caller is neither the owner nor a project manager; <c>409</c> — the owner was changed concurrently;
-    /// <c>422</c> — the new owner cannot be assigned.
+    /// <c>403</c> — викликач не власник і не менеджер проєкту; <c>409</c> — власника змінили одночасно;
+    /// <c>422</c> — нового власника не можна призначити.
     /// </remarks>
     [HttpPost]
     [ProducesResponseType<DocumentOwnerDto>(StatusCodes.Status200OK)]

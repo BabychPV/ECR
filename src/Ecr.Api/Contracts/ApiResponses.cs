@@ -23,11 +23,11 @@ namespace Ecr.Api.Contracts;
 public sealed record JobAcceptedResponse(string JobId);
 
 /// <summary>
-/// ✎ Audit 31.10 (G3): body of "Get from PI now" (<c>POST /sources/{id}/source-events/sync</c>); empty — a regular sync.
+/// ✎ Аудит 31.10 (G3): тіло «Отримати з PI зараз» (<c>POST /sources/{id}/source-events/sync</c>); порожнє — звичайний синк.
 /// </summary>
 /// <param name="ConfirmRemovals">
-/// Confirmation of a bulk delete — the mappings and the candidate count from the job's <c>eventRemovalBlocked.perMap</c>, which the
-/// person saw (D-464); <c>null</c> or empty — no confirmation.
+/// Підтвердження масового видалення — мапінги й кількість кандидатів із <c>eventRemovalBlocked.perMap</c> задачі, яку
+/// людина бачила (D-464); <c>null</c> чи порожньо — без підтвердження.
 /// </param>
 public sealed record SourceEventSyncBody(
     IReadOnlyList<Ecr.Application.Integration.SourceEvents.SourceEventRemovalConfirmation>? ConfirmRemovals = null);
@@ -40,20 +40,20 @@ public sealed record ProjectIdResponse(int ProjectId);
 /// <param name="TemplateId">Identifier.</param>
 public sealed record TemplateIdResponse(int TemplateId);
 
-/// <summary>Created template version.</summary>
-/// <param name="VersionId">Identifier.</param>
+/// <summary>Створена версія шаблону.</summary>
+/// <param name="VersionId">Ідентифікатор.</param>
 public sealed record VersionIdResponse(int VersionId);
 
-/// <summary>How many roles are now assigned to the user.</summary>
-/// <param name="Roles">Count; <c>0</c> — none, the account has no rights.</param>
+/// <summary>Скільки ролей тепер призначено користувачеві.</summary>
+/// <param name="Roles">Кількість; <c>0</c> — жодної, обліковий запис безправний.</param>
 public sealed record AffectedRolesResponse(int Roles);
 
-/// <summary>How many steps are now in the approval route.</summary>
-/// <param name="Steps">Count; <c>0</c> — no route, approval is single-stage.</param>
+/// <summary>Скільки кроків тепер у маршруті погодження.</summary>
+/// <param name="Steps">Кількість; <c>0</c> — маршруту немає, затвердження одноетапне.</param>
 public sealed record AffectedStepsResponse(int Steps);
 
-/// <summary>Created document.</summary>
-/// <param name="DocumentId">Identifier.</param>
+/// <summary>Створений документ.</summary>
+/// <param name="DocumentId">Ідентифікатор.</param>
 public sealed record DocumentIdResponse(long DocumentId);
 
 /// <summary>Created role.</summary>
@@ -70,13 +70,13 @@ public sealed record UserIdResponse(int UserId);
 /// <summary>Created dynamic table row.</summary>
 /// <param name="RowKey">Row key; formulas and the audit refer to it.</param>
 /// <param name="RecalculationJobId">
-/// Formula job of the new row (<c>SHEETNAME()</c> columns); <c>null</c> — no job. The client follows it as
+/// Задача формул нового рядка (колонки <c>SHEETNAME()</c>); <c>null</c> — задачі немає. Клієнт стежить за нею, як за
 /// <c>recalculationJobId</c> PATCH.
 /// </param>
 public sealed record RowKeyResponse(string RowKey, string? RecalculationJobId = null);
 
-/// <summary>Deleted dynamic table row (D3).</summary>
-/// <param name="RecalculationJobId">Recalculation job queued by the deletion; <c>null</c> — a table without columns.</param>
+/// <summary>Видалений рядок динамічної таблиці (D3).</summary>
+/// <param name="RecalculationJobId">Задача перерахунку, поставлена видаленням; <c>null</c> — таблиця без колонок.</param>
 public sealed record DeleteRowResponse(string? RecalculationJobId);
 
 /// <summary>
@@ -104,8 +104,8 @@ public sealed record SimulationSessionResponse(long SessionId, int SimulatedForU
 /// </param>
 /// <param name="SkippedTruncated">Пропущених більше, ніж у <paramref name="Skipped"/> (стеля 200).</param>
 /// <param name="NothingToRecalculate">
-/// Everything requested for recalculation is approved: the job is NOT queued (<paramref name="JobId"/> is
-/// <c>null</c>, response <c>200</c>), the list is in <paramref name="Skipped"/>.
+/// Усе, що просили перерахувати, затверджено: задачу НЕ поставлено (<paramref name="JobId"/> —
+/// <c>null</c>, відповідь <c>200</c>), перелік — у <paramref name="Skipped"/>.
 /// </param>
 public sealed record RecalculationAcceptedResponse(
     string? JobId, long DocumentId, int PeriodKey,
@@ -132,8 +132,8 @@ public sealed record MigrationAcceptedResponse(string JobId, long DocumentId);
 /// </param>
 /// <param name="SkippedTruncated">Пропущених більше, ніж у <paramref name="Skipped"/> (стеля 200).</param>
 /// <param name="NothingToRecalculate">
-/// In the named period everything is approved: the job is NOT queued (<paramref name="JobId"/> — <c>null</c>,
-/// response <c>200</c>).
+/// У названому періоді затверджено все: задачу НЕ поставлено (<paramref name="JobId"/> — <c>null</c>,
+/// відповідь <c>200</c>).
 /// </param>
 public sealed record ProjectRecalculationAcceptedResponse(
     string? JobId, int ProjectId, int? PeriodKey,

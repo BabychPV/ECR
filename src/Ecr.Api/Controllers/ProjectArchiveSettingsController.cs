@@ -35,8 +35,8 @@ public sealed class ProjectArchiveSettingsController(
         => Ok(await handlers.SaveAsync(request, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// ✎ archive-tails: what the nightly transfer would move tonight — years and projects (read-only; independent of
-    /// the switch, <c>transferEnabled</c> is the current value).
+    /// ✎ archive-tails: що нічне перенесення перенесло б найближчої ночі — роки й проєкти (лише читання; незалежно від
+    /// перемикача, <c>transferEnabled</c> — чинне значення).
     /// </summary>
     /// <param name="ct">Скасування.</param>
     [HttpGet("transfer-preview")]

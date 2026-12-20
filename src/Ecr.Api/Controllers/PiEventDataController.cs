@@ -77,10 +77,10 @@ public sealed class PiEventDataController(PiEventDataHandler events, IConfigurat
 
     /// <summary>Події мапінгу × поля у CSV потоком.</summary>
     /// <remarks>
-    /// Ceiling <c>Integration:RawDataExportMaxRows</c> (default 100,000 "event x field" rows); above it -
-    /// <c>422 auditExportTooLarge</c> before the first byte. UTF-8 with BOM; time - UTC ISO 8601; source and cell text
-    /// is neutralized against formulas. Security event <c>PiEventDataExported</c> (without values). Cells of a document the
-    /// reader cannot see are empty.
+    /// Стеля <c>Integration:RawDataExportMaxRows</c> (типово 100 000 рядків «подія × поле»); понад неї —
+    /// <c>422 auditExportTooLarge</c> до першого байта. UTF-8 з BOM; час — UTC ISO 8601; текст джерела й комірок
+    /// нейтралізується від формул. Подія безпеки <c>PiEventDataExported</c> (без значень). Комірки документа, якого
+    /// читач не бачить, — порожні.
     /// </remarks>
     /// <param name="id">Event template entity.</param>
     /// <param name="mapId">Mapping; <c>null</c> - the first.</param>

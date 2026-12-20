@@ -21,7 +21,7 @@ public sealed class MethodologyVersionsController(
     DeleteMethodologyVersionHandler delete) : ControllerBase
 {
     /// <summary>
-    /// Coverage matrix of a version: output -> columns. Right <c>Calculation.View</c>.
+    /// Матриця покриття версії: вихід → колонки. Право <c>Calculation.View</c>.
     /// </summary>
     /// <param name="id">Methodology.</param>
     /// <param name="vid">Version.</param>
@@ -33,7 +33,7 @@ public sealed class MethodologyVersionsController(
         => Ok(await coverage.HandleAsync(id, vid, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Difference of a version from the base: formulas, constants, tests. Right <c>Calculation.View</c>.
+    /// Різниця версії з базовою: формули, константи, тести. Право <c>Calculation.View</c>.
     /// </summary>
     /// <param name="id">Methodology.</param>
     /// <param name="vid">The "after" version.</param>
@@ -47,14 +47,14 @@ public sealed class MethodologyVersionsController(
         => Ok(await compare.HandleAsync(id, vid, baseVersionId, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Deletes a draft version. Right <c>Calculation.EditFormula</c>.
+    /// Видаляє версію-чернетку. Право <c>Calculation.EditFormula</c>.
     /// </summary>
     /// <param name="id">Methodology.</param>
     /// <param name="vid">Version.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// A published, retired, or already used in a calculation version -
-    /// <c>409 ECR-CALC-0409</c> with the reason in <c>reason</c> (domain decision).
+    /// Опублікована, виведена з обігу або вже використана в розрахунку версія —
+    /// <c>409 ECR-CALC-0409</c> із причиною в <c>reason</c> (рішення домену).
     /// </remarks>
     [HttpDelete("{id:int}/versions/{vid:int}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
