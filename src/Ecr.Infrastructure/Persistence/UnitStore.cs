@@ -86,8 +86,8 @@ public sealed class UnitStore(EcrDbContext db) : IUnitStore
         if (db.Database.CurrentTransaction is null)
         {
             throw new InvalidOperationException(
-                "Блокування одиниці береться лише всередині транзакції: поза нею воно звільнилося б " +
-                "одразу і нічого не захистило б.");
+                "The unit lock is taken only inside a transaction: outside one it would be released " +
+                "immediately and protect nothing.");
         }
     }
 

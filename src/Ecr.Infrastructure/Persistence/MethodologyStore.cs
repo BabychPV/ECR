@@ -1732,11 +1732,11 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
         try
         {
             return System.Text.Json.JsonSerializer.Deserialize<T>(json, TestCaseOptions)
-                   ?? throw new InvalidOperationException($"Тест «{code}»: {part} порожній.");
+                   ?? throw new InvalidOperationException($"Test '{code}': {part} is empty.");
         }
         catch (System.Text.Json.JsonException error)
         {
-            throw new InvalidOperationException($"Тест «{code}»: {part} не читається.", error);
+            throw new InvalidOperationException($"Test '{code}': {part} is unreadable.", error);
         }
     }
 

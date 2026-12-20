@@ -185,9 +185,9 @@ public sealed partial class LoginAttemptRetentionService(IServiceProvider servic
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Прибрано спроб входу за строком зберігання: {Count}.")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Login attempts removed by retention: {Count}.")]
     private partial void LogPurged(int count);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Прибирання sec.LoginAttempt не вдалося; наступна спроба за інтервалом.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "sec.LoginAttempt cleanup failed; next attempt after the interval.")]
     private partial void LogFailed(Exception exception);
 }

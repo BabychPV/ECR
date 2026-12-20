@@ -110,7 +110,7 @@ internal static class DecimalJsonText
             JsonTokenType.Number => reader.GetDecimal(),
 
             _ => throw new JsonException(
-                $"Очікувався рядок або число для decimal, отримано {reader.TokenType}."),
+                $"Expected a string or number for decimal, got {reader.TokenType}."),
         };
 
     /// <summary>Розбирає рядок; порожній або нечисловий — помилка формату.</summary>
@@ -118,5 +118,5 @@ internal static class DecimalJsonText
     internal static decimal Parse(string? text)
         => decimal.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value)
             ? value
-            : throw new JsonException($"«{text}» не є числом decimal.");
+            : throw new JsonException($"'{text}' is not a decimal number.");
 }

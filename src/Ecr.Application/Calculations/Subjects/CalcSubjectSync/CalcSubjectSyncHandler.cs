@@ -211,7 +211,7 @@ public sealed partial class CalcSubjectSyncHandler(
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "Синк потоку {CalcSubjectId} невдалий (кореляція {CorrelationId}): {Error}.")]
+    [LoggerMessage(Level = LogLevel.Error, Message = "Stream {CalcSubjectId} sync failed (correlation {CorrelationId}): {Error}.")]
     private static partial void LogSyncFailed(ILogger logger, int calcSubjectId, string correlationId, SafeLogException error);
 
     private async Task<CalcSubjectSyncResult> SyncCoreAsync(CalcSubjectStreamConfig config, int? userId, CancellationToken ct)
@@ -1029,7 +1029,7 @@ public sealed partial class CalcSubjectSyncHandler(
         return Append(first, second);
     }
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Потік {Code}: шматок {FromUtc:o}..{ToUtc:o} не прочитано вчасно — читаю двома частинами з межею {MiddleUtc:o}.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Stream {Code}: chunk {FromUtc:o}..{ToUtc:o} not read in time - reading in two parts split at {MiddleUtc:o}.")]
     private static partial void LogChunkSplit(ILogger logger, string code, DateTime fromUtc, DateTime toUtc, DateTime middleUtc);
 
     /// <summary>Середина інтервалу на цілій хвилині; не довший за добу (<see cref="MinSplitLength"/>) — не ділиться.</summary>

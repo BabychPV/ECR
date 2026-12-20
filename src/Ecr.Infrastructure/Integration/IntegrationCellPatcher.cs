@@ -121,7 +121,7 @@ public sealed class IntegrationCellPatcher(
 
         if (writes.Select(w => w.TableInstanceId).Distinct().Count() != writes.Count)
         {
-            throw new ArgumentException("Пакет запису інтеграції: екземпляри мусять бути різними.", nameof(writes));
+            throw new ArgumentException("Integration write batch: instances must be distinct.", nameof(writes));
         }
 
         var targets = writes
@@ -174,7 +174,7 @@ public sealed class IntegrationCellPatcher(
         var invalid = rows.Where(r => !RowKey.TryCreate(r.RowKey, out _)).Select(r => r.RowKey).ToList();
         if (invalid.Count > 0)
         {
-            throw new ArgumentException($"Недопустимі ключі рядків: {string.Join(", ", invalid)}.", nameof(rows));
+            throw new ArgumentException($"Invalid row keys: {string.Join(", ", invalid)}.", nameof(rows));
         }
 
         var cells = rows
@@ -391,7 +391,7 @@ public sealed class IntegrationCellPatcher(
             if (!found.TryGetValue(target.TableInstanceId, out var instance) || instance.PeriodKey != target.PeriodKey.Value)
             {
                 target.Failure = new InvalidOperationException(
-                    $"Екземпляра таблиці {target.TableInstanceId} за період {target.PeriodKey.Value} не існує.");
+                    $"Table instance {target.TableInstanceId} for period {target.PeriodKey.Value} does not exist.");
                 continue;
             }
 
@@ -400,7 +400,7 @@ public sealed class IntegrationCellPatcher(
             if (instance.SheetCopyId is not null)
             {
                 target.Failure = new InvalidOperationException(
-                    $"Екземпляр таблиці {target.TableInstanceId} належить копії аркуша {instance.SheetCopyId}: інтеграція пише лише в оригінал.");
+                    $"Table instance {target.TableInstanceId} belongs to sheet copy {instance.SheetCopyId}: integration writes only to the original.");
                 continue;
             }
 
@@ -948,7 +948,7 @@ public sealed class IntegrationCellPatcher(
 
         var userId = currentUser.UserId
                      ?? throw new InvalidOperationException(
-                         "Запис інтеграції поза задачею: автора немає (IntegrationActor.EnterAsync не викликано).");
+                         "Integration write outside a job: no author (IntegrationActor.EnterAsync was not called).");
 
         var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
 

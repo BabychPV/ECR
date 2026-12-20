@@ -63,9 +63,9 @@ public static partial class MigrationReportViews
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Перенос версії: нові аліаси колонок ({Renames}); поставлено перегенерацію вʼюх rpt.* шаблону {TemplateId}, версія {TemplateVersionId}.")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Version migration: new column aliases ({Renames}); regeneration of rpt.* views enqueued for template {TemplateId}, version {TemplateVersionId}.")]
     private static partial void LogQueued(ILogger log, int templateId, int templateVersionId, int renames);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Перенос версії: перегенерацію вʼюх rpt.* шаблону версії {TemplateVersionId} не поставлено після нових аліасів cfg.ColumnRename; кореляція {CorrelationId}; повтор — EXEC rpt.usp_GenerateStableViews або перезапуск застосунку.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Version migration: regeneration of rpt.* views for template version {TemplateVersionId} not enqueued after new cfg.ColumnRename aliases; correlation {CorrelationId}; retry with EXEC rpt.usp_GenerateStableViews or restart the application.")]
     private static partial void LogFailed(ILogger log, Exception ex, int templateVersionId, string correlationId);
 }

@@ -35,7 +35,7 @@ public sealed class JobLeaseContext : IJobLeaseContext
         if (Current is not null)
         {
             throw new InvalidOperationException(
-                $"Scope уже виконує задачу {Current.JobId}; задача {claim.JobId} потребує власного scope.");
+                $"Scope already runs job {Current.JobId}; job {claim.JobId} needs its own scope.");
         }
 
         Current = claim;

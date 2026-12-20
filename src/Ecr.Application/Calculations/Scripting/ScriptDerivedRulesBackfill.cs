@@ -95,9 +95,9 @@ public sealed partial class ScriptDerivedRulesBackfill(
         return written;
     }
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Виведені правила скриптів: версія {VersionId} не дозаписана ({Type}: {Message}).")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Derived script rules: version {VersionId} not backfilled ({Type}: {Message}).")]
     private static partial void LogFailed(ILogger logger, int versionId, string type, string message);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Виведені правила скриптів: версій без правил {Versions}, дозаписано {Written}.")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Derived script rules: versions without rules {Versions}, backfilled {Written}.")]
     private static partial void LogDone(ILogger logger, int versions, int written);
 }

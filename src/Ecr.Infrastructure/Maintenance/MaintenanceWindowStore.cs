@@ -140,12 +140,12 @@ public sealed partial class MaintenanceWindowStore(
         return status;
     }
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Вікно обслуговування: стан {State} (рік {Year}, з {StartsAtUtc:o}) прострочено о {ExpiresAtUtc:o} і більше не діє; паузу знято автоматично.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Maintenance window: state {State} (year {Year}, from {StartsAtUtc:o}) expired at {ExpiresAtUtc:o} and is no longer in effect; the pause was lifted automatically.")]
     private static partial void LogExpired(ILogger logger, MaintenanceWindowState state, int year, DateTime startsAtUtc, DateTime expiresAtUtc);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Вікно обслуговування: значення {Key} не читається; вважаю, що вікна немає.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Maintenance window: value {Key} is unreadable; assuming there is no window.")]
     private static partial void LogUnreadable(ILogger logger, string key);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Вікно обслуговування: не вдалося прочитати стан; діє останнє відоме значення.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Maintenance window: could not read the state; the last known value is in effect.")]
     private static partial void LogReadFailed(ILogger logger, Exception exception);
 }

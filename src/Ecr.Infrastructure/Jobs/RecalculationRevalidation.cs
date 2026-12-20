@@ -89,7 +89,7 @@ public sealed class RevalidateDocumentJob(ValidateDocumentHandler validate) : IR
         var request = payload as RevalidateDocumentRequest
                       ?? JsonSerializer.Deserialize<RevalidateDocumentRequest>(
                           payload as string ?? JsonSerializer.Serialize(payload), Options)
-                      ?? throw new InvalidOperationException("Задача повторної перевірки не розбирається: невідома форма payload.");
+                      ?? throw new InvalidOperationException("Revalidation job cannot be parsed: unknown payload shape.");
 
         await validate.RevalidateAsSystemAsync(request.DocumentId, new PeriodKey(request.PeriodKey), ct).ConfigureAwait(false);
         await progress.ReportAsync(100, null, ct).ConfigureAwait(false);

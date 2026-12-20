@@ -186,7 +186,7 @@ public sealed class RowChangeAudit(EcrDbContext db) : IRowChangeAudit
         if (value is not null && value.Length > max)
         {
             throw new ArgumentException(
-                $"Значення {name} довше за стовпець: {value.Length} символів проти {max}.", nameof(value));
+                $"Value {name} is longer than the column: {value.Length} characters vs {max}.", nameof(value));
         }
     }
 

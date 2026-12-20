@@ -160,13 +160,13 @@ public sealed class RegistrySyncJob(
                          .FirstOrDefaultAsync(e => e.Id == sourceEntityId && e.IsActive, ct)
                          .ConfigureAwait(false)
                      ?? throw Unavailable(
-                         $"Сутність джерела {sourceEntityId} не існує або вимкнена: звіряти нічого.",
+                         $"Source entity {sourceEntityId} does not exist or is disabled: nothing to reconcile.",
                          "err.ECR-INT-0503.sourceEntityUnavailable",
                          ("sourceEntityId", sourceEntityId.ToString(CultureInfo.InvariantCulture)));
 
         var registryDefId = entity.RegistryDefId
                             ?? throw new InvalidOperationException(
-                                $"Сутність джерела {sourceEntityId} не прив'язана до довідника: синк довідника їй не належить.");
+                                $"Source entity {sourceEntityId} is not bound to a registry: registry sync does not apply to it.");
 
         // L4-08: синк одного довідника цього з'єднання не виконується двічі одночасно (розклад + ручне
         // «Зібрати»): дві задачі з однаковим GUID у знімку створили б дубль запису й впали б на
@@ -178,13 +178,13 @@ public sealed class RegistrySyncJob(
                              .FirstOrDefaultAsync(s => s.Id == entity.DataSourceId && s.IsActive, ct)
                              .ConfigureAwait(false)
                          ?? throw Unavailable(
-                             $"Джерело {entity.DataSourceId} не існує або вимкнене.",
+                             $"Source {entity.DataSourceId} does not exist or is disabled.",
                              "err.ECR-INT-0503.sourceMissing",
                              ("dataSourceId", entity.DataSourceId.ToString(CultureInfo.InvariantCulture)));
 
         var adapter = sources.FirstOrDefault(s => s.Transport == dataSource.Transport)
                       ?? throw Unavailable(
-                          $"Транспорт {dataSource.Transport} не зареєстровано.",
+                          $"Transport {dataSource.Transport} is not registered.",
                           "err.ECR-INT-0503.transportNotRegistered",
                           ("transport", dataSource.Transport.ToString()));
 
@@ -193,7 +193,7 @@ public sealed class RegistrySyncJob(
                            .Include(d => d.Fields)
                            .FirstOrDefaultAsync(d => d.Id == registryDefId, ct)
                            .ConfigureAwait(false)
-                       ?? throw new InvalidOperationException($"Довідника {registryDefId} не існує.");
+                       ?? throw new InvalidOperationException($"Registry {registryDefId} does not exist.");
 
         var mappings = await MappingsAsync(entity.Id, registry.Fields.ToDictionary(f => f.Id), ct).ConfigureAwait(false);
 
@@ -552,7 +552,7 @@ public sealed class RegistrySyncJob(
                         var definition = await services.GetRequiredService<IRegistryStore>()
                                              .FindDefinitionByIdAsync(context.RegistryDefId, tx)
                                              .ConfigureAwait(false)
-                                         ?? throw new InvalidOperationException($"Довідника {context.RegistryDefId} не існує.");
+                                         ?? throw new InvalidOperationException($"Registry {context.RegistryDefId} does not exist.");
 
                         violations = (await services.GetRequiredService<IRegistryRuleEngine>()
                             .EvaluateAsync(definition, [.. changed], [], businessDate: null, tx)
@@ -660,7 +660,7 @@ public sealed class RegistrySyncJob(
                 ("oldId", relink.OldExternalId),
                 ("newId", relink.NewExternalId)),
             ChangedByUserId: user.UserId
-                             ?? throw new InvalidOperationException("Спроба синку без автора svc-integration."),
+                             ?? throw new InvalidOperationException("Sync attempt without the svc-integration author."),
             CorrelationId: user.CorrelationId);
 
     private static string RelinkJson(ApplyContext context, long entryId, string externalId)
@@ -1272,7 +1272,7 @@ public sealed class RegistrySyncJob(
         RegistrySyncEventKind.Reactivated => CollectionCoverage.RegistryReactivated,
         RegistrySyncEventKind.RuleViolation => CollectionCoverage.RegistryRuleViolation,
         RegistrySyncEventKind.ExternalKeyRelinked => CollectionCoverage.RegistryExternalKeyRelinked,
-        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Невідомий вид події синку."),
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown sync event kind."),
     };
 
     /// <summary>Подія планувальника або виконавця.</summary>
@@ -1376,7 +1376,7 @@ public sealed class RegistrySyncJob(
 
         return await SqlDistributedLock.TryAcquireAsync(connectionString, resource, ct).ConfigureAwait(false)
                ?? throw new JobDeferredException(
-                   TimeSpan.FromSeconds(30), "Синк довідника вже виконується; відкладено на 30 с.", resource);
+                   TimeSpan.FromSeconds(30), "Registry sync is already running; deferred by 30 s.", resource);
     }
 
     /// <summary>

@@ -600,7 +600,7 @@ public sealed partial class FormulaRecalculationJob(
 
         return JsonSerializer.Deserialize<FormulaRecalculationRequest>(json, PayloadOptions)
                ?? throw new InvalidOperationException(
-                   "Завдання перерахунку формул не розбирається: невідома форма payload.");
+                   "Formula recalculation job cannot be parsed: unknown payload shape.");
     }
 }
 

@@ -72,13 +72,13 @@ public sealed class CurrentUser(IHttpContextAccessor accessor) : ICurrentUser
         {
             var context = accessor.HttpContext
                 ?? throw new InvalidOperationException(
-                    "ICurrentUser використано поза запитом: HttpContext немає.");
+                    "ICurrentUser used outside a request: there is no HttpContext.");
 
             return context.Items.TryGetValue(CorrelationIdMiddleware.ItemKey, out var raw) && raw is string id
                 ? id
                 : throw new InvalidOperationException(
-                    "У HttpContext немає CorrelationId. CorrelationIdMiddleware має стояти " +
-                    "ПЕРШИМ у конвеєрі — див. Program.cs.");
+                    "HttpContext has no CorrelationId. CorrelationIdMiddleware must be " +
+                    "FIRST in the pipeline - see Program.cs.");
         }
     }
 

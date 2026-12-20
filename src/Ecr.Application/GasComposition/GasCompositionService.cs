@@ -1021,7 +1021,7 @@ public sealed partial class GasCompositionService(
     public const string SubjectSweepTarget = Calculations.Subjects.CalcSubjectCompositionSweep.Target;
 
     [LoggerMessage(Level = LogLevel.Warning,
-        Message = "Склад газу змінено, але прохід перерахунку розрахунків-суб'єктів не поставлено; його підбере розклад (10 хв).")]
+        Message = "Gas composition changed, but the calculation-subject recalculation pass was not enqueued; the schedule will pick it up (10 min).")]
     private static partial void LogSubjectSweepFailed(ILogger logger, Exception exception);
 
     /// <summary>
@@ -1145,6 +1145,6 @@ public sealed partial class GasCompositionService(
     }
 
     [LoggerMessage(Level = LogLevel.Warning,
-        Message = "Склад газу змінено й закомічено, але перерахунок залежних (довідник {RegistryId}, рік {Year}) не поставлено; перерахуйте вручну.")]
+        Message = "Gas composition changed and committed, but dependent recalculation (registry {RegistryId}, year {Year}) was not enqueued; recalculate manually.")]
     private static partial void LogEnqueueFailed(ILogger logger, Exception exception, int registryId, int year);
 }

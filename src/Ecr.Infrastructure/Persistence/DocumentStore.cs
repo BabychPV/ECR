@@ -1694,7 +1694,7 @@ public sealed class DocumentStore(
     {
         _ = db.Database.CurrentTransaction
             ?? throw new InvalidOperationException(
-                "LockProjectTemplateVersionAsync викликано поза транзакцією: блок рядка проєкту звільнився б одразу.");
+                "LockProjectTemplateVersionAsync called outside a transaction: the project row lock would be released immediately.");
 
         var versions = await db.Database
             .SqlQuery<int>($"""
@@ -1734,7 +1734,7 @@ public sealed class DocumentStore(
     {
         _ = db.Database.CurrentTransaction
             ?? throw new InvalidOperationException(
-                "FindDocumentBlockingSingleTemplateAsync викликано поза транзакцією: замок прапорця шаблону звільнився б одразу.");
+                "FindDocumentBlockingSingleTemplateAsync called outside a transaction: the template flag lock would be released immediately.");
 
         var limits = await db.Database
             .SqlQuery<int?>($"""
@@ -2230,7 +2230,7 @@ public sealed class DocumentStore(
                 .Where(d => sheets.Any(s => s.DocumentId == d.Id))
                 .Where(d => !sheets.Any(s => s.DocumentId == d.Id
                     && !states.Any(a => a.DocumentId == d.Id && a.SheetDefId == PeriodSheetRule.StateOf(s, periodKey) && (a.SheetCopyId == s.Id || (a.SheetCopyId == null && s.CopyOfId == null)) && a.Status == DocumentStatus.Approved))),
-            _ => throw new ArgumentOutOfRangeException(nameof(state), state, "Невідомий стан документа."),
+            _ => throw new ArgumentOutOfRangeException(nameof(state), state, "Unknown document state."),
         };
 
         return filtered.Expand(db);
@@ -2387,7 +2387,7 @@ public sealed class DocumentStore(
             null => documents.Where(Not(rejected)).Where(draftCell).Where(sentCell),
             DocumentStatus.Submitted => documents.Where(Not(rejected)).Where(Not(draftCell)).Where(submittedCell),
             DocumentStatus.Approved => documents.Where(anyCell).Where(Not(notApprovedCell)),
-            _ => throw new ArgumentOutOfRangeException(nameof(state), state, "Невідомий стан документа."),
+            _ => throw new ArgumentOutOfRangeException(nameof(state), state, "Unknown document state."),
         };
 
         return filtered.Expand(db);

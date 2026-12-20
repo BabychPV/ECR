@@ -71,7 +71,7 @@ public sealed class ArchiveJob(
             .AsNoTracking()
             .FirstOrDefaultAsync(p => p.Id == request.ProjectId, ct)
             .ConfigureAwait(false)
-            ?? throw new InvalidOperationException($"Проєкту {request.ProjectId} не існує.");
+            ?? throw new InvalidOperationException($"Project {request.ProjectId} does not exist.");
 
         // ⛔ Фізична архівація йде лише для проєкту, ВЖЕ позначеного
         // заархівованим, і лише після того, як сплив річний грейс (ФВ-1.9).
@@ -86,8 +86,8 @@ public sealed class ArchiveJob(
         if (project.Status != ProjectStatus.Archived)
         {
             throw new InvalidOperationException(
-                $"Проєкт {request.ProjectId} у стані {project.Status}: "
-                + "фізична архівація йде лише для позначеного заархівованим.");
+                $"Project {request.ProjectId} is in state {project.Status}: "
+                + "physical archiving runs only for a project marked as archived.");
         }
 
         // ⛔ ФВ-1.8 / АРХ-1: відлік — від КІНЦЯ РОКУ проєкту (`PeriodEnd`, 31.12)
@@ -104,9 +104,9 @@ public sealed class ArchiveJob(
         if (clock.UtcNow < window.EndsAtUtc)
         {
             throw new InvalidOperationException(
-                $"Річний грейс проєкту {request.ProjectId} триває до {window.LastDay:yyyy-MM-dd} включно "
-                + $"(кінець року {project.PeriodEnd:yyyy-MM-dd} + {resolved.OffsetDays} дн.): "
-                + "архівація передчасна.");
+                $"Yearly grace of project {request.ProjectId} lasts until {window.LastDay:yyyy-MM-dd} inclusive "
+                + $"(year end {project.PeriodEnd:yyyy-MM-dd} + {resolved.OffsetDays} days): "
+                + "archiving is premature.");
         }
 
         var range = ArchiveRange.ForYear(request.Year, project.PeriodKind);
@@ -247,7 +247,7 @@ public static class ArchiveRange
             // для нього рахується з календаря проєкту, а не з гранулярності.
             // Мовчазна дванадцятка тут була б здогадкою про чужі дані.
             _ => throw new ArgumentOutOfRangeException(
-                nameof(kind), kind, "Число періодів року невідоме для цієї гранулярності."),
+                nameof(kind), kind, "The number of periods in a year is unknown for this granularity."),
         };
 
     /// <summary>Діапазон ключів року.</summary>
@@ -282,6 +282,6 @@ public sealed record ArchiveRequest(int ProjectId, int Year)
 
         return System.Text.Json.JsonSerializer.Deserialize<ArchiveRequest>(json, Options)
                ?? throw new InvalidOperationException(
-                   "Завдання архівації не розбирається: невідома форма payload.");
+                   "Archive job cannot be parsed: unknown payload shape.");
     }
 }

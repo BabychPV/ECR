@@ -158,7 +158,7 @@ public sealed partial class DependencyGraphProvider(
         });
     }
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Фонова перебудова графа залежностей не вдалась ({ExceptionType}); віддається попередній граф, наступний виклик пробує знову.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Background dependency graph rebuild failed ({ExceptionType}); the previous graph is served, the next call retries.")]
     private static partial void LogRefreshFailed(ILogger logger, string exceptionType);
     /// <summary>Ревізія графа: повна (ключ графа) і структурна — без документів і періодів (<see cref="ReadAsync"/>).</summary>
     private sealed record GraphRevision(string Full, string Structure);

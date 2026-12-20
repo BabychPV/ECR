@@ -84,7 +84,7 @@ public sealed class PermitDataMonthsReader(EcrDbContext db) : IPermitDataMonthsR
         if (pairs.Count > MaxPairs)
         {
             throw new InvalidOperationException(
-                $"Документ {documentId}: понад {MaxPairs} пар (період, колонка) з даними — межу перевищено.");
+                $"Document {documentId}: more than {MaxPairs} (period, column) pairs with data - the limit is exceeded.");
         }
 
         return pairs;

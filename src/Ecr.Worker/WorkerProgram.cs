@@ -305,7 +305,7 @@ internal static partial class WorkerProgram
     private static ChildCommand SelfAsChild(IReadOnlyList<string> extra)
     {
         var path = Environment.ProcessPath
-            ?? throw new InvalidOperationException("Шлях до власного exe невідомий — дочірній воркер не запустити.");
+            ?? throw new InvalidOperationException("Path to the own exe is unknown - the child worker cannot be started.");
         var arguments = new List<string>();
         if (string.Equals(Path.GetFileNameWithoutExtension(path), "dotnet", StringComparison.OrdinalIgnoreCase))
         {
@@ -320,7 +320,7 @@ internal static partial class WorkerProgram
     [LoggerMessage(Level = LogLevel.Critical, Message = "{Message}")]
     private static partial void LogFatal(ILogger logger, string message);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Конфігурація: {Warning}")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Configuration: {Warning}")]
     private static partial void LogConfigurationWarning(ILogger logger, string warning);
 
     /// <summary>Хост наглядача: пул живе, доки живе служба.</summary>

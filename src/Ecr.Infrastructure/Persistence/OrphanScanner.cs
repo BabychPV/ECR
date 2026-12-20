@@ -550,9 +550,9 @@ public sealed class OrphanScanner : IOrphanScanner
                 if (cells.Count > ceiling)
                 {
                     throw new InvalidOperationException(
-                        $"Період {periodKey}: {rowIds.Length} рядк(ів) дали понад {ceiling} посилань "
-                        + $"на довідник, тобто більше за {MaxRowReferences} на рядок — "
-                        + "добір не може гарантувати повний набір посилань рядка.");
+                        $"Period {periodKey}: {rowIds.Length} row(s) produced more than {ceiling} references "
+                        + $"to the registry, i.e. more than {MaxRowReferences} per row - "
+                        + "the selection cannot guarantee the full set of row references.");
                 }
 
                 foreach (var cell in cells)
@@ -594,8 +594,8 @@ public sealed class OrphanScanner : IOrphanScanner
         return kept.Count > 0
             ? kept
             : throw new InvalidOperationException(
-                $"Рядок ({tail.PeriodKeyValue}, {tail.RowId}) має більше посилань на довідник, "
-                + "ніж уміщає одне читання сканера: пачка не може просунутися.");
+                $"Row ({tail.PeriodKeyValue}, {tail.RowId}) has more registry references "
+                + "than one scanner read can hold: the batch cannot advance.");
     }
 
     /// <summary>

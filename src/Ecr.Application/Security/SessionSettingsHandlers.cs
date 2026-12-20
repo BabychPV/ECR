@@ -148,7 +148,7 @@ public static partial class SessionSettings
     }
 
     [LoggerMessage(Level = LogLevel.Warning,
-        Message = "Налаштування {Key} = «{Raw}» відкинуто ({Problem}); діє {Effective}.")]
+        Message = "Setting {Key} = '{Raw}' rejected ({Problem}); {Effective} is in effect.")]
     private static partial void LogRejected(ILogger logger, string key, string raw, string problem, int effective);
 
     /// <summary>Ключ відмови «строк зберігання технічних журналів (спроб входу) поза межами».</summary>

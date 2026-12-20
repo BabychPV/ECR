@@ -45,10 +45,10 @@ public sealed partial class CalcSubjectViewRefresh(ICalcSubjectViewGenerator gen
     }
 
     [LoggerMessage(Level = LogLevel.Warning,
-        Message = "Вʼюха потоку rpt.{ViewName}: {Action} — {Reason}. Повтор — збереження потоку, старт застосунку чи EXEC rpt.usp_GenerateCalcSubjectViews.")]
+        Message = "Stream view rpt.{ViewName}: {Action} - {Reason}. Retry by saving the stream, starting the application or EXEC rpt.usp_GenerateCalcSubjectViews.")]
     private static partial void LogNotCurrent(ILogger logger, string viewName, string action, string? reason);
 
     [LoggerMessage(Level = LogLevel.Warning,
-        Message = "Вʼюхи потоків rpt.cs_* (потік {CalcSubjectId}) не перегенеровано. Повтор — збереження потоку, старт застосунку чи EXEC rpt.usp_GenerateCalcSubjectViews.")]
+        Message = "Stream views rpt.cs_* (stream {CalcSubjectId}) not regenerated. Retry by saving the stream, starting the application or EXEC rpt.usp_GenerateCalcSubjectViews.")]
     private static partial void LogFailed(ILogger logger, int? calcSubjectId, Exception error);
 }

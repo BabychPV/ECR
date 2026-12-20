@@ -76,7 +76,7 @@ public sealed partial class StaleMapWarmService(
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Прогрів карти застарілості: збій проходу ({ExceptionType}).")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Stale map warmup: pass failed ({ExceptionType}).")]
     private static partial void LogPassFailed(ILogger logger, string exceptionType);
 
     private async Task RunAsync(CancellationToken ct)

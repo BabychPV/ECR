@@ -151,7 +151,7 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
         var run = await db.CollectionRuns
             .FirstOrDefaultAsync(r => r.Id == collectionRunId, ct)
             .ConfigureAwait(false)
-            ?? throw new InvalidOperationException($"Прогону збору {collectionRunId} не існує.");
+            ?? throw new InvalidOperationException($"Collection run {collectionRunId} does not exist.");
 
         // ⚠ Відмова джерела — теж ЗАВЕРШЕННЯ, зі статусом і кодом. Прогін, що
         // лишився «Running» назавжди, виглядає як довгий: його чекають замість
@@ -519,7 +519,7 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
 
         if (!CollectionCoverage.KnownStatuses.Contains(status, StringComparer.Ordinal))
         {
-            throw new ArgumentException($"Статус «{status}» не з CollectionCoverage.KnownStatuses.", nameof(status));
+            throw new ArgumentException($"Status '{status}' is not from CollectionCoverage.KnownStatuses.", nameof(status));
         }
 
         var key = CoverageEventKey(sourceEntityId, sourcePath, fromUtc, toUtc, status, errorCode);

@@ -119,7 +119,7 @@ public sealed partial class CalculationResultStore(
             .AsNoTracking()
             .FirstOrDefaultAsync(r => r.Id == calculationRunId, ct)
             .ConfigureAwait(false)
-            ?? throw new InvalidOperationException($"Прогону {calculationRunId} не існує.");
+            ?? throw new InvalidOperationException($"Run {calculationRunId} does not exist.");
 
         var nextId = await ReserveResultIdRangeAsync(values.Count, ct).ConfigureAwait(false);
 
@@ -211,7 +211,7 @@ public sealed partial class CalculationResultStore(
             .AsNoTracking()
             .FirstOrDefaultAsync(r => r.Id == calculationRunId, ct)
             .ConfigureAwait(false)
-            ?? throw new InvalidOperationException($"Прогону {calculationRunId} не існує.");
+            ?? throw new InvalidOperationException($"Run {calculationRunId} does not exist.");
 
         var periodKey = run.PeriodKey ?? 0;
 
@@ -416,7 +416,7 @@ public sealed partial class CalculationResultStore(
         var run = await db.CalculationRuns
             .FirstOrDefaultAsync(r => r.Id == calculationRunId, ct)
             .ConfigureAwait(false)
-            ?? throw new InvalidOperationException($"Прогону {calculationRunId} не існує.");
+            ?? throw new InvalidOperationException($"Run {calculationRunId} does not exist.");
 
         // ⛔ D-560: статус — З БАЗИ і під UPDLOCK до коміту перемикання. Відстежуваний екземпляр задачі може пам'ятати
         // `Running`, а `AbandonedWorkSweeper` уже закрив прогін як `Failed` (живий довгий прогін), і прибирання могло
@@ -432,8 +432,8 @@ public sealed partial class CalculationResultStore(
             && !string.Equals(storedStatus, CalculationRun.CurrentStatus, StringComparison.Ordinal))
         {
             throw new InvalidOperationException(
-                $"Прогін {calculationRunId} уже не виконується (стан «{storedStatus ?? "немає"}»): його закрито як покинутий "
-                + "або прибрано. Актуальним він не стане; попередній результат лишається актуальним.");
+                $"Run {calculationRunId} is no longer running (state '{storedStatus ?? "none"}'): it was closed as abandoned "
+                + "or removed. It will not become current; the previous result stays current.");
         }
 
         // Новий актуальний прогін змінює "застарілість результатів" (кеш лічильників скидається після коміту).
@@ -615,7 +615,7 @@ public sealed partial class CalculationResultStore(
         var run = await db.CalculationRuns
             .FirstOrDefaultAsync(r => r.Id == calculationRunId, ct)
             .ConfigureAwait(false)
-            ?? throw new InvalidOperationException($"Прогону {calculationRunId} не існує.");
+            ?? throw new InvalidOperationException($"Run {calculationRunId} does not exist.");
 
         var periodKey = run.PeriodKey ?? 0;
         var methodologies = methodologyIds.ToList();
@@ -771,8 +771,8 @@ public sealed partial class CalculationResultStore(
         }
 
         throw new InvalidOperationException(
-            $"Актуальні прогони документа {documentId} за період {periodKey} змінюються швидше, ніж їх вдається "
-            + "заблокувати для переносу; прогін завершиться з помилкою, попередній лишиться актуальним.");
+            $"Current runs of document {documentId} for period {periodKey} change faster than they can be "
+            + "locked for transfer; the run will end with an error, the previous one stays current.");
     }
 
     /// <summary>Стеля результатів, що переносяться (<c>CarryOver</c>), на один документ і період; понад неї — відмова.</summary>

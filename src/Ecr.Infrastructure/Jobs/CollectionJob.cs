@@ -701,7 +701,7 @@ public sealed record CollectionJobRequest(
 
         var request = System.Text.Json.JsonSerializer.Deserialize<CollectionJobRequest>(json, Options)
                       ?? throw new InvalidOperationException(
-                          "Завдання збору не розбирається: невідома форма payload.");
+                          "Collection job cannot be parsed: unknown payload shape.");
 
         // ⛔ Нульова сутність — не «збирати все». Задача без адресата мовчки
         // не збирала б нічого, і побачити це можна було б лише за порожнім
@@ -709,7 +709,7 @@ public sealed record CollectionJobRequest(
         if (request.SourceEntityId <= 0)
         {
             throw new InvalidOperationException(
-                "Завдання збору не називає сутності джерела: збирати нічого.");
+                "Collection job names no source entity: nothing to collect.");
         }
 
         return request;

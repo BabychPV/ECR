@@ -124,7 +124,7 @@ internal sealed class CalculationConsistencyChecks(
         IssueWithoutRunRule => [RunEntity],
         OutputWithoutBindingRule => [OutputEntity],
         BindingDeadColumnRule => [BindingEntity],
-        _ => throw new ArgumentOutOfRangeException(nameof(ruleCode), ruleCode, "Невідоме правило розрахунку."),
+        _ => throw new ArgumentOutOfRangeException(nameof(ruleCode), ruleCode, "Unknown calculation rule."),
     };
 
     /// <summary>Усі правила по черзі; кожне — зі своїм часом.</summary>

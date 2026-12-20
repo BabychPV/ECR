@@ -130,7 +130,7 @@ public sealed class SourceDeletionPlan
 
             if (!stack.Add(table))
             {
-                throw new InvalidOperationException($"План стирання: цикл через {table}.");
+                throw new InvalidOperationException($"Deletion plan: cycle through {table}.");
             }
 
             var parts = edges
@@ -175,7 +175,7 @@ public sealed class SourceDeletionPlan
 
             if (!visiting.Add(table))
             {
-                throw new InvalidOperationException($"План стирання: цикл між таблицями через {table}.");
+                throw new InvalidOperationException($"Deletion plan: cycle between tables through {table}.");
             }
 
             foreach (var e in edges.Where(e => e.Principal == table && e.Dependent != table && covered.Contains(e.Dependent)))

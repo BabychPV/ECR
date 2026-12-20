@@ -237,10 +237,10 @@ public sealed partial class MethodologyReadFieldsBackfill(EcrDbContext db, ILogg
     }
 
     [LoggerMessage(Level = LogLevel.Warning,
-        Message = "D-568: дозаписано поля читання скриптів для {Versions} опублікованих версій; не скомпілювались (читачі всього) {Unknown}.")]
+        Message = "D-568: script read fields backfilled for {Versions} published versions; not compiled (readers of everything) {Unknown}.")]
     private static partial void LogBackfilled(ILogger logger, int versions, int unknown);
 
     [LoggerMessage(Level = LogLevel.Warning,
-        Message = "D-568: дозапис полів читання скриптів не вдався ({Kind}: {Error}) — версії без запису лишаються читачами всього, наступний старт повторить.")]
+        Message = "D-568: script read fields backfill failed ({Kind}: {Error}) - versions without a record remain readers of everything, the next startup retries.")]
     private static partial void LogFailed(ILogger logger, string kind, string error);
 }

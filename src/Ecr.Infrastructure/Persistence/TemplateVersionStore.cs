@@ -86,7 +86,7 @@ public sealed partial class TemplateVersionStore(EcrDbContext db, IMetadataCache
     {
         var tx = db.Database.CurrentTransaction
             ?? throw new InvalidOperationException(
-                "LockVersionForUpdateAsync викликано поза транзакцією: блок рядка версії звільнився б одразу.");
+                "LockVersionForUpdateAsync called outside a transaction: the version row lock would be released immediately.");
 
         var connection = (SqlConnection)db.Database.GetDbConnection();
         if (connection.State != System.Data.ConnectionState.Open)
@@ -1319,7 +1319,7 @@ public sealed partial class TemplateVersionStore(EcrDbContext db, IMetadataCache
     {
         _ = db.Database.CurrentTransaction
             ?? throw new InvalidOperationException(
-                "FindDuplicateDocumentsAsync викликано поза транзакцією: замок прапорця шаблону звільнився б одразу.");
+                "FindDuplicateDocumentsAsync called outside a transaction: the template flag lock would be released immediately.");
 
         // ⚠ READCOMMITTEDLOCK: під RCSI звичайне читання бачило б знімок до створення, що саме комітиться.
         // Шаблон документа — його власний TemplateId (створення ставить завжди, решту доповнює 99-epilogue; версію

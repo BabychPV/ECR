@@ -348,13 +348,13 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
             const string Anchor = "ORDER BY q.AvailableAt, q.EnqueueSeq, q.JobId)";
             if (!sql.Contains(Anchor, StringComparison.Ordinal))
             {
-                throw new InvalidOperationException("Claim черги: немає якоря ORDER BY для умов виключення документа й межі дітей.");
+                throw new InvalidOperationException("Queue claim: no ORDER BY anchor for the document exclusion and child limit conditions.");
             }
 
             sql = sql.Replace(Anchor, extra.Trim() + "\n    " + Anchor, StringComparison.Ordinal);
             if (sql.Contains(Anchor + "\n" + Anchor, StringComparison.Ordinal))
             {
-                throw new InvalidOperationException("Claim черги: якір ORDER BY повторився.");
+                throw new InvalidOperationException("Queue claim: the ORDER BY anchor repeated.");
             }
         }
 
@@ -680,7 +680,7 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
         if (delay < TimeSpan.Zero || delay > JobQueueLimits.MaxDelay)
         {
             throw new ArgumentOutOfRangeException(
-                paramName, delay, $"Затримка задачі — від 0 до JobQueueLimits.MaxDelay ({JobQueueLimits.MaxDelay.TotalDays:0} діб).");
+                paramName, delay, $"Job delay must be from 0 to JobQueueLimits.MaxDelay ({JobQueueLimits.MaxDelay.TotalDays:0} days).");
         }
 
         return (long)delay.TotalMilliseconds;
@@ -819,7 +819,7 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
         if (EnqueueSql.Split(Marker).Length != 2 || EnqueueSql.Split(Result).Length != 2)
         {
             // ⛔ Текст постановки змінили — гучна відмова, а не пакет, що тихо розійшовся з поштучним.
-            throw new InvalidOperationException("Пакет постановки: у EnqueueSql немає рівно одного маркера й одного SELECT результату.");
+            throw new InvalidOperationException("Enqueue batch: EnqueueSql does not have exactly one marker and one result SELECT.");
         }
 
         var body = EnqueueSql
@@ -886,7 +886,7 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
 
         if (!JobLanes.IsKnown(request.Lane))
         {
-            throw new ArgumentException($"Невідомий лейн «{request.Lane}»: лише JobLanes.All.", nameof(request));
+            throw new ArgumentException($"Unknown lane '{request.Lane}': only JobLanes.All.", nameof(request));
         }
 
         // Сторож розміру: payload черги ≤ 1 МБ (D-208) — більше не є «аргументами задачі».
@@ -1028,7 +1028,7 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
 
         if (lanes.Count == 0 || lanes.Any(l => !JobLanes.IsKnown(l)))
         {
-            throw new ArgumentException("Лейни claim — лише з JobLanes.All, щонайменше один.", nameof(lanes));
+            throw new ArgumentException("Claim lanes must come from JobLanes.All, at least one.", nameof(lanes));
         }
 
         await EnsureRcsiAsync(ct).ConfigureAwait(false);
@@ -1276,7 +1276,7 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
 
         if (db.Database.CurrentTransaction is null)
         {
-            throw new InvalidOperationException("FenceAsync має сенс лише у відкритій транзакції EcrDbContext.");
+            throw new InvalidOperationException("FenceAsync only makes sense in an open EcrDbContext transaction.");
         }
 
         return OwnedActionAsync("UPDATE itg.JobProgress SET ClaimToken = ClaimToken", claim, null, ct);
@@ -2062,7 +2062,7 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
 
         if (recordRun && parked == ParkedOutcome.None)
         {
-            throw new InvalidOperationException("Історія запусків пишеться лише в транзакційному пакеті (parked ≠ None).");
+            throw new InvalidOperationException("Run history is written only in a transactional batch (parked != None).");
         }
 
         if (parked == ParkedOutcome.None)
@@ -2238,10 +2238,10 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
         if (!on)
         {
             throw new InvalidOperationException(
-                $"Черга задач не захоплює задачі: у базі «{database}» вимкнено READ_COMMITTED_SNAPSHOT (RCSI). " +
-                "Claim читає Running тієї ж цілі без READPAST і без RCSI блокується на чужих орендах — " +
-                "хости виконували б задачі по черзі. Увімкніть RCSI скриптом " +
-                "src/Ecr.Infrastructure/Persistence/Sql/06-rcsi.sql (у вікні обслуговування: обриває сеанси).");
+                $"The job queue does not claim jobs: READ_COMMITTED_SNAPSHOT (RCSI) is off in database '{database}'. " +
+                "Claim reads Running rows of the same target without READPAST and without RCSI blocks on foreign leases - " +
+                "hosts would run jobs one by one. Enable RCSI with the script " +
+                "src/Ecr.Infrastructure/Persistence/Sql/06-rcsi.sql (in a maintenance window: it drops sessions).");
         }
 
         RcsiConfirmed.TryAdd(key, 0);

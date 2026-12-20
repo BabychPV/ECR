@@ -45,7 +45,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { error: u
    * `api/client.ts` поза межами цієї підзадачі.
    */
   override componentDidCatch(error: unknown, info: ErrorInfo): void {
-    console.error('Помилка рендера перехоплена межею застосунку.', error, info.componentStack);
+    console.error('Render error caught by the application boundary.', error, info.componentStack);
   }
 
   override render(): ReactNode {

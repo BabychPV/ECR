@@ -29,7 +29,7 @@ internal sealed class NoRequestCurrentUser : ICurrentUser
 
     /// <inheritdoc />
     public string CorrelationId => throw new InvalidOperationException(
-        "ICurrentUser використано поза запитом у воркері: кореляцію задачі дає її JobActor.");
+        "ICurrentUser used outside a request in the worker: the job correlation comes from its JobActor.");
 
     /// <inheritdoc />
     public string Language => FallbackLanguage;

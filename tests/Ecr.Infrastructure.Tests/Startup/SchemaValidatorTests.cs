@@ -479,7 +479,7 @@ public sealed class SchemaValidatorTests(SqlServerFixture sql)
             () => SchemaValidator.AcquireMigrationLockAsync(waiter, 300, CancellationToken.None));
 
         Assert.Contains("Ecr.Migrate", error.Message, StringComparison.Ordinal);
-        Assert.Contains("блокування міграції", error.Message, StringComparison.Ordinal);
+        Assert.Contains("migration lock", error.Message, StringComparison.Ordinal);
 
         // Вільне блокування беруть без відмови (контроль: тест не доводить «завжди кидає»).
         await using var release = holder.CreateCommand();

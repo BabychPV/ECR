@@ -222,9 +222,9 @@ public sealed class DocumentOpenWarmerTests : IDisposable
 
         await warmer.WarmAsync(CancellationToken.None);
 
-        Assert.Contains(log.Lines, l => l.Contains("старт", StringComparison.Ordinal) && l.Contains('2'));
-        Assert.Contains(log.Lines, l => l.Contains("крок a", StringComparison.Ordinal));
-        Assert.Contains(log.Lines, l => l.Contains("крок b", StringComparison.Ordinal));
+        Assert.Contains(log.Lines, l => l.Contains("start", StringComparison.Ordinal) && l.Contains('2'));
+        Assert.Contains(log.Lines, l => l.Contains("step a", StringComparison.Ordinal));
+        Assert.Contains(log.Lines, l => l.Contains("step b", StringComparison.Ordinal));
     }
 
     /// <summary>

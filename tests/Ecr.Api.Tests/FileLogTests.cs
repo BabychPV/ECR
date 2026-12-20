@@ -149,7 +149,7 @@ public sealed class FileLogTests(SqlServerFixture sql)
             var status = host.Services.GetRequiredService<FileLogStatus>();
             Assert.Null(status.Directory);
             Assert.Contains(app.ServerLog, l =>
-                l.Contains("Файловий журнал вимкнено", StringComparison.Ordinal)
+                l.Contains("File log disabled", StringComparison.Ordinal)
                 && l.Contains(blocker, StringComparison.Ordinal));
         }
         finally

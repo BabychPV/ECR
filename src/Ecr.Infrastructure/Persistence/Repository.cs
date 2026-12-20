@@ -109,8 +109,8 @@ public sealed class Repository<T, TId>(EcrDbContext db) : IRepository<T, TId>
         if (!NotFoundTexts.TryGetValue(typeof(T), out var text))
         {
             throw new InvalidOperationException(
-                $"Для {typeof(T).Name} немає коду «не знайдено» в каталозі. "
-                + "Додайте код у 02-contracts.md §7 або використайте спеціалізований порт.");
+                $"There is no 'not found' code for {typeof(T).Name} in the catalog. "
+                + "Add the code to 02-contracts.md section 7 or use a specialized port.");
         }
 
         // ⚠ Ідентифікатор іде в `Details` РЯДКОМ: `ResolveGenericMessageAsync`

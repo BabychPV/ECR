@@ -66,7 +66,7 @@ public sealed partial class MigratingProjectsRefresher(
     /// <summary>Період оновлення.</summary>
     public static readonly TimeSpan Interval = TimeSpan.FromSeconds(2);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Не вдалося оновити набір проєктів у процесі переносу версії.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Could not refresh the project set during version migration.")]
     private static partial void LogRefreshFailed(ILogger logger, Exception exception);
 
     /// <inheritdoc />

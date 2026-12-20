@@ -133,8 +133,8 @@ public static class NightlyCatchUp
         if (failures is not null)
         {
             throw new InvalidOperationException(
-                $"Не поставлено: {string.Join("; ", failures)}. "
-                + $"Поставлено: {(enqueued.Count > 0 ? string.Join(", ", enqueued) : "нічого")}.");
+                $"Not enqueued: {string.Join("; ", failures)}. "
+                + $"Enqueued: {(enqueued.Count > 0 ? string.Join(", ", enqueued) : "nothing")}.");
         }
 
         return missed;
@@ -167,7 +167,7 @@ public static class NightlyCatchUp
                 => scheduler.EnqueueCoalescedAsync<Infrastructure.Jobs.DatasetRangeCheckJob>(key, null, ct),
             _ when code == Infrastructure.Jobs.ConsistencyCheckJob.Code
                 => scheduler.EnqueueCoalescedAsync<Infrastructure.Jobs.ConsistencyCheckJob>(key, null, ct),
-            _ => throw new InvalidOperationException($"Нічна задача без постановки наздоганяння: {code}."),
+            _ => throw new InvalidOperationException($"Nightly job without a catch-up enqueue: {code}."),
         };
     }
 }

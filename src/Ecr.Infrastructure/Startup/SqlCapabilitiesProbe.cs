@@ -74,7 +74,7 @@ public sealed class SqlCapabilitiesProbe : ISqlCapabilities
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
         if (!await reader.ReadAsync(ct).ConfigureAwait(false))
         {
-            throw new InvalidOperationException("Не вдалося прочитати властивості сервера.");
+            throw new InvalidOperationException("Could not read server properties.");
         }
 
         EditionName = reader.IsDBNull(0) ? string.Empty : reader.GetString(0);

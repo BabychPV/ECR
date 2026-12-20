@@ -178,20 +178,20 @@ public sealed partial class MethodologyArgumentsBackfill(EcrDbContext db, ILogge
     }
 
     [LoggerMessage(Level = LogLevel.Warning,
-        Message = "Похідні аргументи: {Version} — переписано формул {Formulas}, маркерів «?» перенесено у вирази {Markers} "
-            + "(у {MarkedFormulas} формулах); маркер зник (ім'я не вживає жодна формула версії): [{DroppedOptional}]; "
-            + "прибрано невжиті елементи списку: [{DroppedDeclared}].")]
+        Message = "Derived arguments: {Version} - formulas rewritten {Formulas}, '?' markers moved into expressions {Markers} "
+            + "(in {MarkedFormulas} formulas); marker dropped (no formula of the version uses the name): [{DroppedOptional}]; "
+            + "unused list items removed: [{DroppedDeclared}].")]
     private static partial void LogVersion(
         ILogger logger, string version, int formulas, int markers, int markedFormulas, string droppedOptional, string droppedDeclared);
 
     [LoggerMessage(Level = LogLevel.Critical,
-        Message = "Похідні аргументи: {Version} ПРОПУЩЕНО — формула {Formula} з маркерами довша за {Max} символів; "
-            + "список лишається старим, рантайм його читає як і раніше. Скоротіть вираз і перезапустіть.")]
+        Message = "Derived arguments: {Version} SKIPPED - formula {Formula} with markers is longer than {Max} characters; "
+            + "the list stays old, the runtime reads it as before. Shorten the expression and restart.")]
     private static partial void LogSkipped(ILogger logger, string version, string formula, int max);
 
     [LoggerMessage(Level = LogLevel.Warning,
-        Message = "Похідні аргументи: вирівняно версій {Versions}, формул {Formulas}, маркерів перенесено {Markers}, "
-            + "маркерів зникло {DroppedOptional}, невжитих елементів прибрано {DroppedDeclared}.")]
+        Message = "Derived arguments: versions aligned {Versions}, formulas {Formulas}, markers moved {Markers}, "
+            + "markers dropped {DroppedOptional}, unused items removed {DroppedDeclared}.")]
     private static partial void LogTotal(
         ILogger logger, int versions, int formulas, int markers, int droppedOptional, int droppedDeclared);
 }

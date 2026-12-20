@@ -120,8 +120,8 @@ public sealed class CalculationOrchestrator(
         if (registries.RegistryAsOfUtc != registryAsOfUtc)
         {
             throw new ArgumentException(
-                $"Прогін {calculationRunId} уже читає довідники станом на "
-                + $"{registries.RegistryAsOfUtc:O}, а не на {registryAsOfUtc:O}.",
+                $"Run {calculationRunId} already reads registries as of "
+                + $"{registries.RegistryAsOfUtc:O}, not {registryAsOfUtc:O}.",
                 nameof(registryAsOfUtc));
         }
 

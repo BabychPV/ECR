@@ -152,11 +152,11 @@ public static class RecalculationDocumentLock
         if (db.Database.CurrentTransaction is not null || System.Transactions.Transaction.Current is not null)
         {
             throw new InvalidOperationException(
-                "Лок перерахунку документа береться лише поза транзакцією: усередині вона могла б тримати блокування, яких чекає власник лока.");
+                "The document recalculation lock is taken only outside a transaction: inside one it could hold locks that the lock owner waits for.");
         }
 
         var connectionString = db.Database.GetConnectionString()
-            ?? throw new InvalidOperationException("Немає рядка з'єднання для лока документа.");
+            ?? throw new InvalidOperationException("No connection string for the document lock.");
 
         AcquireObserver.Value?.Invoke(documentId);
 
@@ -282,7 +282,7 @@ public sealed class JobDeferredException(TimeSpan delay, string message, string?
 /// <param name="delay">Відкласти наступний крок (поступитися задачам документа, що чекають).</param>
 /// <param name="settleThrough">Останній зроблений період: запарковані задачею до нього включно — зроблено.</param>
 public sealed class JobContinuedException(string payloadJson, TimeSpan delay, int settleThrough)
-    : Exception("Крок задачі зроблено; задача продовжується наступним кроком.")
+    : Exception("Job step done; the job continues with the next step.")
 {
     /// <summary>Тіло наступного кроку.</summary>
     public string PayloadJson { get; } = payloadJson;

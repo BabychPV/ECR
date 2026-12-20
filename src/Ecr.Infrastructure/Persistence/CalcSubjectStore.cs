@@ -316,7 +316,7 @@ public sealed class CalcSubjectStore(
     {
         _ = db.Database.CurrentTransaction
             ?? throw new InvalidOperationException(
-                "ReopenPeriodAsync викликано поза транзакцією: блок рядка періоду звільнився б одразу.");
+                "ReopenPeriodAsync called outside a transaction: the period row lock would be released immediately.");
 
         // Той самий блок, що в погодженні й записі прогону: повернення серіалізується з ними на рядку періоду.
         var period = await db.CalcSubjectPeriods
@@ -387,7 +387,7 @@ public sealed class CalcSubjectStore(
     {
         _ = db.Database.CurrentTransaction
             ?? throw new InvalidOperationException(
-                "LockApprovedPeriodsOfYearAsync викликано поза транзакцією: блок періодів року звільнився б одразу.");
+                "LockApprovedPeriodsOfYearAsync called outside a transaction: the year periods lock would be released immediately.");
 
         // Блок діапазону місяців року до кінця транзакції: погодження місяця (UPDLOCK рядка періоду) чекає на нього.
         var (from, to) = (year * 100, (year * 100) + 99);
@@ -406,7 +406,7 @@ public sealed class CalcSubjectStore(
     public async Task<int?> SetSourceYearAsync(int subjectId, short year, int projectId, CancellationToken ct)
     {
         _ = db.Database.CurrentTransaction
-            ?? throw new InvalidOperationException("SetSourceYearAsync викликано поза транзакцією.");
+            ?? throw new InvalidOperationException("SetSourceYearAsync called outside a transaction.");
 
         var before = await db.CalcSubjectSourceProjects.AsNoTracking()
             .Where(x => x.CalcSubjectId == subjectId && x.Year == year)
@@ -443,7 +443,7 @@ public sealed class CalcSubjectStore(
     public async Task<int?> RemoveSourceYearAsync(int subjectId, short year, CancellationToken ct)
     {
         _ = db.Database.CurrentTransaction
-            ?? throw new InvalidOperationException("RemoveSourceYearAsync викликано поза транзакцією.");
+            ?? throw new InvalidOperationException("RemoveSourceYearAsync called outside a transaction.");
 
         var before = await db.CalcSubjectSourceProjects.AsNoTracking()
             .Where(x => x.CalcSubjectId == subjectId && x.Year == year)

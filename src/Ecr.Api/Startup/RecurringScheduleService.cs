@@ -885,7 +885,7 @@ public sealed partial class RecurringScheduleService(
         try
         {
             var connectionString = provider.GetRequiredService<EcrDbContext>().Database.GetConnectionString()
-                ?? throw new InvalidOperationException("У контексту немає рядка підключення.");
+                ?? throw new InvalidOperationException("The context has no connection string.");
 
             await using var distributedLock = await Infrastructure.Jobs.SqlDistributedLock
                 .TryAcquireAsync(

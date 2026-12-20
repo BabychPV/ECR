@@ -80,17 +80,17 @@ public sealed partial class ProjectAutoArchiveJob(
         if (summary.Errors.Count > 0)
         {
             throw new AggregateException(
-                $"Автоматична позначка архіву: збій на {summary.Errors.Count} проєктах.", summary.Errors.Select(e => e.Error));
+                $"Automatic archive marking: failure on {summary.Errors.Count} projects.", summary.Errors.Select(e => e.Error));
         }
     }
 
     private static string Shorten(string message)
         => message.Length <= MaintenanceRunFailure.MaxErrorLength ? message : message[..MaintenanceRunFailure.MaxErrorLength];
 
-    [LoggerMessage(Level = LogLevel.Debug, Message = "ProjectAutoArchiveJob: проєкт {ProjectCode} ({ProjectId}) не готовий: {Blockers}.")]
+    [LoggerMessage(Level = LogLevel.Debug, Message = "ProjectAutoArchiveJob: project {ProjectCode} ({ProjectId}) is not ready: {Blockers}.")]
     private static partial void LogNotReady(ILogger logger, string projectCode, int projectId, IReadOnlyList<ArchiveBlocker> blockers);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "ProjectAutoArchiveJob: проєкт {ProjectId} — збій позначки архіву.")]
+    [LoggerMessage(Level = LogLevel.Error, Message = "ProjectAutoArchiveJob: project {ProjectId} - archive mark failure.")]
     private static partial void LogProjectFailed(ILogger logger, int projectId, Exception exception);
 
     private sealed record Details(IReadOnlyList<Item> Archived, IReadOnlyList<Failure> Errors);

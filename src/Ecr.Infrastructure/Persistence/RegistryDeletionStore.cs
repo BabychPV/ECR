@@ -24,7 +24,7 @@ public sealed class RegistryBindingLock(EcrDbContext db) : IRegistryBindingLock
     {
         if (db.Database.CurrentTransaction is null)
         {
-            throw new InvalidOperationException("Замок прив'язки довідника береться лише у відкритій транзакції запису.");
+            throw new InvalidOperationException("The registry binding lock is taken only in an open write transaction.");
         }
 
         await db.Database.ExecuteSqlAsync($"""
@@ -356,7 +356,7 @@ public sealed class RegistryDeletionStore(EcrDbContext db) : IRegistryDeletionSt
         if (missing.Count > 0)
         {
             // ⛔ Fail closed: не видно каталогу (права, інша схема) — це не «посилань немає».
-            throw new InvalidOperationException("Каталог бази не показує стовпці-посилання: " + string.Join(", ", missing));
+            throw new InvalidOperationException("The database catalog does not show reference columns: " + string.Join(", ", missing));
         }
 
         // Один стовпець може прийти двічі (ключ + ім'я) з різною ціллю: ціль ключа точніша.

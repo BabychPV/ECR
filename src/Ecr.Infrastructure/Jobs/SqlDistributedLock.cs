@@ -104,7 +104,7 @@ public sealed class SqlDistributedLock : IAsyncDisposable
                 await using var reader = await acquire.ExecuteReaderAsync(ct).ConfigureAwait(false);
                 if (!await reader.ReadAsync(ct).ConfigureAwait(false))
                 {
-                    throw new InvalidOperationException("sp_getapplock не повернув результату.");
+                    throw new InvalidOperationException("sp_getapplock returned no result.");
                 }
 
                 result = reader.GetInt32(0);

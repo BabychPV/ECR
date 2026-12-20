@@ -145,10 +145,10 @@ public sealed partial class MethodologyRegistryUseBackfill(EcrDbContext db, ILog
     }
 
     [LoggerMessage(Level = LogLevel.Warning,
-        Message = "AC-1: дозаписано {Uses} ребер «версія-скрипт → довідник» (cfg.RegistryUse) для {Versions} опублікованих версій.")]
+        Message = "AC-1: backfilled {Uses} 'script version -> registry' edges (cfg.RegistryUse) for {Versions} published versions.")]
     private static partial void LogBackfilled(ILogger logger, int uses, int versions);
 
     [LoggerMessage(Level = LogLevel.Warning,
-        Message = "AC-1: дозапис ребер довідників скриптів не вдався ({Kind}: {Error}) — наступний старт повторить.")]
+        Message = "AC-1: script registry edges backfill failed ({Kind}: {Error}) - the next startup retries.")]
     private static partial void LogFailed(ILogger logger, string kind, string error);
 }

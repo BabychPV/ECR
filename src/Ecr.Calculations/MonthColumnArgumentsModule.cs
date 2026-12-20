@@ -206,10 +206,10 @@ public sealed partial class MonthColumnArgumentsModule : ICalculationModule
             || binding.PeriodKey != input.PeriodKey)
         {
             throw new ArgumentException(
-                $"Контекст прив'язки (версія {binding.Methodology.MethodologyVersionId}, документ "
-                + $"{binding.DocumentId}, період {binding.PeriodKey.Value}) не відповідає рядку "
-                + $"(версія {input.Methodology.MethodologyVersionId}, документ {input.DocumentId}, "
-                + $"період {input.PeriodKey.Value}).",
+                $"Binding context (version {binding.Methodology.MethodologyVersionId}, document "
+                + $"{binding.DocumentId}, period {binding.PeriodKey.Value}) does not match the row "
+                + $"(version {input.Methodology.MethodologyVersionId}, document {input.DocumentId}, "
+                + $"period {input.PeriodKey.Value}).",
                 nameof(binding));
         }
 

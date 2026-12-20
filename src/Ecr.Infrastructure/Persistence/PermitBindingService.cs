@@ -179,7 +179,7 @@ public sealed partial class PermitBindingService(
         PermitBindingView view, long documentId, DateOnly periodEnd, Dictionary<string, IRegistrySnapshot> cache, CancellationToken ct)
     {
         var type = await types.FindByCodeAsync(view.PermitTypeCode, ct).ConfigureAwait(false)
-            ?? throw new InvalidOperationException($"Тип дозволу «{view.PermitTypeCode}» прив'язки «{view.Binding.Code}» не знайдено.");
+            ?? throw new InvalidOperationException($"Permit type '{view.PermitTypeCode}' of binding '{view.Binding.Code}' not found.");
         var table = (await types.ListTablesAsync(type.Id, ct).ConfigureAwait(false))
             .First(t => t.Id == view.Binding.PermitTypeTableId);
 

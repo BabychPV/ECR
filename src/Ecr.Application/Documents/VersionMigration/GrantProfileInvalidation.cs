@@ -63,12 +63,12 @@ public static partial class GrantProfileInvalidation
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Перелік користувачів для скидання кешу профілів перевищив стелю ({Count}+): скидаю весь кеш профілів.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "User list for profile cache invalidation exceeded the ceiling ({Count}+): clearing the whole profile cache.")]
     private static partial void LogOverflow(ILogger log, int count);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Скидання кешу профілів після переносу версії не вдалося: скидаю весь кеш профілів.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Profile cache invalidation after version migration failed: clearing the whole profile cache.")]
     private static partial void LogUserFailed(ILogger log, Exception ex);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "Не вдалося скинути весь кеш профілів після переносу версії: кеш переведено в fail-closed (профілі не кешуються).")]
+    [LoggerMessage(Level = LogLevel.Error, Message = "Could not clear the whole profile cache after version migration: cache switched to fail-closed (profiles are not cached).")]
     private static partial void LogClearFailed(ILogger log, Exception ex);
 }

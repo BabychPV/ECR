@@ -45,12 +45,12 @@ public static partial class TimeZoneDatabaseStartup
     }
 
     [LoggerMessage(Level = LogLevel.Warning,
-        Message = "База часових поясів ОС застаріла: {Zones}. Казахстан на UTC+5 з 2024-03-01, тож межі періодів "
-                  + "проєктів на цих поясах зсунуті. Оновіть tzdata (Linux) або накопичувальне оновлення Windows "
-                  + "із часовими поясами. Запуск не блокується.")]
+        Message = "OS time zone database is outdated: {Zones}. Kazakhstan is on UTC+5 since 2024-03-01, so period "
+                  + "boundaries of projects in these zones are shifted. Update tzdata (Linux) or the Windows cumulative update "
+                  + "with time zones. Startup is not blocked.")]
     private static partial void LogStale(ILogger logger, string zones);
 
     [LoggerMessage(Level = LogLevel.Warning,
-        Message = "Не вдалося перевірити базу часових поясів ОС; запуск триває.")]
+        Message = "Could not check the OS time zone database; startup continues.")]
     private static partial void LogFailed(ILogger logger, Exception exception);
 }

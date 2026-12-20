@@ -21,7 +21,7 @@ public sealed class ScriptParityRunner(
         ArgumentNullException.ThrowIfNull(request);
 
         var version = await drafts.FindVersionAsync(request.MethodologyVersionId, ct).ConfigureAwait(false)
-            ?? throw new ArgumentException($"Версії {request.MethodologyVersionId} немає.", nameof(request));
+            ?? throw new ArgumentException($"Version {request.MethodologyVersionId} does not exist.", nameof(request));
         var periodKey = new PeriodKey(request.PeriodKey);
 
         var bound = (await bindings.ListAsync(version.MethodologyId, ct).ConfigureAwait(false))

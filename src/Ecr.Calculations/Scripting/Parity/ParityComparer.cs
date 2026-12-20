@@ -52,7 +52,7 @@ public sealed class ParityComparer(
         ArgumentException.ThrowIfNullOrWhiteSpace(scriptText);
 
         var methodology = await methodologies.FindByVersionAsync(methodologyVersionId, ct).ConfigureAwait(false)
-            ?? throw new ArgumentException($"Версії {methodologyVersionId} немає.", nameof(methodologyVersionId));
+            ?? throw new ArgumentException($"Version {methodologyVersionId} does not exist.", nameof(methodologyVersionId));
         var version = methodology.Versions.Single(v => v.Id == methodologyVersionId);
         var oldDescriptor = new MethodologyDescriptor(
             methodology.Id, version.Id, methodology.Code, version.Version, version.Level, version.NumericMode,
@@ -62,16 +62,16 @@ public sealed class ParityComparer(
             methodology.Code, version.Version, version.Id, documentId, periodKey.Value, tableInstanceId);
 
         var oldModule = modules.FirstOrDefault(m => m.CanHandle(oldDescriptor))
-            ?? throw new InvalidOperationException($"Немає модуля для старого шляху версії {methodology.Code} {version.Version}.");
+            ?? throw new InvalidOperationException($"No module for the old path of version {methodology.Code} {version.Version}.");
         var isModule = version.Level == CalculationLevel.Module;
         var monthModule = isModule
             ? oldModule as MonthColumnArgumentsModule
-              ?? throw new InvalidOperationException($"Модуль рівня Module для версії {methodology.Code} {version.Version} — не «місяці в колонках».")
+              ?? throw new InvalidOperationException($"The Module-level module for version {methodology.Code} {version.Version} is not 'months in columns'.")
             : null;
         ICalculationModule scriptModule = isModule
             ? monthModule!
             : modules.OfType<ScriptCalculationModule>().FirstOrDefault()
-              ?? throw new InvalidOperationException("Модуль скрипта не зареєстровано.");
+              ?? throw new InvalidOperationException("The script module is not registered.");
 
         // Один знімок довідників на порівняння, спільний для обох шляхів.
         var registries = new RegistrySnapshotCache(registryAsOfUtc: null);
@@ -156,11 +156,11 @@ public sealed class ParityComparer(
         ArgumentNullException.ThrowIfNull(rows);
 
         var methodology = await methodologies.FindByVersionAsync(methodologyVersionId, ct).ConfigureAwait(false)
-            ?? throw new ArgumentException($"Версії {methodologyVersionId} немає.", nameof(methodologyVersionId));
+            ?? throw new ArgumentException($"Version {methodologyVersionId} does not exist.", nameof(methodologyVersionId));
         var version = methodology.Versions.Single(v => v.Id == methodologyVersionId);
         if (version.Level != CalculationLevel.Configuration)
         {
-            throw new ArgumentException($"Готові входи порівнюються лише для рівня Configuration ({methodology.Code} {version.Version}).");
+            throw new ArgumentException($"Prepared inputs are compared only for the Configuration level ({methodology.Code} {version.Version}).");
         }
 
         var oldDescriptor = new MethodologyDescriptor(
@@ -169,9 +169,9 @@ public sealed class ParityComparer(
         var scriptDescriptor = oldDescriptor with { Engine = MethodologyEngine.Script };
         var target = new ParityTarget(methodology.Code, version.Version, version.Id, documentId, periodKey.Value, 0);
         var oldModule = modules.FirstOrDefault(m => m.CanHandle(oldDescriptor))
-            ?? throw new InvalidOperationException($"Немає модуля для старого шляху версії {methodology.Code} {version.Version}.");
+            ?? throw new InvalidOperationException($"No module for the old path of version {methodology.Code} {version.Version}.");
         var scriptModule = modules.OfType<ScriptCalculationModule>().FirstOrDefault()
-            ?? throw new InvalidOperationException("Модуль скрипта не зареєстровано.");
+            ?? throw new InvalidOperationException("The script module is not registered.");
         var registries = new RegistrySnapshotCache(registryAsOfUtc: null);
 
         CalculationBindingContext scriptContext;
@@ -220,13 +220,13 @@ public sealed class ParityComparer(
     {
         ArgumentNullException.ThrowIfNull(rows);
         var methodology = await methodologies.FindByVersionAsync(methodologyVersionId, ct).ConfigureAwait(false)
-            ?? throw new ArgumentException($"Версії {methodologyVersionId} немає.", nameof(methodologyVersionId));
+            ?? throw new ArgumentException($"Version {methodologyVersionId} does not exist.", nameof(methodologyVersionId));
         var version = methodology.Versions.Single(v => v.Id == methodologyVersionId);
         var descriptor = new MethodologyDescriptor(
             methodology.Id, version.Id, methodology.Code, version.Version, version.Level, version.NumericMode,
             version.CalendarMode, version.TraceLevel, MethodologyEngine.Formulas);
         var module = modules.FirstOrDefault(m => m.CanHandle(descriptor))
-            ?? throw new InvalidOperationException($"Немає модуля для старого шляху версії {methodology.Code} {version.Version}.");
+            ?? throw new InvalidOperationException($"No module for the old path of version {methodology.Code} {version.Version}.");
         var context = await module.PrepareAsync(descriptor, documentId, periodKey, new RegistrySnapshotCache(registryAsOfUtc: null), ct)
             .ConfigureAwait(false);
         var byRow = rows.ToDictionary(r => r.Key, r => new CalculationInput(descriptor, documentId, 0, periodKey, r.Key, r.Arguments), StringComparer.Ordinal);

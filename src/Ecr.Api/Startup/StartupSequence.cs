@@ -365,13 +365,13 @@ public static partial class StartupSequence
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Старт: відкладених постановок, загублених перезапуском, поставлено знову: {Count}.")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Startup: delayed enqueues lost by a restart, re-enqueued: {Count}.")]
     private static partial void LogDelayedRecovered(ILogger logger, int count);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Старт: відкладені постановки не відновлено ({Error}); повтор — на наступному старті.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Startup: delayed enqueues not recovered ({Error}); retry on the next startup.")]
     private static partial void LogDelayedRecoveryFailed(ILogger logger, string error);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Старт: крок «{Step}» — {Ms} мс.")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Startup: step '{Step}' - {Ms} ms.")]
     private static partial void LogStepTiming(ILogger logger, string step, long ms);
 
     private static async Task WaitForDatabaseAsync(EcrDbContext db, ILogger logger)
@@ -404,7 +404,7 @@ public static partial class StartupSequence
         }
 
         var connectionString = db.Database.GetConnectionString()
-            ?? throw new InvalidOperationException("У контексту немає рядка підключення.");
+            ?? throw new InvalidOperationException("The context has no connection string.");
 
         // ⛔ Q-223: раніше тут БУВ хардкод `SqlEditionMode.Auto` — ключ
         // `Database:EditionMode` існував у appsettings.json (з іншим
@@ -433,32 +433,32 @@ public static partial class StartupSequence
     // діє як помилка збірки. Заодно шаблони повідомлень стають типізованими
     // і не розповзаються по коду в різних формулюваннях.
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Старт: база доступна (спроба {Attempt}).")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Startup: database available (attempt {Attempt}).")]
     private static partial void LogDatabaseReady(ILogger logger, int attempt);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Старт: база недоступна, спроба {Attempt} з {Total}.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Startup: database unavailable, attempt {Attempt} of {Total}.")]
     private static partial void LogDatabaseWaiting(ILogger logger, int attempt, int total);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Старт: схема відповідає моделі.")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Startup: schema matches the model.")]
     private static partial void LogSchemaValid(ILogger logger);
 
-    [LoggerMessage(Level = LogLevel.Critical, Message = "Старт (критично): {Finding}")]
+    [LoggerMessage(Level = LogLevel.Critical, Message = "Startup (critical): {Finding}")]
     private static partial void LogSchemaCritical(ILogger logger, string finding);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Старт (попередження): {Warning}")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Startup (warning): {Warning}")]
     private static partial void LogSchemaWarning(ILogger logger, string warning);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Старт: seed виконано.")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Startup: seed executed.")]
     private static partial void LogSeedDone(ILogger logger);
 
     [LoggerMessage(Level = LogLevel.Warning,
-        Message = "Старт: похідні аргументи методологій не вирівняно: {Error}. Старі списки ArgumentsCsv рахують як і раніше; "
-            + "крок повториться на наступному старті.")]
+        Message = "Startup: derived methodology arguments not aligned: {Error}. Old ArgumentsCsv lists are used as before; "
+            + "the step is repeated on the next startup.")]
     private static partial void LogArgumentsBackfillFailed(ILogger logger, string error);
 
     [LoggerMessage(Level = LogLevel.Warning,
-        Message = "Старт: вʼюхи rpt.v_* не згенеровано: {Error}. SSRS не бачить нових версій шаблонів, "
-            + "доки DBA не виконає EXEC rpt.usp_GenerateTemplateViews.")]
+        Message = "Startup: rpt.v_* views not generated: {Error}. SSRS does not see new template versions "
+            + "until the DBA runs EXEC rpt.usp_GenerateTemplateViews.")]
     private static partial void LogReportViewsFailed(ILogger logger, string error);
 
     [LoggerMessage(
@@ -467,34 +467,34 @@ public static partial class StartupSequence
             + "прогонів обслуговування закрито — {MaintenanceRuns}.")]
     private static partial void LogStaleJobsFailed(ILogger logger, int count, int collectionRuns, int maintenanceRuns);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Старт: {Warning}")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Startup: {Warning}")]
     private static partial void LogBootstrapWarning(ILogger logger, string warning);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Старт: bootstrap-адміністратор — {Outcome}.")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Startup: bootstrap administrator - {Outcome}.")]
     private static partial void LogBootstrapOutcome(
         ILogger logger, Application.Security.BootstrapAdmin.Outcome outcome);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Старт: прогріто версій шаблонів: {Count}.")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Startup: template versions warmed: {Count}.")]
     private static partial void LogWarmupDone(ILogger logger, int count);
 
     [LoggerMessage(Level = LogLevel.Information,
-        Message = "Старт: метадані MVC прогріто — дій {Actions}, вузлів {Nodes}, record-типів {Records}, збоїв {Failures}.")]
+        Message = "Startup: MVC metadata warmed - actions {Actions}, nodes {Nodes}, record types {Records}, failures {Failures}.")]
     private static partial void LogMvcWarmupDone(ILogger logger, int actions, int nodes, int records, int failures);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Старт: SQL {Edition}, режим {Mode}, RCSI {Rcsi}.")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Startup: SQL {Edition}, mode {Mode}, RCSI {Rcsi}.")]
     private static partial void LogSqlMode(
         ILogger logger, string edition, Domain.Enums.SqlEditionMode mode, bool rcsi);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Обмеження режиму: {Limitation}")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Mode limitation: {Limitation}")]
     private static partial void LogLimitation(ILogger logger, string limitation);
 
     [LoggerMessage(Level = LogLevel.Warning,
-        Message = "Старт: не вдалося видалити одноразовий файл bootstrap-пароля: {Error}. " +
-                   "Пароль у ньому вже використано — прибери файл вручну.")]
+        Message = "Startup: could not delete the one-time bootstrap password file: {Error}. " +
+                   "The password in it is already used - remove the file manually.")]
     private static partial void LogBootstrapSecretNotDeleted(ILogger logger, string error);
 
     [LoggerMessage(Level = LogLevel.Critical,
-        Message = "Старт: файл bootstrap-пароля відхилено — власник {Owner}, а не Administrators/SYSTEM (L10-02). " +
-                   "Пароль з нього НЕ використано, файл видалено. Хтось, крім адміністратора, писав у теку ECR/config під %ProgramData% — перевір права теки.")]
+        Message = "Startup: bootstrap password file rejected - owner is {Owner}, not Administrators/SYSTEM (L10-02). " +
+                   "The password from it was NOT used, the file was deleted. Someone other than an administrator wrote to the ECR/config folder under %ProgramData% - check the folder permissions.")]
     private static partial void LogBootstrapSecretRejected(ILogger logger, string owner);
 }

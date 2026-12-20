@@ -182,10 +182,10 @@ public sealed partial class SourceReadEdgesBackfill(EcrDbContext db, ILogger? lo
     }
 
     [LoggerMessage(Level = LogLevel.Warning,
-        Message = "no-hardcode PR3: описано/дозаписано {Edges} ребер DOCVALUE (таблиця / довідник джерела) у cfg.FormulaDependency.")]
+        Message = "no-hardcode PR3: described/backfilled {Edges} DOCVALUE edges (table / source registry) in cfg.FormulaDependency.")]
     private static partial void LogBackfilled(ILogger logger, int edges);
 
     [LoggerMessage(Level = LogLevel.Warning,
-        Message = "no-hardcode PR3: дозапис ребер DOCVALUE не вдався ({Kind}: {Error}) — наступний старт повторить.")]
+        Message = "no-hardcode PR3: DOCVALUE edges backfill failed ({Kind}: {Error}) - the next startup retries.")]
     private static partial void LogFailed(ILogger logger, string kind, string error);
 }

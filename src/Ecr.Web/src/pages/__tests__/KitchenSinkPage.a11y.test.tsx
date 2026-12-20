@@ -57,7 +57,7 @@ describe('Каталог компонентів — axe без блокуючи�
       </Shell>,
     );
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Відкрити майстер' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Open wizard' }));
     await waitFor(() => {
       expect(screen.getByRole('dialog')).toBeTruthy();
     });

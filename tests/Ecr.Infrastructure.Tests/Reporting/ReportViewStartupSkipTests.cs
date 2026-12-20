@@ -123,7 +123,7 @@ public sealed class ReportViewStartupSkipTests : IAsyncLifetime
             LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {
             var text = formatter(state, exception);
-            if (text.Contains("на старті", StringComparison.Ordinal))
+            if (text.Contains("at startup", StringComparison.Ordinal))
             {
                 Outcomes.Add(text);
             }

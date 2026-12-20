@@ -232,7 +232,7 @@ public static partial class MvcModelMetadataWarmup
     }
 
     [LoggerMessage(Level = LogLevel.Warning,
-        Message = "Старт: прогрів метаданих MVC для {Type} не вдався ({Error}: {Message}). Перші одночасні запити до "
-            + "дії з цим типом можуть впасти з 500 (гонитва ModelMetadata.GetHashCode).")]
+        Message = "Startup: MVC metadata warmup for {Type} failed ({Error}: {Message}). The first concurrent requests to "
+            + "an action with this type may fail with 500 (ModelMetadata.GetHashCode race).")]
     private static partial void LogNodeFailed(ILogger logger, string type, string error, string message);
 }

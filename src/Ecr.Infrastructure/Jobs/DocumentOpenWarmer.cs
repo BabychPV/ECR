@@ -427,19 +427,19 @@ public sealed partial class DocumentOpenWarmer(IServiceScopeFactory scopes, ILog
     /// <summary>✎ perf-doc93: найдовше очікування тиші перед кроком чи викликом прогріву (далі прогрів іде однаково).</summary>
     internal static readonly TimeSpan UserYieldMax = TimeSpan.FromSeconds(2);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Прогрів відкриття документа: виклик {Call} документа {DocumentId} — {ElapsedMs} мс.")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Document open warmup: call {Call} of document {DocumentId} - {ElapsedMs} ms.")]
     private static partial void LogSlowCall(ILogger logger, string call, long documentId, long elapsedMs);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Прогрів відкриття документа: старт, кроків {Steps}.")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Document open warmup: start, steps {Steps}.")]
     private static partial void LogStarted(ILogger logger, int steps);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Прогрів відкриття документа: крок {Step} — {ElapsedMs} мс.")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Document open warmup: step {Step} - {ElapsedMs} ms.")]
     private static partial void LogStep(ILogger logger, string step, long elapsedMs);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Прогрів відкриття документа: кроків {Done}, збоїв {Failed}, усього {ElapsedMs} мс.")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Document open warmup: steps {Done}, failures {Failed}, total {ElapsedMs} ms.")]
     private static partial void LogWarmed(ILogger logger, int done, int failed, long elapsedMs);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Прогрів відкриття документа: крок {Step} не вдався ({ExceptionType}).")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Document open warmup: step {Step} failed ({ExceptionType}).")]
     private static partial void LogStepFailed(ILogger logger, string step, string exceptionType);
 }
 

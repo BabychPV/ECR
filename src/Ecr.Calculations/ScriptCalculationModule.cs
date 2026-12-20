@@ -330,17 +330,17 @@ public sealed class ScriptCalculationModule(
             || binding.PeriodKey != input.PeriodKey)
         {
             throw new ArgumentException(
-                $"Контекст прив'язки (версія {binding.Methodology.MethodologyVersionId}, документ "
-                + $"{binding.DocumentId}, період {binding.PeriodKey.Value}) не відповідає рядку "
-                + $"(версія {input.Methodology.MethodologyVersionId}, документ {input.DocumentId}, "
-                + $"період {input.PeriodKey.Value}).",
+                $"Binding context (version {binding.Methodology.MethodologyVersionId}, document "
+                + $"{binding.DocumentId}, period {binding.PeriodKey.Value}) does not match the row "
+                + $"(version {input.Methodology.MethodologyVersionId}, document {input.DocumentId}, "
+                + $"period {input.PeriodKey.Value}).",
                 nameof(binding));
         }
 
         if (binding.Script is not { } script || binding.ScriptRuntime is not ScriptRuntime runtime)
         {
             throw new ArgumentException(
-                "Контекст прив'язки не підготовлено модулем скрипта (немає Script або ScriptRuntime).", nameof(binding));
+                "Binding context was not prepared by the script module (no Script or ScriptRuntime).", nameof(binding));
         }
 
         var version = input.Methodology;

@@ -221,7 +221,7 @@ internal static class StaleResultsByIdsQuery
         if (documentIds.Count is 0 or > MaxIds)
         {
             throw new ArgumentOutOfRangeException(
-                nameof(documentIds), documentIds.Count, $"Очікується 1..{MaxIds} документів; більший набір - частинами (Chunks).");
+                nameof(documentIds), documentIds.Count, $"Expected 1..{MaxIds} documents; a larger set goes in chunks (Chunks).");
         }
 
         var args = new object[documentIds.Count + 1];

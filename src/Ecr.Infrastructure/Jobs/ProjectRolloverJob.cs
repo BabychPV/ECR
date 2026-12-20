@@ -141,7 +141,7 @@ public sealed partial class ProjectRolloverJob(
         if (summary.Errors.Count > 0)
         {
             throw new AggregateException(
-                $"Перехід року: збій на {summary.Errors.Count} проєктах.", summary.Errors.Select(e => e.Error));
+                $"Year rollover: failure on {summary.Errors.Count} projects.", summary.Errors.Select(e => e.Error));
         }
     }
 
@@ -180,13 +180,13 @@ public sealed partial class ProjectRolloverJob(
     private static string Shorten(string message)
         => message.Length <= MaintenanceRunFailure.MaxErrorLength ? message : message[..MaintenanceRunFailure.MaxErrorLength];
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "ProjectRolloverJob: «відправити зараз» не поставлено; листи відправить щогодинне зведення.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "ProjectRolloverJob: 'send now' was not enqueued; the hourly digest will send the emails.")]
     private static partial void LogFlushNotQueued(ILogger logger, Exception exception);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "ProjectRolloverJob: чернетку наступника {ProjectCode} ({ProjectId}) створено, але межі партицій pf_ByPeriodKey на {Year} рік ще немає (запас стереже partition-check).")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "ProjectRolloverJob: draft successor {ProjectCode} ({ProjectId}) created, but the pf_ByPeriodKey partition boundary for year {Year} does not exist yet (partition-check guards the headroom).")]
     private static partial void LogPartitionShortage(ILogger logger, string projectCode, int projectId, int year);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "ProjectRolloverJob: проєкт {ProjectCode} ({ProjectId}) — збій переходу року.")]
+    [LoggerMessage(Level = LogLevel.Error, Message = "ProjectRolloverJob: project {ProjectCode} ({ProjectId}) - year rollover failure.")]
     private static partial void LogProjectFailed(ILogger logger, string projectCode, int projectId, Exception exception);
 
     private sealed record Details(

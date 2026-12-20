@@ -50,15 +50,15 @@ public static class SeedScript
         if (unexpected.Count > 0)
         {
             throw new InvalidOperationException(
-                "Сід: невідомі частини " + string.Join(", ", unexpected)
-                + $" — дозволено лише {PreludeFile}, {EpilogueFile} і {FeaturesFolder}/*.sql.");
+                "Seed: unknown parts " + string.Join(", ", unexpected)
+                + $"- only {PreludeFile}, {EpilogueFile} and {FeaturesFolder}/*.sql are allowed.");
         }
 
         foreach (var required in new[] { PreludeFile, EpilogueFile })
         {
             if (all.Count(p => p == required) != 1)
             {
-                throw new InvalidOperationException($"Сід: немає частини {required}.");
+                throw new InvalidOperationException($"Seed: part {required} is missing.");
             }
         }
 
@@ -107,8 +107,8 @@ public static class SeedScript
         if (parts.Count == 0)
         {
             throw new InvalidOperationException(
-                $"Ресурси сіду ({ResourcePrefix}*) не вбудовані у збірку. " +
-                "Перевірте <EmbeddedResource> у Ecr.Infrastructure.csproj.");
+                $"Seed resources ({ResourcePrefix}*) are not embedded in the assembly. " +
+                "Check <EmbeddedResource> in Ecr.Infrastructure.csproj.");
         }
 
         return parts;
@@ -140,7 +140,7 @@ public static class SeedScript
     private static string ReadResource(Assembly assembly, string name)
     {
         using var stream = assembly.GetManifestResourceStream(name)
-            ?? throw new InvalidOperationException($"Ресурс '{name}' не відкривається.");
+            ?? throw new InvalidOperationException($"Resource '{name}' cannot be opened.");
         using var reader = new StreamReader(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
         return reader.ReadToEnd();
     }

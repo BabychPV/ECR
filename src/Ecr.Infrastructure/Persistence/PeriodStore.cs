@@ -122,7 +122,7 @@ public sealed class PeriodStore(
         if (db.Database.CurrentTransaction is null)
         {
             throw new InvalidOperationException(
-                "LockProjectCalendarAsync викликано поза транзакцією: блок рядка проєкту звільнився б одразу.");
+                "LockProjectCalendarAsync called outside a transaction: the project row lock would be released immediately.");
         }
 
         await db.Database.ExecuteSqlAsync(

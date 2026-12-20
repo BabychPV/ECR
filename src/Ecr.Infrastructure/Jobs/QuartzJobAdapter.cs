@@ -71,7 +71,7 @@ public sealed partial class QuartzJobAdapter(
             // нікому виконувати, інакше просто зникав би: клієнт бачив би
             // «виконується» вічно.
             LogUnknownJob(logger, typeName ?? "—", jobId);
-            throw new JobExecutionException($"Задача «{typeName}» не зареєстрована.");
+            throw new JobExecutionException($"Job '{typeName}' is not registered.");
         }
 
         var progress = provider.GetService<IJobProgressStore>();
@@ -182,7 +182,7 @@ public sealed partial class QuartzJobAdapter(
         await using var distributedLock = isRecurring
             ? await SqlDistributedLock.TryAcquireAsync(
                     provider.GetRequiredService<EcrDbContext>().Database.GetConnectionString()
-                        ?? throw new InvalidOperationException("У контексту немає рядка підключення."),
+                        ?? throw new InvalidOperationException("The context has no connection string."),
                     QuartzJobScheduler.LockNameOf(jobId), context.CancellationToken)
                 .ConfigureAwait(false)
             : null;
@@ -863,43 +863,43 @@ public sealed partial class QuartzJobAdapter(
         string? errorCode = null)
         => store is null ? Task.CompletedTask : store.FinishAsync(jobId, state, error, clock.UtcNow, ct, errorCode);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Задача {JobId} ({TypeName}) чекає: уже виконується {Limit} задач цього типу; повтор через {Delay}.")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Job {JobId} ({TypeName}) waits: {Limit} jobs of this type are already running; retry in {Delay}.")]
     private static partial void LogJobTypeLimitReached(ILogger logger, string jobId, string typeName, int limit, TimeSpan delay);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Задача {JobId} чекає: раніше поставлений перерахунок того самого документа {AheadJobId} ще не завершено; повтор через {Delay}.")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Job {JobId} waits: the earlier-enqueued recalculation {AheadJobId} of the same document has not finished; retry in {Delay}.")]
     private static partial void LogDocumentFifoWait(ILogger logger, string jobId, string aheadJobId, TimeSpan delay);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Задача {JobId} ({TypeName}) не стартувала: пауза вікна обслуговування (перенесення року {Year}, стан діє до {ExpiresAtUtc:o}); повторна перевірка через {Delay}, спробу не зараховано, стелю відкладень не витрачено.")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Job {JobId} ({TypeName}) did not start: maintenance window pause (year {Year} transfer, state valid until {ExpiresAtUtc:o}); recheck in {Delay}, the attempt is not counted, the deferral ceiling is not spent.")]
     private static partial void LogMaintenancePaused(ILogger logger, string jobId, string typeName, int year, DateTime expiresAtUtc, TimeSpan delay);
 
-    [LoggerMessage(Level = LogLevel.Debug, Message = "Задача {JobId} ({TypeName}) і далі на паузі вікна обслуговування (рік {Year}); повторна перевірка через {Delay}.")]
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Job {JobId} ({TypeName}) is still paused by the maintenance window (year {Year}); recheck in {Delay}.")]
     private static partial void LogMaintenanceRecheck(ILogger logger, string jobId, string typeName, int year, TimeSpan delay);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Тик задачі {JobId} ({TypeName}) пропущено: вона вже чекає кінця паузи вікна обслуговування (рік {Year}) і виконається після неї один раз.")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Tick of job {JobId} ({TypeName}) skipped: it already waits for the maintenance window pause to end (year {Year}) and will run once after it.")]
     private static partial void LogMaintenanceTickSkipped(ILogger logger, string jobId, string typeName, int year);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Задача {JobId} ({TypeName}) виконується попри паузу вікна обслуговування (рік {Year}): вона в білому списку.")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Job {JobId} ({TypeName}) runs despite the maintenance window pause (year {Year}): it is allow-listed.")]
     private static partial void LogRunsDuringMaintenance(ILogger logger, string jobId, string typeName, int year);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "Задача {TypeName} ({JobId}) не зареєстрована.")]
+    [LoggerMessage(Level = LogLevel.Error, Message = "Job {TypeName} ({JobId}) is not registered.")]
     private static partial void LogUnknownJob(ILogger logger, string typeName, string jobId);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "Задача {JobId} ({TypeName}) завершилася помилкою.")]
+    [LoggerMessage(Level = LogLevel.Error, Message = "Job {JobId} ({TypeName}) finished with an error.")]
     private static partial void LogJobFailed(ILogger logger, string jobId, string typeName, Exception exception);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Задача {JobId} ({TypeName}) відкладена на {Delay}: ресурс зайнятий; спробу не зараховано.")]
+    [LoggerMessage(Level = LogLevel.Information, Message = "Job {JobId} ({TypeName}) deferred by {Delay}: resource busy; the attempt is not counted.")]
     private static partial void LogJobDeferred(ILogger logger, string jobId, string typeName, TimeSpan delay);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "Задача {JobId} ({TypeName}) відкладалась {Waited}, чекаючи ресурс {Resource}; стеля відкладень вичерпана, стан Failed.")]
+    [LoggerMessage(Level = LogLevel.Error, Message = "Job {JobId} ({TypeName}) was deferred for {Waited} waiting for resource {Resource}; deferral ceiling exhausted, state Failed.")]
     private static partial void LogDeferralExhausted(ILogger logger, string jobId, string typeName, string resource, string waited);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Комірки задачі {JobId}, що вичерпала стелю відкладень, перепоставлено задачею {RequeuedJobId}.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Cells of job {JobId}, which exhausted the deferral ceiling, were re-enqueued as job {RequeuedJobId}.")]
     private static partial void LogDeferralRequeued(ILogger logger, string jobId, string requeuedJobId);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "Не вдалося перепоставити комірки задачі {JobId}, що вичерпала стелю відкладень.")]
+    [LoggerMessage(Level = LogLevel.Error, Message = "Could not re-enqueue cells of job {JobId}, which exhausted the deferral ceiling.")]
     private static partial void LogDeferralRequeueFailed(ILogger logger, string jobId, Exception exception);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Задача {JobId} ({TypeName}) впала; заплановано повтор.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Job {JobId} ({TypeName}) failed; a retry is scheduled.")]
     private static partial void LogJobRetrying(ILogger logger, string jobId, string typeName, Exception exception);
 
     [LoggerMessage(

@@ -43,7 +43,7 @@ public sealed class StartupSchemaValidatorTests(SqlServerFixture sql)
         var response = await client.GetAsync(new Uri("/health/live", UriKind.Relative));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Contains(factory.ServerLog, l => l.Contains("Старт: схема відповідає моделі.", StringComparison.Ordinal));
+        Assert.Contains(factory.ServerLog, l => l.Contains("Startup: schema matches the model.", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -109,14 +109,14 @@ public sealed class StartupSchemaValidatorTests(SqlServerFixture sql)
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Contains(baseFactory.ServerLog,
-            l => l.Contains("Старт (критично): RCSI вимкнено", StringComparison.Ordinal)
+            l => l.Contains("Startup (critical): RCSI вимкнено", StringComparison.Ordinal)
                  && l.Contains("06-rcsi.sql", StringComparison.Ordinal));
 
         // Той самий рядок — серед помилок (рівень >= Error), а не серед попереджень.
         Assert.Contains(baseFactory.ServerErrors,
-            l => l.Contains("Старт (критично): RCSI вимкнено", StringComparison.Ordinal));
+            l => l.Contains("Startup (critical): RCSI вимкнено", StringComparison.Ordinal));
         Assert.DoesNotContain(baseFactory.ServerLog,
-            l => l.Contains("Старт (попередження): RCSI", StringComparison.Ordinal));
+            l => l.Contains("Startup (warning): RCSI", StringComparison.Ordinal));
     }
 
     /// <summary>Піднімає застосунок і повертає виняток старту (або <c>null</c>).</summary>

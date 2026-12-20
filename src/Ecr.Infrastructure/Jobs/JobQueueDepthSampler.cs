@@ -147,6 +147,6 @@ public sealed partial class JobQueueDepthSampler(
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Не вдалося оновити глибину черги задач (ecr.jobs.queue_depth); лишається попереднє значення.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Could not update the job queue depth (ecr.jobs.queue_depth); the previous value stays.")]
     private static partial void LogRefreshFailed(ILogger logger, Exception ex);
 }

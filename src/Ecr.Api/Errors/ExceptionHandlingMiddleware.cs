@@ -30,23 +30,23 @@ public sealed partial class ExceptionHandlingMiddleware(
     /// </remarks>
     private static readonly JsonSerializerOptions SerializerOptions = new(JsonSerializerDefaults.Web);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "Необроблений виняток. CorrelationId={CorrelationId}")]
+    [LoggerMessage(Level = LogLevel.Error, Message = "Unhandled exception. CorrelationId={CorrelationId}")]
     private partial void LogUnhandled(Exception exception, string correlationId);
 
     [LoggerMessage(Level = LogLevel.Warning,
-        Message = "База даних тимчасово зайнята або недоступна (503, Retry-After); {Code}. CorrelationId={CorrelationId}")]
+        Message = "Database temporarily busy or unavailable (503, Retry-After); {Code}. CorrelationId={CorrelationId}")]
     private partial void LogDatabaseBusy(Exception exception, string code, string correlationId);
 
     [LoggerMessage(Level = LogLevel.Information,
-        Message = "Запит відхилено: {Code} ({Status}). CorrelationId={CorrelationId}")]
+        Message = "Request rejected: {Code} ({Status}). CorrelationId={CorrelationId}")]
     private partial void LogRejected(string code, int status, string correlationId);
 
     [LoggerMessage(Level = LogLevel.Warning,
-        Message = "Відповідь уже почалася, ProblemDetails не надіслано; з'єднання обірвано. CorrelationId={CorrelationId}")]
+        Message = "Response already started, ProblemDetails not sent; connection aborted. CorrelationId={CorrelationId}")]
     private partial void LogTooLate(string correlationId);
 
     [LoggerMessage(Level = LogLevel.Information,
-        Message = "Клієнт розірвав з'єднання під час запиту; виняток після обриву не є збоєм сервера. CorrelationId={CorrelationId}")]
+        Message = "Client dropped the connection mid-request; the exception after the abort is not a server failure. CorrelationId={CorrelationId}")]
     private partial void LogClientGone(Exception exception, string correlationId);
 
     /// <summary>Обробляє запит.</summary>
@@ -252,7 +252,7 @@ public sealed partial class ExceptionHandlingMiddleware(
     }
 
     [LoggerMessage(Level = LogLevel.Warning,
-        Message = "Журнал відмов у доступі кинув виняток; відповідь не змінено. CorrelationId={CorrelationId}")]
+        Message = "Access-denial journal threw; response left unchanged. CorrelationId={CorrelationId}")]
     private partial void LogDenialAuditFailed(Exception exception, string correlationId);
 
     /// <summary>

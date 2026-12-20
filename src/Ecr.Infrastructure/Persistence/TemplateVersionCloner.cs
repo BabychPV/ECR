@@ -331,7 +331,7 @@ public static class TemplateVersionCloner
                 Set(link.Formula, nameof(FormulaDef.RowDefId),
                     link.Table.Rows.FirstOrDefault(r => r.RowKeyValue == key)?.Id
                     ?? throw new InvalidOperationException(
-                        $"У клоні таблиці {link.Table.Code} немає рядка {key}: клон розійшовся з джерелом."));
+                        $"Table clone {link.Table.Code} has no row {key}: the clone diverged from the source."));
             }
 
             formulas.Add(link.Formula);
@@ -438,14 +438,14 @@ public static class TemplateVersionCloner
     private static int ColumnId(TableDef table, string code)
         => table.Columns.FirstOrDefault(c => c.Code == code)?.Id
            ?? throw new InvalidOperationException(
-               $"У клоні таблиці {table.Code} немає колонки {code}: клон розійшовся з джерелом.");
+               $"Table clone {table.Code} has no column {code}: the clone diverged from the source.");
 
     /// <summary>Вилучає формули з колекції таблиці, щоб перше збереження їх не вставляло.</summary>
     private static void DetachFormulas(TableDef table)
     {
         var field = typeof(TableDef).GetField("_formulas", BindingFlags.NonPublic | BindingFlags.Instance)
             ?? throw new InvalidOperationException(
-                "У TableDef немає поля _formulas: клон розійшовся з моделлю.");
+                "TableDef has no _formulas field: the clone diverged from the model.");
 
         ((List<FormulaDef>)field.GetValue(table)!).Clear();
     }
@@ -457,7 +457,7 @@ public static class TemplateVersionCloner
         var info = entity.GetType().GetProperty(
             property, BindingFlags.Public | BindingFlags.Instance)
             ?? throw new InvalidOperationException(
-                $"У {entity.GetType().Name} немає властивості {property}: клон розійшовся з моделлю.");
+                $"{entity.GetType().Name} has no property {property}: the clone diverged from the model.");
 
         info.SetValue(entity, value);
     }

@@ -266,16 +266,16 @@ public sealed partial class PartitionCheckJob(
     }
 
     [LoggerMessage(Level = LogLevel.Error,
-        Message = "Продовження меж аудиту (arc.usp_EnsureAuditPartitions) не вдалося, помилка SQL {Number}; перевірка запасу pf_ByPeriodKey виконується далі.")]
+        Message = "Audit boundary extension (arc.usp_EnsureAuditPartitions) failed, SQL error {Number}; the pf_ByPeriodKey headroom check continues.")]
     private static partial void LogAuditBoundariesFailed(ILogger logger, int number, Exception ex);
 
     [LoggerMessage(Level = LogLevel.Warning,
-        Message = "Рядки в крайніх партиціях pf_ByPeriodKey: перша (до 202601) — {FirstRows}, остання — {LastRows}. "
-            + "Наступний SPLIT перенесе рядки >= межі; що робити — runbook, «edgeRows/refused».")]
+        Message = "Rows in the edge partitions of pf_ByPeriodKey: first (before 202601) - {FirstRows}, last - {LastRows}. "
+            + "The next SPLIT will move rows >= the boundary; what to do - see the runbook, 'edgeRows/refused'.")]
     private static partial void LogEdgeRows(ILogger logger, long firstRows, long lastRows);
 
     [LoggerMessage(Level = LogLevel.Error,
-        Message = "Архівація аудиту (arc.usp_ArchiveAudit) не вдалася, помилка SQL {Number}.")]
+        Message = "Audit archiving (arc.usp_ArchiveAudit) failed, SQL error {Number}.")]
     private static partial void LogAuditArchiveFailed(ILogger logger, int number, Exception ex);
 
     /// <summary>Чи існує функція партиціонування за періодом.</summary>

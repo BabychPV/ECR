@@ -60,7 +60,7 @@ public sealed class MigrateDocumentVersionJob(
         if (!Enum.TryParse<VersionMigrationMode>(task.Mode, ignoreCase: false, out var mode))
         {
             throw new InvalidOperationException(
-                "Завдання переносу версії не розбирається: невідомий режим.");
+                "Version migration job cannot be parsed: unknown mode.");
         }
 
         var reporter = new ThrottledReporter(progress, scopes, clock);
@@ -161,6 +161,6 @@ internal static class MigrationPayload
 
         return System.Text.Json.JsonSerializer.Deserialize<MigrateDocumentVersionTask>(json, Options)
                ?? throw new InvalidOperationException(
-                   "Завдання переносу версії не розбирається: невідома форма payload.");
+                   "Version migration job cannot be parsed: unknown payload shape.");
     }
 }
