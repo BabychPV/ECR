@@ -1080,7 +1080,7 @@ public sealed class ExcelImporter(
     /// Apply document; <c>null</c> - the call only COUNTS changes
     /// (<c>CountPendingChangesAsync</c>) and the document is not yet known to the handler.
     /// </param>
-    /// <param name="ct">Cancellation.</param>
+    /// <param name="ct">Скасування.</param>
     /// <remarks>
     /// ⚠ Shared by <c>CountPendingChangesAsync</c> and
     /// <c>ApplyAsync</c> (directive №11, T10 #45): the threshold decision
