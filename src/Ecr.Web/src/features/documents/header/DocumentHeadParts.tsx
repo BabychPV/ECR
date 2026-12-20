@@ -1,4 +1,4 @@
-import type { JSX, ReactNode } from 'react';
+import type { CSSProperties, JSX, ReactNode } from 'react';
 import { UnstyledButton } from '@mantine/core';
 import { periodLabel } from '@/features/workflow/SheetActions';
 import { formatDate } from '@/shared/format/datetime';
@@ -22,6 +22,12 @@ import './docHead.css';
  * (`monthStatus.ts` / `yearStripModel.ts`) зі словом поруч (чип, `aria-label`/`title` смуги), не лише колір (WCAG 1.4.1).
  */
 
+/** Читабельний мінімум назви аркуша (до 6 символів, але не більше за саму назву) — для `min-width` у `docHead.css` (ширина з даних, не з імен). */
+function sheetMinStyle(sheetName: string | undefined): CSSProperties | undefined {
+  if (sheetName === undefined || sheetName.length === 0) return undefined;
+  return { '--ecr-sheet-min': `${String(Math.min(sheetName.length, 6))}ch` } as CSSProperties;
+}
+
 /** «March 2026» + чип стану місяця (колір = стан, слово стану — текстом). `status === null` — стан ще невідомий. */
 export function MonthHead({
   periodKey,
@@ -43,7 +49,7 @@ export function MonthHead({
     <>
       <span className="ecr-head-title" data-testid="document-head-title">
         {named && (
-          <span className="ecr-head-sheet-wrap" title={sheetName}>
+          <span className="ecr-head-sheet-wrap" title={sheetName} style={sheetMinStyle(sheetName)}>
             <span className="ecr-head-sheet" data-testid="document-head-sheet" title={sheetName}>
               {sheetName}
             </span>
