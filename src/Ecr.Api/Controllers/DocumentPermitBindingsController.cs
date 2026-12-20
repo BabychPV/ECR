@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// Прив'язки аркуша до дозволів на рівні ДОКУМЕНТА: «оновити з дозволу» (Permits, PM-10).
+/// Sheet bindings to permits at the DOCUMENT level: "update from permit" (Permits, PM-10).
 /// </summary>
 [ApiController]
 [Route("api/v1/documents/{documentId:long}")]
@@ -20,14 +20,14 @@ public sealed class DocumentPermitBindingsController(
     /// <summary>
     /// Додає в таблицю документа нові рядки дозволу й оновлює ліміти та довідкові значення, не видаляючи рядків.
     /// </summary>
-    /// <param name="documentId">Документ.</param>
-    /// <param name="code">Код прив'язки.</param>
-    /// <param name="periodKey">Період документа <c>РРРРММ</c>.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="code">Binding code.</param>
+    /// <param name="periodKey">Document period <c>YYYYMM</c>.</param>
+    /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⚠ Право - те саме, що на додавання рядка в цю таблицю; закритий період і поданий чи затверджений аркуш
-    /// відхиляються <c>403 ECR-ACCS-0403</c> (<c>addRowDenied</c>). Значення переписуються лише там, де остання зміна
-    /// комірки - від дозволу. Рядки, яких у дозволі більше немає, лишаються й повертаються в <c>removedFromPermit</c>.
+    /// ⚠ The permission is the same as for adding a row to this table; a closed period and a submitted or approved sheet
+    /// are rejected with <c>403 ECR-ACCS-0403</c> (<c>addRowDenied</c>). Values are overwritten only where the last cell change
+    /// is from the permit. Rows that are no longer in the permit remain and are returned in <c>removedFromPermit</c>.
     /// </remarks>
     [HttpPost("permit-bindings/{code}/refresh")]
     [ProducesResponseType<PermitRefreshResultDto>(StatusCodes.Status200OK)]

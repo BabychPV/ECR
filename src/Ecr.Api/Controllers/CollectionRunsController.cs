@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// Журнал прогонів збору (ФВ-5.23). Право <c>Integration.View</c> або <c>Integration.Manage</c>.
+/// Collection run log (FR-5.23). Permission <c>Integration.View</c> or <c>Integration.Manage</c>.
 /// </summary>
 [ApiController]
 [Route("api/v1/collection-runs")]
@@ -15,15 +15,15 @@ namespace Ecr.Api.Controllers;
 public sealed class CollectionRunsController(
     ListCollectionRunsHandler list, GetCollectionRunHandler get, ListCoverageEventsHandler events) : ControllerBase
 {
-    /// <summary>Прогони збору, новіші першими.</summary>
-    /// <param name="dataSource">Лише прогони сутностей цього з'єднання.</param>
-    /// <param name="entity">Лише прогони цієї сутності збору.</param>
-    /// <param name="state"><c>Running</c>, <c>Succeeded</c>, <c>Degraded</c>, <c>Failed</c>; інше — <c>422</c>.</param>
-    /// <param name="from">Початок прогону не раніше (UTC, включно).</param>
-    /// <param name="to">Початок прогону раніше (UTC, виключно).</param>
-    /// <param name="cursor">Курсор наступної сторінки.</param>
-    /// <param name="limit">Розмір сторінки 1..200; <c>0</c> — типове 50.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <summary>Collection runs, newest first.</summary>
+    /// <param name="dataSource">Only runs of this connection's entities.</param>
+    /// <param name="entity">Only runs of this collection entity.</param>
+    /// <param name="state"><c>Running</c>, <c>Succeeded</c>, <c>Degraded</c>, <c>Failed</c>; anything else — <c>422</c>.</param>
+    /// <param name="from">Run start not earlier than (UTC, inclusive).</param>
+    /// <param name="to">Run start earlier than (UTC, exclusive).</param>
+    /// <param name="cursor">Cursor of the next page.</param>
+    /// <param name="limit">Page size 1..200; <c>0</c> — default 50.</param>
+    /// <param name="ct">Cancellation token.</param>
     [HttpGet]
     [ProducesResponseType<PagedResult<CollectionRunView>>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -44,9 +44,9 @@ public sealed class CollectionRunsController(
                 ct)
             .ConfigureAwait(false));
 
-    /// <summary>Прогін із текстом помилки й покритими інтервалами.</summary>
-    /// <param name="id">Ідентифікатор прогону.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <summary>Run with the error text and covered intervals.</summary>
+    /// <param name="id">Run identifier.</param>
+    /// <param name="ct">Cancellation token.</param>
     [HttpGet("{id:long}")]
     [ProducesResponseType<CollectionRunDetail>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -55,20 +55,20 @@ public sealed class CollectionRunsController(
         => Ok(await get.HandleAsync(id, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Події журналу покриття: пропуск закритого періоду, конфлікт із ручним
-    /// значенням, стеля точок (ІНТ-3.3, <c>D-118</c>). Новіші першими.
+    /// Coverage log events: skipping a closed period, conflict with a manual
+    /// value, point ceiling (INT-3.3, <c>D-118</c>). Newest first.
     /// </summary>
     /// <remarks>
-    /// ⚠ Літеральний сегмент, а не <c>{id}</c>: обмеження <c>{id:long}</c> у
-    /// деталі прогону не дає цим двом маршрутам збігтися.
+    /// ⚠ A literal segment, not <c>{id}</c>: the <c>{id:long}</c> constraint in the
+    /// run detail keeps these two routes from matching each other.
     /// </remarks>
-    /// <param name="dataSource">Лише події сутностей цього з'єднання.</param>
-    /// <param name="entity">Лише події цієї сутності збору.</param>
-    /// <param name="status">Будь-який статус із <c>CollectionCoverage.KnownStatuses</c> (<c>src/Ecr.Domain/Entities/Integration/IntegrationLogs.cs</c>), без урахування регістру: події матеріалізації й синку довідника; інше — <c>422</c>.</param>
-    /// <param name="periodKey">Лише події цього періоду.</param>
-    /// <param name="cursor">Курсор наступної сторінки.</param>
-    /// <param name="limit">Розмір сторінки 1..200; <c>0</c> — типове 50.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="dataSource">Only events of this connection's entities.</param>
+    /// <param name="entity">Only events of this collection entity.</param>
+    /// <param name="status">Any status from <c>CollectionCoverage.KnownStatuses</c> (<c>src/Ecr.Domain/Entities/Integration/IntegrationLogs.cs</c>), case-insensitive: materialization and reference-data sync events; anything else — <c>422</c>.</param>
+    /// <param name="periodKey">Only events of this period.</param>
+    /// <param name="cursor">Cursor of the next page.</param>
+    /// <param name="limit">Page size 1..200; <c>0</c> — default 50.</param>
+    /// <param name="ct">Cancellation token.</param>
     [HttpGet("coverage-events")]
     [ProducesResponseType<PagedResult<CoverageEventView>>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -88,7 +88,7 @@ public sealed class CollectionRunsController(
                 ct)
             .ConfigureAwait(false));
 
-    /// <summary>Час без зони читається як UTC — так само, як його віддає журнал.</summary>
+    /// <summary>A time without a zone is read as UTC — the same way the log returns it.</summary>
     private static DateTime? ToUtc(DateTime? value) => value switch
     {
         null => null,

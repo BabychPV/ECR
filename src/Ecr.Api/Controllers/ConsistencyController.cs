@@ -6,18 +6,18 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>Журнал знахідок перевірки узгодженості і прогін її на вимогу.</summary>
+/// <summary>Consistency check findings log and running the check on demand.</summary>
 /// <remarks>
-/// ⛔ Сам ЖУРНАЛ лишається тільки для читання, як і аудит: знахідку закриває
-/// той, хто усунув причину, а не той, хто на неї дивиться. Дії «взяти до
-/// відома» тут немає і не буде — це пряме рішення людини на <c>Q15-03</c>
-/// (директива №15, рішення 2): знахідка зникає сама, коли наступна перевірка
-/// проходить.
+/// ⛔ The LOG itself remains read-only, like the audit: a finding is closed by
+/// whoever removed the cause, not by whoever looks at it. There is no "acknowledge"
+/// action here and there will not be — this is a direct human decision on <c>Q15-03</c>
+/// (directive no. 15, decision 2): a finding disappears by itself when the next check
+/// passes.
 ///
-/// ⚠ Саме з цього рішення випливає дія <c>POST /run</c>. Якщо знахідку не
-/// можна зняти позначкою, єдиний спосіб зняти полагоджену знахідку з очей —
-/// прогнати перевірку ще раз; доти вона ходила лише за нічним розкладом, і
-/// той, хто усунув причину вранці, бачив її в переліку до наступної ночі.
+/// ⚠ The <c>POST /run</c> action follows from exactly this decision. If a finding
+/// cannot be dismissed with a mark, the only way to remove a fixed finding from view is
+/// to run the check again; until then it ran only on the nightly schedule, and
+/// whoever removed the cause in the morning saw it in the list until the next night.
 /// </remarks>
 [ApiController]
 [Route("api/v1/consistency")]
@@ -28,14 +28,14 @@ public sealed class ConsistencyController(
     RunConsistencyCheckHandler run) : ControllerBase
 {
     /// <summary>
-    /// Загальні лічильники знахідок за вагою для смуги показників.
-    /// Право <c>System.ViewHealth</c>.
+    /// Overall finding counters by severity for the indicators strip.
+    /// Permission <c>System.ViewHealth</c>.
     /// </summary>
     /// <remarks>
-    /// ⚠ Лічильники рахуються по ВСЬОМУ журналу, а не по сторінці: сторінка
-    /// курсорна, і сума по ній збрехала б про стан системи. Без права —
-    /// <c>403</c>, а не нулі. Знахідки не розрізняються за проєктами (журнал
-    /// системний, право адміністративне), тож прихованих документів тут немає.
+    /// ⚠ Counters are computed over the WHOLE log, not the page: the page
+    /// is cursor-based, and a sum over it would lie about the system state. Without the permission —
+    /// <c>403</c>, not zeros. Findings are not distinguished by project (the log
+    /// is system-level, the permission is administrative), so there are no hidden documents here.
     /// </remarks>
     [HttpGet("summary")]
     [ProducesResponseType<ConsistencySummary>(StatusCodes.Status200OK)]
@@ -45,29 +45,29 @@ public sealed class ConsistencyController(
         => Ok(await summary.HandleAsync(openOnly, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Знахідки перевірки узгодженості. Право <c>System.ViewHealth</c>.
+    /// Consistency check findings. Permission <c>System.ViewHealth</c>.
     /// </summary>
     /// <remarks>
-    /// ⛔ До цього ендпоінта <c>aud.ConsistencyIssue</c> не читав НІХТО —
-    /// ні сервер, ні клієнт. З продукту було видно лише кількість за типом
-    /// (лічильник <c>ecr.consistency.issues</c>), тобто «є 12 знахідок
-    /// <c>BROKEN_FK</c>» без жодного способу дізнатися, де саме.
+    /// ⛔ Before this endpoint NOBODY read <c>aud.ConsistencyIssue</c> —
+    /// neither server nor client. The product showed only the count by type
+    /// (the <c>ecr.consistency.issues</c> counter), i.e. "there are 12 findings
+    /// <c>BROKEN_FK</c>" with no way to find out where exactly.
     ///
     /// ⚠ Пагінація курсорна: таблиця росте від кожного нічного прогону, і
     /// стеля одного проходу — тисяча знахідок.
     ///
-    /// ⚠ <c>message</c> у відповіді — український текст, який записала сама
-    /// задача. Він НЕ локалізується: каталог рядків існує для відмов API
-    /// (<c>err.*</c>), не для цього журналу.
+    /// ⚠ <c>message</c> in the response is Ukrainian text written by the
+    /// job itself. It is NOT localized: the string catalog exists for API denials
+    /// (<c>err.*</c>), not for this log.
     /// </remarks>
     [HttpGet("issues")]
     [ProducesResponseType<ConsistencyIssuePage>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
 
-    // ⚠ `422`, а не `400`: розмір сторінки поза межами — це порушення
-    // ПРАВИЛА (`BusinessRuleException` → `ECR-REQ-0422`), а не синтаксично
-    // непридатний запит. Оголошено те, що конвеєр справді віддає: перевірено
-    // тестом `Розмір_сторінки_понад_максимум_відхиляється_а_не_обрізається_мовчки`.
+    // ⚠ `422`, not `400`: a page size outside the limits is a violation of a
+    // RULE (`BusinessRuleException` → `ECR-REQ-0422`), not a syntactically
+    // invalid request. What the pipeline really returns is declared: verified
+    // by the test `Розмір_сторінки_понад_максимум_відхиляється_а_не_обрізається_мовчки`.
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
     public async Task<ActionResult<ConsistencyIssuePage>> Issues(
         [FromQuery] string? ruleCode,
@@ -78,10 +78,10 @@ public sealed class ConsistencyController(
         [FromQuery] string? cursor,
         CancellationToken ct)
     {
-        // ⚠ `limit == 0` означає «клієнт не назвав розміру» — типове значення
-        // `int`, яке приходить із відсутнього параметра. Та сама форма, що в
-        // `AuditController`: межі перевіряє обробник, бо правило про розмір
-        // сторінки має діяти незалежно від того, звідки його викликали.
+        // ⚠ `limit == 0` means "the client did not name a size" — the default
+        // `int` value that comes from a missing parameter. The same shape as in
+        // `AuditController`: the limits are checked by the handler, because the rule about page
+        // size must hold regardless of where it was called from.
         var page = new CursorRequest(limit == 0 ? 50 : limit, cursor);
 
         return Ok(await issues
@@ -90,19 +90,19 @@ public sealed class ConsistencyController(
     }
 
     /// <summary>
-    /// Прогін перевірки узгодженості на вимогу. Право <c>System.RunJob</c>.
+    /// Running the consistency check on demand. Permission <c>System.RunJob</c>.
     /// </summary>
     /// <remarks>
-    /// ⛔ <c>System.RunJob</c> — одне з восьми прав, які сід видає і які не
-    /// перевіряв жоден обробник (<c>BE-28</c>). Це його перший викликач.
+    /// ⛔ <c>System.RunJob</c> is one of eight permissions that the seed issues and that no
+    /// handler checked (<c>BE-28</c>). This is its first caller.
     ///
-    /// ⚠ <c>202</c>, не <c>200</c>: перевірка ходить по всіх партиціях і в
-    /// відповідь укластися не може. Стан клієнт дочитує тим самим
-    /// <c>GET /api/v1/jobs/{jobId}</c>, яким уже показує будь-який прогрес.
+    /// ⚠ <c>202</c>, not <c>200</c>: the check walks all partitions and cannot
+    /// fit into the response. The client reads the state with the same
+    /// <c>GET /api/v1/jobs/{jobId}</c> that already shows any progress.
     ///
-    /// ⚠ Перевірка вже в черзі або вже виконується — <c>409</c>
-    /// (<c>ECR-JOB-0409</c>) із її <c>jobId</c>, а не другий повний обхід тих
-    /// самих таблиць.
+    /// ⚠ A check that is already queued or already running — <c>409</c>
+    /// (<c>ECR-JOB-0409</c>) with its <c>jobId</c>, not a second full walk of the
+    /// same tables.
     /// </remarks>
     [HttpPost("run")]
     [ProducesResponseType<Contracts.JobAcceptedResponse>(StatusCodes.Status202Accepted)]
@@ -114,8 +114,8 @@ public sealed class ConsistencyController(
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        // Право перевіряє обробник (архітектурне правило 7): воно небезпечне,
-        // і рішення має ухвалюватися там само, де ставиться задача.
+        // The permission is checked by the handler (architecture rule 7): it is dangerous,
+        // and the decision must be made in the same place where the job is queued.
         var jobId = await run.HandleAsync(request.Reason, ct).ConfigureAwait(false);
 
         return Accepted(new Contracts.JobAcceptedResponse(jobId));
@@ -124,6 +124,6 @@ public sealed class ConsistencyController(
 
 /// <summary>Запит на прогін перевірки узгодженості.</summary>
 /// <param name="Reason">
-/// Причина; обов'язкова, потрапляє в журнал безпеки (<c>aud.SecurityEvent</c>).
+/// Reason; mandatory, goes to the security log (<c>aud.SecurityEvent</c>).
 /// </param>
 public sealed record RunConsistencyCheckRequest(string Reason);

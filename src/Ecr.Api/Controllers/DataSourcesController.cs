@@ -10,23 +10,23 @@ using Ecr.Domain.Entities.External;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// Джерела даних: конфігурація підключення (<c>BE-21</c>, ФВ-14.3).
+/// Data sources: connection configuration (<c>BE-21</c>, FR-14.3).
 /// </summary>
 /// <remarks>
-/// ⚠ Не плутати з <c>/api/v1/sources</c>: там СУТНОСТІ збору всередині джерела
-/// (елементи й атрибути AF, таблиці FLERT) і запуск збору. Тут — самі
-/// підключення, з яких ті сутності беруться.
+/// ⚠ Not to be confused with <c>/api/v1/sources</c>: that holds collection ENTITIES inside a source
+/// (AF elements and attributes, FLERT tables) and collection runs. Here — the
+/// connections themselves, from which those entities are taken.
 ///
-/// ⛔ Поля секрету немає в жодному тілі запиту й жодній відповіді. Пряме
-/// рішення людини на <c>Q15-06</c>: джерела ходять під Windows-автентифікацією
-/// службового облікового запису, сховища секретів у застосунку немає. У
-/// відповіді лишається <c>hasSecret</c> — ознака того, що середовище все-таки
-/// дає секрет під це джерело.
+/// ⛔ There is no secret field in any request body or any response. A direct
+/// human decision on <c>Q15-06</c>: sources run under the Windows authentication of
+/// the service account, there is no secret store in the application. The response
+/// keeps <c>hasSecret</c> — a sign that the environment nevertheless
+/// supplies a secret for this source.
 /// </remarks>
 [ApiController]
 [Route("api/v1/data-sources")]
 [Authorize]
-[RejectTrashedSource(SourceDeletionKind.DataSource)] // ✎ L-рев'ю #1300 MED-4: у кошику — не змінюється й не запускається
+[RejectTrashedSource(SourceDeletionKind.DataSource)] // ✎ L-review #1300 MED-4: in the trash — neither changed nor run
 public sealed class DataSourcesController(
     ListDataSourcesHandler list,
     SaveDataSourceHandler save,
@@ -38,19 +38,19 @@ public sealed class DataSourcesController(
     Ecr.Application.Sources.ResolveSourceElementIdsHandler elementIds) : ControllerBase
 {
     /// <summary>
-    /// Перекласифікація наявних сутностей збору з'єднання на види <c>D-597</c> (DESIGN-PI-FLOW §1, AC-R).
-    /// Право <c>Integration.Manage</c>.
+    /// Reclassification of the connection's existing collection entities into <c>D-597</c> kinds (DESIGN-PI-FLOW §1, AC-R).
+    /// Permission <c>Integration.Manage</c>.
     /// </summary>
-    /// <param name="id">З'єднання (<c>ext.DataSource</c>).</param>
-    /// <param name="apply"><c>false</c> (типово) — лише звіт; <c>true</c> — запис однією транзакцією з журналом.</param>
+    /// <param name="id">Connection (<c>ext.DataSource</c>).</param>
+    /// <param name="apply"><c>false</c> (default) — report only; <c>true</c> — write in one transaction with a log.</param>
     /// <param name="revert">
-    /// <c>true</c> — зворотний хід: кожен рядок не-<c>Element</c> повертається в <c>Element</c> без власника (причина
-    /// <c>revert</c>); зайнята пара (<c>Element</c>, код) — <c>conflict</c>. Так само пробний, доки не <c>apply</c>.
+    /// <c>true</c> — the reverse move: every non-<c>Element</c> row returns to <c>Element</c> without an owner (reason
+    /// <c>revert</c>); an occupied (<c>Element</c>, code) pair — <c>conflict</c>. Likewise a dry run until <c>apply</c>.
     /// </param>
     /// <param name="ct">Скасування.</param>
     /// <remarks>
-    /// ⚠ Чіпає лише рядки виду <c>Element</c>; уже класифіковані не змінює, нових рядків не створює. Каталог PI не
-    /// прочитався — рядки <c>x|y</c> лишаються з причиною <c>catalogUnavailable</c>; зайнята цільова пара —
+    /// ⚠ Touches only rows of kind <c>Element</c>; does not change already classified ones, does not create new rows. If the PI catalog was not
+    /// read — <c>x|y</c> rows remain with the reason <c>catalogUnavailable</c>; an occupied target pair —
     /// <c>conflict</c>.
     /// </remarks>
     [HttpPost("{id:int}/entities/reclassify")]
@@ -62,12 +62,12 @@ public sealed class DataSourcesController(
         => Ok(await reclassify.HandleAsync(id, apply ?? false, revert ?? false, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// ✎ all1217-pi-data-flow: звірка ID елементів AF сутностей збору з'єднання (імена AF не унікальні — збір читає за ID).
-    /// Право <c>Integration.Manage</c>. Неоднозначні імена — стан <c>Ambiguous</c> з кандидатами (ID + шляхи) для вибору.
+    /// ✎ all1217-pi-data-flow: reconciliation of the AF element IDs of the connection's collection entities (AF names are not unique — collection reads by ID).
+    /// Permission <c>Integration.Manage</c>. Ambiguous names — state <c>Ambiguous</c> with candidates (ID + paths) to choose from.
     /// </summary>
-    /// <param name="id">З'єднання.</param>
-    /// <param name="apply"><c>false</c> (типово) — лише звіт; <c>true</c> — запис з журналом.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="id">Connection.</param>
+    /// <param name="apply"><c>false</c> (default) — report only; <c>true</c> — write with a log.</param>
+    /// <param name="ct">Cancellation.</param>
     [HttpPost("{id:int}/entities/element-ids")]
     [ProducesResponseType<Ecr.Application.Sources.SourceElementIdReport>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -76,13 +76,13 @@ public sealed class DataSourcesController(
         => Ok(await elementIds.HandleAsync(id, apply ?? false, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Каталог імен джерела для мапінгу (ФВ-13.13). Право <c>Integration.Manage</c>.
+    /// Source name catalog for mapping (FR-13.13). Permission <c>Integration.Manage</c>.
     /// </summary>
     /// <remarks>
-    /// Без <c>path</c> — кореневі елементи; зі шляхом — дочірні елементи й
-    /// атрибути елемента. Джерело не відповіло в межу
-    /// <c>Integration:CatalogTimeoutSeconds</c> або лежить — <c>503 ECR-INT-0503</c>;
-    /// відмовило в автентифікації — <c>502 ECR-INT-0502</c>.
+    /// Without <c>path</c> — root elements; with a path — child elements and
+    /// attributes of the element. The source did not respond within
+    /// <c>Integration:CatalogTimeoutSeconds</c> or is down — <c>503 ECR-INT-0503</c>;
+    /// authentication was denied — <c>502 ECR-INT-0502</c>.
     /// </remarks>
     [HttpGet("{id:int}/catalog")]
     [ProducesResponseType<SourceCatalogPage>(StatusCodes.Status200OK)]
@@ -101,15 +101,15 @@ public sealed class DataSourcesController(
         => Ok(await catalog.HandleAsync(id, path, search, cursor, limit, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// «Перевірити конфігурацію» до першого збору (ФВ-13.17). Право <c>Integration.Manage</c>.
+    /// "Check configuration" before the first collection (FR-13.17). Permission <c>Integration.Manage</c>.
     /// </summary>
     /// <remarks>
-    /// ⚠ Читає ОДНЕ значення тим самим адаптером, яким потім збиратимуть, і
-    /// нічого не зберігає — на відміну від <c>POST …/collect</c>. Шляху немає
-    /// в каталозі джерела — <c>404 ECR-INT-0404</c> з переліком найближчих
-    /// імен (<c>suggestions</c>, до 5) серед елементів каталогу того самого
-    /// рівня; джерело не відповіло в межу <c>Integration:CatalogTimeoutSeconds</c>
-    /// або лежить — <c>503 ECR-INT-0503</c>; відмова в автентифікації —
+    /// ⚠ Reads ONE value with the same adapter that will later be used for collection, and
+    /// stores nothing — unlike <c>POST …/collect</c>. A path that is not
+    /// in the source catalog — <c>404 ECR-INT-0404</c> with a list of the closest
+    /// names (<c>suggestions</c>, up to 5) among the catalog elements of the same
+    /// level; the source did not respond within <c>Integration:CatalogTimeoutSeconds</c>
+    /// or is down — <c>503 ECR-INT-0503</c>; authentication denied —
     /// <c>502 ECR-INT-0502</c>.
     /// </remarks>
     [HttpPost("{id:int}/probe")]
@@ -126,7 +126,7 @@ public sealed class DataSourcesController(
         return Ok(await probe.HandleAsync(id, request.Path, ct).ConfigureAwait(false));
     }
 
-    /// <summary>Перелік джерел. Право <c>Integration.View</c> або <c>Integration.Manage</c>.</summary>
+    /// <summary>List of sources. Permission <c>Integration.View</c> or <c>Integration.Manage</c>.</summary>
     /// <remarks>
     /// ⚠ Віддаються і вимкнені джерела: екран, з якого джерело вмикають назад,
     /// без них показував би порожнє місце замість причини.
@@ -137,10 +137,10 @@ public sealed class DataSourcesController(
     public async Task<IActionResult> List(CancellationToken ct)
         => Ok(await list.HandleAsync(ct).ConfigureAwait(false));
 
-    /// <summary>Заводить джерело. Право <c>Integration.Manage</c>.</summary>
+    /// <summary>Creates a source. Permission <c>Integration.Manage</c>.</summary>
     /// <remarks>
-    /// Код зайнятий, назви немає, адреса задовга або несе облікові дані —
-    /// <c>422 ECR-REQ-0422</c> ДО запису.
+    /// Code taken, no name, address too long or carrying credentials —
+    /// <c>422 ECR-REQ-0422</c> BEFORE the write.
     /// </remarks>
     [HttpPost]
     [ProducesResponseType<DataSourceView>(StatusCodes.Status201Created)]
@@ -160,17 +160,17 @@ public sealed class DataSourcesController(
         return Created(new Uri("/api/v1/data-sources", UriKind.Relative), created);
     }
 
-    /// <summary>Змінює джерело. Право <c>Integration.Manage</c>.</summary>
+    /// <summary>Changes a source. Permission <c>Integration.Manage</c>.</summary>
     /// <remarks>
     /// ⚠ Код не змінюється: на нього спираються сутності збору, і
     /// перейменування ключа виглядало б як правка підпису, а було б переїздом
     /// усієї конфігурації збору.
     ///
-    /// ⛔ Нова адреса (транспорт, основна чи запасна адреса — правило в
-    /// <c>DataSourceAddress</c>) джерела, під яке середовище дає секрет, без
-    /// правильного <c>secretConfirmation</c> — <c>422
-    /// err.ECR-REQ-0422.dataSourceSecretReentryRequired</c> ДО запису (S3). У
-    /// журнал безпеки йдуть стара й нова адреса; секрет — ніколи.
+    /// ⛔ A new address (transport, primary or secondary address — the rule is in
+    /// <c>DataSourceAddress</c>) of a source for which the environment supplies a secret, without
+    /// a correct <c>secretConfirmation</c> — <c>422
+    /// err.ECR-REQ-0422.dataSourceSecretReentryRequired</c> BEFORE the write (S3). The
+    /// security log gets the old and the new address; the secret — never.
     /// </remarks>
     [HttpPut("{id:int}")]
     [ProducesResponseType<DataSourceView>(StatusCodes.Status200OK)]
@@ -183,9 +183,9 @@ public sealed class DataSourcesController(
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        // ⚠ `If-Match` із `rowVersion` обов'язковий: немає — 422, чужа версія —
-        // 409 ECR-JOB-0409. Читається з запиту, а не `[FromHeader]` — та сама
-        // причина, що в `CollectionSchedulesController`.
+        // ⚠ `If-Match` with `rowVersion` is mandatory: missing — 422, someone else's version —
+        // 409 ECR-JOB-0409. Read from the request, not `[FromHeader]` — the same
+        // reason as in `CollectionSchedulesController`.
         var ifMatch = Request.Headers[HeaderNames.IfMatch].ToString();
 
         return Ok(await save
@@ -196,29 +196,29 @@ public sealed class DataSourcesController(
             .ConfigureAwait(false));
     }
 
-    /// <summary>Облікові дані з тіла: відсутні поля — «не змінювати» (R-08).</summary>
+    /// <summary>Credentials from the body: missing fields — "do not change" (R-08).</summary>
     private static SourceCredentialsInput Credentials(SaveDataSourceRequest request)
         => new(request.AuthMode, request.UserName, request.Password, request.ClearPassword);
 
     /// <summary>
-    /// Перевіряє з'єднання з джерелом. Право <c>Integration.Manage</c>.
+    /// Checks the connection to the source. Permission <c>Integration.Manage</c>.
     /// </summary>
     /// <remarks>
-    /// ⚠ <c>200</c>, а не <c>202</c>: проба читає ОДИН рівень каталогу джерела
-    /// і вкладається у відповідь — на відміну від збору, який іде по діапазону
-    /// і тому віддає <c>jobId</c>.
+    /// ⚠ <c>200</c>, not <c>202</c>: the probe reads ONE level of the source catalog
+    /// and fits into the response — unlike collection, which goes over a range
+    /// and therefore returns a <c>jobId</c>.
     ///
-    /// ⚠ Перевірка йде в журнал безпеки (без причини — source-test-hang); відмова джерела — це
-    /// <c>{ ok: false, error, messageKey }</c>, а не помилка запиту. Проба цього ж
-    /// джерела, яка вже виконується, — <c>409 ECR-JOB-0409</c>. Дедлайн перевірки —
-    /// <c>Sources:TestTimeoutSeconds</c> (типово 90 с): за ним <c>{ ok: false, error: timeout,
-    /// messageKey: integration.test.timeout, timeoutSeconds }</c>, навіть якщо драйвер джерела ще висить.
+    /// ⚠ The check goes to the security log (without a reason — source-test-hang); a source refusal is
+    /// <c>{ ok: false, error, messageKey }</c>, not a request error. A probe of this same
+    /// source that is already running — <c>409 ECR-JOB-0409</c>. The check deadline is
+    /// <c>Sources:TestTimeoutSeconds</c> (default 90 s): after it <c>{ ok: false, error: timeout,
+    /// messageKey: integration.test.timeout, timeoutSeconds }</c>, even if the source driver still hangs.
     ///
-    /// ⛔ <c>error</c> — лише категорія (<c>auth</c>, <c>unreachable</c>,
+    /// ⛔ <c>error</c> — only a category (<c>auth</c>, <c>unreachable</c>,
     /// <c>tls</c>, <c>timeout</c>, <c>notConfigured</c>, <c>query</c>, <c>other</c>,
-    /// <c>adapterNotRegistered</c>), <c>messageKey</c> — <c>integration.test.failed.{категорія}</c>.
-    /// Сирий текст винятку — лише в серверному журналі (S3: інакше кнопка — сканер мережі).
-    /// Джерело без запиту каталогу (FLERT, склад газу) перевіряється самим з'єднанням:
+    /// <c>adapterNotRegistered</c>), <c>messageKey</c> — <c>integration.test.failed.{category}</c>.
+    /// The raw exception text — only in the server log (S3: otherwise the button is a network scanner).
+    /// A source without a catalog query (FLERT, gas composition) is checked by the connection itself:
     /// <c>{ ok: true, entities: 0, messageKey: integration.test.connectedNoCatalog }</c>.
     /// </remarks>
     [HttpPost("{id:int}/test")]
@@ -236,14 +236,14 @@ public sealed class DataSourcesController(
     }
 
     /// <summary>
-    /// Перевіряє з'єднання з НЕЗБЕРЕЖЕНИХ значень форми (P-1126-SRCCRED §13.1). Право <c>Integration.Manage</c>.
+    /// Checks the connection from UNSAVED form values (P-1126-SRCCRED §13.1). Permission <c>Integration.Manage</c>.
     /// </summary>
     /// <remarks>
-    /// ⚠ Нічого не зберігає. Лише <c>PiSqlClient</c> і <c>Sql</c> (інакше <c>422 dataSourceTestTransport</c>); та сама
-    /// валідація адреси, що при збереженні. Пароль — з тіла; збережений підставляється лише за <c>sourceId</c> при тій
-    /// самій цілі й логіні, інакше <c>422 dataSourcePasswordReentryRequired</c>. Не більше 5 на хвилину на користувача
-    /// (<c>429 tooManySourceTests</c>); після 3 відмов входу поспіль ціль на паузі 15 хв (<c>429 sourceTestTargetPaused</c>).
-    /// Відповідь — як у <c>POST …/{id}/test</c>: лише категорія; у журналі безпеки — без адреси й пароля.
+    /// ⚠ Stores nothing. Only <c>PiSqlClient</c> and <c>Sql</c> (otherwise <c>422 dataSourceTestTransport</c>); the same
+    /// address validation as on save. The password comes from the body; the stored one is substituted only by <c>sourceId</c> with the same
+    /// target and login, otherwise <c>422 dataSourcePasswordReentryRequired</c>. No more than 5 per minute per user
+    /// (<c>429 tooManySourceTests</c>); after 3 consecutive login denials the target is paused for 15 min (<c>429 sourceTestTargetPaused</c>).
+    /// The response is as in <c>POST …/{id}/test</c>: category only; the security log has no address or password.
     /// </remarks>
     [RejectTrashedSource(SourceDeletionKind.DataSource, Body = "SourceId")]
     [HttpPost("test-connection")]
@@ -269,18 +269,18 @@ public sealed class DataSourcesController(
 
 /// <summary>Тіло створення і зміни джерела.</summary>
 /// <remarks>
-/// ⛔ Поля «задати секрет» тут немає навмисно (<c>Q15-06</c>).
-/// <c>SecretConfirmation</c> — інше: доказ знання секрету, заданого в
-/// середовищі, коли той мав би поїхати на нову адресу (S3). Лише звіряється.
+/// ⛔ There is deliberately no "set secret" field here (<c>Q15-06</c>).
+/// <c>SecretConfirmation</c> is different: proof of knowing the secret set in
+/// the environment, when it would go to a new address (S3). It is only compared.
 /// </remarks>
-/// <param name="Code">Код джерела; при зміні ігнорується.</param>
-/// <param name="NameL10n">Назва мовами каталогу; хоча б одна мова.</param>
-/// <param name="Transport">Транспорт: <c>PiWebApi</c>, <c>PiSqlClient</c>, <c>Sql</c>.</param>
-/// <param name="Endpoint">Адреса або рядок з'єднання — без облікових даних.</param>
-/// <param name="SecondaryEndpoint">Запасна адреса; <c>null</c> — немає.</param>
-/// <param name="Catalog">Каталог або база джерела.</param>
-/// <param name="MaxParallel">Стеля паралельних звернень; <c>null</c> — типова.</param>
-/// <param name="IsActive">Чи збирати з джерела; при створенні ігнорується.</param>
+/// <param name="Code">Source code; ignored on change.</param>
+/// <param name="NameL10n">Name in the catalog languages; at least one language.</param>
+/// <param name="Transport">Transport: <c>PiWebApi</c>, <c>PiSqlClient</c>, <c>Sql</c>.</param>
+/// <param name="Endpoint">Address or connection string — without credentials.</param>
+/// <param name="SecondaryEndpoint">Secondary address; <c>null</c> — none.</param>
+/// <param name="Catalog">Source catalog or database.</param>
+/// <param name="MaxParallel">Ceiling on parallel calls; <c>null</c> — default.</param>
+/// <param name="IsActive">Whether to collect from the source; ignored on create.</param>
 /// <param name="SecretConfirmation">
 /// Повторно введений секрет джерела. Обов'язковий, лише коли в середовищі
 /// заданий секрет під це джерело і адреса нова (створення або зміна
@@ -288,21 +288,21 @@ public sealed class DataSourcesController(
 /// зберігається й не повертається.
 /// </param>
 /// <param name="ConfirmEndpointChange">
-/// Явне підтвердження зміни адреси джерела з Windows-автентифікацією (секрету
-/// немає або він <c>Negotiate</c>): без нього — <c>422
-/// err.ECR-REQ-0422.dataSourceEndpointChangeUnconfirmed</c>. Для джерел із
-/// секретом ігнорується; при створенні не потрібне.
+/// Explicit confirmation of a source address change for Windows authentication (no secret
+/// or it is <c>Negotiate</c>): without it — <c>422
+/// err.ECR-REQ-0422.dataSourceEndpointChangeUnconfirmed</c>. For sources with a
+/// secret it is ignored; not needed on create.
 /// </param>
 /// <param name="AuthMode">
-/// Як джерело входить у систему (P-1126-SRCCRED): <c>Windows</c> — обліковий запис служби ECR, <c>UserPassword</c> —
-/// логін і пароль нижче (лише <c>PiSqlClient</c> і <c>Sql</c>). <c>null</c> — не змінювати (клієнт, що не знає поля).
+/// How the source signs in (P-1126-SRCCRED): <c>Windows</c> — the ECR service account, <c>UserPassword</c> —
+/// the login and password below (only <c>PiSqlClient</c> and <c>Sql</c>). <c>null</c> — do not change (a client that does not know the field).
 /// </param>
-/// <param name="UserName">Логін джерела, 1..256 символів; <c>null</c> — не змінювати.</param>
+/// <param name="UserName">Source login, 1..256 characters; <c>null</c> — do not change.</param>
 /// <param name="Password">
-/// ⛔ Лише запис: пароль джерела. <c>null</c> або порожній — не змінювати. Шифрується перед записом і НЕ повертається
-/// ніколи — у відповіді лише <c>hasPassword</c>.
+/// ⛔ Write-only: the source password. <c>null</c> or empty — do not change. Encrypted before writing and NEVER returned
+/// — the response has only <c>hasPassword</c>.
 /// </param>
-/// <param name="ClearPassword">Стерти збережений пароль (як <c>clearPassword</c> у SMTP).</param>
+/// <param name="ClearPassword">Erase the stored password (like <c>clearPassword</c> in SMTP).</param>
 public sealed record SaveDataSourceRequest(
     string? Code,
     IReadOnlyDictionary<string, string>? NameL10n,
@@ -326,26 +326,26 @@ public sealed record SaveDataSourceRequest(
 /// </param>
 public sealed record TestDataSourceRequest(string? Reason = null);
 
-/// <summary>Тіло проби конфігурації мапінгу (ФВ-13.17).</summary>
-/// <param name="Path">Шлях мапінгу в джерелі, від 1 до 500 символів.</param>
+/// <summary>Mapping configuration probe body (FR-13.17).</summary>
+/// <param name="Path">Mapping path in the source, 1 to 500 characters.</param>
 public sealed record ProbeDataSourceRequest(string? Path);
 
 /// <summary>
-/// Тіло перевірки з'єднання з НЕЗБЕРЕЖЕНИХ значень форми (<c>POST /api/v1/data-sources/test-connection</c>,
-/// P-1126-SRCCRED §13.1). Нічого не зберігає.
+/// Body for checking the connection from UNSAVED form values (<c>POST /api/v1/data-sources/test-connection</c>,
+/// P-1126-SRCCRED §13.1). Stores nothing.
 /// </summary>
 /// <param name="SourceId">
-/// Джерело, чий збережений пароль можна підставити, — лише коли ціль (транспорт, адреси, логін) не змінилася;
-/// <c>null</c> — нове з'єднання.
+/// The source whose stored password may be substituted — only when the target (transport, addresses, login) has not changed;
+/// <c>null</c> — a new connection.
 /// </param>
-/// <param name="Transport">Транспорт: з тіла перевіряються лише <c>PiSqlClient</c> і <c>Sql</c>.</param>
-/// <param name="Endpoint">Рядок з'єднання — без облікових даних (та сама валідація, що при збереженні).</param>
-/// <param name="SecondaryEndpoint">Запасна адреса; <c>null</c> — немає.</param>
-/// <param name="Catalog">Каталог або база джерела.</param>
-/// <param name="AuthMode">Як входити: <c>Windows</c> або <c>UserPassword</c>.</param>
-/// <param name="UserName">Логін за <c>UserPassword</c>.</param>
-/// <param name="Password">⛔ Лише запис: пароль з форми; не зберігається, не повертається, не пишеться в журнал.</param>
-/// <param name="Reason">⚠ Застаріле (source-test-hang): необов'язкове й ігнорується — див. <see cref="TestDataSourceRequest"/>.</param>
+/// <param name="Transport">Transport: only <c>PiSqlClient</c> and <c>Sql</c> are checked from the body.</param>
+/// <param name="Endpoint">Connection string — without credentials (the same validation as on save).</param>
+/// <param name="SecondaryEndpoint">Secondary address; <c>null</c> — none.</param>
+/// <param name="Catalog">Source catalog or database.</param>
+/// <param name="AuthMode">How to sign in: <c>Windows</c> or <c>UserPassword</c>.</param>
+/// <param name="UserName">Login for <c>UserPassword</c>.</param>
+/// <param name="Password">⛔ Write-only: the password from the form; not stored, not returned, not written to the log.</param>
+/// <param name="Reason">⚠ Deprecated (source-test-hang): optional and ignored — see <see cref="TestDataSourceRequest"/>.</param>
 public sealed record TestDataSourceConnectionRequest(
     int? SourceId,
     ExternalTransport Transport,

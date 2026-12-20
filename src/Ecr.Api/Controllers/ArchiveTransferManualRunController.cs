@@ -5,13 +5,13 @@ using Microsoft.AspNetCore.Mvc;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// ✎ integ-archive-test-trigger (рішення власника 16.12): ЛИШЕ ДЛЯ ТЕСТОВИХ СТЕНДІВ — ручний запуск нічного диригента
-/// перенесення в архів зі стиснутим розкладом (перевірка L9 без очікування 03:45).
+/// ✎ integ-archive-test-trigger (owner decision 16.12): FOR TEST STANDS ONLY — manual run of the nightly archive-transfer
+/// conductor with a compressed schedule (L9 check without waiting for 03:45).
 /// </summary>
 /// <remarks>
-/// ⛔ Типово вимкнено: вмикає лише ключ конфігурації <c>Testing:ArchiveTransferManualRun = true</c> в appsettings стенда
-/// (<see cref="ArchiveTransferManualRunOptions"/>), ні UI, ні база. Вимкнено — <c>404</c> без тіла, як маршруту немає; право
-/// тоді навіть не перевіряється.
+/// ⛔ Off by default: enabled only by the configuration key <c>Testing:ArchiveTransferManualRun = true</c> in the stand's appsettings
+/// (<see cref="ArchiveTransferManualRunOptions"/>), not by the UI or the database. Off — <c>404</c> with no body, as if the route did not exist; the permission
+/// is then not even checked.
 /// </remarks>
 [ApiController]
 [Route("api/v1/maintenance/archive-transfer")]
@@ -19,18 +19,18 @@ namespace Ecr.Api.Controllers;
 public sealed class ArchiveTransferManualRunController(ArchiveTransferManualRunHandler handler) : ControllerBase
 {
     /// <summary>
-    /// Ставить нічний диригент перенесення в чергу зараз, зі стиснутим розкладом. Право <c>System.RunJob</c>. Лише тестові
-    /// стенди.
+    /// Queues the nightly transfer conductor now, with a compressed schedule. Permission <c>System.RunJob</c>. Test
+    /// stands only.
     /// </summary>
     /// <remarks>
-    /// Той самий шлях, що вночі: план → оголошення (банер, листи) → через <c>Testing:ArchiveTransferManualRunAnnounceSeconds</c>
-    /// (типово 30 с) пауза → очікування запущених задач до <c>Testing:ArchiveTransferManualRunDrainSeconds</c> (типово 120 с)
-    /// → повернення з архіву за чергою → перенесення готових років → <c>finally</c>: стан паузи знято. Кроки журналу
-    /// <c>itg.MaintenanceRun</c> (<c>archive-transfer</c>) мають <c>manual: true</c>; подія безпеки
-    /// <c>ArchiveTransferManualRunRequested</c>. Стан — <c>GET /api/v1/jobs/{jobId}</c>.
+    /// The same path as at night: plan → announcement (banner, emails) → after <c>Testing:ArchiveTransferManualRunAnnounceSeconds</c>
+    /// (default 30 s) a pause → waiting for running jobs up to <c>Testing:ArchiveTransferManualRunDrainSeconds</c> (default 120 s)
+    /// → restore from the archive by queue → transfer of ready years → <c>finally</c>: the pause state is cleared. The <c>itg.MaintenanceRun</c>
+    /// (<c>archive-transfer</c>) journal steps have <c>manual: true</c>; security event
+    /// <c>ArchiveTransferManualRunRequested</c>. State — <c>GET /api/v1/jobs/{jobId}</c>.
     /// <para>
-    /// <c>404</c> — ручний запуск вимкнено конфігурацією; <c>403</c> — немає <c>System.RunJob</c>; <c>409</c>
-    /// (<c>ECR-JOB-0409</c>) — диригент уже йде (вікно обслуговування оголошено чи пауза, або задача в черзі/виконується).
+    /// <c>404</c> — manual run disabled by configuration; <c>403</c> — no <c>System.RunJob</c>; <c>409</c>
+    /// (<c>ECR-JOB-0409</c>) — the conductor is already running (maintenance window announced or pause, or a job is queued/running).
     /// </para>
     /// </remarks>
     /// <param name="ct">Скасування.</param>
@@ -43,8 +43,8 @@ public sealed class ArchiveTransferManualRunController(ArchiveTransferManualRunH
     {
         if (!handler.Enabled)
         {
-            // ⚠ Не NotFound(): [ApiController] обгорнув би його в ProblemDetails, а маршрут, якого немає, відповідає 404 без
-            // тіла — вимкнена ручка має виглядати саме так.
+            // ⚠ Not NotFound(): [ApiController] would wrap it in ProblemDetails, while a route that does not exist answers 404 with no
+            // body — a disabled endpoint must look exactly like that.
             Response.StatusCode = StatusCodes.Status404NotFound;
             return new EmptyResult();
         }

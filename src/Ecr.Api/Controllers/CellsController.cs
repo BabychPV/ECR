@@ -9,7 +9,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>Робота з комірками документа.</summary>
+/// <summary>Working with document cells.</summary>
 [ApiController]
 [Route("api/v1/documents/{documentId:long}")]
 [Authorize]
@@ -23,27 +23,27 @@ public sealed class CellsController(
     IRowStore rows,
     Ecr.Api.Auth.CurrentUser currentUser) : ControllerBase
 {
-    /// <summary>Зріз таблиці для grid.</summary>
-    /// <remarks>Бюджет: p95 1.5 с на 500×60 (tz/08 §8.2).</remarks>
+    /// <summary>Table slice for the grid.</summary>
+    /// <remarks>Budget: p95 1.5 s on 500×60 (tz/08 §8.2).</remarks>
     [HttpGet("tables/{tableInstanceId:long}")]
     [ProducesResponseType<TableSliceDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<ActionResult<TableSliceDto>> GetSlice(
         long documentId, long tableInstanceId, CancellationToken ct)
     {
-        // Профіль береться з кешу сесії: він уже побудований, і другий похід
-        // за правами з'їв би бюджет відкриття таблиці (ФВ-6.10).
+        // The profile is taken from the session cache: it is already built, and a second trip
+        // for permissions would eat the table-open budget (FR-6.10).
         var profile = await ProfileAsync(ct).ConfigureAwait(false);
 
         var slice = await sliceHandler
             .HandleAsync(documentId, tableInstanceId, profile, currentUser.Language, ct)
             .ConfigureAwait(false);
 
-        // ⛔ Кількість комірок — для метрики бюджету (аудит 2026-09-16, §9).
-        // `BudgetMetricsFilter` міряє тривалість, але кількість знає лише дія;
-        // доти фільтр передавав літеральний нуль, і вимір «комірок на запит»
-        // назавжди показував нуль — графік бюджету стверджував, що система
-        // читає рівно нуль комірок.
+        // ⛔ The number of cells — for the budget metric (audit 2026-09-16, §9).
+        // `BudgetMetricsFilter` measures duration, but only the action knows the count;
+        // until then the filter passed a literal zero, and the "cells per request" measure
+        // showed zero forever — the budget chart claimed that the system
+        // reads exactly zero cells.
         Observability.EcrMetrics.ReportCount(
             HttpContext, slice.Rows.Sum(r => r.Cells.Count));
 
@@ -54,21 +54,21 @@ public sealed class CellsController(
     /// ✎ perf-doc93: той самий зріз у компактній формі (<see cref="CompactTableSliceDto"/>) — для сітки документа.
     /// </summary>
     /// <remarks>
-    /// Ті самі права, видимість і дані, що <see cref="GetSlice"/> (той самий обробник); лише рядки згорнуто: коди колонок —
-    /// один раз, комірка — пара «індекс, значення», десяткові без хвостових нулів. HSE401 на live: 9,5 МБ → 4,4 МБ.
-    /// ✎ perf-doc93: <c>rows</c> — лише перші рядки в порядку сітки (перший екран великої таблиці; межа
-    /// 1..2000, поза нею — притискається) і <c>totalRows</c> — скільки рядків
-    /// у зрізі всього; без <c>rows</c> — увесь зріз, <c>totalRows</c> немає.
-    /// ✎ perf-open (all1217): сторінки — курсором, не зсувом: відповідь з <c>rows</c> несе <c>nextCursor</c>; наступна
-    /// сторінка — <c>cursor</c> + <c>limit</c> (рядки ПІСЛЯ останнього виданого в порядку сітки; <c>limit</c> 1..2000, 0 —
-    /// 2000, поза межами — 422). Курсор непрозорий: клієнт віддає те, що отримав.
+    /// The same permissions, visibility and data as <see cref="GetSlice"/> (the same handler); only rows are collapsed: column codes —
+    /// once, a cell — an "index, value" pair, decimals without trailing zeros. HSE401 on live: 9.5 MB → 4.4 MB.
+    /// ✎ perf-doc93: <c>rows</c> — only the first rows in grid order (the first screen of a large table; limit
+    /// 1..2000, outside it — clamped) and <c>totalRows</c> — how many rows
+    /// the slice has in total; without <c>rows</c> — the whole slice, no <c>totalRows</c>.
+    /// ✎ perf-open (all1217): pages by cursor, not by offset: a response with <c>rows</c> carries <c>nextCursor</c>; the next
+    /// page — <c>cursor</c> + <c>limit</c> (rows AFTER the last one served in grid order; <c>limit</c> 1..2000, 0 —
+    /// 2000, outside the limits — 422). The cursor is opaque: the client returns what it received.
     /// </remarks>
-    /// <param name="documentId">Документ.</param>
-    /// <param name="tableInstanceId">Екземпляр таблиці.</param>
-    /// <param name="rows">Перший екран: перші рядки в порядку сітки (1..2000, притискається).</param>
-    /// <param name="cursor">Курсор наступної сторінки з попередньої відповіді (<c>nextCursor</c>).</param>
-    /// <param name="limit">Розмір сторінки за курсором: 1..2000, 0 — 2000.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="tableInstanceId">Table instance.</param>
+    /// <param name="rows">First screen: the first rows in grid order (1..2000, clamped).</param>
+    /// <param name="cursor">Cursor of the next page from the previous response (<c>nextCursor</c>).</param>
+    /// <param name="limit">Page size by cursor: 1..2000, 0 — 2000.</param>
+    /// <param name="ct">Cancellation.</param>
     [HttpGet("tables/{tableInstanceId:long}/compact")]
     [ProducesResponseType<CompactTableSliceDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -121,8 +121,8 @@ public sealed class CellsController(
 
     /// <summary>Пакетна зміна комірок.</summary>
     /// <remarks>
-    /// Часткове застосування заборонене: конфлікт у будь-якому рядку відхиляє
-    /// весь батч із переліком розбіжностей (409 <c>ECR-CELL-0409</c>).
+    /// Partial application is forbidden: a conflict in any row rejects
+    /// the whole batch with a list of discrepancies (409 <c>ECR-CELL-0409</c>).
     /// </remarks>
     [HttpPatch("cells")]
     [ProducesResponseType<PatchCellsResponse>(StatusCodes.Status200OK)]
@@ -133,43 +133,43 @@ public sealed class CellsController(
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        // ⛔ B-05: `origin` з тіла — лише людський. Системні походження
-        // (`Import`, `Integration`, `Recalculation`) приходять у обробник
-        // іншими шляхами, і через HTTP заявити їх означало б підробити журнал.
+        // ⛔ B-05: `origin` from the body is human only. System origins
+        // (`Import`, `Integration`, `Recalculation`) reach the handler
+        // by other paths, and claiming them over HTTP would forge the log.
         CellChangeOrigins.RequireClientOrigin(request.Origin);
 
-        // ⛔ `WR-11`: стеля комірок батчу — до першого звернення до бази
-        // (`ResolveTableInstanceAsync` нижче).
+        // ⛔ `WR-11`: the batch cell ceiling — before the first access to the database
+        // (`ResolveTableInstanceAsync` below).
         request.EnsureWithinCellLimit();
 
-        // ⚠ Належність екземпляра таблиці документові перевіряється ТУТ і до
-        // будь-якої роботи. Без цієї перевірки шлях у URL стає декоративним:
-        // клієнт указав би чужий TableInstanceId і писав би в чужий документ,
-        // маючи право лише на свій.
+        // ⚠ Membership of the table instance in the document is checked HERE and before
+        // any work. Without this check the path in the URL becomes decorative:
+        // a client could specify someone else's TableInstanceId and write into someone else's document,
+        // having rights only on their own.
         //
-        // ⛔ EA6-D1: відсутній/чужий екземпляр і невидимий документ — ОДНА відповідь (`err.ECR-DOC-0404.document`,
-        // як у `CreateRowHandler`/`DeleteRowHandler`, D3-A S-4): `DocumentVisibility.ResolveInDocumentAsync`.
-        // Кидок, а не `NotFound(new { errorCode })`: анонімний об'єкт — звичайний JSON, і
-        // `ExceptionHandlingMiddleware` його б не бачив (`UI-WALKTHROUGH.md`, F4).
+        // ⛔ EA6-D1: a missing/foreign instance and an invisible document are ONE response (`err.ECR-DOC-0404.document`,
+        // as in `CreateRowHandler`/`DeleteRowHandler`, D3-A S-4): `DocumentVisibility.ResolveInDocumentAsync`.
+        // A throw, not `NotFound(new { errorCode })`: an anonymous object is plain JSON, and
+        // `ExceptionHandlingMiddleware` would not see it (`UI-WALKTHROUGH.md`, F4).
         var owner = await Ecr.Application.Documents.DocumentVisibility
             .ResolveInDocumentAsync(rows, documentId, request.TableInstanceId, ct)
             .ConfigureAwait(false);
 
-        // ⚠ Звірка періоду з тіла з періодом екземпляра таблиці — в ОБРОБНИКУ
-        // (`PatchCellsHandler.LoadContextAsync`, `DAT-04`), а не тут: його
-        // кличе не лише HTTP (`ExcelImporter.ApplyAsync` ходить напряму), і в
-        // контролері правило захищало б один шлях із двох.
+        // ⚠ Reconciling the period from the body with the table instance's period is in the HANDLER
+        // (`PatchCellsHandler.LoadContextAsync`, `DAT-04`), not here: it is
+        // called not only by HTTP (`ExcelImporter.ApplyAsync` calls it directly), and in
+        // the controller the rule would protect one path out of two.
 
-        // Винятки перетворює ExceptionHandlingMiddleware — ловити їх тут не
-        // треба: конфлікт baseVersion має піти клієнту як 409 із переліком.
+        // Exceptions are converted by ExceptionHandlingMiddleware — there is no need to catch them here:
+        // a baseVersion conflict must go to the client as a 409 with a list.
         //
-        // ⚠ `WR-04` п. 2: розв'язаний тут екземпляр іде в обробник — другого
-        // такого самого запиту там немає.
+        // ⚠ `WR-04` item 2: the instance resolved here goes to the handler — there is no second
+        // identical query there.
         var response = await patchHandler
             .HandleAsync(request, ct, resolvedInstance: owner)
             .ConfigureAwait(false);
 
-        // Кількість записаних комірок — у метрику бюджету (аудит §9).
+        // Number of cells written — into the budget metric (audit §9).
         Observability.EcrMetrics.ReportCount(HttpContext, response.AppliedCells);
 
         return response;
@@ -177,8 +177,8 @@ public sealed class CellsController(
 
     /// <summary>Користувацьке оформлення комірок: заливка, колір тексту, жирність.</summary>
     /// <remarks>
-    /// Не дані: значення, версія рядка й перерахунок не зачіпаються. Нерозкриття — як у
-    /// <c>PATCH …/cells</c>: чужий/невидимий екземпляр і документ — однакова 404.
+    /// Not data: the value, row version and recalculation are not touched. Non-disclosure — as in
+    /// <c>PATCH …/cells</c>: a foreign/invisible instance and document — the same 404.
     /// </remarks>
     [HttpPatch("tables/{tableInstanceId:long}/cell-styles")]
     [ProducesResponseType<PatchCellStylesResponse>(StatusCodes.Status200OK)]
@@ -191,10 +191,10 @@ public sealed class CellsController(
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        // Форма запиту — до першого звернення до бази (як стеля `PATCH …/cells`).
+        // The request shape — before the first access to the database (like the `PATCH …/cells` ceiling).
         request.EnsureValid();
 
-        // Чужий/невидимий екземпляр і невидимий документ — ОДНА відповідь (EA6-D1).
+        // A foreign/invisible instance and an invisible document — ONE response (EA6-D1).
         var instance = await Ecr.Application.Documents.DocumentVisibility
             .ResolveInDocumentAsync(rows, documentId, tableInstanceId, ct)
             .ConfigureAwait(false);
@@ -251,7 +251,7 @@ public sealed class CellsController(
 
         return new Contracts.DeleteRowResponse(result.RecalculationJobId);
     }
-    /// <summary>Профіль доступу поточного користувача.</summary>
+    /// <summary>Current user's access profile.</summary>
     private Task<AccessProfile> ProfileAsync(CancellationToken ct)
         => access.BuildProfileAsync(
             currentUser.UserId ?? throw new Application.Errors.AccessDeniedException(
@@ -260,7 +260,7 @@ public sealed class CellsController(
             ct);
 }
 
-/// <summary>Запит на створення рядка.</summary>
-/// <param name="TableInstanceId">Екземпляр таблиці.</param>
-/// <param name="RowKey">Бажаний ключ; <c>null</c> — згенерувати GUID.</param>
+/// <summary>Row creation request.</summary>
+/// <param name="TableInstanceId">Table instance.</param>
+/// <param name="RowKey">Desired key; <c>null</c> — generate a GUID.</param>
 public sealed record CreateRowRequest(long TableInstanceId, string? RowKey);

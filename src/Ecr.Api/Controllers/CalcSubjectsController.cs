@@ -9,19 +9,19 @@ using Ecr.Domain.Entities.External;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// ✎ integ-calc-subject: розрахунки без документа — суб'єкти (типи факельних розрахунків FLERT_INT_SG…), їхні періоди,
-/// прогін і погодження (DESIGN-pi-composition-methodology §4, людина 09.12 Q4 «окремі сутності»).
+/// ✎ integ-calc-subject: calculations without a document — subjects (flaring calculation types FLERT_INT_SG…), their periods,
+/// run and approval (DESIGN-pi-composition-methodology §4, human 09.12 Q4 "separate entities").
 /// </summary>
 /// <remarks>
-/// Права: читання <c>Calculation.View</c>, прогін <c>Calculation.Recalculate</c>, погодження <c>Document.ApproveAny</c>,
-/// повернення погодженого місяця в роботу <c>Calculation.ReopenSubjectPeriod</c>, записи «рік → проєкт-джерело» —
-/// <c>Integration.Manage</c> + <c>Calculation.ManageSourceBinding</c> (як зміна потоку).
-/// ⛔ Погоджений період незмінний: прогін і повторне погодження — 409.
+/// Permissions: read <c>Calculation.View</c>, run <c>Calculation.Recalculate</c>, approval <c>Document.ApproveAny</c>,
+/// returning an approved month to work <c>Calculation.ReopenSubjectPeriod</c>, "year → source project" entries —
+/// <c>Integration.Manage</c> + <c>Calculation.ManageSourceBinding</c> (like changing a stream).
+/// ⛔ An approved period is immutable: run and repeated approval — 409.
 /// </remarks>
 [ApiController]
 [Route("api/v1/calc-subjects")]
 [Authorize]
-[RejectTrashedSource(SourceDeletionKind.CalcSubject)] // ✎ L-рев'ю #1300 MED-4: у кошику — не змінюється й не запускається
+[RejectTrashedSource(SourceDeletionKind.CalcSubject)] // ✎ L-review #1300 MED-4: in the trash — neither changed nor run
 public sealed class CalcSubjectsController(
     CalcSubjectService service,
     ExportCalcSubjectResultsHandler export,
@@ -30,13 +30,13 @@ public sealed class CalcSubjectsController(
     ReopenCalcSubjectPeriodHandler reopen) : ControllerBase
 {
     /// <summary>
-    /// ✎ integ-pi-source-wizard lane 5: «Add input from PI» — сутність збору з ролями колонок стає входом потоку (джерело,
-    /// ID події, ключ, діапазон, дата, водяний знак і колонки вигляду <c>Input</c> — з ролей; решта конфігурації без змін).
-    /// Право <c>Integration.Manage</c>; колонки перевіряються на перших рядках вʼюхи, як при зміні потоку.
+    /// ✎ integ-pi-source-wizard lane 5: "Add input from PI" — a collection entity with column roles becomes a stream input (source,
+    /// event ID, key, range, date, watermark and the <c>Input</c> view columns — from the roles; the rest of the configuration unchanged).
+    /// Permission <c>Integration.Manage</c>; columns are checked on the first rows of the view, as when changing a stream.
     /// </summary>
-    /// <param name="id">Потік.</param>
-    /// <param name="body">Сутність збору.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="id">Stream.</param>
+    /// <param name="body">Collection entity.</param>
+    /// <param name="ct">Cancellation.</param>
     [RejectTrashedSource(SourceDeletionKind.SourceEntity, Body = "SourceEntityId")]
     [HttpPost("{id:int}/inputs")]
     [ProducesResponseType<CalcSubjectStreamDto>(StatusCodes.Status200OK)]
@@ -47,9 +47,9 @@ public sealed class CalcSubjectsController(
         int id, [FromBody] Ecr.Application.Sources.AddCalcSubjectInputRequest body, CancellationToken ct)
         => Ok(await inputs.AddInputAsync(id, body, ct).ConfigureAwait(false));
 
-    /// <summary>✎ integ-calc-pi-1: конфігурація потоку з PI (<c>Calculation.View</c>; текст запиту — лише з <c>Integration.View</c>/<c>Integration.Manage</c>, SRC-4).</summary>
-    /// <param name="id">Потік.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <summary>✎ integ-calc-pi-1: PI stream configuration (<c>Calculation.View</c>; the query text — only with <c>Integration.View</c>/<c>Integration.Manage</c>, SRC-4).</summary>
+    /// <param name="id">Stream.</param>
+    /// <param name="ct">Cancellation.</param>
     [HttpGet("{id:int}/stream")]
     [ProducesResponseType<CalcSubjectStreamDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -57,9 +57,9 @@ public sealed class CalcSubjectsController(
     public async Task<IActionResult> GetStream(int id, CancellationToken ct)
         => Ok(await streams.GetAsync(id, ct).ConfigureAwait(false));
 
-    /// <summary>✎ integ-calc-pi-1: створює потік (<c>Integration.Manage</c> + <c>Calculation.ManageSourceBinding</c>, SRC-4); колонки перевіряються на перших рядках вʼюхи.</summary>
-    /// <param name="body">Конфігурація.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <summary>✎ integ-calc-pi-1: creates a stream (<c>Integration.Manage</c> + <c>Calculation.ManageSourceBinding</c>, SRC-4); columns are checked on the first rows of the view.</summary>
+    /// <param name="body">Configuration.</param>
+    /// <param name="ct">Cancellation.</param>
     [RejectTrashedSource(SourceDeletionKind.DataSource, Body = "DataSourceId")]
     [RejectTrashedSource(SourceDeletionKind.SourceEntity, Body = "SourceEntityId")]
     [HttpPost("streams")]
@@ -73,10 +73,10 @@ public sealed class CalcSubjectsController(
         return Created($"/api/v1/calc-subjects/{created.Id}/stream", created);
     }
 
-    /// <summary>✎ integ-calc-pi-1: змінює потік цілком (<c>Integration.Manage</c> + <c>Calculation.ManageSourceBinding</c>, SRC-4).</summary>
-    /// <param name="id">Потік.</param>
-    /// <param name="body">Конфігурація.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <summary>✎ integ-calc-pi-1: replaces a stream entirely (<c>Integration.Manage</c> + <c>Calculation.ManageSourceBinding</c>, SRC-4).</summary>
+    /// <param name="id">Stream.</param>
+    /// <param name="body">Configuration.</param>
+    /// <param name="ct">Cancellation.</param>
     [RejectTrashedSource(SourceDeletionKind.DataSource, Body = "DataSourceId")]
     [RejectTrashedSource(SourceDeletionKind.SourceEntity, Body = "SourceEntityId")]
     [HttpPut("{id:int}/stream")]
@@ -88,9 +88,9 @@ public sealed class CalcSubjectsController(
     public async Task<IActionResult> UpdateStream(int id, [FromBody] CalcSubjectStreamDto body, CancellationToken ct)
         => Ok(await streams.UpdateAsync(id, body, ct).ConfigureAwait(false));
 
-    /// <summary>✎ integ-calc-pi-1: ставить синк потоку (<c>Integration.Manage</c> + <c>Calculation.ManageSourceBinding</c>, SRC-4): 202 з <c>jobId</c>.</summary>
-    /// <param name="id">Потік.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <summary>✎ integ-calc-pi-1: queues a stream sync (<c>Integration.Manage</c> + <c>Calculation.ManageSourceBinding</c>, SRC-4): 202 with <c>jobId</c>.</summary>
+    /// <param name="id">Stream.</param>
+    /// <param name="ct">Cancellation.</param>
     [HttpPost("{id:int}/sync")]
     [ProducesResponseType<Contracts.JobAcceptedResponse>(StatusCodes.Status202Accepted)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -101,9 +101,9 @@ public sealed class CalcSubjectsController(
         return Accepted(new Contracts.JobAcceptedResponse(jobId));
     }
 
-    /// <summary>✎ integ-calc-pi-1: стан синку потоку (<c>Calculation.View</c>).</summary>
-    /// <param name="id">Потік.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <summary>✎ integ-calc-pi-1: stream sync state (<c>Calculation.View</c>).</summary>
+    /// <param name="id">Stream.</param>
+    /// <param name="ct">Cancellation.</param>
     [HttpGet("{id:int}/sync-state")]
     [ProducesResponseType<CalcSubjectSyncStateDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -111,9 +111,9 @@ public sealed class CalcSubjectsController(
     public async Task<IActionResult> SyncState(int id, CancellationToken ct)
         => Ok(await streams.SyncStateAsync(id, ct).ConfigureAwait(false));
 
-    /// <summary>✎ integ-calc-pi-1: ланцюг стану потоку з лічильниками, включно з «поза проєктами» (<c>Calculation.View</c>).</summary>
-    /// <param name="id">Потік.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <summary>✎ integ-calc-pi-1: stream state chain with counters, including "outside projects" (<c>Calculation.View</c>).</summary>
+    /// <param name="id">Stream.</param>
+    /// <param name="ct">Cancellation.</param>
     [HttpGet("{id:int}/pipeline")]
     [ProducesResponseType<CalcSubjectPipelineDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -121,17 +121,17 @@ public sealed class CalcSubjectsController(
     public async Task<IActionResult> Pipeline(int id, CancellationToken ct)
         => Ok(await streams.PipelineAsync(id, ct).ConfigureAwait(false));
 
-    /// <summary>Перелік суб'єктів і права поточного користувача.</summary>
-    /// <param name="ct">Скасування.</param>
+    /// <summary>List of subjects and the current user's permissions.</summary>
+    /// <param name="ct">Cancellation.</param>
     [HttpGet]
     [ProducesResponseType<CalcSubjectListDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<IActionResult> List(CancellationToken ct)
         => Ok(await service.ListAsync(ct).ConfigureAwait(false));
 
-    /// <summary>Періоди суб'єкта (стан, останній прогін), від нових до старих.</summary>
-    /// <param name="id">Суб'єкт.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <summary>Subject periods (state, last run), newest to oldest.</summary>
+    /// <param name="id">Subject.</param>
+    /// <param name="ct">Cancellation.</param>
     [HttpGet("{id:int}/periods")]
     [ProducesResponseType<IReadOnlyList<CalcSubjectPeriodDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -139,10 +139,10 @@ public sealed class CalcSubjectsController(
     public async Task<IActionResult> Periods(int id, CancellationToken ct)
         => Ok(await service.ListPeriodsAsync(id, ct).ConfigureAwait(false));
 
-    /// <summary>Результати актуального прогону суб'єкта за період.</summary>
-    /// <param name="id">Суб'єкт.</param>
-    /// <param name="periodKey">Період РРРРММ.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <summary>Results of the subject's current run for a period.</summary>
+    /// <param name="id">Subject.</param>
+    /// <param name="periodKey">Period YYYYMM.</param>
+    /// <param name="ct">Cancellation.</param>
     [HttpGet("{id:int}/periods/{periodKey:int}/results")]
     [ProducesResponseType<CalcSubjectResultsDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -151,10 +151,10 @@ public sealed class CalcSubjectsController(
     public async Task<IActionResult> Results(int id, int periodKey, CancellationToken ct)
         => Ok(await service.ResultsAsync(id, periodKey, ct).ConfigureAwait(false));
 
-    /// <summary>Ставить прогін суб'єкта за період: 202 з <c>jobId</c>.</summary>
-    /// <param name="id">Суб'єкт.</param>
-    /// <param name="periodKey">Період РРРРММ.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <summary>Queues a subject run for a period: 202 with <c>jobId</c>.</summary>
+    /// <param name="id">Subject.</param>
+    /// <param name="periodKey">Period YYYYMM.</param>
+    /// <param name="ct">Cancellation.</param>
     [HttpPost("{id:int}/periods/{periodKey:int}/run")]
     [ProducesResponseType<Contracts.JobAcceptedResponse>(StatusCodes.Status202Accepted)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -167,10 +167,10 @@ public sealed class CalcSubjectsController(
         return Accepted(new Contracts.JobAcceptedResponse(jobId));
     }
 
-    /// <summary>Погоджує період: після цього результати незмінні.</summary>
-    /// <param name="id">Суб'єкт.</param>
-    /// <param name="periodKey">Період РРРРММ.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <summary>Approves a period: afterwards the results are immutable.</summary>
+    /// <param name="id">Subject.</param>
+    /// <param name="periodKey">Period YYYYMM.</param>
+    /// <param name="ct">Cancellation.</param>
     [HttpPost("{id:int}/periods/{periodKey:int}/approve")]
     [ProducesResponseType<CalcSubjectPeriodDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -181,14 +181,14 @@ public sealed class CalcSubjectsController(
         => Ok(await service.ApproveAsync(id, periodKey, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// ✎ project-window (етап 4, §7.6): повертає погоджений період у роботу (Approved → Open) з обов'язковою причиною. Право
-    /// <c>Calculation.ReopenSubjectPeriod</c>; 409 — період не погоджено, місяць не має єдиного проєкту-власника, власник
-    /// поза вікном проєкту або в архіві; 422 — причини немає. Запис — у журнал структурних змін.
+    /// ✎ project-window (stage 4, §7.6): returns an approved period to work (Approved → Open) with a mandatory reason. Permission
+    /// <c>Calculation.ReopenSubjectPeriod</c>; 409 — the period is not approved, the month has no single owner project, the owner
+    /// is outside the project window or in the archive; 422 — no reason. The entry goes to the structural change log.
     /// </summary>
-    /// <param name="id">Суб'єкт.</param>
-    /// <param name="periodKey">Період РРРРММ.</param>
-    /// <param name="request">Причина.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="id">Subject.</param>
+    /// <param name="periodKey">Period YYYYMM.</param>
+    /// <param name="request">Reason.</param>
+    /// <param name="ct">Cancellation.</param>
     [HttpPost("{id:int}/periods/{periodKey:int}/reopen")]
     [ProducesResponseType<CalcSubjectPeriodDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -203,11 +203,11 @@ public sealed class CalcSubjectsController(
     }
 
     /// <summary>
-    /// ✎ project-window (екран «рік → проєкт-джерело»): записи проєкту-джерела документів розрахунку за роками періоду
-    /// (<c>Calculation.View</c>); <c>canManage</c> — чи може викликач їх змінювати.
+    /// ✎ project-window ("year → source project" screen): source project entries of the calculation documents by the period's years
+    /// (<c>Calculation.View</c>); <c>canManage</c> — whether the caller can change them.
     /// </summary>
-    /// <param name="id">Суб'єкт.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="id">Subject.</param>
+    /// <param name="ct">Cancellation.</param>
     [HttpGet("{id:int}/source-projects")]
     [ProducesResponseType<CalcSubjectSourceYearsDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -219,9 +219,9 @@ public sealed class CalcSubjectsController(
     /// ✎ project-window: проєкти, які можна поставити джерелом на рік, — видимі викликачеві, не в архіві й відповідають
     /// рокові (права — як у зміни потоку). 422 — рік поза межами.
     /// </summary>
-    /// <param name="id">Суб'єкт.</param>
-    /// <param name="year">Рік періоду.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="id">Subject.</param>
+    /// <param name="year">Period year.</param>
+    /// <param name="ct">Cancellation.</param>
     [HttpGet("{id:int}/source-projects/{year:int}/candidates")]
     [ProducesResponseType<IReadOnlyList<CalcSubjectSourceCandidateDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -231,16 +231,16 @@ public sealed class CalcSubjectsController(
         => Ok(await service.ListSourceYearCandidatesAsync(id, year, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// ✎ project-window: ставить проєкт-джерело на рік — додає запис або заміняє проєкт (<c>Integration.Manage</c> +
-    /// <c>Calculation.ManageSourceBinding</c>, як зміна потоку). 422 — рік поза межами, проєкту немає, проєкт не відповідає
-    /// рокові, немає причини зміни (<c>reason</c> обов'язкова, до 400 символів, іде в журнал); 409 — проєкт в архіві, рік
-    /// має погоджені місяці або запис на цей рік щойно створив інший запит. Той самий проєкт повторно — без змін. Запис — у журнал
-    /// структурних змін.
+    /// ✎ project-window: sets the source project for a year — adds an entry or replaces the project (<c>Integration.Manage</c> +
+    /// <c>Calculation.ManageSourceBinding</c>, like changing a stream). 422 — year out of range, no such project, project does not match
+    /// the year, no change reason (<c>reason</c> is mandatory, up to 400 characters, goes to the log); 409 — project in the archive, the year
+    /// has approved months or the entry for this year was just created by another request. The same project again — no change. The entry goes to the
+    /// structural change log.
     /// </summary>
-    /// <param name="id">Суб'єкт.</param>
-    /// <param name="year">Рік періоду.</param>
-    /// <param name="request">Проєкт і причина зміни.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="id">Subject.</param>
+    /// <param name="year">Period year.</param>
+    /// <param name="request">Project and change reason.</param>
+    /// <param name="ct">Cancellation.</param>
     [HttpPut("{id:int}/source-projects/{year:int}")]
     [ProducesResponseType<CalcSubjectSourceYearsDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -255,14 +255,14 @@ public sealed class CalcSubjectsController(
     }
 
     /// <summary>
-    /// ✎ project-window: прибирає запис проєкту-джерела на рік (права — як у зміни потоку). 409 — рік має погоджені місяці;
-    /// 422 — немає причини (<c>reason</c> у тілі запиту обов'язкова, до 400 символів, іде в журнал) або рік поза межами;
-    /// запису немає — без змін. Запис — у журнал структурних змін.
+    /// ✎ project-window: removes the source project entry for a year (permissions — as when changing a stream). 409 — the year has approved months;
+    /// 422 — no reason (<c>reason</c> in the request body is mandatory, up to 400 characters, goes to the log) or the year is out of range;
+    /// no entry — no change. The entry goes to the structural change log.
     /// </summary>
-    /// <param name="id">Суб'єкт.</param>
-    /// <param name="year">Рік періоду.</param>
-    /// <param name="request">Причина видалення; без тіла — та сама відмова 422, що й без причини.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="id">Subject.</param>
+    /// <param name="year">Period year.</param>
+    /// <param name="request">Deletion reason; without a body — the same 422 denial as without a reason.</param>
+    /// <param name="ct">Cancellation.</param>
     [HttpDelete("{id:int}/source-projects/{year:int}")]
     [ProducesResponseType<CalcSubjectSourceYearsDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -277,13 +277,13 @@ public sealed class CalcSubjectsController(
     /// ✎ integ-flert-ui: книга Excel результатів суб'єктів за період (фільтр «Flaring»: усі суб'єкти або один), з
     /// <c>rpt.v_FlaringResults</c>.
     /// </summary>
-    /// <param name="periodKey">Період РРРРММ.</param>
-    /// <param name="subjectId">Суб'єкт; без нього — усі.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="periodKey">Period YYYYMM.</param>
+    /// <param name="subjectId">Subject; without it — all.</param>
+    /// <param name="ct">Cancellation.</param>
     [HttpGet("export")]
-    // ✎ AZ-7: книга до 200 000 рядків на запит синхронно — той самий кошик 6/хв на користувача, що й інші вивантаження (PT-6).
+    // ✎ AZ-7: a workbook of up to 200,000 rows per request synchronously — the same bucket of 6/min per user as the other downloads (PT-6).
     [EnableRateLimiting(Security.DocumentExportRateLimitPolicy.PolicyName)]
-    // ⚠ Відповідь — ФАЙЛ, а не JSON.
+    // ⚠ The response is a FILE, not JSON.
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(FileResult))]
     [Produces(ExportCalcSubjectResultsHandler.ContentType)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -294,7 +294,7 @@ public sealed class CalcSubjectsController(
     {
         var file = await export.HandleAsync(periodKey, subjectId, ct).ConfigureAwait(false);
 
-        // ⚠ Потік, а не байти: книга лежить у тимчасовому файлі, і FileResult закриває його сам.
+        // ⚠ A stream, not bytes: the workbook lies in a temporary file, and FileResult closes it itself.
         return File(file.Content, file.ContentType, file.FileName);
     }
 }

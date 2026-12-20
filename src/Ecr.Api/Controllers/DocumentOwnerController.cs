@@ -5,12 +5,12 @@ using Microsoft.AspNetCore.Mvc;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// Власник документа (D-443): власник або менеджер проєкту передає власність іншому користувачеві з правом
-/// запису в проєкті. Подія <c>DocumentOwnerTransferred</c> — у журналі безпеки.
+/// Document owner (D-443): the owner or project manager transfers ownership to another user who has write
+/// permission in the project. The <c>DocumentOwnerTransferred</c> event goes to the security log.
 /// </summary>
 /// <remarks>
-/// ⛔ Невидимий документ — <c>404</c>, як і решта ендпоінтів документа; новий власник, якого не можна призначити
-/// (немає, вимкнений, без права запису в проєкті), — одна відповідь <c>422 documentOwnerInvalid</c>.
+/// ⛔ An invisible document — <c>404</c>, like the rest of the document endpoints; a new owner who cannot be assigned
+/// (missing, disabled, without write permission in the project) — one <c>422 documentOwnerInvalid</c> response.
 /// </remarks>
 [ApiController]
 [Route("api/v1/documents/{documentId:long}/owner")]
@@ -19,8 +19,8 @@ public sealed class DocumentOwnerController(TransferDocumentOwnerHandler transfe
 {
     /// <summary>Передає власність документа.</summary>
     /// <remarks>
-    /// <c>403</c> — викликач не власник і не менеджер проєкту; <c>409</c> — власника змінили одночасно;
-    /// <c>422</c> — нового власника не можна призначити.
+    /// <c>403</c> — the caller is neither the owner nor a project manager; <c>409</c> — the owner was changed concurrently;
+    /// <c>422</c> — the new owner cannot be assigned.
     /// </remarks>
     [HttpPost]
     [ProducesResponseType<DocumentOwnerDto>(StatusCodes.Status200OK)]

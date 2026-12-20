@@ -8,14 +8,14 @@ using Ecr.Domain.Entities.External;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// Розклад збору із зовнішніх джерел (<c>BE-21b</c>, ФВ-14.3).
-/// Право на всі три дії — <c>Integration.EditSchedule</c>.
+/// Schedule for collection from external sources (<c>BE-21b</c>, FR-14.3).
+/// Permission for all three actions — <c>Integration.EditSchedule</c>.
 /// </summary>
 /// <remarks>
-/// ⛔ Зміна і видалення вимагають заголовка <c>If-Match</c> зі значенням
-/// <c>rowVersion</c> із переліку. Розклад правлять із екрана, який тримають
-/// відкритим; без звірки версії другий редактор мовчки затер би першого, і
-/// дізналися б про це з відсутніх даних, а не з відмови.
+/// ⛔ Change and delete require the <c>If-Match</c> header with the
+/// <c>rowVersion</c> value from the list. A schedule is edited from a screen that stays
+/// open; without a version check a second editor would silently overwrite the first, and
+/// this would be discovered from missing data, not from a denial.
 /// </remarks>
 [ApiController]
 [Route("api/v1/collection-schedules")]
@@ -28,8 +28,8 @@ public sealed class CollectionSchedulesController(
 {
     /// <summary>Розклади разом із кодом сутності джерела, з'єднання і станом постановки.</summary>
     /// <remarks>
-    /// <c>dataSource</c> — код з'єднання: лише розклади його сутностей
-    /// (вкладка розкладу в шухляді з'єднання). Невідомий код — порожній перелік.
+    /// <c>dataSource</c> — connection code: only schedules of its entities
+    /// (the schedule tab in the connection drawer). Unknown code — an empty list.
     /// </remarks>
     [HttpGet]
     [ProducesResponseType<IReadOnlyList<CollectionScheduleView>>(StatusCodes.Status200OK)]
@@ -38,10 +38,10 @@ public sealed class CollectionSchedulesController(
 
     /// <summary>Заводить розклад для сутності джерела, у якої його ще немає.</summary>
     /// <remarks>
-    /// ⚠ <c>If-Match</c> тут не потрібен: створення нічого не перезаписує.
-    /// Невалідний cron, вікно поза 1–366 днів або сутність — власна форма ECR
-    /// (ФВ-12.8) — <c>422 ECR-REQ-0422</c> ДО запису; сутності немає —
-    /// <c>404 ECR-INT-0404</c>; розклад у неї вже є — <c>409 ECR-JOB-0409</c>.
+    /// ⚠ <c>If-Match</c> is not needed here: creation overwrites nothing.
+    /// An invalid cron, a window outside 1–366 days or an entity — ECR's own form
+    /// (FR-12.8) — <c>422 ECR-REQ-0422</c> BEFORE the write; no entity —
+    /// <c>404 ECR-INT-0404</c>; it already has a schedule — <c>409 ECR-JOB-0409</c>.
     /// </remarks>
     [RejectTrashedSource(SourceDeletionKind.SourceEntity, Body = "SourceEntityId")]
     [HttpPost]
@@ -63,10 +63,10 @@ public sealed class CollectionSchedulesController(
         return Created(new Uri("/api/v1/collection-schedules", UriKind.Relative), created);
     }
 
-    /// <summary>Змінює cron і вмикає/вимикає розклад; потребує <c>If-Match</c>.</summary>
+    /// <summary>Changes the cron and enables/disables the schedule; requires <c>If-Match</c>.</summary>
     /// <remarks>
-    /// Невалідний або задовгий cron — <c>422 ECR-REQ-0422</c> ДО запису;
-    /// чужа версія рядка — <c>409 ECR-JOB-0409</c>.
+    /// An invalid or overlong cron — <c>422 ECR-REQ-0422</c> BEFORE the write;
+    /// someone else's row version — <c>409 ECR-JOB-0409</c>.
     /// </remarks>
     [HttpPut("{id:int}")]
     [ProducesResponseType<CollectionScheduleView>(StatusCodes.Status200OK)]
@@ -78,9 +78,9 @@ public sealed class CollectionSchedulesController(
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        // ⚠ Заголовок читається з запиту, а не параметром із `[FromHeader]`:
-        // дужки всередині списку параметрів дії ламають розбір контролерів
-        // сторожами `EndpointCoverageTests`, які читають ТЕКСТ файлу.
+        // ⚠ The header is read from the request, not as a `[FromHeader]` parameter:
+        // brackets inside the action's parameter list break the controller parsing
+        // by the `EndpointCoverageTests` guards, which read the file TEXT.
         var ifMatch = Request.Headers[HeaderNames.IfMatch].ToString();
 
         return Ok(await save
@@ -91,7 +91,7 @@ public sealed class CollectionSchedulesController(
     }
 
     /// <summary>
-    /// Прибирає розклад і знімає задачу з планувальника; потребує <c>If-Match</c>.
+    /// Removes the schedule and removes the job from the scheduler; requires <c>If-Match</c>.
     /// </summary>
     [HttpDelete("{id:int}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -107,29 +107,29 @@ public sealed class CollectionSchedulesController(
     }
 }
 
-/// <summary>Тіло створення розкладу.</summary>
-/// <param name="SourceEntityId">Сутність джерела, яку збиратимуть за цим розкладом.</param>
-/// <param name="Cron">Вираз cron у форматі Quartz: 6–7 полів, одне з полів дня — <c>?</c>.</param>
-/// <param name="IsEnabled">Чи має розклад одразу стояти в планувальнику.</param>
+/// <summary>Schedule creation body.</summary>
+/// <param name="SourceEntityId">The source entity to be collected on this schedule.</param>
+/// <param name="Cron">Cron expression in Quartz format: 6–7 fields, one of the day fields — <c>?</c>.</param>
+/// <param name="IsEnabled">Whether the schedule should be in the scheduler right away.</param>
 /// <param name="LookbackDays">
-/// Вікно збору назад, днів (ФВ-13.15), 1–366; <c>null</c> — типове (7).
+/// Collection look-back window, days (FR-13.15), 1–366; <c>null</c> — default (7).
 /// </param>
 /// <param name="DependsOnScheduleId">
-/// Розклад того ж з'єднання, після успішного прогону якого цей запускається (ФВ-13.15);
-/// <c>null</c> — без залежності.
+/// Schedule of the same connection, after whose successful run this one starts (FR-13.15);
+/// <c>null</c> — no dependency.
 /// </param>
 public sealed record CreateCollectionScheduleRequest(
     int SourceEntityId, string Cron, bool IsEnabled, int? LookbackDays = null, int? DependsOnScheduleId = null);
 
-/// <summary>Тіло зміни розкладу.</summary>
-/// <param name="Cron">Вираз cron у форматі Quartz: 6–7 полів, одне з полів дня — <c>?</c>.</param>
-/// <param name="IsEnabled">Чи має розклад стояти в планувальнику.</param>
+/// <summary>Schedule change body.</summary>
+/// <param name="Cron">Cron expression in Quartz format: 6–7 fields, one of the day fields — <c>?</c>.</param>
+/// <param name="IsEnabled">Whether the schedule should be in the scheduler.</param>
 /// <param name="LookbackDays">
-/// Вікно збору назад, днів (ФВ-13.15), 1–366; <c>null</c> — лишити наявне.
+/// Collection look-back window, days (FR-13.15), 1–366; <c>null</c> — keep the existing one.
 /// </param>
 /// <param name="DependsOnScheduleId">
-/// Нова залежність від розкладу того ж з'єднання (ФВ-13.15); <c>null</c> — лишити наявну.
+/// New dependency on a schedule of the same connection (FR-13.15); <c>null</c> — keep the existing one.
 /// </param>
-/// <param name="ClearDependency"><c>true</c> — зняти залежність (перемагає <paramref name="DependsOnScheduleId"/>).</param>
+/// <param name="ClearDependency"><c>true</c> — remove the dependency (wins over <paramref name="DependsOnScheduleId"/>).</param>
 public sealed record UpdateCollectionScheduleRequest(
     string Cron, bool IsEnabled, int? LookbackDays = null, int? DependsOnScheduleId = null, bool? ClearDependency = null);
