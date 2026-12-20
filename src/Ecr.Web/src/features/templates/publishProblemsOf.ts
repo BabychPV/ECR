@@ -2,13 +2,13 @@ import { EcrApiError } from '@/api/client';
 import type { DiagnosticInfo } from '@/api/types';
 
 /**
- * Перелік проблем, через які сервер відмовив у публікації версії шаблону.
+ * The list of problems for which the server refused to publish a template version.
  *
- * ⛔ A2-01: відмова публікації несе ПЕРЕЛІК у `details.diagnostics` (на проводі —
- * плоским полем `diagnostics`), але тост показував лише головне речення:
- * «… the first is ECR-TMPL-4224 at position 0». Автор шаблону не бачив ні
- * правил, ні таблиці, ні жодної з решти проблем — а публікація відмовляє з УСІМА
- * одразу, щоб не виправляти їх по одній.
+ * ⛔ A2-01: a publication refusal carries the LIST in `details.diagnostics` (on the wire —
+ * a flat field `diagnostics`), but the toast showed only the main sentence:
+ * "… the first is ECR-TMPL-4224 at position 0". The template author saw neither the
+ * rules, nor the table, nor any of the other problems — while publication refuses with ALL
+ * at once, so as not to fix them one by one.
  */
 export function publishProblemsOf(error: unknown): DiagnosticInfo[] {
   if (!(error instanceof EcrApiError)) return [];
