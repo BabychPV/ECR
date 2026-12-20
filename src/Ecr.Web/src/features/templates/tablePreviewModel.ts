@@ -10,19 +10,19 @@ import {
 } from './conditionalFormat';
 
 /**
- * Попередній перегляд таблиці шаблону в конструкторі (`ФВ-2.6`): як виглядатиме
- * таблиця з поточним порядком колонок і рядків, типами, одиницями й умовним
- * форматуванням за правилами (`ФВ-2.7`). Лише модель — без React, щоб її можна
- * було перевірити без DOM; рендер — `TablePreview.tsx` (⚠ інше ім'я, ніж `tablePreview`: Windows-збірка не розрізняє регістр) (лінивий чанк).
+ * The template table preview in the constructor (`ФВ-2.6`): what the table will look like
+ * with the current order of columns and rows, types, units and conditional
+ * formatting by rules (`ФВ-2.7`). The model only — without React, so it can be
+ * checked without the DOM; the render is `TablePreview.tsx` (⚠ a name other than `tablePreview`: the Windows build is case-insensitive) (a lazy chunk).
  *
- * ⛔ Перегляд нічого не пише: читає структуру версії (`GET …/structure`, уже в
- * кеші сторінки) і правила (`GET …/conditional-formats`).
+ * ⛔ The preview writes nothing: it reads the version structure (`GET …/structure`, already in
+ * the page cache) and the rules (`GET …/conditional-formats`).
  *
- * ⚠ Правила перевіряються тим самим `firstMatchingRule`, що й у редакторі
- * правил: перше повне правило колонки, яке спрацьовує, виграє.
+ * ⚠ The rules are checked by the same `firstMatchingRule` as in the rule
+ * editor: the first complete column rule that fires wins.
  */
 
-/** Колонка перегляду — у порядку, в якому її покаже сітка. */
+/** A preview column — in the order the grid will show it. */
 export interface PreviewColumn {
   readonly code: string;
   readonly label: string;
@@ -30,13 +30,13 @@ export interface PreviewColumn {
   readonly unitSymbol: string | null;
   readonly isRequired: boolean;
   readonly isReadOnly: boolean;
-  /** Типова ширина колонки, px (D-234); `null` — типова за типом. */
+  /** The default column width, px (D-234); `null` — the default for the type. */
   readonly widthPx: number | null;
-  /** Повні правила колонки в порядку пріоритету. */
+  /** Full column rules in priority order. */
   readonly rules: readonly ConditionalRule[];
 }
 
-/** Рядок перегляду; `depth` — вкладеність за `parentRowKey` (0 — корінь). */
+/** A preview row; `depth` — nesting by `parentRowKey` (0 — the root). */
 export interface PreviewRow {
   readonly rowKey: string;
   readonly label: string;
@@ -47,22 +47,22 @@ export interface PreviewRow {
 
 export interface TablePreviewModel {
   readonly columns: readonly PreviewColumn[];
-  /** Приховані колонки: у сітці їх не видно, тож у перегляді їх лише злічено. */
+  /** Hidden columns: not visible in the grid, so the preview only counts them. */
   readonly hiddenColumns: number;
   readonly rows: readonly PreviewRow[];
-  /** Рядків більше, ніж показано (`MaxPreviewRows`). */
+  /** More rows than shown (`MaxPreviewRows`). */
   readonly truncatedRows: number;
   /**
-   * Правила колонок ЦІЄЇ таблиці, яких перегляд не показує: колонка прихована,
-   * оператор невідомий або правило неповне. Правила інших таблиць версії не
-   * рахуються — набір правил належить версії, а не таблиці.
+   * Rules of THIS table's columns that the preview does not show: the column is hidden,
+   * the operator is unknown or the rule is incomplete. Rules of other tables of the version are not
+   * counted — the rule set belongs to the version, not to the table.
    */
   readonly ignoredRules: number;
 }
 
 /**
- * Межа рядків у перегляді. ⚠ Перегляд — про вигляд, а не про повний перелік:
- * тисяча рядків у діалозі не додала б нічого, крім затримки відкриття.
+ * The row limit in the preview. ⚠ The preview is about the look, not a full list:
+ * a thousand rows in a dialog would add nothing but a delay of opening.
  */
 export const MaxPreviewRows = 200;
 
@@ -71,10 +71,10 @@ function byOrdinal<T extends { readonly ordinal: number }>(key: (item: T) => str
 }
 
 /**
- * Модель перегляду таблиці.
+ * The table preview model.
  *
- * @param label Підпис колонки/рядка мовою інтерфейсу (`localized`), передається
- *   ззовні, щоб модуль не залежав від поточної мови.
+ * @param label The column/row label in the interface language (`localized`), passed
+ *   from outside so that the module does not depend on the current language.
  */
 export function buildTablePreview(
   table: Pick<TableDto, 'columns' | 'rows'>,
@@ -107,7 +107,7 @@ export function buildTablePreview(
   const parentOf = new Map(sortedRows.map((row) => [row.rowKey, row.parentRowKey]));
 
   const depthOf = (rowKey: string): number => {
-    // ⚠ Захист від циклу в даних: глибина не більша за кількість рядків.
+    // ⚠ Protection against a cycle in the data: the depth is not greater than the number of rows.
     let depth = 0;
     let parent = parentOf.get(rowKey) ?? null;
     while (parent !== null && parentOf.has(parent) && depth < sortedRows.length) {
@@ -134,7 +134,7 @@ export function buildTablePreview(
   };
 }
 
-/** Вигляд комірки за правилом — inline-стиль для перегляду. */
+/** The cell look by a rule — an inline style for the preview. */
 export interface CellLook {
   readonly backgroundColor?: string;
   readonly color?: string;
@@ -144,12 +144,12 @@ export interface CellLook {
 const Hex = /^#[0-9a-fA-F]{6}$/;
 
 /**
- * Як правило пофарбує комірку на поверхні теми `surface`.
+ * How a rule will colour a cell on the theme surface `surface`.
  *
- * ⚠ Та сама політика читабельності, що в сітці (`cellAppearance.ts`, `X-10`):
- * колір тексту автора лише тоді, коли він читається (`AA.text`) на тому, що під
- * ним; інакше — колір тексту теми, що дає більший контраст із заливкою, або
- * жодного (колір теми), якщо заливки немає.
+ * ⚠ The same readability policy as in the grid (`cellAppearance.ts`, `X-10`):
+ * the author's text colour only when it is readable (`AA.text`) on what is under
+ * it; otherwise — the theme text colour that gives more contrast with the fill, or
+ * none (the theme colour) if there is no fill.
  */
 export function cellLook(rule: ConditionalRule | null, surface: string): CellLook {
   if (rule === null) return {};
@@ -176,7 +176,7 @@ function bestTextOn(fill: string): string {
   return contrast(dark, fill) >= contrast(light, fill) ? dark : light;
 }
 
-/** Вигляд комірки колонки зі значенням-прикладом (`null` — порожня комірка). */
+/** The cell look of a column with a sample value (`null` — an empty cell). */
 export function previewCellLook(column: PreviewColumn, sample: string | null, surface: string): CellLook {
   return cellLook(firstMatchingRule(column.rules, column.code, sample), surface);
 }

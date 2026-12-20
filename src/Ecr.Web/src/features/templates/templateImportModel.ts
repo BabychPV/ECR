@@ -2,31 +2,31 @@ import type { components } from '@/api/schema';
 import { t } from '@/shared/i18n';
 import type { TemplateImportReport, TemplateImportRequest } from './templatePackageApi';
 
-/** Залежність звіту плану імпорту (довідник, тип чи група дозволів). */
+/** A dependency of the import plan report (a registry, a permit type or group). */
 export type ImportDependency = components['schemas']['TemplateImportDependencyDto'];
 
-/** Зауваження плану. */
+/** A plan remark. */
 export type ImportIssue = components['schemas']['TemplateImportIssueDto'];
 
-/** Згоди на залежності в запиті. */
+/** Dependency consents in the request. */
 export type ImportAccept = components['schemas']['TemplateImportAcceptDto'];
 
-/** Пакет в тілі запиту. */
+/** The package in the request body. */
 export type ImportPackage = TemplateImportRequest['package'];
 
-/** Межа розміру файлу на клієнті — та сама, що стеля тіла на сервері (32 МБ; D-588, було 8 МБ). */
+/** The client file size limit — the same as the body ceiling on the server (32 MB; D-588, was 8 MB). */
 export const MaxPackageBytes = 32 * 1024 * 1024;
 
-/** Назва формату пакета (поле `format`). */
+/** The package format name (the `format` field). */
 export const PackageFormat = 'ecr-template-package';
 
-/** Вид залежності. */
+/** The dependency kind. */
 export type DependencyKind = 'registry' | 'permitType' | 'permitGroup';
 
-/** Дія, на яку потрібна згода: створити відсутнє чи додати відсутнє в наявне. */
+/** The action that needs consent: create the missing or add the missing to the existing. */
 export type DependencyAction = 'create' | 'extend';
 
-/** Залежність, на яку людина дає (чи не дає) згоду. Ключ — `kind:CODE`, стабільний між повторними планами. */
+/** A dependency the person gives (or does not give) consent to. The key is `kind:CODE`, stable between repeated plans. */
 export interface DependencyChoice {
   readonly key: string;
   readonly kind: DependencyKind;
@@ -35,15 +35,15 @@ export interface DependencyChoice {
   readonly dependency: ImportDependency;
 }
 
-/** Результат розбору файлу: пакет або причина відмови (ключ напису). */
+/** The file parse result: a package or the refusal reason (a label key). */
 export type ParsedPackage =
   | { readonly ok: true; readonly package: ImportPackage }
   | { readonly ok: false; readonly reason: 'tooLarge' | 'notJson' | 'notPackage' };
 
 /**
- * Розбір файлу пакета на клієнті. Вміст нікуди не надсилається: його читає лише ця функція, а далі — лише запит імпорту.
+ * Parsing the package file on the client. The content is sent nowhere: only this function reads it, and then — only the import request.
  *
- * ⚠ Перевіряється лише «схоже на пакет»: справжню перевірку формату, версії й меж робить сервер (`422`).
+ * ⚠ Only "looks like a package" is checked: the real format, version and bounds check is done by the server (`422`).
  */
 export function parsePackageText(text: string, sizeBytes: number): ParsedPackage {
   if (sizeBytes > MaxPackageBytes) return { ok: false, reason: 'tooLarge' };
@@ -67,7 +67,7 @@ export function parsePackageText(text: string, sizeBytes: number): ParsedPackage
   return { ok: true, package: value as ImportPackage };
 }
 
-/** Напис причини відмови розбору файлу. Ключі — літералами (сторож каталогу). */
+/** The label of the file parse refusal reason. Keys are literals (the catalog guard). */
 export function parseFailureText(reason: 'tooLarge' | 'notJson' | 'notPackage'): string {
   switch (reason) {
     case 'tooLarge':
@@ -86,7 +86,7 @@ function choiceOf(kind: DependencyKind, dependency: ImportDependency): Dependenc
     return { key: `${kind}:${dependency.code}`, kind, code: dependency.code, action: 'create', dependency };
   }
 
-  // ⚠ «differs» без `additions` — лише розбіжності наявного: додавати нічого, згоди не питаємо.
+  // ⚠ "differs" without `additions` — only differences of the existing: nothing to add, we do not ask for consent.
   if (dependency.status === 'differs' && dependency.additions !== null && dependency.additions.total > 0) {
     return { key: `${kind}:${dependency.code}`, kind, code: dependency.code, action: 'extend', dependency };
   }
@@ -94,7 +94,7 @@ function choiceOf(kind: DependencyKind, dependency: ImportDependency): Dependenc
   return null;
 }
 
-/** Залежності, що мають власний прапорець згоди (власні довідники типів і груп дозволів — ні). */
+/** Dependencies that have their own consent flag (the registries owned by permit types and groups do not). */
 export function choicesOf(report: TemplateImportReport): readonly DependencyChoice[] {
   return [
     ...report.registries.map((d) => choiceOf('registry', d)),
@@ -104,9 +104,9 @@ export function choicesOf(report: TemplateImportReport): readonly DependencyChoi
 }
 
 /**
- * Згоди запиту з відмічених прапорців.
+ * Request consents from the checked flags.
  *
- * ⚠ Групи дозволів — під переліками ТИПІВ дозволів: окремих переліків формат запиту не має (контракт сервера).
+ * ⚠ Permit groups — under the permit TYPE lists: the request format has no separate lists for them (the server contract).
  */
 export function acceptOf(choices: readonly DependencyChoice[], selected: ReadonlySet<string>): ImportAccept {
   const pick = (kinds: readonly DependencyKind[], action: DependencyAction): string[] =>
@@ -122,7 +122,7 @@ export function acceptOf(choices: readonly DependencyChoice[], selected: Readonl
   };
 }
 
-/** Канонічний ключ згод: зміна вибору знецінює звіт, отриманий для іншого. */
+/** The canonical consent key: a change of the choice invalidates a report obtained for another. */
 export function acceptKey(accept: ImportAccept): string {
   const sorted = (list: readonly string[] | null): string => [...(list ?? [])].sort().join(',');
 
@@ -134,16 +134,16 @@ export function acceptKey(accept: ImportAccept): string {
   ].join('|');
 }
 
-/** Що потрібне шаблону, але не відмічено. */
+/** What the template needs but is not checked. */
 export interface UnmetRequirement {
   readonly choice: DependencyChoice;
-  /** Де саме шаблону потрібна залежність (колонки, правила). */
+  /** Where exactly the template needs the dependency (columns, rules). */
   readonly requiredBy: readonly string[];
-  /** Чого саме бракує в наявній залежності (порожньо — залежності немає зовсім). */
+  /** What exactly is missing in the existing dependency (empty — there is no dependency at all). */
   readonly requiredAdditions: readonly string[];
 }
 
-/** Залежності, без яких шаблон не працює, а згоди на них немає: сервер однаково відмовить (`dependencyNotAccepted`). */
+/** Dependencies without which the template does not work and there is no consent: the server will refuse anyway (`dependencyNotAccepted`). */
 export function unmetRequirements(
   choices: readonly DependencyChoice[],
   selected: ReadonlySet<string>,
@@ -160,7 +160,7 @@ export function unmetRequirements(
     }));
 }
 
-/** Причина, з якої «Імпортувати» вимкнено. */
+/** The reason "Import" is disabled. */
 export type ImportBlockReason =
   | { readonly kind: 'checking' }
   | { readonly kind: 'unmet'; readonly unmet: readonly UnmetRequirement[] }
@@ -169,10 +169,10 @@ export type ImportBlockReason =
   | { readonly kind: 'missingPermissions'; readonly permissions: readonly string[] };
 
 /**
- * Чи можна натиснути «Імпортувати» і що заважає.
+ * Whether "Import" can be pressed and what prevents it.
  *
- * ⛔ Звіт має стосуватися ПОТОЧНОГО вибору (`reportKey === currentKey`): підтверджувати людина мусить те, що бачила.
- * Права тут — лише підказка (сервер перевіряє сам).
+ * ⛔ The report must concern the CURRENT choice (`reportKey === currentKey`): the person must confirm what they saw.
+ * The rights here are only a hint (the server checks itself).
  */
 export function importBlockReasons(args: {
   readonly report: TemplateImportReport | null;
@@ -195,7 +195,7 @@ export function importBlockReasons(args: {
 
   if (report.outcome === 'unchanged') reasons.push({ kind: 'unchanged' });
 
-  // ⚠ Нестачу згод показує `unmet` (з колонками); блокери сервера без неї — окремо, щоб причину не дублювати.
+  // ⚠ A shortage of consents is shown by `unmet` (with columns); server blockers without it — separately, so as not to duplicate the reason.
   const otherBlockers = report.blockers.filter((b) => b.kind !== 'dependencyNotAccepted');
   if (otherBlockers.length > 0 || (unmet.length === 0 && report.blockers.length > 0)) {
     reasons.push({ kind: 'blockers', count: unmet.length === 0 ? report.blockers.length : otherBlockers.length });
@@ -207,14 +207,14 @@ export function importBlockReasons(args: {
   return reasons;
 }
 
-/** Власник вкладеного довідника: `permitType КОД` → ключ `permitType:КОД`. */
+/** The owner of a nested registry: `permitType CODE` → key `permitType:CODE`. */
 export function ownerKey(ownedBy: string): string {
   const [kind, ...rest] = ownedBy.split(' ');
 
   return `${kind ?? ''}:${rest.join(' ')}`;
 }
 
-/** Довідники, що належать типам і групам дозволів, — за ключем власника. */
+/** Registries that belong to permit types and groups — by the owner key. */
 export function ownedRegistries(report: TemplateImportReport): ReadonlyMap<string, readonly ImportDependency[]> {
   const map = new Map<string, ImportDependency[]>();
   for (const registry of report.registries) {
@@ -226,10 +226,10 @@ export function ownedRegistries(report: TemplateImportReport): ReadonlyMap<strin
   return map;
 }
 
-/** Причина несумісності залежності (ключ каталогу й параметри від сервера). */
+/** The reason for a dependency incompatibility (a catalog key and parameters from the server). */
 export type ImportReason = components['schemas']['TemplateImportReasonDto'];
 
-/** Напис місця (`header`, `table:T`, `list:T.F`, `group`) — з каталогу. Ключі — літералами. */
+/** The place label (`header`, `table:T`, `list:T.F`, `group`) — from the catalog. Keys are literals. */
 function whereText(token: string): string {
   if (token === 'header') return t('templatePackage.where.header');
   if (token === 'group') return t('templatePackage.where.group');
@@ -239,7 +239,7 @@ function whereText(token: string): string {
   return token;
 }
 
-/** Напис виду залежності (`registry`, `permitType`, `permitGroup`). Ключі — літералами. */
+/** The dependency kind label (`registry`, `permitType`, `permitGroup`). Keys are literals. */
 function kindNounText(kind: string): string {
   switch (kind) {
     case 'registry':
@@ -253,14 +253,14 @@ function kindNounText(kind: string): string {
   }
 }
 
-/** Ознака «неактивне» у переліку розбіжностей (`… (inactive)`) — локалізованим словом. */
+/** The "inactive" flag in the differences list (`… (inactive)`) — a localized word. */
 function itemsText(items: string): string {
   return items.split(', ').map((item) => (item.endsWith(' (inactive)') ? `${item.slice(0, -' (inactive)'.length)} ${t('templatePackage.itemInactive')}` : item)).join(', ');
 }
 
 /**
- * Параметри тексту з сервера: дані (коди, лічильники) лишаються як є; службові токени (`kind`, `where`, `items`) — словами
- * з каталогу, щоб у ru/kz жодне слово не лишилося англійським чи українським.
+ * Text parameters from the server: data (codes, counters) stay as is; service tokens (`kind`, `where`, `items`) — words
+ * from the catalog, so that in ru/kz no word stays English or Ukrainian.
  */
 export function localizedParams(params: Readonly<Record<string, string>> | null | undefined): Record<string, string> {
   const result: Record<string, string> = {};
@@ -272,9 +272,9 @@ export function localizedParams(params: Readonly<Record<string, string>> | null 
 }
 
 /**
- * Текст зауваження (блокера, попередження, зауваження публікації) із каталогу за `messageKey` і `params` сервера.
+ * The remark text (a blocker, a warning, a publication remark) from the catalog by the server's `messageKey` and `params`.
  *
- * ⚠ Без ключа (старий сервер) лишається запасний `detail` — не локалізований, але нічого не губиться.
+ * ⚠ Without a key (old server) the fallback `detail` stays — not localized, but nothing is lost.
  */
 export function issueText(issue: ImportIssue): string {
   const key = issue.messageKey;
@@ -283,19 +283,19 @@ export function issueText(issue: ImportIssue): string {
   return t(key, localizedParams(issue.params));
 }
 
-/** Текст причини несумісності із каталогу за ключем і параметрами сервера. */
+/** The incompatibility reason text from the catalog by the server's key and parameters. */
 export function reasonText(reason: ImportReason): string {
   return t(reason.messageKey, localizedParams(reason.params));
 }
 
-/** Текст валідатора іншої підсистеми (ручний шлях типу дозволу), який причина несе параметром `message`; інакше `null`. */
+/** The text of a validator of another subsystem (the manual permit type path) that the reason carries in the `message` parameter; otherwise `null`. */
 export function foreignMessageOf(reason: ImportReason): string | null {
   const message = reason.params['message'];
 
   return message === undefined || message.length === 0 ? null : message;
 }
 
-/** Напис статусу залежності. Ключі — літералами. */
+/** The dependency status label. Keys are literals. */
 export function dependencyStatusText(status: string): string {
   switch (status) {
     case 'same':
@@ -313,7 +313,7 @@ export function dependencyStatusText(status: string): string {
   }
 }
 
-/** Ім'я файлу експорту за замовчуванням, якщо сервер його не назвав. */
+/** The default export file name if the server did not name it. */
 export function fallbackExportName(templateCode: string, version: string): string {
   return `${templateCode}-${version}.ecr-template.json`;
 }
