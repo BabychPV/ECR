@@ -181,7 +181,7 @@ public sealed partial class DocumentVersionMigrationStore(
     {
         _ = db.Database.CurrentTransaction
             ?? throw new InvalidOperationException(
-                "LockProjectVersionAsync викликано поза транзакцією: блок рядка проєкту звільнився б одразу.");
+                "LockProjectVersionAsync called outside a transaction: the project row lock would be released immediately.");
 
         // ✎ B74 P3 (D-576): блок рядка проєкту, «поточна» — версія пари (без пари — версія проєкту, як до B74).
         return (await ReadPairAsync(projectId, _templateId, locked: true, ct).ConfigureAwait(false))?.CurrentVersionId;
@@ -373,7 +373,7 @@ public sealed partial class DocumentVersionMigrationStore(
     {
         ArgumentNullException.ThrowIfNull(plan);
         _ = db.Database.CurrentTransaction
-            ?? throw new InvalidOperationException("BeginMigrationAsync викликано поза транзакцією: маркер ставить перша транзакція.");
+            ?? throw new InvalidOperationException("BeginMigrationAsync called outside a transaction: the marker is set by the first transaction.");
 
         var hash = PlanHash(plan);
 
@@ -839,7 +839,7 @@ public sealed partial class DocumentVersionMigrationStore(
         if (phase != MigrationPhase.Heavy)
         {
             _ = db.Database.CurrentTransaction
-                ?? throw new InvalidOperationException("ApplyAsync викликано поза транзакцією: перенос мусить бути атомарним.");
+                ?? throw new InvalidOperationException("ApplyAsync called outside a transaction: the migration must be atomic.");
         }
 
         using var timeout = ExtendTimeout();
@@ -1095,7 +1095,7 @@ public sealed partial class DocumentVersionMigrationStore(
         {
             // ── Важка частина: власне з'єднання, коміт на кожен діапазон ───────────────────────────────────
             var connectionString = db.Database.GetConnectionString()
-                ?? throw new InvalidOperationException("Рядок підключення контексту порожній: перенос комірок не має з'єднання.");
+                ?? throw new InvalidOperationException("The context connection string is empty: cell migration has no connection.");
             await using (var heavy = new SqlConnection(connectionString))
             {
                 await heavy.OpenAsync(ct).ConfigureAwait(false);
@@ -1683,7 +1683,7 @@ public sealed partial class DocumentVersionMigrationStore(
 
         _ = db.Database.CurrentTransaction
             ?? throw new InvalidOperationException(
-                "RemapCollectionMappingsAsync викликано поза транзакцією: перенос мапінгів мусить бути атомарним із переносом документів.");
+                "RemapCollectionMappingsAsync called outside a transaction: mapping migration must be atomic with document migration.");
 
         var pairs = columnMap
             .Where(p => p.Key != p.Value)
@@ -1809,7 +1809,7 @@ public sealed partial class DocumentVersionMigrationStore(
 
         _ = db.Database.CurrentTransaction
             ?? throw new InvalidOperationException(
-                "RemapEventAndWindowMapsAsync викликано поза транзакцією: перенос мапінгів мусить бути атомарним із переносом документів.");
+                "RemapEventAndWindowMapsAsync called outside a transaction: mapping migration must be atomic with document migration.");
 
         using var timeout = ExtendTimeout();
 

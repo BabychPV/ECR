@@ -205,8 +205,8 @@ public sealed class SheetEditGate(EcrDbContext db, SheetEditGatePolicy? policy =
 
         var transaction = db.Database.CurrentTransaction
                           ?? throw new InvalidOperationException(
-                              "Блокування аркуша чи документа береться лише всередині транзакції: " +
-                              "поза нею воно звільнилося б одразу і нічого не захистило б.");
+                              "The sheet or document lock is taken only inside a transaction: " +
+                              "outside one it would be released immediately and protect nothing.");
 
         var input = System.Text.Json.JsonSerializer.Serialize(targets.Select((t, i) => new
         {
@@ -339,7 +339,7 @@ public sealed class SheetEditGate(EcrDbContext db, SheetEditGatePolicy? policy =
                 ThrowIfGone(target.DocumentId);
                 ThrowIfRefused(
                     sheetCode ?? throw new InvalidOperationException(
-                        $"Пакет блокувань: аркуш цілі {i + 1} не брався, хоча структура взята."),
+                        $"Lock batch: the sheet of target {i + 1} was not taken although the structure is."),
                     ResourceOf(target.DocumentId, target.SheetDefId, target.PeriodKey, target.SheetCopyId),
                     SharedMode,
                     () => Busy(target.DocumentId, target.SheetDefId, new PeriodKey(target.PeriodKey), SharedMode, sheetCode.Value));
@@ -520,7 +520,7 @@ public sealed class SheetEditGate(EcrDbContext db, SheetEditGatePolicy? policy =
             // параметрів) — не «зайнято», а збій, і вдавати його
             // зрозумілою відмовою означало б сховати дефект.
             throw new InvalidOperationException(
-                $"Не вдалося взяти блокування «{resource}» ({mode}): sp_getapplock повернув {code}.");
+                $"Could not take lock '{resource}' ({mode}): sp_getapplock returned {code}.");
         }
     }
 
@@ -539,8 +539,8 @@ public sealed class SheetEditGate(EcrDbContext db, SheetEditGatePolicy? policy =
     {
         var transaction = db.Database.CurrentTransaction
                           ?? throw new InvalidOperationException(
-                              "Блокування аркуша чи документа береться лише всередині транзакції: " +
-                              "поза нею воно звільнилося б одразу і нічого не захистило б.");
+                              "The sheet or document lock is taken only inside a transaction: " +
+                              "outside one it would be released immediately and protect nothing.");
 
         var connection = db.Database.GetDbConnection();
         await using var command = connection.CreateCommand();

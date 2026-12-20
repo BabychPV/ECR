@@ -282,7 +282,7 @@ public sealed class AuditWriter(EcrDbContext db, StaleCountsEpoch? staleEpoch = 
         if (value is not null && value.Length > max)
         {
             throw new ArgumentException(
-                $"Значення {name} довше за стовпець: {value.Length} символів проти {max}.",
+                $"Value {name} is longer than the column: {value.Length} characters vs {max}.",
                 nameof(value));
         }
     }
@@ -391,7 +391,7 @@ public sealed class AuditWriter(EcrDbContext db, StaleCountsEpoch? staleEpoch = 
 
         var connectionString = db.Database.GetConnectionString()
             ?? throw new InvalidOperationException(
-                "Незалежний запис аудиту потребує рядка підключення: контекст зібрано без нього.");
+                "An independent audit write needs a connection string: the context was built without one.");
 
         await using var connection = new SqlConnection(connectionString);
         await connection.OpenAsync(ct).ConfigureAwait(false);
@@ -560,7 +560,7 @@ public sealed class AuditWriter(EcrDbContext db, StaleCountsEpoch? staleEpoch = 
         if (size != UnboundedLength && value is not null && value.Length > size)
         {
             throw new ArgumentException(
-                $"Значення параметра {name} довше за стовпець: {value.Length} символів проти {size}.",
+                $"Value of parameter {name} is longer than the column: {value.Length} characters vs {size}.",
                 nameof(value));
         }
 

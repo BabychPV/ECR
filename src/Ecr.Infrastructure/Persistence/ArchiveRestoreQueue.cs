@@ -72,7 +72,7 @@ public sealed class ArchiveRestoreQueue(EcrDbContext db) : IArchiveRestoreQueue
             return id;
         }
 
-        throw new InvalidOperationException("INSERT itg.ArchiveTransferRequest не повернув Id.");
+        throw new InvalidOperationException("INSERT itg.ArchiveTransferRequest returned no Id.");
     }
 
     /// <inheritdoc />

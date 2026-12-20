@@ -115,7 +115,7 @@ public sealed class JobProgressStore(EcrDbContext db) : IJobProgressStore
             if (currentInstanceId is not null)
             {
                 throw new InvalidOperationException(
-                    $"Роль процесу вже зафіксовано як «{currentRole}» (ідентифікатор {currentInstanceId} видано): «{role}» задавати треба до першої задачі.");
+                    $"The process role is already fixed as '{currentRole}' (identifier {currentInstanceId} issued): '{role}' must be set before the first job.");
             }
 
             currentRole = role;
@@ -174,7 +174,7 @@ public sealed class JobProgressStore(EcrDbContext db) : IJobProgressStore
     {
         if (role is null || role.Length != RoleLength || !Roles.Contains(role, StringComparer.Ordinal))
         {
-            throw new ArgumentException($"Невідома роль процесу «{role}»: лише {string.Join(", ", Roles)}.", nameof(role));
+            throw new ArgumentException($"Unknown process role '{role}': only {string.Join(", ", Roles)}.", nameof(role));
         }
     }
 
@@ -921,7 +921,7 @@ public sealed class JobProgressStore(EcrDbContext db) : IJobProgressStore
         if (!currentInstanceId.StartsWith(prefix, StringComparison.Ordinal))
         {
             throw new ArgumentException(
-                $"Ідентифікатор «{currentInstanceId}» не належить машині «{normalized}» і ролі «{role}».",
+                $"Identifier '{currentInstanceId}' does not belong to machine '{normalized}' and role '{role}'.",
                 nameof(currentInstanceId));
         }
 

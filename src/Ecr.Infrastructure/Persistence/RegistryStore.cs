@@ -56,7 +56,7 @@ public sealed class RegistryStore(EcrDbContext db) : IRegistryStore
         if (db.Database.CurrentTransaction is null)
         {
             throw new InvalidOperationException(
-                "Блокування опису довідника береться лише всередині транзакції: поза нею воно звільнилося б одразу.");
+                "The registry definition lock is taken only inside a transaction: outside one it would be released immediately.");
         }
 
         var current = await db.Database
@@ -81,7 +81,7 @@ public sealed class RegistryStore(EcrDbContext db) : IRegistryStore
         if (db.Database.CurrentTransaction is null)
         {
             throw new InvalidOperationException(
-                "Замок розгортання береться лише всередині транзакції: поза нею він звільнився б одразу.");
+                "The provisioning lock is taken only inside a transaction: outside one it would be released immediately.");
         }
 
         var result = new Microsoft.Data.SqlClient.SqlParameter("@rc", System.Data.SqlDbType.Int)

@@ -16,7 +16,7 @@ public sealed class DocumentAccessModeStore(EcrDbContext db) : IDocumentAccessMo
     {
         _ = db.Database.CurrentTransaction
             ?? throw new InvalidOperationException(
-                "FindForUpdateAsync викликано поза транзакцією: блок рядка проєкту звільнився б одразу.");
+                "FindForUpdateAsync called outside a transaction: the project row lock would be released immediately.");
 
         return await db.Projects
             .FromSql($"SELECT * FROM doc.Project WITH (UPDLOCK, HOLDLOCK, ROWLOCK) WHERE Id = {projectId}")

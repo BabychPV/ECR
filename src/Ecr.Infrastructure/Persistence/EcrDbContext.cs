@@ -110,7 +110,7 @@ public sealed class EcrDbContext(DbContextOptions<EcrDbContext> options)
     /// <param name="projectId">Проєкт.</param>
     /// <param name="periodKey">Період.</param>
     public static int VersionOf(int projectId, int periodKey)
-        => throw new NotSupportedException("EcrDbContext.VersionOf можна викликати лише всередині LINQ-запиту.");
+        => throw new NotSupportedException("EcrDbContext.VersionOf can be called only inside a LINQ query.");
 
     /// <summary>
     /// Текст великими літерами (SQL: <c>UPPER</c>) — для двійкового пошуку ASCII-назви без регістру (b25: мовний
@@ -118,7 +118,7 @@ public sealed class EcrDbContext(DbContextOptions<EcrDbContext> options)
     /// </summary>
     /// <param name="text">Текст.</param>
     public static string SqlUpper(string text)
-        => throw new NotSupportedException("EcrDbContext.SqlUpper можна викликати лише всередині LINQ-запиту.");
+        => throw new NotSupportedException("EcrDbContext.SqlUpper can be called only inside a LINQ query.");
 
     /// <summary>Шаблони проєкту з чинною версією кожного (B74 PT01).</summary>
     public DbSet<ProjectTemplate> ProjectTemplates => Set<ProjectTemplate>();
@@ -140,7 +140,7 @@ public sealed class EcrDbContext(DbContextOptions<EcrDbContext> options)
     /// <param name="templateId">Шаблон.</param>
     /// <param name="periodKey">Період.</param>
     public static int TemplateVersionOf(int projectId, int templateId, int periodKey)
-        => throw new NotSupportedException("EcrDbContext.TemplateVersionOf можна викликати лише всередині LINQ-запиту.");
+        => throw new NotSupportedException("EcrDbContext.TemplateVersionOf can be called only inside a LINQ query.");
 
     public DbSet<PeriodPolicy> PeriodPolicies => Set<PeriodPolicy>();
     public DbSet<Period> Periods => Set<Period>();

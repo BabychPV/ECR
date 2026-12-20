@@ -499,7 +499,7 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
         if (reader.FieldCount != SliceColumns.Length)
         {
             throw new InvalidOperationException(
-                $"Зріз комірок: очікувалось {SliceColumns.Length} стовпців, отримано {reader.FieldCount}.");
+                $"Cell slice: expected {SliceColumns.Length} columns, got {reader.FieldCount}.");
         }
 
         for (var i = 0; i < SliceColumns.Length; i++)
@@ -509,7 +509,7 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
                 && !string.Equals(name, SliceColumns[i].Member, StringComparison.Ordinal))
             {
                 throw new InvalidOperationException(
-                    $"Зріз комірок: стовпець {i} — «{name}», очікувався «{SliceColumns[i].Column}».");
+                    $"Cell slice: column {i} is '{name}', expected '{SliceColumns[i].Column}'.");
             }
         }
     }
@@ -907,7 +907,7 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
         {
             // ⚠ Два набори одного екземпляра поштучно дали б інше: другий
             // звіряв би версії, які перший уже змінив. Злиття — справа викликача.
-            throw new ArgumentException("Екземпляр таблиці повторюється в пакеті змін.", nameof(changes));
+            throw new ArgumentException("A table instance is repeated in the change batch.", nameof(changes));
         }
 
         LastUpsertRowsAffected = 0;

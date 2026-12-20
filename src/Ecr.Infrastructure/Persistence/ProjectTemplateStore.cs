@@ -74,7 +74,7 @@ public sealed class ProjectTemplateStore(EcrDbContext db) : IProjectTemplateStor
     {
         _ = db.Database.CurrentTransaction
             ?? throw new InvalidOperationException(
-                "LockProjectAsync викликано поза транзакцією: блок рядка проєкту звільнився б одразу.");
+                "LockProjectAsync called outside a transaction: the project row lock would be released immediately.");
 
         var locked = await db.Database
             .SqlQuery<int>($"""

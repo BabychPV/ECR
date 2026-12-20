@@ -157,7 +157,7 @@ internal static partial class PeriodSheetScope
         RequireIdentifier(documentAlias, nameof(documentAlias));
         if (string.IsNullOrEmpty(periodKeyExpression) || !PeriodExpressionPattern().IsMatch(periodKeyExpression))
         {
-            throw new ArgumentException($"Вираз періоду «{periodKeyExpression}» — не параметр і не колонка.", nameof(periodKeyExpression));
+            throw new ArgumentException($"Period expression '{periodKeyExpression}' is neither a parameter nor a column.", nameof(periodKeyExpression));
         }
 
         var d = documentAlias;
@@ -196,7 +196,7 @@ internal static partial class PeriodSheetScope
         RequireIdentifier(documentAlias, nameof(documentAlias));
         if (string.IsNullOrEmpty(periodColumn) || !PeriodExpressionPattern().IsMatch(periodColumn) || periodColumn.StartsWith('@'))
         {
-            throw new ArgumentException($"Вираз періоду «{periodColumn}» — не колонка.", nameof(periodColumn));
+            throw new ArgumentException($"Period expression '{periodColumn}' is not a column.", nameof(periodColumn));
         }
 
         return SqlStateSheetDefIdForVersion(sheetAlias, SqlYearVersion(documentAlias, periodColumn));
@@ -214,7 +214,7 @@ internal static partial class PeriodSheetScope
         RequireIdentifier(documentAlias, nameof(documentAlias));
         if (string.IsNullOrEmpty(periodColumn) || !PeriodExpressionPattern().IsMatch(periodColumn) || periodColumn.StartsWith('@'))
         {
-            throw new ArgumentException($"Вираз періоду «{periodColumn}» — не колонка.", nameof(periodColumn));
+            throw new ArgumentException($"Period expression '{periodColumn}' is not a column.", nameof(periodColumn));
         }
 
         return $"(SELECT pss_v.v FROM @pssVerY pss_v WHERE pss_v.p = {documentAlias}.ProjectId AND pss_v.t = ISNULL({documentAlias}.TemplateId, -1) AND pss_v.k = {periodColumn})";
@@ -229,7 +229,7 @@ internal static partial class PeriodSheetScope
     {
         if (string.IsNullOrEmpty(periodVariable) || !periodVariable.StartsWith('@') || !PeriodExpressionPattern().IsMatch(periodVariable))
         {
-            throw new ArgumentException($"«{periodVariable}» — не змінна.", nameof(periodVariable));
+            throw new ArgumentException($"'{periodVariable}' is not a variable.", nameof(periodVariable));
         }
 
         return "DECLARE @pssVer TABLE (p int NOT NULL, t int NOT NULL, v int NULL, PRIMARY KEY (p, t));\n"
@@ -252,7 +252,7 @@ internal static partial class PeriodSheetScope
         {
             if (string.IsNullOrEmpty(v) || !v.StartsWith('@') || !PeriodExpressionPattern().IsMatch(v))
             {
-                throw new ArgumentException($"«{v}» — не змінна.", nameof(fromVariable));
+                throw new ArgumentException($"'{v}' is not a variable.", nameof(fromVariable));
             }
         }
 
@@ -268,7 +268,7 @@ internal static partial class PeriodSheetScope
     {
         if (string.IsNullOrEmpty(projectVariable) || !projectVariable.StartsWith('@') || !PeriodExpressionPattern().IsMatch(projectVariable))
         {
-            throw new ArgumentException($"«{projectVariable}» — не змінна.", nameof(projectVariable));
+            throw new ArgumentException($"'{projectVariable}' is not a variable.", nameof(projectVariable));
         }
 
         return YearVersionTable($" WHERE ProjectId = {projectVariable}", "");
@@ -308,7 +308,7 @@ internal static partial class PeriodSheetScope
             || !IdentifierPattern().IsMatch(alias)
             || alias.StartsWith("pss_", StringComparison.OrdinalIgnoreCase))
         {
-            throw new ArgumentException($"Псевдонім «{alias}» — не простий ідентифікатор SQL (чи зайнятий правилом).", name);
+            throw new ArgumentException($"Alias '{alias}' is not a simple SQL identifier (or is reserved by a rule).", name);
         }
     }
 

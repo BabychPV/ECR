@@ -305,7 +305,7 @@ public sealed class RegistryRowsQuery(EcrDbContext db) : IRegistryRowsQuery
         if (db.Database.CurrentTransaction is null)
         {
             throw new InvalidOperationException(
-                "Блокування записів довідника береться лише всередині транзакції: поза нею воно звільнилося б одразу.");
+                "The registry records lock is taken only inside a transaction: outside one it would be released immediately.");
         }
 
         // ⚠ Одним JSON-параметром (`OPENJSON`), як у `ArchiveAwareCellReader`: пакет — до 2000 записів,

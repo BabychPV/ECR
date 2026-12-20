@@ -167,7 +167,7 @@ public sealed class BulkCellLoader(string connectionString, int batchSize)
                 9 => (object?)value.ValueUnitId ?? DBNull.Value,
                 10 => value.IsCalculated,
                 11 => value.IsEmpty,
-                _ => throw new ArgumentOutOfRangeException(nameof(i), i, "Немає такої колонки."),
+                _ => throw new ArgumentOutOfRangeException(nameof(i), i, "No such column."),
             };
         }
 
@@ -178,7 +178,7 @@ public sealed class BulkCellLoader(string connectionString, int batchSize)
             var ordinal = Array.IndexOf(Columns, name);
             return ordinal >= 0
                 ? ordinal
-                : throw new ArgumentOutOfRangeException(nameof(name), name, "Немає такої колонки.");
+                : throw new ArgumentOutOfRangeException(nameof(name), name, "No such column.");
         }
 
         public bool IsDBNull(int i) => GetValue(i) is DBNull;
@@ -221,11 +221,11 @@ public sealed class BulkCellLoader(string connectionString, int batchSize)
 
         public decimal GetDecimal(int i) => (decimal)GetValue(i);
 
-        public double GetDouble(int i) => throw new NotSupportedException("float заборонений (D-30).");
+        public double GetDouble(int i) => throw new NotSupportedException("float is forbidden (D-30).");
 
         public Type GetFieldType(int i) => throw new NotSupportedException();
 
-        public float GetFloat(int i) => throw new NotSupportedException("float заборонений (D-30).");
+        public float GetFloat(int i) => throw new NotSupportedException("float is forbidden (D-30).");
 
         public Guid GetGuid(int i) => (Guid)GetValue(i);
 

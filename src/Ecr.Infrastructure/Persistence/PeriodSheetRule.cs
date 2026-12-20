@@ -41,7 +41,7 @@ internal static class PeriodSheetRule
     /// <exception cref="InvalidOperationException">Виклик поза запитом EF, що пройшов <see cref="Expand{T}"/>.</exception>
     public static int? StateOf(DocumentSheet sheet, int periodKey)
         => throw new InvalidOperationException(
-            "PeriodSheetRule.StateOf — позначка для запитів EF: запит мусить пройти PeriodSheetRule.Expand(db).");
+            "PeriodSheetRule.StateOf is a marker for EF queries: the query must go through PeriodSheetRule.Expand(db).");
 
     /// <summary>Підставляє правило <see cref="PeriodSheetScope"/> на місця викликів <see cref="StateOf"/>.</summary>
     /// <typeparam name="T">Елемент запиту.</typeparam>

@@ -60,7 +60,7 @@ public sealed class TemplatePackageDraftWriter(
         ArgumentNullException.ThrowIfNull(package);
         if (db.Database.CurrentTransaction is null)
         {
-            throw new InvalidOperationException("Імпорт шаблону пише лише в транзакції викликача.");
+            throw new InvalidOperationException("Template import writes only in the caller's transaction.");
         }
 
         await LockTemplateCodeAsync(package.Template.Code, ct).ConfigureAwait(false);
@@ -452,11 +452,11 @@ public sealed class TemplatePackageDraftWriter(
         var name = entity.GetType().Name + "." + property;
         if (!TemplatePackageFieldMap.ReflectionSet.Contains(name))
         {
-            throw new InvalidOperationException($"{name} не в переліку TemplatePackageFieldMap.ReflectionSet.");
+            throw new InvalidOperationException($"{name} is not in the TemplatePackageFieldMap.ReflectionSet list.");
         }
 
         (entity.GetType().GetProperty(property, BindingFlags.Public | BindingFlags.Instance)
-            ?? throw new InvalidOperationException($"У {entity.GetType().Name} немає властивості {property}."))
+            ?? throw new InvalidOperationException($"{entity.GetType().Name} has no property {property}."))
             .SetValue(entity, value);
     }
 }

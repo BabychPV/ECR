@@ -61,7 +61,7 @@ internal static class TemplateCloneBulkRelink
         }
 
         var entity = db.Model.FindEntityType(typeof(T))
-            ?? throw new InvalidOperationException($"У моделі немає {typeof(T).Name}.");
+            ?? throw new InvalidOperationException($"The model has no {typeof(T).Name}.");
         var table = StoreObjectIdentifier.Table(entity.GetTableName()!, entity.GetSchema());
         var key = entity.FindPrimaryKey()!.Properties.Single();
         var keyColumn = key.GetColumnName(table)!;
@@ -94,7 +94,7 @@ internal static class TemplateCloneBulkRelink
         if (updated != entries.Count)
         {
             throw new InvalidOperationException(
-                $"Перев'язка клону {table.Name}: оновлено {updated} рядків із {entries.Count} — клон розійшовся з базою.");
+                $"Clone relink {table.Name}: updated {updated} rows of {entries.Count} - the clone diverged from the database.");
         }
 
         foreach (var e in entries)
