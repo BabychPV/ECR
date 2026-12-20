@@ -1,33 +1,33 @@
 import { allSheetsApproved } from '@/features/documents/documentLock';
 
 /**
- * ✎ DOCUX L1 / Q3 координатора: ЄДИНЕ місце рішення «чи можна перерахувати цей аркуш × період» на клієнті.
+ * ✎ DOCUX L1 / Q3 of the coordinator: the SINGLE place of the decision "can this sheet × period be recalculated" on the client.
  *
- * Клієнт іде за правдою сервера. Контракт стану розрахунку (lane doc-ux-server, L3) віддає для аркуша × періоду власне
- * «можна перерахувати» — щойно поле є (`serverCanRecalculate !== undefined/null`), рішення бере ЙОГО, і правило нижче
- * не діє. Доти — правило сервера, відтворене тут (`RecalculateDocumentHandler`, ST-3 підтверджено 26.11): поданий аркуш
- * перераховується; «нічого рахувати» — лише коли затверджено оригінал і кожну копію; річний документ не відмовляє.
+ * The client follows the server's truth. The calculation state contract (lane doc-ux-server, L3) returns for sheet × period the actual
+ * "can recalculate": as soon as the field exists (`serverCanRecalculate !== undefined/null`), the decision takes IT, and the rule below
+ * does not apply. Until then, the server's rule reproduced here (`RecalculateDocumentHandler`, ST-3 confirmed 26.11): a submitted sheet
+ * is recalculated; "nothing to calculate" only when the original and every copy are approved; a yearly document does not refuse.
  */
 export type RecalcBlock = 'sheetApproved' | 'allApproved' | 'locked' | null;
 
 export interface RecalcAvailabilityInput {
   readonly yearLayout: boolean;
-  /** Стан аркуша на екрані (`Draft`, `Submitted`, `Approved`, …). */
+  /** Sheet state on the screen (`Draft`, `Submitted`, `Approved`, …). */
   readonly state: string;
-  /** Код аркуша: стани його оригіналу й копій у `sheetStates` (`КОД`, `КОД#копія`); без нього — лише `state`. */
+  /** Sheet code: states of its original and copies in `sheetStates` (`CODE`, `CODE#copy`); without it only `state`. */
   readonly sheetCode?: string | null | undefined;
-  /** Стани аркушів документа за період (картка). */
+  /** Sheet states of the document for the period (card). */
   readonly sheetStates: Readonly<Record<string, string>> | undefined;
-  /** Відповідь сервера «можна перерахувати» (контракт L3); `null`/`undefined` — сервер ще не віддає поле. */
+  /** Server response "can recalculate" (contract L3); `null`/`undefined` means the server does not return the field yet. */
   readonly serverCanRecalculate?: boolean | null | undefined;
-  /** Чому сервер каже «ні» (`staleMonths[].lockedReason`): `approved` — затверджено; інше — закрито / не відкрито / архів. */
+  /** Why the server says "no" (`staleMonths[].lockedReason`): `approved` means approved; otherwise closed / not open / archive. */
   readonly serverLockedReason?: string | null | undefined;
 }
 
 /**
- * Відповідь сервера з `calc-status` (`staleMonths[]`): є застарілий місяць, який перерахунок перерахує, — «можна»;
- * застарілі є, але жодного не перерахує — «ні» з причиною першого; застарілих немає — `null` (сервер нічого не каже,
- * рішення за правилом нижче).
+ * Server response from `calc-status` (`staleMonths[]`): there is a stale month that recalculation will recalculate: "yes";
+ * there are stale ones but recalculation will recalculate none: "no" with the reason of the first; no stale ones: `null` (the server says nothing,
+ * the decision follows the rule below).
  */
 export function serverEligibility(
   staleMonths: readonly { readonly recalculable: boolean; readonly lockedReason: string | null }[] | undefined,
@@ -44,7 +44,7 @@ export function recalcBlockOf(input: RecalcAvailabilityInput): RecalcBlock {
     return input.serverLockedReason === 'approved' || input.serverLockedReason === undefined || input.serverLockedReason === null ? 'sheetApproved' : 'locked';
   }
   if (input.yearLayout) return null;
-  // Сервер: «нічого рахувати» лише коли затверджено оригінал і КОЖНУ копію аркуша.
+  // Server: "nothing to calculate" only when the original and EVERY copy of the sheet are approved.
   const code = input.sheetCode ?? null;
   const own = code === null ? [] : Object.entries(input.sheetStates ?? {}).filter(([key]) => key === code || key.startsWith(`${code}#`));
   if (own.length > 0 ? own.every(([, value]) => value === 'Approved') : input.state === 'Approved') return 'sheetApproved';

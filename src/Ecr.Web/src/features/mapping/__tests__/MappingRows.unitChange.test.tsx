@@ -7,9 +7,9 @@ import type { MappingPreview } from '@/api/types';
 import { MappingRows } from '@/features/mapping/MappingRows';
 
 /**
- * Рядок мапінгу зі зміною одиниці джерела (`ФВ-16.9`) на самому екрані
- * перегляду — а не лише в ізоляції `UnitChangeAction.test.tsx`: тут
- * перевіряється, який ІЗ ДВОХ рядків малює `MappingRows` для поля.
+ * A mapping row with a source unit change (`ФВ-16.9`) on the preview
+ * screen itself - not only in the isolation of `UnitChangeAction.test.tsx`: here
+ * we check WHICH OF THE TWO rows `MappingRows` draws for a field.
  */
 function preview(pendingSourceUnitChange: MappingPreview['fields'][number]['pendingSourceUnitChange']): MappingPreview {
   return {
@@ -76,8 +76,8 @@ describe('MappingRows: рядок зі зміною одиниці джерел�
       screen.getByText('⟦mapping.unitChangeBanner (actualUnitCode=m3, expectedUnitCode=t)⟧'),
     ).toBeDefined();
 
-    // ⛔ Мутаційний доказ: якби рядок малювався ОБОМА шляхами одразу
-    // (банер + звичайний paused), цей тест — єдиний, хто про це скаже.
+    // ⛔ Mutation proof: if the row were drawn by BOTH paths at once
+    // (the banner + an ordinary paused), this test is the only one that would say so.
     expect(screen.queryByText('⟦mapping.paused⟧')).toBeNull();
 
     const row = screen.getByText('Flare_01_CO').closest('tr')!;

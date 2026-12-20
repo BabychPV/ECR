@@ -7,11 +7,11 @@ import type { MappedFieldPreview } from '@/api/types';
 import { PauseResumeAction } from '@/features/mapping/PauseResumeAction';
 
 /**
- * Кнопка паузи/відновлення мапінгу в рядку перегляду (`BE-27`).
+ * Pause/resume button of a mapping in the view row (`BE-27`).
  *
- * ⛔ Перевіряються АДРЕСА, МЕТОД і ID у виклику — той самий клас доказу, що й
- * `lifecycle.test.ts` для самих функцій `api.ts`: клік не на ту адресу
- * жоден серверний тест не ловить, бо він іде своїм маршрутом сам.
+ * ⛔ The ADDRESS, METHOD and ID in the call are checked — the same class of proof as
+ * `lifecycle.test.ts` for the `api.ts` functions themselves: a click to the wrong address
+ * is caught by no server test, because it goes by its own route by itself.
  */
 
 const activeField: MappedFieldPreview = {
@@ -36,7 +36,7 @@ const pausedField: MappedFieldPreview = {
   isActive: false,
 };
 
-/** Записані виклики `fetch`, у порядку надсилання. */
+/** Recorded `fetch` calls, in sending order. */
 const sent: { url: string; method: string }[] = [];
 
 function mockServer(status = 200): void {
@@ -107,8 +107,8 @@ describe('PauseResumeAction: пауза й відновлення з рядка 
     );
   });
 
-  // ⛔ Мутаційний доказ: якби кнопка малювалась БЕЗ урахування `isActive`
-  // (наприклад, обидві завжди), цей тест — єдиний, хто про це скаже.
+  // ⛔ Mutation proof: if the button were drawn WITHOUT regard to `isActive`
+  // (for example, both always), this test is the only one that would say so.
   it('на активному мапінгу немає кнопки «Resume», а на призупиненому — «Pause»', () => {
     mockServer();
     show(activeField);
@@ -129,8 +129,8 @@ describe('PauseResumeAction: пауза й відновлення з рядка 
 
     await waitFor(() => expect(screen.getByRole('alert')).toBeDefined());
 
-    // ⛔ Документ не блокується (`ФВ-14.24`): кнопка лишається доступною для
-    // повторної спроби, а не зникає разом з рештою рядка.
+    // ⛔ The document is not locked (`ФВ-14.24`): the button stays available for
+    // a retry rather than vanishing together with the rest of the row.
     expect(screen.getByText('⟦mapping.pause⟧')).toBeDefined();
   });
 });

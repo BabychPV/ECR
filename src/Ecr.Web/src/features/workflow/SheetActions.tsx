@@ -71,12 +71,12 @@ import { withdrawNotice } from '@/features/documents/notices/noticeStore';
 import { isRequiredInputsRefusal, refreshAllRequiredInputs } from '@/features/grid/requiredInputsServer';
 
 /**
- * Причина невдалого перерахунку в тості — окремим чанком (`D-132`): з'являється лише на відмові
- * фонової задачі, а `SheetActions` сидить у бюджеті `DocumentPage`/`PeriodsPage`.
+ * The failure reason of an unsuccessful recalculation in the toast is a separate chunk (`D-132`): it appears only when the
+ * background job fails, and `SheetActions` sits inside the `DocumentPage`/`PeriodsPage` budget.
  */
 const LazyJobFailureView = lazy(async () => ({ default: (await import('@/features/jobs/JobFacts')).JobFailure }));
 
-/** Ті самі пропи, що `JobFailure`: тост несе код і кореляцію (`X-04`), а код компонента — лише на відмові. */
+/** The same props as `JobFailure`: the toast carries the code and correlation (`X-04`), while the component code appears only on failure. */
 function JobFailure(props: ComponentProps<typeof LazyJobFailureView>): JSX.Element {
   return (
     <Suspense fallback={null}>
@@ -86,10 +86,10 @@ function JobFailure(props: ComponentProps<typeof LazyJobFailureView>): JSX.Eleme
 }
 
 /**
- * Відмова дії над аркушем — з назвою аркуша (A2-08), окремим чанком.
+ * Failure of an action on a sheet - with the sheet name (A2-08), as a separate chunk.
  *
- * ⚠ Lazy: модуль потрібен лише на відмові, а `SheetActions` сидить у бюджеті
- * `DocumentPage`/`PeriodsPage` (ліміт 250 КБ). Не довантажився — текст сервера.
+ * ⚠ Lazy: the module is needed only on failure, and `SheetActions` sits inside the
+ * `DocumentPage`/`PeriodsPage` budget (250 KB limit). Not loaded yet - the server text is used.
  */
 function showSheetError(error: unknown, sheetName: string | null): void {
   import('./sheetDenial').then(
@@ -99,19 +99,19 @@ function showSheetError(error: unknown, sheetName: string | null): void {
 }
 
 /**
- * B46(2), живий прохід W15s: тост F9 / «Recalculate» показував сирий ідентифікатор задачі
- * («… as job Recalculation-doc96-p202610-s218-…» — `humanizeJobId` такого вигляду не впізнає).
- * Тепер — лише «перерахунок аркуша в черзі»; хід задачі й так видно на кнопці аркуша (опитування
- * `GET /jobs/{id}` нижче) і в шухляді «My tasks» (усі ролі, `mine=true`).
+ * B46(2), live pass W15s: the F9 / "Recalculate" toast showed the raw job identifier
+ * ("… as job Recalculation-doc96-p202610-s218-…" - `humanizeJobId` does not recognise this form).
+ * Now it is only "sheet recalculation queued"; the job progress is visible anyway on the sheet button (the polling of
+ * `GET /jobs/{id}` below) and in the "My tasks" drawer (all roles, `mine=true`).
  *
- * Шлях до самої задачі — посилання на `/admin/jobs?id=<сирий jobId>` (той самий, що в тості збору
- * `SourcesPage`), і ЛИШЕ з `System.ViewHealth`: маршрут `/admin/jobs` закритий цим правом
- * (`routes.ts`), без нього посилання вело б у 403.
+ * The path to the job itself is a link to `/admin/jobs?id=<raw jobId>` (the same one as in the `SourcesPage`
+ * collection toast), and ONLY with `System.ViewHealth`: the `/admin/jobs` route is closed by this permission
+ * (`routes.ts`), without it the link would lead to a 403.
  *
- * ⚠ Тости живуть поза `RouterProvider` (`App.tsx`), тож `Link` у тості без контексту. B98(2): перехід —
- * звичайне посилання за `href` (B107: у НОВІЙ вкладці), без `UNSAFE_NavigationContext` (не
- * стабільний API). `router.navigate` застосунку тут недоступний: `features` не імпортують `app` навіть
- * динамічно (сторож `ClientLayerRulesTests`), а мосту навігації в `shared` поки немає.
+ * ⚠ Toasts live outside `RouterProvider` (`App.tsx`), so a `Link` in a toast has no context. B98(2): the navigation is
+ * a plain link by `href` (B107: in a NEW tab), without `UNSAFE_NavigationContext` (not a
+ * stable API). The application's `router.navigate` is unavailable here: `features` do not import `app`, even
+ * dynamically (the `ClientLayerRulesTests` guard), and there is no navigation bridge in `shared` yet.
  */
 function showSheetRecalcQueued(jobId: string, mayOpenJob: boolean): void {
   const message = t('workflow.sheetRecalcQueued');
@@ -130,8 +130,8 @@ function showSheetRecalcQueued(jobId: string, mayOpenJob: boolean): void {
         <Text size="sm">{message}</Text>
         <Anchor
           href={to}
-          // B107(a): нова вкладка — аркуш, на якому натиснули F9, лишається відкритим (повне завантаження
-          // сторінки задач у поточній вкладці скидало б його стан).
+          // B107(a): new tab - the sheet on which F9 was pressed stays open (a full load of the
+          // jobs page in the current tab would reset its state).
           target="_blank"
           rel="noopener noreferrer"
           size="sm"
@@ -144,85 +144,85 @@ function showSheetRecalcQueued(jobId: string, mayOpenJob: boolean): void {
   });
 }
 
-/** Аркуш, над яким виконуються дії робочого процесу. */
+/** The sheet on which the workflow actions are performed. */
 interface SheetActionsProps {
-  /** Документ. */
+  /** The document. */
   documentId: number;
-  /** Аркуш; гранулярність робочого процесу — `аркуш × період` (D-38). */
+  /** The sheet; the workflow granularity is `sheet × period` (D-38). */
   sheetDefId: number;
   /**
-   * RS: копія аркуша (`sheetCopyId` з `GET …/tables`); `null`/не задано — оригінал. Іде в запитах подання,
-   * погодження, повернення й відкликання (контракт: необов'язкове `sheetCopyId`).
+   * RS: a sheet copy (`sheetCopyId` from `GET …/tables`); `null`/unset - the original. Goes into the submit,
+   * approve, return and recall requests (contract: the optional `sheetCopyId`).
    */
   sheetCopyId?: number | null | undefined;
-  /** Період. */
+  /** The period. */
   periodKey: number;
-  /** Поточний стан аркуша за цей період. */
+  /** The current state of the sheet for this period. */
   state: string;
 
   /**
-   * Назва аркуша мовою інтерфейсу — для відмов `ECR-ACCS-0403` (A2-08):
-   * «аркуш «Викиди» не можна…», а не «аркуш 2». Не задано — текст сервера.
+   * The sheet name in the interface language - for `ECR-ACCS-0403` failures (A2-08):
+   * "sheet «Emissions» cannot…", not "sheet 2". Unset - the server text.
    */
   sheetName?: string | null | undefined;
-  /** ✎ DOCUX Q3: код аркуша — стани оригіналу й копій у картці (`sheetStates[КОД]`, `sheetStates[КОД#копія]`). */
+  /** ✎ DOCUX Q3: the sheet code - the states of the original and the copies in the card (`sheetStates[CODE]`, `sheetStates[CODE#copy]`). */
   sheetCode?: string | null | undefined;
 
   /**
-   * Чому документ за цей період не змінити (`F-18`): архівний проєкт, закритий
-   * чи ще не відкритий період. `null`/не задано — нічого не заважає.
+   * Why the document cannot be changed for this period (`F-18`): an archived project, a closed
+   * or not yet opened period. `null`/unset - nothing prevents it.
    */
   lock?: DocumentLock | null | undefined;
 
   /**
-   * ✎ D-6: документ з розкладкою «рік, місяці в колонках» — один аркуш на всі 12 місяців, а стан погодження в кожного
-   * місяця свій. Сторінка стоїть на якорі року, тож `state`/`periodKey` — якірні; рішення (затвердити, відхилити,
-   * повернути, відкликати) беруть ЦІЛЬОВИЙ місяць зі `submission-target.monthColumns`, як подання свій (D-441).
+   * ✎ D-6: a document with the "year, months in columns" layout - one sheet for all 12 months, and each month has its own
+   * approval state. The page stands on the year anchor, so `state`/`periodKey` are anchor ones; the decisions (approve, reject,
+   * return, recall) take the TARGET month from `submission-target.monthColumns`, like submit does (D-441).
    */
   yearLayout?: boolean | undefined;
 
   /**
-   * ✎ D-6: місяць, який переглядач хоче вирішувати (`?decide=202604` з «My tasks → Awaiting my approval → Review»):
-   * `?periodKey` річної сторінки нормалізується до якоря, тож місяць черги йде окремим параметром. Діє, лише коли
-   * місяць справді чекає на затвердження; інакше — найраніший, що чекає.
+   * ✎ D-6: the month the viewer wants to decide on (`?decide=202604` from "My tasks → Awaiting my approval → Review"):
+   * the `?periodKey` of the yearly page is normalised to the anchor, so the queue month goes as a separate parameter. It applies only when the
+   * month really awaits approval; otherwise - the earliest one that awaits.
    */
   decideMonth?: number | null | undefined;
 
   /**
-   * ✎ D-6: `?decide` зроблено ціллю (чи він не підходить) або аркуш змінився — сторінка прибирає параметр з адреси, щоб
-   * він не діяв на наступні відкриття й інші аркуші.
+   * ✎ D-6: `?decide` has been made the target (or it does not fit) or the sheet changed - the page removes the parameter from the address so that
+   * it does not apply to the next openings and other sheets.
    */
   onDecideConsumed?: (() => void) | undefined;
 }
 
-// Рівні гранта (`GrantOrder`, `meetsGrant`) — у `grantLevels.ts` (бюджет маршрутів, D-132); реекспорт для наявних імпортів.
+// Grant levels (`GrantOrder`, `meetsGrant`) are in `grantLevels.ts` (route budget, D-132); re-exported for existing imports.
 export { meetsGrant, type GrantLevelName } from './grantLevels';
 
 /**
- * Ефективний рівень гранта для дій робочого процесу над аркушем.
+ * The effective grant level for workflow actions on a sheet.
  *
- * ⛔ Це ТОЧНЕ дзеркало `EditRules.Effective` для трьох рішень — `CanSubmit`,
- * `CanApprove`, `CanReopen`, — і саме тому воно взагалі можливе на клієнті.
- * Усі три приходять із `AccessDecisionService` з `columnDefId: 0`, а
- * `BuildContextAsync` при `columnDefId == 0` НЕ читає метадані шаблону й лишає
- * `tableDefId = 0`. Тобто ланцюг ресурсів для них — рівно
- * `Project:{id} → Sheet:{id} → Table:0 → Column:0`, а перших двох достатньо:
- * грантів на `Table:0`/`Column:0` не буває, бо нуль — не ідентифікатор.
+ * ⛔ This is an EXACT mirror of `EditRules.Effective` for three decisions - `CanSubmit`,
+ * `CanApprove`, `CanReopen` - and that is why it is possible on the client at all.
+ * All three come from `AccessDecisionService` with `columnDefId: 0`, and
+ * `BuildContextAsync` with `columnDefId == 0` does NOT read the template metadata and leaves
+ * `tableDefId = 0`. So the resource chain for them is exactly
+ * `Project:{id} → Sheet:{id} → Table:0 → Column:0`, and the first two are enough:
+ * there are no grants on `Table:0`/`Column:0`, because zero is not an identifier.
  *
- * ⚠ Для КОМІРОК такого дзеркала немає й бути не може (`features/grid/permissions.ts`:
- * «клієнт не повторює правил доступу») — там у ланцюг входять справжні
- * `Table`/`Column`, обчислюваність колонки, вікна доступу й стан рядка, і
- * сервер тому віддає готові рішення зрізом. Тут же сервер рішення не віддає
- * зовсім, а `/api/v1/me` віддає `grants`/`denies` саме для того, щоб не
- * показувати кнопку, яка дасть 403 (`GetCurrentUserHandler`, `useSession`).
+ * ⚠ There is no such mirror for CELLS and there cannot be (`features/grid/permissions.ts`:
+ * "the client does not repeat the access rules") - there the chain includes the real
+ * `Table`/`Column`, column computability, access windows and the row state, and
+ * so the server returns ready decisions as a slice. Here the server does not return the decision
+ * at all, while `/api/v1/me` returns `grants`/`denies` precisely so as not to
+ * show a button that would give a 403 (`GetCurrentUserHandler`, `useSession`).
  *
- * ⚠ Невідома назва рівня — це `None`, а не «пропустимо»: розширення
- * серверного переліку не має відкривати кнопку мовчки.
+ * ⚠ An unknown level name is `None`, not "let it through": extending
+ * the server list must not open the button silently.
  *
- * @param me Профіль із `/api/v1/me`.
- * @param projectId Проєкт документа; `null` — ще невідомий.
- * @param sheetDefId Аркуш.
- * @param actsAsDeputy Картка: заступник власника (`DocumentSummary.actsAsDeputy`, рішення сервера).
+ * @param me The profile from `/api/v1/me`.
+ * @param projectId The document project; `null` - not known yet.
+ * @param sheetDefId The sheet.
+ * @param actsAsDeputy Card: the owner's deputy (`DocumentSummary.actsAsDeputy`, a server decision).
  */
 export function effectiveGrant(
   me: MeDto | undefined,
@@ -233,42 +233,42 @@ export function effectiveGrant(
   if (me === undefined || projectId === null) return 'None';
 
   /*
-   * ⚠ `denies`/`grants` беруться ЗАХИЩЕНО, хоч у типі вони обов'язкові.
-   * Профіль приходить мережею: старіший сервер, обрізаний проксі або заглушка
-   * в тесті дають об'єкт без цих полів — і падіння тут знесло б усю шапку
-   * документа через межу помилок, замість того щоб просто не показати кнопку.
-   * Відсутнє поле = немає гранта = `None`: відмова закрита, а не відкрита.
+   * ⚠ `denies`/`grants` are taken DEFENSIVELY, although they are required in the type.
+   * The profile arrives over the network: an older server, a proxy-trimmed response or a stub
+   * in a test gives an object without these fields - and a crash here would take down the whole document
+   * header through the error boundary, instead of simply not showing the button.
+   * A missing field = no grant = `None`: the refusal is closed, not open.
    */
   const denies: readonly string[] = me.denies ?? [];
   const grants: Readonly<Record<string, string>> = me.grants ?? {};
 
-  // Від найширшого до найдрібнішого — той самий масив, що в `EditRules.Effective`.
+  // From the widest to the narrowest - the same array as in `EditRules.Effective`.
   const scopes = [`Project:${projectId}`, `Sheet:${sheetDefId}`, 'Table:0', 'Column:0'];
 
-  // Заборона перемагає на будь-якому рівні (ФВ-6.6).
+  // A deny wins at any level (ФВ-6.6).
   if (scopes.some((scope) => denies.includes(scope))) return 'None';
 
   /*
-   * ⛔ S2 — та сама передумова, що в `EditRules.Effective`: грант на аркуш
-   * діє лише в проєкті, який користувач бачить (грант на проєкт ≥ `Read`).
-   * Id аркуша належить ВЕРСІЇ ШАБЛОНУ, спільній для всіх проєктів шаблону;
-   * без цієї умови `Sheet:S = Approve` «з проєкту A» показав би кнопку в B.
-   * `None` і невідома назва рівня передумовою не є.
+   * ⛔ S2 - the same precondition as in `EditRules.Effective`: a sheet grant
+   * applies only in a project the user can see (a project grant ≥ `Read`).
+   * The sheet Id belongs to the TEMPLATE VERSION, shared by all projects of the template;
+   * without this condition `Sheet:S = Approve` "from project A" would show the button in B.
+   * `None` and an unknown level name are not a precondition.
    */
   const projectLevel = grants[`Project:${projectId}`];
   if (projectLevel === undefined || (GrantOrder as readonly string[]).indexOf(projectLevel) < GrantOrder.indexOf('Read')) {
-    // ✎ P-1201-DEPUTY: заступник без гранта на проєкт — рівно Submit (гранти на аркуш тут не діють, S2).
+    // ✎ P-1201-DEPUTY: a deputy without a project grant - exactly Submit (sheet grants do not apply here, S2).
     return actsAsDeputy ? 'Submit' : 'None';
   }
 
-  // Дозвіл — з найдрібнішого ОГОЛОШЕНОГО рівня: грант на аркуш перекриває
-  // грант на проєкт, і саме так права звужують точково.
+  // The permission comes from the narrowest DECLARED level: a sheet grant overrides
+  // a project grant, and this is how rights are narrowed point-wise.
   for (let i = scopes.length - 1; i >= 0; i--) {
     const level: string | undefined = grants[scopes[i] ?? ''];
     if (level === undefined) continue;
 
     const known = (GrantOrder as readonly string[]).includes(level) ? (level as GrantLevelName) : 'None';
-    // ✎ P-1201-DEPUTY: на рівні ПРОЄКТУ (i = 0) — щонайменше Submit; дрібніший грант і далі точково звужує.
+    // ✎ P-1201-DEPUTY: at the PROJECT level (i = 0) - at least Submit; a narrower grant still narrows point-wise.
     return actsAsDeputy && i === 0 && !meetsGrant(known, 'Submit') ? 'Submit' : known;
   }
 
@@ -276,12 +276,12 @@ export function effectiveGrant(
 }
 
 /**
- * Поріг рівня, з якого СЕРВЕР приймає дію.
+ * The level threshold from which the SERVER accepts the action.
  *
- * ⛔ `reject` — теж `Approve`, і це не описка: відхилення йде тим самим
- * `POST /documents/{id}/approve` з `approved: false`, тобто через
- * `ApproveSheetHandler` → `CanApproveAsync` → `EditRules.CanApprove`. Порогів
- * у сервера два, а не три.
+ * ⛔ `reject` is also `Approve`, and this is not a typo: a reject goes through the same
+ * `POST /documents/{id}/approve` with `approved: false`, i.e. via
+ * `ApproveSheetHandler` → `CanApproveAsync` → `EditRules.CanApprove`. The server has
+ * two thresholds, not three.
  */
 const RequiredGrant: Readonly<Record<'submit' | 'approve' | 'reject', GrantLevelName>> = {
   submit: 'Submit',
@@ -290,66 +290,66 @@ const RequiredGrant: Readonly<Record<'submit' | 'approve' | 'reject', GrantLevel
 };
 
 /**
- * Робочий процес аркуша: подати, затвердити, відхилити, повернути, перерахувати.
+ * Sheet workflow: submit, approve, reject, return, recalculate.
  *
- * ⛔ Компонент з'явився після аудиту, і знахідка була найдорожчою за проєкт:
- * **із сорока дій запису дев'ятнадцять не мали в інтерфейсі жодної кнопки**, і
- * серед них `POST /documents/{id}/approve`. Тобто робочий процес обривався на
- * поданні: документ можна було подати і не можна затвердити, а без `Approved`
- * дані не стають дійсними (`ФВ-5.14`) і не потрапляють у звіти для регулятора
+ * ⛔ The component appeared after the audit, and the finding was the most expensive of the project:
+ * **of forty write actions, nineteen had no button in the interface**, and
+ * among them `POST /documents/{id}/approve`. So the workflow broke off at
+ * submission: a document could be submitted and could not be approved, and without `Approved`
+ * the data does not become valid (`ФВ-5.14`) and does not reach the reports for the regulator
  * (`ФВ-10.11`).
  *
- * ⚠ Тести API при цьому були зелені й праві: вони доводять, що ендпоінт
- * працює, а не що до нього веде кнопка. Жоден зі сторожів цього не бачив за
- * побудовою — усі йшли від клієнта до сервера. Тепер є тринадцятий, який іде
- * назустріч.
+ * ⚠ The API tests were green and right meanwhile: they prove that the endpoint
+ * works, not that a button leads to it. None of the guards saw this by
+ * construction - all of them went from the client to the server. Now there is a thirteenth one that goes
+ * the other way.
  *
- * ⛔ Кнопка показується за ДВОМА умовами: стан аркуша (`transitions.ts`) і
- * право. Стан каже, чи є що робити; право — чи цій людині можна. Маршрут
- * погодження рахує сервер (`IAccessDecisionService.CanApproveAsync`), і
- * клієнт його не відтворює: друга реалізація правил доступу розійшлася б із
- * першою і показувала б дозвіл там, де сервер відмовляє.
+ * ⛔ The button is shown under TWO conditions: the sheet state (`transitions.ts`) and
+ * the permission. The state says whether there is anything to do; the permission - whether this person may. The approval
+ * route is computed by the server (`IAccessDecisionService.CanApproveAsync`), and the
+ * client does not reproduce it: a second implementation of the access rules would diverge from
+ * the first and show a permission where the server refuses.
  *
- * ⚠ «Право» тут — це і функціональне право (`permissions`, напр.
- * `Calculation.Recalculate`), і РІВЕНЬ ГРАНТА на ресурс (`grants`/`denies`):
- * робочий процес сервер закриває саме рівнем, а не іменованим правом — див.
- * `effectiveGrant` нижче. Клієнт відтворює рівно ту частину рішення, яка
- * НЕ залежить від бази (гранти вже в `/api/v1/me`); решта — стан періоду,
- * помилки валідації, черга кроку маршруту — лишається за сервером, і кнопка,
- * яка через них відмовить, показує причину відмовою, а не зникненням.
+ * ⚠ "Permission" here is both a functional permission (`permissions`, e.g.
+ * `Calculation.Recalculate`) and a GRANT LEVEL on a resource (`grants`/`denies`):
+ * the server closes the workflow precisely by level, not by a named permission - see
+ * `effectiveGrant` below. The client reproduces exactly the part of the decision that
+ * does NOT depend on the database (grants are already in `/api/v1/me`); the rest - the period state,
+ * validation errors, the route step queue - stays with the server, and a button
+ * that will be refused because of them shows the reason by the refusal, not by disappearing.
  */
 export function SheetActions(props: SheetActionsProps): JSX.Element {
   const actions = useSheetActions(props);
   const { recalculate, submit, approve, reject, reopen, recall } = actions;
   const hasAnyAction =
     recalculate !== null || submit !== null || approve !== null || reject !== null || reopen !== null || recall.length > 0;
-  // ✎ LIVE-STATUS: застарілий стан — кнопки на місці, але недоступні.
+  // ✎ LIVE-STATUS: a stale state - the buttons are in place but disabled.
   const staleProps = actions.stale ? { 'data-disabled': true, 'aria-disabled': true } : {};
 
   return (
     <>
       {hasAnyAction && (
-        // ⚠ Роздільник — лише коли є ЩО розділяти: порожній `Divider` без
-        // жодної кнопки за ним (роль без жодного права робочого процесу,
-        // напр. Auditor) виглядав би як зламаний хвіст рядка.
+        // ⚠ A divider only when there is something TO divide: an empty `Divider` with
+        // no button after it (a role without any workflow permission,
+        // e.g. Auditor) would look like a broken end of the row.
         <Divider orientation="vertical" />
       )}
       {/*
-       * ⛔ Прогалина 2 директиви паритету зі старою системою (Q-327 →
-       * Q-331): до Q-331 кнопка стояла на екрані ОДНОГО аркуша
-       * (`SheetActions` отримує `sheetDefId`), а `POST
-       * /documents/{id}/recalculate` перераховувала ВЕСЬ документ — усі
-       * аркуші за цей період, не лише активний. Тепер `sheetDefId`
-       * справді йде в тілі запиту, і сервер звужує ЗАПИС до таблиць цього
-       * аркуша. Підказка лишається (текст оновлено), бо нюанс і досі є:
-       * формула цього аркуша має право читати дані сусіднього, тож
-       * перерахунок однаково враховує весь документ на ВХОДІ, хоч і пише
-       * лише в цей аркуш. Підпис кнопки лишається нейтральним «Recalculate»
-       * (той самий, що й на екрані проєкту, `PeriodsPage.tsx`).
+       * ⛔ Gap 2 of the parity directive with the old system (Q-327 →
+       * Q-331): before Q-331 the button stood on the screen of ONE sheet
+       * (`SheetActions` receives `sheetDefId`), while `POST
+       * /documents/{id}/recalculate` recalculated the WHOLE document - all
+       * sheets for this period, not only the active one. Now `sheetDefId`
+       * really goes in the request body, and the server narrows the WRITE to the tables of this
+       * sheet. The hint stays (text updated), because the nuance still exists:
+       * a formula of this sheet may read data of a neighbouring one, so the
+       * recalculation still takes the whole document into account on INPUT, although it writes
+       * only into this sheet. The button label stays the neutral "Recalculate"
+       * (the same as on the project screen, `PeriodsPage.tsx`).
        */}
       {recalculate !== null && (
-        // ⚠ `Hint`, а не `Tooltip`: кнопка фокусується, але `Tooltip` не
-        // давав `aria-describedby`, тож читач не чув нюансу про сусідні аркуші.
+        // ⚠ `Hint`, not `Tooltip`: the button is focusable, but `Tooltip` did not
+        // provide `aria-describedby`, so a reader did not hear the nuance about neighbouring sheets.
         <RecalculateButton recalculate={recalculate} />
       )}
 
@@ -368,9 +368,9 @@ export function SheetActions(props: SheetActionsProps): JSX.Element {
       )}
 
       {submit !== null && (
-        // ✎ D-441: поки ціль — підставна відповідь попереднього аркуша/періоду, кнопка недоступна з поясненням.
-        // ⚠ `Hint` завжди (лише `disabled`): умовна обгортка перемонтовувала б кнопку і губила фокус.
-        // ✎ D-6 (п. 11): сервер відхилить подання (місяць джерела не затверджено) — недоступна з причиною.
+        // ✎ D-441: while the target is a stand-in answer of the previous sheet/period, the button is disabled with an explanation.
+        // ⚠ `Hint` always (only `disabled`): a conditional wrapper would remount the button and lose focus.
+        // ✎ D-6 (item 11): the server will reject the submission (the source month is not approved) - disabled with a reason.
         <Hint
           label={submit.blockedReason ?? t('common.loading')}
           disabled={!submit.checking && submit.blockedReason === null}
@@ -387,18 +387,18 @@ export function SheetActions(props: SheetActionsProps): JSX.Element {
         </Hint>
       )}
 
-      {/* ⛔ Затвердження і відхилення — пара, і показуються разом. Кнопка
-          «Затвердити» без «Відхилити» перетворює погодження на формальність:
-          єдиний спосіб не затвердити — не натиснути нічого, і аркуш висить
-          у `Submitted` без жодного сліду причини. */}
-      {/* ⛔ `X-05`: `color="green"` давав білий текст на заливці з
-          контрастом 2.4:1 — токен `statusSuccess` підібрано під `primaryShade`
-          цієї теми до AA 4.5:1 (`theme.ts`, `contrast.test.ts`).
-          ⛔ `X-25`: затвердження йшло одним кліком без підтвердження, хоча
-          «Reject» і «Return for edits» питають. Затверджені дані йдуть у
-          звітність регулятору — це та сама вага рішення. */}
+      {/* ⛔ Approve and reject are a pair, and are shown together. An "Approve"
+          button without "Reject" turns approval into a formality:
+          the only way not to approve is to press nothing, and the sheet hangs
+          in `Submitted` without any trace of the reason. */}
+      {/* ⛔ `X-05`: `color="green"` gave white text on a fill with
+          contrast 2.4:1 - the `statusSuccess` token is tuned to the `primaryShade`
+          of this theme up to AA 4.5:1 (`theme.ts`, `contrast.test.ts`).
+          ⛔ `X-25`: approval went with one click without confirmation, although
+          "Reject" and "Return for edits" ask. Approved data goes into
+          the regulator reporting - the decision has the same weight. */}
       {approve !== null && (
-        // ✎ D-6: сервер відхилить затвердження (місяць джерела не затверджено) — недоступна з причиною.
+        // ✎ D-6: the server will reject the approval (the source month is not approved) - disabled with a reason.
         <Hint label={approve.blockedReason ?? ''} disabled={approve.blockedReason === null}>
           <Button
             color="statusSuccess"
@@ -412,9 +412,9 @@ export function SheetActions(props: SheetActionsProps): JSX.Element {
         </Hint>
       )}
 
-      {/* ✎ 2026-10-06: у панелі дій — лише варіанти з рамкою чи заливкою
-          (`docs/design/ui-conventions.md`, «Кнопки»): `light` без рамки
-          поруч з обвідними читався як кнопка іншого розміру. */}
+      {/* ✎ 2026-10-06: in the actions panel - only variants with a border or a fill
+          (`docs/design/ui-conventions.md`, "Buttons"): a `light` without a border
+          next to outlined ones read as a button of a different size. */}
       {reject !== null && (
         <Button color="statusError" variant="outline" onClick={reject.ask} {...staleProps}>
           {t('workflow.reject')}
@@ -438,7 +438,7 @@ export function SheetActions(props: SheetActionsProps): JSX.Element {
   );
 }
 
-/** RC14-B: поданий сусідній аркуш - кнопка лишається, але `aria-disabled` + причина замість підказки. */
+/** RC14-B: a submitted neighbouring sheet - the button stays, but `aria-disabled` + a reason instead of a hint. */
 function RecalculateButton({
   recalculate,
 }: {
@@ -449,7 +449,7 @@ function RecalculateButton({
       variant="default"
       loading={recalculate.loading}
       onClick={recalculate.run}
-      // `UI-41`: читалка називає клавішу; на кнопці — видимий `F9`, як `kbd` у макеті.
+      // `UI-41`: the reader announces the key; the button has a visible `F9`, like `kbd` in the mockup.
       aria-keyshortcuts="F9"
       rightSection={<RecalculateKbd />}
     >
@@ -464,7 +464,7 @@ function RecalculateButton({
   );
 }
 
-/** `UI-41`: видима клавіша `F9` біля «Recalculate» — як `kbd` у макеті (`screen-document.js`). */
+/** `UI-41`: the visible `F9` key next to "Recalculate" - like `kbd` in the mockup (`screen-document.js`). */
 export function RecalculateKbd(): JSX.Element {
   return (
     <Text span size="xs" ff="monospace" c="dimmed" aria-hidden="true" data-recalc-kbd="">
@@ -473,51 +473,51 @@ export function RecalculateKbd(): JSX.Element {
   );
 }
 
-/** Назва періоду для кнопки й попередження; невідомий ключ — сам ключ. */
+/** The period name for the button and the warning; an unknown key - the key itself. */
 export function periodLabel(periodKey: number): string {
   return formatPeriodKey(periodKey) || String(periodKey);
 }
 
-/** ✎ D-441: «Подати: <період>» — кнопка називає період, який подасть. */
+/** ✎ D-441: "Submit: <period>" - the button names the period it will submit. */
 export function submitLabel(periodKey: number): string {
   return t('workflow.submitPeriod', { period: periodLabel(periodKey) });
 }
 
-/** ✎ D-6: місяць цілі рішення, перелік місяців для вибору й сам вибір (річна розкладка). */
+/** ✎ D-6: the month of the decision target, the list of months to choose from and the choice itself (yearly layout). */
 export interface DecisionPeriod {
   readonly periodKey: number | null;
   readonly options: readonly number[];
   readonly pick: (periodKey: number) => void;
 }
 
-/** ✎ submitted-months AC-3: як часто річна сторінка перечитує стани всіх місяців (як опитування якоря, `SheetChangesPollMs`). */
+/** ✎ submitted-months AC-3: how often the yearly page rereads the states of all months (like the anchor polling, `SheetChangesPollMs`). */
 export const YearMonthsPollMs = 30_000;
 
 /**
- * ✎ D-6: місяць річного аркуша — стан і права ЦІЄЇ людини над ним (сервер, `submission-target.monthColumns`: те саме
- * правило, що й дія). Право в річному аркуші своє на кожен місяць: крок маршруту, автор подання.
+ * ✎ D-6: a month of the yearly sheet - the state and the rights of THIS person over it (server, `submission-target.monthColumns`: the same
+ * rule as the action). The right in the yearly sheet is its own for each month: the route step, the submission author.
  */
 interface MonthState {
   readonly periodKey: number;
   readonly status: string;
-  /** Затвердити / відхилити (місяць `Submitted`). */
+  /** Approve / reject (month `Submitted`). */
   readonly canDecide: boolean;
-  /** Відкликати власне подання (місяць `Submitted`, перший крок не підписано). */
+  /** Recall one's own submission (month `Submitted`, first step not signed). */
   readonly canRecall: boolean;
-  /** Повернути затверджений місяць у роботу. */
+  /** Return an approved month to work. */
   readonly canReturn: boolean;
-  /** Місяць джерела HSE400, ще не затверджений, через який сервер відхилить затвердження цього (поданого) місяця. */
+  /** An HSE400 source month, not yet approved, because of which the server will reject the approval of this (submitted) month. */
   readonly unapprovedSource: number | null;
 }
 
-/** ✎ D-6: стани місяців річного аркуша за зростанням — з `monthColumns` (колонки різних таблиць одного місяця зливаються). */
+/** ✎ D-6: the states of the months of the yearly sheet in ascending order - from `monthColumns` (columns of different tables of one month are merged). */
 function monthStatesOf(data: SubmissionTarget | undefined): readonly MonthState[] {
   if (data === undefined || !Array.isArray(data.monthColumns)) return [];
 
   const byKey = new Map<number, MonthState>();
   for (const column of data.monthColumns) {
     const seen = byKey.get(column.periodKey);
-    // ⚠ Права місяця однакові в усіх його колонках; поле, якого немає (старіший сервер), — «не можна».
+    // ⚠ The month rights are the same in all its columns; a missing field (an older server) means "not allowed".
     byKey.set(column.periodKey, {
       periodKey: column.periodKey,
       status: seen?.status ?? column.sheetStatus,
@@ -532,8 +532,8 @@ function monthStatesOf(data: SubmissionTarget | undefined): readonly MonthState[
 }
 
 /**
- * ✎ Аудит BL-1: відмова «аркуш змінився, відколи ви його відкрили» (`409 approvalStateChanged`) — ревізія стану, з якою
- * сервер порівнював (`statusRevision`); `null` — інша відмова.
+ * ✎ Audit BL-1: the failure "the sheet changed since you opened it" (`409 approvalStateChanged`) - the state revision the
+ * server compared against (`statusRevision`); `null` - a different failure.
  */
 function changedSinceOpened(error: unknown): { readonly revision: string | null } | null {
   if (!(error instanceof EcrApiError) || error.problem.status !== 409) return null;
@@ -544,15 +544,15 @@ function changedSinceOpened(error: unknown): { readonly revision: string | null 
   return { revision: typeof revision === 'string' ? revision : null };
 }
 
-/** ✎ Аудит BL-1: ключ відмови затвердження/відхилення аркуша, що змінився після відкриття. */
+/** ✎ Audit BL-1: the failure key for approving/rejecting a sheet that changed after opening. */
 const ApprovalStateChangedKey = 'err.ECR-DOC-0409.approvalStateChanged';
 
-/** ✎ D-6: відмова «стан змінився» (`409`) — стани місяців на екрані застаріли. */
+/** ✎ D-6: the failure "the state changed" (`409`) - the month states on screen are stale. */
 function isConflict(error: unknown): boolean {
   return error instanceof EcrApiError && error.problem.status === 409;
 }
 
-/** Вибір місяця: явний вибір → місяць із посилання → найраніший; жоден не підходить — `null` (дії немає). */
+/** Month choice: explicit choice → month from the link → earliest; none fits - `null` (no action). */
 function chooseMonth(options: readonly number[], picked: number | null, preferred: number | null): number | null {
   if (picked !== null && options.includes(picked)) return picked;
   if (preferred !== null && options.includes(preferred)) return preferred;
@@ -560,7 +560,7 @@ function chooseMonth(options: readonly number[], picked: number | null, preferre
   return options[0] ?? null;
 }
 
-/** ✎ D-6: підпис рішення з місяцем — «Approve: April 2026»; без місяця (не річна розкладка) — як було. */
+/** ✎ D-6: the decision label with the month - "Approve: April 2026"; without a month (not a yearly layout) - as before. */
 export function decisionLabel(action: 'approve' | 'reject' | 'reopen' | 'recall', periodKey: number | null): string {
   if (periodKey === null) {
     return action === 'approve'
@@ -583,146 +583,146 @@ export function decisionLabel(action: 'approve' | 'reject' | 'reopen' | 'recall'
         : t('workflow.recallPeriod', { period });
 }
 
-/** Дія, що виконується одразу (з очікуванням збереження набраного). */
+/** An action performed immediately (waiting for the typed input to be saved). */
 export interface RunnableSheetAction {
   readonly loading: boolean;
   readonly run: () => void;
 }
 
 /**
- * Що дозволено над аркушем і як це запустити — без розкладки кнопок.
+ * What is allowed on a sheet and how to start it - without the button layout.
  *
- * ✎ UI-14 (макет `docs/design/hybrid/screen-document.js`, `renderActions`):
- * сторінка документа розкладає ті самі дії інакше — одна головна дія, ≤ 2
- * другорядні, решта в меню «More» (KIT §1 п.2). Правила показу (стан, право,
- * грант, симуляція, `F-18`, A2-08) лишаються ТУТ і не дублюються: `null` —
- * дії немає, і розкладка її не малює. `dialogs` монтуються поза меню: меню
- * розмонтовує вміст, щойно закривається.
+ * ✎ UI-14 (mockup `docs/design/hybrid/screen-document.js`, `renderActions`):
+ * the document page lays out the same actions differently - one primary action, ≤ 2
+ * secondary, the rest in the "More" menu (KIT §1 item 2). The display rules (state, permission,
+ * grant, simulation, `F-18`, A2-08) stay HERE and are not duplicated: `null` -
+ * there is no action, and the layout does not draw it. `dialogs` are mounted outside the menu: the menu
+ * unmounts its content as soon as it closes.
  */
 export interface SheetActionsModel {
-  /** `blockedReason` - чому перерахунок зараз неможливий (поданий сусідній аркуш); `null` - можна. */
+  /** `blockedReason` - why recalculation is impossible right now (a submitted neighbouring sheet); `null` - possible. */
   readonly recalculate:
     | (RunnableSheetAction & {
         readonly running: boolean;
         readonly blockedReason: string | null;
-        /** «Full recalculation» (`full: true`): лише з правом `Calculation.Recalculate` і для річного документа; інакше `null`. */
+        /** "Full recalculation" (`full: true`): only with the `Calculation.Recalculate` permission and for a yearly document; otherwise `null`. */
         readonly runFull: (() => void) | null;
         /**
-         * ✎ b29 (P-1202-RECALC-FULL-DOC): «Recalculate whole document» — `sheetDefId: null`, усі аркуші в порядку залежностей
-         * (для річного документа — усі відкриті місяці року). Лише з правом `Calculation.Recalculate`; інакше `null`.
+         * ✎ b29 (P-1202-RECALC-FULL-DOC): "Recalculate whole document" - `sheetDefId: null`, all sheets in dependency order
+         * (for a yearly document - all open months of the year). Only with the `Calculation.Recalculate` permission; otherwise `null`.
          */
         readonly runWholeDocument: (() => void) | null;
-        /** «Queued: position N …» — лише коли сервер віддав позицію в черзі; інакше `null`. */
+        /** "Queued: position N …" - only when the server returned a queue position; otherwise `null`. */
         readonly queueText: string | null;
-        /** ✎ DOCUX L4: власна задача цього екрана в черзі (ще не почалась). */
+        /** ✎ DOCUX L4: this screen's own job is in the queue (not started yet). */
         readonly queued: boolean;
-        /** ✎ DOCUX L4: власна задача цього екрана впала — чип «Recalculation failed · Retry» до наступного запуску. */
+        /** ✎ DOCUX L4: this screen's own job failed - the "Recalculation failed · Retry" chip until the next run. */
         readonly failed: { readonly errorCode: string | null; readonly correlationId: string | null } | null;
       })
     | null;
   /**
-   * ✎ D-441: `periodKey` — період, який подасть кнопка; `options` — неподані відкриті періоди для вибору.
-   * ✎ D-441 «миготіння скелета»: `checking` — аркуш чи період щойно змінився, а на руках лише відповідь
-   * ПОПЕРЕДНЬОГО ключа (`isPlaceholderData`). Кнопка лишається на місці (та сама ширина — «More» не рухається), але
-   * `run` і `pick` нічого не роблять: ціль чужого аркуша/періоду не подається.
+   * ✎ D-441: `periodKey` - the period the button will submit; `options` - the unsubmitted open periods to choose from.
+   * ✎ D-441 "skeleton flicker": `checking` - the sheet or period has just changed, and only the answer of the
+   * PREVIOUS key is at hand (`isPlaceholderData`). The button stays in place (the same width - "More" does not move), but
+   * `run` and `pick` do nothing: the target of another sheet/period is not submitted.
    */
   readonly submit:
     | (RunnableSheetAction & {
         readonly periodKey: number;
         readonly nextPeriodKey: number | null;
-        /** ✎ fx-doc-workflow-ux (коорд. 07.12): найраніший неподаний період РАНІШЕ за той, що подасть кнопка; 
-ull — раніших немає. */
+        /** ✎ fx-doc-workflow-ux (coord. 07.12): the earliest unsubmitted period is EARLIER than the one the button will submit; 
+ull - there are no earlier ones. */
         readonly earlierPeriodKey: number | null;
         readonly options: readonly number[];
         readonly pick: (periodKey: number) => void;
         readonly checking: boolean;
         /**
-         * ✎ D-6 (п. 11): чому подання цього періоду сервер зараз відхилить — місяць документа-джерела HSE400 не
-         * затверджено (`submission-target.periods[].unapprovedSourcePeriodKey`, те саме правило, що ворота подання);
-         * кнопка недоступна, `run` нічого не робить. `null` — перешкоди немає. Помилки формул сюди не входять.
+         * ✎ D-6 (item 11): why the server will currently reject the submission of this period - the month of the HSE400 source document is not
+         * approved (`submission-target.periods[].unapprovedSourcePeriodKey`, the same rule as the submission gate);
+         * the button is disabled, `run` does nothing. `null` - no obstacle. Formula errors are not included here.
          */
         readonly blockedReason: string | null;
         /**
-         * ✎ doc-head-a2 (макет A″, вада 2): КОРОТКА причина поруч із кнопкою («Wait: recalculating 3 of 12») — та сама
-         * перешкода, що `blockedReason`, словами для рядка дій; `null` — перешкоди немає.
+         * ✎ doc-head-a2 (mockup A″, defect 2): a SHORT reason next to the button ("Wait: recalculating 3 of 12") - the same
+         * obstacle as `blockedReason`, in words for the actions row; `null` - no obstacle.
          */
         readonly waitText: string | null;
       })
     | null;
   /**
-   * ✎ D-441 CLS: форма рядка дій ще невідома — перша відповідь `submission-target` у дорозі, а людина МОЖЕ подавати
-   * (місце «Подати» з'явиться). Без права подання (симуляція, грант нижче `Write`, архівний проєкт) — `false`
-   * одразу: «Подати» не буде за будь-якої відповіді, і скелет лише миготів би.
+   * ✎ D-441 CLS: the shape of the actions row is not yet known - the first `submission-target` answer is on its way, and the person MAY submit
+   * (the "Submit" slot will appear). Without the submit permission (simulation, a grant below `Write`, an archived project) - `false`
+   * at once: "Submit" will not exist under any answer, and the skeleton would only flicker.
    */
   readonly submitPending: boolean;
   /**
-   * ✎ D-6 (п. 5): річна розкладка, перша відповідь зі станами й правами місяців ще в дорозі — дій рішення ще немає
-   * (не вгадуємо місяць за якорем), рядок тримає скелет.
+   * ✎ D-6 (item 5): yearly layout, the first answer with the month states and rights is still on its way - there are no decision actions yet
+   * (we do not guess the month by the anchor), the row holds the skeleton.
    */
   readonly decisionPending: boolean;
   /**
-   * ✎ D-6: `periodKey` — місяць, який вирішить кнопка (річна розкладка: найраніший, над яким ця людина МОЖЕ вирішувати,
-   * або обраний у ▾ / позначкою колонки / з посилання черги); `null` — період сторінки, підпис без місяця. `options` —
-   * місяці, над якими людина може цю дію, `pick` — вибір.
+   * ✎ D-6: `periodKey` - the month the button will decide (yearly layout: the earliest one over which this person MAY decide,
+   * or the one chosen in ▾ / by the column mark / from the queue link); `null` - the page period, the label without a month. `options` -
+   * the months over which the person may do this action, `pick` - the choice.
    */
   readonly approve:
     | (DecisionPeriod & {
         readonly loading: boolean;
         readonly ask: () => void;
         /**
-         * ✎ D-6 (борг координатора): чому затвердження цілі сервер зараз відхилить — місяць документа-джерела HSE400 не
-         * затверджено (`submission-target`: `monthColumns[]` / `periods[].unapprovedSourcePeriodKey`, те саме правило,
-         * що ворота затвердження на будь-якому кроці); кнопка недоступна, `ask` нічого не робить. «Reject» — доступна.
+         * ✎ D-6 (coordinator debt): why the server will currently reject the approval of the target - the month of the HSE400 source document is not
+         * approved (`submission-target`: `monthColumns[]` / `periods[].unapprovedSourcePeriodKey`, the same rule
+         * as the approval gate at any step); the button is disabled, `ask` does nothing. "Reject" is available.
          */
         readonly blockedReason: string | null;
-        /** ✎ doc-head-a2: коротка причина для рядка дій (див. `submit.waitText`). */
+        /** ✎ doc-head-a2: a short reason for the actions row (see `submit.waitText`). */
         readonly waitText: string | null;
       })
     | null;
   readonly reject: { readonly ask: () => void; readonly periodKey: number | null } | null;
   readonly reopen: (DecisionPeriod & { readonly ask: () => void }) | null;
   /**
-   * ✎ D-6 (п. 4): відкликання — окремо від цілі «Approve»: по пункту на кожен місяць, який ця людина може відкликати
-   * (річна розкладка, «Recall: <місяць>»); поза нею — один пункт без місяця (`periodKey: null`). Порожньо — нічого.
+   * ✎ D-6 (item 4): recall - separate from the "Approve" target: one item per each month this person can recall
+   * (yearly layout, "Recall: <month>"); outside it - one item without a month (`periodKey: null`). Empty - nothing.
    */
   readonly recall: readonly { readonly ask: () => void; readonly periodKey: number | null }[];
   /**
-   * ✎ LIVE-STATUS: стан аркуша на екрані застарів (чужий перехід, новий стан у дорозі) — дії процесу лишаються
-   * на місці, але недоступні (`aria-disabled`), і їхні `run`/`ask` нічого не роблять.
+   * ✎ LIVE-STATUS: the sheet state on screen is stale (someone else's transition, a new state on its way) - the workflow actions stay
+   * in place but disabled (`aria-disabled`), and their `run`/`ask` do nothing.
    */
   readonly stale: boolean;
   /**
-   * ✎ D-6: місяць, про який говорить банер стану річної розкладки: ціль «Approve» (людина вирішує), інакше ціль «Return
-   * for edits», інакше найраніший поданий, інакше найраніший затверджений. `canDecide` — ця людина вирішує цей місяць
-   * (крок для ролі в банері). `null` — поданих/затверджених місяців немає або вони ще невідомі.
+   * ✎ D-6: the month the yearly-layout state banner speaks about: the "Approve" target (the person decides), otherwise the "Return
+   * for edits" target, otherwise the earliest submitted, otherwise the earliest approved. `canDecide` - this person decides this month
+   * (the role step in the banner). `null` - there are no submitted/approved months or they are not known yet.
    */
   readonly monthBanner: { readonly periodKey: number; readonly state: DecisionKind; readonly canDecide: boolean } | null;
-  /** ✎ submitted-months AC-2: стан КОЖНОГО місяця річного аркуша (`submission-target.monthColumns`); порожньо — не «рік» чи ще невідомо. */
+  /** ✎ submitted-months AC-2: the state of EACH month of the yearly sheet (`submission-target.monthColumns`); empty - not a "year" or not known yet. */
   readonly monthStates: readonly { readonly periodKey: number; readonly status: string }[];
   /**
-   * ✎ doc-head-a2 (макет A″, вада 4): останнє УСПІШНЕ затвердження з цієї вкладки — місяць (річна розкладка; інакше період
-   * сторінки) і лічильник (кожне нове — нове значення); шапка відкриває наступний місяць, що чекає, і каже підсумок.
+   * ✎ doc-head-a2 (mockup A″, defect 4): the last SUCCESSFUL approval from this tab - the month (yearly layout; otherwise the page
+   * period) and a counter (each new one is a new value); the header opens the next month that is waiting and states the summary.
    */
   readonly lastApproved: { readonly periodKey: number; readonly seq: number } | null;
   readonly dialogs: JSX.Element;
 }
 
 /**
- * ⛔ N3-01: адреса дії - `аркуш × період`, ЗНЯТА В МИТЬ КЛІКУ. Кнопка спершу чекає збереження набраного
- * (`settleAndFlushEdits`, до 3 с), і якщо за цей час перемкнути вкладку, опції мутації вже від ІНШОГО
- * аркуша: подавалося б не те, що оператор бачив під курсором, і права на нього не перевірялися б заново.
- * Тож адреса їде ЗМІННОЮ мутації, а не береться з пропів під час виконання. `sheetName` - лише для тосту
- * відмови (він називає аркуш, над яким дія).
+ * ⛔ N3-01: the action address is `sheet × period`, TAKEN AT THE MOMENT OF THE CLICK. The button first waits for the typed input to be saved
+ * (`settleAndFlushEdits`, up to 3 s), and if the tab is switched during that time, the mutation options are already from ANOTHER
+ * sheet: something other than what the operator saw under the cursor would be submitted, and its permissions would not be rechecked.
+ * So the address travels as a mutation VARIABLE and is not taken from props at execution time. `sheetName` is only for the failure
+ * toast (it names the sheet the action is on).
  */
 type SheetAddress = { readonly sheetDefId: number; readonly periodKey: number };
 type ActionTarget = SheetAddress & { readonly sheetName: string | null; readonly sheetCopyId: number | null };
 
-/** Поле `sheetCopyId` запиту: лише для копії — оригінал його не шле (контракт: без нього — оригінал). */
+/** The `sheetCopyId` request field: only for a copy - the original does not send it (contract: without it - the original). */
 function copyPart(sheetCopyId: number | null): { sheetCopyId?: number } {
   return sheetCopyId === null ? {} : { sheetCopyId };
 }
 
-/** Поле `confirmedImpact` запиту: лише коли воно є — інакше тіло запиту таке, як було до B80 N5. */
+/** The `confirmedImpact` request field: only when present - otherwise the request body is as it was before B80 N5. */
 function impactPart(confirmed: ConfirmedImpact | undefined): {
   confirmedImpact?: { hash: string | null; reason: string | null; recalculateApproved: boolean };
 } {
@@ -738,14 +738,14 @@ function impactPart(confirmed: ConfirmedImpact | undefined): {
 }
 
 /**
- * ✎ Аудит BL-1: поле `expectedStatusRevision` — ревізія стану, яку бачив погоджувач; невідома (немає живого опитування
- * цього аркуша × місяця) — поля немає, і сервер не порівнює.
+ * ✎ Audit BL-1: the `expectedStatusRevision` field - the state revision the approver saw; unknown (there is no live polling
+ * of this sheet × month) - the field is absent, and the server does not compare.
  */
 function revisionPart(revision: string | null): { expectedStatusRevision?: string } {
   return revision === null ? {} : { expectedStatusRevision: revision };
 }
 
-/** B80 N5: вплив, що чекає рішення людини (діалог впливу); `proceed` виконує саму дію з підтвердженням. */
+/** B80 N5: an impact awaiting the person's decision (the impact dialog); `proceed` performs the action itself with confirmation. */
 interface ImpactAsk {
   readonly action: SourceImpactAction;
   readonly impact: SourceImpact;
@@ -768,29 +768,29 @@ export function useSheetActions({
   const queryClient = useQueryClient();
   const session = useSession();
 
-  // Знімок адреси цього рендеру: те, що оператор бачить у мить кліку (N3-01).
+  // A snapshot of this render's address: what the operator sees at the moment of the click (N3-01).
   const here: ActionTarget = { sheetDefId, periodKey, sheetName, sheetCopyId };
 
-  // Яка дія чекає на причину; `null` — діалог закритий.
-  // ✎ UAT-p3 №1: «Submit: <місяць>» теж питає (як Approve / Return) — ціль може бути не тим місяцем, що на екрані.
+  // Which action awaits a reason; `null` - the dialog is closed.
+  // ✎ UAT-p3 №1: "Submit: <month>" also asks (like Approve / Return) - the target may not be the month shown on screen.
   const [asking, setAsking] = useState<'submit' | 'approve' | 'reject' | 'reopen' | 'recall' | null>(null);
   const closeSubmitConfirm = (): void => setAsking((now) => (now === 'submit' ? null : now));
-  // Місяць у тексті підтвердження — стан, а не `askedAt` (ref у рендері не читаємо).
+  // The month in the confirmation text is state, not `askedAt` (we do not read a ref during render).
   const [askedPeriod, setAskedPeriod] = useState<number>(periodKey);
 
-  // ⚠ Адреса, для якої відкрито діалог: підтвердження діє на аркуш, що питали, а не на той, що відкритий
-  // на мить підтвердження (вкладку можна перемкнути й під діалогом - історія браузера, гарячі клавіші).
+  // ⚠ The address the dialog was opened for: the confirmation applies to the sheet that was asked about, not to the one open
+  // at the moment of confirmation (the tab can be switched even under the dialog - browser history, hotkeys).
   const askedAt = useRef<ActionTarget>(here);
 
-  // ✎ B80 N5 (D-554): вплив дії на залежні документи — діалог, що чекає підтвердження; `null` — немає.
+  // ✎ B80 N5 (D-554): the impact of the action on dependent documents - a dialog awaiting confirmation; `null` - none.
   const [impactAsk, setImpactAsk] = useState<ImpactAsk | null>(null);
-  // Іде запит впливу: діалог дії лишається зайнятим, щоб подвійний клік не пустив дію двічі.
+  // The impact request is in flight: the action dialog stays busy so that a double click does not fire the action twice.
   const [impactChecking, setImpactChecking] = useState(false);
-  // ✎ doc-head-a2 (вада 4): останнє успішне затвердження — шапка відкриває наступний місяць, що чекає.
+  // ✎ doc-head-a2 (defect 4): the last successful approval - the header opens the next month that is waiting.
   const [lastApproved, setLastApproved] = useState<{ readonly periodKey: number; readonly seq: number } | null>(null);
 
   const ask = (action: 'approve' | 'reject' | 'reopen' | 'recall', targetPeriod: number): void => {
-    // ✎ D-6: адреса — ЦІЛЬОВИЙ місяць рішення, знятий у мить кліку (N3-01); поза річною розкладкою це `periodKey` сторінки.
+    // ✎ D-6: the address is the decision TARGET month, taken at the moment of the click (N3-01); outside the yearly layout this is the page `periodKey`.
     const at = { ...here, periodKey: targetPeriod };
     askedAt.current = at;
     setAskedPeriod(at.periodKey);
@@ -798,35 +798,35 @@ export function useSheetActions({
   };
 
   /**
-   * Перечитує стан документа після кожної зміни робочого процесу - ТОГО аркуша й періоду, над якими була дія.
-   * ✎ LIVE-STATUS: перелік ключів — один (`refreshSheetWorkflow`), спільний із живим опитуванням чужих переходів.
+   * Rereads the document state after each workflow change - of THAT sheet and period on which the action was performed.
+   * ✎ LIVE-STATUS: the list of keys is one (`refreshSheetWorkflow`), shared with the live polling of others' transitions.
    */
   const refresh = async (at: SheetAddress): Promise<void> => {
-    // ✎ Аудит BL-1: власна дія зсунула ревізію стану — те, що бачив екран, знову скаже живе опитування.
+    // ✎ Audit BL-1: the own action shifted the state revision - what the screen saw will be told again by the live polling.
     forgetApprovalRevision(documentId, at.sheetDefId, at.periodKey, sheetCopyId);
     await refreshSheetWorkflow(queryClient, documentId, at);
-    // ✎ D-6: річна сторінка стоїть на якорі, а дія була над іншим місяцем — стан сторінки (резюме, кнопки) теж перечитати.
+    // ✎ D-6: the yearly page stands on the anchor, and the action was on another month - the page state (summary, buttons) must be reread too.
     if (yearLayout && at.periodKey !== periodKey) {
       await refreshSheetWorkflow(queryClient, documentId, { sheetDefId: at.sheetDefId, periodKey });
     }
   };
 
   /*
-   * ✎ D-6 (п. 10): живе опитування стежить лише за якорем, а рішення річної сторінки — над іншими місяцями. Відмова
-   * «стан змінився» (`409`: хтось устиг затвердити, відкликати, повернути) — перечитати стани й права місяців, щоб
-   * кнопки й позначки стали правдивими; саму відмову людина бачить, як завжди.
+   * ✎ D-6 (item 10): the live polling watches only the anchor, while the decisions of the yearly page are over other months. The failure
+   * "state changed" (`409`: someone managed to approve, recall, return) - reread the month states and rights so that the
+   * buttons and marks become truthful; the person sees the failure itself as usual.
    */
   const refreshMonthsOnConflict = (error: unknown): void => {
     if (isConflict(error)) void queryClient.invalidateQueries({ queryKey: ['submission-target', documentId] });
   };
 
-  // ✎ LIVE-STATUS: хтось інший щойно змінив стан аркуша, і новий стан ще в дорозі — дія проти старого стану
-  // недоступна (кнопки лишаються на місці з `aria-disabled`, клік нічого не шле).
+  // ✎ LIVE-STATUS: someone else has just changed the sheet state, and the new state is still on its way - an action against the old state is
+  // unavailable (the buttons stay in place with `aria-disabled`, a click sends nothing).
   const statusStale = useStatusStale(documentId, periodKey);
 
-  // ФВ-5.19: попередження, які сервер попросив підтвердити; `null` — діалог закритий.
+  // ФВ-5.19: warnings the server asked to confirm; `null` - the dialog is closed.
   const [warnings, setWarnings] = useState<string[] | null>(null);
-  // ⚠ Адреса подання, на яке сервер попросив підтвердити попередження: «Submit anyway» подає ЇЇ.
+  // ⚠ The address of the submission the server asked to confirm the warning for: "Submit anyway" submits IT.
   const warnedAt = useRef<ActionTarget>(here);
 
   const submit = useMutation({
@@ -850,28 +850,28 @@ export function useSheetActions({
       closeSubmitConfirm();
       withdrawNotice(SubmitWaitsRecalcNoticeId);
       await refresh(at);
-      // ✎ D-441: попередження «наступний — …» стоїть поруч із кнопкою ДО подання (`SubmitPeriodPicker`); після
-      // нього кнопка сама переходить на наступний період.
+      // ✎ D-441: the "next one is …" warning stands next to the button BEFORE submission (`SubmitPeriodPicker`); after
+      // it the button itself moves to the next period.
       showDone(t('document.submitted'));
     },
-    // ⚠ Причина показується як є: Submit при осиротілих рядках
-    // (`ECR-SUB-4221`) — це не «помилка сервера», а перелік того, що треба
-    // виправити. Виняток — «попередження без підтвердження» (ФВ-5.19): це
-    // питання, а не відмова, тож замість тосту — діалог із переліком.
+    // ⚠ The reason is shown as is: Submit with orphaned rows
+    // (`ECR-SUB-4221`) is not a "server error" but a list of what has to be
+    // fixed. The exception is "a warning without confirmation" (ФВ-5.19): it is
+    // a question, not a refusal, so instead of a toast - a dialog with the list.
     onError: (error, at) => {
       closeSubmitConfirm();
-      // ✎ submitted-months AC-3: інше вікно подало цей місяць раніше — зрозуміле слово замість «лише чернетку…», а стани
-      // (ціль подання, резюме, зрізи) перечитуються самі, без F5.
+      // ✎ submitted-months AC-3: another window submitted this month earlier - an understandable word instead of "only a draft…", and the states
+      // (submission target, summary, slices) are reread by themselves, without F5.
       if (isSubmitWrongState(error)) {
         setWarnings(null);
         showWarning(t('workflow.submitAlreadySubmitted'));
         void refresh(at);
         return;
       }
-      // ✎ DOCUX L9 (Q6): сервер відмовив через порожні обов'язкові входи — не тост, а перехід до першої комірки з поясненням
-      // (переліки таблиць перечитуються: сервер знає й рядки, яких людина не правила, і таблиці, яких ще не відкрито).
-      // ✎ DOCUX (RC b18): правки щойно збережено, тихий перерахунок ще йде — не тупик і не тост помилки: рядок повідомлень
-      // каже, що подання чекає перерахунку (чип показує стан), і дає «Submit again».
+      // ✎ DOCUX L9 (Q6): the server refused because of empty required inputs - not a toast, but a jump to the first cell with an explanation
+      // (the table lists are reread: the server also knows rows the person did not edit, and tables not yet opened).
+      // ✎ DOCUX (RC b18): the edits have just been saved, the quiet recalculation is still running - not a dead end and not an error toast: the message row
+      // says the submission awaits recalculation (the chip shows the state), and gives "Submit again".
       if (isOwnRecalculationPending(error)) {
         void queryClient.invalidateQueries({ queryKey: calcStatusKey(documentId, at.periodKey) });
         showSubmitWaitsRecalc(() => void settled.run(() => submit.mutateAsync({ ...at, acknowledgeWarnings: false })));
@@ -919,11 +919,11 @@ export function useSheetActions({
       showDone(verdict.approved ? t('workflow.approved') : t('workflow.rejected'));
       if (verdict.approved) setLastApproved((before) => ({ periodKey: verdict.periodKey, seq: (before?.seq ?? 0) + 1 }));
     },
-    // ✎ B80 N5: відмова через вплив на залежні (сервер вимагає підтвердження чи забороняє) — діалог впливу за відмовою.
+    // ✎ B80 N5: a refusal because of the impact on dependents (the server requires confirmation or forbids) - the impact dialog on refusal.
     onError: (error, verdict) => {
       refreshMonthsOnConflict(error);
-      // ✎ Аудит BL-1: аркуш змінився, відколи погоджувач його відкрив (відкликано й подано знову, інший крок…) — рішення
-      // не прийнято; діалог закривається, стан і дані аркуша перечитуються, і лише тоді екран знову «бачить» нову ревізію.
+      // ✎ Audit BL-1: the sheet changed since the approver opened it (recalled and resubmitted, another step…) - the decision
+      // was not accepted; the dialog closes, the sheet state and data are reread, and only then the screen "sees" the new revision again.
       const changed = changedSinceOpened(error);
       if (changed !== null) {
         setAsking(null);
@@ -970,9 +970,9 @@ export function useSheetActions({
       setImpactAsk(null);
       showDone(t('workflow.reopened'));
     },
-    // ⚠ Найчастіша відмова тут — `ECR-PRD-4223`: період закрито, і спершу
-    // треба відкрити період, а це інше право (`D-67`). Текст веде саме туди.
-    // ✎ B80 N5: відмова через вплив на залежні — діалог впливу за відмовою.
+    // ⚠ The most frequent refusal here is `ECR-PRD-4223`: the period is closed, and the
+    // period must be opened first, which is a different permission (`D-67`). The text leads exactly there.
+    // ✎ B80 N5: a refusal because of the impact on dependents - the impact dialog on refusal.
     onError: (error, at) => {
       refreshMonthsOnConflict(error);
       if (impactRefusal(error) !== null) {
@@ -986,11 +986,11 @@ export function useSheetActions({
   });
 
   /**
-   * ✎ B80 N5 (D-554): ПЕРЕД дією, що змінює джерело залежних документів (остаточне затвердження, повернення із
-   * затвердженого), питає вплив. Вплив не потрібен — дія йде одразу; потрібен — відкривається діалог впливу, і дію
-   * виконує його підтвердження (з відбитком, який людина бачила, і причиною за політикою зв'язки).
+   * ✎ B80 N5 (D-554): BEFORE an action that changes the source of dependent documents (final approval, return from
+   * approved), it asks for the impact. No impact needed - the action goes at once; needed - the impact dialog opens, and the action
+   * is performed by its confirmation (with the fingerprint the person saw, and a reason per the link policy).
    *
-   * ⚠ Збій запиту впливу дію не блокує: сервер однаково вимагає підтвердження (`409`), і діалог відкриється за відмовою.
+   * ⚠ A failure of the impact request does not block the action: the server requires confirmation anyway (`409`), and the dialog opens on the refusal.
    */
   async function guardImpact(
     action: SourceImpactAction,
@@ -1004,7 +1004,7 @@ export function useSheetActions({
     } finally {
       setImpactChecking(false);
     }
-    // ✎ Рішення 19.11: через UI діалог впливу ЗАВЖДИ, коли є хоч один залежний (сервер вимагає підтвердження лише за політикою).
+    // ✎ Decision 19.11: through the UI the impact dialog ALWAYS appears when there is at least one dependent (the server requires confirmation only per policy).
     if (impact === null || impact.dependentCount === 0) return proceed(undefined);
 
     setAsking(null);
@@ -1012,7 +1012,7 @@ export function useSheetActions({
     return undefined;
   }
 
-  /** Діалог впливу ЗА відмовою сервера (підтвердження застаріло чи його не було); вплив зник — звичайна відмова. */
+  /** The impact dialog ON a server refusal (the confirmation is stale or was absent); the impact vanished - an ordinary refusal. */
   async function askImpactAfterRefusal(
     action: SourceImpactAction,
     at: ActionTarget,
@@ -1030,14 +1030,14 @@ export function useSheetActions({
   }
 
   /*
-   * ✎ D-6: цільовий місяць рішень на річній сторінці. Сторінка стоїть на якорі (січень), а подано може бути квітень.
-   * Стани місяців І ПРАВА ЦІЄЇ ЛЮДИНИ над кожним (затвердити/відхилити, відкликати, повернути) — `monthColumns`
-   * відповіді `submission-target` (той самий запит, що й у подання; один ключ): право в річному аркуші своє на кожен
-   * місяць (крок маршруту, автор подання), тож ціль, ▾ і позначки колонок — лише з місяців, над якими людина МОЖЕ діяти.
-   * Ціль за замовчуванням — найраніший такий місяць; далі вибір ▾ / позначкою колонки / місяць із посилання черги.
+   * ✎ D-6: the target month of decisions on the yearly page. The page stands on the anchor (January), while April may be the one submitted.
+   * The month states AND THIS PERSON'S RIGHTS over each (approve/reject, recall, return) - `monthColumns`
+   * of the `submission-target` response (the same request as submit's; one key): the right in the yearly sheet is its own for each
+   * month (route step, submission author), so the target, ▾ and the column marks come only from months over which the person MAY act.
+   * The default target is the earliest such month; then the choice by ▾ / a column mark / the month from the queue link.
    *
-   * ⛔ Поки відповіді немає (перша чи підставна — чужого аркуша, `keepPreviousData`) — дій рішення НЕМАЄ: «Approve» за
-   * якорем вирішив би не той місяць. Збій запиту чи відповідь без місяців — стара поведінка за якірним станом.
+   * ⛔ While there is no answer (the first one or a stand-in - of another sheet, `keepPreviousData`) there are NO decision actions: "Approve" by
+   * the anchor would decide the wrong month. A request failure or an answer without months - the old behaviour by the anchor state.
    */
   const submissionTarget = useSubmissionTarget(
     documentId,
@@ -1050,9 +1050,9 @@ export function useSheetActions({
     yearLayout && !submissionTarget.isError && (submissionTarget.isLoading || submissionTarget.isPlaceholderData);
   const months = yearLayout && !yearPending ? monthStatesOf(submissionTarget.data) : [];
   const monthly = months.length > 0;
-  // Якірний режим: звичайний документ, або річний, чиї місяці невідомі (збій, відповідь без місяців).
+  // Anchor mode: an ordinary document, or a yearly one whose months are unknown (a failure, an answer without months).
   const anchorMode = !yearPending && !monthly;
-  // Вибір людини (▾ чи позначка стану в заголовку колонки) — у спільному сховищі: сітка живе в іншій гілці дерева.
+  // The person's choice (▾ or the state mark in the column header) is in a shared store: the grid lives in another branch of the tree.
   const picks = useDecisionPicks(documentId, sheetDefId);
   const decideOptions = months.filter((m) => m.status === 'Submitted' && m.canDecide).map((m) => m.periodKey);
   const reopenOptions = months.filter((m) => m.status === 'Approved' && m.canReturn).map((m) => m.periodKey);
@@ -1061,8 +1061,8 @@ export function useSheetActions({
   const reopenMonthKey = monthly ? chooseMonth(reopenOptions, picks.reopen, null) : null;
 
   /*
-   * ✎ D-6 (п. 9): `?decide` діє один раз — щойно місяці відомі, він стає вибором людини (якщо цей місяць вона може
-   * вирішувати) і зникає з адреси; зміна аркуша теж прибирає його. Звичайний документ параметра не вживає — теж прибрати.
+   * ✎ D-6 (item 9): `?decide` applies once - as soon as the months are known, it becomes the person's choice (if the person can
+   * decide that month) and disappears from the address; a sheet change removes it too. An ordinary document does not use the parameter - remove it too.
    */
   const decideConsumed = useRef(onDecideConsumed);
   decideConsumed.current = onDecideConsumed;
@@ -1082,9 +1082,9 @@ export function useSheetActions({
   }, [sheetDefId]);
 
   /*
-   * `BE-31`: відкликання подання автором. ⛔ Чи показати пункт, вирішує СЕРВЕР: «автор подання» і «жоден крок не
-   * підписано» з `/api/v1/me` і стану аркуша не виводяться. Якірний режим — `GET …/recall` (лише на поданому аркуші;
-   * доки відповіді немає — пункту немає); річна розкладка — `canRecall` кожного місяця.
+   * `BE-31`: recall of a submission by its author. ⛔ Whether to show the item is decided by the SERVER: "the submission author" and "no step
+   * signed" cannot be derived from `/api/v1/me` and the sheet state. Anchor mode - `GET …/recall` (only on a submitted sheet;
+   * until there is an answer - no item); yearly layout - `canRecall` of each month.
    */
   const recallAvailability = useRecallAvailability(
     documentId,
@@ -1106,7 +1106,7 @@ export function useSheetActions({
       setAsking(null);
       showDone(t('workflow.recalled'));
     },
-    // ⚠ `409` тут — не збій: погоджувач устиг підписати крок, і текст каже саме це.
+    // ⚠ `409` here is not a failure: the approver managed to sign the step, and the text says exactly that.
     onError: (error, at) => {
       refreshMonthsOnConflict(error);
       showSheetError(error, at.sheetName);
@@ -1114,44 +1114,44 @@ export function useSheetActions({
   });
 
   /**
-   * Перерахунок: постановка в чергу і **стеження за нею**.
+   * Recalculation: queueing and **tracking it**.
    *
-   * ⛔ Тут була одна нотифікація «поставлено в чергу як `4f2c…`» — і на цьому
-   * все (директива №09 `W8` п.7). Перерахунок іде у фон, і зворотного зв'язку
-   * не було жодного: оператор не дізнавався ні коли числа оновилися, ні що
-   * задача впала. Він бачив GUID і не мав куди його ввести — той самий
-   * дефект, який експорт уже пройшов (`ExportButton.tsx`), і виправлений тим
-   * самим прийомом.
+   * ⛔ There used to be a single notification "queued as `4f2c…`" - and that was
+   * all (directive №09 `W8` item 7). The recalculation goes to the background, and there was no
+   * feedback at all: the operator learned neither when the numbers were updated, nor that
+   * the job failed. They saw a GUID and had nowhere to enter it - the same
+   * defect the export already went through (`ExportButton.tsx`), fixed by the same
+   * technique.
    *
-   * ⚠ Сітка перечитується САМЕ на завершенні, а не на постановці в чергу:
-   * оновити її одразу означало б показати старі числа під написом
-   * «перераховано».
+   * ⚠ The grid is reread EXACTLY on completion, not on queueing:
+   * refreshing it at once would show the old numbers under the caption
+   * "recalculated".
    *
-   * ── Стан: задача РАЗОМ із адресою, для якої її поставили ───────────────
+   * ── State: the job TOGETHER with the address it was queued for ───────────────
    *
-   * ⛔ Аудит 2026-09-16 §10.6: тут жив самотній `recalcJobId`, а ефект
-   * завершення (нижче) замикався на ПОТОЧНИХ пропах `documentId`/`periodKey` —
-   * не на тих, що були активні при постановці в чергу. Компонент не
-   * перемонтовується при перемиканні аркуша/періоду (`DocumentPage.tsx`
-   * рендерить його без `key`), тож оператор, що на 202401 натиснув
-   * «Перерахувати» й перейшов на 202402, отримував три тихі наслідки:
-   * (1) кнопка на 202402 крутилася на задачі, якої там ніхто не ставив, і
-   * повторний перерахунок цього періоду був недоступний; (2) тост
-   * «перерахунок завершено» з'являвся над ЧУЖИМ періодом без жодної згадки,
-   * якого він; (3) інвалідувався кеш `['document', id, 202402]` замість
-   * `202401` — період, що справді перерахувався, лишався зі старими числами.
+   * ⛔ Audit 2026-09-16 §10.6: a lone `recalcJobId` lived here, and the completion
+   * effect (below) closed over the CURRENT props `documentId`/`periodKey` -
+   * not over those active at queueing. The component is not
+   * remounted when the sheet/period is switched (`DocumentPage.tsx`
+   * renders it without a `key`), so an operator who pressed "Recalculate"
+   * on 202401 and moved to 202402 got three silent consequences:
+   * (1) the button on 202402 spun on a job nobody had queued there, and
+   * a repeated recalculation of that period was unavailable; (2) a toast
+   * "recalculation completed" appeared over a FOREIGN period without any mention of
+   * which one; (3) the cache `['document', id, 202402]` was invalidated instead of
+   * `202401` - the period that was really recalculated stayed with the old numbers.
    *
-   * ⚠ Стеження НЕ обривається при переході (це був би четвертий наслідок,
-   * протилежний): задача триває, і її завершення однаково має оновити кеш
-   * СВОГО періоду. Від поточного екрана залежить лише вигляд КНОПКИ.
+   * ⚠ Tracking is NOT aborted on navigation (that would be a fourth consequence,
+   * the opposite one): the job continues, and its completion must still update the cache
+   * of ITS OWN period. Only the look of the BUTTON depends on the current screen.
    *
-   * ⚠ Слот ОДИН, і це свідомо. Розблокована кнопка на іншому періоді дає
-   * оператору поставити другий перерахунок, поки перший іде, — і тоді клієнт
-   * перестає стежити за першим: його кеш оновиться не на завершенні, а
-   * звичайним `staleTime` (30 с, `App.tsx`) при повторному заході. Ціна
-   * несумірна з попередньою поведінкою, де кнопка була заблокована на ВСІХ
-   * періодах і другий перерахунок був недосяжний узагалі; черга задач на
-   * клієнті — окрема задача, не ця.
+   * ⚠ There is ONE slot, and this is deliberate. An unlocked button on another period lets
+   * the operator queue a second recalculation while the first is running - and then the client
+   * stops tracking the first: its cache will update not on completion but by the
+   * ordinary `staleTime` (30 s, `App.tsx`) on revisit. The price
+   * is incommensurate with the earlier behaviour, where the button was locked on ALL
+   * periods and a second recalculation was unreachable altogether; a job queue on the
+   * client is a separate task, not this one.
    */
   const [recalc, setRecalc] = useState<{
     jobId: string;
@@ -1164,11 +1164,11 @@ export function useSheetActions({
 
   const recalculate = useMutation({
     mutationFn: ({ full, ...at }: ActionTarget & { readonly full?: boolean }) =>
-      // ⛔ Q-331: `sheetDefId` тепер справді звужує перерахунок до ЦЬОГО
-      // аркуша (директива паритету зі старою системою, прогалина 2) — до
-      // цього пакета кнопка передавала лише `periodKey`, і сервер
-      // перераховував увесь документ незалежно від того, з якого аркуша її
-      // натиснули.
+      // ⛔ Q-331: `sheetDefId` now really narrows the recalculation to THIS
+      // sheet (the parity directive with the old system, gap 2) - before
+      // this package the button passed only `periodKey`, and the server
+      // recalculated the whole document regardless of which sheet it
+      // was pressed from.
       apiFetch<RecalcRequestOutcome>(`/api/v1/documents/${documentId}/recalculate`, {
         method: 'POST',
         body: JSON.stringify({
@@ -1178,28 +1178,28 @@ export function useSheetActions({
         } satisfies RecalculateDocumentRequest),
       }),
     onSuccess: (outcome, at) => {
-      // ✎ UAT-recalc-ux: аркуш затверджено — рахувати нічого; не помилка, а пояснення (затверджене не змінюється).
+      // ✎ UAT-recalc-ux: the sheet is approved - nothing to calculate; not an error but an explanation (the approved does not change).
       if (outcome.jobId === null || outcome.jobId === undefined) {
         showDone(t('recalc.nothingToRecalculate'));
         return;
       }
 
       const job = { jobId: outcome.jobId };
-      // ⚠ Адреса фіксується САМЕ ТУТ — у мить, коли задача стала в чергу, — і
-      // далі не змінюється, хай оператор ходить по періодах скільки хоче.
+      // ⚠ The address is fixed EXACTLY HERE - at the moment the job got into the queue - and
+      // does not change afterwards, however much the operator walks across periods.
       setRecalc({ jobId: job.jobId, documentId, sheetDefId: at.sheetDefId, periodKey: at.periodKey });
-      // ⛔ B46(2): у ТОСТІ ідентифікатора задачі немає зовсім (сирий `Recalculation-doc96-…` бачила людина);
-      // `jobId` у стані — і, отже, в запиті опитування нижче — не змінюється.
+      // ⛔ B46(2): the TOAST has no job identifier at all (a person saw the raw `Recalculation-doc96-…`);
+      // the `jobId` in the state - and hence in the polling request below - does not change.
       showSheetRecalcQueued(job.jobId, can(session.data, 'System.ViewHealth'));
     },
     onError: (error, at) => showSheetError(error, at.sheetName),
   });
 
   /**
-   * ✎ b29 (P-1202-RECALC-FULL-DOC): «Recalculate whole document» — `sheetDefId: null`: сервер ставить ОДНУ задачу на весь
-   * документ, яка рахує всі незатверджені аркуші в порядку графа залежностей (формули — порядок публікації шаблону через
-   * аркуші, методології — пачки за читанням результатів), а не по аркушах за Id. Річний документ — `full: true` (усі
-   * відкриті місяці року). Затверджені аркуші сервер пропускає й повертає переліком — його показує `RecalcSkippedList`.
+   * ✎ b29 (P-1202-RECALC-FULL-DOC): "Recalculate whole document" - `sheetDefId: null`: the server queues ONE job for the whole
+   * document, which calculates all unapproved sheets in dependency graph order (formulas - the template publication order across
+   * sheets, methodologies - batches by result reads), rather than sheet by sheet by Id. A yearly document - `full: true` (all
+   * open months of the year). The server skips approved sheets and returns them as a list - shown by `RecalcSkippedList`.
    */
   const [wholeOutcome, setWholeOutcome] = useState<RecalcRequestOutcome | null>(null);
   const recalculateWhole = useMutation({
@@ -1227,15 +1227,15 @@ export function useSheetActions({
   });
 
   /**
-   * ⛔ Захист від подвійного кліку — СИНХРОННИЙ, не через `isPending`.
-   * Mantine `Button` вимикається лише разом із `loading`, а той оновлюється
-   * лише на НАСТУПНОМУ рендері React — швидкий подвійний клік встигає
-   * викликати `mutate()` двічі ДО першого перерендеру.
+   * ⛔ The double-click guard is SYNCHRONOUS, not via `isPending`.
+   * Mantine `Button` is disabled only together with `loading`, and that updates
+   * only on the NEXT React render - a fast double click manages to
+   * call `mutate()` twice BEFORE the first re-render.
    *
-   * ✎ AN-28 P2-2: раніше так був захищений лише Recalculate (`recalculateInFlight`);
-   * Submit/Approve/Reject після L8-01 мали ще й вікно збереження набраного, у
-   * якому кнопка не показувала зайнятості. Тепер усі дії аркуша — один
-   * single-flight на весь шлях «зберегти -> дія -> відповідь».
+   * ✎ AN-28 P2-2: previously only Recalculate was guarded this way (`recalculateInFlight`);
+   * Submit/Approve/Reject after L8-01 also had a window for saving the typed input, in
+   * which the button did not show as busy. Now all sheet actions are one
+   * single-flight over the whole path "save -> action -> response".
    */
   const narrow = useNarrowScreen();
   const settled = useSettledAction(
@@ -1243,15 +1243,15 @@ export function useSheetActions({
   );
 
   /*
-   * ✎ B80 N5 (D-554, рішення людини 19.11): ПЕРША правка аркуша-джерела за сесію показує, хто з залежних буде перерахований,
-   * а хто ні (затверджені пропускаються). Не блокує правку й збереження — лише відомості; «не питати до кінця сесії для
-   * цього аркуша» — у самому діалозі. Адміністратор з правом `Calculation.RecalculateApprovedDependents` може відмітити
-   * «й затверджені» — тоді перерахунок затверджених іде ПІСЛЯ збереження правок (явний запит із причиною, усе в журналі).
+   * ✎ B80 N5 (D-554, human decision 19.11): the FIRST edit of a source sheet per session shows which of the dependents will be recalculated
+   * and which will not (approved ones are skipped). It does not block the edit or the save - information only; "do not ask until the end of the session for
+   * this sheet" is in the dialog itself. An administrator with the `Calculation.RecalculateApprovedDependents` permission can tick
+   * "and approved" - then the recalculation of approved ones goes AFTER the edits are saved (an explicit request with a reason, everything in the log).
    */
   const pendingCount = usePendingCount();
   const previousPending = useRef(0);
-  // ✎ D-5: вплив питається за МІСЯЦЬ(і) справжніх правок (місяць = колонка правки, `editedPeriods`), а не за якірний період
-  // сторінки: річний шаблон показує місяці колонками, і сторінка завжди стоїть на січні (зріз правок теж якірний). Місяць питається раз за життя екрана.
+  // ✎ D-5: the impact is asked for the MONTH(S) of the real edits (month = the edit column, `editedPeriods`), not for the anchor period
+  // of the page: the yearly template shows months as columns, and the page always stands on January (the edit slice is anchor too). A month is asked once per screen lifetime.
   const checkedEditPeriods = useRef(new Set<number>());
   const editCheckRunning = useRef(false);
   const [editNoticeState, setEditNotice] = useState<{ impact: SourceImpact; periodKey: number; months: number[] | undefined } | null>(null);
@@ -1270,16 +1270,16 @@ export function useSheetActions({
     const was = previousPending.current;
     previousPending.current = pendingCount;
 
-    // Правка є (нове значення в зрізі): питаємо вплив для кожного ще не питаного місяця правок, один раз на аркуш за життя
-    // екрана; показуємо перший місяць із залежними. Послідовно, щоб не завалити сервер і не відкрити кілька діалогів.
+    // There is an edit (a new value in the slice): ask the impact for every not-yet-asked month of edits, once per sheet during the screen
+    // lifetime; show the first month with dependents. Sequentially, so as not to flood the server or open several dialogs.
     if (pendingCount > 0 && sheetCopyId === null && editNoticeState === null && !editCheckRunning.current && !isEditNoticeSuppressed(documentId, sheetDefId)) {
       const nextPeriod = (): number | undefined => {
         const target = queryClient.getQueryData<SubmissionTarget>(submissionTargetKey(documentId, sheetDefId, periodKey, sheetCopyId));
         const edited = editedPeriods(pendingSlices(), Array.isArray(target?.monthColumns) ? target.monthColumns : undefined);
-        // Без зрізів (не має бути при pendingCount > 0) — період сторінки, як було до D-5.
+        // Without slices (must not happen with pendingCount > 0) - the page period, as before D-5.
         return (edited.length > 0 ? edited : [periodKey]).find((p) => !checkedEditPeriods.current.has(p));
       };
-      // ✎ Місяці правки (річний HSE400: місяць — колонка): сервер покаже ті місяці споживачів, які порахує каскад (D-572).
+      // ✎ The edit months (yearly HSE400: month = column): the server will show those consumer months that the cascade will calculate (D-572).
       const monthsOfEdits = (): number[] | undefined => {
         const target = queryClient.getQueryData<SubmissionTarget>(submissionTargetKey(documentId, sheetDefId, periodKey, sheetCopyId));
         return editedMonths(pendingSlices(), target?.monthColumnCodes);
@@ -1305,13 +1305,13 @@ export function useSheetActions({
       }
     }
 
-    // Правки збережено (є що → нічого): виконуємо відкладений перерахунок затверджених.
+    // The edits are saved (there were some → none): perform the deferred recalculation of approved ones.
     if (was > 0 && pendingCount === 0 && approvedRecalcRequest.current !== null) {
       runApprovedRecalc(approvedRecalcRequest.current);
     }
   }, [pendingCount]);
-  // ✎ UI-14: дії стали моделлю для панелі документа — спінер за порогом
-  // `ФВ-14.26`, а не з першого кадру (храповик `pendingSpinner.ratchet`).
+  // ✎ UI-14: the actions became a model for the document panel - the spinner by the threshold
+  // `ФВ-14.26`, not from the first frame (the `pendingSpinner.ratchet`).
   const submitLoading = usePendingLoading(submit.isPending);
   const decideLoading = usePendingLoading(decide.isPending);
   const recalculateLoading = usePendingLoading(recalculate.isPending || recalculateWhole.isPending);
@@ -1321,33 +1321,33 @@ export function useSheetActions({
     queryFn: () => apiFetch<JobStatus>(`/api/v1/jobs/${encodeURIComponent(recalcJobId ?? '')}`),
     enabled: recalcJobId !== null,
 
-    // ⚠ Правило опитування — у чистому модулі `jobFollow.ts`: саме його не
-    // було, і саме його треба перевіряти окремо від компонента.
-    // PERF-08: «Queued» back-off 2→4→8→15 с, «Running» ~1.5 с, ±20 %.
+    // ⚠ The polling rule is in the pure module `jobFollow.ts`: it is precisely what
+    // was missing, and precisely what must be tested separately from the component.
+    // PERF-08: "Queued" back-off 2→4→8→15 s, "Running" ~1.5 s, ±20 %.
     refetchInterval: (query) => jobRefetchInterval(query),
 
-    // ⚠ `retry: false` і мовчазна зупинка на відмові: `GET /jobs/{id}` вимагає
-    // окремого права (`System.ViewHealth`, `Q-156`), і оператор без нього має
-    // лишитися з поставленою задачею, а не з червоним сповіщенням про право,
-    // якого він не просив.
+    // ⚠ `retry: false` and a silent stop on failure: `GET /jobs/{id}` requires
+    // a separate permission (`System.ViewHealth`, `Q-156`), and an operator without it must
+    // stay with the queued job, not with a red notification about a permission
+    // they did not ask for.
     retry: false,
   });
 
   /*
-   * ⛔ Стан задачі, якого НЕ ВДАЛОСЯ прочитати, — це не «ще виконується».
-   * `GET /jobs/{id}` вимагає окремого права (`System.ViewHealth`, `Q-156`), і
-   * без нього кнопка крутилася б вічно: оператор бачив би «перераховується»
-   * на задачі, стан якої йому просто не показують. Тому відмова читання
-   * зупиняє стеження мовчки — задача поставлена, і про це вже сказано.
+   * ⛔ A job state that COULD NOT BE READ is not "still running".
+   * `GET /jobs/{id}` requires a separate permission (`System.ViewHealth`, `Q-156`), and
+   * without it the button would spin forever: the operator would see "recalculating"
+   * for a job whose state is simply not shown to them. So a read failure
+   * stops the tracking silently - the job is queued, and that has already been said.
    */
   const outcome = recalcJobId === null
     ? null
     : outcomeOf(recalcJob.data?.state, recalcJob.isError, recalcJob.data?.effectiveState);
 
-  // ⛔ §10.6: «виконується» — про ЦЕЙ екран, а не про будь-яку задачу в
-  // пам'яті компонента. Кнопка на іншому аркуші/періоді мусить бути звичайною
-  // й натискабельною: там нічого не поставлено, і заборонити його перерахунок
-  // означало б показати заблоковану кнопку без жодної причини.
+  // ⛔ §10.6: "running" is about THIS screen, not about any job in
+  // the component memory. A button on another sheet/period must be ordinary
+  // and clickable: nothing is queued there, and forbidding its recalculation
+  // would show a locked button without any reason.
   const recalcIsHere =
     recalc !== null &&
     recalc.documentId === documentId &&
@@ -1357,11 +1357,11 @@ export function useSheetActions({
   const recalcRunning = recalcIsHere && outcome === 'running';
 
   /*
-   * ✎ debts-1216-perf: кінець задачі видно в `calc-status` (чип опитує його щосекунди, поки задача йде), а стан самої задачі —
-   * з відкладанням PERF-08 (у черзі 2→4→8→15 с). Задача, що постояла в черзі кілька секунд і завершилась, показувала
-   * «Recalculating…» ще до 15 с (живий замір: 12–14 с від кліку до «Calculated» на крихітному документі, POST — 0,3 с).
-   * Тепер: свіжіший за останню відповідь задачі `calc-status` документа без цієї задачі серед активних — одразу перепитати
-   * задачу (кінець видно за ≈ 1 с). Опитування задачі як таке не частішає.
+   * ✎ debts-1216-perf: the end of the job is visible in `calc-status` (the chip polls it every second while the job runs), while the state of the job itself is
+   * with the PERF-08 back-off (in the queue 2→4→8→15 s). A job that stood in the queue for a few seconds and finished showed
+   * "Recalculating…" for up to 15 s more (live measurement: 12-14 s from the click to "Calculated" on a tiny document, POST - 0.3 s).
+   * Now: a `calc-status` of the document fresher than the last job answer without this job among the active ones - re-ask
+   * the job at once (the end is visible in ≈ 1 s). The job polling as such does not get more frequent.
    */
   const recalcJobAnsweredAt = recalcJob.dataUpdatedAt;
   useEffect(() => {
@@ -1378,66 +1378,66 @@ export function useSheetActions({
     });
   }, [recalc, outcome, recalcJobAnsweredAt, queryClient]);
 
-  // ⛔ Про КІНЕЦЬ повідомляється рівно один раз на задачу: опитування триває
-  // кілька тактів після завершення (React Query віддає ті самі дані з кешу), і
-  // без цієї позначки оператор отримав би серію однакових сповіщень.
+  // ⛔ The END is announced exactly once per job: the polling continues
+  // for several ticks after completion (React Query returns the same data from the cache), and
+  // without this mark the operator would get a series of identical notifications.
   const reported = useRef<string | null>(null);
 
   useEffect(() => {
     if (recalc === null || outcome === null || outcome === 'running') return;
 
-    // Стан прочитати не вдалося — мовчимо: задача поставлена, і про це вже
-    // сказано; повідомляти про право, якого оператор не просив, нема сенсу.
+    // The state could not be read - stay silent: the job is queued, and that has
+    // already been said; there is no point in notifying about a permission the operator did not ask for.
     if (outcome === 'unknown') return;
     if (reported.current === recalc.jobId) return;
 
     reported.current = recalc.jobId;
 
     if (outcome === 'succeeded') {
-      // ⛔ §10.6: період — У ТЕКСТІ тосту. «Перерахунок завершено», показане
-      // над іншим періодом (оператор перейшов, поки задача йшла), стверджує
-      // неправду про те, на що людина дивиться. Нового рядка каталогу тут не
-      // заводиться — каталог живе в сіді БД, поза цим пакетом, — тому період
-      // дописується до наявного рядка тим самим `·`, яким уже підписано
-      // діалоги (`UserAccessEditor.tsx`).
-      // ✎ DOCUX L4 (ST-7): «figures are up to date» — лише коли картка після перечитування справді не застаріла
-      // (правка під час прогону лишає результати застарілими — тоді про це каже чип, а не тост «актуально»).
+      // ⛔ §10.6: the period is IN THE TEXT of the toast. "Recalculation completed" shown
+      // over another period (the operator moved on while the job ran) states
+      // a falsehood about what the person is looking at. No new catalog row is
+      // added here - the catalog lives in the DB seed, outside this package - so the period
+      // is appended to the existing row with the same `·` that already signs
+      // the dialogs (`UserAccessEditor.tsx`).
+      // ✎ DOCUX L4 (ST-7): "figures are up to date" - only when the card after the reread really is not stale
+      // (an edit during the run leaves the results stale - then the chip says so, not an "up to date" toast).
       const doneText = `${t('workflow.recalcDone')} · ${String(recalc.periodKey)}`;
       const cardKey = ['document', recalc.documentId, recalc.periodKey] as const;
       void queryClient.invalidateQueries({ queryKey: cardKey }).then(() => {
         if (queryClient.getQueryData<{ resultsStale?: boolean | null }>(cardKey)?.resultsStale !== true) showDone(doneText);
       });
 
-      // ⚠ Сітка перечитується САМЕ тут: оновити її на постановці в чергу
-      // означало б показати старі числа під написом «перераховано».
+      // ⚠ The grid is reread EXACTLY here: refreshing it on queueing
+      // would show the old numbers under the caption "recalculated".
       //
-      // ⛔ І саме за ЗАХОПЛЕНОЮ адресою, а не за поточними пропами: інакше
-      // оновлення дістається періоду, який не перераховували, а той, що
-      // перерахувався, лишається зі старими числами назавжди (до перезаходу).
+      // ⛔ And precisely by the CAPTURED address, not by the current props: otherwise
+      // the refresh goes to a period that was not recalculated, while the one that
+      // was recalculated stays with the old numbers forever (until revisit).
       //
-      // ⛔ `CL-02`: і саме зрізи ЦЬОГО аркуша, а не збіг за префіксом
-      // `['table-slice']` — під нього підпадав кожен змонтований зріз (до 91
-      // на аркуші), і всі вони йшли одночасно найважчим запитом системи.
-      // Зрізи поза аркушем позначаються застарілими без запиту.
+      // ⛔ `CL-02`: and precisely the slices of THIS sheet, not a prefix match on
+      // `['table-slice']` - that covered every mounted slice (up to 91
+      // per sheet), and all of them went at once as the system's heaviest request.
+      // Slices outside the sheet are marked stale without a request.
       void invalidateSlices(queryClient, {
         documentId: recalc.documentId,
         periodKey: recalc.periodKey,
         sheetDefId: recalc.sheetDefId,
       });
 
-      // Чіп «Needs recalculation (N)» у переліку документів читає зведення періоду.
+      // The "Needs recalculation (N)" chip in the document list reads the period summary.
       void queryClient.invalidateQueries({ queryKey: ['documents', 'summary'] });
 
       return;
     }
 
-    // ⛔ Q-234: `error`, а не `message` — та сама плутанина полів, що й на
-    // `PeriodsPage`/`ExportButton`. `Message` — останній прогрес
-    // (`IJobProgress.ReportAsync`), на відмові він лишається тим, яким був
-    // до неї; причину відмови несе `Error` (`FinishAsync`, `QuartzJobAdapter.cs`).
-    // ⛔ `X-04`: тут ішов сирий `error` задачі — українське речення сервера чи
-    // текст винятку SQL на англійському екрані. Людині — причина КОДОМ через
-    // каталог (`JobFailure`: `err.<errorCode>`) і кореляція для підтримки.
+    // ⛔ Q-234: `error`, not `message` - the same field mix-up as in
+    // `PeriodsPage`/`ExportButton`. `Message` is the last progress
+    // (`IJobProgress.ReportAsync`), on failure it stays what it was
+    // before it; the failure reason is carried by `Error` (`FinishAsync`, `QuartzJobAdapter.cs`).
+    // ⛔ `X-04`: the raw job `error` went here - a Ukrainian server sentence or
+    // an SQL exception text on an English screen. To the person - the reason as a CODE via
+    // the catalog (`JobFailure`: `err.<errorCode>`) and a correlation for support.
     notifications.show({
       color: 'statusError',
       title: t('workflow.recalcFailed'),
@@ -1454,18 +1454,18 @@ export function useSheetActions({
   const me = session.data;
 
   /*
-   * ⛔ F9 (`docs/build/UI-WALKTHROUGH.md`). До цього «Submit», «Approve» і
-   * «Reject» показувалися ЛИШЕ за станом аркуша, тоді як сусідні
-   * «Recalculate» і «Return for edits» — ще й за правом. Наслідок зі знімка
-   * `07-document-open.png`: оператор із грантом `Write` на проєкт бачив синю
-   * кнопку «Submit», а сервер на неї відповідає `ECR-ACCS-0403`
-   * (`EditRules.CanSubmit`: поріг `GrantLevel.Submit`).
+   * ⛔ F9 (`docs/build/UI-WALKTHROUGH.md`). Before this, "Submit", "Approve" and
+   * "Reject" were shown ONLY by the sheet state, while the neighbouring
+   * "Recalculate" and "Return for edits" were also by permission. The consequence from the screenshot
+   * `07-document-open.png`: an operator with a `Write` grant on the project saw a blue
+   * "Submit" button, and the server answers it with `ECR-ACCS-0403`
+   * (`EditRules.CanSubmit`: the `GrantLevel.Submit` threshold).
    *
-   * ⚠ Проєкт береться з УЖЕ прочитаного кеша, а не новим запитом: `DocumentPage`
-   * тримає `['document', id, periodKey]` (той самий ключ, що інвалідує `refresh`
-   * вище) і рендерить цей компонент лише всередині власного `AsyncBoundary`,
-   * тобто коли `DocumentSummary` вже є. Порожній кеш — це `null`, тобто
-   * `None`, тобто кнопки немає: відмова закрита, а не відкрита.
+   * ⚠ The project is taken from the ALREADY read cache, not by a new request: `DocumentPage`
+   * holds `['document', id, periodKey]` (the same key that `refresh` above
+   * invalidates) and renders this component only inside its own `AsyncBoundary`,
+   * i.e. when `DocumentSummary` is already there. An empty cache is `null`, i.e.
+   * `None`, i.e. no button: the refusal is closed, not open.
    */
   const summary = queryClient.getQueryData<DocumentSummary>([
     'document',
@@ -1473,8 +1473,8 @@ export function useSheetActions({
     periodKey,
   ]);
 
-  // ✎ P-1129-ACCESS: режим власника — роль у ЧУЖОМУ документі прав не дає (`myAccess` картки — рішення сервера).
-  // ✎ P-1130-ADMIN-ALL: адміністратор документів (рішення картки) — Manage скрізь; звуження на аркуш його не знижує.
+  // ✎ P-1129-ACCESS: owner mode - a role in SOMEONE ELSE'S document gives no rights (the card's `myAccess` is a server decision).
+  // ✎ P-1130-ADMIN-ALL: the documents administrator (the card's decision) - Manage everywhere; narrowing to a sheet does not lower it.
   const grant =
     summary?.administersAll === true
       ? 'Manage'
@@ -1483,53 +1483,53 @@ export function useSheetActions({
         : effectiveGrant(me, summary?.projectId ?? null, sheetDefId, summary?.actsAsDeputy === true);
 
   /**
-   * ✎ B139 (B75): версія шаблону «без подання й затвердження» (`DocumentSummary.workflowMode = 'None'`) — подання,
-   * затвердження, повернення й відкликання не показуються зовсім: сервер на них відповів би відмовою, а значення
-   * звітність бачить одразу після збереження. Захист даних у такому шаблоні — блокування рядків, не стан аркуша.
-   * ⚠ «Reopen» лишається за станом аркуша: документ, перенесений на таку версію з поданими аркушами, інакше не
-   * мав би шляху назад у чернетку.
+   * ✎ B139 (B75): a template version "without submission and approval" (`DocumentSummary.workflowMode = 'None'`) - submission,
+   * approval, return and recall are not shown at all: the server would answer them with a refusal, and the value
+   * is seen by reporting right after saving. Data protection in such a template is row locking, not the sheet state.
+   * ⚠ "Reopen" stays by the sheet state: a document moved to such a version with submitted sheets would otherwise
+   * have no way back to draft.
    */
   const workflowOff = summary?.workflowMode === 'None';
 
   /**
-   * Чи пропустить сервер дію робочого процесу цієї людини.
+   * Whether the server will let this person's workflow action through.
    *
-   * ⚠ Симуляція відмовляється ПЕРШОЮ — так само, як у сервера: `CanSubmit`,
-   * `CanApprove` і `CanReopen` починаються з `profile.IsSimulation` →
-   * `SimulationReadOnly`. Адміністратор, який дивиться чужими правами
-   * (`ФВ-6.16a`), не пише від чужого імені.
+   * ⚠ Simulation refuses FIRST - just like on the server: `CanSubmit`,
+   * `CanApprove` and `CanReopen` begin with `profile.IsSimulation` →
+   * `SimulationReadOnly`. An administrator who looks with someone else's rights
+   * (`ФВ-6.16a`) does not write on behalf of someone else.
    */
   /**
-   * ✎ D-285 (варіант B′, рішення координатора): сервер дозволяє подання з
-   * рівнем >= Submit АБО >= Write разом із проєктним правом `Document.Submit`.
-   * Клієнт цього права НЕ перевіряє: `/me` віддає лише глобальні права, тож
-   * для ролі з областю проєкту його не видно. Тому «Submit» активна вже з
-   * рівня `Write`, а відмову без права дає СЕРВЕР (403 `submitDenied`,
-   * `deny.InsufficientGrantLevel.Submit`) — її показує `showSheetError` (з назвою аркуша, A2-08).
+   * ✎ D-285 (variant B′, coordinator decision): the server allows submission with
+   * level >= Submit OR >= Write together with the project permission `Document.Submit`.
+   * The client does NOT check this permission: `/me` returns only global permissions, so
+   * for a role with a project scope it is not visible. So "Submit" is active already from
+   * the `Write` level, and the refusal without the permission is given by the SERVER (403 `submitDenied`,
+   * `deny.InsufficientGrantLevel.Submit`) - shown by `showSheetError` (with the sheet name, A2-08).
    */
   const mayWorkflow = (action: 'submit' | 'approve' | 'reject'): boolean =>
     me !== undefined &&
     !me.isSimulation &&
-    // ✎ P-1129-ACCESS: режим власника — затверджує власник чи суперкористувач, без порога Approve й маршруту; заборона
-    // аркуша (Deny) сильніша й тут.
+    // ✎ P-1129-ACCESS: owner mode - the owner or a superuser approves, without the Approve threshold and route; a sheet
+    // deny (Deny) is stronger here too.
     (action !== 'submit' && summary?.documentAccessMode === 'OwnerScoped' && summary.administersAll !== true
       ? summary.canApproveSheets === true &&
         ![`Project:${String(summary.projectId)}`, `Sheet:${String(sheetDefId)}`].some((scope) => (me.denies ?? []).includes(scope))
       : meetsGrant(grant, action === 'submit' ? 'Write' : RequiredGrant[action]));
 
-  // ⛔ `F-18`: архівний проєкт, закритий чи ще не відкритий період — подання й
-  // перерахунок сервер однаково відхилить. Кнопка, яка гарантовано дасть
-  // відмову, — це обіцянка, якої система не виконає; причину каже банер.
+  // ⛔ `F-18`: an archived project, a closed or not yet opened period - the server will reject submission and
+  // recalculation anyway. A button that is guaranteed to give a refusal
+  // is a promise the system will not keep; the banner states the reason.
   const dataLocked = locksDataActions(lock);
 
   /*
-   * ⛔ D-441 (AN-128): «Подати» подає НАЙРАНІШИЙ неподаний період у стані Open/Grace (рішення сервера,
-   * `GET …/submission-target`), а не відкритий на екрані: у лютому з неподаним січнем кнопка подає січень.
-   * Інший відкритий період оператор вибирає сам (`pick`). Доки відповіді немає — кнопки немає: інакше клік
-   * до відповіді подав би відкритий період, тобто саме те, що D-441 скасовує. Збій запиту — стара поведінка
-   * (відкритий на екрані період), щоб робочий процес не зупинявся через недоступну підказку.
+   * ⛔ D-441 (AN-128): "Submit" submits the EARLIEST unsubmitted period in the Open/Grace state (a server decision,
+   * `GET …/submission-target`), not the one open on screen: in February with an unsubmitted January the button submits January.
+   * The operator chooses another open period themselves (`pick`). While there is no answer - no button: otherwise a click
+   * before the answer would submit the open period, i.e. exactly what D-441 cancels. A request failure - the old behaviour
+   * (the period open on screen), so that the workflow does not stop because of an unavailable hint.
    */
-  // ⚠ Відповідь без переліку періодів (старіший сервер, проксі, порожнє тіло) — та сама невідомість, що й збій.
+  // ⚠ An answer without the period list (an older server, a proxy, an empty body) - the same unknown as a failure.
   const target = Array.isArray(submissionTarget.data?.periods) ? submissionTarget.data : undefined;
   const targetUnknown = submissionTarget.isError || (submissionTarget.isSuccess && target === undefined);
   const [picked, setPicked] = useState<{ readonly sheetDefId: number; readonly periodKey: number } | null>(null);
@@ -1539,9 +1539,9 @@ export function useSheetActions({
   const pickedHere = picked !== null && picked.sheetDefId === sheetDefId && submittable.includes(picked.periodKey)
     ? picked.periodKey
     : null;
-  // ✎ fx-doc-workflow-ux AC-0 (A-04; коорд. 07.12): головна дія іде за ВИБРАНИМ місяцем. Не річна розкладка: вибраний —
-  // відкритий на екрані (вибір періоду зверху); якщо його можна подати (чернетка/відхилений) — «Submit: <він>», а не
-  // найранішого неподаного (D-441 діє, коли відкритий період подавати нічого). Річна — `ActionMonthPicker`.
+  // ✎ fx-doc-workflow-ux AC-0 (A-04; coord. 07.12): the primary action goes by the SELECTED month. Not a yearly layout: the selected one is
+  // the one open on screen (the period choice at the top); if it can be submitted (draft/rejected) - "Submit: <it>", not
+  // the earliest unsubmitted (D-441 applies when there is nothing to submit in the open period). Yearly - `ActionMonthPicker`.
   const viewedRejected =
     !yearLayout && (target?.periods ?? []).some((period) => period.periodKey === periodKey && period.submittable);
   const computedSubmitPeriod: number | null =
@@ -1550,9 +1550,9 @@ export function useSheetActions({
       : targetUnknown && !dataLocked && isAllowed('submit', state)
         ? periodKey
         : null;
-  // ✎ b51 (e2e submissionTargetLive: «More» зсунулась під час перемикання): доки ціль нового періоду в дорозі, відповідь —
-  // підставна (keepPreviousData), а «вибраний місяць» уже новий: без цього кнопка/підказка на мить ставали іншими (ширина
-  // правої групи, а з нею й «More», мінялась). Тому на підставних даних лишається те, що рядок показував ДО перемикання.
+  // ✎ b51 (e2e submissionTargetLive: "More" shifted during switching): while the new period's target is on its way, the answer is
+  // a stand-in (keepPreviousData), while the "selected month" is already new: without this the button/hint momentarily became different (the width
+  // of the right group, and with it "More", changed). So on stand-in data what the row showed BEFORE the switch stays.
   const confirmedSubmitPeriod = useRef<number | null>(null);
   if (!submissionTarget.isPlaceholderData) confirmedSubmitPeriod.current = computedSubmitPeriod;
   const submitPeriod: number | null =
@@ -1564,24 +1564,24 @@ export function useSheetActions({
         ? (target.nextPeriodKey ?? null)
         : (submittable.find((key) => key > submitPeriod) ?? null);
 
-  // ⚠ Архівний проєкт блокує подання будь-якого періоду; стан ВІДКРИТОГО періоду (закритий, не відкритий) —
-  // ні: подається інший період, і його стан уже врахував сервер.
+  // ⚠ An archived project blocks submission of any period; the state of the OPEN period (closed, not opened) -
+  // does not: another period is submitted, and its state has already been taken into account by the server.
   const maySubmit = lock !== 'projectArchived' && mayWorkflow('submit');
   const canSubmit = submitPeriod !== null && maySubmit;
-  // ✎ D-6 (п. 11): місяць джерела HSE400 для ЦІЛІ подання (не для відкритого періоду) не затверджено — сервер відмовить.
+  // ✎ D-6 (item 11): the HSE400 source month for the submission TARGET (not for the open period) is not approved - the server will refuse.
   const unapprovedSource =
     submitPeriod === null
       ? null
       : (target?.periods.find((period) => period.periodKey === submitPeriod)?.unapprovedSourcePeriodKey ?? null);
   const earlierPeriodKey: number | null =
     submitPeriod === null ? null : (submittable.find((key) => key < submitPeriod) ?? null);
-  // Підписка без власного запиту: стан розрахунку читає чип (`CalcStatusChip`), тут — той самий кеш.
+  // A subscription without its own request: the calculation state is read by the chip (`CalcStatusChip`), here - the same cache.
   const calcStatus = useQuery({
     queryKey: calcStatusKey(documentId, periodKey),
     queryFn: () => getCalcStatus(documentId, periodKey),
     enabled: false,
   });
-  // ✎ fx-doc-workflow-ux AC-1: той самий кеш проблем розрахунку, що читає чип «Calculated with issues» (запиту не робить).
+  // ✎ fx-doc-workflow-ux AC-1: the same calculation-issues cache the "Calculated with issues" chip reads (makes no request).
   const issuesCache = useQuery({
     queryKey: yearLayout
       ? calculationIssuesYearKey(documentId, periodKey, sheetCopyId)
@@ -1589,14 +1589,14 @@ export function useSheetActions({
     queryFn: () => getCalculationIssues(documentId, periodKey, sheetCopyId, yearLayout),
     enabled: false,
   });
-  // ✎ b47: сервер відмовляє Submit/Approve (422 `ECR-SUB-4221 ownRecalculationPending`), поки жива власна задача перерахунку
-  // (не каскад від джерела — для нього своя відмова). Клієнт це вже знає з `calc-status`: кнопка недоступна з причиною
-  // ЗАВЧАСНО, а коли чип дошле «задач немає», вмикається сама — без перезавантаження.
+  // ✎ b47: the server refuses Submit/Approve (422 `ECR-SUB-4221 ownRecalculationPending`) while an own recalculation job is alive
+  // (not a cascade from the source - it has its own refusal). The client already knows this from `calc-status`: the button is disabled with a reason
+  // IN ADVANCE, and when the chip delivers "no jobs", it enables itself - without a reload.
   const ownRecalcPending =
     recalcRunning ||
     (Array.isArray(calcStatus.data?.activeJobs) && calcStatus.data.activeJobs.some((job) => job.kind !== 'cascade'));
-  // ✎ doc-head-a2 (вада 2): коротко поруч із кнопкою — «Wait: recalculating 3 of 12» з кроку задачі (`calc-status`), у черзі —
-  // позиція; кроку ще немає — «Wait: recalculating». Та сама перешкода, що й `ownRecalcPending` (відмова сервера `ownRecalculationPending`).
+  // ✎ doc-head-a2 (defect 2): briefly next to the button - "Wait: recalculating 3 of 12" from the job step (`calc-status`), in the queue -
+  // the position; no step yet - "Wait: recalculating". The same obstacle as `ownRecalcPending` (the server refusal `ownRecalculationPending`).
   const ownJob = Array.isArray(calcStatus.data?.activeJobs)
     ? (calcStatus.data.activeJobs.find((job) => job.kind !== 'cascade' && job.state === 'Running') ??
       calcStatus.data.activeJobs.find((job) => job.kind !== 'cascade'))
@@ -1618,32 +1618,32 @@ export function useSheetActions({
           : null;
 
   /*
-   * ✎ D-441 «миготіння скелета»: `keepPreviousData` (`useSubmissionTarget`) тримає відповідь попереднього
-   * аркуша/періоду, доки йде запит нового. ⛔ Подати можна лише ПІДТВЕРДЖЕНУ ціль: поки дані підставні,
-   * `confirmedPeriod === null` і `run` — порожній, хай би кнопка й показувала період зі старої відповіді.
+   * ✎ D-441 "skeleton flicker": `keepPreviousData` (`useSubmissionTarget`) holds the answer of the previous
+   * sheet/period while the request for the new one runs. ⛔ Only a CONFIRMED target can be submitted: while the data are stand-in,
+   * `confirmedPeriod === null` and `run` is empty, even if the button shows a period from the old answer.
    */
-  // ✎ LIVE-STATUS: чужий перехід, новий стан у дорозі — та сама недоступність, що й підставна ціль.
+  // ✎ LIVE-STATUS: someone else's transition, a new state on its way - the same unavailability as a stand-in target.
   const checking = submissionTarget.isPlaceholderData || statusStale;
   const confirmedPeriod = checking ? null : submitPeriod;
 
-  // Перша відповідь у дорозі (без підставних даних) — лише ПЕРША спроба: збій із повторами не тримає скелет
-  // (див. `DocumentActionBar`). Профілю ще немає — право невідоме, тож місце «Подати» тримається.
+  // The first answer on its way (without stand-in data) - only the FIRST attempt: a failure with retries does not hold the skeleton
+  // (see `DocumentActionBar`). No profile yet - the permission is unknown, so the "Submit" slot is held.
   const submitPending =
     !workflowOff && submissionTarget.isLoading && submissionTarget.failureCount === 0 && (me === undefined || maySubmit);
 
   /*
-   * ⚠ D-440: правило чотирьох очей скасоване — автор подання з потрібною роллю
-   * погоджує власний аркуш, тож Approve/Reject НЕ ховаються на власному поданні
-   * (доти ознакою «автора» був `canRecall`). Видимість — лише стан і права.
+   * ⚠ D-440: the four-eyes rule is cancelled - a submission author with the needed role
+   * approves their own sheet, so Approve/Reject are NOT hidden on one's own submission
+   * (until then the "author" marker was `canRecall`). Visibility - only state and rights.
    */
   /*
-   * ✎ PB2-P2-2 (D-444 пп. 2–3): хто погоджує ПОДАНИЙ аркуш, знає лише сервер — роль поточного кроку маршруту, учасник
-   * документа без маршруту з правом Approve, грант. Грант із `/me` цього не бачить: учасник без маршруту не мав кнопок
-   * (сервер його пропускає), а погоджувач ІНШОГО кроку бачив Approve/Reject і отримував 403. Тепер видимість — відповідь
-   * сервера `GET …/approver-edit` (`CanApproveOfAsync`, те саме правило, що й `POST …/approve`); поки її немає чи
-   * вона збійна — кнопок немає (відмова закрита). Запит той самий, що в `DocumentPage` (той самий ключ, один запит).
+   * ✎ PB2-P2-2 (D-444 items 2-3): who approves a SUBMITTED sheet is known only by the server - the role of the current route step, a participant of the
+   * document without a route with the Approve permission, a grant. A grant from `/me` does not see this: a participant without a route had no buttons
+   * (the server lets them through), while the approver of ANOTHER step saw Approve/Reject and got a 403. Now the visibility is the answer of the
+   * server `GET …/approver-edit` (`CanApproveOfAsync`, the same rule as `POST …/approve`); while it is absent or
+   * failed - there are no buttons (the refusal is closed). The request is the same as in `DocumentPage` (the same key, one request).
    */
-  // ✎ D-6: річна розкладка цього запиту не робить — право кожного місяця вже в `monthColumns` (без миготіння на виборі).
+  // ✎ D-6: the yearly layout does not make this request - the right of each month is already in `monthColumns` (no flicker on the choice).
   const approverCheck = useApproverEditAvailability(
     documentId,
     sheetDefId,
@@ -1655,11 +1655,11 @@ export function useSheetActions({
   const notSimulating = me !== undefined && !me.isSimulation;
   const canApprove = monthly ? decideMonthKey !== null && notSimulating : anchorMode && isAllowed('approve', state) && mayDecide;
   const canReject = monthly ? decideMonthKey !== null && notSimulating : anchorMode && isAllowed('reject', state) && mayDecide;
-  // ✎ D-6 (борг координатора): місяць джерела HSE400 для ЦІЛІ затвердження не затверджено — сервер відмовить (на будь-якому
-  // кроці маршруту); відхилення — ні. Ціль: місяць рішення (річна розкладка) чи період сторінки; дані — лише непідставні.
+  // ✎ D-6 (coordinator debt): the HSE400 source month for the approval TARGET is not approved - the server will refuse (at any
+  // route step); a reject - not. The target: the decision month (yearly layout) or the page period; data - only non-stand-in.
   const approveSource = monthly
     ? (months.find((m) => m.periodKey === decideMonthKey)?.unapprovedSource ?? null)
-    : // ⛔ L2: період сторінки — і тоді, коли він закритий (у `periods[]` лише відкриті): окреме поле відповіді.
+    : // ⛔ L2: the page period - also when it is closed (`periods[]` has only open ones): a separate answer field.
       anchorMode && !submissionTarget.isPlaceholderData && state === 'Submitted'
       ? (submissionTarget.data?.anchorUnapprovedSourcePeriodKey ?? null)
       : null;
@@ -1673,35 +1673,35 @@ export function useSheetActions({
           ? t('document.notices.submitWaitsRecalc')
           : null;
 
-  // ⛔ Аудит Етапу 3, лана "Documents core" (`lane3-workflow-buttons-not-grouped`,
-  // знахідка людини зі скріншотом): `DocumentPage.tsx` рендерить ОДИН
-  // пласкій `Group`, що несе Period/Validate/Import/Export і — до цього
-  // фіксу — ВКЛАДЕНИЙ `<Group>` цього компонента (Recalculate/Submit/
-  // Approve/Reject/Reopen). Вкладена Group у флекс-контейнері поводиться
-  // як ОДИН елемент переносу, тож рядок ламався нерівномірно залежно від
-  // того, скільки кнопок показано (права/стан аркуша різні для кожного
-  // користувача) — «кнопки не згруповані та не в одному ряду».
+  // ⛔ Stage 3 audit, lane "Documents core" (`lane3-workflow-buttons-not-grouped`,
+  // a human finding with a screenshot): `DocumentPage.tsx` renders ONE
+  // flat `Group` carrying Period/Validate/Import/Export and - before this
+  // fix - the NESTED `<Group>` of this component (Recalculate/Submit/
+  // Approve/Reject/Reopen). A nested Group in a flex container behaves
+  // as ONE wrapping item, so the row broke unevenly depending on
+  // how many buttons were shown (rights/sheet state differ for each
+  // user) - "the buttons are not grouped and not in one row".
   //
-  // ⚠ Фікс — без Group ТУТ: кнопки повертаються ПРЯМИМИ дітьми фрагмента,
-  // тобто прямими flex-елементами БАТЬКІВСЬКОГО `Group` (`DocumentPage.tsx`),
-  // а не вкладеним контейнером. `Divider` перед ними — видимий кордон між
-  // «безпечними» діями (Period/Validate/Export/Import) і «робочим процесом»
-  // (Recalculate/Submit/Approve/Reject/Reopen, останні три вже кольорові:
-  // green/statusError) — те саме розділення класів ризику, що директива вже
-  // застосувала для лан 1-7.
-  // ✎ 2026-10-02: перерахунок СВОГО документа — за читанням (сервер: `RecalculateDocumentHandler`),
-  // а не за `Calculation.Recalculate` (те — проєктний/масовий перерахунок).
-  // ✎ `UI-42`: на вузькому екрані документ лише для читання — перерахунок, що переписує
-  // обчислені комірки, теж ні (макет: `Recalculate` вимкнений, коли `readOnlyReason()`).
-  // ✎ RC14-B: поданий/затверджений СУСІДНІЙ аркуш не ховає кнопку чернеткового, а вимикає її з
-  // причиною (`DisabledReason`) - раніше «Перерахувати» (і F9) мовчки зникала.
+  // ⚠ The fix - no Group HERE: the buttons are returned as DIRECT children of the fragment,
+  // i.e. direct flex items of the PARENT `Group` (`DocumentPage.tsx`),
+  // not a nested container. The `Divider` before them is a visible border between
+  // "safe" actions (Period/Validate/Export/Import) and the "workflow"
+  // (Recalculate/Submit/Approve/Reject/Reopen, the last three already coloured:
+  // green/statusError) - the same separation of risk classes that the directive already
+  // applied for lanes 1-7.
+  // ✎ 2026-10-02: recalculation of ONE'S OWN document - by read permission (server: `RecalculateDocumentHandler`),
+  // not by `Calculation.Recalculate` (that is the project/bulk recalculation).
+  // ✎ `UI-42`: on a narrow screen the document is read-only - a recalculation that rewrites
+  // computed cells is not allowed either (mockup: `Recalculate` is disabled when `readOnlyReason()`).
+  // ✎ RC14-B: a submitted/approved NEIGHBOURING sheet does not hide the draft button, but disables it with
+  // a reason (`DisabledReason`) - previously "Recalculate" (and F9) silently disappeared.
   const canRecalculate = !dataLocked && !narrow && can(me, 'Document.View');
-  // ✎ DOCUX L1 / ST-3 (підтверджено сервером 26.11): поданий аркуш перераховується (202 + задача); «нічого рахувати» —
-  // лише коли ЗАТВЕРДЖЕНО все в області (оригінал і кожна копія аркуша); річний документ не відмовляє через затверджений
-  // місяць. Вимкнена кнопка — лише тоді; рішення — `recalcBlockOf` (правда сервера з `calc-status`, коли вона є).
-  // ✎ Q3 координатора: рішення — одна функція (`recalcAvailability.ts`); поле сервера «можна перерахувати» (контракт L3)
-  // береться, щойно картка його віддає.
-  // ✎ Контракт doc-ux-server: «можна перерахувати» — із `calc-status` (`staleMonths[].recalculable / lockedReason`).
+  // ✎ DOCUX L1 / ST-3 (confirmed by the server 26.11): a submitted sheet is recalculated (202 + a job); "nothing to calculate" -
+  // only when EVERYTHING in scope is APPROVED (the original and each copy of the sheet); a yearly document does not refuse because of an approved
+  // month. The disabled button - only then; the decision is `recalcBlockOf` (the server truth from `calc-status`, when there is one).
+  // ✎ Coordinator Q3: the decision is one function (`recalcAvailability.ts`); the server field "can recalculate" (contract L3)
+  // is taken as soon as the card returns it.
+  // ✎ Contract doc-ux-server: "can recalculate" - from `calc-status` (`staleMonths[].recalculable / lockedReason`).
   const eligibility = serverEligibility(Array.isArray(calcStatus.data?.staleMonths) ? calcStatus.data.staleMonths : undefined);
   const recalcBlock = recalcBlockOf({
     yearLayout,
@@ -1722,15 +1722,15 @@ export function useSheetActions({
   const recalcBusy = recalculate.isPending || recalcRunning || settled.settling;
 
   /*
-   * ✎ `UI-41` (макет `screen-document.js`: F9 → `doRecalc`, «Recalculate» з `kbd: 'F9'`): F9
-   * запускає РІВНО ту саму дію, що й кнопка, — `settled.run`, тобто спершу зберегти набране
-   * (AN-28/L8-01). Кнопки немає (стан, права, блокування) — F9 нічого не робить.
+   * ✎ `UI-41` (mockup `screen-document.js`: F9 → `doRecalc`, "Recalculate" with `kbd: 'F9'`): F9
+   * launches EXACTLY the same action as the button - `settled.run`, i.e. first save the typed input
+   * (AN-28/L8-01). No button (state, rights, locking) - F9 does nothing.
    *
-   * ⚠ Не з поля вводу, редактора комірки чи діалогу (`isTypingOrDialogTarget`): у редакторі
-   * набір ще не зафіксовано (`keyCommitGate`), а дія за модальним вікном сталася б непомітно.
-   * ⚠ Обробник ставиться ОДИН раз; актуальну дію він бере з `f9` (оновлюється після рендера).
-   * ⚠ Пачка batch-3: після `UI-14` це хук `useSheetActions` — на сторінці його кличе
-   * один споживач (`DocumentActionBar`), тож обробник один.
+   * ⚠ Not from an input field, a cell editor or a dialog (`isTypingOrDialogTarget`): in the editor
+   * the input is not yet committed (`keyCommitGate`), and an action behind a modal window would happen unnoticed.
+   * ⚠ The handler is installed ONCE; it takes the current action from `f9` (updated after render).
+   * ⚠ Batch-3 package: after `UI-14` this is the `useSheetActions` hook - on the page it is called by
+   * one consumer (`DocumentActionBar`), so there is one handler.
    */
   const f9 = useRef<(() => void) | null>(null);
   useEffect(() => {
@@ -1756,42 +1756,42 @@ export function useSheetActions({
   }, []);
 
   /*
-   * ⚠ Повернення в роботу — окреме небезпечне право (`ФВ-6.12`): воно
-   * дає змогу змінити вже подані числа. Тому і дія окрема, і причина
-   * обов'язкова.
+   * ⚠ Returning to work is a separate dangerous permission (`ФВ-6.12`): it
+   * allows changing already submitted numbers. So the action is separate, and the reason
+   * is mandatory.
    *
-   * ✎ P3 пермітів: сервер перевіряє ОБИДВІ умови (`ReopenDocumentHandler`:
-   * `profile.Has("Document.Reopen")`, далі `CanReopenAsync` → `EditRules.CanReopen`
-   * з порогом `GrantLevel.Approve`, і не в симуляції). Раніше кнопка стояла лише за
-   * правом, і людина з `Document.Reopen`, але без гранта Approve на аркуш, діставала
-   * `403 reopenDenied`. Тепер, як для Approve/Reject, кнопки немає, коли гранта
-   * замало (`mayWorkflow('approve')`: не симуляція + поріг Approve).
+   * ✎ Permits P3: the server checks BOTH conditions (`ReopenDocumentHandler`:
+   * `profile.Has("Document.Reopen")`, then `CanReopenAsync` → `EditRules.CanReopen`
+   * with the `GrantLevel.Approve` threshold, and not in simulation). Previously the button stood only by
+   * the permission, and a person with `Document.Reopen` but without an Approve grant on the sheet got
+   * `403 reopenDenied`. Now, as for Approve/Reject, there is no button when the grant is
+   * insufficient (`mayWorkflow('approve')`: not simulation + the Approve threshold).
    */
   /*
-   * ✎ AU-13: на ПОДАНОМУ аркуші сервер вимагає ще й ролі поточного кроку маршруту (`CanReopenCoreAsync`, P2-4:
-   * `EditRules.CanReopen(profile, context, requiredRoleId)` — те саме правило кроку, що й `CanApprove`, D-444 п. 2).
-   * Грант із `/me` маршруту не бачить: погоджувач поза маршрутом бачив «Return for edits» і діставав 403 `reopenDenied`.
-   * Тому для Submitted — відповідь сервера `approver-edit` (`mayDecide`, роль кроку + грант Approve) разом із правом
-   * `Document.Reopen`. Для Approved (крок — останній маршруту) `approver-edit` не відповідає — лишається грант.
+   * ✎ AU-13: on a SUBMITTED sheet the server also requires the role of the current route step (`CanReopenCoreAsync`, P2-4:
+   * `EditRules.CanReopen(profile, context, requiredRoleId)` - the same step rule as `CanApprove`, D-444 item 2).
+   * A grant from `/me` does not see the route: an approver outside the route saw "Return for edits" and got a 403 `reopenDenied`.
+   * So for Submitted - the `approver-edit` server answer (`mayDecide`, step role + Approve grant) together with the
+   * `Document.Reopen` permission. For Approved (the step is the last of the route) `approver-edit` does not answer - the grant remains.
    */
-  // ✎ D-6: річна розкладка — `canReturn` місяця (сервер: `Document.Reopen` або власник + `CanReopenOfAsync`, як `POST …/reopen`).
-  // Повернення ПОДАНОГО місяця там — «Reject» (свідома відмінність, D-559): «Return for edits» лише над затвердженими.
+  // ✎ D-6: yearly layout - the month's `canReturn` (server: `Document.Reopen` or the owner + `CanReopenOfAsync`, like `POST …/reopen`).
+  // Returning a SUBMITTED month there is "Reject" (a deliberate difference, D-559): "Return for edits" only over approved ones.
   const canReopen = monthly
     ? reopenMonthKey !== null && notSimulating
     : anchorMode &&
       isAllowed('reopen', state) &&
-      // ✎ P-1129-ACCESS (AC-38), P-1201-OWNER-REOPEN: у режимі власника ВЛАСНИК повертає поданий і затверджений аркуш і без права.
+      // ✎ P-1129-ACCESS (AC-38), P-1201-OWNER-REOPEN: in owner mode the OWNER returns a submitted and approved sheet even without the permission.
       (can(me, 'Document.Reopen') ||
         summary?.administersAll === true ||
-        // ✎ P-1201-DEPUTY: заступник і супервізор із роллю НА ПРОЄКТ — рішення картки (`/me` прав з області не показує).
+        // ✎ P-1201-DEPUTY: a deputy and a supervisor with a role ON THE PROJECT - the card's decision (`/me` does not show scope rights).
         (summary?.documentAccessMode === 'OwnerScoped' &&
           (summary.myAccess === 'Owner' || summary.canReopenSheets === true))) &&
       (editsDeferToServer(state) ? mayDecide : mayWorkflow('approve'));
 
   /*
-   * ✎ D-6: сітці — які місяці людина може зробити ціллю (позначка стану колонки стає кнопкою) і які колонки — цілі
-   * (підсвічуються): ціль «Approve/Reject» і, окремо, ціль «Return for edits» (п. 7: свій вигляд і `aria-pressed`).
-   * Права відомі наперед для всіх місяців, тож вибір не перетворює кнопку на текст (п. 2: фокус лишається на позначці).
+   * ✎ D-6: to the grid - which months the person can make the target (the column state mark becomes a button) and which columns are targets
+   * (highlighted): the "Approve/Reject" target and, separately, the "Return for edits" target (item 7: its own look and `aria-pressed`).
+   * The rights are known in advance for all months, so the choice does not turn the button into text (item 2: focus stays on the mark).
    */
   const decideTarget = monthly && !workflowOff && canApprove ? decideMonthKey : null;
   const returnTarget = monthly && canReopen ? reopenMonthKey : null;
@@ -1809,7 +1809,7 @@ export function useSheetActions({
   }, [documentId, sheetDefId, viewSignature]);
   useEffect(() => () => clearDecisionTarget(documentId, sheetDefId), [documentId, sheetDefId]);
 
-  // ✎ D-6: банер річної розкладки говорить про місяць — ціль людини, інакше найраніший поданий / затверджений.
+  // ✎ D-6: the yearly-layout banner speaks about a month - the person's target, otherwise the earliest submitted / approved.
   const firstSubmitted = months.find((m) => m.status === 'Submitted')?.periodKey ?? null;
   const firstApproved = months.find((m) => m.status === 'Approved')?.periodKey ?? null;
   const monthBanner: SheetActionsModel['monthBanner'] = !yearLayout
@@ -1824,31 +1824,31 @@ export function useSheetActions({
             : firstApproved !== null
               ? { periodKey: firstApproved, state: 'Approved', canDecide: false }
               : null
-      : // Місяці невідомі через збій — про якір, коли він сам поданий чи затверджений (поки вантажиться — нічого).
+      : // Months unknown because of a failure - about the anchor, when it is itself submitted or approved (while loading - nothing).
         anchorMode && (state === 'Submitted' || state === 'Approved')
         ? { periodKey, state, canDecide: !workflowOff && (canApprove || canReject) }
         : null;
 
   /*
-   * ✎ D-6 (UX): відхилений місяць ЗАКРИТОГО періоду автор не зможе правити й подати знову, доки період не відкриють
-   * (`Period.Reopen`) — діалог відхилення каже це заздалегідь (поведінка та сама). Закритий = поданий період, якого немає
-   * серед відкритих (`periods[]`: Open/Grace з винятком «відкрито для документа»; поданий місяць не буває Scheduled).
+   * ✎ D-6 (UX): a rejected month of a CLOSED period cannot be edited and resubmitted by the author until the period is reopened
+   * (`Period.Reopen`) - the reject dialog says this in advance (the behaviour is the same). Closed = a submitted period that is not among
+   * the open ones (`periods[]`: Open/Grace with the "opened for the document" exception; a submitted month is never Scheduled).
    */
   const rejectPeriodClosed =
     asking === 'reject' && target !== undefined && !target.periods.some((period) => period.periodKey === askedPeriod);
 
-  // ✎ LIVE-STATUS: діалог проти застарілого стану не відкривається.
+  // ✎ LIVE-STATUS: the dialog does not open against a stale state.
   const askFresh = (action: 'approve' | 'reject' | 'reopen' | 'recall', targetPeriod: number): void => {
     if (!statusStale) ask(action, targetPeriod);
   };
 
-  // ✎ fx-doc-workflow-ux AC-1 (A-05): «Calculated with issues» — діалоги Submit/Approve кажуть скільки; не блок.
+  // ✎ fx-doc-workflow-ux AC-1 (A-05): "Calculated with issues" - the Submit/Approve dialogs say how many; not a block.
   const issueCount = issueWarningCount(issuesCache.data, yearLayout ? askedPeriod % 100 : null);
   const issueConsequences = issueCount > 0 ? [{ text: t('workflow.confirmIssues', { count: String(issueCount) }) }] : undefined;
 
   const dialogs = (
     <>
-      {/* ✎ b29: «Recalculate whole document» пропустив затверджені аркуші — перелік із посиланнями (AC-2). */}
+      {/* ✎ b29: "Recalculate whole document" skipped approved sheets - a list with links (AC-2). */}
       <Modal
         opened={wholeOutcome !== null}
         onClose={() => setWholeOutcome(null)}
@@ -1935,8 +1935,8 @@ export function useSheetActions({
         isPending={reopen.isPending || impactChecking}
         onConfirm={(reason) => {
           const at = askedAt.current;
-          // ✎ B80 N5: вплив питаємо лише при поверненні ІЗ затвердженого — інше джерела залежних не змінює.
-          // ✎ D-6: річна розкладка повертає лише затверджені місяці.
+          // ✎ B80 N5: the impact is asked only on returning FROM approved - otherwise the source of dependents does not change.
+          // ✎ D-6: the yearly layout returns only approved months.
           if (!monthly && state !== 'Approved') {
             reopen.mutate({ ...at, reason });
             return;
@@ -1962,7 +1962,7 @@ export function useSheetActions({
               periodKey: editNoticeState?.periodKey ?? periodKey,
               months: editNoticeState?.months,
             };
-            // Правки вже збережено — виконуємо одразу; ні — після збереження (див. ефект вище).
+            // The edits are already saved - perform at once; if not - after saving (see the effect above).
             if (pendingCount === 0) runApprovedRecalc(request);
             else approvedRecalcRequest.current = request;
           }
@@ -1994,8 +1994,8 @@ export function useSheetActions({
             yearLayout && can(me, 'Calculation.Recalculate') && recalcBlockedReason === null
               ? () => void settled.run(() => recalculate.mutateAsync({ ...here, full: true }))
               : null,
-          // ⚠ Без умови `recalcBlockedReason`: вона про ЦЕЙ аркуш (поданий сусід тощо), а весь документ пропускає затверджені
-          // аркуші сам і каже, які саме (межа — на сервері: право без звуження, стан періоду).
+          // ⚠ Without the `recalcBlockedReason` condition: it is about THIS sheet (a submitted neighbour etc.), while the whole document skips approved
+          // sheets itself and says which ones (the boundary is on the server: the permission without narrowing, the period state).
           runWholeDocument: can(me, 'Calculation.Recalculate')
             ? () => void settled.run(() => recalculateWhole.mutateAsync(here))
             : null,
@@ -2005,7 +2005,7 @@ export function useSheetActions({
             recalcIsHere && (outcome === 'failed' || outcome === 'partial')
               ? { errorCode: recalcJob.data?.errorCode ?? null, correlationId: recalcJob.data?.correlationId ?? null }
               : null,
-          // AN-28/L8-01: спершу зберегти набране; відмова збереження - дії немає.
+          // AN-28/L8-01: first save the typed input; a save failure - no action.
           run: () =>
             recalcBlockedReason !== null ? showWarning(recalcBlockedReason) : settled.run(() => recalculate.mutateAsync(here)),
         }
@@ -2021,14 +2021,14 @@ export function useSheetActions({
           pick: (key: number) => {
             if (!checking) setPicked({ sheetDefId, periodKey: key });
           },
-          // N3-01: адреса — знята в мить кліку; період — ЦІЛЬ подання, а не відкритий на екрані (D-441).
-          // ⛔ Лише підтверджена ціль (`confirmedPeriod`): поки дані підставні, клік нічого не шле.
-          // UAT-p3 №1: клік лише відкриває підтвердження з назвою місяця; подає — «Submit» у діалозі.
+          // N3-01: the address was taken at the moment of the click; the period is the submission TARGET, not the one open on screen (D-441).
+          // ⛔ Only a confirmed target (`confirmedPeriod`): while the data are stand-in, a click sends nothing.
+          // UAT-p3 №1: the click only opens a confirmation with the month name; "Submit" in the dialog submits.
           blockedReason: submitBlockedReason,
           waitText: submitBlockedReason === null ? null : unapprovedSource !== null ? submitBlockedReason : recalcWaitText,
           run: () => {
             if (confirmedPeriod === null || submitBlockedReason !== null) return;
-            // ✎ DOCUX L9 (Q6): порожні обов'язкові комірки — запиту немає, фокус на першу, пояснення в рядку повідомлень.
+            // ✎ DOCUX L9 (Q6): empty required cells - no request, focus on the first, the explanation in the message row.
             if (guardSubmitNeedsInput(yearLayout ? confirmedPeriod : null)) return;
             askedAt.current = { ...here, periodKey: confirmedPeriod };
             setAskedPeriod(confirmedPeriod);
@@ -2038,7 +2038,7 @@ export function useSheetActions({
       : null,
     submitPending,
     decisionPending: yearLayout && !workflowOff && submissionTarget.isLoading && submissionTarget.failureCount === 0,
-    // ✎ D-6: `periodKey` — місяць, який вирішить кнопка (лише річна розкладка; `null` — період сторінки, підпис без місяця).
+    // ✎ D-6: `periodKey` - the month the button will decide (yearly layout only; `null` - the page period, the label without a month).
     approve:
       !workflowOff && canApprove
         ? {
@@ -2081,9 +2081,9 @@ export function useSheetActions({
 }
 
 /**
- * Тексти попереджень із відмови «потрібне підтвердження» (ФВ-5.19):
+ * Warning texts from the "confirmation needed" refusal (ФВ-5.19):
  * `422 ECR-SUB-4221`, `messageKey = err.ECR-SUB-4221.warningsNeedConfirmation`,
- * перелік у `messages[].message` (локалізований сервером). `null` — це інша відмова.
+ * the list in `messages[].message` (localized by the server). `null` - this is a different refusal.
  */
 export function warningsToConfirm(error: unknown): string[] | null {
   if (!(error instanceof EcrApiError) || error.problem.errorCode !== 'ECR-SUB-4221') return null;
@@ -2097,7 +2097,7 @@ export function warningsToConfirm(error: unknown): string[] | null {
   return messages.map((m: { message?: unknown }) => String(m.message ?? ''));
 }
 
-// ✎ debt-1110: правила правки — у `sheetEditability.ts` (бюджет маршруту `DocumentPage`); тут — реекспорт.
+// ✎ debt-1110: the edit rules are in `sheetEditability.ts` (the `DocumentPage` route budget); here - a re-export.
 export { editsDeferToServer, isEditable };
 
 export type { WorkflowAction };

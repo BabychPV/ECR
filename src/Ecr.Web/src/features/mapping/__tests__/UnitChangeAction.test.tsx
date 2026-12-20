@@ -7,17 +7,17 @@ import type { MappedFieldPreview } from '@/api/types';
 import { UnitChangeAction } from '@/features/mapping/UnitChangeAction';
 
 /**
- * Банер «джерело змінило одиницю» (`ФВ-16.9`).
+ * Banner "the source changed the unit" (`ФВ-16.9`).
  *
- * ⛔ Перевіряються АДРЕСА, МЕТОД і ТІЛО кліку «Так, прийняти» — той самий клас
- * доказу, що й `lifecycle.test.ts`/`PauseResumeAction.test.tsx`: клік не на
- * той маршрут жоден серверний тест не ловить.
+ * ⛔ The ADDRESS, METHOD and BODY of the click on «Так, прийняти» are verified — the same class
+ * of proof as `lifecycle.test.ts`/`PauseResumeAction.test.tsx`: a click to the wrong
+ * route is caught by no server test.
  *
- * ⛔ Мутаційний доказ, назва задачі — три речі, які тест ловить, а зелений
- * рендер сам собою НІ:
- *   1. клік «Так» без виклику `accept-unit-change`;
- *   2. клік «Ні» з викликом сервера (не мав би дзвонити взагалі);
- *   3. відсутнє посилання на `/admin/units` при відмові 422.
+ * ⛔ Mutation proof, task name — three things the test catches and a green
+ * render by itself does NOT:
+ *   1. a click on «Так» without a call to `accept-unit-change`;
+ *   2. a click on «Ні» with a server call (it must not call at all);
+ *   3. a missing link to `/admin/units` on a 422 refusal.
  */
 
 const pendingField: MappedFieldPreview = {
@@ -40,7 +40,7 @@ const pendingField: MappedFieldPreview = {
   },
 };
 
-/** Записані виклики `fetch`, у порядку надсилання. */
+/** Recorded `fetch` calls, in the order they were sent. */
 const sent: { url: string; method: string; body: unknown }[] = [];
 
 function problemResponse(status: number, errorCode: string, messageKey: string): Response {
@@ -133,10 +133,10 @@ describe('UnitChangeAction: банер зміни одиниці джерела'
       </MantineProvider>,
     );
 
-    // ⚠ Не `container.textContent === ''`: `MantineProvider` вставляє власні
-    // `<style>` responsive-класів усередину контейнера, тож текст контейнера
-    // порожнім не буває навіть без жодного вузла від самого компонента.
-    // `role="alert"` — єдиний елемент, який малює `UnitChangeAction`.
+    // ⚠ Not `container.textContent === ''`: `MantineProvider` inserts its own
+    // responsive-class `<style>` inside the container, so the container text
+    // is never empty even without a single node from the component itself.
+    // `role="alert"` is the only element that `UnitChangeAction` draws.
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
@@ -184,15 +184,15 @@ describe('UnitChangeAction: банер зміни одиниці джерела'
 
     fireEvent.click(screen.getByText('⟦mapping.unitChangeAccept (actualUnitCode=m3)⟧'));
 
-    // ⚠ Не `getByRole('alert')`: банер САМ уже має цю роль, і `ErrorAlert`
-    // усередині дав би ДРУГИЙ елемент з тим самим `role` — код відмови
-    // однозначний і без цієї двозначності.
+    // ⚠ Not `getByRole('alert')`: the banner ITSELF already has this role, and `ErrorAlert`
+    // inside would give a SECOND element with the same `role` — the refusal code is
+    // unambiguous even without this ambiguity.
     await waitFor(() => expect(screen.getByText('ECR-INT-0422')).toBeDefined());
 
     const link = await screen.findByText('⟦mapping.unitChangeGoToUnits⟧');
     expect(link.closest('a')?.getAttribute('href')).toBe('/admin/units');
 
-    // ⛔ Кнопки лишаються: людина могла завести одиницю в іншій вкладці.
+    // ⛔ The buttons stay: the person could have created the unit in another tab.
     expect(screen.getByText('⟦mapping.unitChangeAccept (actualUnitCode=m3)⟧')).toBeDefined();
     expect(screen.getByText('⟦mapping.unitChangeDecline⟧')).toBeDefined();
     expect(onDismiss).not.toHaveBeenCalled();

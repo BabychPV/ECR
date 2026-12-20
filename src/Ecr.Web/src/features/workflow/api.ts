@@ -10,17 +10,17 @@ import { apiFetch } from '@/api/client';
 import type { components } from '@/api/schema';
 import { submissionTargetKey, type SubmissionTarget } from './submissionTargetKey';
 
-/** Подія журналу переходів стану аркуша (`BE-11b`); тип — зі згенерованої схеми. */
+/** Event of the sheet state transition journal (`BE-11b`); the type comes from the generated schema. */
 export type WorkflowEvent = components['schemas']['WorkflowEventDto'];
 
 /**
- * Журнал переходів документа за період, найновіші перші.
+ * Journal of document transitions for a period, newest first.
  *
- * ⚠ Ключ починається з `['document', id, period]` навмисно: `SheetActions`
- * після кожної дії скидає саме цей префікс, тож щойно зроблене подання
- * з'являється в розгорнутій історії без окремого зв'язку між компонентами.
+ * ⚠ The key starts with `['document', id, period]` on purpose: `SheetActions`
+ * resets exactly this prefix after each action, so a submission just made
+ * appears in the expanded history without a separate link between components.
  *
- * @param enabled запит іде лише тоді, коли блок розгорнуто.
+ * @param enabled the request is made only when the block is expanded.
  */
 export function useWorkflowHistory(
   documentId: number,
@@ -67,24 +67,24 @@ function copyParam(sheetCopyId: number | null): string {
   return sheetCopyId === null ? '' : `&sheetCopyId=${String(sheetCopyId)}`;
 }
 
-/** Рядок журналу дій на аркуші (правка комірки людиною або дія процесу); тип - зі згенерованої схеми. */
+/** Row of the sheet action log (a cell edit by a person or a process action); the type comes from the generated schema. */
 export type SheetActivityItem = components['schemas']['SheetActivityItem'];
 
-/** Сторінка журналу дій аркуша. */
+/** Page of the sheet action log. */
 export type SheetActivityPage = components['schemas']['SheetActivityPage'];
 
-/** Розмір сторінки журналу аркуша в панелі History. */
+/** Page size of the sheet log in the History panel. */
 export const SheetActivityPageSize = 50;
 
 /**
- * Журнал дій на аркуші за період (панель History, режим «Sheet log»): правки значень людьми й дії процесу з
- * коментарем, найновіші перші, keyset по 50.
+ * Log of actions on a sheet for a period (History panel, "Sheet log" mode): value edits by people and process actions with
+ * a comment, newest first, keyset by 50.
  *
- * ⚠ Ключ під префіксом `['document', id, period]`: будь-яка дія робочого процесу (`SheetActions`) скидає його,
- * тож щойно зроблене відхилення з'являється в журналі без зв'язку між компонентами.
+ * ⚠ The key is under the prefix `['document', id, period]`: any workflow action (`SheetActions`) resets it,
+ * so a rejection just made appears in the log without a link between components.
  *
- * @param includeSystem додати системні зміни значень (перерахунок, інтеграція); типово лише дії людей.
- * @param enabled запит іде лише коли панель показує цей режим.
+ * @param includeSystem add system value changes (recalculation, integration); by default only human actions.
+ * @param enabled the request is made only when the panel shows this mode.
  */
 export function useSheetActivity(
   documentId: number,
@@ -113,15 +113,15 @@ export function useSheetActivity(
   });
 }
 
-/** Тіло відкликання аркуша (`BE-31`). */
+/** Body of a sheet recall (`BE-31`). */
 export type RecallSheetRequest = components['schemas']['RecallSheetRequest'];
 
 /**
- * Чи може ПОТОЧНИЙ користувач відкликати аркуш: автор подання, рівень `Submit`,
- * жоден крок маршруту не підписано. Рішення сервера — клієнт його не вгадує.
+ * Whether the CURRENT user can recall the sheet: the author of the submission, level `Submit`,
+ * no route step signed. The decision is the server's; the client does not guess it.
  *
- * ⚠ Ключ під префіксом `['document', id, period]` — з тієї ж причини, що й
- * історія: будь-яка дія робочого процесу скидає і цю відповідь.
+ * ⚠ The key is under the prefix `['document', id, period]` for the same reason as
+ * the history: any workflow action resets this response too.
  */
 export function useRecallAvailability(
   documentId: number,
@@ -140,18 +140,18 @@ export function useRecallAvailability(
   });
 }
 
-/** Чи може поточний користувач правити значення поданого аркуша (D-442/D-445); тип — зі згенерованої схеми. */
+/** Whether the current user can edit values of a submitted sheet (D-442/D-445); the type comes from the generated schema. */
 export type ApproverEditAvailability = components['schemas']['ApproverEditAvailabilityDto'];
 
 /**
- * ✎ борг D-445: чи правка ПОДАНОГО аркуша цим користувачем пройде на сервері — лише погоджувач
- * поточного кроку маршруту. Рішення сервера тим самим правилом, що й запис; клієнт його не вгадує (роль кроку,
- * маршрут, грант знає лише сервер). Відповідь — лише для форми екрана: запис однаково перевіряє правило.
+ * ✎ debt D-445: whether this user's edit of a SUBMITTED sheet will pass on the server: only the approver
+ * of the current route step. The decision is the server's, by the same rule as the write; the client does not guess it (step role,
+ * route, grant are known only to the server). The response is only for the screen form: the write checks the rule anyway.
  *
- * ⚠ Ключ під префіксом `['document', id, period]` — як `useRecallAvailability`: погодження кроку переводить
- * чергу далі, і `SheetActions` після кожної дії скидає саме цей префікс.
+ * ⚠ The key is under the prefix `['document', id, period]`, like `useRecallAvailability`: approval of a step moves
+ * the queue on, and `SheetActions` resets exactly this prefix after each action.
  *
- * @param enabled запит іде лише для поданого аркуша (`editsDeferToServer`).
+ * @param enabled the request is made only for a submitted sheet (`editsDeferToServer`).
  */
 export function useApproverEditAvailability(
   documentId: number,
@@ -173,13 +173,13 @@ export function useApproverEditAvailability(
   });
 }
 
-/** Що подасть «Подати» на аркуші (D-441); тип — зі згенерованої схеми. */
+/** What "Submit" will submit on a sheet (D-441); the type comes from the generated schema. */
 export { submissionTargetKey, type SubmissionTarget };
 
-/** Стан аркуша за період місячної колонки — `Submitted`/`Approved` позначаються в заголовку. */
+/** Sheet state for the period of a monthly column: `Submitted`/`Approved` are marked in the header. */
 export type MonthColumnStatus = components['schemas']['MonthColumnStatusDto'];
 
-/** Ціль подання одного аркуша окремим запитом (точна відмова сервера, якщо вона є). */
+/** Submission target of one sheet as a separate request (the server's exact refusal, if there is one). */
 function fetchOneSubmissionTarget(
   documentId: number,
   sheetDefId: number,
@@ -191,14 +191,14 @@ function fetchOneSubmissionTarget(
   );
 }
 
-/** Елемент компактної пакетної відповіді `GET …/submission-targets/compact`. */
+/** Item of the compact batch response `GET …/submission-targets/compact`. */
 type CompactTargetItem = components['schemas']['CompactSubmissionTargetItemDto'];
 type CompactTarget = components['schemas']['CompactSubmissionTargetDto'];
 
 /**
- * ✎ perf-doc93: повна ціль (та сама, що `GET …/submission-target`) з компактної: стан місяця сервер віддає раз на місяць
- * (`monthStates`), а колонки місяців — у `monthColumnCodes`; `monthColumns` — колонки таблиць `monthTables` зі станом свого
- * місяця, у порядку `monthColumnCodes` (так само, як збирає сервер, `CompactSubmissionTargetDto.Expand`).
+ * ✎ perf-doc93: the full target (same as `GET …/submission-target`) from the compact one: the server returns the month state once per month
+ * (`monthStates`), and the month columns are in `monthColumnCodes`; `monthColumns` are the columns of the `monthTables` tables with the state of their
+ * month, in the order of `monthColumnCodes` (the same way the server assembles it, `CompactSubmissionTargetDto.Expand`).
  */
 export function expandCompactTarget(compact: CompactTarget): SubmissionTarget {
   const byMonth = new Map(compact.monthStates.map((state) => [state.periodKey % 100, state]));
@@ -242,13 +242,13 @@ interface PendingTarget {
 const pendingTargets = new Map<string, { documentId: number; periodKey: number; items: PendingTarget[] }>();
 
 /**
- * ✎ perf-live-doc96: ціль подання аркуша — запити, зроблені в одному такті (вкладки, сітка, Issues річного документа
- * питають ВСІ аркуші разом), ідуть ОДНИМ `GET …/submission-targets/compact`, а не по запиту на аркуш. Ключі кешу, відповіді й
- * відмови для кожного аркуша — ті самі, що й раніше: аркуш без цілі в пакеті (сервер відмовив би) і будь-який збій
- * пакета питаються окремо, тож людина бачить ту саму помилку. Один аркуш — одразу окремий запит.
+ * ✎ perf-live-doc96: sheet submission target: requests made in one tick (tabs, grid, Issues of a yearly document
+ * ask for ALL sheets together) go as ONE `GET …/submission-targets/compact`, not one request per sheet. Cache keys, responses and
+ * refusals for each sheet are the same as before: a sheet without a target in the batch (the server would have refused) and any failure
+ * of the batch are asked separately, so the person sees the same error. A single sheet is a separate request right away.
  *
- * ⚠ Причина: Land (20 аркушів) на відкритті слав 20 запитів через фонову чергу (≤ 2 одночасно) — ~2,8 с хвоста мережі на
- * live (тестер b59c).
+ * ⚠ Reason: Land (20 sheets) sent 20 requests on opening through the background queue (≤ 2 at a time), ~2.8 s of network tail on
+ * live (tester b59c).
  */
 export function fetchSubmissionTarget(
   documentId: number,
@@ -262,7 +262,7 @@ export function fetchSubmissionTarget(
     if (batch === undefined) {
       batch = { documentId, periodKey, items: [] };
       pendingTargets.set(batchKey, batch);
-      // Мікрозадача, а не таймер: збирає запити того самого такту рендера й не залежить від фальшивих таймерів тестів.
+      // A microtask, not a timer: collects requests of the same render tick and does not depend on the tests' fake timers.
       void Promise.resolve().then(() => flushSubmissionTargets(batchKey));
     }
     batch.items.push({ sheetDefId, sheetCopyId, resolve, reject });
@@ -290,8 +290,8 @@ async function flushSubmissionTargets(batchKey: string): Promise<void> {
     return;
   }
 
-  // ✎ perf-phase2 (огляд #1077): частинами по `SubmissionTargetsChunk` аркушів — сотня аркушів у рядку запиту не впирається
-  // в межу довжини URL і не падає мовчки в N окремих запитів. Частини йдуть паралельно; збій частини — лише її аркуші окремо.
+  // ✎ perf-phase2 (review #1077): in chunks of `SubmissionTargetsChunk` sheets, so a hundred sheets in the query string do not hit
+  // the URL length limit and do not silently fall into N separate requests. Chunks go in parallel; a chunk failure affects only its sheets separately.
   const refs = [...unique.values()];
   const chunks: (typeof refs)[] = [];
   for (let start = 0; start < refs.length; start += SubmissionTargetsChunk) chunks.push(refs.slice(start, start + SubmissionTargetsChunk));
@@ -306,10 +306,10 @@ async function flushSubmissionTargets(batchKey: string): Promise<void> {
   }
 }
 
-/** Найбільше аркушів в одному `GET …/submission-targets/compact` (сервер приймає ≤ 200; рядок запиту лишається коротким). */
+/** The most sheets in one `GET …/submission-targets/compact` (the server accepts ≤ 200; the query string stays short). */
 export const SubmissionTargetsChunk = 50;
 
-/** Одна частина пакета; збій чи не-масив — порожньо (ці аркуші питаються окремо). */
+/** One part of the batch; a failure or a non-array yields empty (those sheets are asked separately). */
 async function fetchTargetsChunk(
   documentId: number,
   periodKey: number,
@@ -323,7 +323,7 @@ async function fetchTargetsChunk(
 
   const byKey = new Map<string, SubmissionTarget>();
   try {
-    // ✎ perf-doc93: компактна форма (Land, 20 аркушів: 3,0 МБ → 0,9 МБ), розгорнута в ту саму ціль.
+    // ✎ perf-doc93: compact form (Land, 20 sheets: 3.0 MB → 0.9 MB), expanded into the same target.
     const reply = await apiFetch<CompactTargetItem[]>(
       `/api/v1/documents/${String(documentId)}/submission-targets/compact?${params.toString()}`,
     );
@@ -334,27 +334,27 @@ async function fetchTargetsChunk(
       }
     }
   } catch {
-    // будь-який збій частини — її аркуші окремо (та сама відмова, що й раніше)
+    // any chunk failure: its sheets separately (the same refusal as before)
   }
 
   return byKey;
 }
 
 /**
- * Цільовий період подання (D-441): найраніший неподаний `Open`/`Grace`, наступний, відкриті періоди для вибору
- * і статуси місячних колонок. Рішення — сервера: стан періоду для подання ЕФЕКТИВНИЙ (за датами).
+ * Submission target period (D-441): the earliest unsubmitted `Open`/`Grace`, the next one, open periods to choose from
+ * and statuses of the monthly columns. The decision is the server's: the period state for submission is EFFECTIVE (by dates).
  *
- * ✎ D-441 «миготіння скелета»: при зміні аркуша чи періоду (новий ключ) лишається відповідь ПОПЕРЕДНЬОГО ключа
- * (`keepPreviousData`), щоб рядок дій не підмінявся скелетом на один запит. ⛔ Ця відповідь — лише для ФОРМИ рядка:
- * `isPlaceholderData === true` означає «ціль ще чужого аркуша/періоду», і подавати за нею не можна —
- * `useSheetActions` тоді вимикає «Подати» (`submit.checking`) і бере ціль лише з непідставних даних.
+ * ✎ D-441 "skeleton flicker": when the sheet or period changes (new key), the response of the PREVIOUS key remains
+ * (`keepPreviousData`), so the action row is not replaced by a skeleton for one request. ⛔ This response is only for the row FORM:
+ * `isPlaceholderData === true` means "the target is still of another sheet/period", and submitting by it is not allowed:
+ * `useSheetActions` then disables "Submit" (`submit.checking`) and takes the target only from non-placeholder data.
  */
 export function useSubmissionTarget(
   documentId: number,
   sheetDefId: number,
   periodKey: number,
   sheetCopyId: number | null = null,
-  /** ✎ submitted-months AC-3: річна розкладка — стани ВСІХ місяців перечитуються (опитування стежить лише за якорем). */
+  /** ✎ submitted-months AC-3: yearly layout: states of ALL months are re-read (polling watches only the anchor). */
   refetchMs: number | false = false,
 ): UseQueryResult<SubmissionTarget> {
   return useQuery({

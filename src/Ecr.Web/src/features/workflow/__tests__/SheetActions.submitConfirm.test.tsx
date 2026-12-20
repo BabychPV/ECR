@@ -5,9 +5,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SheetActions } from '../SheetActions';
 
 /**
- * ✎ UAT-p3 №1 (людський прохід W15k): «Submit: January 2026» при відкритому жовтні подавав січень ОДНИМ кліком,
- * тоді як Approve і Return for edits питають. Тепер клік відкриває підтвердження з назвою місяця; POST іде лише
- * після «Submit» у діалозі, «Cancel»/Esc нічого не подають і повертають фокус на кнопку.
+ * ✎ UAT-p3 No. 1 (human pass W15k): «Submit: January 2026» with October open submitted January with ONE click,
+ * whereas Approve and Return for edits ask. Now a click opens a confirmation with the month name; the POST goes only
+ * after «Submit» in the dialog, «Cancel»/Esc submit nothing and return focus to the button.
  */
 
 const CurrentUser = {

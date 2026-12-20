@@ -6,27 +6,27 @@ import { CreateMappingModal } from '@/features/mapping/CreateMappingModal';
 import { testTheme } from '@/test/render';
 
 /**
- * Вибір імені з каталогу PI AF для форми мапінгу (`ФВ-13.13`).
+ * Name picker from the PI AF catalog for the mapping form (`ФВ-13.13`).
  *
- * ⛔ Що саме перевіряється, і чому кожне з цього не видно з екрана:
- *  1. **Право.** Кнопки немає без `Integration.Manage` — те саме право, що
- *     вимагає сервер на `GET /data-sources/{id}/catalog`.
- *  2. **Лінива підвантага.** Розгортання елемента читає дочірні САМЕ його
- *     шляхом. Без `path` сервер віддає корені, і розгорнутий вузол показав би
- *     сам себе — на екрані це виглядає як дивна ієрархія в джерелі, а не як
- *     дефект клієнта.
- *  3. **`503`/`502` — стан ДЖЕРЕЛА, не помилка форми.** Під полем шляху така
- *     відмова читається як «ти ввела не те», а виправити її в полі неможливо.
- *  4. **Вибір атрибута** доводить справу до кінця: підставляє шлях у поле і
- *     закриває вікно. Каталог, який показує і не підставляє, не робить нічого.
+ * ⛔ What exactly is checked, and why none of this is visible on screen:
+ *  1. **Right.** There is no button without `Integration.Manage` — the same right the
+ *     server requires on `GET /data-sources/{id}/catalog`.
+ *  2. **Lazy loading.** Expanding an item reads the children BY ITS OWN
+ *     path. Without `path` the server returns the roots, and the expanded node would show
+ *     itself — on screen this looks like a strange hierarchy in the source, not like a
+ *     client defect.
+ *  3. **`503`/`502` — a SOURCE state, not a form error.** Under the path field such a
+ *     failure reads as "you entered the wrong thing", and it cannot be fixed in the field.
+ *  4. **Selecting an attribute** completes the job: it puts the path into the field and
+ *     closes the window. A catalog that shows but does not fill in does nothing.
  *
- * ⚠ Шляхи у фікстурах навмисно без зворотних скісних (`Plant/Unit1`): у
- * справжньому AF вони саме зі скісними, але тут перевіряється ПЕРЕДАЧА шляху
- * туди й назад, а не його форма — а екранування скісних у літералі тесту
- * породило б власний клас помилок, яких у продукті немає.
+ * ⚠ Paths in the fixtures are deliberately without backslashes (`Plant/Unit1`): in
+ * real AF they do have backslashes, but here the PASSING of the path
+ * there and back is checked, not its form — and escaping backslashes in a test literal
+ * would breed its own class of errors that the product does not have.
  */
 
-/** Кореневий елемент ієрархії. */
+/** Root element of the hierarchy. */
 const Unit1 = {
   code: 'Unit1',
   displayName: 'Unit 1',
@@ -36,7 +36,7 @@ const Unit1 = {
   unitSymbol: null,
 };
 
-/** Другий кореневий — приходить лише другою сторінкою. */
+/** The second root — arrives only in the second page. */
 const Unit2 = {
   code: 'Unit2',
   displayName: 'Unit 2',
@@ -46,7 +46,7 @@ const Unit2 = {
   unitSymbol: null,
 };
 
-/** Дочірній елемент першого вузла. */
+/** Child element of the first node. */
 const Boiler = {
   code: 'Boiler',
   displayName: 'Boiler A',
@@ -56,7 +56,7 @@ const Boiler = {
   unitSymbol: null,
 };
 
-/** Атрибут першого вузла — кінцевий вузол, який і мапиться. */
+/** Attribute of the first node — a leaf node, the one that actually gets mapped. */
 const Co2 = {
   code: 'CO2',
   displayName: 'CO2 flow',
@@ -66,7 +66,7 @@ const Co2 = {
   unitSymbol: 't/h',
 };
 
-/** Параметри, з якими клієнт звернувся по каталог. */
+/** Parameters with which the client requested the catalog. */
 interface CatalogCall {
   readonly path: string | null;
   readonly search: string | null;
@@ -77,7 +77,7 @@ interface CatalogCall {
 const calls: CatalogCall[] = [];
 let meCalls = 0;
 
-/** Що віддає сервер на запит каталогу; задається кожним тестом окремо. */
+/** What the server returns for a catalog request; set by each test separately. */
 let respond: (url: URL) => Response = () => page([]);
 
 function json(body: unknown, status: number): Response {
@@ -87,19 +87,19 @@ function json(body: unknown, status: number): Response {
   });
 }
 
-/** Сторінка каталогу у формі контракту. */
+/** Catalog page in the contract shape. */
 function page(items: readonly unknown[], nextCursor: string | null = null): Response {
   return json({ items, nextCursor }, 200);
 }
 
-/** Локалізоване сервером речення відмови — показуване лише за `messageKey`. */
+/** Failure sentence localized by the server — shown only via `messageKey`. */
 const OutageDetail = 'Data source "PI-MAIN" is unavailable, so its catalog could not be read.';
 
 /**
- * `503` у формі, якою його віддає `ExceptionHandlingMiddleware`.
+ * `503` in the form `ExceptionHandlingMiddleware` returns it.
  *
- * ⚠ Коди тут — з `ErrorCodes.cs` (`SourceUnavailable`), а не вигадані:
- * `ClientErrorCodeTests` читає і тести теж.
+ * ⚠ The codes here are from `ErrorCodes.cs` (`SourceUnavailable`), not invented:
+ * `ClientErrorCodeTests` reads the tests too.
  */
 function outage(status: number, errorCode: string): Response {
   return json(
@@ -171,7 +171,7 @@ function show(): void {
   );
 }
 
-/** Каталог у тестах не завантажений — `t()` віддає ключ у дужках. */
+/** The catalog is not loaded in tests — `t()` returns the key in brackets. */
 const OpenLabel = '⟦mapping.catalogOpen⟧';
 const ExpandLabel = '⟦mapping.catalogExpand⟧';
 const MoreLabel = '⟦mapping.catalogMore⟧';
@@ -180,7 +180,7 @@ const SearchLabel = '⟦mapping.catalogSearch⟧';
 const SearchApplyLabel = '⟦mapping.catalogSearchApply⟧';
 const FieldLabel = '⟦mapping.createField⟧';
 
-/** Дає React Query застосувати вже отримані відповіді. */
+/** Lets React Query apply the responses already received. */
 async function settle(): Promise<void> {
   await act(async () => {
     await new Promise((resolve) => {
@@ -193,7 +193,7 @@ async function openCatalog(): Promise<void> {
   fireEvent.click(await screen.findByRole('button', { name: OpenLabel }));
 }
 
-/** Розгортає перший елемент дерева. */
+/** Expands the first tree item. */
 function expandFirst(): void {
   fireEvent.click(screen.getAllByRole('button', { name: ExpandLabel })[0] as HTMLElement);
 }
@@ -211,17 +211,17 @@ describe('Каталог PI AF у формі мапінгу (ФВ-13.13)', () =>
     stubFetch(['Integration.Manage']);
     show();
 
-    // Профіль із правом — кнопка знаходиться саме після його приходу.
+    // A profile with the right — the button is found exactly after it arrives.
     expect(await screen.findByRole('button', { name: OpenLabel })).toBeDefined();
 
     cleanup();
     stubFetch([]);
     show();
 
-    // ⛔ Той самий шлях і та сама затримка, що у випадку вище: профіль
-    // прийшов і застосований. Отже відсутність кнопки — не гонка, а перевірка
-    // права. Мутація «право не перевіряється» малює кнопку ще ДО профілю, і
-    // цей рядок червоніє.
+    // ⛔ The same path and the same delay as in the case above: the profile
+    // has arrived and been applied. So the absence of the button is not a race but a check
+    // of the right. The "right is not checked" mutation draws the button even BEFORE the profile, and
+    // this line turns red.
     await waitFor(() => {
       expect(meCalls).toBe(1);
     });
@@ -247,14 +247,14 @@ describe('Каталог PI AF у формі мапінгу (ФВ-13.13)', () =>
 
     expect(await screen.findByText('Unit 1')).toBeDefined();
 
-    // Перший запит — кореневий рівень: без `path` і з явною межею сторінки.
+    // The first request is the root level: without `path` and with an explicit page limit.
     expect(calls[0]?.path).toBeNull();
     expect(calls[0]?.limit).toBe('50');
 
     expandFirst();
 
-    // ⛔ Мутаційний доказ: якщо розгортання не передасть `path`, сервер
-    // віддасть корені, і ані «Boiler A», ані «CO2 flow» тут не з'являться.
+    // ⛔ Mutation proof: if the expansion does not pass `path`, the server
+    // returns the roots, and neither "Boiler A" nor "CO2 flow" will appear here.
     expect(await screen.findByText('Boiler A')).toBeDefined();
     expect(screen.getByText('CO2 flow')).toBeDefined();
     expect(calls.map((call) => call.path)).toContain(Unit1.path);
@@ -271,8 +271,8 @@ describe('Каталог PI AF у формі мапінгу (ФВ-13.13)', () =>
 
     await screen.findByText('CO2 flow');
 
-    // ⚠ Одиниця джерела — те, за чим ловлять мовчазну зміну на межі
-    // інтеграції (`ECR-INT-0422`); побачити її треба ДО заведення мапінгу.
+    // ⚠ The source unit is what a silent change at the integration boundary is caught by
+    // (`ECR-INT-0422`); it must be seen BEFORE the mapping is created.
     expect(screen.getByText('t/h')).toBeDefined();
   });
 
@@ -287,8 +287,8 @@ describe('Каталог PI AF у формі мапінгу (ФВ-13.13)', () =>
 
     fireEvent.click(await screen.findByRole('button', { name: 'CO2 flow' }));
 
-    // ⛔ Мутаційний доказ: каталог, який показує і не підставляє, лишає поле
-    // порожнім — і людина однаково набирає шлях руками.
+    // ⛔ Mutation proof: a catalog that shows but does not fill in leaves the field
+    // empty — and the person types the path by hand anyway.
     await waitFor(() => {
       expect((screen.getByLabelText(FieldLabel) as HTMLInputElement).value).toBe(Co2.path);
     });
@@ -305,26 +305,26 @@ describe('Каталог PI AF у формі мапінгу (ФВ-13.13)', () =>
     show();
     await openCatalog();
 
-    // ⛔ Мутаційний доказ: відмова джерела показана ОКРЕМИМ станом каталогу.
+    // ⛔ Mutation proof: a source failure is shown as a SEPARATE catalog state.
     await waitFor(() => {
       expect(document.querySelector('[data-catalog-state="unavailable"]')).not.toBeNull();
     });
 
-    // Причину називає сервер — вона локалізована (`messageKey`).
+    // The reason is named by the server — it is localized (`messageKey`).
     expect(screen.getByText(OutageDetail)).toBeDefined();
 
-    // ⛔ І НЕ під полем джерельного шляху: причина не в ньому, і виправити її
-    // в полі неможливо. Мутація «показати як помилку форми» ставить на поле
-    // `aria-invalid` і опис помилки — обидва рядки червоніють.
-    // ⚠ Саме `'false'`, а не відсутність атрибута: Mantine ставить
-    // `aria-invalid` завжди, і «немає атрибута» тут не буває ніколи —
-    // перевіряти треба ЗНАЧЕННЯ. Опису помилки при цьому немає зовсім
-    // (`aria-describedby` з'являється разом із ним).
+    // ⛔ And NOT under the source path field: the cause is not in it, and it cannot be fixed
+    // in the field. The "show as a form error" mutation puts `aria-invalid` on the field
+    // and an error description — both lines turn red.
+    // ⚠ Precisely `'false'`, not an absent attribute: Mantine always sets
+    // `aria-invalid`, and "no attribute" never happens here —
+    // the VALUE must be checked. There is no error description at all
+    // (`aria-describedby` appears together with it).
     const field = screen.getByLabelText(FieldLabel);
     expect(field.getAttribute('aria-invalid')).toBe('false');
     expect(field.getAttribute('aria-describedby')).toBeNull();
 
-    // Решта інтерфейсу жива: пошук доступний, форму мапінгу не заблоковано.
+    // The rest of the interface is alive: search is available, the mapping form is not blocked.
     expect((screen.getByLabelText(SearchLabel) as HTMLInputElement).disabled).toBe(false);
 
     const before = calls.length;
@@ -398,8 +398,8 @@ describe('Каталог PI AF у формі мапінгу (ФВ-13.13)', () =>
       expect(document.querySelector('[data-catalog-state="search-empty"]')).not.toBeNull();
     });
 
-    // ⚠ «Фільтр нічого не знайшов» дає дію — зняти фільтр; «каталог порожній»
-    // її не має, бо знімати нічого.
+    // ⚠ "The filter found nothing" offers an action — clear the filter; "the catalog is empty"
+    // has none, because there is nothing to clear.
     expect(document.querySelector('[data-catalog-state="empty"]')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: '⟦mapping.catalogSearchClear⟧' }));
@@ -428,8 +428,8 @@ describe('Каталог PI AF у формі мапінгу (ФВ-13.13)', () =>
     await screen.findByRole('button', { name: OpenLabel });
     await settle();
 
-    // ⛔ Запит у ЧУЖУ систему з межею очікування 10 с не робиться, доки вікно
-    // не відкрито: інакше кожне відкриття форми мапінгу смикало б PI.
+    // ⛔ A request to a FOREIGN system with a 10 s timeout is not made until the window
+    // is open: otherwise every opening of the mapping form would poke PI.
     expect(calls).toHaveLength(0);
     expect(screen.queryByLabelText(SearchLabel)).toBeNull();
   });

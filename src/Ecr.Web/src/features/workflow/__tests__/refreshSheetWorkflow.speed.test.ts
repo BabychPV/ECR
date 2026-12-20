@@ -3,9 +3,9 @@ import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { refreshSheetWorkflow } from '@/features/workflow/refreshSheetWorkflow';
 
 /**
- * speed-first-open (AC-1): розв'язання `refreshSheetWorkflow` (а з ним кнопка й тост подання) не чекає ні на проблеми
- * розрахунку (`calculation-issues-year` — найважчий запит, ≈ 4 с), ні на цілі подання ІНШИХ аркушів. Але ці запити
- * інвалідуються (перечитаються), а ціль СВОГО аркуша — чекається.
+ * speed-first-open (AC-1): the resolution of `refreshSheetWorkflow` (and with it the submit button and toast) waits neither for the calculation
+ * problems (`calculation-issues-year` — the heaviest request, ≈ 4 s), nor for the submission targets of OTHER sheets. But these requests
+ * are invalidated (re-read), while the target of the OWN sheet is awaited.
  */
 const Doc = 96;
 const Period = 202601;
@@ -29,7 +29,7 @@ function observe(client: QueryClient, queryKey: readonly unknown[], queryFn: () 
 describe('refreshSheetWorkflow — що розв\'язання мутації НЕ чекає', () => {
   it('рік проблем і ціль іншого аркуша перечитуються, але не чекаються; ціль свого аркуша — чекається', async () => {
     const client = new QueryClient();
-    // Перше читання — одразу; повторне (після інвалідації) — «в дорозі» довго, як рік проблем на сервері.
+    // The first read — immediately; the repeated one (after invalidation) — "in flight" for a long time, like a year of problems on the server.
     let first = new Set<unknown>();
     const never = (): Promise<unknown> => {
       const token = {};
@@ -51,7 +51,7 @@ describe('refreshSheetWorkflow — що розв\'язання мутації Н
 
     expect(result).toBe('done');
     const after = [own, other, issuesYear, issues, summary].map((q) => q.fetched());
-    // кожен із п'яти запитів перечитано рівно раз
+    // each of the five queries was re-read exactly once
     expect(after.map((n, i) => n - (before[i] ?? 0))).toEqual([1, 1, 1, 1, 1]);
   });
 });

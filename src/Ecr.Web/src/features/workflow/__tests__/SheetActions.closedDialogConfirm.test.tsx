@@ -9,20 +9,20 @@ import { LazyConfirmModal, LazyReasonModal } from '../lazyDialogs';
 import { SheetActions } from '../SheetActions';
 
 /**
- * B145: діалог підтвердження, що вже ЗАКРИВАЄТЬСЯ, не виконує дію вдруге.
+ * B145: a confirmation dialog that is already CLOSING does not perform the action a second time.
  *
- * ⛔ Дефект продукту. Після відповіді сервера діалог закривається (`opened = false`), а власник знімає
- * зайнятість (`useSettledAction`, `isPending`) — але `Modal` ще ~200 мс лишається в DOM на анімацію
- * закриття, і його кнопка підтвердження далі викликала `onConfirm`. Зонд (миттєва відповідь сервера,
- * клік щораз 50 мс по кнопці діалогу, що закривається): 5 `POST …/submit` замість одного. Людині для
- * цього досить подвійного кліку, повільнішого за відповідь сервера. Захист — в обгортках
- * `lazyDialogs.tsx` (один на всі діалоги, що через них ідуть).
+ * ⛔ A product defect. After the server's response the dialog closes (`opened = false`), and the owner clears
+ * the busy state (`useSettledAction`, `isPending`) — but `Modal` stays ~200 ms in the DOM for the
+ * closing animation, and its confirm button kept calling `onConfirm`. Probe (instant server response,
+ * a click every 50 ms on the closing dialog's button): 5 `POST …/submit` instead of one. For a human
+ * a double click slower than the server response is enough. The protection is in the wrappers
+ * `lazyDialogs.tsx` (one for all the dialogs that go through them).
  *
- * ⚠ Без жодної залежності від часу: діалоги підмінено кнопками, які є в DOM завжди
- * (`@/test/alwaysMountedDialogs`), а відповідь сервера віддає сам тест (`respond`).
+ * ⚠ No dependence on time: the dialogs are replaced by buttons that are always in the DOM
+ * (`@/test/alwaysMountedDialogs`), and the server response is given by the test itself (`respond`).
  *
- * Мутаційний доказ: прибрати `props.opened ? … : ignore` в `LazyConfirmModal` — червоні Submit, Approve і
- * тест обгорток; у `LazyReasonModal` — Reject, Reopen, Recall і тест обгорток.
+ * Mutation proof: remove `props.opened ? … : ignore` in `LazyConfirmModal` — Submit, Approve and
+ * the wrappers test go red; in `LazyReasonModal` — Reject, Reopen, Recall and the wrappers test.
  */
 
 vi.mock('@/shared/ui/ConfirmModal', async () => ({
@@ -44,9 +44,9 @@ const CurrentUser = {
   userName: 'tester',
 };
 
-/** Запити запису, що дійшли до «сервера», у порядку надходження: `POST submit {…тіло…}`. */
+/** Write requests that reached the "server", in arrival order: `POST submit {…body…}`. */
 const log: string[] = [];
-/** Відпускає відповідь на останній запит запису; `null` — запиту ще не було. */
+/** Releases the response to the last write request; `null` — there was no request yet. */
 let respond: (() => void) | null = null;
 
 function json(body: unknown): Response {
@@ -62,7 +62,7 @@ function mockFetch(): void {
       if (init?.method === 'POST') {
         const action = (url.split('?')[0] ?? '').split('/').at(-1) ?? '';
         log.push(`POST ${action} ${String(init.body)}`);
-        // Сервер відповідає тоді, коли скаже тест.
+        // The server responds when the test says so.
         await new Promise<void>((resolve) => {
           respond = resolve;
         });
@@ -115,13 +115,13 @@ afterEach(() => {
 });
 
 interface Case {
-  /** Стан аркуша, у якому дія доступна. */
+  /** Sheet state in which the action is available. */
   readonly state: string;
-  /** Кнопка рядка дій, що відкриває діалог. */
+  /** Action row button that opens the dialog. */
   readonly opener: string | RegExp;
-  /** Кнопка підтвердження в діалозі (заглушка). */
+  /** Confirm button in the dialog (a stub). */
   readonly confirm: string;
-  /** Єдиний запит, який має піти. */
+  /** The only request that should go. */
   readonly sent: string;
 }
 
@@ -175,17 +175,17 @@ describe('B145: підтвердження діалогу, що закриває
       expect(log).toEqual([sent]);
     });
 
-    // Сервер відповів: діалог закрито, дія завершилась (зайнятість знято).
+    // The server responded: the dialog is closed, the action finished (busy state cleared).
     respond?.();
     await waitFor(() => {
       expect(confirm.getAttribute('data-opened')).toBe('false');
       expect(confirm.getAttribute('data-pending')).toBe('false');
     });
 
-    // Клік по кнопці діалогу, що закривається (у справжньому `Modal` вона ще в DOM на час анімації).
+    // A click on the button of the closing dialog (in a real `Modal` it is still in the DOM during the animation).
     fireEvent.click(confirm);
 
-    // Той самий кадр + тік, який дія чекає перед запитом (`settleAndFlushEdits`): незахищений запит уже пішов би.
+    // The same frame + tick that the action waits for before the request (`settleAndFlushEdits`): an unprotected request would have gone already.
     await settleAndFlushEdits();
     await settleAndFlushEdits();
     expect(log).toEqual([sent]);
@@ -216,14 +216,14 @@ describe('B145: підтвердження діалогу, що закриває
     expect(reasoned).toHaveBeenCalledTimes(1);
     expect(reasoned).toHaveBeenCalledWith(StubReason);
 
-    // Діалог закривається: `opened = false`, кнопка ще на місці.
+    // The dialog is closing: `opened = false`, the button is still in place.
     view.rerender(dialogs(false));
     fireEvent.click(screen.getByRole('button', { name: 'confirm:go' }));
     fireEvent.click(screen.getByRole('button', { name: 'reason:go' }));
     expect(confirmed).toHaveBeenCalledTimes(1);
     expect(reasoned).toHaveBeenCalledTimes(1);
 
-    // Відкрили знову — підтвердження знову працює (захист не «залипає»).
+    // Opened again — confirmation works again (the protection does not "stick").
     view.rerender(dialogs(true));
     fireEvent.click(screen.getByRole('button', { name: 'confirm:go' }));
     fireEvent.click(screen.getByRole('button', { name: 'reason:go' }));

@@ -7,9 +7,9 @@ import { registerUnsavedSource } from '@/shared/ui/unsavedSources';
 import { SheetActions } from '../SheetActions';
 
 /**
- * AN-28 / L8-01: Submit (і решта дій над документом) спершу зберігають
- * набране в сітці. Дефект: POST /submit ішов раніше за PATCH, сервер подавав
- * без значення, а пізніший PATCH отримував 403 `DocumentSubmitted`.
+ * AN-28 / L8-01: Submit (and the other actions on a document) first save
+ * what was typed in the grid. Defect: POST /submit went earlier than PATCH, the server submitted
+ * without the value, and the later PATCH got 403 `DocumentSubmitted`.
  */
 
 const CurrentUser = {
@@ -24,7 +24,7 @@ const CurrentUser = {
   userName: 'tester',
 };
 
-/** Хронологія подій: збереження незбереженого і мережеві дії. */
+/** Event chronology: saving the unsaved and network actions. */
 const log: string[] = [];
 
 function respond(body: unknown): Response {
@@ -44,7 +44,7 @@ function mockFetch(): void {
         });
       }
 
-      // ✎ D-441: ціль подання — період із запиту, аркуш неподаний (так рахує сервер для чернетки).
+      // ✎ D-441: the submission target — the period from the request, the sheet unsubmitted (as the server counts for a draft).
       if (url.includes('/submission-target')) {
         const period = Number(new URL(url, 'http://localhost').searchParams.get('periodKey'));
 
@@ -96,7 +96,7 @@ function show(): void {
 
 let unregister: (() => void) | null = null;
 
-/** Реєструє «сітку» з незбереженою правкою; `ok` - чи вдасться її зберегти. */
+/** Registers a "grid" with an unsaved edit; `ok` — whether it will succeed in saving. */
 function dirtyGrid(ok: boolean): void {
   unregister = registerUnsavedSource('an28-test', {
     hasUnsaved: () => true,

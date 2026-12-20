@@ -32,22 +32,22 @@ import {
 } from './piafCatalogApi';
 
 /**
- * Кнопка «вибрати з каталогу» біля поля джерельного шляху мапінгу (`ФВ-13.13`).
+ * "Pick from catalogue" button next to the mapping source path field (`ФВ-13.13`).
  *
- * ⛔ До неї людина вписувала шлях AF руками — рядок на 60–120 символів із
- * зворотними скісними й вертикальною рискою перед атрибутом. Друкарська
- * помилка в ньому не відмовляє нічого: збір проходить «успішно», точок нуль, і
- * в журналі прогонів такий мапінг не відрізняється від справного
- * (`MappingGaps.brokenHint`, `NoData`). Тобто ціна одруківки — місяць
- * порожньої колонки і звірка, яка шукає причину не там.
+ * ⛔ Before it, the person typed the AF path by hand: a string of 60-120 characters with
+ * backslashes and a vertical bar before the attribute. A typo
+ * in it is not rejected by anything: collection goes "successfully", zero points, and
+ * in the run log such a mapping is indistinguishable from a healthy one
+ * (`MappingGaps.brokenHint`, `NoData`). So the price of a typo is a month
+ * of an empty column and a reconciliation that looks for the cause in the wrong place.
  *
- * ⛔ Кнопки немає БЕЗ права `Integration.Manage`: сервер вимагає його на
- * каталозі, і кнопка, яка гарантовано дасть `403`, обіцяє те, чого не буде.
- * Це не заміна серверній перевірці — та лишається єдиним рішенням.
+ * ⛔ There is NO button without the `Integration.Manage` permission: the server requires it on
+ * the catalogue, and a button that is guaranteed to yield `403` promises what will not happen.
+ * This is not a replacement for the server check, which remains the only decision.
  *
- * ⚠ Компонент окремий (а не гілка всередині форми) навмисно: форма мапінгу
- * існує й там, де з'єднання невідоме, і тоді вона не має ані питати профіль,
- * ані знати про каталог узагалі.
+ * ⚠ The component is separate (not a branch inside the form) on purpose: the mapping form
+ * exists also where the connection is unknown, and then it must neither query the profile
+ * nor know about the catalogue at all.
  */
 export function PiAfCatalogButton({
   dataSourceId,
@@ -81,21 +81,21 @@ export function PiAfCatalogButton({
 }
 
 /**
- * Перегляд каталогу імен PI AF: дерево з лінивим розгортанням, пошук і
- * посторінкове дочитування курсором.
+ * Browser of the PI AF name catalogue: a tree with lazy expansion, search and
+ * page-by-page reading ahead by cursor.
  *
- * ⚠ Дерево, а не таблиця й не один `Select`. Каталог AF ієрархічний і
- * нерівномірний: у корені десятки елементів, під окремим вузлом — тисячі
- * атрибутів. Плаский список змусив би тягнути все, а `Select` із пошуком
- * загубив би саме те, заради чого сюди приходять, — ЯКОМУ вузлові належить
- * атрибут із таким самим іменем, як у сусіднього.
+ * ⚠ A tree, not a table and not a single `Select`. The AF catalogue is hierarchical and
+ * uneven: the root has dozens of elements, a single node has thousands of
+ * attributes. A flat list would force pulling everything, and a `Select` with search
+ * would lose exactly what people come here for: WHICH node owns an
+ * attribute with the same name as a neighbour's.
  *
- * ⛔ `L2`: закрито за замовчуванням — доки `opened` хибне, Mantine не малює
- * нічого, і жодного запиту до чужої системи не йде.
+ * ⛔ `L2`: closed by default: while `opened` is false, Mantine renders
+ * nothing, and no request goes to the foreign system.
  *
- * ⚠ Пошук застосовується ЯВНО (Enter або кнопка), а не на кожну літеру: за
- * полем стоїть запит у чужу систему з межею очікування 10 с, і запит на
- * кожен натиск клавіші — це десяток одночасних звернень до PI на одне слово.
+ * ⚠ Search is applied EXPLICITLY (Enter or a button), not on every letter: behind the
+ * field there is a request to a foreign system with a 10 s timeout, and a request on
+ * every keystroke is a dozen simultaneous calls to PI for a single word.
  */
 function PiAfCatalogPicker({
   dataSourceId,
@@ -143,11 +143,11 @@ function PiAfCatalogPicker({
           </Button>
         </Group>
 
-        {/* ⚠ `key` скидає і накопичені сторінки, і розгорнуті вузли: результат
-            пошуку — інше дерево, і курсор попереднього в ньому не значить
-            нічого. Скидання ключем, а не ефектом: похідний стан, який
-            доводиться синхронізувати руками, тут і був би джерелом зайвих
-            перемальовувань. */}
+        {/* ⚠ `key` resets both the accumulated pages and the expanded nodes: a search
+            result is a different tree, and the previous cursor means
+            nothing in it. Reset by key, not by an effect: derived state that
+            has to be synchronised by hand would itself be the source of extra
+            re-renders. */}
         <CatalogLevel
           key={search}
           dataSourceId={dataSourceId}
@@ -162,13 +162,13 @@ function PiAfCatalogPicker({
 }
 
 /**
- * Один рівень дерева: сторінки цього рівня, дочитані курсором.
+ * One level of the tree: pages of this level, read ahead by cursor.
  *
- * ⛔ Сторінки живуть СПИСКОМ КУРСОРІВ у стані, а зібрані позиції — похідні від
- * `useQueries`. Накопичувати самі позиції в стані (через ефект на приході
- * даних) означало б тримати другу копію кешу, яка розходиться з ним при
- * будь-якому перечитуванні, — і саме такий ефект дає цикл «дані → стан →
- * рендер → дані».
+ * ⛔ Pages live as a LIST OF CURSORS in state, and the collected items are derived from
+ * `useQueries`. Accumulating the items themselves in state (via an effect on data
+ * arrival) would mean holding a second copy of the cache that diverges from it on
+ * any refetch, and exactly such an effect produces the "data → state →
+ * render → data" loop.
  */
 function CatalogLevel({
   dataSourceId,
@@ -183,7 +183,7 @@ function CatalogLevel({
   readonly onPick: (item: SourceCatalogItem) => void;
   readonly onClearSearch: () => void;
 }): JSX.Element {
-  // Порожній рядок — перша сторінка; далі курсори з відповідей сервера.
+  // An empty string is the first page; then cursors from server responses.
   const [cursors, setCursors] = useState<readonly string[]>(['']);
 
   const pages = useQueries({
@@ -208,12 +208,12 @@ function CatalogLevel({
   };
 
   /*
-   * ⛔ Стан «джерело не відповідає» — ПЕРШИЙ, і він не є помилкою форми.
-   * `503`/`502` кажуть, що мовчить чужа система; під полем шляху таке
-   * повідомлення читалося б як «ти ввела не те», а виправити його в полі
-   * неможливо. Тому окремий блок із причиною і «повторити», а решта
-   * інтерфейсу — пошук, форма мапінгу, ручне введення шляху — лишається
-   * робочою (`ФВ-14.24`: тупикових екранів не буває).
+   * ⛔ The "source is not responding" state comes FIRST, and it is not a form error.
+   * `503`/`502` say that the foreign system is silent; under the path field such a
+   * message would read as "you entered the wrong thing", and it cannot be fixed in the field.
+   * So there is a separate block with the reason and "retry", while the rest of the
+   * interface (search, the mapping form, manual path entry) stays
+   * working (`ФВ-14.24`: there are no dead-end screens).
    */
   if (failure !== null && isSourceOutage(failure)) {
     const shown = problemText(failure);
@@ -227,8 +227,8 @@ function CatalogLevel({
         <Stack gap="xs" align="flex-start">
           <Text size="sm">{t('mapping.catalogUnavailableHint')}</Text>
 
-          {/* Причину називає сервер: лише вона знає, це межа очікування чи
-              джерело лежить (`catalogTimeout` / `catalogUnavailable`). */}
+          {/* The reason is named by the server: only it knows whether this is a timeout or
+              the source is down (`catalogTimeout` / `catalogUnavailable`). */}
           {shown.detail !== null && <Text size="sm">{shown.detail}</Text>}
 
           <Button variant="default" onClick={retry}>
@@ -239,17 +239,17 @@ function CatalogLevel({
     );
   }
 
-  // Решта відмов (403, 404, 422, збій мережі) — звичайний збій запиту з кодом
-  // і кореляцією: їх виправляють не повторенням, а зверненням у підтримку.
+  // The remaining failures (403, 404, 422, network failure) are an ordinary request failure with a code
+  // and correlation: they are fixed not by retrying but by contacting support.
   if (failure !== null) return <ErrorAlert error={failure} onRetry={retry} />;
 
   if (pages.some((page) => page.isPending)) return <Loader size="sm" />;
 
   /*
-   * ⛔ `L10`: три різні порожнечі — три різні відповіді. «Фільтр нічого не
-   * знайшов» дає дію (зняти фільтр), «джерело нічого не повернуло» пояснює,
-   * де шукати причину, а «немає прав» сюди не доходить узагалі: без
-   * `Integration.Manage` немає й кнопки, що відкриває це вікно.
+   * ⛔ `L10`: three different empty states, three different answers. "The filter found
+   * nothing" gives an action (clear the filter), "the source returned nothing" explains
+   * where to look for the cause, and "no permission" never gets here at all: without
+   * `Integration.Manage` there is no button that opens this window.
    */
   if (items.length === 0) {
     return search.length === 0 ? (
@@ -275,8 +275,8 @@ function CatalogLevel({
 
   return (
     <Stack gap="xs" data-catalog-level={path ?? ''}>
-      {/* PI-FLOW-A: атрибут шаблону, вʼюха й шаблон подій полем мапінгу не бувають — лише шаблон (розгорнути),
-          елемент (розгорнути) і атрибут (обрати). */}
+      {/* PI-FLOW-A: a template attribute, a view and an event template are never a mapping field: only a template (expand),
+          an element (expand) and an attribute (select). */}
       {items.filter(isTruncatedMarker).map((marker) => (
         <Text key="truncated" size="xs" c="dimmed" data-catalog-truncated="">
           {t('piflow.truncated', { count: marker.displayName ?? '' })}
@@ -308,12 +308,12 @@ function CatalogLevel({
 }
 
 /**
- * Рядок каталогу: елемент, який розгортається, або атрибут, який завершує вибір.
+ * Catalogue row: an element that expands, or an attribute that completes the selection.
  *
- * ⚠ Атрибут — кінцевий вузол за визначенням контракту (`kind: "Attribute"`), і
- * саме він має одиницю. `unitSymbol` показується тут, а не в одній колонці
- * «тип»: одиниця джерела — це те, за чим на межі інтеграції ловлять мовчазну
- * зміну (`ECR-INT-0422`), і побачити її треба ДО того, як мапінг заведено.
+ * ⚠ An attribute is a leaf node by the contract definition (`kind: "Attribute"`), and
+ * it is the one that has a unit. `unitSymbol` is shown here, not in a single "type"
+ * column: the source unit is what a silent change is caught by at the integration
+ * boundary (`ECR-INT-0422`), and it has to be visible BEFORE the mapping is created.
  */
 function CatalogRow({
   dataSourceId,
@@ -334,7 +334,7 @@ function CatalogRow({
   if (isAttribute(item)) {
     return (
       <Group gap="xs" wrap="nowrap" data-catalog-attribute={item.path ?? item.code}>
-        {/* Кнопка, а не клац по рядку: з клавіатури рядок недосяжний. */}
+        {/* A button, not a click on the row: the row is unreachable from the keyboard. */}
         <Anchor component="button" type="button" size="sm" onClick={() => onPick(item)}>
           {label}
         </Anchor>
@@ -343,7 +343,7 @@ function CatalogRow({
           {t('mapping.catalogAttribute')}
         </Badge>
 
-        {/* `D15-06`: одиниці немає — немає й порожнього рядка. */}
+        {/* `D15-06`: no unit means no empty line either. */}
         {item.unitSymbol !== null && item.unitSymbol.length > 0 && (
           <Text size="xs" c="dimmed">
             {item.unitSymbol}
@@ -360,10 +360,10 @@ function CatalogRow({
   }
 
   /*
-   * ⛔ Дочірні читаються ЛИШЕ при розгортанні і ЛИШЕ зі шляхом цього вузла.
-   * Без `path` сервер віддає корені (`BrowseSourceCatalogHandler`), тобто
-   * розгорнутий вузол показав би сам себе разом із сусідами — і це виглядало б
-   * не як дефект клієнта, а як дивна ієрархія в джерелі.
+   * ⛔ Children are read ONLY on expansion and ONLY with this node's path.
+   * Without `path` the server returns the roots (`BrowseSourceCatalogHandler`), i.e. an
+   * expanded node would show itself together with its neighbours, and that would look
+   * not like a client defect but like a strange hierarchy in the source.
    */
   const canExpand = isNavigable(item);
 
@@ -402,7 +402,7 @@ function CatalogRow({
   );
 }
 
-/** Чи може позиція бути на шляху до поля мапінгу (PI-FLOW-A, `D-597`). */
+/** Whether the item can be on the path to a mapping field (PI-FLOW-A, `D-597`). */
 function isMappable(item: SourceCatalogItem): boolean {
   if (isTruncatedMarker(item)) return false;
   const kind = catalogKind(item);

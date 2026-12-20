@@ -3,9 +3,9 @@ import type { components } from '@/api/schema';
 import { expandCompactTarget, fetchSubmissionTarget } from '../api';
 
 /**
- * ✎ perf-doc93: компактна відповідь `submission-targets/compact` (стан місяця раз на місяць) розгортається в ТУ САМУ
- * ціль, що віддав би сервер повною формою: колонки таблиць `monthTables`, у порядку `monthColumnCodes`, зі станом свого
- * місяця; колонки інших таблиць (без стану) і місяці без стану — лише в `monthColumnCodes`.
+ * ✎ perf-doc93: the compact answer `submission-targets/compact` (the month state once per month) is expanded into THE SAME
+ * target the server would return in full form: the columns of the `monthTables` tables, in the order of `monthColumnCodes`, with the state of their
+ * month; the columns of other tables (without state) and months without state - only in `monthColumnCodes`.
  */
 const apiFetchMock = vi.fn();
 

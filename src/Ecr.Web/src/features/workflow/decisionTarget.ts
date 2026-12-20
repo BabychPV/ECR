@@ -1,28 +1,28 @@
 import { useSyncExternalStore } from 'react';
 
 /**
- * ✎ D-6: ціль рішень над місяцем річного аркуша — спільна для рядка дій (`useSheetActions`) і сітки (заголовок
- * місячної колонки). Живуть вони в різних гілках дерева (сітка — лінивий чанк), тож зв'язок — маленьке сховище за
- * ключем `документ × аркуш`, а не пропи.
+ * ✎ D-6: the decision target above a month of a yearly sheet — shared by the action row (`useSheetActions`) and the grid (the heading
+ * of the monthly column). They live in different branches of the tree (the grid is a lazy chunk), so the link is a small store keyed
+ * by `document × sheet`, not props.
  *
- * - ВХІД (`picks`): місяць, який людина вибрала (▾ чи клік по позначці стану колонки). Рядок дій перевіряє його
- *   проти місяців, що справді чекають дії, — зайвий вибір ігнорується.
- * - ВИХІД (`view`): що опублікував рядок дій — для яких місяців колонку можна зробити ціллю (`eligible`) і які колонки
- *   є цілями зараз (`targets`: ціль «Approve/Reject» і ціль «Return for edits» — кожна зі своєю підсвіткою в заголовку).
+ * - INPUT (`picks`): the month the person chose (▾ or a click on the column state mark). The action row checks it
+ *   against the months that actually await action — an extra choice is ignored.
+ * - OUTPUT (`view`): what the action row published — for which months a column can be made a target (`eligible`) and which columns
+ *   are targets now (`targets`: the "Approve/Reject" target and the "Return for edits" target — each with its own highlight in the heading).
  *
- * ⚠ Модуль без залежностей від сітки й від `SheetActions`: його читають обидва, і цикл імпортів тут був би помилкою.
+ * ⚠ The module has no dependencies on the grid or on `SheetActions`: both read it, and an import cycle here would be a mistake.
  */
 
-/** Для якого рішення місяць доступний цій людині: `Submitted` — затвердити/відхилити, `Approved` — повернути. */
+/** For which decision a month is available to this person: `Submitted` — approve/reject, `Approved` — return. */
 export type DecisionKind = 'Submitted' | 'Approved';
 
-/** Опубліковане рядком дій. */
+/** Published by the action row. */
 export interface DecisionView {
-  /** Місяці, які цій людині можна зробити ціллю рішення. */
+  /** Months this person may make the target of a decision. */
   readonly eligible: ReadonlyMap<number, DecisionKind>;
   /**
-   * Місяці-цілі за видом рішення: `Submitted` — ціль Approve/Reject, `Approved` — ціль Return for edits; `null` — цілі
-   * цього виду немає. Обидві підсвічуються в заголовку колонки (кожна своїм виглядом) і дають позначці `aria-pressed`.
+   * Target months by decision kind: `Submitted` — the Approve/Reject target, `Approved` — the Return for edits target; `null` — there is no target
+   * of this kind. Both are highlighted in the column heading (each in its own way) and give the mark `aria-pressed`.
    */
   readonly targets: { readonly Submitted: number | null; readonly Approved: number | null };
 }
@@ -55,7 +55,7 @@ function changed(): void {
   listeners.forEach((listener) => listener());
 }
 
-/** Людина вибрала місяць (▾ чи позначка колонки): `Submitted` — ціль Approve/Reject, `Approved` — ціль Return for edits. */
+/** The person chose a month (▾ or the column mark): `Submitted` — the Approve/Reject target, `Approved` — the Return for edits target. */
 export function pickDecisionMonth(documentId: number, sheetDefId: number, periodKey: number, kind: DecisionKind): void {
   const entry = entryOf(keyOf(documentId, sheetDefId));
   const field = kind === 'Submitted' ? 'decide' : 'reopen';
@@ -65,12 +65,12 @@ export function pickDecisionMonth(documentId: number, sheetDefId: number, period
   changed();
 }
 
-/** Вибір людини для аркуша: `decide` / `reopen`. */
+/** The person's choice for a sheet: `decide` / `reopen`. */
 export function decisionPicks(documentId: number, sheetDefId: number): { readonly decide: number | null; readonly reopen: number | null } {
   return entries.get(keyOf(documentId, sheetDefId))?.picks ?? { decide: null, reopen: null };
 }
 
-/** Рядок дій публікує, які місяці доступні й який — ціль. Однаковий вигляд — без сповіщення (ефект не зациклюється). */
+/** The action row publishes which months are available and which is the target. An identical look — no notification (the effect does not loop). */
 export function publishDecisionView(documentId: number, sheetDefId: number, view: DecisionView): void {
   const entry = entryOf(keyOf(documentId, sheetDefId));
   const same =
@@ -84,7 +84,7 @@ export function publishDecisionView(documentId: number, sheetDefId: number, view
   changed();
 }
 
-/** Рядок дій зник (інший документ чи аркуш): вибір і вигляд забуваються. */
+/** The action row disappeared (another document or sheet): the choice and look are forgotten. */
 export function clearDecisionTarget(documentId: number, sheetDefId: number): void {
   if (entries.delete(keyOf(documentId, sheetDefId))) changed();
 }
@@ -95,19 +95,19 @@ function subscribe(listener: () => void): () => void {
   return () => listeners.delete(listener);
 }
 
-/** Знімок для `useSyncExternalStore`: версія змінюється на кожну зміну сховища. */
+/** Snapshot for `useSyncExternalStore`: the version changes on every store change. */
 function snapshot(): number {
   return version;
 }
 
-/** Вибір людини; перерахунок — на зміну сховища. */
+/** The person's choice; recalculation — on a store change. */
 export function useDecisionPicks(documentId: number, sheetDefId: number): { readonly decide: number | null; readonly reopen: number | null } {
   useSyncExternalStore(subscribe, snapshot, snapshot);
 
   return decisionPicks(documentId, sheetDefId);
 }
 
-/** Опублікований вигляд цілі для сітки. */
+/** The published look of the target for the grid. */
 export function useDecisionView(documentId: number, sheetDefId: number | undefined): DecisionView {
   useSyncExternalStore(subscribe, snapshot, snapshot);
 
