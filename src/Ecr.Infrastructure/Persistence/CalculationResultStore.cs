@@ -565,17 +565,45 @@ public sealed partial class CalculationResultStore(
         // meanwhile - document deletion removes the rows it can see and only the document's own runs, so rows this run wrote
         // after it would become current numbers of a document that no longer exists. They go in the same transaction as the
         // switch. Seek on IX_CalculationResult_Run (PeriodKey, CalculationRunId); rows are written to `PeriodKey ?? 0`.
+        //
+        // Race (L review): under RCSI a plain NOT EXISTS sees the COMMITTED document while a deletion transaction is still
+        // open, so a run switching between that deletion's result delete and its commit kept the rows it wrote meanwhile.
+        // Hence the document rows are locked first (UPDLOCK, HOLDLOCK - the deletion holds UPDLOCK on its document from
+        // its start, DocumentDeletionStore.DeleteAsync), and only then are result rows touched: a statement that U-locks a
+        // result row and then waits for the document would deadlock with the deletion's own result DELETE. Documents are
+        // locked in Id order (OPENJSON keeps array order, LOOP JOIN + FORCE ORDER) so two project switches never cross.
         if (run.DocumentId is null && run.ProjectId is not null)
         {
             var key = run.PeriodKey ?? 0;
-            await db.Database.ExecuteSqlAsync(
-                    $"""
-                     DELETE cr FROM calc.CalculationResult AS cr
-                      WHERE cr.PeriodKey = {key} AND cr.CalculationRunId = {calculationRunId} AND cr.DocumentId IS NOT NULL
-                        AND NOT EXISTS (SELECT 1 FROM doc.Document AS d WHERE d.Id = cr.DocumentId)
-                     """,
-                    ct)
+            var documentIds = await db.CalculationResults.AsNoTracking()
+                .Where(r => r.PeriodKey == key && r.CalculationRunId == calculationRunId && r.DocumentId != null)
+                .Select(r => r.DocumentId!.Value)
+                .Distinct()
+                .ToListAsync(ct)
                 .ConfigureAwait(false);
+            if (documentIds.Count > 0)
+            {
+                documentIds.Sort();
+                var ids = System.Text.Json.JsonSerializer.Serialize(documentIds);
+                await db.Database.ExecuteSqlAsync(
+                        $"""
+                         DECLARE @locked int;
+                         SELECT @locked = COUNT(d.Id)
+                           FROM OPENJSON({ids}) WITH (Id bigint '$') AS j
+                           INNER LOOP JOIN doc.Document AS d WITH (UPDLOCK, HOLDLOCK, ROWLOCK) ON d.Id = j.Id
+                         OPTION (FORCE ORDER);
+                         """,
+                        ct)
+                    .ConfigureAwait(false);
+                await db.Database.ExecuteSqlAsync(
+                        $"""
+                         DELETE cr FROM calc.CalculationResult AS cr
+                          WHERE cr.PeriodKey = {key} AND cr.CalculationRunId = {calculationRunId} AND cr.DocumentId IS NOT NULL
+                            AND NOT EXISTS (SELECT 1 FROM doc.Document AS d WITH (UPDLOCK, HOLDLOCK) WHERE d.Id = cr.DocumentId)
+                         """,
+                        ct)
+                    .ConfigureAwait(false);
+            }
         }
 
         run.Complete(CalculationRun.CurrentStatus, clock.UtcNow, modulesProfileJson, errorMessage: null);
