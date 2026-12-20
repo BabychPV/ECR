@@ -1,54 +1,54 @@
 /**
- * Модель загального редактора дерева (NAE plan N1/N2, макет «NAE structure»).
+ * Model of the general tree editor (NAE plan N1/N2, mockup "NAE structure").
  *
- * ⚠ Чисті функції без React і без мережі: компонент (`TreeEditor`) лише малює те, що тут пораховано, а правила
- * (видимі рядки, пошук, куди можна перенести, які рівні дозволені дитині) перевіряються без DOM.
+ * ⚠ Pure functions without React and without network: the component (`TreeEditor`) only draws what is computed here, and the rules
+ * (visible rows, search, where a node can be moved, which levels are allowed for a child) are verified without DOM.
  *
- * ⛔ Тип вузла НЕ залежить від серверного DTO: з'єднання з контрактом - тонкий адаптер
- * (`features/registries/tree`), тому редактор можна використати для будь-якого ієрархічного довідника.
+ * ⛔ The node type does NOT depend on the server DTO: the connection to the contract is a thin adapter
+ * (`features/registries/tree`), so the editor can be used for any hierarchical reference.
  */
 
 export type TreeNodeId = number | string;
 
-/** Вузол дерева в плаский список; дерево збирається за `parentId`. */
+/** Tree node in a flat list; the tree is assembled by `parentId`. */
 export interface TreeNode {
   readonly id: TreeNodeId;
-  /** `null` - корінь. Батько, якого немає у списку (відфільтрований), вважається відсутнім: вузол стає коренем. */
+  /** `null` - root. A parent that is not in the list (filtered out) is considered absent: the node becomes a root. */
   readonly parentId: TreeNodeId | null;
-  /** Назва мовою читача. */
+  /** Name in the reader's language. */
   readonly label: string;
-  /** Код вузла (моноширинно поруч із назвою). */
+  /** Node code (monospaced next to the name). */
   readonly code?: string | undefined;
-  /** Код рівня; `null`/відсутній - рівня ще немає (тоді правила рівнів не перевіряються). */
+  /** Level code; `null`/absent - no level yet (then level rules are not checked). */
   readonly levelCode?: string | null | undefined;
-  /** Позиція серед сусідів. */
+  /** Position among siblings. */
   readonly ordinal: number;
-  /** Вузол виведено з ужитку (м'яко): показується приглушеним і з текстовою позначкою. */
+  /** Node retired (softly): shown muted and with a text label. */
   readonly retired?: boolean | undefined;
-  /** Скільки прямих живих дітей у джерелі (може бути більше, ніж у списку, коли йде пошук). */
+  /** How many direct live children exist in the source (may be more than in the list when searching). */
   readonly childCount?: number | undefined;
-  /** Сам вузол збігається з пошуком (предки збігів лишаються без позначки). */
+  /** The node itself matches the search (ancestors of matches stay unmarked). */
   readonly isMatch?: boolean | undefined;
 }
 
-/** Рівень ієрархії. */
+/** Hierarchy level. */
 export interface TreeLevel {
   readonly code: string;
-  /** 1 - найвищий. */
+  /** 1 - topmost. */
   readonly ordinal: number;
   readonly name: string;
-  /** Вузол може пропустити цей рівень. */
+  /** The node may skip this level. */
   readonly isOptional: boolean;
-  /** Вузол цього рівня може стояти прямо під вузлом того самого рівня (НАЕ: майданчик у майданчику). */
+  /** A node of this level may stand directly under a node of the same level (NAE: site within site). */
   readonly allowsSelfNesting?: boolean | undefined;
 }
 
-/** Рядок видимого (розгорнутого) дерева. */
+/** Row of the visible (expanded) tree. */
 export interface TreeRow {
   readonly node: TreeNode;
-  /** 1-based глибина (aria-level). */
+  /** 1-based depth (aria-level). */
   readonly level: number;
-  /** 1-based позиція серед сусідів (aria-posinset). */
+  /** 1-based position among siblings (aria-posinset). */
   readonly posInSet: number;
   readonly setSize: number;
   readonly hasChildren: boolean;
@@ -57,39 +57,39 @@ export interface TreeRow {
 
 export interface TreeIndex {
   readonly byId: ReadonlyMap<TreeNodeId, TreeNode>;
-  /** Діти за батьком (`null` - корені), у порядку `ordinal`, далі за порядком входу. */
+  /** Children by parent (`null` - roots), in `ordinal` order, then in insertion order. */
   readonly children: ReadonlyMap<TreeNodeId | null, readonly TreeNode[]>;
 }
 
-/** Будує індекс; O(n log n) через сортування сусідів. */
+/** Builds the index; O(n log n) due to sorting siblings. */
 export function buildTreeIndex(nodes: readonly TreeNode[]): TreeIndex {
   const byId = new Map<TreeNodeId, TreeNode>();
   for (const node of nodes) byId.set(node.id, node);
 
   const children = new Map<TreeNodeId | null, TreeNode[]>();
   for (const node of nodes) {
-    // ⚠ Батько поза списком (або вузол сам собі батько) - корінь: пошук повертає предків, але перестраховка дешева.
+    // ⚠ Parent outside the list (or node being its own parent) - root: search returns ancestors, but the safeguard is cheap.
     const parent = node.parentId !== null && node.parentId !== node.id && byId.has(node.parentId) ? node.parentId : null;
     const siblings = children.get(parent);
     if (siblings === undefined) children.set(parent, [node]);
     else siblings.push(node);
   }
 
-  // Array.prototype.sort стабільний: однакові `ordinal` лишаються в порядку джерела (сервер вже дає (parent, ordinal, code)).
+  // Array.prototype.sort is stable: equal `ordinal` values stay in source order (the server already gives (parent, ordinal, code)).
   for (const siblings of children.values()) siblings.sort((a, b) => a.ordinal - b.ordinal);
 
   return { byId, children };
 }
 
-/** Корені дерева. */
+/** Tree roots. */
 export function rootsOf(index: TreeIndex): readonly TreeNode[] {
   return index.children.get(null) ?? [];
 }
 
-/** Рядки видимого дерева в порядку обходу вглиб. `expandAll` - пошук: усе розгорнуто. */
+/** Rows of the visible tree in depth-first order. `expandAll` - search: everything expanded. */
 export function visibleRows(index: TreeIndex, expanded: ReadonlySet<TreeNodeId>, expandAll: boolean): TreeRow[] {
   const rows: TreeRow[] = [];
-  // Ітеративний обхід: дерево може бути глибоким, а рекурсія - не потрібна.
+  // Iterative traversal: the tree may be deep, and recursion is not needed.
   const stack: { siblings: readonly TreeNode[]; at: number; level: number }[] = [
     { siblings: rootsOf(index), at: 0, level: 1 },
   ];
@@ -121,7 +121,7 @@ export function visibleRows(index: TreeIndex, expanded: ReadonlySet<TreeNodeId>,
   return rows;
 }
 
-/** Предки вузла від кореня до батька (без самого вузла). */
+/** Ancestors of the node from root to parent (without the node itself). */
 export function ancestorsOf(index: TreeIndex, id: TreeNodeId): TreeNode[] {
   const chain: TreeNode[] = [];
   const seen = new Set<TreeNodeId>([id]);
@@ -137,7 +137,7 @@ export function ancestorsOf(index: TreeIndex, id: TreeNodeId): TreeNode[] {
   return chain;
 }
 
-/** Усі нащадки вузла (без нього). */
+/** All descendants of the node (without it). */
 export function descendantIds(index: TreeIndex, id: TreeNodeId): Set<TreeNodeId> {
   const out = new Set<TreeNodeId>();
   const stack: TreeNodeId[] = [id];
@@ -157,7 +157,7 @@ export function descendantIds(index: TreeIndex, id: TreeNodeId): Set<TreeNodeId>
 
 const PathSeparator = ' › ';
 
-/** Шлях «Регіон › Зона › Майданчик» разом із самим вузлом. */
+/** Path "Region › Zone › Site" including the node itself. */
 export function pathLabel(index: TreeIndex, id: TreeNodeId): string {
   const node = index.byId.get(id);
   if (node === undefined) return '';
@@ -165,13 +165,13 @@ export function pathLabel(index: TreeIndex, id: TreeNodeId): string {
   return [...ancestorsOf(index, id), node].map((item) => item.label).join(PathSeparator);
 }
 
-/** Розбиття тексту за збігом (без урахування регістру) для підсвічування. */
+/** Splitting text by match (case-insensitive) for highlighting. */
 export function splitMatch(text: string, query: string): readonly { readonly text: string; readonly match: boolean }[] {
   const needle = query.trim().toLocaleLowerCase();
   if (needle === '' || text === '') return [{ text, match: false }];
 
   const haystack = text.toLocaleLowerCase();
-  // ⚠ toLocaleLowerCase може змінити довжину (напр. 'İ'): тоді позиції не збігаються - підсвітку пропускаємо, текст цілий.
+  // ⚠ toLocaleLowerCase may change length (e.g. 'İ'): then positions do not match - highlighting is skipped, text stays whole.
   if (haystack.length !== text.length) return [{ text, match: false }];
 
   const parts: { text: string; match: boolean }[] = [];
@@ -188,7 +188,7 @@ export function splitMatch(text: string, query: string): readonly { readonly tex
   return parts.length === 0 ? [{ text, match: false }] : parts;
 }
 
-/* ───────────────────────────── правила рівнів ───────────────────────────── */
+/* ───────────────────────────── level rules ───────────────────────────── */
 
 function ordinalOf(levels: readonly TreeLevel[], code: string | null | undefined): number | null {
   if (code === null || code === undefined) return null;
@@ -197,9 +197,9 @@ function ordinalOf(levels: readonly TreeLevel[], code: string | null | undefined
 }
 
 /**
- * Чи можна вузлу рівня `nodeLevel` стояти під батьком рівня `parentLevel` (`null` - корінь).
- * Вузол стоїть лише глибше за батька; пропущені рівні мають бути необов'язковими.
- * Невідомий рівень (немає в переліку) не блокує: остаточне слово за сервером (422).
+ * Whether a node of level `nodeLevel` may stand under a parent of level `parentLevel` (`null` - root).
+ * A node stands only deeper than its parent; skipped levels must be optional.
+ * An unknown level (not in the list) does not block: the server has the final say (422).
  */
 export function canPlace(
   levels: readonly TreeLevel[],
@@ -217,7 +217,7 @@ export function canPlace(
   return levels.filter((level) => level.ordinal > parent && level.ordinal < node).every((level) => level.isOptional);
 }
 
-/** Рівні, на яких можна додати дитину до батька (`null` - корінь): найближчі, до першого обов'язкового включно. */
+/** Levels at which a child can be added to a parent (`null` - root): the nearest ones, up to and including the first mandatory one. */
 export function childLevelsFor(levels: readonly TreeLevel[], parentLevel: string | null | undefined): TreeLevel[] {
   const parent = parentLevel === null || parentLevel === undefined ? 0 : ordinalOf(levels, parentLevel);
   if (parent === null) return [];
@@ -229,7 +229,7 @@ export function childLevelsFor(levels: readonly TreeLevel[], parentLevel: string
     if (!level.isOptional) break;
   }
 
-  // Вкладення рівня в себе - останнім у переліку: головна («наступна») дія лишається першою.
+  // Nesting a level into itself goes last in the list: the main ("next") action stays first.
   const own = levels.find((level) => level.ordinal === parent);
   if (own !== undefined && own.allowsSelfNesting === true) out.push(own);
 
@@ -242,16 +242,16 @@ export interface MoveTarget {
 }
 
 export interface MoveTargets {
-  /** Чи можна зробити вузол коренем. */
+  /** Whether a node can be made a root. */
   readonly rootAllowed: boolean;
   readonly items: readonly MoveTarget[];
-  /** Скільки місць підійшло загалом (items обрізано до `limit`). */
+  /** How many places matched in total (items truncated to `limit`). */
   readonly total: number;
 }
 
 /**
- * Куди можна перенести вузол: не він сам, не його нащадки, не вже віднятий (виведений) батько,
- * і рівень дозволяє (`canPlace`). Пошук - за кодом і назвою вузла-батька.
+ * Where a node can be moved: not itself, not its descendants, not an already subtracted (retired) parent,
+ * and the level allows it (`canPlace`). Search - by code and name of the parent node.
  */
 export function moveTargets(
   index: TreeIndex,
@@ -280,7 +280,7 @@ export function moveTargets(
   };
 }
 
-/* ───────────────────────────── клавіатура ───────────────────────────── */
+/* ───────────────────────────── keyboard ───────────────────────────── */
 
 export interface TreeKeyInput {
   readonly key: string;
@@ -309,14 +309,14 @@ export type TreeKeyAction =
 
 const None: TreeKeyAction = { type: 'none' };
 
-/** Чи це символ для пошуку набором (typeahead). */
+/** Whether this is a character for type-ahead search. */
 export function isTypeaheadKey(input: TreeKeyInput): boolean {
   return input.key.length === 1 && input.key !== ' ' && input.altKey !== true && input.ctrlKey !== true && input.metaKey !== true;
 }
 
 /**
- * Перший видимий рядок після `from`, назва якого починається з набраного (циклічно).
- * Один і той самий символ, натиснутий поспіль, перебирає рядки з цією літерою.
+ * First visible row after `from` whose name starts with the typed text (cyclically).
+ * The same character pressed repeatedly cycles through rows with that letter.
  */
 export function typeaheadTarget(rows: readonly TreeRow[], from: number, buffer: string): TreeRow | undefined {
   const needle = buffer.toLocaleLowerCase();
@@ -334,11 +334,11 @@ export function typeaheadTarget(rows: readonly TreeRow[], from: number, buffer: 
 }
 
 /**
- * Клавіша → дія (патерн WAI-ARIA tree + керування вузлом).
+ * Key → action (WAI-ARIA tree pattern + node management).
  *
- * ↑/↓/Home/End - рух; → розгортає або йде до першої дитини; ← згортає або йде до батька;
- * Enter/Space - вибір; Delete - вивести з ужитку; Alt+M - «Перенести до…»; Insert - додати дитину;
- * Alt+↑/Alt+↓ - порядок серед сусідів. `canEdit=false` вимикає лише зміни.
+ * ↑/↓/Home/End - movement; → expands or goes to the first child; ← collapses or goes to the parent;
+ * Enter/Space - select; Delete - retire; Alt+M - "Move to..."; Insert - add a child;
+ * Alt+↑/Alt+↓ - order among siblings. `canEdit=false` disables only changes.
  */
 export function resolveTreeKey(
   rows: readonly TreeRow[],
@@ -365,7 +365,7 @@ export function resolveTreeKey(
       const delta = input.key === 'ArrowUp' ? -1 : 1;
       const target = position + delta;
       if (position < 0 || target < 0 || target >= siblings.length) return None;
-      // Перед ким стати: вгору - перед сусідом, що вище; вниз - перед сусідом, що йде за наступним (або в кінець).
+      // Before whom to stand: up - before the sibling above; down - before the sibling that follows the next one (or at the end).
       const beforeId = delta < 0 ? (siblings[target]?.id ?? null) : (siblings[target + 1]?.id ?? null);
 
       return { type: 'reorder', id: row.node.id, parentId: parent, beforeId, position: target + 1, total: siblings.length };

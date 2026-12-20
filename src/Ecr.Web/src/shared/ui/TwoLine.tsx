@@ -2,34 +2,34 @@ import type { JSX, ReactNode } from 'react';
 import { Box, Text } from '@mantine/core';
 
 /**
- * Два рядки в одній комірці: людський підпис і код під ним
- * (`KIT.md` §6.4 `twoLine`, крок `UI-04` директиви №15).
+ * Two lines in one cell: a human-readable label and the code beneath it
+ * (`KIT.md` §6.4 `twoLine`, step `UI-04` of directive No. 15).
  *
- * ⚠ Навіщо це окремий компонент, а не `<div>` із двох `<Text>`: правило
- * `KIT.md` §1.7 — «людські підписи замість кодів, код приглушено другим
- * рядком» — стосується кожної таблиці переліку, а таких екранів дванадцять.
- * Дванадцять власних `<div>` розійдуться на дванадцять різних розмірів
- * приглушеного тексту, і привести їх назад коштує дорожче, ніж завести одне
- * місце (та сама причина, що й у `ФВ-14.11` для кольору).
+ * ⚠ Why this is a separate component rather than a `<div>` with two `<Text>`: the rule
+ * `KIT.md` §1.7 — "human labels instead of codes, code muted on the second
+ * line" — applies to every list table, and there are twelve such screens.
+ * Twelve custom `<div>`s would drift into twelve different sizes of
+ * muted text, and bringing them back costs more than creating a single
+ * place (the same reason as in `FV-14.11` for color).
  */
 
 /**
- * Чи є в значенні що показувати (`D15-06`).
+ * Whether the value has anything to show (`D15-06`).
  *
- * ⛔ `D15-06` дослівно: «Елемент, для якого немає даних, **не малюється** (ні
- * заглушки, ні фейкового числа)». Тому порожнє значення — це не «—» і не
- * порожній вузол-привид: рядок просто відсутній у розмітці. Прочерк — це
- * теж заглушка, просто коротка: він займає місце, читається скрінрідером і
- * не відрізняється від «справді порожньо» у даних.
+ * ⛔ `D15-06` verbatim: "An element with no data **is not rendered** (no
+ * placeholder, no fake number)". So an empty value is not "—" and not
+ * an empty ghost node: the line is simply absent from the markup. A dash is
+ * also a placeholder, just a short one: it takes up space, is read by a screen reader, and
+ * is indistinguishable from "really empty" in the data.
  *
- * ⚠ `0` і `false` — це ДАНІ, а не порожнеча: `0 зауважень` — змістовна
- * відповідь. Порожнім вважається лише `null`, `undefined`, порожній або
- * пробільний рядок і порожній масив вузлів.
+ * ⚠ `0` and `false` are DATA, not emptiness: `0 remarks` is a meaningful
+ * answer. Only `null`, `undefined`, an empty or
+ * whitespace-only string, and an empty node array count as empty.
  *
- * ⚠ Предикат живе тут, а не в окремому файлі: `TwoLine` — примітив одного
- * рядка, а `KeyValue` складається саме з таких рядків і імпортує його
- * звідси. Заводити п'ятий файл під тризначну функцію картка `UI-04` не
- * передбачає.
+ * ⚠ The predicate lives here, not in a separate file: `TwoLine` is a single-line
+ * primitive, and `KeyValue` is composed of exactly such lines and imports it
+ * from here. Card `UI-04` does not provide for creating a fifth file for a three-character
+ * function.
  */
 export function hasContent(value: ReactNode): boolean {
   if (value === null || value === undefined || value === false) return false;
@@ -40,27 +40,27 @@ export function hasContent(value: ReactNode): boolean {
 }
 
 interface TwoLineProps {
-  /** Верхній рядок — людський підпис. */
+  /** Top line — the human-readable label. */
   readonly primary?: ReactNode;
 
-  /** Нижній рядок — код або уточнення, приглушено. */
+  /** Bottom line — code or clarification, muted. */
   readonly secondary?: ReactNode;
 
-  /** Моноширинний нижній рядок (код, адреса комірки). */
+  /** Monospaced bottom line (code, cell address). */
   readonly mono?: boolean | undefined;
 
-  /** Підказка при наведенні — зазвичай повний текст, що не вміщається. */
+  /** Hover hint — usually the full text that does not fit. */
   readonly title?: string | undefined;
 }
 
 /**
- * Підпис і код під ним.
+ * Label and the code beneath it.
  *
- * ⛔ Порожній рядок не малюється взагалі (`D15-06`, див. `hasContent`): якщо
- * коду немає — лишається сам підпис без порожнього місця під ним; якщо немає
- * нічого — компонент повертає `null`, а не порожній `<div>`. Порожній вузол
- * у таблиці не нейтральний: він розтягує рядок і залишає скрінрідерові
- * беззмістовну зупинку.
+ * ⛔ An empty line is not rendered at all (`D15-06`, see `hasContent`): if
+ * there is no code, only the label remains with no empty space under it; if there is
+ * nothing at all, the component returns `null`, not an empty `<div>`. An empty node
+ * in a table is not neutral: it stretches the row and leaves a screen reader
+ * a meaningless stop.
  */
 export function TwoLine({ primary, secondary, mono = false, title }: TwoLineProps): JSX.Element | null {
   const showPrimary = hasContent(primary);
