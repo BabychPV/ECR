@@ -801,7 +801,7 @@ public sealed partial class PiWebApiDataSource(
         };
     }
 
-    /// <summary>Quality in the source's terms.</summary>
+    /// <summary>Якість у термінах джерела.</summary>
     private static string Quality(JsonElement item)
     {
         var good = !item.TryGetProperty("Good", out var g) || g.ValueKind != JsonValueKind.False;

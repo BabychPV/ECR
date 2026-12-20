@@ -512,7 +512,7 @@ public sealed partial class PiSqlClientDataSource : ISourceObjectCatalog, IViewL
     /// Whether the catalog root takes views from ODBC metadata: yes when <see cref="CatalogViewsQueryKey"/> (of the source or the shared one) is not
     /// set; a set key goes first, as before integ-pi-source-wizard.
     /// </summary>
-    /// <param name="dataSourceCode">Source code.</param>
+    /// <param name="dataSourceCode">Код джерела.</param>
     internal bool ReadsViewsFromMetadata(string dataSourceCode)
         => ConfiguredQuery(settings, dataSourceCode, CatalogViewsQueryKey) is null;
 
