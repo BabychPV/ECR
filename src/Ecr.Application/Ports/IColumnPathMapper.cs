@@ -3,14 +3,14 @@
 namespace Ecr.Application.Ports;
 
 /// <summary>
-/// Translation of a <c>ColumnDefId</c> of one template version into the Id of the same column in another version — by the path
-/// "sheet code → table code → column code" (C1, template version clone and methodology keys).
+/// Переклад <c>ColumnDefId</c> однієї версії шаблону в Id тієї самої колонки в іншій версії — за шляхом
+/// «код аркуша → код таблиці → код колонки» (C1, клон версії шаблону і ключі методологій).
 /// </summary>
 /// <remarks>
-/// ⚠ Rules and mandatory inputs of a published methodology version are keyed by the <c>ColumnDefId</c> of the template version
-/// they were written in, while the methodology version itself is immutable and is chosen by TIME, not by template version. So the Ids in storage
-/// stay, and on READ they are translated to the columns of the document's version. Identity by codes is the same as in
-/// the project transfer between versions (<c>VersionMigrationPlanner</c>) and in the version clone.
+/// ⚠ Правила й обов'язкові входи опублікованої версії методології ключуються <c>ColumnDefId</c> тієї версії шаблону,
+/// у якій їх писали, а сама версія методології незмінна й обирається ЧАСОМ, а не версією шаблону. Тому Id у сховищі
+/// лишаються, а при ЧИТАННІ перекладаються на колонки версії документа. Ідентичність за кодами — та сама, що в
+/// перенесенні проєкту між версіями (<c>VersionMigrationPlanner</c>) і в клоні версії.
 /// </remarks>
 public interface IColumnPathMapper
 {
@@ -34,11 +34,11 @@ public interface IColumnPathMapper
         IReadOnlyCollection<int> tableDefIds, CancellationToken ct);
 
     /// <summary>
-    /// V-4: the "lineage" of columns — the Ids of THE SAME column (path "sheet → table → column") in all versions of its template
-    /// plus the sources of <c>cfg.ColumnRename</c> pairs that lead to any of them (transitively). For readers of the
-    /// <c>aud.CellChange</c> log, which after a project transfer stays on the Id of the old version (the log is immutable).
+    /// V-4: «родовід» колонок — Id ТІЄЇ САМОЇ колонки (шлях «аркуш → таблиця → колонка») в усіх версіях її шаблону
+    /// плюс джерела пар <c>cfg.ColumnRename</c>, що ведуть у будь-який із них (транзитивно). Для читачів журналу
+    /// <c>aud.CellChange</c>, який після переносу проєкту лишається на Id старої версії (журнал незмінний).
     /// </summary>
-    /// <param name="columnIds">Columns (usually — the visible columns of the document's current version).</param>
+    /// <param name="columnIds">Колонки (зазвичай — видимі колонки поточної версії документа).</param>
     /// <param name="documentId">
     /// ✎ B127: the document the lineage is read for — only renames applied by the transfer of ITS project are taken
     /// (plus stale global ones written before B127). <c>null</c> — all template pairs (without a document).
@@ -52,14 +52,14 @@ public interface IColumnPathMapper
         IReadOnlyCollection<int> columnIds, long? documentId, CancellationToken ct);
 
     /// <summary>
-    /// ✎ B102: the "lineage" of tables — the Ids of THE SAME table (path "sheet → table") in all versions of its template plus
-    /// tables from which <c>cfg.ColumnRename</c> pairs lead into the columns of any of them (a table rename during
-    /// transfer, transitively) — the same source as in <see cref="LineageAsync"/>. For the <c>aud.RowChange</c>
-    /// row log, which after a transfer stays on the <c>TableDefId</c> of the old version.
+    /// ✎ B102: «родовід» таблиць — Id ТІЄЇ САМОЇ таблиці (шлях «аркуш → таблиця») в усіх версіях її шаблону плюс
+    /// таблиці, з яких пари <c>cfg.ColumnRename</c> ведуть у колонки будь-якої з них (перейменування таблиці при
+    /// переносі, транзитивно) — те саме джерело, що й у <see cref="LineageAsync"/>. Для журналу рядків
+    /// <c>aud.RowChange</c>, який після переносу лишається на <c>TableDefId</c> старої версії.
     /// </summary>
-    /// <param name="tableIds">Tables (usually — the visible tables of a sheet of the document's current version).</param>
-    /// <param name="documentId">✎ B127: as in <see cref="LineageAsync"/> — only the renames of the document's project.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="tableIds">Таблиці (зазвичай — видимі таблиці аркуша поточної версії документа).</param>
+    /// <param name="documentId">✎ B127: як у <see cref="LineageAsync"/> — лише перейменування проєкту документа.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <returns>
     /// For each named table — a non-empty list that includes the table itself (an unknown Id — only itself).
     /// A table with the same code on ANOTHER sheet is not part of the lineage.

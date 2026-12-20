@@ -18,22 +18,22 @@ public interface ICalcSubjectViewGenerator
     /// <returns>View name if it exists; <c>null</c> — it does not.</returns>
     public Task<string?> ExistingViewAsync(int calcSubjectId, CancellationToken ct);
 
-    /// <summary>Counters of the stream's "Permit" step from <c>rpt.v_CalcSubjectRow</c>.</summary>
-    /// <param name="calcSubjectId">Stream.</param>
-    /// <param name="ct">Cancellation.</param>
-    /// <returns>A row per flag field (<c>null</c> — the rule did not match).</returns>
+    /// <summary>Лічильники кроку «Дозвіл» потоку з <c>rpt.v_CalcSubjectRow</c>.</summary>
+    /// <param name="calcSubjectId">Потік.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <returns>Рядок на поле-прапорець (<c>null</c> — правило не збіглося).</returns>
     public Task<IReadOnlyList<CalcSubjectPermitCount>> PermitCountsAsync(int calcSubjectId, CancellationToken ct);
 }
 
-/// <summary>Result of generating a stream view.</summary>
-/// <param name="CalcSubjectId">Stream; <c>null</c> — the view of a vanished stream was removed.</param>
-/// <param name="ViewName">View name (without schema).</param>
+/// <summary>Результат генерації вʼюхи потоку.</summary>
+/// <param name="CalcSubjectId">Потік; <c>null</c> — прибрана вʼюха зниклого потоку.</param>
+/// <param name="ViewName">Ім'я вʼюхи (без схеми).</param>
 /// <param name="Action">Created, Dropped, Warning, Failed.</param>
 /// <param name="Message">Reason for the warning or failure.</param>
 public sealed record CalcSubjectViewResult(int? CalcSubjectId, string ViewName, string Action, string? Message);
 
-/// <summary>Stream rows by the permit flag field.</summary>
-/// <param name="PermitFlagField">Flag field of the matched rule; <c>null</c> — no rule matched.</param>
-/// <param name="Matched">Rows matched with the permit.</param>
-/// <param name="Unknown">"Unknown permit" rows.</param>
+/// <summary>Рядки потоку за полем-прапорцем дозволу.</summary>
+/// <param name="PermitFlagField">Поле-прапорець правила, що збіглося; <c>null</c> — жодне правило не збіглося.</param>
+/// <param name="Matched">Рядків, зіставлених із дозволом.</param>
+/// <param name="Unknown">Рядків «Unknown permit».</param>
 public sealed record CalcSubjectPermitCount(string? PermitFlagField, int Matched, int Unknown);

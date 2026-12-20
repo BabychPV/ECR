@@ -27,23 +27,23 @@ public interface IDataLineageReader
     /// ✎ all1217-pi-data-flow: where a methodology gets its data — fields read by the version's script and who collects them (field mappings,
     /// event maps), plus methodology calculation streams that read a source entity.
     /// </summary>
-    /// <param name="methodologyId">Methodology.</param>
-    /// <param name="versionId">Version.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <param name="methodologyId">Методологія.</param>
+    /// <param name="versionId">Версія.</param>
+    /// <param name="ct">Скасування.</param>
     public Task<MethodologyInputSources> ReadMethodologyInputsAsync(int methodologyId, int versionId, CancellationToken ct);
 }
 
 /// <summary>Джерело даних.</summary>
 /// <param name="Id">Id <c>ext.DataSource</c>.</param>
-/// <param name="Code">Code.</param>
+/// <param name="Code">Код.</param>
 public sealed record CollectionSourceNode(int Id, string Code);
 
 /// <summary>Active collection entity.</summary>
 /// <param name="Id">Id <c>ext.SourceEntity</c>.</param>
-/// <param name="SourceId">Source.</param>
-/// <param name="Kind">Kind (<c>D-597</c>).</param>
-/// <param name="OwnerCode">Code of the owner entity (template) or <c>null</c>.</param>
-/// <param name="Code">Entity code.</param>
+/// <param name="SourceId">Джерело.</param>
+/// <param name="Kind">Вид (<c>D-597</c>).</param>
+/// <param name="OwnerCode">Код сутності-власника (шаблону) або <c>null</c>.</param>
+/// <param name="Code">Код сутності.</param>
 public sealed record CollectionEntityNode(int Id, int SourceId, SourceEntityKind Kind, string? OwnerCode, string Code);
 
 /// <summary>Where a collection entity writes.</summary>
@@ -56,14 +56,14 @@ public enum CollectTarget : byte
     Registry = 1,
 }
 
-/// <summary>One piece of evidence "the entity collects into a template / registry".</summary>
-/// <param name="EntityId">Entity.</param>
-/// <param name="Target">Target kind.</param>
-/// <param name="TargetId">Template / registry Id.</param>
-/// <param name="TargetCode">Target code (the node is added if the graph does not have it).</param>
-/// <param name="Evidence"><c>entityFieldMap</c>, <c>sourceEventMap</c> or <c>registrySync</c>.</param>
-/// <param name="EvidenceId">Id of the mapping / event map / entity.</param>
-/// <param name="Detail">What exactly: <c>table.column ← field</c>.</param>
+/// <summary>Одне свідчення «сутність збирає в шаблон / довідник».</summary>
+/// <param name="EntityId">Сутність.</param>
+/// <param name="Target">Вид цілі.</param>
+/// <param name="TargetId">Id шаблону / довідника.</param>
+/// <param name="TargetCode">Код цілі (вузол додається, якщо графа його не має).</param>
+/// <param name="Evidence"><c>entityFieldMap</c>, <c>sourceEventMap</c> або <c>registrySync</c>.</param>
+/// <param name="EvidenceId">Id мапінгу / мапи подій / сутності.</param>
+/// <param name="Detail">Що саме: <c>таблиця.колонка ← поле</c>.</param>
 public sealed record CollectLink(
     int EntityId, CollectTarget Target, int TargetId, string TargetCode, string Evidence, int EvidenceId, string? Detail);
 
@@ -76,28 +76,28 @@ public sealed record CollectionLinks(
     IReadOnlyList<CollectionEntityNode> Entities,
     IReadOnlyList<CollectLink> Links);
 
-/// <summary>Template table column address by codes (as in the report set description).</summary>
+/// <summary>Адреса колонки таблиці шаблону кодами (як у описі звітного набору).</summary>
 public sealed record LineageColumnAddress(string TemplateCode, string SheetCode, string TableCode, string ColumnCode);
 
-/// <summary>Who collects the column.</summary>
-/// <param name="SourceId">Source.</param>
-/// <param name="SourceCode">Source code.</param>
-/// <param name="EntityId">Entity.</param>
-/// <param name="EntityKind">Entity kind.</param>
-/// <param name="OwnerCode">Entity owner.</param>
-/// <param name="EntityCode">Entity code.</param>
-/// <param name="SourceField">Source field (attribute).</param>
+/// <summary>Хто збирає колонку.</summary>
+/// <param name="SourceId">Джерело.</param>
+/// <param name="SourceCode">Код джерела.</param>
+/// <param name="EntityId">Сутність.</param>
+/// <param name="EntityKind">Вид сутності.</param>
+/// <param name="OwnerCode">Власник сутності.</param>
+/// <param name="EntityCode">Код сутності.</param>
+/// <param name="SourceField">Поле (атрибут) джерела.</param>
 public sealed record LineageCollector(
     int SourceId, string SourceCode, int EntityId, SourceEntityKind EntityKind, string? OwnerCode, string EntityCode, string SourceField);
 
 /// <summary>Methodology input: a table field read by the script, and who collects it.</summary>
 public sealed record LineageInput(string FieldCode, IReadOnlyList<LineageCollector> CollectedBy);
 
-/// <summary>Methodology that writes into the column.</summary>
-/// <param name="Id">Methodology.</param>
-/// <param name="Code">Code.</param>
-/// <param name="OutputCode">Output bound to the column.</param>
-/// <param name="Inputs">Fields read by the script of published versions (<c>D-568</c>).</param>
+/// <summary>Методологія, що пише в колонку.</summary>
+/// <param name="Id">Методологія.</param>
+/// <param name="Code">Код.</param>
+/// <param name="OutputCode">Вихід, прив'язаний до колонки.</param>
+/// <param name="Inputs">Поля, які читає скрипт опублікованих версій (<c>D-568</c>).</param>
 public sealed record LineageMethodology(int Id, string Code, string OutputCode, IReadOnlyList<LineageInput> Inputs);
 
 /// <summary>Lineage of one column.</summary>
@@ -111,11 +111,11 @@ public sealed record LineageColumn(
     IReadOnlyList<LineageCollector> CollectedBy,
     IReadOnlyList<LineageMethodology> WrittenBy);
 
-/// <summary>Calculation stream that reads a source entity for a methodology.</summary>
-/// <param name="CalcSubjectId">Stream.</param>
-/// <param name="CalcSubjectCode">Stream code.</param>
-/// <param name="Source">Source entity; <c>null</c> — the stream reads with its own query.</param>
-/// <param name="SourceCode">Stream source code.</param>
+/// <summary>Потік розрахунку, що читає сутність джерела для методології.</summary>
+/// <param name="CalcSubjectId">Потік.</param>
+/// <param name="CalcSubjectCode">Код потоку.</param>
+/// <param name="Source">Сутність джерела; <c>null</c> — потік читає власним запитом.</param>
+/// <param name="SourceCode">Код джерела потоку.</param>
 public sealed record LineageStream(int CalcSubjectId, string CalcSubjectCode, LineageCollector? Source, string SourceCode);
 
 /// <summary>Where a methodology gets its data.</summary>

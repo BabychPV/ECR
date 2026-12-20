@@ -5,9 +5,9 @@ namespace Ecr.Application.Ports;
 /// <summary>Conditional formatting rules of a template version (<c>cfg.ConditionalFormatRule</c>, FR-2.6/2.7).</summary>
 public interface IConditionalFormatStore
 {
-    /// <summary>All rules of a version, in the order column → application order.</summary>
-    /// <param name="templateVersionId">Template version.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Усі правила версії, у порядку колонка → порядок застосування.</summary>
+    /// <param name="templateVersionId">Версія шаблону.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <param name="tableCode">
     /// L6: only the rules of this table and rules without a table (<c>TableCode IS NULL</c>); <c>null</c> — all. A table
     /// slice must not pull thousands of rules of other tables (<c>IX_CondFmt_Table</c>).

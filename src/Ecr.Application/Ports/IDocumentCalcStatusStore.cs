@@ -8,53 +8,53 @@ namespace Ecr.Application.Ports;
 /// </summary>
 public interface IDocumentCalcStatusStore
 {
-    /// <summary>Stale months of a document — the same predicate as the card (<c>StaleResultsByIdsQuery</c>), per month.</summary>
-    /// <param name="documentId">Document.</param>
-    /// <param name="projectId">Document project.</param>
-    /// <param name="periodKey">Query period.</param>
-    /// <param name="year">Year of the yearly layout: all months of the year with a current project run; <c>null</c> — only <paramref name="periodKey"/>.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <returns>Stale months ascending (UTC); empty — none are stale.</returns>
+    /// <summary>Застарілі місяці документа — той самий предикат, що картка (<c>StaleResultsByIdsQuery</c>), по місяцю.</summary>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="projectId">Проєкт документа.</param>
+    /// <param name="periodKey">Період запиту.</param>
+    /// <param name="year">Рік річної розкладки: усі місяці року з актуальним прогоном проєкту; <c>null</c> — лише <paramref name="periodKey"/>.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Застарілі місяці за зростанням (UTC); порожньо — застарілих немає.</returns>
     public Task<IReadOnlyList<StaleMonthFact>> StaleMonthsAsync(
         long documentId, int projectId, int periodKey, int? year, CancellationToken ct);
 
-    /// <summary>Document recalculations (<c>IRecalculationJob</c>) in the <c>Queued</c>/<c>Running</c> states.</summary>
-    /// <param name="documentId">Document.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Перерахунки документа (<c>IRecalculationJob</c>) у станах <c>Queued</c>/<c>Running</c>.</summary>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="ct">Токен скасування.</param>
     public Task<IReadOnlyList<ActiveRecalculationFact>> ActiveAsync(long documentId, CancellationToken ct);
 
-    /// <summary>End of the document's latest current run (its own or the project's) for periods.</summary>
-    /// <param name="documentId">Document.</param>
-    /// <param name="projectId">Document project.</param>
-    /// <param name="periodKeys">Periods.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Кінець останнього актуального прогону документа (власного чи проєктного) за періоди.</summary>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="projectId">Проєкт документа.</param>
+    /// <param name="periodKeys">Періоди.</param>
+    /// <param name="ct">Токен скасування.</param>
     public Task<DateTime?> CalculatedAtAsync(
         long documentId, int projectId, IReadOnlyCollection<int> periodKeys, CancellationToken ct);
 
-    /// <summary>Latest failed recalculation of the document, newer than <paramref name="sinceUtc"/>.</summary>
-    /// <param name="documentId">Document.</param>
-    /// <param name="sinceUtc">Lower bound (exclusive), UTC.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Останній провалений перерахунок документа, новіший за <paramref name="sinceUtc"/>.</summary>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="sinceUtc">Нижня межа (не включно), UTC.</param>
+    /// <param name="ct">Токен скасування.</param>
     public Task<RecalculationFailureFact?> LastFailureAsync(long documentId, DateTime sinceUtc, CancellationToken ct);
 }
 
-/// <summary>Stale month.</summary>
-/// <param name="PeriodKey">Month.</param>
-/// <param name="Since">Since when, UTC.</param>
+/// <summary>Застарілий місяць.</summary>
+/// <param name="PeriodKey">Місяць.</param>
+/// <param name="Since">Відколи, UTC.</param>
 public sealed record StaleMonthFact(int PeriodKey, DateTime? Since);
 
-/// <summary>Document recalculation job queued or running.</summary>
-/// <param name="JobId">Job.</param>
+/// <summary>Задача перерахунку документа в черзі чи в роботі.</summary>
+/// <param name="JobId">Задача.</param>
 /// <param name="State"><c>Queued</c>/<c>Running</c>.</param>
-/// <param name="Percent">Progress.</param>
-/// <param name="TargetKey">Queue target key in the database; <c>null</c> — Quartz (the target is in <paramref name="JobId"/>).</param>
-/// <param name="CreatedByUserId">Author; <c>null</c> — a system one.</param>
-/// <param name="CreatedByDisplayName">Author name.</param>
-/// <param name="QueuedAt">First enqueue.</param>
-/// <param name="StartedAt">Execution start; <c>null</c> — queued.</param>
-/// <param name="StepDone">Year chain: months done before this step.</param>
-/// <param name="StepTotal">Year chain: months in total.</param>
-/// <param name="CurrentPeriodKey">Month of the step (or period of the job).</param>
+/// <param name="Percent">Прогрес.</param>
+/// <param name="TargetKey">Ключ цілі черги в базі; <c>null</c> — Quartz (ціль — у <paramref name="JobId"/>).</param>
+/// <param name="CreatedByUserId">Автор; <c>null</c> — системна.</param>
+/// <param name="CreatedByDisplayName">Ім'я автора.</param>
+/// <param name="QueuedAt">Перша постановка.</param>
+/// <param name="StartedAt">Старт виконання; <c>null</c> — у черзі.</param>
+/// <param name="StepDone">Ланцюжок року: зроблені місяці до цього кроку.</param>
+/// <param name="StepTotal">Ланцюжок року: місяців разом.</param>
+/// <param name="CurrentPeriodKey">Місяць кроку (чи період задачі).</param>
 public sealed record ActiveRecalculationFact(
     string JobId,
     string State,
@@ -68,14 +68,14 @@ public sealed record ActiveRecalculationFact(
     int? StepTotal,
     int? CurrentPeriodKey);
 
-/// <summary>Failed recalculation.</summary>
-/// <param name="JobId">Job.</param>
-/// <param name="FailedAt">When.</param>
-/// <param name="ErrorCode">Catalog code.</param>
-/// <param name="CorrelationId">Correlation.</param>
-/// <param name="TargetKey">Target key; <c>null</c> — Quartz.</param>
-/// <param name="CreatedByUserId">Author; <c>null</c> — a system one.</param>
-/// <param name="PeriodKey">✎ b30: month of the step (or period of the job) from the payload; <c>null</c> — unknown (Quartz).</param>
+/// <summary>Провалений перерахунок.</summary>
+/// <param name="JobId">Задача.</param>
+/// <param name="FailedAt">Коли.</param>
+/// <param name="ErrorCode">Код каталогу.</param>
+/// <param name="CorrelationId">Кореляція.</param>
+/// <param name="TargetKey">Ключ цілі; <c>null</c> — Quartz.</param>
+/// <param name="CreatedByUserId">Автор; <c>null</c> — системна.</param>
+/// <param name="PeriodKey">✎ b30: місяць кроку (чи період задачі) з payload; <c>null</c> — невідомий (Quartz).</param>
 public sealed record RecalculationFailureFact(
     string JobId, DateTime FailedAt, string? ErrorCode, string? CorrelationId, string? TargetKey, int? CreatedByUserId,
     int? PeriodKey = null);

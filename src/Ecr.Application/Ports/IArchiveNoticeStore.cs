@@ -22,21 +22,21 @@ public sealed record ArchiveNotice(byte[] BlockersHash, DateTime SentAt);
 /// </remarks>
 public interface IArchiveNoticeStore
 {
-    /// <summary>Last mail of a kind for a project (under <c>UPDLOCK, HOLDLOCK</c>: two runs will not send two mails); <c>null</c> = none yet.</summary>
-    /// <param name="projectId">Project.</param>
-    /// <param name="kind">Kind.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <summary>Останній лист виду для проєкту (під <c>UPDLOCK, HOLDLOCK</c>: два прогони не надішлють двох листів); <c>null</c> — не було.</summary>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="kind">Вид.</param>
+    /// <param name="ct">Скасування.</param>
     public Task<ArchiveNotice?> FindAsync(int projectId, ArchiveNoticeKind kind, CancellationToken ct);
 
-    /// <summary>Remembers a sent mail (insert or replace).</summary>
-    /// <param name="projectId">Project.</param>
-    /// <param name="kind">Kind.</param>
-    /// <param name="notice">Fingerprint and moment.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <summary>Запам'ятовує надісланий лист (вставка або заміна).</summary>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="kind">Вид.</param>
+    /// <param name="notice">Відбиток і момент.</param>
+    /// <param name="ct">Скасування.</param>
     public Task SaveAsync(int projectId, ArchiveNoticeKind kind, ArchiveNotice notice, CancellationToken ct);
 
-    /// <summary>Forgets all mails of a project (project archived: the next unreadiness starts again from the first mail).</summary>
-    /// <param name="projectId">Project.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <summary>Забуває всі листи проєкту (проєкт заархівовано: наступна неготовність — знову з першого листа).</summary>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="ct">Скасування.</param>
     public Task ClearAsync(int projectId, CancellationToken ct);
 }

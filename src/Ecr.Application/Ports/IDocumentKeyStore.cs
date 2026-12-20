@@ -2,7 +2,7 @@ using Ecr.Domain.Entities.Documents;
 
 namespace Ecr.Application.Ports;
 
-/// <summary>Changing a document business key (FR-3.9, right <c>Document.ChangeKey</c>).</summary>
+/// <summary>Зміна бізнес-ключа документа (ФВ-3.9, право <c>Document.ChangeKey</c>).</summary>
 /// <remarks>
 /// A separate port for the same reason as <see cref="IDocumentDeletionStore"/>: <see cref="IDocumentStore"/>
 /// has about a dozen test fakes. Both methods are called
@@ -14,8 +14,8 @@ public interface IDocumentKeyStore
     public Task<Document?> FindForUpdateAsync(long documentId, CancellationToken ct);
 
     /// <summary>
-    /// Whether the key is taken by another project document. Reads under <c>UPDLOCK, HOLDLOCK</c>:
-    /// a parallel change to the same key waits for the end of the transaction.
+    /// Чи зайнятий ключ іншим документом проєкту. Читає під <c>UPDLOCK, HOLDLOCK</c>:
+    /// паралельна зміна на той самий ключ чекає кінця транзакції.
     /// </summary>
     public Task<bool> IsKeyTakenAsync(int projectId, string businessKey, long exceptDocumentId, CancellationToken ct);
 }

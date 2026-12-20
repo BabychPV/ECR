@@ -13,8 +13,8 @@ namespace Ecr.Application.Ports;
 /// </remarks>
 public interface ICampaignSummaryStore
 {
-    /// <summary>Projects of the period with stage counters, by project code.</summary>
-    /// <param name="periodKey">Campaign period.</param>
+    /// <summary>Проєкти періоду з лічильниками етапів, за кодом проєкту.</summary>
+    /// <param name="periodKey">Період кампанії.</param>
     /// <param name="limit">
     /// List ceiling. The store returns no more rows than this;
     /// <see cref="CampaignProjectPage.Total"/> stays the FULL
@@ -33,8 +33,8 @@ public interface ICampaignSummaryStore
     /// ✎ B144 (B75): a template version sheet without submission and approval (<c>WorkflowMode.None</c>, version — by period)
     /// is not submitted at all and is not "not submitted"; in the campaign overview (<see cref="ListAsync"/>) such a sheet is approved.
     /// </remarks>
-    /// <param name="projectId">Project.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="ct">Токен скасування.</param>
     public Task<IReadOnlyDictionary<int, int>> NotSubmittedSheetsByPeriodAsync(int projectId, CancellationToken ct);
 }
 
@@ -42,17 +42,17 @@ public interface ICampaignSummaryStore
 /// <param name="Total">How many projects have this period in total.</param>
 /// <param name="Projects">No more than <c>limit</c> rows, by project code.</param>
 /// <param name="Buckets">
-/// Aggregate over ALL projects of the period (without a ceiling), grouped by what
-/// the classification depends on — so that the totals are computed by the same
-/// <c>CampaignProgressRule</c>, not by a second copy of it in SQL.
+/// Агрегат по ВСІХ проєктах періоду (без стелі), згрупований за тим, від чого
+/// залежить класифікація, — щоб підсумки рахувалися тим самим
+/// <c>CampaignProgressRule</c>, а не другою його копією в SQL.
 /// </param>
 public sealed record CampaignProjectPage(
     int Total, IReadOnlyList<CampaignProjectFacts> Projects, IReadOnlyList<CampaignBucket> Buckets);
 
 /// <summary>
-/// Project row from the store: counters (as in <c>CampaignProjectSummary</c>),
-/// submission deadline <c>Period.ComputedGraceAt</c> (<c>null</c> — not computed) and
-/// the project's time zone — everything needed for classification.
+/// Рядок проєкту зі сховища: лічильники (як у <c>CampaignProjectSummary</c>),
+/// строк подання <c>Period.ComputedGraceAt</c> (<c>null</c> — не пораховано) і
+/// пояс проєкту — усе, що потрібно для класифікації.
 /// </summary>
 public sealed record CampaignProjectFacts(
     int ProjectId,

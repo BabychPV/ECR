@@ -11,10 +11,10 @@ public interface IArchiveTransferStore
     /// <param name="ct">Cancellation token.</param>
     public Task<IReadOnlyList<Project>> ListProjectsWithPeriodsAsync(CancellationToken ct);
 
-    /// <summary>Existing <c>pf_ByPeriodKey</c> boundaries in the range (inclusive) — the same source read by <c>PartitionCheckJob</c>.</summary>
-    /// <param name="fromKey">From.</param>
-    /// <param name="toKey">To (inclusive).</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Наявні межі <c>pf_ByPeriodKey</c> у діапазоні (включно) — те саме джерело, що читає <c>PartitionCheckJob</c>.</summary>
+    /// <param name="fromKey">Від.</param>
+    /// <param name="toKey">До (включно).</param>
+    /// <param name="ct">Токен скасування.</param>
     public Task<IReadOnlyList<int>> PartitionBoundsAsync(int fromKey, int toKey, CancellationToken ct);
 }
 
@@ -49,7 +49,7 @@ public enum ArchiveTransferMail
     /// <summary>✎ restore-tails: 03:45 — announced: at 04:00 the year restore from the archive starts, editing is paused.</summary>
     RestoreAnnounced = 7,
 
-    /// <summary>✎ restore-tails: restore postponed (jobs did not finish by 04:30); the request stays in the queue for the next night.</summary>
+    /// <summary>✎ restore-tails: повернення відкладено (задачі не завершились до 04:30); запит лишається в черзі на наступну ніч.</summary>
     RestoreDeferred = 8,
 
     /// <summary>
@@ -59,8 +59,8 @@ public enum ArchiveTransferMail
     UnarchivedWindowExtended = 9,
 
     /// <summary>
-    /// ✎ restore-retry: the nightly restore failed technically, but attempts remain — the request stays in the queue, the next night tries again
-    /// (attempt <c>{attempt}</c> of <c>{maxAttempts}</c>); sent to the requester and the project owner.
+    /// ✎ restore-retry: нічне повернення впало технічно, але спроби ще є — запит лишається в черзі, наступна ніч пробує знову
+    /// (спроба <c>{attempt}</c> з <c>{maxAttempts}</c>); тому, хто просив, і власнику проєкту.
     /// </summary>
     RestoreRetrying = 10,
 }

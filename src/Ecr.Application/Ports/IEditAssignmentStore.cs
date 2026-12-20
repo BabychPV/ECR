@@ -8,15 +8,15 @@ namespace Ecr.Application.Ports;
 /// Assignee's handover to the user in "My tasks" (<c>GET /me/edit-assignments</c>): only THEIR row,
 /// without the names of other assignees (R9).
 /// </summary>
-/// <param name="AssignmentId">Handover.</param>
-/// <param name="DocumentId">Document.</param>
-/// <param name="Slice">Handover slice.</param>
-/// <param name="Status">User's state as an assignee.</param>
-/// <param name="ReturnReason">Return reason (only for <c>Returned</c>).</param>
-/// <param name="Note">Owner's instruction.</param>
-/// <param name="DelegatedByUserId">Who handed over.</param>
-/// <param name="ExpiresAt">Validity deadline (UTC).</param>
-/// <param name="StatusChangedAt">When the state last changed (UTC).</param>
+/// <param name="AssignmentId">Передача.</param>
+/// <param name="DocumentId">Документ.</param>
+/// <param name="Slice">Зріз передачі.</param>
+/// <param name="Status">Стан користувача як виконавця.</param>
+/// <param name="ReturnReason">Причина повернення (лише для <c>Returned</c>).</param>
+/// <param name="Note">Інструкція власника.</param>
+/// <param name="DelegatedByUserId">Хто передав.</param>
+/// <param name="ExpiresAt">Термін дії (UTC).</param>
+/// <param name="StatusChangedAt">Коли стан змінювався востаннє (UTC).</param>
 public sealed record EditAssignmentTaskRow(
     long AssignmentId,
     long DocumentId,
@@ -28,9 +28,9 @@ public sealed record EditAssignmentTaskRow(
     DateTime? ExpiresAt,
     DateTime StatusChangedAt);
 
-/// <summary>Document handover facts for re-checking a write under a lock (EA-B).</summary>
-/// <param name="OwnerUserId">Document author.</param>
-/// <param name="Facts">Document handovers from the user's point of view.</param>
+/// <summary>Факти передач документа для повторної перевірки запису під блокуванням (EA-B).</summary>
+/// <param name="OwnerUserId">Автор документа.</param>
+/// <param name="Facts">Передачі документа з погляду користувача.</param>
 public sealed record EditAssignmentGateFacts(
     int OwnerUserId, IReadOnlyList<Ecr.Application.Security.EditAssignmentFact> Facts);
 
@@ -69,10 +69,10 @@ public interface IEditAssignmentStore
     /// this transaction to finish; withdrawals/"Filled" committed earlier are visible here.
     /// Called INSIDE a transaction.
     /// </summary>
-    /// <param name="documentId">Document.</param>
-    /// <param name="userId">Who writes.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <returns>Document author and facts; an empty list — no handovers.</returns>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="userId">Хто пише.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Автор документа й факти; порожній список — передач немає.</returns>
     public Task<EditAssignmentGateFacts> ReadFactsForGateAsync(long documentId, int userId, CancellationToken ct);
 
     /// <summary>Adds a new handover to the context (the write is <see cref="IUnitOfWork.SaveChangesAsync"/>).</summary>
@@ -82,13 +82,13 @@ public interface IEditAssignmentStore
     public void Remove(EditAssignment assignment);
 
     /// <summary>
-    /// "My tasks": the user's handovers as an assignee in the given states. Only their rows; handovers
-    /// of documents the user does not see are filtered out by the caller (<c>SeesDocumentsOf</c>).
+    /// «Мої задачі»: передачі користувача як виконавця у вказаних станах. Лише його рядки; передачі
+    /// документів, які користувач не бачить, відсіює викликач (<c>SeesDocumentsOf</c>).
     /// </summary>
-    /// <param name="userId">Assignee.</param>
-    /// <param name="statuses">Required states.</param>
-    /// <param name="documentId">Narrow to a document; <c>null</c> — all.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="userId">Виконавець.</param>
+    /// <param name="statuses">Потрібні стани.</param>
+    /// <param name="documentId">Звузити до документа; <c>null</c> — усі.</param>
+    /// <param name="ct">Токен скасування.</param>
     public Task<IReadOnlyList<EditAssignmentTaskRow>> ListTasksAsync(
         int userId,
         IReadOnlyCollection<EditAssignmentRecipientStatus> statuses,

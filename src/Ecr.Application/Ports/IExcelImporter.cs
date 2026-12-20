@@ -6,19 +6,19 @@ namespace Ecr.Application.Ports;
 public interface IExcelImporter
 {
     /// <summary>
-    /// Parses the file and builds a diff **without applying it**. Shows what will change,
-    /// what conflicts and what will be rejected by rights or the period state.
+    /// Розбирає файл і будує diff **без застосування**. Показує, що зміниться,
+    /// що конфліктує і що буде відхилено правами або станом періоду.
     /// </summary>
     public Task<ImportPreview> PreviewAsync(long documentId, Stream file, CancellationToken ct);
 
-    /// <summary>Applies a previously built diff after user confirmation.</summary>
-    /// <param name="documentId">Document.</param>
-    /// <param name="previewToken">Preview token.</param>
+    /// <summary>Застосовує раніше побудований diff після підтвердження користувачем.</summary>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="previewToken">Токен перегляду.</param>
     /// <param name="overwriteRows">
-    /// ✎ AN-114 (D-338). Rows for which the person knowingly overwrites others' edits
-    /// made after the workbook was exported; <c>null</c>/empty — AN-103 behaviour
-    /// (conflicting rows are not applied, the rest are). A row that was not
-    /// a "changed after export" conflict in this preview is a refusal
+    /// ✎ AN-114 (D-338). Рядки, для яких людина свідомо перезаписує чужі правки,
+    /// зроблені після експорту книги; <c>null</c>/порожньо — поведінка AN-103
+    /// (конфліктні рядки не застосовуються, решта — так). Рядок, що не був
+    /// конфліктом «змінено після експорту» в цьому перегляді, — відмова
     /// <c>ECR-IMP-0422</c> (<c>overwriteNotConflict</c>).
     /// </param>
     /// <param name="ct">Скасування.</param>
@@ -30,14 +30,14 @@ public interface IExcelImporter
     /// (directive No. 11, T10 #45).
     /// </summary>
     /// <remarks>
-    /// ⚠ Needed BEFORE the "synchronously or via the queue" decision: so as not to start
-    /// the application just to measure its own size, the handler asks THIS
-    /// beforehand, taking the already computed <c>ImportPlan</c> (the same one
-    /// saved at <see cref="PreviewAsync"/>), rather than recounting from the file.
+    /// ⚠ Потрібен ДО рішення «синхронно чи в чергу»: щоб не запускати
+    /// застосування заради виміру його ж розміру, обробник питає ЦЕ
+    /// напередодні, беручи вже підрахований <c>ImportPlan</c> (той самий,
+    /// що збережено при <see cref="PreviewAsync"/>), а не рахує наново з файлу.
     /// </remarks>
     /// <para>
-    /// ⛔ L1-20: <paramref name="documentId"/> — the document of the REQUEST; a preview of another document is rejected with
-    /// <c>ECR-IMP-0422</c> (<c>previewOtherDocument</c>) BEFORE queuing, not only inside the job.
+    /// ⛔ L1-20: <paramref name="documentId"/> — документ ЗАПИТУ; перегляд іншого документа відмовляє
+    /// <c>ECR-IMP-0422</c> (<c>previewOtherDocument</c>) ще ДО постановки в чергу, а не лише всередині задачі.
     /// </para>
     /// <para>
     /// ✎ AN-114: also counts the overwritable rows (<paramref name="overwriteRows"/>) — their
@@ -51,8 +51,8 @@ public interface IExcelImporter
 /// Рядок книги, для якого людина свідомо перезаписує чужу правку, зроблену
 /// після експорту (AN-114, D-338).
 /// </summary>
-/// <param name="TableCode">Table (as the preview conflict refusal's <c>tableCode</c>).</param>
-/// <param name="RowKey">Row (as the preview conflict refusal's <c>rowKey</c>).</param>
+/// <param name="TableCode">Таблиця (як <c>tableCode</c> відмови-конфлікту перегляду).</param>
+/// <param name="RowKey">Рядок (як <c>rowKey</c> відмови-конфлікту перегляду).</param>
 /// <param name="TableInstanceId">
 /// ✎ B27: екземпляр таблиці (як <c>tableInstanceId</c> відмови-конфлікту перегляду) — ЯКИЙ аркуш-копія
 /// перезаписується. Та сама таблиця з тим самим ключем рядка стоїть на «Vessel 1» і «Vessel 2», і без екземпляра
@@ -60,17 +60,17 @@ public interface IExcelImporter
 /// з цими таблицею й рядком), щоб застосування не ламалося посеред оновлення.
 /// </param>
 /// <remarks>
-/// ⚠ A list of rows, not a flag for the whole import: consent is given for WHAT the
-/// person saw and marked, not "for everything that will be there". A row, not a cell:
-/// the conflict is determined by the row version, so all its changed cells are one conflict.
+/// ⚠ Перелік рядків, а не прапорець на весь імпорт: згода дається на ТЕ, що
+/// людина бачила й позначила, а не «на все, що там буде». Рядок, а не комірка:
+/// конфлікт визначає версія рядка, тож усі його змінені комірки — один конфлікт.
 /// </remarks>
 public sealed record ImportOverwriteRow(string TableCode, string RowKey, long? TableInstanceId = null);
 
-/// <summary>Result of the import preview.</summary>
-/// <param name="PreviewToken">Token for applying; valid for a limited time.</param>
-/// <param name="Changes">Cells that will change.</param>
-/// <param name="Rejected">Cells that will be rejected, with a reason.</param>
-/// <param name="Conflicts">Cells changed by another user after opening.</param>
+/// <summary>Результат попереднього перегляду імпорту.</summary>
+/// <param name="PreviewToken">Токен для застосування; діє обмежений час.</param>
+/// <param name="Changes">Комірки, які зміняться.</param>
+/// <param name="Rejected">Комірки, які буде відхилено, із причиною.</param>
+/// <param name="Conflicts">Комірки, змінені іншим користувачем після відкриття.</param>
 /// <param name="Overwritable">
 /// ✎ AN-114 (D-338). Комірки рядків, змінених кимось після експорту книги
 /// (у <paramref name="Rejected"/> вони ж — відмовою
@@ -96,11 +96,11 @@ public sealed record ImportPreview(
     IReadOnlyList<ImportChange> Overwritable,
     IReadOnlyList<string>? Warnings = null);
 
-/// <summary>A change that the import will bring.</summary>
-/// <param name="RowKey">Row.</param>
-/// <param name="ColumnCode">Column.</param>
-/// <param name="OldValue">Current value; <c>null</c> — empty.</param>
-/// <param name="NewValue">Value from the file; <c>null</c> — empty.</param>
+/// <summary>Зміна, яку принесе імпорт.</summary>
+/// <param name="RowKey">Рядок.</param>
+/// <param name="ColumnCode">Колонка.</param>
+/// <param name="OldValue">Поточне значення; <c>null</c> — порожньо.</param>
+/// <param name="NewValue">Значення з файлу; <c>null</c> — порожньо.</param>
 /// <param name="TableCode">
 /// Таблиця зміни. ⛔ `V-10`: у 91 таблиці шаблону ключі рядків і коди колонок
 /// ОДНАКОВІ (<c>R1</c>/<c>C1</c>), тож без таблиці рядок переліку не каже,
@@ -136,25 +136,25 @@ public sealed record ImportChange(
     public Ecr.Domain.ValueObjects.LocalizedText? SheetNameL10n { get; init; }
 
     /// <summary>
-    /// ✎ B27: table instance of the row — the client returns it in <see cref="ImportOverwriteRow.TableInstanceId"/> so that
-    /// the overwrite touches only the marked sheet copy. <c>null</c> — a plan from before this fix.
+    /// ✎ B27: екземпляр таблиці рядка — його клієнт повертає в <see cref="ImportOverwriteRow.TableInstanceId"/>, щоб
+    /// перезапис зачепив лише позначений аркуш-копію. <c>null</c> — план до цієї правки.
     /// </summary>
     public long? TableInstanceId { get; init; }
 }
 
-/// <summary>A rejected cell with a reason — the user must see exactly which ones (FR-4.4).</summary>
-/// <param name="RowKey">Row; <c>—</c> — the reason is not about a row.</param>
-/// <param name="ColumnCode">Column; for a whole-table refusal — its code.</param>
-/// <param name="ReasonCode">Reason code (<c>ECR-…</c>).</param>
-/// <param name="Message">Diagnostic text for the log — NOT for showing to a person.</param>
-/// <param name="TableCode">Table of the refusal (`V-10`, as in <see cref="ImportChange"/>).</param>
-/// <param name="TableNameL10n">Table name in the catalog languages — for display.</param>
+/// <summary>Відхилена комірка з причиною — користувач має бачити, які саме (ФВ-4.4).</summary>
+/// <param name="RowKey">Рядок; <c>—</c> — причина не про рядок.</param>
+/// <param name="ColumnCode">Колонка; для відмови цілої таблиці — її код.</param>
+/// <param name="ReasonCode">Код причини (<c>ECR-…</c>).</param>
+/// <param name="Message">Діагностичний текст для журналу — НЕ для показу людині.</param>
+/// <param name="TableCode">Таблиця відмови (`V-10`, як і в <see cref="ImportChange"/>).</param>
+/// <param name="TableNameL10n">Назва таблиці мовами каталогу — для показу.</param>
 /// <param name="MessageKey">
-/// Key of the reason text in the catalog (D-95). ⛔ `V-10`: the interface shows the text
-/// by this key in the user's language, not <see cref="Message"/> — until then refusals
-/// came as ready Ukrainian sentences ("Access rule: read only.").
-/// For a rights refusal — <c>deny.&lt;EditDenyReason&gt;</c>, the same texts as
-/// in the grid's grey-cell hint.
+/// Ключ тексту причини в каталозі (D-95). ⛔ `V-10`: інтерфейс показує текст
+/// за цим ключем мовою користувача, а не <see cref="Message"/> — доти відмови
+/// приходили готовими українськими реченнями («Правило доступу: лише читання.»).
+/// Для відмови правами — <c>deny.&lt;EditDenyReason&gt;</c>, ті самі тексти, що
+/// в підказці сірої комірки сітки.
 /// </param>
 /// <param name="ExcelCell">
 /// Адреса комірки книги (<c>B3</c>), у якій стоїть відхилене значення (P3);
@@ -172,14 +172,14 @@ public sealed record ImportRejection(
     string? ExcelCell = null)
 {
     /// <summary>
-    /// ✎ B20 (F13 #829, C-3): displayed name of the sheet copy, as in <see cref="ImportChange.SheetNameL10n"/> — the person
-    /// sees WHICH sheet was rejected ("Vessel 2" submitted, "Vessel 1" — not). <c>null</c> — a sheet without copies.
+    /// ✎ B20 (F13 #829, C-3): показувана назва аркуша-копії, як у <see cref="ImportChange.SheetNameL10n"/> — людина
+    /// бачить, ЯКИЙ аркуш відхилено («Vessel 2» поданий, «Vessel 1» — ні). <c>null</c> — аркуш без копій.
     /// </summary>
     public Ecr.Domain.ValueObjects.LocalizedText? SheetNameL10n { get; init; }
 
     /// <summary>
-    /// ✎ B27: table instance of the refusal; for a "changed after export" conflict the client returns it in
-    /// <see cref="ImportOverwriteRow.TableInstanceId"/>. <c>null</c> — a refusal outside a workbook table (no instance).
+    /// ✎ B27: екземпляр таблиці відмови; для конфлікту «змінено після експорту» клієнт повертає його в
+    /// <see cref="ImportOverwriteRow.TableInstanceId"/>. <c>null</c> — відмова поза таблицею книги (екземпляра немає).
     /// </summary>
     public long? TableInstanceId { get; init; }
 }

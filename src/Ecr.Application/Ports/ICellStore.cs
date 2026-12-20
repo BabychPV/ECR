@@ -11,9 +11,9 @@ namespace Ecr.Application.Ports;
 public interface ICellStore
 {
     /// <summary>
-    /// Table slice for a period. Empty cells are <b>not returned</b> — the client
-    /// takes <c>ColumnDef.DefaultValue</c> (FR-3.8).
-    /// Budget: p95 &lt; 600 ms on 500×60 (tz/08 §8.2).
+    /// Зріз таблиці за період. Порожні комірки <b>не повертаються</b> — клієнт
+    /// бере <c>ColumnDef.DefaultValue</c> (ФВ-3.8).
+    /// Бюджет: p95 &lt; 600 мс на 500×60 (tz/08 §8.2).
     /// </summary>
     public Task<IReadOnlyList<CellRecord>> ReadSliceAsync(long tableInstanceId, CancellationToken ct);
 
@@ -30,8 +30,8 @@ public interface ICellStore
         long tableInstanceId, PeriodKey periodKey, CancellationToken ct);
 
     /// <summary>
-    /// ✎ perf-doc93: the same as <see cref="ReadSliceAsync(long, PeriodKey, CancellationToken)"/>, but only cells of the rows
-    /// <paramref name="rowIds"/> — the first screen of a large table (HSE401: 292 thousand cells, ~1 s of SQL for the whole slice).
+    /// ✎ perf-doc93: те саме, що <see cref="ReadSliceAsync(long, PeriodKey, CancellationToken)"/>, але лише комірки рядків
+    /// <paramref name="rowIds"/> — перший екран великої таблиці (HSE401: 292 тис. комірок, ~1 с SQL на весь зріз).
     /// </summary>
     /// <remarks>The default implementation reads the whole slice and filters (test doubles); the DB store filters in SQL.</remarks>
     public async Task<IReadOnlyList<CellRecord>> ReadSliceOfRowsAsync(
@@ -49,10 +49,10 @@ public interface ICellStore
     /// indexer).
     /// </summary>
     /// <remarks>
-    /// ⛔ Q-165 (phase 2 audit, performance). <see cref="ReadSliceAsync(long, CancellationToken)"/> in
-    /// a loop over the document's tables is a database trip for each of ~90 tables;
-    /// the calling method itself (<c>ValidateDocumentHandler</c>) already documents a
-    /// budget of 3 s p95 per document, which ~90 queries do not fit.
+    /// ⛔ Q-165 (аудит фази 2, продуктивність). <see cref="ReadSliceAsync(long, CancellationToken)"/> у
+    /// циклі по таблицях документа — це похід у базу на кожну з ~90 таблиць;
+    /// сам метод-виклювач (<c>ValidateDocumentHandler</c>) вже документує
+    /// бюджет 3с p95 на документ, у який ~90 запитів не вкладаються.
     /// </remarks>
     public Task<IReadOnlyDictionary<long, IReadOnlyList<CellRecord>>> ReadSlicesAsync(
         IReadOnlyList<long> tableInstanceIds, CancellationToken ct);
@@ -141,27 +141,27 @@ public sealed record CellRecord(CellAddress Address, int TableDefId, CellValueDa
 /// <summary>
 /// A set of cell changes in one transaction.
 /// </summary>
-/// <param name="TableInstanceId">Table instance.</param>
-/// <param name="Upserts">Cells to write or update.</param>
-/// <param name="Deletes">Cells to delete (<c>"value": null</c>, R-B4).</param>
-/// <param name="TouchedRowIds">Rows whose <c>ModifiedAt</c> must be raised — otherwise
-/// <c>RowVersion</c> will not change and optimistic locking silently does not work (B04 §2.4).</param>
-/// <param name="ChangedByUserId">Author of the change (R-A2).</param>
-/// <param name="IsLateEdit">Change in the <c>Grace</c> state or after <c>Reopen</c> (D-70).</param>
+/// <param name="TableInstanceId">Екземпляр таблиці.</param>
+/// <param name="Upserts">Комірки для запису або оновлення.</param>
+/// <param name="Deletes">Комірки для видалення (<c>"value": null</c>, R-B4).</param>
+/// <param name="TouchedRowIds">Рядки, яким треба підняти <c>ModifiedAt</c> — інакше
+/// <c>RowVersion</c> не зміниться і оптимістичне блокування тихо не працює (B04 §2.4).</param>
+/// <param name="ChangedByUserId">Автор зміни (R-A2).</param>
+/// <param name="IsLateEdit">Зміна в стані <c>Grace</c> або після <c>Reopen</c> (D-70).</param>
 /// <param name="ExpectedRowVersions">
 /// <c>TableRow.Id</c> → <c>RowVersion</c> in Base64, which the batch
 /// author starts from. The implementation must check the version <b>in the same query</b>
 /// that writes — see below. <c>null</c> or empty = nothing to check.
 /// </param>
 /// <remarks>
-/// ⛔ <paramref name="ExpectedRowVersions"/> was introduced following a silently
-/// lost update on the document grid. Before it, the <c>baseVersion</c> check
-/// lived ONLY in C# memory (<c>PatchCellsHandler.EnsureNoVersionConflicts</c>)
-/// and ran OUTSIDE the write transaction, and the write itself carried no predicate
-/// on <c>RowVersion</c>. Between reading the version and writing there remained a window that
-/// fit someone else's ENTIRE batch: both analysts got <c>200</c>, the second
-/// silently overwrote the first, and the audit row claimed a transition of a value that
-/// never existed. A check detached from the write is not a check.
+/// ⛔ <paramref name="ExpectedRowVersions"/> заведено по сліду тихого
+/// загубленого оновлення на сітці документа. До нього звірка <c>baseVersion</c>
+/// жила ТІЛЬКИ в пам'яті C# (<c>PatchCellsHandler.EnsureNoVersionConflicts</c>)
+/// і виконувалась ПОЗА транзакцією запису, а сам запис не ніс жодного предиката
+/// на <c>RowVersion</c>. Між читанням версії й записом лишалося вікно, у яке
+/// вміщався ВЕСЬ чужий батч: обидва аналітики діставали <c>200</c>, другий
+/// мовчки затирав першого, і рядок аудиту стверджував перехід значення, якого
+/// ніколи не було. Перевірка, відірвана від запису, не є перевіркою.
 ///
 /// ⚠ <c>null</c> is not "overwriting is allowed" but "the batch author did not
 /// declare a version": this is how <c>RecalculationService</c> writes, whose source of truth is formulas,
@@ -178,8 +178,8 @@ public sealed record CellChangeSet(
     IReadOnlyDictionary<long, string>? ExpectedRowVersions = null)
 {
     /// <summary>
-    /// Key in the conflict <c>Details</c>: the list of <c>TableRow.Id</c> whose version
-    /// changed between the read and the write.
+    /// Ключ у <c>Details</c> конфлікту: перелік <c>TableRow.Id</c>, чия версія
+    /// змінилася між читанням і записом.
     /// </summary>
     /// <remarks>
     /// ⚠ The constant lives here, not in <c>Ecr.Infrastructure</c>: the store throws the conflict,

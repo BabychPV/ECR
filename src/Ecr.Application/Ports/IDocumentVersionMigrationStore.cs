@@ -2,12 +2,12 @@ using Ecr.Application.Documents.VersionMigration;
 
 namespace Ecr.Application.Ports;
 
-/// <summary>What lies in a project's documents — input of the migration planner (FR-7.5).</summary>
-/// <param name="DocumentIds">Project documents.</param>
-/// <param name="Cells">Non-empty values by columns and row descriptors of the current version.</param>
-/// <param name="HeaderValues">Non-empty header values by fields of the current version.</param>
-/// <param name="LockedSheets">How many "sheet × period" pairs are submitted or approved.</param>
-/// <param name="LockedSheetRefs">The pairs themselves (LP-32): the plan uses them to decide whether the migration touches what was submitted.</param>
+/// <summary>Що лежить у документах проєкту — вхід планувальника переносу (ФВ-7.5).</summary>
+/// <param name="DocumentIds">Документи проєкту.</param>
+/// <param name="Cells">Непорожні значення за колонками й описами рядків поточної версії.</param>
+/// <param name="HeaderValues">Непорожні значення шапки за полями поточної версії.</param>
+/// <param name="LockedSheets">Скільки пар «аркуш × період» подано або затверджено.</param>
+/// <param name="LockedSheetRefs">Самі ці пари (LP-32): за ними план вирішує, чи зачіпає перенос подане.</param>
 public sealed record VersionMigrationScope(
     IReadOnlyList<long> DocumentIds,
     IReadOnlyList<VersionMigrationCellUsage> Cells,
@@ -15,29 +15,29 @@ public sealed record VersionMigrationScope(
     int LockedSheets,
     IReadOnlyList<VersionMigrationLockedSheet>? LockedSheetRefs = null);
 
-/// <summary>Submitted or approved "sheet × period" pair of a project document (LP-32).</summary>
-/// <param name="DocumentId">Document.</param>
-/// <param name="SheetDefId">Sheet of the source version.</param>
-/// <param name="PeriodKey">Period.</param>
-/// <param name="Status"><c>Submitted</c> or <c>Approved</c>.</param>
+/// <summary>Подана або затверджена пара «аркуш × період» документа проєкту (LP-32).</summary>
+/// <param name="DocumentId">Документ.</param>
+/// <param name="SheetDefId">Аркуш вихідної версії.</param>
+/// <param name="PeriodKey">Період.</param>
+/// <param name="Status"><c>Submitted</c> або <c>Approved</c>.</param>
 public sealed record VersionMigrationLockedSheet(long DocumentId, int SheetDefId, int PeriodKey, string Status);
 
-/// <summary>Non-empty header value of a project document (Lookup map: input of the planner and the audit).</summary>
-/// <param name="DocumentId">Document.</param>
-/// <param name="HeaderFieldDefId">Header field of the source version.</param>
-/// <param name="EntryId">Reference entry; <c>null</c> — a value without an entry (anomaly).</param>
-/// <param name="Locked">The document has submitted/approved sheets (informational: does not affect admission).</param>
+/// <summary>Непорожнє значення шапки документа проєкту (мапа Lookup: вхід планувальника й аудиту).</summary>
+/// <param name="DocumentId">Документ.</param>
+/// <param name="HeaderFieldDefId">Поле шапки вихідної версії.</param>
+/// <param name="EntryId">Запис довідника; <c>null</c> — значення без запису (аномалія).</param>
+/// <param name="Locked">У документа є подані/затверджені аркуші (інформативно: на допуск не впливає).</param>
 public sealed record HeaderLookupValueRow(long DocumentId, int HeaderFieldDefId, long? EntryId, bool Locked);
 
-/// <summary>Collection mapping that addresses a column of the source template version (D-1 RC20).</summary>
-/// <param name="MappingId">Mapping (<c>ext.EntityFieldMap.Id</c>).</param>
-/// <param name="ColumnDefId">Column of the source version it points to.</param>
-/// <param name="IsActive"><c>false</c> — suspended (collection under it writes nothing).</param>
-/// <param name="ColumnPath">Column path by <c>SHEET.TABLE.COLUMN</c> codes (the source and field are not disclosed).</param>
-/// <param name="TableDefId">Table of the source version's column (row mode and target row — D-1b P2-1/P2-2).</param>
+/// <summary>Мапінг збору, що адресує колонку вихідної версії шаблону (D-1 RC20).</summary>
+/// <param name="MappingId">Мапінг (<c>ext.EntityFieldMap.Id</c>).</param>
+/// <param name="ColumnDefId">Колонка вихідної версії, на яку він вказує.</param>
+/// <param name="IsActive"><c>false</c> — призупинений (збір за ним нічого не пише).</param>
+/// <param name="ColumnPath">Шлях колонки за кодами <c>SHEET.TABLE.COLUMN</c> (джерело й поле не розкриваються).</param>
+/// <param name="TableDefId">Таблиця колонки вихідної версії (режим рядків і рядок-адресат — D-1b P2-1/P2-2).</param>
 /// <param name="TargetRowKey">
-/// Key of the target row (<c>null</c> — the mapping is not materialized). For a fixed table the row must exist in
-/// the target version, otherwise the mapping "moves" and writes to nowhere.
+/// Ключ рядка-адресата (<c>null</c> — мапінг не матеріалізується). Для фіксованої таблиці рядок мусить існувати в
+/// цільовій версії, інакше мапінг «переїде» й писатиме в нікуди.
 /// </param>
 public sealed record CollectionMappingRef(
     int MappingId, int ColumnDefId, bool IsActive, string ColumnPath, int TableDefId = 0, string? TargetRowKey = null);
@@ -47,12 +47,12 @@ public sealed record CollectionMappingRef(
 /// <param name="Documents">Documents in them.</param>
 public sealed record ProjectsOnVersion(int Projects, int Documents);
 
-/// <summary>"Attribute → column" field of an event mapping (D-1b RC20).</summary>
+/// <summary>Поле мапінгу подій «атрибут → колонка» (D-1b RC20).</summary>
 /// <param name="FieldId"><c>ext.SourceEventFieldMap.Id</c>.</param>
 /// <param name="ColumnDefId">Колонка-ціль.</param>
 public sealed record EventFieldRef(int FieldId, int ColumnDefId);
 
-/// <summary>Mapping of source events to a dynamic table of the document (D-1b RC20).</summary>
+/// <summary>Мапінг подій джерела на динамічну таблицю документа (D-1b RC20).</summary>
 /// <param name="MapId"><c>ext.SourceEventMap.Id</c>.</param>
 /// <param name="SourceEntityId">Event template entity.</param>
 /// <param name="DocumentId">Site document.</param>
@@ -64,34 +64,34 @@ public sealed record EventMapRef(
 
 /// <summary>"Attribute → column, window = row" binding (D-1b RC20).</summary>
 /// <param name="MapId"><c>ext.RowWindowMap.Id</c>.</param>
-/// <param name="TableDefId">Table.</param>
-/// <param name="TargetColumnDefId">Target column.</param>
-/// <param name="StartColumnDefId">Window start.</param>
-/// <param name="EndColumnDefId">Window end.</param>
-/// <param name="SelectorColumnDefId">Selector; <c>null</c> — none.</param>
-/// <param name="IsActive"><c>false</c> — suspended.</param>
+/// <param name="TableDefId">Таблиця.</param>
+/// <param name="TargetColumnDefId">Колонка-ціль.</param>
+/// <param name="StartColumnDefId">Початок вікна.</param>
+/// <param name="EndColumnDefId">Кінець вікна.</param>
+/// <param name="SelectorColumnDefId">Селектор; <c>null</c> — немає.</param>
+/// <param name="IsActive"><c>false</c> — призупинена.</param>
 public sealed record RowWindowMapRef(
     int MapId, int TableDefId, int TargetColumnDefId, int StartColumnDefId, int EndColumnDefId,
     int? SelectorColumnDefId, bool IsActive);
 
-/// <summary>New column of an event mapping field.</summary>
-/// <param name="FieldId">Field.</param>
-/// <param name="ColumnDefId">Column of the target version.</param>
+/// <summary>Нова колонка поля мапінгу подій.</summary>
+/// <param name="FieldId">Поле.</param>
+/// <param name="ColumnDefId">Колонка цільової версії.</param>
 public sealed record EventFieldRemap(int FieldId, int ColumnDefId);
 
-/// <summary>Where an event mapping moves to.</summary>
-/// <param name="MapId">Mapping.</param>
-/// <param name="TableDefId">Table of the target version.</param>
-/// <param name="Fields">New columns of its fields.</param>
+/// <summary>Куди переїжджає мапінг подій.</summary>
+/// <param name="MapId">Мапінг.</param>
+/// <param name="TableDefId">Таблиця цільової версії.</param>
+/// <param name="Fields">Нові колонки його полів.</param>
 public sealed record EventMapRemap(int MapId, int TableDefId, IReadOnlyList<EventFieldRemap> Fields);
 
-/// <summary>Where a window binding moves to.</summary>
-/// <param name="MapId">Binding.</param>
-/// <param name="TableDefId">Table of the target version.</param>
-/// <param name="TargetColumnDefId">Target column.</param>
-/// <param name="StartColumnDefId">Window start.</param>
-/// <param name="EndColumnDefId">Window end.</param>
-/// <param name="SelectorColumnDefId">Selector.</param>
+/// <summary>Куди переїжджає прив'язка вікна.</summary>
+/// <param name="MapId">Прив'язка.</param>
+/// <param name="TableDefId">Таблиця цільової версії.</param>
+/// <param name="TargetColumnDefId">Колонка-ціль.</param>
+/// <param name="StartColumnDefId">Початок вікна.</param>
+/// <param name="EndColumnDefId">Кінець вікна.</param>
+/// <param name="SelectorColumnDefId">Селектор.</param>
 public sealed record WindowMapRemap(
     int MapId, int TableDefId, int TargetColumnDefId, int StartColumnDefId, int EndColumnDefId, int? SelectorColumnDefId);
 
@@ -108,18 +108,18 @@ public sealed record ExtendedMappingRemap(
     public static ExtendedMappingRemap Empty { get; } = new([], []);
 }
 
-/// <summary>Users whose cached profiles must be reset after the migration.</summary>
-/// <param name="Ids">Users (at most the ceiling).</param>
-/// <param name="Overflow">There are more users than the ceiling: the list is incomplete, the WHOLE cache must be reset.</param>
+/// <summary>Користувачі, чиї профілі в кеші треба скинути після переносу.</summary>
+/// <param name="Ids">Користувачі (не більше стелі).</param>
+/// <param name="Overflow">Користувачів більше за стелю: перелік неповний, скидати треба ВЕСЬ кеш.</param>
 public sealed record GrantedUsers(IReadOnlyList<int> Ids, bool Overflow);
 
 /// <summary>
-/// ✎ B74 P3 (D-576): the (project, template) pair of the document from which the migration was opened, and its current version. A new template version
-/// migrates together all documents of THIS template in the project; other templates of the project are independent.
+/// ✎ B74 P3 (D-576): пара (проєкт, шаблон) документа, з якого відкрили перенос, і її чинна версія. Нова версія шаблону
+/// переносить разом усі документи ЦЬОГО шаблону в проєкті; інші шаблони проєкту незалежні.
 /// </summary>
-/// <param name="ProjectId">Project.</param>
-/// <param name="TemplateId">Document template (<c>Document.TemplateId</c>; <c>NULL</c> — the project's main template).</param>
-/// <param name="IsPrimary">The template is the main one (the <c>Project.TemplateVersionId</c> template; until P6 its version is duplicated by the project).</param>
+/// <param name="ProjectId">Проєкт.</param>
+/// <param name="TemplateId">Шаблон документа (<c>Document.TemplateId</c>; <c>NULL</c> — основний шаблон проєкту).</param>
+/// <param name="IsPrimary">Шаблон — основний (шаблон <c>Project.TemplateVersionId</c>; до P6 його версію дублює проєкт).</param>
 /// <param name="CurrentVersionId">
 /// Current version of the pair: <c>doc.ProjectTemplate.CurrentTemplateVersionId</c>; for the main template without a pair row —
 /// <c>Project.TemplateVersionId</c>.
@@ -136,65 +136,65 @@ public sealed record VersionMigrationTemplatePair(int ProjectId, int TemplateId,
 public interface IDocumentVersionMigrationStore
 {
     /// <summary>
-    /// ✎ B74 P3 (D-576): the (project, template) pair of the document and its current version; <c>null</c> — no such document (or pair).
+    /// ✎ B74 P3 (D-576): пара (проєкт, шаблон) документа і її чинна версія; <c>null</c> — документа (чи пари) немає.
     /// </summary>
-    /// <param name="documentId">Document.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="ct">Токен скасування.</param>
     public Task<VersionMigrationTemplatePair?> ReadTemplatePairAsync(long documentId, CancellationToken ct);
 
     /// <summary>
-    /// ✎ B74 P3 (D-576): restricts subsequent calls to documents of the template <paramref name="templateId"/>
-    /// (<c>Document.TemplateId = templateId</c>, and for the main template — also <c>NULL</c>).
+    /// ✎ B74 P3 (D-576): обмежує подальші виклики документами шаблону <paramref name="templateId"/>
+    /// (<c>Document.TemplateId = templateId</c>, а для основного шаблону — і <c>NULL</c>).
     /// </summary>
     /// <param name="templateId">Template of the pair.</param>
     /// <param name="isPrimary">The template is the project's main template.</param>
     public void UseTemplate(int templateId, bool isPrimary);
 
     /// <summary>
-    /// Locks the project row until the end of the transaction and returns its current template
-    /// version; <c>null</c> — no such project.
+    /// Блокує рядок проєкту до кінця транзакції й повертає його поточну версію
+    /// шаблону; <c>null</c> — проєкту немає.
     /// </summary>
     /// <remarks>
-    /// ✎ B74 P3 (D-576): the lock is the same <c>doc.Project</c> row (as in document creation), and "current" is the version of the PAIR
-    /// (<see cref="UseTemplate"/>), read under this lock.
+    /// ✎ B74 P3 (D-576): блок — той самий рядок <c>doc.Project</c> (як і створення документа), а «поточна» — версія ПАРИ
+    /// (<see cref="UseTemplate"/>), прочитана під цим блоком.
     /// </remarks>
     /// <remarks>
-    /// ⚠ Only inside a transaction: without it the lock is released immediately, and two
-    /// migrations of the same project would diverge from the plan that was checked.
+    /// ⚠ Лише всередині транзакції: без неї блок знімається одразу, і два
+    /// переноси того самого проєкту розійшлися б з планом, який перевіряли.
     /// </remarks>
     public Task<int?> LockProjectVersionAsync(int projectId, CancellationToken ct);
 
-    /// <summary>Project period keys in ascending order (RPT-STABLE Part B). Default implementation (wrappers) — an empty list.</summary>
-    /// <param name="projectId">Project.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Ключі періодів проєкту за зростанням (RPT-STABLE Part B). Типова реалізація (обгортки) — порожній перелік.</summary>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="ct">Токен скасування.</param>
     public Task<IReadOnlyList<int>> ListPeriodKeysAsync(int projectId, CancellationToken ct)
         => Task.FromResult<IReadOnlyList<int>>([]);
 
-    /// <summary>Project documents in ascending <c>Id</c> order — the order in which the migration locks their structure.</summary>
+    /// <summary>Документи проєкту за зростанням <c>Id</c> — порядок, у якому перенос блокує їхню структуру.</summary>
     public Task<IReadOnlyList<long>> ListDocumentIdsAsync(int projectId, CancellationToken ct);
 
-    /// <summary>Counts what lies in a project's documents.</summary>
+    /// <summary>Рахує, що лежить у документах проєкту.</summary>
     public Task<VersionMigrationScope> ReadScopeAsync(int projectId, CancellationToken ct);
 
     /// <summary>
     /// The same, but only for periods ≥ <paramref name="fromPeriodKey"/> (RPT-STABLE Part B, migration "from a month"): values,
     /// submitted/approved pairs — only from these periods; the document header does not depend on a period. <c>0</c> — the whole project.
     /// </summary>
-    /// <param name="projectId">Project.</param>
-    /// <param name="fromPeriodKey">Effective start.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <remarks>⚠ The default implementation (wrappers in tests) ignores the bound: migration of the whole project.</remarks>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="fromPeriodKey">Ефективний початок.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <remarks>⚠ Типова реалізація (обгортки у тестах) ігнорує межу: перенос усього проєкту.</remarks>
     public Task<VersionMigrationScope> ReadScopeAsync(int projectId, int fromPeriodKey, CancellationToken ct)
         => ReadScopeAsync(projectId, ct);
 
     /// <summary>
-    /// Non-empty header values of a project's documents for the given fields: document, field, reference entry and the flag
-    /// "the document has submitted/approved sheets". Called ONLY when the request carries a Lookup map.
+    /// Непорожні значення шапки документів проєкту для вказаних полів: документ, поле, запис довідника та ознака
+    /// «у документа є подані/затверджені аркуші». Викликається ЛИШЕ коли запит несе мапу Lookup.
     /// </summary>
-    /// <param name="projectId">Project.</param>
-    /// <param name="headerFieldDefIds">Header fields of the source version.</param>
-    /// <param name="max">Row ceiling: at most <c>max + 1</c> is returned (the excess is an overflow signal).</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="headerFieldDefIds">Поля шапки вихідної версії.</param>
+    /// <param name="max">Стеля рядків: повертається не більше <c>max + 1</c> (надлишок — сигнал переповнення).</param>
+    /// <param name="ct">Токен скасування.</param>
     public Task<IReadOnlyList<HeaderLookupValueRow>> ListHeaderLookupValuesAsync(
         int projectId, IReadOnlyCollection<int> headerFieldDefIds, int max, CancellationToken ct);
 
@@ -211,28 +211,28 @@ public interface IDocumentVersionMigrationStore
         CancellationToken ct);
 
     /// <summary>
-    /// D-6: how many sheet copies (<c>doc.DocumentSheet.CopyOfId IS NOT NULL</c>) in the project's documents have a sheet
-    /// of the source version that the target version does not have. Migration does not remove such a sheet: the copy is deleted first.
+    /// D-6: скільки копій аркушів (<c>doc.DocumentSheet.CopyOfId IS NOT NULL</c>) у документах проєкту мають аркуш
+    /// вихідної версії, якого цільова версія не має. Такий аркуш перенос не прибирає: копію спершу видаляють.
     /// </summary>
-    /// <param name="projectId">Project.</param>
-    /// <param name="sheetDefIds">Sheets of the source version with no counterpart in the target one.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="sheetDefIds">Аркуші вихідної версії без відповідника в цільовій.</param>
+    /// <param name="ct">Токен скасування.</param>
     public Task<int> CountSheetCopiesAsync(int projectId, IReadOnlyCollection<int> sheetDefIds, CancellationToken ct);
 
     /// <summary>
-    /// D-10-b: how many slice handovers (<c>doc.EditAssignment</c>) of the project that the migration would rename from table
-    /// <c>X</c> to <c>Y</c> (the <c>Renamed</c> items of the map) would give a slice key that is already taken in the document (an existing
-    /// handover under <c>Y</c>) — the write would fail on <c>UQ_EditAssignment</c>. Without a rename map — 0 with no round trip.
+    /// D-10-b: скільки передач зрізу (<c>doc.EditAssignment</c>) проєкту, які перенос перейменував би з таблиці
+    /// <c>X</c> на <c>Y</c> (пункти <c>Renamed</c> мапи), дали б ключ зрізу, що в документі вже зайнятий (наявна
+    /// передача під <c>Y</c>) — запис упав би на <c>UQ_EditAssignment</c>. Без мапи перейменувань — 0 без звернення.
     /// </summary>
-    /// <param name="projectId">Project.</param>
-    /// <param name="plan">Migration plan (rename items and "from a month").</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="plan">План переносу (пункти перейменування й «з місяця»).</param>
+    /// <param name="ct">Токен скасування.</param>
     public Task<int> CountAssignmentRenameConflictsAsync(int projectId, VersionMigrationPlan plan, CancellationToken ct);
 
     /// <summary>
-    /// How many ACTIVE bindings of methodologies to columns of the source version will not move: the column has
-    /// no counterpart in the target version (<paramref name="columnMap"/>) or the corresponding column has no
-    /// active binding of the same methodology and output (D-13).
+    /// Скільки АКТИВНИХ прив'язок методологій до колонок вихідної версії не переїде: колонка не має
+    /// відповідника в цільовій версії (<paramref name="columnMap"/>) або на відповідній колонці немає
+    /// активної прив'язки тієї ж методології й виходу (D-13).
     /// </summary>
     /// <param name="sourceVersionId">Source template version.</param>
     /// <param name="columnMap">Source version column → target column (from the plan).</param>
@@ -246,8 +246,8 @@ public interface IDocumentVersionMigrationStore
         int sourceVersionId, IReadOnlyDictionary<int, int> columnMap, CancellationToken ct);
 
     /// <summary>
-    /// ✎ LAND-YEAR L3: the same with the month map — the binding of a non-monthly column is migrated when each of its monthly
-    /// columns (<paramref name="monthColumnMap"/>) has an active binding of the same methodology and output.
+    /// ✎ LAND-YEAR L3: те саме з мапою місяців — прив'язка немісячної колонки перенесена, коли кожна з її місячних
+    /// колонок (<paramref name="monthColumnMap"/>) має активну прив'язку тієї ж методології й виходу.
     /// </summary>
     /// <param name="sourceVersionId">Source template version.</param>
     /// <param name="columnMap">Source version column → target column (from the plan, 1:1).</param>
@@ -263,16 +263,16 @@ public interface IDocumentVersionMigrationStore
         => CountUnmappedBindingsAsync(sourceVersionId, columnMap, ct);
 
     /// <summary>
-    /// ✎ LAND-YEAR L3 (B-static): what the "non-monthly value → year anchor" step of the move to a year will do. For every cell
-    /// of a column from <see cref="VersionMigrationPlan.AnchorColumns"/> that is not in the anchor (the smallest period of the year of the
-    /// project's calendar, within the migration) — the values of the months of the same document, table and row (by <c>RowKey</c>): if they agree —
-    /// a copy from the latest month; if they differ — a conflict. An anchor without such a row — outside the step (nothing is copied).
+    /// ✎ LAND-YEAR L3 (B-static): що зробить крок «немісячне значення → якір року» переходу на рік. Для кожної комірки
+    /// колонки з <see cref="VersionMigrationPlan.AnchorColumns"/>, якої немає в якорі (найменший період року календаря
+    /// проєкту, у межах переносу), — значення місяців того самого документа, таблиці й рядка (за <c>RowKey</c>): згодні —
+    /// копія з найпізнішого місяця; різні — конфлікт. Якір без такого рядка — поза кроком (нічого не копіюється).
     /// </summary>
-    /// <param name="projectId">Project.</param>
-    /// <param name="plan">Plan (column/table maps, "from a month", anchor columns).</param>
-    /// <param name="maxConflicts">Ceiling of the conflict list.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <remarks>The default implementation (wrappers in tests) — no step.</remarks>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="plan">План (мапи колонок/таблиць, «з місяця», колонки якоря).</param>
+    /// <param name="maxConflicts">Стеля переліку конфліктів.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <remarks>Типова реалізація (обгортки в тестах) — кроку немає.</remarks>
     public Task<VersionMigrationAnchorFill> ReadAnchorFillAsync(
         int projectId, VersionMigrationPlan plan, int maxConflicts, CancellationToken ct)
         => Task.FromResult(VersionMigrationAnchorFill.None);
@@ -300,10 +300,10 @@ public interface IDocumentVersionMigrationStore
     /// <param name="ct">Cancellation token.</param>
     /// <returns>How many mappings were moved.</returns>
     /// <remarks>
-    /// ⚠ Only inside the migration transaction, after <see cref="LockProjectVersionAsync"/>: mappings and documents
-    /// are switched together, otherwise collection would write by a mapping whose column no longer matches the project's version.
-    /// Touches only mappings on a column (<c>TargetKind = Column</c>) with a key in the map — the rest (references, columns
-    /// of other versions) are not touched.
+    /// ⚠ Лише всередині транзакції переносу, після <see cref="LockProjectVersionAsync"/>: мапінги й документи
+    /// перемикаються разом, інакше збір писав би за мапінгом, чия колонка вже не відповідає версії проєкту.
+    /// Чіпає лише мапінги на колонку (<c>TargetKind = Column</c>) з ключем у мапі — решту (довідники, колонки
+    /// інших версій) не зачіпає.
     /// </remarks>
     public Task<int> RemapCollectionMappingsAsync(
         IReadOnlyDictionary<int, int> columnMap, IReadOnlyCollection<int> mappingIds, CancellationToken ct);
@@ -322,7 +322,7 @@ public interface IDocumentVersionMigrationStore
     public Task<ProjectsOnVersion> CountOtherProjectsOnVersionAsync(int projectId, int versionId, CancellationToken ct);
 
     /// <summary>
-    /// Source event mappings (<c>ext.SourceEventMap</c> with fields) of a project's documents (D-1b RC20).
+    /// Мапінги подій джерела (<c>ext.SourceEventMap</c> із полями) документів проєкту (D-1b RC20).
     /// </summary>
     /// <param name="documentIds">Documents of the project being migrated (a mapping belongs to a specific document).</param>
     /// <param name="ct">Cancellation token.</param>
@@ -354,20 +354,20 @@ public interface IDocumentVersionMigrationStore
         int projectId, ExtendedMappingRemap remap, IReadOnlyDictionary<int, int> columnMap, CancellationToken ct);
 
     /// <summary>
-    /// Keys of published methodology versions bound to the target version that refer to columns
-    /// of ANOTHER version of the same template (<c>MatchJson</c> rules and required inputs) and have NO counterpart by
-    /// path (sheet/table/column) in the target version (C1: with a counterpart the key is translated on read).
+    /// Ключі опублікованих версій методологій, прив'язаних до цільової версії, що посилаються на колонки
+    /// ІНШОЇ версії того самого шаблону (правила <c>MatchJson</c> і обов'язкові входи) і НЕ мають відповідника за
+    /// шляхом (аркуш/таблиця/колонка) у цільовій версії (C1: з відповідником ключ перекладається при читанні).
     /// </summary>
     /// <param name="targetVersionId">Target template version.</param>
     /// <param name="limit">List ceiling (the rest is not needed: the refusal is single anyway).</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>Labels "methodology version rule|input sheet.table.column" of the foreign column; empty — all fine.</returns>
     /// <remarks>
-    /// ⚠ A rule's <c>MatchJson</c>/<c>ColumnDefId</c> are column identifiers of a specific template version, while the methodology
-    /// version is chosen by date, not by template version. After migration the document looks for keys among the columns of the
-    /// TARGET version: the predicate never matches (the run computes nothing), and a <c>Block</c> requirement blocks
-    /// saving. Only columns of versions of THE SAME template count as foreign — a methodology may serve
-    /// other templates too. Active bindings, active rules, versions with <c>EffectiveFrom</c> (published and derived).
+    /// ⚠ <c>MatchJson</c>/<c>ColumnDefId</c> правила — ідентифікатори колонок конкретної версії шаблону, а версія
+    /// методології обирається за датою, не за версією шаблону. Після переносу документ шукає ключі серед колонок
+    /// ЦІЛЬОВОЇ версії: предикат не збігається ніколи (прогін нічого не рахує), а вимога <c>Block</c> блокує
+    /// збереження. Чужими вважаються лише колонки версій ТОГО САМОГО шаблону — методологія може обслуговувати
+    /// й інші шаблони. Активні прив'язки, активні правила, версії з <c>EffectiveFrom</c> (опубліковані й виведені).
     /// </remarks>
     public Task<IReadOnlyList<string>> ListForeignMethodologyKeysAsync(
         int targetVersionId, int limit, CancellationToken ct);
@@ -392,33 +392,33 @@ public interface IDocumentVersionMigrationStore
     /// The same as <see cref="ApplyAsync(int, int, VersionMigrationPlan, CancellationToken)"/>, and after each
     /// command (batch) reports the stage and the number of changed rows.
     /// </summary>
-    /// <param name="projectId">Project.</param>
-    /// <param name="targetVersionId">Target version.</param>
-    /// <param name="plan">Migration plan.</param>
-    /// <param name="onStep">Progress receiver; <c>null</c> — no progress.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="targetVersionId">Цільова версія.</param>
+    /// <param name="plan">План переносу.</param>
+    /// <param name="onStep">Приймач прогресу; <c>null</c> — без прогресу.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
-    /// ⚠ The default implementation ignores progress (wrappers in tests that know only the four-argument call):
-    /// the background job then simply does not see steps inside the transaction.
+    /// ⚠ Типова реалізація прогрес ігнорує (обгортки у тестах, що знають лише чотириаргументний виклик):
+    /// фонова задача тоді просто не бачить кроків усередині транзакції.
     /// </remarks>
     public Task ApplyAsync(
         int projectId, int targetVersionId, VersionMigrationPlan plan, VersionMigrationStepReporter? onStep, CancellationToken ct)
         => ApplyAsync(projectId, targetVersionId, plan, ct);
 
     /// <summary>
-    /// The same as the five-argument <c>ApplyAsync</c>, but before the HEAVY part (moving cells in ranges with separate
-    /// commits) calls <paramref name="beforeCells"/> — everything that may fail and must roll back together with the migration
-    /// (audit log, collection mappings), so that a failure does not leave some cells already migrated.
+    /// Те саме, що п'ятиаргументний <c>ApplyAsync</c>, але перед ВАЖКОЮ частиною (перенос комірок діапазонами з окремими
+    /// комітами) викликає <paramref name="beforeCells"/> — усе, що може відмовити й має відкотитися разом із переносом
+    /// (журнал аудиту, мапінги збору), щоб відмова не лишила частину комірок уже перенесеною.
     /// </summary>
-    /// <param name="projectId">Project.</param>
-    /// <param name="targetVersionId">Target version.</param>
-    /// <param name="plan">Migration plan.</param>
-    /// <param name="onStep">Progress receiver; <c>null</c> — no progress.</param>
-    /// <param name="beforeCells">Actions in the migration transaction before the heavy part; <c>null</c> — none.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="targetVersionId">Цільова версія.</param>
+    /// <param name="plan">План переносу.</param>
+    /// <param name="onStep">Приймач прогресу; <c>null</c> — без прогресу.</param>
+    /// <param name="beforeCells">Дії в транзакції переносу до важкої частини; <c>null</c> — немає.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
-    /// ⚠ The default implementation (wrappers in tests) calls <paramref name="beforeCells"/> before the whole migration — for a store
-    /// without range commits there is no difference: it is a single transaction anyway.
+    /// ⚠ Типова реалізація (обгортки у тестах) викликає <paramref name="beforeCells"/> до всього переносу — для сховища
+    /// без діапазонних комітів різниці немає: все одно одна транзакція.
     /// </remarks>
     public async Task ApplyAsync(
         int projectId, int targetVersionId, VersionMigrationPlan plan, VersionMigrationStepReporter? onStep,
@@ -437,27 +437,27 @@ public interface IDocumentVersionMigrationStore
     // the first sets a committed marker on the project (writers and readers refuse with 409 ECR-DOC-4091), the second switches the version
     // and removes the marker atomically. Default implementations do nothing / do everything in the second transaction (wrappers in tests).
 
-    /// <summary>Target version of an unfinished project migration (marker); <c>null</c> — no migration in progress.</summary>
-    /// <param name="projectId">Project.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Цільова версія незавершеного переносу проєкту (маркер); <c>null</c> — переносу в процесі немає.</summary>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="ct">Токен скасування.</param>
     public Task<int?> ReadMigrationMarkerAsync(int projectId, CancellationToken ct) => Task.FromResult<int?>(null);
 
-    /// <summary>Sets the "migration in progress" marker (in the caller's transaction, which also commits it).</summary>
-    /// <param name="projectId">Project.</param>
-    /// <param name="targetVersionId">Target version.</param>
-    /// <param name="plan">Plan (its map gives the fingerprint that recovery after an interruption compares a retry against; a different map - 422).</param>
-    /// <param name="startedByUserId">Who started (in the marker: who/when).</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Ставить маркер «міграція в процесі» (у транзакції виклику, яка його й фіксує).</summary>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="targetVersionId">Цільова версія.</param>
+    /// <param name="plan">План (його мапа дає відбиток, з яким відновлення після обриву звіряє повтор; інша мапа - 422).</param>
+    /// <param name="startedByUserId">Хто розпочав (у маркері: хто/коли).</param>
+    /// <param name="ct">Токен скасування.</param>
     public Task BeginMigrationAsync(
         int projectId, int targetVersionId, VersionMigrationPlan plan, int? startedByUserId, CancellationToken ct)
         => Task.CompletedTask;
 
-    /// <summary>Moves cells, formatting, rows, the search index and validation in ranges with commits (outside a transaction).</summary>
-    /// <param name="projectId">Project.</param>
-    /// <param name="targetVersionId">Target version.</param>
-    /// <param name="plan">Plan.</param>
-    /// <param name="onStep">Progress receiver.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Переносить комірки, оформлення, рядки, індекс пошуку й валідацію діапазонами з комітом (поза транзакцією).</summary>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="targetVersionId">Цільова версія.</param>
+    /// <param name="plan">План.</param>
+    /// <param name="onStep">Приймач прогресу.</param>
+    /// <param name="ct">Токен скасування.</param>
     public Task MoveDataAsync(
         int projectId, int targetVersionId, VersionMigrationPlan plan, VersionMigrationStepReporter? onStep, CancellationToken ct)
         => Task.CompletedTask;
@@ -465,12 +465,12 @@ public interface IDocumentVersionMigrationStore
     /// <summary>
     /// The rest of the migration in the caller's transaction: header, composition, instances, new rows, grants, project version and removal of the marker.
     /// </summary>
-    /// <param name="projectId">Project.</param>
-    /// <param name="targetVersionId">Target version.</param>
-    /// <param name="plan">Plan.</param>
-    /// <param name="onStep">Progress receiver.</param>
-    /// <param name="beforeFinish">Actions in the transaction before the finish (log, collection mappings).</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="targetVersionId">Цільова версія.</param>
+    /// <param name="plan">План.</param>
+    /// <param name="onStep">Приймач прогресу.</param>
+    /// <param name="beforeFinish">Дії в транзакції до фінішу (журнал, мапінги збору).</param>
+    /// <param name="ct">Токен скасування.</param>
     public Task CompleteAsync(
         int projectId, int targetVersionId, VersionMigrationPlan plan, VersionMigrationStepReporter? onStep,
         Func<CancellationToken, Task>? beforeFinish, CancellationToken ct)

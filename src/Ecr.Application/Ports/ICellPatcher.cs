@@ -7,28 +7,28 @@ namespace Ecr.Application.Ports;
 /// Writing cells on behalf of an integration (<c>D-118</c>).
 /// </summary>
 /// <remarks>
-/// ⛔ The port exists so that the integration writes by THE SAME path as a human, not by
-/// its own. The directive explicitly forbids a second write path, and the reason is named:
-/// it was the second path that produced `A7-27` — there the column map was built differently than on
-/// the main one, and the addressing diverged.
+/// ⛔ Порт існує, щоб інтеграція писала ТИМ САМИМ шляхом, що й людина, а не
+/// власним. Директива забороняє другий шлях запису прямо, і причина названа:
+/// саме другий шлях дав `A7-27` — там мапа колонок будувалася інакше, ніж на
+/// основному, і адресація розійшлася.
 ///
 /// ⚠ The port is in the application layer, and the implementation sits on top of <c>PatchCellsHandler</c>:
 /// the job lives in infrastructure and must not reference handlers directly.
 /// </remarks>
 public interface ICellPatcher
 {
-    /// <summary>Writes the collapsed collection values into cells.</summary>
-    /// <param name="documentId">Document.</param>
-    /// <param name="tableInstanceId">Table instance.</param>
-    /// <param name="periodKey">Period.</param>
-    /// <param name="cells">Values: row, column, number.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <returns>How many were written and which cells were left to the human.</returns>
+    /// <summary>Записує згорнуті значення збору в комірки.</summary>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="tableInstanceId">Екземпляр таблиці.</param>
+    /// <param name="periodKey">Період.</param>
+    /// <param name="cells">Значення: рядок, колонка, число.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Скільки записано і які комірки лишено за людиною.</returns>
     /// <remarks>
-    /// ⛔ A cell with a human edit is NOT overwritten by the implementation (`D-118`): the human
-    /// corrected it on purpose, and the integration has no right to erase that. But it must not stay
-    /// silent either — such cells are returned as a list, and the caller puts them into the
-    /// coverage log.
+    /// ⛔ Комірку з правкою людини реалізація НЕ перезаписує (`D-118`): людина
+    /// виправила навмисно, і інтеграція не має права це стерти. Але й мовчати
+    /// не можна — такі комірки повертаються переліком, і викликач кладе їх у
+    /// журнал покриття.
     /// </remarks>
     public Task<IntegrationWriteResult> ApplyIntegrationAsync(
         long documentId,
@@ -41,11 +41,11 @@ public interface ICellPatcher
     /// Writes rows from an integration with typed values — creates
     /// missing ones and updates existing ones (HSE301 A5a, <c>FEATURE-HSE301-VIEW.md</c> §4.7.4 item 5).
     /// </summary>
-    /// <param name="documentId">Document.</param>
-    /// <param name="tableInstanceId">Table instance.</param>
-    /// <param name="periodKey">Period.</param>
-    /// <param name="rows">Rows: key and typed column values.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="tableInstanceId">Екземпляр таблиці.</param>
+    /// <param name="periodKey">Період.</param>
+    /// <param name="rows">Рядки: ключ і типізовані значення колонок.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <returns>
     /// The same outcome as in <see cref="ApplyIntegrationAsync"/>, plus
     /// <see cref="IntegrationWriteResult.Rejected"/> — values the column does not accept.
@@ -70,12 +70,12 @@ public interface ICellPatcher
         => throw new NotSupportedException($"{GetType().Name} не пише рядків від інтеграції.");
 
     /// <summary>
-    /// ✎ D-118 / D-603 (owner decision 18.12): batch mode of the same write — many instances in one call.
-    /// Each instance gets exactly the outcome of <see cref="ApplyIntegrationAsync"/> on it.
+    /// ✎ D-118 / D-603 (рішення власника 18.12): пакетний режим того самого запису — багато екземплярів одним викликом.
+    /// Кожен екземпляр дає рівно той наслідок, що й <see cref="ApplyIntegrationAsync"/> на ньому.
     /// </summary>
-    /// <param name="writes">Instances (distinct) and their values.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <returns>Outcome of each instance — in the order of <paramref name="writes"/>.</returns>
+    /// <param name="writes">Екземпляри (різні) та їхні значення.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Наслідок кожного екземпляра — у порядку <paramref name="writes"/>.</returns>
     /// <remarks>
     /// ⚠ An instance refusal (the exception a one-by-one call would throw) goes into <see cref="IntegrationBatchOutcome.Refusal"/>,
     /// not into an exception of the batch. The default body — one-by-one calls (port fakes in tests).
@@ -105,29 +105,29 @@ public interface ICellPatcher
     }
 }
 
-/// <summary>Values of one instance in a batch write (<see cref="ICellPatcher.ApplyIntegrationBatchAsync"/>).</summary>
-/// <param name="DocumentId">Document.</param>
-/// <param name="TableInstanceId">Table instance.</param>
-/// <param name="PeriodKey">Instance period.</param>
-/// <param name="Cells">Values.</param>
+/// <summary>Значення одного екземпляра в пакетному записі (<see cref="ICellPatcher.ApplyIntegrationBatchAsync"/>).</summary>
+/// <param name="DocumentId">Документ.</param>
+/// <param name="TableInstanceId">Екземпляр таблиці.</param>
+/// <param name="PeriodKey">Період екземпляра.</param>
+/// <param name="Cells">Значення.</param>
 public sealed record IntegrationInstanceWrite(
     long DocumentId, long TableInstanceId, PeriodKey PeriodKey, IReadOnlyList<IntegrationCellValue> Cells);
 
-/// <summary>Outcome of one instance of a batch write.</summary>
-/// <param name="Written">Write outcome; <c>null</c> — a refusal.</param>
-/// <param name="Refusal">Exception a one-by-one call would throw; <c>null</c> — written.</param>
+/// <summary>Наслідок одного екземпляра пакетного запису.</summary>
+/// <param name="Written">Наслідок запису; <c>null</c> — відмова.</param>
+/// <param name="Refusal">Виняток, який кинув би поштучний виклик; <c>null</c> — записано.</param>
 public sealed record IntegrationBatchOutcome(IntegrationWriteResult? Written, Exception? Refusal);
 
 /// <summary>One collapsed value to write.</summary>
 /// <param name="RowKey">Target row from the mapping.</param>
 /// <param name="ColumnDefId">Target column.</param>
 /// <param name="Value">
-/// Collapsed value; <c>null</c> — CLEAR the cell (D-462: all points of the period were deleted at the source; empty, not 0).
+/// Згорнуте значення; <c>null</c> — ОЧИСТИТИ комірку (D-462: усі точки періоду видалено в джерелі; порожньо, не 0).
 /// </param>
 /// <param name="Governed">
-/// ✎ D-603: for a cell under a PI binding (<c>ext.CellSourceBinding</c>), "manual" is decided ONLY by the
-/// <c>doc.CellFormulaOverride</c> mark, not by the origin of the last <c>aud.CellChange</c> record. A human who erased a manual value
-/// (removed the mark) returns the cell to PI; by the log the last change is a human one, and PI would never come back.
+/// ✎ D-603: комірка під прив'язкою PI (<c>ext.CellSourceBinding</c>) — «ручне» вирішує ЛИШЕ позначка
+/// <c>doc.CellFormulaOverride</c>, а не походження останнього запису <c>aud.CellChange</c>. Людина, що стерла ручне значення
+/// (зняла позначку), повертає комірку PI; за журналом остання зміна людська, і PI не повернувся б ніколи.
 /// </param>
 public sealed record IntegrationCellValue(string RowKey, int ColumnDefId, decimal? Value, bool Governed = false);
 
@@ -145,9 +145,9 @@ public sealed record IntegrationRowUpsert(string RowKey, IReadOnlyList<Integrati
     /// </summary>
     /// <param name="eventId">ID події в джерелі.</param>
     /// <remarks>
-    /// ⛔ The key is deterministic: the same ID gives the same row, so a repeated
-    /// sync updates rather than duplicates. Manual rows have a GUID key without
-    /// hyphens and without a prefix (<c>RowKey.NewDynamic</c>) — they do not intersect with this.
+    /// ⛔ Ключ детермінований: той самий ID дає той самий рядок, тож повтор
+    /// синхронізації оновлює, а не дублює. Ручні рядки мають ключ-GUID без
+    /// дефісів і префікса (<c>RowKey.NewDynamic</c>) — з цим не перетинаються.
     /// </remarks>
     public static string EventRowKey(string eventId)
     {
@@ -164,9 +164,9 @@ public sealed record IntegrationRowUpsert(string RowKey, IReadOnlyList<Integrati
     }
 }
 
-/// <summary>Typed value of one row column from an integration.</summary>
-/// <param name="ColumnDefId">Target column.</param>
-/// <param name="Value">Value.</param>
+/// <summary>Типізоване значення однієї колонки рядка від інтеграції.</summary>
+/// <param name="ColumnDefId">Колонка-адресат.</param>
+/// <param name="Value">Значення.</param>
 public sealed record IntegrationRowCell(int ColumnDefId, IntegrationValue Value);
 
 /// <summary>
@@ -198,17 +198,17 @@ public sealed record IntegrationValue
     /// </remarks>
     public object Raw { get; }
 
-    /// <summary>Number.</summary>
-    /// <param name="value">Value.</param>
+    /// <summary>Число.</summary>
+    /// <param name="value">Значення.</param>
     public static IntegrationValue Number(decimal value) => new(IntegrationValueKind.Number, value);
 
-    /// <summary>Text.</summary>
-    /// <param name="value">Value; not <c>null</c>.</param>
+    /// <summary>Текст.</summary>
+    /// <param name="value">Значення; не <c>null</c>.</param>
     public static IntegrationValue Text(string value)
         => new(IntegrationValueKind.Text, value ?? throw new ArgumentNullException(nameof(value)));
 
-    /// <summary>Date and time — in the project's time zone (<c>D-179</c>), as a human sees them.</summary>
-    /// <param name="value">Value.</param>
+    /// <summary>Дата й час — у часовому поясі проєкту (<c>D-179</c>), як їх бачить людина.</summary>
+    /// <param name="value">Значення.</param>
     public static IntegrationValue Date(DateTime value) => new(IntegrationValueKind.Date, value);
 
     /// <summary>Column registry entry.</summary>
@@ -219,10 +219,10 @@ public sealed record IntegrationValue
 /// <summary>Kind of integration value.</summary>
 public enum IntegrationValueKind
 {
-    /// <summary>Number.</summary>
+    /// <summary>Число.</summary>
     Number,
 
-    /// <summary>Text.</summary>
+    /// <summary>Текст.</summary>
     Text,
 
     /// <summary>Date and time.</summary>
@@ -250,10 +250,10 @@ public enum IntegrationValueKind
 /// none. The human did not edit them — separate from <paramref name="KeptManual"/>.
 /// </param>
 /// <param name="Rejected">
-/// Only for <see cref="ICellPatcher.ApplyIntegrationRowsAsync"/>: values that the
-/// column does not accept — the wrong kind or type, or an entry not from the column's registry
-/// (foreign, missing, deleted, disabled, not valid at the end of the period):
-/// <c>rowKey:columnCode</c>. Not written, the rest of the row is written. <c>null</c> — there are none.
+/// Лише для <see cref="ICellPatcher.ApplyIntegrationRowsAsync"/>: значення, яких
+/// колонка не приймає, — не той вид чи тип, або запис не з довідника колонки
+/// (чужий, відсутній, видалений, вимкнений, нечинний на кінець періоду):
+/// <c>rowKey:columnCode</c>. Не записані, решта рядка — записана. <c>null</c> — таких немає.
 /// </param>
 /// <param name="SkippedClosedPeriod">
 /// D-462 (Q-17, option A): cells of columns whose owner is a CLOSED period (the year anchor) were not written:
@@ -277,12 +277,12 @@ public sealed record IntegrationWriteResult(
 /// </remarks>
 public interface ICoverageJournal
 {
-    /// <summary>Records a coverage event.</summary>
-    /// <param name="sourceEntityId">Source entity.</param>
-    /// <param name="periodKey">Period.</param>
-    /// <param name="status">Status from <c>CollectionCoverage.KnownStatuses</c>.</param>
-    /// <param name="details">Explanation for a human; no stack traces (FR-6.11).</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Записує подію покриття.</summary>
+    /// <param name="sourceEntityId">Сутність джерела.</param>
+    /// <param name="periodKey">Період.</param>
+    /// <param name="status">Статус із <c>CollectionCoverage.KnownStatuses</c>.</param>
+    /// <param name="details">Пояснення для людини; без стеків (ФВ-6.11).</param>
+    /// <param name="ct">Токен скасування.</param>
     public Task RecordAsync(
         int sourceEntityId, PeriodKey periodKey, string status, string details, CancellationToken ct);
 
@@ -295,9 +295,9 @@ public interface ICoverageJournal
     public Task RecordManyAsync(IReadOnlyList<CoverageEvent> events, CancellationToken ct);
 }
 
-/// <summary>One coverage event for a batch write.</summary>
-/// <param name="SourceEntityId">Source entity.</param>
-/// <param name="PeriodKey">Period.</param>
-/// <param name="Status">Status from <c>CollectionCoverage.KnownStatuses</c>.</param>
-/// <param name="Details">Explanation for a human; no stack traces (FR-6.11).</param>
+/// <summary>Одна подія покриття для пакетного запису.</summary>
+/// <param name="SourceEntityId">Сутність джерела.</param>
+/// <param name="PeriodKey">Період.</param>
+/// <param name="Status">Статус із <c>CollectionCoverage.KnownStatuses</c>.</param>
+/// <param name="Details">Пояснення для людини; без стеків (ФВ-6.11).</param>
 public sealed record CoverageEvent(int SourceEntityId, PeriodKey PeriodKey, string Status, string Details);

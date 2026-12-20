@@ -5,7 +5,7 @@ using Ecr.Domain.Entities.Calculations;
 namespace Ecr.Application.Ports;
 
 /// <summary>
-/// Reading methodology constants from the store.
+/// Читання констант методології зі сховища.
 /// </summary>
 /// <remarks>
 /// ⚠ <b>The port was introduced by decision Q-018 (option B).</b>

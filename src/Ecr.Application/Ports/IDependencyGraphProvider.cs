@@ -9,9 +9,9 @@ namespace Ecr.Application.Ports;
 /// <c>cfg.CalculationBinding</c>; ✎ P4: the <c>cfg.DocumentSourceBinding</c> link was removed); no manual list of consumers.
 /// </summary>
 /// <remarks>
-/// Cached in the shared <c>IMemoryCache</c> under the revision key of the input data (technique D-16 of the metadata cache): publishing a
-/// template or methodology, changing a binding, link or registry definition changes the revision — a new key, without explicit
-/// invalidation and equally on all nodes. The staleness ceiling is the revision window (<c>CacheLifetimes.Revision</c>, 5 s).
+/// Кешується в спільному <c>IMemoryCache</c> під ключем ревізії вхідних даних (прийом D-16 кешу метаданих): публікація
+/// шаблону чи методології, зміна прив'язки, зв'язки чи визначення довідника змінюють ревізію — новий ключ, без явної
+/// інвалідації й однаково на всіх вузлах. Стеля несвіжості — вікно ревізії (<c>CacheLifetimes.Revision</c>, 5 с).
 /// </remarks>
 public interface IDependencyGraphProvider
 {

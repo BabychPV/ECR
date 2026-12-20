@@ -13,19 +13,19 @@ namespace Ecr.Application.Ports;
 /// of truth and sooner or later would show <c>Approved</c> on a document, half of
 /// whose sheets are still in <c>Draft</c>.
 /// </remarks>
-/// <param name="Id">Identifier.</param>
-/// <param name="ProjectId">Project.</param>
-/// <param name="BusinessKey">Business key, unique within a project.</param>
-/// <param name="CreatedAt">Creation moment.</param>
-/// <param name="SheetCount">How many sheets are in the composition.</param>
-/// <param name="SheetStates">Workflow state: sheet → status.</param>
+/// <param name="Id">Ідентифікатор.</param>
+/// <param name="ProjectId">Проєкт.</param>
+/// <param name="BusinessKey">Бізнес-ключ, унікальний у межах проєкту.</param>
+/// <param name="CreatedAt">Момент створення.</param>
+/// <param name="SheetCount">Скільки аркушів у складі.</param>
+/// <param name="SheetStates">Стан робочого процесу: аркуш → статус.</param>
 /// <param name="NameL10n">
 /// Людське ім'я документа мовами каталогу; <c>null</c> — не задано
 /// (директива "людське ім'я документа"). Показується ПОРУЧ із
 /// <paramref name="BusinessKey"/>, не замість нього.
 /// </param>
-/// <param name="ModifiedAt">Last change (UTC); <c>null</c> — the read path does not carry it.</param>
-/// <param name="ModifiedByDisplayName">Who changed it; <c>null</c> — the user no longer exists.</param>
+/// <param name="ModifiedAt">Остання зміна (UTC); <c>null</c> — шлях читання її не несе.</param>
+/// <param name="ModifiedByDisplayName">Хто змінив; <c>null</c> — користувача вже немає.</param>
 /// <param name="ErrorCount">
 /// Помилки з ОСТАННЬОГО збереженого підсумку перевірки за період (<c>BE-09</c>).
 /// ⛔ <c>null</c> — документ за цей період не перевіряли (або період не
@@ -245,7 +245,7 @@ public sealed record DocumentSummary(
     bool? ActsAsDeputy = null,
     bool? CanReopenSheets = null)
 {
-    /// <summary>Document template — only for slicing the reader's bounds (<see cref="DocumentSlice"/>); in the response — <c>TemplateCode</c>.</summary>
+    /// <summary>Шаблон документа — лише для зрізу меж читача (<see cref="DocumentSlice"/>); у відповіді — <c>TemplateCode</c>.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public int? TemplateId { get; init; }
 }
@@ -255,8 +255,8 @@ public sealed record DocumentSummary(
 /// (<c>doc.DocumentPeriodReopen</c>), який діє зараз — не закритий і строк не минув. Перелік несе їх у
 /// <c>reopenedPeriods</c> рядка (смуга року показує «Reopened for this document» замість «Locked»).
 /// </summary>
-/// <param name="PeriodKey">Month; `Year*100 + Number`.</param>
-/// <param name="OpenUntil">Until when (UTC) it is open; the client shows it in the site's time zone.</param>
+/// <param name="PeriodKey">Місяць; `Рік*100 + Номер`.</param>
+/// <param name="OpenUntil">До якого моменту (UTC) відкрито; клієнт показує його в поясі майданчика.</param>
 public sealed record DocumentReopenedPeriod(int PeriodKey, DateTime OpenUntil);
 
 /// <summary>Стан погодження документа за один період (смуга року, ✎ 2026-11-07 Period clarity).</summary>
@@ -268,23 +268,23 @@ public sealed record DocumentReopenedPeriod(int PeriodKey, DateTime OpenUntil);
 public sealed record DocumentPeriodState(int PeriodKey, string State);
 
 /// <summary>
-/// ✎ D-446: why the staleness of the document's results is not determined for the reader
+/// ✎ D-446: чому застарілість результатів документа читачеві не визначається
 /// (<see cref="DocumentSummary.ResultsStaleUndetermined"/>).
 /// </summary>
 public enum ResultsStaleUndeterminedReason
 {
     /// <summary>
-    /// Part of the document is closed to the reader (a sheet, table or column): a participant's grant document (D-443) with hidden
-    /// parts, or a reader with a narrowed role in the project. Staleness is computed over ALL inputs of the document, and
-    /// "stale per the visible inputs" does not prove that the visible output is stale (<c>DocumentSheetVisibility.For</c>).
+    /// Частина документа читачеві закрита (аркуш, таблиця чи колонка): документ-надання учасника (D-443) зі схованими
+    /// частинами або читач зі звуженням ролі в проєкті. Застарілість рахується по ВСІХ входах документа, а
+    /// «застаріло за видимими входами» не доводить, що застарів видимий вихід (<c>DocumentSheetVisibility.For</c>).
     /// </summary>
     PartiallyHidden = 0,
 }
 
-/// <summary>Document composition sheet in the list: code, name, state for the period.</summary>
-/// <param name="Code">Sheet code (<c>SheetDef.Code</c>); also the key in <c>DocumentSummary.SheetStates</c>.</param>
-/// <param name="NameL10n">Sheet name in the catalog languages.</param>
-/// <param name="State">Workflow state; a sheet without a state row — <c>Draft</c>.</param>
+/// <summary>Аркуш складу документа в переліку: код, назва, стан за період.</summary>
+/// <param name="Code">Код аркуша (<c>SheetDef.Code</c>); він же ключ у <c>DocumentSummary.SheetStates</c>.</param>
+/// <param name="NameL10n">Назва аркуша мовами каталогу.</param>
+/// <param name="State">Стан робочого процесу; аркуш без рядка стану — <c>Draft</c>.</param>
 /// <param name="RecalculatedAfterSubmission">
 /// ✎ UAT-recalc-ux (07.11, слово людини: «тільки погоджені не мають перераховуватися»): аркуш у стані
 /// <c>Submitted</c>, який перерахунок змінив ПІСЛЯ останнього подання — погоджувач має знати, що числа зрушили.
@@ -304,12 +304,12 @@ public sealed record DocumentSheetState(
 
 /// <summary>Document list filters (<c>BE-09b</c>); <c>default</c> — no filters.</summary>
 /// <param name="State">
-/// Aggregate document state for the period; <c>null</c> — any. ✎ UAT-recalc-ux: <c>Draft</c> — no visible sheet
-/// is submitted/approved (partially submitted ones — <paramref name="PartlySubmitted"/>).
+/// Зведений стан документа за період; <c>null</c> — будь-який. ✎ UAT-recalc-ux: <c>Draft</c> — жоден видимий аркуш
+/// не поданий/затверджений (частково подані — <paramref name="PartlySubmitted"/>).
 /// </param>
 /// <param name="PartlySubmitted">
-/// ✎ UAT-recalc-ux: only partially submitted documents (there is a submitted/approved and a non-submitted visible sheet, and none
-/// rejected); not set together with <paramref name="State"/>.
+/// ✎ UAT-recalc-ux: лише частково подані документи (є поданий/затверджений і є неподаний видимий аркуш, жодного
+/// відхиленого); разом із <paramref name="State"/> не задається.
 /// </param>
 /// <param name="Year">
 /// ✎ 2026-11-07 Period clarity: year of the state strip (<see cref="DocumentSummary.PeriodStates"/>). Without a period the state filter
@@ -321,95 +321,95 @@ public sealed record DocumentSheetState(
 /// at least one sheet (<c>ApprovalState.SubmittedByUserId</c>); <c>null</c> — all.
 /// </param>
 /// <param name="HasLateEdits">
-/// Only documents with (<c>true</c>) or without (<c>false</c>) the <see cref="DocumentSummary.HasLateEdits"/> mark
-/// for the same period; <c>null</c> — no filter. The same predicate
-/// (<c>aud.CellChange.IsLateEdit = 1</c>, <c>D-70</c>) that computes the mark in
-/// the row (<c>BE-09b</c>) — not a second definition of "late edit".
-/// ✎ D-446: the filter does not exclude a participant's grant documents — it counts them within the participant's own bounds
-/// (<see cref="DocumentParticipationFilter.HiddenSheets"/> etc.).
+/// Лише документи з (<c>true</c>) або без (<c>false</c>) позначки <see cref="DocumentSummary.HasLateEdits"/>
+/// за той самий період; <c>null</c> — без фільтра. Той самий предикат
+/// (<c>aud.CellChange.IsLateEdit = 1</c>, <c>D-70</c>), що обчислює позначку в
+/// рядку (<c>BE-09b</c>) — не друге визначення «пізньої правки».
+/// ✎ D-446: документи-надання учасника фільтр не виключає — рахує їх у власних межах учасника
+/// (<see cref="DocumentParticipationFilter.HiddenSheets"/> та ін.).
 /// </param>
 /// <param name="HiddenSheetDefIds">
-/// Sheets the reader does not see, as "project, sheet" PAIRS: the aggregate state for <paramref name="State"/> is computed
-/// only over the rest (otherwise the state filter finds a document by the state of a hidden sheet —
-/// an oracle). <c>null</c> — a reader without restrictions.
-/// ⛔ N1-01: a template version is shared by several projects, but the reader's bounds are per project (<c>Deny Sheet</c> may
-/// be set only in A). A flat list of Ids would remove the sheet from B's documents too; a pair applies only to documents of its own
-/// project.
+/// Аркуші, яких читач не бачить, ПАРАМИ «проєкт, аркуш»: зведений стан для <paramref name="State"/> рахується
+/// лише по решті (інакше фільтр за станом знаходить документ за станом схованого аркуша —
+/// оракул). <c>null</c> — читач без обмежень.
+/// ⛔ N1-01: версія шаблону спільна для кількох проєктів, а межі читача — по проєкту (<c>Deny Sheet</c> може
+/// стояти лише в A). Плаский перелік Id прибирав би аркуш і з документів B; пара діє лише на документи свого
+/// проєкту.
 /// </param>
 /// <param name="HiddenTableDefIds">
-/// Tables the reader does not see ("project, table" pairs, as for sheets): a late edit of their columns does not give the
-/// <see cref="DocumentSummary.HasLateEdits"/> mark and does not get into the <paramref name="HasLateEdits"/> filter
-/// (otherwise the mark discloses the activity of a hidden sheet, R-7). <c>null</c> — none.
+/// Таблиці, яких читач не бачить (пари «проєкт, таблиця», як і для аркушів): пізня правка їхніх колонок не дає позначку
+/// <see cref="DocumentSummary.HasLateEdits"/> і не потрапляє у фільтр <paramref name="HasLateEdits"/>
+/// (інакше позначка розкриває активність схованого аркуша, R-7). <c>null</c> — немає.
 /// </param>
 /// <param name="HiddenColumnDefIds">Columns the reader does not see ("project, column" pairs): the same as for tables.</param>
 /// <param name="Query">
-/// Search (UI-18): substring in the code (<c>BusinessKey</c>) or document name, case
-/// insensitive; <c>null</c> — no search. Searches ONLY the fields of the
-/// document itself — not sheets and tables, so it does not disclose anything hidden. The <c>LIKE</c>
-/// metacharacters are escaped by the store; length and emptiness are normalized by the handler.
+/// Пошук (UI-18): підрядок у коді (<c>BusinessKey</c>) або назві документа, без
+/// урахування регістру; <c>null</c> — без пошуку. Шукає ЛИШЕ по полях самого
+/// документа — не по аркушах і таблицях, тож не розкриває прихованого. Метасимволи
+/// <c>LIKE</c> екранує сховище; довжину й порожнечу нормалізує обробник.
 /// </param>
 /// <param name="ResultsStale">
-/// Only documents with (<c>true</c>) stale or without (<c>false</c>) <see cref="DocumentSummary.ResultsStale"/>
-/// for the period; <c>null</c> — no filter. The same predicate that gives the mark in the row. Requires a period or (✎ g4)
-/// a year <paramref name="Year"/> — then stale in at least one period of the year; without both the store ignores the filter and
-/// the handler rejects with 422. Documents of the <paramref name="NarrowedSlices"/> slices
-/// are excluded in both directions (not an oracle); ✎ D-446 — likewise grant documents from
-/// <see cref="DocumentParticipationFilter.NarrowedDocumentIds"/> (fully visible to the participant — in the filter as usual).
+/// Лише документи зі (<c>true</c>) застарілими або без (<c>false</c>) <see cref="DocumentSummary.ResultsStale"/>
+/// за період; <c>null</c> — без фільтра. Той самий предикат, що дає позначку в рядку. Потребує періоду або (✎ g4)
+/// року <paramref name="Year"/> — тоді застарілий хоч в одному періоді року; без обох сховище фільтр ігнорує, а
+/// обробник відмовляє 422. Документи зрізів <paramref name="NarrowedSlices"/>
+/// виключаються в обох напрямках (не оракул); ✎ D-446 — так само документи-надання з
+/// <see cref="DocumentParticipationFilter.NarrowedDocumentIds"/> (видимі учасникові цілком — у фільтрі як звичайно).
 /// </param>
-/// <param name="StaleByUserId">Only stale because of this user's edits (<c>ChangedByUserId</c>); works together with <paramref name="ResultsStale"/>.</param>
-/// <param name="NarrowedSlices">"Project × template" slices where the reader does not see something (a sheet, table, column): their documents are outside the <paramref name="ResultsStale"/> filter.</param>
+/// <param name="StaleByUserId">Лише застарілі через правки цього користувача (<c>ChangedByUserId</c>); діє разом із <paramref name="ResultsStale"/>.</param>
+/// <param name="NarrowedSlices">Зрізи «проєкт × шаблон», де читач не бачить хоч щось (аркуш, таблицю, колонку): їхні документи поза фільтром <paramref name="ResultsStale"/>.</param>
 /// <param name="Participation">
 /// D-443: documents opened by a participant's grant — IN ADDITION to projects with a grant; <c>null</c> — projects only.
 /// </param>
 /// <param name="OwnerUserId">
-/// ✎ D-450: only documents of this owner (<c>CreatedByUserId</c>); <c>null</c> — any. ⛔ Documents where something is closed
-/// to the reader (the same bounds from which <c>DocumentSheetVisibility.For</c> removes <see cref="DocumentSummary.OwnerDisplayName"/>)
-/// do not get into the filter: the owner name is not given there, and a filter by it would be an oracle of "whose document this is".
-/// Not combined with <paramref name="MineUserId"/> (the handler rejects with 422).
+/// ✎ D-450: лише документи цього власника (<c>CreatedByUserId</c>); <c>null</c> — будь-якого. ⛔ Документи, де читачеві
+/// закрито хоч щось (ті самі межі, з яких <c>DocumentSheetVisibility.For</c> знімає <see cref="DocumentSummary.OwnerDisplayName"/>),
+/// у фільтр не потрапляють: ім'я власника там не віддається, і фільтр за ним був би оракулом «чий це документ».
+/// З <paramref name="MineUserId"/> не поєднується (обробник відмовляє 422).
 /// </param>
 /// <param name="TemplateVersions">
-/// ✎ Template version in the list: only documents whose template version (for the period, as in the "Version" column — typical or from
-/// <see cref="DocumentSummary.TemplateVersionByPeriod"/>) equals one of those listed (exact match); <c>null</c> — no
-/// filter. Works as a QUERY before <c>Take</c>, next to the visibility bound, not as a post-filter: it does not change document visibility.
+/// ✎ Версія шаблону у списку: лише документи, версія шаблону яких (за період, як у колонці «Version» — типова або з
+/// <see cref="DocumentSummary.TemplateVersionByPeriod"/>) дорівнює одній з перелічених (точний збіг); <c>null</c> — без
+/// фільтра. Діє ЗАПИТОМ до <c>Take</c>, поруч з межею видимості, а не постфільтром: видимість документів не змінює.
 /// </param>
-/// <param name="VersionSort">✎ Sort by template version (for the period); <c>null</c> — by <c>Id</c>. The second key is always <c>Id</c>.</param>
+/// <param name="VersionSort">✎ Сортування за версією шаблону (за період); <c>null</c> — за <c>Id</c>. Другий ключ — завжди <c>Id</c>.</param>
 /// <param name="ReaderUserId">
-/// ✎ 10.11 (P2, live): who is reading. The reader's own documents (<c>CreatedByUserId</c> = them) pass the
-/// <paramref name="OwnerUserId"/> filter and the owner choice even with narrowed access: their own name is given to them
-/// (<c>DocumentSheetVisibility.For</c>), so this is not an oracle. <c>null</c> — no exception.
+/// ✎ 10.11 (P2, live): хто читає. Власні документи читача (<c>CreatedByUserId</c> = він) проходять у фільтр
+/// <paramref name="OwnerUserId"/> і вибір власників і за звуженого доступу: власне ім'я йому віддається
+/// (<c>DocumentSheetVisibility.For</c>), тож оракулом це не є. <c>null</c> — винятку немає.
 /// </param>
 /// <param name="HasReopenedMonths">
-/// ✎ 10.11: only documents with (<c>true</c>) or without (<c>false</c>) an active "month opened for the document" exception
-/// (<see cref="DocumentSummary.ReopenedPeriods"/>) — for the period, for the year <paramref name="Year"/> without a period, with neither — for
-/// any month (like <paramref name="HasLateEdits"/>). <c>null</c> — no filter. Works as a QUERY before <c>Take</c>, next to
-/// the visibility bound (an <c>IN</c> subquery), not as a post-filter.
+/// ✎ 10.11: лише документи з (<c>true</c>) або без (<c>false</c>) діючого винятку «місяць відкрито для документа»
+/// (<see cref="DocumentSummary.ReopenedPeriods"/>) — за період, за рік <paramref name="Year"/> без періоду, без обох — за
+/// будь-який місяць (як <paramref name="HasLateEdits"/>). <c>null</c> — без фільтра. Діє ЗАПИТОМ до <c>Take</c>, поруч із
+/// межею видимості (підзапит <c>IN</c>), а не постфільтром.
 /// </param>
-/// <param name="AsOfUtc">Moment at which the exception is "in effect" (for deadline tests); <c>null</c> — the store clock.</param>
+/// <param name="AsOfUtc">Момент, на який виняток «діє» (для тестів строку); <c>null</c> — годинник сховища.</param>
 /// <param name="TemplateCode">
-/// ✎ B109: only documents whose template version belongs to the template with this code (<c>cfg.Template.Code</c>, exact match by the database
-/// collation). The version is the one IN EFFECT in the period: for a period, without it for the year (<paramref name="Year"/>, the last version of the scale with
-/// <c>fromPeriodKey</c> ≤ end of year), with neither — the current one; the scale is the document template's (<c>fn_TemplateVersionOf</c>), a document
-/// without a template — the project's main template (<c>fn_VersionOf</c>, D-502). An unknown code — an empty list, not an error.
-/// Works as a QUERY before <c>Take</c>, next to the visibility bound (a subquery in the same page query, with no additional round trips).
-/// <c>null</c> — no filter.
+/// ✎ B109: лише документи, чия версія шаблону — шаблону з цим кодом (<c>cfg.Template.Code</c>, точний збіг за колацією
+/// бази). Версія — ЧИННА в періоді: за період, без нього за рік (<paramref name="Year"/>, остання версія шкали з
+/// <c>fromPeriodKey</c> ≤ кінця року), без обох — поточна; шкала — шаблону документа (<c>fn_TemplateVersionOf</c>), документ
+/// без шаблону — основного шаблону проєкту (<c>fn_VersionOf</c>, D-502). Невідомий код — порожній перелік, не помилка.
+/// Діє ЗАПИТОМ до <c>Take</c>, поруч із межею видимості (підзапит у тому самому запиті сторінки, без додаткових звернень).
+/// <c>null</c> — без фільтра.
 /// </param>
 /// <param name="NoApproval">
-/// ✎ B147 (B75): only "no approval" documents — the template version for the period has no submission and approval
-/// (<c>WorkflowMode.None</c>; for the year <paramref name="Year"/> without a period — all started periods of the year are such). Not set together with
-/// <paramref name="State"/> and <paramref name="PartlySubmitted"/>. Such a document falls into none of the five states
-/// (<paramref name="State"/>, <paramref name="PartlySubmitted"/>) — the same rule as in the counter strip.
+/// ✎ B147 (B75): лише документи «без погодження» — версія шаблону за період без подання й затвердження
+/// (<c>WorkflowMode.None</c>; за рік <paramref name="Year"/> без періоду — усі розпочаті періоди року такі). Разом із
+/// <paramref name="State"/> і <paramref name="PartlySubmitted"/> не задається. Такий документ у жоден із п'яти станів
+/// (<paramref name="State"/>, <paramref name="PartlySubmitted"/>) не потрапляє — те саме правило, що в смузі лічильників.
 /// </param>
 /// <param name="OwnedProjectIds">
-/// ✎ P-1129-ACCESS (3a): owner-mode projects where the reader sees only THEIR OWN documents — they enter the visibility bound
-/// as the pair "project from the list ∧ <c>CreatedByUserId</c> = <paramref name="ReaderUserId"/>" (without a reader — nothing). <c>null</c>
-/// or empty — exactly the previous query (Legacy).
+/// ✎ P-1129-ACCESS (3a): проєкти режиму власника, де читач бачить лише ВЛАСНІ документи — у межі видимості вони входять
+/// парою «проєкт з переліку ∧ <c>CreatedByUserId</c> = <paramref name="ReaderUserId"/>» (без читача — нічого). <c>null</c>
+/// чи порожньо — запит рівно попередній (Legacy).
 /// </param>
 /// <param name="WideHiddenSlices">
-/// ✎ P-1201-VERIFY-LIVE: "project × template" slices where a table or column is hidden from the reader: in EVERY document of such a slice the owner
-/// name is not given, so the owner choice and filter do not take them. <c>null</c> — not computed: then the whole project is closed in
-/// which there is at least one <paramref name="HiddenTableDefIds"/> or <paramref name="HiddenColumnDefIds"/> pair.
+/// ✎ P-1201-VERIFY-LIVE: зрізи «проєкт × шаблон», де читачеві схована таблиця чи колонка: у КОЖНОМУ документі такого зрізу ім'я
+/// власника не віддається, тож вибір і фільтр власника їх не беруть. <c>null</c> — не пораховано: тоді закрито весь проєкт, у
+/// якому є хоч одна пара <paramref name="HiddenTableDefIds"/> чи <paramref name="HiddenColumnDefIds"/>.
 /// </param>
-/// <param name="RoleScope">✎ P-1201-LIMITS (R3): bound of a narrowed deputy or supervisor role; <c>null</c> — none.</param>
+/// <param name="RoleScope">✎ P-1201-LIMITS (R3): межа звуженої ролі заступника чи супервізора; <c>null</c> — немає.</param>
 public readonly record struct DocumentListFilter(
     DocumentStatus? State, int? MineUserId, bool? HasLateEdits = null,
     IReadOnlyCollection<(int ProjectId, int Id)>? HiddenSheetDefIds = null,
@@ -435,14 +435,14 @@ public readonly record struct DocumentListFilter(
     DocumentRoleScope? RoleScope = null);
 
 /// <summary>
-/// ✎ P-1201-LIMITS (R3): projects whose others' documents are opened to the reader only by a deputy or supervisor role narrowed by sheets
-/// or periods: a document of such a project passes only if its composition has a sheet of the scope (or it is the reader's own document in
-/// an "own only" project). One bound for the list, the summary and the search.
+/// ✎ P-1201-LIMITS (R3): проєкти, чужі документи яких читачеві відкриває лише роль заступника чи супервізора, звужена аркушами
+/// чи періодами: документ такого проєкту проходить, лише якщо в його складі є аркуш області (або це власний документ читача в
+/// проєкті «лише власні»). Одна межа для переліку, зведення й пошуку.
 /// </summary>
-/// <param name="ProjectIds">Such projects; outside them the bound does not apply.</param>
-/// <param name="Sheets">"Project, sheet code" pairs; a <c>null</c> code — any composition sheet. A project without pairs — others' documents are closed.</param>
-/// <param name="OwnedProjectIds">Projects where the reader's own documents are visible under their own access.</param>
-/// <param name="ReaderUserId">Reader.</param>
+/// <param name="ProjectIds">Такі проєкти; поза ними межа не діє.</param>
+/// <param name="Sheets">Пари «проєкт, код аркуша»; <c>null</c>-код — будь-який аркуш складу. Проєкт без пар — чужі закрито.</param>
+/// <param name="OwnedProjectIds">Проєкти, де власні документи читача видно за його власним доступом.</param>
+/// <param name="ReaderUserId">Читач.</param>
 public sealed record DocumentRoleScope(
     IReadOnlyCollection<int> ProjectIds,
     IReadOnlyCollection<(int ProjectId, string? SheetCode)> Sheets,
@@ -450,14 +450,14 @@ public sealed record DocumentRoleScope(
     int ReaderUserId);
 
 /// <summary>
-/// "Project × document template" slice (B74: a project may have documents of several templates) — the document structure is the same in it,
-/// so the reader's role-based bounds are shared by all documents of the slice and are NOT shared across the project.
+/// Зріз «проєкт × шаблон документа» (B74: у проєкті бувають документи кількох шаблонів) — у ньому структура документів одна,
+/// тож межі читача за ролями спільні для всіх документів зрізу й НЕ спільні для проєкту.
 /// </summary>
-/// <param name="ProjectId">Project.</param>
-/// <param name="TemplateId">Document template (<c>Document.TemplateId</c>); <c>null</c> — a document without a template.</param>
+/// <param name="ProjectId">Проєкт.</param>
+/// <param name="TemplateId">Шаблон документа (<c>Document.TemplateId</c>); <c>null</c> — документ без шаблону.</param>
 public readonly record struct DocumentSlice(int ProjectId, int? TemplateId);
 
-/// <summary>Sort direction of the document list by template version.</summary>
+/// <summary>Напрямок сортування переліку документів за версією шаблону.</summary>
 public enum DocumentVersionSort
 {
     /// <summary>From the lower version to the higher; documents without a version — at the end.</summary>
@@ -467,15 +467,15 @@ public enum DocumentVersionSort
     Descending,
 }
 
-/// <summary>✎ D-450: document owner for selection in the list filter.</summary>
-/// <param name="UserId">User (<c>Document.CreatedByUserId</c>).</param>
-/// <param name="DisplayName">Display name (<c>D-86</c>), not a login.</param>
-/// <param name="DocumentCount">How many documents VISIBLE to the reader (those where the owner name is given to them) belong to this person.</param>
+/// <summary>✎ D-450: власник документів для вибору у фільтрі переліку.</summary>
+/// <param name="UserId">Користувач (<c>Document.CreatedByUserId</c>).</param>
+/// <param name="DisplayName">Відображуване ім'я (<c>D-86</c>), не логін.</param>
+/// <param name="DocumentCount">Скільки ВИДИМИХ читачеві документів (тих, де ім'я власника йому віддається) належать цій людині.</param>
 public sealed record DocumentOwnerOption(int UserId, string DisplayName, int DocumentCount);
 
-/// <summary>Template version among the documents visible to the reader — a "Version" filter option.</summary>
-/// <param name="Version">Version (as in the list column).</param>
-/// <param name="Count">How many documents visible to the reader have this version.</param>
+/// <summary>Версія шаблону серед видимих читачеві документів — варіант фільтра «Version».</summary>
+/// <param name="Version">Версія (як у колонці переліку).</param>
+/// <param name="Count">Скільки видимих читачеві документів мають цю версію.</param>
 public sealed record DocumentTemplateVersionOption(string Version, int Count);
 
 /// <summary>"Version" filter options: versions in natural order and the number of documents without a version.</summary>
@@ -488,24 +488,24 @@ public sealed record DocumentTemplateVersionOptions(IReadOnlyList<DocumentTempla
 /// <param name="AsOfUtc">Moment of checking the grant's validity period.</param>
 /// <param name="DeniedProjectIds">Projects with a role prohibition: none of their documents is opened by any grant.</param>
 /// <param name="HiddenSheets">
-/// D-444 (AN-131): "document, sheet" pairs the participant does not see in THIS grant document — for the
-/// <see cref="DocumentListFilter.State"/> filter (aggregate state over visible sheets only, as in the summary strip); <c>null</c> —
-/// bounds not computed.
-/// ✎ D-446: the same pairs also narrow the late-edit predicate (the row mark and the
-/// <see cref="DocumentListFilter.HasLateEdits"/> filter) — like the project pairs <see cref="DocumentListFilter.HiddenSheetDefIds"/>.
+/// D-444 (AN-131): пари «документ, аркуш», яких учасник у ЦЬОМУ документі-наданні не бачить, — для фільтра
+/// <see cref="DocumentListFilter.State"/> (зведений стан лише по видимих аркушах, як у смузі зведення); <c>null</c> —
+/// межі не пораховані.
+/// ✎ D-446: ті самі пари звужують і предикат пізньої правки (позначка в рядку й фільтр
+/// <see cref="DocumentListFilter.HasLateEdits"/>) — як пари проєкту <see cref="DocumentListFilter.HiddenSheetDefIds"/>.
 /// </param>
-/// <param name="HiddenTables">✎ D-446: "document, table" pairs hidden from the participant in a grant document (late edits).</param>
-/// <param name="HiddenColumns">✎ D-446: "document, column" pairs hidden from the participant in a grant document (late edits).</param>
+/// <param name="HiddenTables">✎ D-446: пари «документ, таблиця», схованих від учасника в документі-наданні (пізні правки).</param>
+/// <param name="HiddenColumns">✎ D-446: пари «документ, колонка», схованих від учасника в документі-наданні (пізні правки).</param>
 /// <param name="NarrowedDocumentIds">
-/// ✎ D-446: grant documents where the participant does not see something (a sheet, table or column): staleness of results is
-/// over the WHOLE document, so it is not defined for it, and the <see cref="DocumentListFilter.ResultsStale"/> filter
-/// excludes such documents in both directions (like <see cref="DocumentListFilter.NarrowedSlices"/>). <c>null</c> —
-/// no staleness filter.
+/// ✎ D-446: документи-надання, де учасник не бачить хоч щось (аркуш, таблицю чи колонку): застарілість результатів —
+/// по ВСЬОМУ документу, тож для нього вона не визначена, і фільтр <see cref="DocumentListFilter.ResultsStale"/>
+/// виключає такі документи в обох напрямках (як <see cref="DocumentListFilter.NarrowedSlices"/>). <c>null</c> —
+/// фільтра застарілості немає.
 /// </param>
 /// <param name="DocumentIds">
-/// ✎ D-446: grant documents for which the handler COMPUTED the participant's bounds: outside projects with a grant the list takes only them
-/// (closed by default — a grant that appeared in the middle of a request is visible with the next request, not without bounds).
-/// <c>null</c> — no restriction.
+/// ✎ D-446: документи-надання, для яких обробник ПОРАХУВАВ межі учасника: поза проєктами з грантом перелік бере лише їх
+/// (закрито за замовчуванням — надання, що з'явилось посеред запиту, видно з наступним запитом, а не без меж).
+/// <c>null</c> — без обмеження.
 /// </param>
 public sealed record DocumentParticipationFilter(
     int UserId, DateTime AsOfUtc, IReadOnlyCollection<int> DeniedProjectIds,
@@ -550,19 +550,19 @@ public interface IDocumentStore
     public Task<DocumentSummary?> FindAsync(long documentId, PeriodKeyFilter period, CancellationToken ct);
 
     /// <summary>
-    /// Whether the document has a late edit (<c>D-70</c>) outside what the reader does not see: columns of hidden
-    /// sheets, tables and columns are not counted (R-7).
+    /// Чи є в документі пізня правка (<c>D-70</c>) поза тим, чого читач не бачить: колонки схованих
+    /// аркушів, таблиць і колонок не враховуються (R-7).
     /// </summary>
-    /// <param name="documentId">Document.</param>
-    /// <param name="period">Period of the mark.</param>
-    /// <param name="hidden">What is hidden from the reader — sheets, tables, columns.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="period">Період позначки.</param>
+    /// <param name="hidden">Що схована від читача — аркуші, таблиці, колонки.</param>
+    /// <param name="ct">Токен скасування.</param>
     public Task<bool> HasVisibleLateEditsAsync(
         long documentId, PeriodKeyFilter period, DocumentListFilter hidden, CancellationToken ct);
 
-    /// <summary>Page of project documents.</summary>
-    /// <param name="projectId">Filter by project; <c>null</c> — all.</param>
-    /// <param name="period">Period for the aggregate sheet state.</param>
+    /// <summary>Сторінка документів проєкту.</summary>
+    /// <param name="projectId">Фільтр за проєктом; <c>null</c> — усі.</param>
+    /// <param name="period">Період для зведеного стану аркушів.</param>
     /// <param name="filter">
     /// State, "mine" and late-edit filters. ⛔ Applied as a QUERY before the page
     /// ceiling: a post-filter would return an incomplete page with a live <c>NextCursor</c>.
@@ -572,8 +572,8 @@ public interface IDocumentStore
     /// </param>
     /// <param name="page">Cursor pagination.</param>
     /// <param name="visibleProjectIds">
-    /// Projects on which the user has a read grant. <c>null</c> — no
-    /// filter by grants (only for integration checks of the query itself).
+    /// Проєкти, на які в користувача є грант читання. <c>null</c> — без
+    /// фільтра за грантами (лише для інтеграційних перевірок самого запиту).
     /// </param>
     /// <param name="ct">Токен скасування.</param>
     /// <remarks>
@@ -594,9 +594,9 @@ public interface IDocumentStore
         CancellationToken ct);
 
     /// <summary>
-    /// ✎ D-450: distinct owners of documents visible to the reader — for the "Owner" list filter selection.
+    /// ✎ D-450: різні власники документів, видимих читачеві, — для вибору у фільтрі переліку «Власник».
     /// </summary>
-    /// <param name="projectId">Filter by project; <c>null</c> — all visible.</param>
+    /// <param name="projectId">Фільтр за проєктом; <c>null</c> — усі видимі.</param>
     /// <param name="filter">
     /// Reader bounds — THE SAME as in <see cref="ListAsync"/> (hidden pairs, participant grants with computed bounds);
     /// state, search etc. filters do not apply.
@@ -606,9 +606,9 @@ public interface IDocumentStore
     /// <param name="limit">Row count ceiling.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⛔ Visibility — by the same base query as the list, not a separate "simpler" one: a selection that named the owners
-    /// of invisible documents would be an oracle (who works in someone else's project). Documents where something is closed to the reader
-    /// are not counted — the owner name is not given there, nor in the list row.
+    /// ⛔ Видимість — тим самим базовим запитом, що й перелік, а не окремим «простішим»: вибір, що називав би власників
+    /// невидимих документів, був би оракулом (хто працює в чужому проєкті). Документи, де читачеві закрито хоч щось,
+    /// не рахуються — там ім'я власника не віддається і в рядку переліку.
     /// </remarks>
     public Task<IReadOnlyList<DocumentOwnerOption>> ListOwnersAsync(
         int? projectId,
@@ -619,16 +619,16 @@ public interface IDocumentStore
         CancellationToken ct);
 
     /// <summary>
-    /// ✎ All template versions among the documents visible to the reader — for the "Version" list filter selection. The version is the
-    /// same as in the list column and filter (for a period; without a period — the project's current version).
+    /// ✎ Усі версії шаблону серед документів, видимих читачеві, — для вибору у фільтрі переліку «Version». Версія — та
+    /// сама, що в колонці і фільтрі переліку (за період; без періоду — чинна версія проєкту).
     /// </summary>
-    /// <param name="projectId">Filter by project; <c>null</c> — all visible.</param>
-    /// <param name="period">Period by which the version is taken.</param>
-    /// <param name="filter">Reader bounds — the same as in <see cref="ListAsync"/>; other filters do not apply.</param>
-    /// <param name="visibleProjectIds">Projects with a read grant — the same bound as in <see cref="ListAsync"/>.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="projectId">Фільтр за проєктом; <c>null</c> — усі видимі.</param>
+    /// <param name="period">Період, за яким береться версія.</param>
+    /// <param name="filter">Межі читача — ті самі, що у <see cref="ListAsync"/>; інші фільтри не діють.</param>
+    /// <param name="visibleProjectIds">Проєкти з грантом читання — та сама межа, що в <see cref="ListAsync"/>.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
-    /// ⛔ Visibility — by the base list query: a version that exists only in documents invisible to the reader is not named.
+    /// ⛔ Видимість — базовим запитом переліку: версія, що є лише в невидимих читачеві документах, не називається.
     /// </remarks>
     public Task<DocumentTemplateVersionOptions> ListTemplateVersionsAsync(
         int? projectId,
@@ -638,18 +638,18 @@ public interface IDocumentStore
         CancellationToken ct);
 
     /// <summary>
-    /// ✎ b27 documents-years: years of the list's "Year" filter — years of the periods of the projects of documents visible to the reader (the year of a
-    /// document is the same as in the <see cref="DocumentListFilter.Year"/> filter: the period of its project), newest first.
+    /// ✎ b27 documents-years: роки фільтра «Year» переліку — роки періодів проєктів документів, видимих читачеві (рік
+    /// документа — той самий, що у фільтрі <see cref="DocumentListFilter.Year"/>: період його проєкту), від новішого.
     /// </summary>
     /// <param name="filter">Reader bounds — the same as in <see cref="ListAsync"/> (own, grants, narrowed role); other filters do not apply.</param>
     /// <param name="visibleProjectIds">Projects with a read grant — the same bound as in <see cref="ListAsync"/>.</param>
     /// <param name="fullProjectIds">
-    /// Projects with FULL read (ReadableProjects): a project grant and legacy D-214 roles, narrowed by sheets/periods (MayOwnDocumentsIn);
-    /// without owner mode, without Document.ViewAll and without a narrowed deputy/supervisor: their years are named even without documents —
-    /// the project of the next year after a transition has no documents yet, but the year with the project is in the list.
+    /// Проєкти з ПОВНИМ читанням (ReadableProjects): грант проєкту і legacy-ролі D-214, звужені аркушами/періодами (MayOwnDocumentsIn);
+    /// без режиму власника без Document.ViewAll і без звуженого заступника/супервізора: їхні роки називаються і без документів —
+    /// проєкт наступного року після переходу ще без документів, але рік із проєктом у списку є.
     /// </param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <remarks>⛔ Visibility — by the base list query: a year that exists only in documents invisible to the reader is not named.</remarks>
+    /// <param name="ct">Токен скасування.</param>
+    /// <remarks>⛔ Видимість — базовим запитом переліку: рік, що є лише в невидимих читачеві документах, не називається.</remarks>
     public Task<IReadOnlyList<int>> ListYearsAsync(
         DocumentListFilter filter,
         IReadOnlyCollection<int> visibleProjectIds,
@@ -670,7 +670,7 @@ public interface IDocumentStore
     public Task<IReadOnlyList<SheetGroupRuleSummary>> GetGroupRulesAsync(
         int templateVersionId, CancellationToken ct);
 
-    /// <summary>Next free business key within a project.</summary>
+    /// <summary>Наступний вільний бізнес-ключ у межах проєкту.</summary>
     public Task<string> NextBusinessKeyAsync(int projectId, int templateVersionId, CancellationToken ct);
 
     /// <summary>
@@ -680,10 +680,10 @@ public interface IDocumentStore
     public Task<string> NextTemplateBusinessKeyAsync(int projectId, string templateCode, CancellationToken ct)
         => throw new NotSupportedException("Ключ із кодом шаблону (B74) не реалізовано цим сховищем.");
 
-    /// <summary>Whether the sheet is part of the COMPOSITION of this document.</summary>
-    /// <param name="documentId">Document.</param>
-    /// <param name="sheetDefId">Sheet.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Чи входить аркуш у СКЛАД цього документа.</summary>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="sheetDefId">Аркуш.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⛔ Asks `doc.DocumentSheet` (the composition fixed when the
     /// document was created), not `wf.ApprovalState` (the submission history): a sheet that has
@@ -694,21 +694,21 @@ public interface IDocumentStore
     public Task<bool> HasSheetAsync(long documentId, int sheetDefId, CancellationToken ct);
 
     /// <summary>
-    /// RS: whether <paramref name="sheetCopyId"/> is a COPY of the sheet <paramref name="sheetDefId"/> (the same code in any
-    /// template version) in the document composition.
+    /// RS: чи є <paramref name="sheetCopyId"/> КОПІЄЮ аркуша <paramref name="sheetDefId"/> (той самий код у будь-якій
+    /// версії шаблону) у складі документа.
     /// </summary>
-    /// <param name="documentId">Document.</param>
-    /// <param name="sheetDefId">Sheet.</param>
-    /// <param name="sheetCopyId">Copy (<c>doc.DocumentSheet.Id</c>).</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <remarks>⚠ The default implementation (test substitutes) does not know copies; the real one — <c>DocumentStore</c>.</remarks>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="sheetDefId">Аркуш.</param>
+    /// <param name="sheetCopyId">Копія (<c>doc.DocumentSheet.Id</c>).</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <remarks>⚠ Типова реалізація (тестові підміни) копій не знає; справжня — <c>DocumentStore</c>.</remarks>
     public Task<bool> HasSheetCopyAsync(long documentId, int sheetDefId, long sheetCopyId, CancellationToken ct)
         => throw new NotSupportedException("Копії аркушів не реалізовано цим сховищем.");
 
-    /// <summary>All sheets that are part of the document composition (RC15, P2-A).</summary>
-    /// <param name="documentId">Document.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <returns>Identifiers of the composition sheets; empty — no document or no composition.</returns>
+    /// <summary>Усі аркуші, що входять у склад документа (RC15, P2-A).</summary>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Ідентифікатори аркушів складу; порожньо — документа немає або складу немає.</returns>
     /// <remarks>
     /// ⚠ The composition (`doc.DocumentSheet`), not `wf.ApprovalState`: a sheet that has never been submitted has no state
     /// row, so "all sheets submitted" cannot be determined from the states alone. There is no reader visibility here — it returns
@@ -720,10 +720,10 @@ public interface IDocumentStore
     /// ✎ integ-calc-trigger-batch (D-118, batch): <see cref="GetIncludedSheetIdsAsync"/> for many documents in one
     /// call. The key is present for every requested document (empty — no composition).
     /// </summary>
-    /// <param name="documentIds">Documents.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <returns>Composition sheets per document.</returns>
-    /// <remarks>The default implementation goes one by one (test stubs); the real one — <c>DocumentStore</c>, a single query.</remarks>
+    /// <param name="documentIds">Документи.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Аркуші складу за документом.</returns>
+    /// <remarks>Типова реалізація — по одному (тестові заглушки); справжня — <c>DocumentStore</c>, один запит.</remarks>
     public async Task<IReadOnlyDictionary<long, IReadOnlyList<int>>> GetIncludedSheetIdsOfDocumentsAsync(
         IReadOnlyCollection<long> documentIds, CancellationToken ct)
     {
@@ -737,9 +737,9 @@ public interface IDocumentStore
         return included;
     }
 
-    /// <summary>Project of the document; <c>null</c> — no such document.</summary>
-    /// <param name="documentId">Document.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Проєкт документа; <c>null</c> — документа немає.</summary>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⚠ A separate method rather than <see cref="FindAsync"/>: submission and approval
     /// need EXACTLY the project — to find the reporting snapshots for the same
@@ -749,17 +749,17 @@ public interface IDocumentStore
     public Task<int?> FindProjectIdAsync(long documentId, CancellationToken ct);
 
     /// <summary>
-    /// ✎ B2 L0 (A-1): document template (<c>Document.TemplateId</c>) — for the version scale of the (project, template) pair;
-    /// <c>null</c> — a document of the project's main template or no such document.
+    /// ✎ B2 L0 (A-1): шаблон документа (<c>Document.TemplateId</c>) — для шкали версій пари (проєкт, шаблон);
+    /// <c>null</c> — документ основного шаблону проєкту або документа немає.
     /// </summary>
-    /// <param name="documentId">Document.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="ct">Токен скасування.</param>
     public Task<int?> FindTemplateIdAsync(long documentId, CancellationToken ct);
 
-    /// <summary>Template version the document lives on.</summary>
-    /// <param name="documentId">Document.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <exception cref="Errors.NotFoundException">No such document.</exception>
+    /// <summary>Версія шаблону, за якою живе документ.</summary>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <exception cref="Errors.NotFoundException">Документа немає.</exception>
     /// <remarks>
     /// ⛔ Introduced because <c>SubmissionSnapshot.TemplateVersionId</c>
     /// was written as ZERO (directive No. 09 `W8` item 5): an immutable submission snapshot
@@ -775,22 +775,22 @@ public interface IDocumentStore
     public Task<int> GetTemplateVersionIdAsync(long documentId, CancellationToken ct);
 
     /// <summary>
-    /// RPT-STABLE B2: template version of the document for a PERIOD (the project's version scale). Default implementation (wrappers in tests) -
-    /// the project's current version.
+    /// RPT-STABLE B2: версія шаблону документа за ПЕРІОД (шкала версій проєкту). Типова реалізація (обгортки у тестах) -
+    /// чинна версія проєкту.
     /// </summary>
-    /// <param name="documentId">Document.</param>
-    /// <param name="periodKey">Period.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="periodKey">Період.</param>
+    /// <param name="ct">Токен скасування.</param>
     public Task<int> GetTemplateVersionIdForPeriodAsync(long documentId, int periodKey, CancellationToken ct)
         => GetTemplateVersionIdAsync(documentId, ct);
 
     /// <summary>
-    /// ✎ B75: approval mode of the document's template version for a PERIOD (the same scale as
-    /// <see cref="GetTemplateVersionIdForPeriodAsync"/>). Default implementation (test doubles) — with submission.
+    /// ✎ B75: режим погодження версії шаблону документа за ПЕРІОД (та сама шкала, що й
+    /// <see cref="GetTemplateVersionIdForPeriodAsync"/>). Типова реалізація (двійники в тестах) — з поданням.
     /// </summary>
-    /// <param name="documentId">Document.</param>
-    /// <param name="periodKey">Period.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="periodKey">Період.</param>
+    /// <param name="ct">Токен скасування.</param>
     public Task<Domain.Enums.WorkflowMode> GetWorkflowModeForPeriodAsync(long documentId, int periodKey, CancellationToken ct)
         => Task.FromResult(Domain.Enums.WorkflowMode.SubmitApprove);
 
@@ -798,10 +798,10 @@ public interface IDocumentStore
     /// ✎ D-6: <see cref="GetWorkflowModeForPeriodAsync"/> for SEVERAL periods (months of an annual sheet) — in one query;
     /// default implementation (test doubles) — a loop of one-by-one calls.
     /// </summary>
-    /// <param name="documentId">Document.</param>
-    /// <param name="periodKeys">Periods.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <returns>Periods whose template version has no submission and approval (<see cref="Domain.Enums.WorkflowMode.None"/>).</returns>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="periodKeys">Періоди.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Періоди, версія шаблону яких — без подання й затвердження (<see cref="Domain.Enums.WorkflowMode.None"/>).</returns>
     public async Task<IReadOnlySet<int>> GetWorkflowNonePeriodsAsync(
         long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
     {
@@ -819,7 +819,7 @@ public interface IDocumentStore
         return none;
     }
 
-    /// <summary>Template version of the PROJECT; <c>null</c> — no such project.</summary>
+    /// <summary>Версія шаблону ПРОЄКТУ; <c>null</c> — проєкту немає.</summary>
     /// <remarks>
     /// ⛔ `V-11`: a document's version is the version of its project (the document does not store
     /// its own version; <see cref="GetTemplateVersionIdAsync"/> and
@@ -828,48 +828,48 @@ public interface IDocumentStore
     /// </remarks>
     public Task<int?> FindProjectTemplateVersionIdAsync(int projectId, CancellationToken ct);
 
-    /// <summary>B74 PT01: template version from the <c>cfg.TemplateVersion</c> row; <c>null</c> — no such version.</summary>
+    /// <summary>B74 PT01: шаблон версії з рядка <c>cfg.TemplateVersion</c>; <c>null</c> — версії немає.</summary>
     /// <remarks>
     /// ⚠ Precisely the version row, not the template entity from another path: <c>doc.Document.TemplateId</c> and the scale hold
     /// an FK to the same (version, template) pair, so the source of truth is one.
     /// </remarks>
-    /// <param name="templateVersionId">Version.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="templateVersionId">Версія.</param>
+    /// <param name="ct">Токен скасування.</param>
     public Task<int?> FindTemplateIdOfVersionAsync(int templateVersionId, CancellationToken ct);
 
     /// <summary>
-    /// ✎ B151: existing document of the template in the project, if the template allows only ONE document per project;
-    /// <c>null</c> — the template allows several or there is no document yet.
+    /// ✎ B151: наявний документ шаблону в проєкті, якщо шаблон дозволяє лише ОДИН документ на проєкт;
+    /// <c>null</c> — шаблон дозволяє кілька або документа ще немає.
     /// </summary>
-    /// <remarks>Only in a transaction, after locking the project row (<see cref="LockProjectTemplateVersionAsync"/>).</remarks>
-    /// <param name="projectId">Project.</param>
-    /// <param name="templateId">Template of the document being created.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <remarks>Лише в транзакції, після блоку рядка проєкту (<see cref="LockProjectTemplateVersionAsync"/>).</remarks>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="templateId">Шаблон документа, що створюється.</param>
+    /// <param name="ct">Токен скасування.</param>
     public Task<long?> FindDocumentBlockingSingleTemplateAsync(int projectId, int templateId, CancellationToken ct);
 
     /// <summary>
-    /// ✎ P-1129-ACCESS (3b, AC-7): the template's per-project document limit (<c>MaxDocumentsPerProject</c>; without it, the Boolean
-    /// B151 = 1) is reached — the limit and the existing documents (at most the limit); <c>null</c> — no limit or it is not reached.
+    /// ✎ P-1129-ACCESS (3b, AC-7): ліміт документів шаблону на проєкт (<c>MaxDocumentsPerProject</c>; без нього — булеве
+    /// B151 = 1) досягнуто — ліміт і наявні документи (не більше ліміту); <c>null</c> — ліміту немає або він не досягнутий.
     /// </summary>
-    /// <remarks>Only in a transaction, after locking the project row (<see cref="LockProjectTemplateVersionAsync"/>).</remarks>
-    /// <param name="projectId">Project.</param>
-    /// <param name="templateId">Template of the document being created.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <remarks>Лише в транзакції, після блоку рядка проєкту (<see cref="LockProjectTemplateVersionAsync"/>).</remarks>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="templateId">Шаблон документа, що створюється.</param>
+    /// <param name="ct">Токен скасування.</param>
     public Task<TemplateLimitBlock?> FindTemplateLimitBlockAsync(int projectId, int templateId, CancellationToken ct);
 
     /// <summary>
-    /// Template version of the PROJECT, read UNDER its row lock until the end of the transaction; <c>null</c> —
-    /// no such project.
+    /// Версія шаблону ПРОЄКТУ, прочитана ПІД блоком його рядка до кінця транзакції; <c>null</c> —
+    /// проєкту немає.
     /// </summary>
     /// <remarks>
-    /// ⛔ L6-02 / N1-04. Document creation determines its composition by the project's version, and moving
-    /// the project to another version (<c>IDocumentVersionMigrationStore.LockProjectVersionAsync</c>) takes
-    /// the same lock — so a document is not committed with the composition of the old version under a project on the new one.
-    /// Called only inside a transaction: outside it the lock would be released immediately.
+    /// ⛔ L6-02 / N1-04. Створення документа визначає його склад за версією проєкту, а перенос
+    /// проєкту на іншу версію (<c>IDocumentVersionMigrationStore.LockProjectVersionAsync</c>) бере
+    /// той самий блок — тож документ не комітиться зі складом старої версії під проєктом нової.
+    /// Викликається лише всередині транзакції: поза нею блок звільнився б одразу.
     /// </remarks>
     public Task<int?> LockProjectTemplateVersionAsync(int projectId, CancellationToken ct);
 
-    /// <summary>State of the PROJECT; <c>null</c> — no such project.</summary>
+    /// <summary>Стан ПРОЄКТУ; <c>null</c> — проєкту немає.</summary>
     /// <remarks>
     /// ⛔ F-11: document creation did not ask for the project state at all, and
     /// <c>POST /documents</c> in an ARCHIVED project answered <c>201</c>.
@@ -881,15 +881,15 @@ public interface IDocumentStore
     /// <summary>
     /// Records a document change: <c>ModifiedAt</c> and <c>ModifiedByUserId</c>.
     /// </summary>
-    /// <param name="documentId">Document.</param>
-    /// <param name="userId">Who changed it.</param>
-    /// <param name="utcNow">Moment of the change in UTC.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="userId">Хто змінив.</param>
+    /// <param name="utcNow">Момент зміни в UTC.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
-    /// ⛔ Before <c>H-23d</c> NOBODY called <c>Document.Touch</c>: both dates
-    /// of the document forever remained the creation moment. In the document list
-    /// they are visible to everyone, and that is why this costs more than it seems — a column that
-    /// shows a falsehood devalues the neighbouring, truthful ones too.
+    /// ⛔ До <c>H-23d</c> <c>Document.Touch</c> не кликав НІХТО: обидві дати
+    /// документа назавжди лишалися моментом створення. У переліку документів
+    /// їх видно кожному, і саме тому це дорожче, ніж здається, — колонка, яка
+    /// показує неправду, знецінює й сусідні, правдиві.
     ///
     /// ⚠ Executed immediately (<c>ExecuteUpdateAsync</c>), not on
     /// <c>SaveChangesAsync</c> (L6-13: here it used to say "does not save itself").
@@ -903,12 +903,12 @@ public interface IDocumentStore
     /// <summary>
     /// ✎ D-118 / D-603 (batch cell write): <see cref="TouchAsync"/> for several documents — in a single statement.
     /// </summary>
-    /// <param name="documentIds">Documents; duplicates do not matter.</param>
-    /// <param name="userId">Who changed it.</param>
-    /// <param name="utcNow">Moment of the change.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <returns>Completion.</returns>
-    /// <remarks>The default body is <see cref="TouchAsync"/> for each (test doubles).</remarks>
+    /// <param name="documentIds">Документи; повтори не мають значення.</param>
+    /// <param name="userId">Хто змінив.</param>
+    /// <param name="utcNow">Мить зміни.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Завершення.</returns>
+    /// <remarks>Тіло за замовчуванням — <see cref="TouchAsync"/> на кожен (тестові двійники).</remarks>
     public async Task TouchManyAsync(IReadOnlyCollection<long> documentIds, int userId, DateTime utcNow, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(documentIds);
@@ -924,7 +924,7 @@ public interface IDocumentStore
 /// <param name="Value">Period key.</param>
 public readonly record struct PeriodKeyFilter(int? Value);
 
-/// <summary>✎ P-1129-ACCESS (3b, AC-7): the template's per-project document limit is reached.</summary>
-/// <param name="Limit">Limit (<c>MaxDocumentsPerProject</c>, or 1 under the Boolean B151).</param>
-/// <param name="ExistingDocumentIds">Existing documents of the template in the project (at most the limit, ascending Id).</param>
+/// <summary>✎ P-1129-ACCESS (3b, AC-7): ліміт документів шаблону на проєкт досягнуто.</summary>
+/// <param name="Limit">Ліміт (<c>MaxDocumentsPerProject</c>, або 1 за булевим B151).</param>
+/// <param name="ExistingDocumentIds">Наявні документи шаблону в проєкті (не більше ліміту, за зростанням Id).</param>
 public sealed record TemplateLimitBlock(int Limit, IReadOnlyList<long> ExistingDocumentIds);

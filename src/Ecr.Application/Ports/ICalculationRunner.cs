@@ -21,14 +21,14 @@ namespace Ecr.Application.Ports;
 /// </remarks>
 public interface ICalculationRunner
 {
-    /// <summary>Executes a run and returns the per-module profile.</summary>
-    /// <param name="calculationRunId">Run already created by the caller.</param>
-    /// <param name="documentId">Document.</param>
-    /// <param name="periodKey">Period.</param>
-    /// <param name="bindings">Methodology bindings to document tables.</param>
-    /// <param name="progress">Progress channel for the UI.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <returns>Profile — always filled (J-1).</returns>
+    /// <summary>Виконує прогін і повертає профіль по модулях.</summary>
+    /// <param name="calculationRunId">Прогін, уже створений викликачем.</param>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="periodKey">Період.</param>
+    /// <param name="bindings">Прив'язки методологій до таблиць документа.</param>
+    /// <param name="progress">Канал прогресу для UI.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Профіль — заповнюється завжди (J-1).</returns>
     public Task<ModuleProfile> RunAsync(
         long calculationRunId,
         long documentId,
@@ -38,16 +38,16 @@ public interface ICalculationRunner
         CancellationToken ct);
 
     /// <summary>
-    /// Executes a run, reading registries as of the run moment (RT-23a, <c>D-158</c>).
+    /// Виконує прогін, читаючи довідники станом на момент прогону (RT-23a, <c>D-158</c>).
     /// </summary>
-    /// <param name="calculationRunId">Run already created by the caller.</param>
-    /// <param name="documentId">Document.</param>
-    /// <param name="periodKey">Period.</param>
-    /// <param name="bindings">Methodology bindings to document tables.</param>
-    /// <param name="progress">Progress channel for the UI.</param>
+    /// <param name="calculationRunId">Прогін, уже створений викликачем.</param>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="periodKey">Період.</param>
+    /// <param name="bindings">Прив'язки методологій до таблиць документа.</param>
+    /// <param name="progress">Канал прогресу для UI.</param>
     /// <param name="registryAsOfUtc">
-    /// <c>CalculationRun.RegistryAsOfUtc</c>: all registries of the run are read
-    /// <c>FOR SYSTEM_TIME AS OF</c> this moment (AC-7); <c>null</c> — current data.
+    /// <c>CalculationRun.RegistryAsOfUtc</c>: усі довідники прогону читаються
+    /// <c>FOR SYSTEM_TIME AS OF</c> цього моменту (AC-7); <c>null</c> — поточні дані.
     /// </param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>Profile — always filled (J-1).</returns>
@@ -68,22 +68,22 @@ public interface ICalculationRunner
         => RunAsync(calculationRunId, documentId, periodKey, bindings, progress, ct);
 
     /// <summary>
-    /// ✎ b29 recalc-whole-doc (AC-1): builds the schedule of the period's methodologies BEFORE the formula phase and refuses if it is impossible
-    /// (a cycle of result reads between methodologies, <c>ECR-CALC-0422 scriptResultCycle</c>): the run then writes NOTHING —
-    /// no formula cells, no results.
+    /// ✎ b29 recalc-whole-doc (AC-1): складає розклад методологій періоду ДО фази формул і відмовляє, якщо він неможливий
+    /// (цикл читання результатів між методологіями, <c>ECR-CALC-0422 scriptResultCycle</c>): прогін тоді не пише НІЧОГО —
+    /// ні комірок формул, ні результатів.
     /// </summary>
-    /// <param name="documentId">Document.</param>
-    /// <param name="periodKey">Period.</param>
-    /// <param name="bindings">The same bindings that will go into <c>RunAsync</c> for this period.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <returns>Completion of the check.</returns>
-    /// <remarks>The default implementation checks nothing — this is how fakes in tests that do not build a schedule behave.</remarks>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="periodKey">Період.</param>
+    /// <param name="bindings">Ті самі прив'язки, що підуть у <c>RunAsync</c> цього періоду.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Завершення перевірки.</returns>
+    /// <remarks>Типова реалізація нічого не перевіряє — так поводяться фейки в тестах, що розкладу не складають.</remarks>
     public Task EnsureSchedulableAsync(
         long documentId, PeriodKey periodKey, IReadOnlyList<CalculationBindingRef> bindings, CancellationToken ct)
         => Task.CompletedTask;
 }
 
-/// <summary>Binding of a methodology to a document table.</summary>
-/// <param name="TableInstanceId">Table instance.</param>
-/// <param name="MethodologyId">Methodology; the version is chosen by the resolver by date.</param>
+/// <summary>Прив'язка методології до таблиці документа.</summary>
+/// <param name="TableInstanceId">Екземпляр таблиці.</param>
+/// <param name="MethodologyId">Методологія; версію підбирає резолвер за датою.</param>
 public sealed record CalculationBindingRef(long TableInstanceId, int MethodologyId);

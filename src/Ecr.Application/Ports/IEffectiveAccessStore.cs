@@ -4,19 +4,19 @@ using Ecr.Domain.Enums;
 namespace Ecr.Application.Ports;
 
 /// <summary>
-/// One "where access comes from" row: a role assignment to a person plus what that role
-/// says about a specific resource (FR-6.16, D-220).
+/// Один рядок «звідки береться доступ»: призначення ролі людині плюс те, що ця роль
+/// каже про конкретний ресурс (ФВ-6.16, D-220).
 /// </summary>
-/// <param name="RoleId">Role.</param>
-/// <param name="RoleCode">Role code.</param>
-/// <param name="PrincipalSid">Group SID; <c>null</c> — a personal assignment.</param>
-/// <param name="ValidFrom">Start of the assignment's validity.</param>
-/// <param name="ValidTo">End of the assignment's validity.</param>
-/// <param name="IsEffective">Whether the assignment is in effect on the query date (computed by the domain).</param>
-/// <param name="ScopeJson">Scope of the assignment; <c>null</c> — no scope.</param>
-/// <param name="PermissionCode">Functional permission code; <c>null</c> — a row about a resource grant.</param>
-/// <param name="Level">Grant level; <c>null</c> for a functional permission row.</param>
-/// <param name="IsDeny">Explicit prohibition.</param>
+/// <param name="RoleId">Роль.</param>
+/// <param name="RoleCode">Код ролі.</param>
+/// <param name="PrincipalSid">SID групи; <c>null</c> — призначення особисте.</param>
+/// <param name="ValidFrom">Початок дії призначення.</param>
+/// <param name="ValidTo">Кінець дії призначення.</param>
+/// <param name="IsEffective">Чи чинне призначення на дату запиту (рахує домен).</param>
+/// <param name="ScopeJson">Область дії призначення; <c>null</c> — без області.</param>
+/// <param name="PermissionCode">Код функціонального права; <c>null</c> — рядок про ресурсний грант.</param>
+/// <param name="Level">Рівень гранта; <c>null</c> для рядка про функціональне право.</param>
+/// <param name="IsDeny">Явна заборона.</param>
 /// <param name="RoleIgnoresScope">
 /// ✎ b48: the role is an administrator of everything (<c>AccessProfile.RoleIgnoresScope</c>): the stored scope <paramref name="ScopeJson"/>
 /// does not apply, the assignment is shown as scope-less — the same way the profile counts it.
@@ -45,33 +45,33 @@ public sealed record ResourceChain(int SheetDefId, string SheetCode, int? TableD
 public interface IEffectiveAccessStore
 {
     /// <summary>
-    /// Chain of ancestors of a resource in the project template; <c>null</c> — no such project or the resource is not from its
-    /// template version. Sheet, table and column identifiers belong to a template version shared by projects,
-    /// so without a project the ancestors (and hence the level) cannot be determined.
+    /// Ланцюжок предків ресурсу в шаблоні проєкту; <c>null</c> — проєкту немає або ресурс не з його
+    /// версії шаблону. Ідентифікатори аркуша, таблиці й колонки — версії шаблону, спільної для проєктів,
+    /// тому без проєкту предків (а отже й рівня) не визначити.
     /// </summary>
-    /// <param name="kind">Sheet, table or column.</param>
-    /// <param name="resourceId">Identifier.</param>
-    /// <param name="projectId">Project in which the question is asked.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="kind">Аркуш, таблиця чи колонка.</param>
+    /// <param name="resourceId">Ідентифікатор.</param>
+    /// <param name="projectId">Проєкт, у якому питають.</param>
+    /// <param name="ct">Токен скасування.</param>
     public Task<ResourceChain?> ResolveChainAsync(ResourceKind kind, int resourceId, int projectId, CancellationToken ct);
 
-    /// <summary>Whether the resource exists.</summary>
-    /// <param name="kind">Resource kind.</param>
-    /// <param name="resourceId">Identifier.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Чи існує ресурс.</summary>
+    /// <param name="kind">Вид ресурсу.</param>
+    /// <param name="resourceId">Ідентифікатор.</param>
+    /// <param name="ct">Токен скасування.</param>
     public Task<bool> ResourceExistsAsync(ResourceKind kind, int resourceId, CancellationToken ct);
 
     /// <summary>
     /// A person's assignments (personal and addressed to <paramref name="groupSids"/>) and what their
     /// roles say about the resource.
     /// </summary>
-    /// <param name="userId">Person.</param>
-    /// <param name="groupSids">Session groups; empty for someone else's record (`P-02`).</param>
-    /// <param name="kind">Resource kind.</param>
-    /// <param name="resourceId">Resource identifier.</param>
-    /// <param name="permissionCodes">Functional permissions that also give access to the resource.</param>
-    /// <param name="utcNow">Moment (UTC) at which assignment validity is computed (local day).</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="userId">Людина.</param>
+    /// <param name="groupSids">Групи сесії; порожньо для чужого запису (`P-02`).</param>
+    /// <param name="kind">Вид ресурсу.</param>
+    /// <param name="resourceId">Ідентифікатор ресурсу.</param>
+    /// <param name="permissionCodes">Функціональні права, які теж дають доступ до ресурсу.</param>
+    /// <param name="utcNow">Момент (UTC), на який рахується чинність призначень (місцева доба).</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⛔ The selection of assignments is the same one that builds the profile (<c>AccessDecisionService.LoadAsync</c>):
     /// personal plus group, newest first, with the same ceiling. A different selection would show

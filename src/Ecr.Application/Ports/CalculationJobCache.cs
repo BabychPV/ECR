@@ -11,9 +11,9 @@ namespace Ecr.Application.Ports;
 /// </summary>
 /// <remarks>
 /// ⛔ Never per process: the cache lives exactly as long as the job runs (<see cref="Begin()"/> … <c>Dispose</c>), and
-/// only the thread of this run sees it (<see cref="AsyncLocal{T}"/> flows into the orchestrator's parallel branches because
-/// <c>Parallel.ForEachAsync</c> carries the execution context). Outside a job (<see cref="Current"/> = <c>null</c>) modules
-/// take the old path — bit for bit as before this step.
+/// бачить його лише потік цього виконання (<see cref="AsyncLocal{T}"/> тече в паралельні гілки оркестратора, бо
+/// <c>Parallel.ForEachAsync</c> переносить контекст виконання). Поза задачею (<see cref="Current"/> = <c>null</c>) модулі
+/// йдуть старим шляхом — побітно як до цього кроку.
 ///
 /// ⚠ Thread-safe: the batch's branches run in parallel. The branch that arrives first loads with its own loader (own
 /// scope, <c>Q-249</c>); values are immutable. A failed load is removed from the cache — the next binding tries again.
@@ -75,8 +75,8 @@ public sealed class CalculationJobCache : IDisposable
     /// <summary>How many registry snapshot sources were read from the database (one per registry set and moment).</summary>
     public int SourceLoadCount => Volatile.Read(ref _sourceLoads);
 
-    /// <summary>Opens the job cache for the current execution thread.</summary>
-    /// <returns>Scope: <c>Dispose</c> restores the previous cache (nested jobs — each with its own).</returns>
+    /// <summary>Відкриває кеш задачі для поточного потоку виконання.</summary>
+    /// <returns>Область: <c>Dispose</c> повертає попередній кеш (вкладені задачі — кожна зі своїм).</returns>
     public static Scope Begin() => Begin(writesDocument: null);
 
     /// <summary>
@@ -96,7 +96,7 @@ public sealed class CalculationJobCache : IDisposable
     /// <summary>
     /// Declares the job's methodologies: the first batch read (lookup registries, scales) takes them all in one query.
     /// </summary>
-    /// <param name="methodologyIds">Methodologies of the job's bindings.</param>
+    /// <param name="methodologyIds">Методології прив'язок задачі.</param>
     public void Announce(IEnumerable<int> methodologyIds)
     {
         ArgumentNullException.ThrowIfNull(methodologyIds);
@@ -107,8 +107,8 @@ public sealed class CalculationJobCache : IDisposable
     }
 
     /// <summary>
-    /// Registries of the lookup columns of tables the methodology is bound to (<c>ListLookupRegistryIdsAsync</c>) — in one batch
-    /// for all declared methodologies of the job.
+    /// Довідники lookup-колонок таблиць, до яких прив'язана методологія (<c>ListLookupRegistryIdsAsync</c>), — одним пакетом
+    /// на всі оголошені методології задачі.
     /// </summary>
     /// <param name="methodologyId">Methodology.</param>
     /// <param name="loadBatch">Batch read: methodology → registries (absent from the dictionary = empty).</param>
@@ -120,8 +120,8 @@ public sealed class CalculationJobCache : IDisposable
         => BatchedAsync(methodologyId, _lookupRegistryIds, loadBatch, [], () => Interlocked.Increment(ref _lookupBatches), ct);
 
     /// <summary>
-    /// Scales of the receiver columns of a methodology's outputs (<c>ListOutputScalesAsync</c>) — in one batch for all declared
-    /// methodologies of the job.
+    /// Масштаби колонок-приймачів виходів методології (<c>ListOutputScalesAsync</c>) — одним пакетом на всі оголошені
+    /// методології задачі.
     /// </summary>
     /// <param name="methodologyId">Methodology.</param>
     /// <param name="loadBatch">Batch read: methodology → (output code → scale).</param>
@@ -186,10 +186,10 @@ public sealed class CalculationJobCache : IDisposable
         }
     }
 
-    /// <summary>Value from the job cache or computed by <paramref name="factory"/> (once per key).</summary>
-    /// <typeparam name="T">Value type; immutable or read-only.</typeparam>
-    /// <param name="key">Key: everything the value depends on (version, date…).</param>
-    /// <param name="factory">How to compute it if it is not in the cache.</param>
+    /// <summary>Значення з кешу задачі або обчислене <paramref name="factory"/> (один раз на ключ).</summary>
+    /// <typeparam name="T">Тип значення; незмінне або лише для читання.</typeparam>
+    /// <param name="key">Ключ: усе, від чого значення залежить (версія, дата…).</param>
+    /// <param name="factory">Як обчислити, якщо в кеші немає.</param>
     public async Task<T> GetOrAddAsync<T>(string key, Func<Task<T>> factory)
     {
         ArgumentNullException.ThrowIfNull(key);
@@ -212,10 +212,10 @@ public sealed class CalculationJobCache : IDisposable
     /// the branch that arrived first, with its loader (its token and scope); if that branch is cancelled (or its scope is closed),
     /// the load fails by cancellation, and the other branches do not fail with it but repeat the load with their own loader.
     /// </summary>
-    /// <typeparam name="T">Value type; immutable or read-only.</typeparam>
-    /// <param name="key">Key.</param>
-    /// <param name="factory">This branch's loader.</param>
-    /// <param name="ct">This branch's token: cancels only its wait.</param>
+    /// <typeparam name="T">Тип значення; незмінне або лише для читання.</typeparam>
+    /// <param name="key">Ключ.</param>
+    /// <param name="factory">Завантажувач цієї гілки.</param>
+    /// <param name="ct">Токен цієї гілки: скасовує лише її очікування.</param>
     public async Task<T> GetOrAddAsync<T>(string key, Func<Task<T>> factory, CancellationToken ct)
     {
         for (var attempt = 0; ; attempt++)
@@ -343,7 +343,7 @@ public sealed class CalculationJobCache : IDisposable
     /// <inheritdoc />
     public void Dispose() => _batchGate.Dispose();
 
-    /// <summary>Scope of the job cache; <c>Dispose</c> restores the thread's previous cache.</summary>
+    /// <summary>Область кешу задачі; <c>Dispose</c> повертає попередній кеш потоку.</summary>
     public sealed class Scope : IDisposable
     {
         private readonly CalculationJobCache? _previous;

@@ -1,6 +1,6 @@
 namespace Ecr.Application.Ports;
 
-/// <summary>State of a request to restore a year from the archive (<c>itg.ArchiveTransferRequest.Status</c>).</summary>
+/// <summary>Стан запиту повернення року з архіву (<c>itg.ArchiveTransferRequest.Status</c>).</summary>
 public static class ArchiveRestoreStatus
 {
     /// <summary>Waiting for the nightly conductor.</summary>
@@ -50,15 +50,15 @@ public static class ArchiveRestoreRetry
         => status == ArchiveRestoreStatus.Failed && attemptsBefore + 1 < MaxAttempts;
 }
 
-/// <summary>Request to restore a project's year from the archive.</summary>
-/// <param name="Id">Request.</param>
-/// <param name="Year">Year (the partition is shared: restored for all projects of the year).</param>
-/// <param name="ProjectId">Project being returned to work.</param>
-/// <param name="RequestedBy">Who asked (the author in the journal after the nightly run too).</param>
-/// <param name="Reason">Reason (≤ 400).</param>
-/// <param name="WindowOffsetDays">New own window offset; <c>null</c> = "as in the system".</param>
-/// <param name="CreatedAt">When requested (UTC).</param>
-/// <param name="Attempts">✎ restore-retry: failed (technical failure) nightly attempts so far; 0 = not tried yet or did not fail.</param>
+/// <summary>Запит повернення року проєкту з архіву.</summary>
+/// <param name="Id">Запит.</param>
+/// <param name="Year">Рік (партиція спільна: повертається всім проєктам року).</param>
+/// <param name="ProjectId">Проєкт, який повертають у роботу.</param>
+/// <param name="RequestedBy">Хто попросив (автор у журналі й після нічного виконання).</param>
+/// <param name="Reason">Причина (≤ 400).</param>
+/// <param name="WindowOffsetDays">Нове власне зміщення вікна; <c>null</c> — «як у системі».</param>
+/// <param name="CreatedAt">Коли попросили (UTC).</param>
+/// <param name="Attempts">✎ restore-retry: невдалих (технічний збій) нічних спроб досі; 0 — ще не пробували чи не падало.</param>
 public sealed record ArchiveRestoreRequest(
     long Id, int Year, int ProjectId, int RequestedBy, string Reason, int? WindowOffsetDays, DateTime CreatedAt, int Attempts = 0);
 
@@ -67,14 +67,14 @@ public sealed record ArchiveRestoreRequest(
 /// the EF model, <c>08-system-tables.sql</c>).
 /// </summary>
 /// <remarks>
-/// ⛔ Writes use raw SQL in the caller's transaction, without its own commit: the queue row is committed together with the action journal, and
-/// completion together with returning the project to work. The queue neither reads nor writes <c>arc.*</c>.
+/// ⛔ Запис — сирим SQL у транзакції викликача, без власного коміту: рядок черги комітиться разом із журналом дії, а
+/// завершення — разом із поверненням проєкту в роботу. <c>arc.*</c> черга не читає й не пише.
 /// </remarks>
 public interface IArchiveRestoreQueue
 {
-    /// <summary>The project's waiting request (under <c>UPDLOCK, HOLDLOCK</c>); <c>null</c> = none.</summary>
-    /// <param name="projectId">Project.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <summary>Чекаючий запит проєкту (під <c>UPDLOCK, HOLDLOCK</c>); <c>null</c> — немає.</summary>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="ct">Скасування.</param>
     public Task<ArchiveRestoreRequest?> FindPendingAsync(int projectId, CancellationToken ct);
 
     /// <summary>All waiting requests, oldest first.</summary>
@@ -91,19 +91,19 @@ public interface IArchiveRestoreQueue
     /// <see cref="ArchiveRestoreStatus.Failed"/> adds an attempt to <c>Attempts</c>; <paramref name="errorCode"/> <c>null</c>
     /// keeps the previous error (retry history).
     /// </summary>
-    /// <param name="id">Request.</param>
+    /// <param name="id">Запит.</param>
     /// <param name="status"><see cref="ArchiveRestoreStatus"/>.</param>
-    /// <param name="at">When (UTC).</param>
-    /// <param name="errorCode">Error number or exception type; no text.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <param name="at">Коли (UTC).</param>
+    /// <param name="errorCode">Номер помилки чи тип винятку; без тексту.</param>
+    /// <param name="ct">Скасування.</param>
     public Task<bool> CompleteAsync(long id, string status, DateTime at, string? errorCode, CancellationToken ct);
 
     /// <summary>
-    /// ✎ restore-retry: a technical failure, but attempts remain — the request stays <see cref="ArchiveRestoreStatus.Pending"/>,
-    /// <c>Attempts</c> + 1, <c>Error</c> is the last error. <c>false</c> = the request is no longer waiting (cancelled).
+    /// ✎ restore-retry: технічний збій, але спроби ще є — запит лишається <see cref="ArchiveRestoreStatus.Pending"/>,
+    /// <c>Attempts</c> + 1, <c>Error</c> — остання помилка. <c>false</c> — запит уже не чекає (скасовано).
     /// </summary>
-    /// <param name="id">Request.</param>
-    /// <param name="errorCode">Error number or exception type; no text.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <param name="id">Запит.</param>
+    /// <param name="errorCode">Номер помилки чи тип винятку; без тексту.</param>
+    /// <param name="ct">Скасування.</param>
     public Task<bool> RetryAsync(long id, string errorCode, CancellationToken ct);
 }

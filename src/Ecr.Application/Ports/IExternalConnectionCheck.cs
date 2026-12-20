@@ -6,19 +6,19 @@ namespace Ecr.Application.Ports;
 /// Check of the connection to a source itself — without the entity catalog (b14 source-test-flert, AC-2).
 /// </summary>
 /// <remarks>
-/// ⚠ The connection probe still goes via the catalog (<see cref="IExternalDataSource.DiscoverAsync"/>) — the same road
-/// as collection. This port is a fallback road only for a source that has NO catalog query configured
-/// (<c>SourceNotConfiguredException.CatalogOnly</c>): FLERT for the gas composition (<c>D-476</c>) is read by its own
-/// query, has no catalog, and until now the probe always said "unavailable", even when the connection was fine.
+/// ⚠ Проба з'єднання й далі йде каталогом (<see cref="IExternalDataSource.DiscoverAsync"/>) — тією самою дорогою,
+/// що й збір. Цей порт — запасна дорога лише для джерела, у якого запиту каталогу НЕ налаштовано
+/// (<c>SourceNotConfiguredException.CatalogOnly</c>): FLERT для складу газу (<c>D-476</c>) читається власним
+/// запитом, каталогу не має, і проба доти завжди казала «недоступне», навіть коли з'єднання ціле.
 /// <para>
-/// ⛔ A refusal is an exception of the same kind as in <see cref="IExternalDataSource.DiscoverAsync"/> (authentication,
-/// unavailability, configuration), so that the probe classifies it the same way.
+/// ⛔ Відмова — виняток того самого виду, що й у <see cref="IExternalDataSource.DiscoverAsync"/> (автентифікація,
+/// недоступність, налаштування), щоб проба класифікувала її так само.
 /// </para>
 /// </remarks>
 public interface IExternalConnectionCheck
 {
-    /// <summary>Opens a connection to the source and runs the simplest query (<c>SELECT 1</c>).</summary>
-    /// <param name="dataSourceId">Source.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <summary>Відкриває з'єднання з джерелом і виконує найпростіший запит (<c>SELECT 1</c>).</summary>
+    /// <param name="dataSourceId">Джерело.</param>
+    /// <param name="ct">Скасування.</param>
     public Task CheckConnectionAsync(int dataSourceId, CancellationToken ct);
 }

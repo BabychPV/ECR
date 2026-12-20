@@ -8,9 +8,9 @@ namespace Ecr.Application.Ports;
 /// and calculated template formula cells for several periods of a document, in one set of queries.
 /// </summary>
 /// <remarks>
-/// ⛔ A set of queries per DOCUMENT × YEAR (or document × year × table), not per month and not per row.
-/// Choosing the current run — the same rule as in <see cref="ICalculationResultStore.ReadCurrentAsync"/>
-/// (the document's own period run takes priority over the project's), applied to each period separately.
+/// ⛔ Набір запитів на ДОКУМЕНТ × РІК (або документ × рік × таблицю), а не на місяць і не на рядок.
+/// Вибір актуального прогону — те саме правило, що й у <see cref="ICalculationResultStore.ReadCurrentAsync"/>
+/// (власний документний прогін періоду має перевагу над проєктним), застосоване до кожного періоду окремо.
 /// <para>
 /// ✎ project-window §10.4 (P6): periods moved to the archive (<c>itg.ArchiveRun</c>) read rows, labels and formula
 /// cells from <c>arc.*</c>, and periods with a snapshot marker (<c>arc.CalcSnapshotPeriod</c>) — the runs and numbers of the snapshot (before P6 —
@@ -21,7 +21,7 @@ public interface ICalculationYearReader
 {
     /// <summary>Reads the year facts.</summary>
     /// <exception cref="Errors.BusinessRuleException">
-    /// <c>ECR-CALC-0422</c>: numbers above the ceiling — showing them partially would mean showing wrong totals.
+    /// <c>ECR-CALC-0422</c>: чисел понад стелю — показати їх частково означало б показати хибні суми.
     /// </exception>
     public Task<CalculationYearFacts> ReadYearAsync(CalculationYearReadRequest request, CancellationToken ct);
 
@@ -37,16 +37,16 @@ public interface ICalculationYearReader
     /// <see cref="IRowStore.GetTableInstancesAsync"/> for each period (including the F-13 archive fallback for a period
     /// without hot instances), in period order, within a period — originals before sheet copies, then by Id.
     /// </summary>
-    /// <param name="documentId">Document.</param>
-    /// <param name="periodKeys">Periods (partition pruning).</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="periodKeys">Періоди (відсікання партицій).</param>
+    /// <param name="ct">Скасування.</param>
     public Task<IReadOnlyList<TableInstanceRef>> ReadTableInstancesAsync(
         long documentId, IReadOnlyList<int> periodKeys, CancellationToken ct);
 }
 
-/// <summary>What to read.</summary>
-/// <param name="DocumentId">Document.</param>
-/// <param name="PeriodKeys">Periods of the year (months), for partition pruning.</param>
+/// <summary>Що читати.</summary>
+/// <param name="DocumentId">Документ.</param>
+/// <param name="PeriodKeys">Періоди року (місяці), для відсікання партицій.</param>
 /// <param name="TableInstanceIds">
 /// Table instances from which rows, labels and formula cells are read; in <paramref name="SliceResults"/> mode — also
 /// methodology numbers (plus numbers without an instance, before D-401).
@@ -67,11 +67,11 @@ public sealed record CalculationYearReadRequest(
     bool SliceResults,
     bool Aggregate);
 
-/// <summary>Year facts.</summary>
-/// <param name="Runs">Current run of each period that has numbers for the document (the document's own or the project's).</param>
+/// <summary>Факти року.</summary>
+/// <param name="Runs">Актуальний прогін кожного періоду, що має числа документа (власний документний або проєктний).</param>
 /// <param name="ResultKeys">
-/// Keys of methodology numbers of the WHOLE document (without values and rows): for the month's run state for a narrow reader — it does not
-/// depend on which table the query reads.
+/// Ключі чисел методологій УСЬОГО документа (без значень і рядків): для стану прогону місяця вузькому читачу — він не
+/// залежить від того, яку таблицю читає запит.
 /// </param>
 /// <param name="Results">Methodology numbers of current runs (outputs only, no intermediate ones).</param>
 /// <param name="FormulaCells">Calculated template formula cells (<c>IsCalculated = 1</c>, numeric).</param>
@@ -93,9 +93,9 @@ public sealed record CalculationYearFacts(
     public static CalculationYearFacts Empty { get; } = new([], [], [], [], [], [], [], []);
 
     /// <summary>
-    /// Summary only (<see cref="CalculationYearReadRequest.Aggregate"/>): methodology outputs with an instance — one row
-    /// per output with a month mask (bit 0 — January), in the order in which a month-by-month read would expand them; value 0.
-    /// <see cref="Results"/> then carries only the numbers without an instance (before D-401).
+    /// Лише зведення (<see cref="CalculationYearReadRequest.Aggregate"/>): виходи методологій з екземпляром — один рядок
+    /// на вихід із маскою місяців (біт 0 — січень), у порядку, у якому їх розгортало б читання по місяцях; значення 0.
+    /// <see cref="Results"/> тоді несе лише числа без екземпляра (до D-401).
     /// </summary>
     /// <remarks>
     /// CRY04: expanding the mask into a row per month (240 thousand facts on synthetic data) and the builder's pass over them took up to
@@ -110,28 +110,28 @@ public sealed record CalculationYearFacts(
     public IReadOnlyList<YearFormulaCellMonths> FormulaCellMonths { get; init; } = [];
 }
 
-/// <summary>Summary methodology output with a month mask (bit <c>m − 1</c> — month <c>m</c>).</summary>
-/// <param name="Months">Month mask.</param>
-/// <param name="MethodologyVersionId">Methodology version.</param>
-/// <param name="TableInstanceId">Representative table instance; <c>-1</c> — an instance outside the query's list.</param>
-/// <param name="SourceRowKey">Row key.</param>
-/// <param name="OutputCode">Output.</param>
-/// <param name="SubstanceEntryId">Substance.</param>
-/// <param name="UnitId">Unit.</param>
+/// <summary>Вихід методології зведення з маскою місяців (біт <c>m − 1</c> — місяць <c>m</c>).</summary>
+/// <param name="Months">Маска місяців.</param>
+/// <param name="MethodologyVersionId">Версія методології.</param>
+/// <param name="TableInstanceId">Екземпляр-представник таблиці; <c>-1</c> — екземпляр поза переліком запиту.</param>
+/// <param name="SourceRowKey">Ключ рядка.</param>
+/// <param name="OutputCode">Вихід.</param>
+/// <param name="SubstanceEntryId">Речовина.</param>
+/// <param name="UnitId">Одиниця.</param>
 public sealed record YearResultMonths(
     int Months, int MethodologyVersionId, long TableInstanceId, string? SourceRowKey, string OutputCode, long? SubstanceEntryId, int UnitId);
 
-/// <summary>Summary formula cell with a month mask.</summary>
-/// <param name="Months">Month mask.</param>
-/// <param name="TableInstanceId">Representative table instance.</param>
-/// <param name="RowKey">Row key.</param>
-/// <param name="ColumnDefId">Column.</param>
+/// <summary>Комірка формули зведення з маскою місяців.</summary>
+/// <param name="Months">Маска місяців.</param>
+/// <param name="TableInstanceId">Екземпляр-представник таблиці.</param>
+/// <param name="RowKey">Ключ рядка.</param>
+/// <param name="ColumnDefId">Колонка.</param>
 public sealed record YearFormulaCellMonths(int Months, long TableInstanceId, string RowKey, int ColumnDefId);
 
-/// <summary>Current run of a period.</summary>
-/// <param name="PeriodKey">Period.</param>
-/// <param name="RunId">Run.</param>
-/// <param name="FinishedAt">When it finished (UTC).</param>
+/// <summary>Актуальний прогін періоду.</summary>
+/// <param name="PeriodKey">Період.</param>
+/// <param name="RunId">Прогін.</param>
+/// <param name="FinishedAt">Коли завершився (UTC).</param>
 public sealed record YearRun(int PeriodKey, long RunId, DateTime? FinishedAt);
 
 /// <summary>Methodology number key (period, instance, version, output) — what access narrowing depends on.</summary>
@@ -154,7 +154,7 @@ public sealed record YearFormulaCell(int PeriodKey, long TableInstanceId, string
 /// <summary>Table instance row.</summary>
 public sealed record YearRow(long TableInstanceId, string RowKey, int? RowDefId, int Ordinal);
 
-/// <summary>Value of a row label column.</summary>
+/// <summary>Значення колонки-підпису рядка.</summary>
 public sealed record YearLabelCell(
     int PeriodKey, long TableInstanceId, string RowKey, int ColumnDefId, string? Text, long? EntryId, decimal? Number);
 

@@ -25,23 +25,23 @@ public interface ICollectionRunReader
         CoverageEventFilter filter, CursorRequest page, CancellationToken ct);
 }
 
-/// <summary>Coverage log event filters; <c>null</c> — no restriction.</summary>
-/// <param name="DataSourceId">Connection (<c>ext.DataSource</c>).</param>
-/// <param name="SourceEntityId">Collection entity.</param>
-/// <param name="Status">Event status (<c>CollectionCoverage.KnownStatuses</c>).</param>
-/// <param name="PeriodKey">Period the event relates to.</param>
+/// <summary>Фільтри подій журналу покриття; <c>null</c> — без обмеження.</summary>
+/// <param name="DataSourceId">З'єднання (<c>ext.DataSource</c>).</param>
+/// <param name="SourceEntityId">Сутність збору.</param>
+/// <param name="Status">Статус події (<c>CollectionCoverage.KnownStatuses</c>).</param>
+/// <param name="PeriodKey">Період, якого стосується подія.</param>
 public sealed record CoverageEventFilter(int? DataSourceId, int? SourceEntityId, string? Status, int? PeriodKey);
 
-/// <summary>Coverage log event: the interval was collected, but did not land in cells.</summary>
-/// <param name="Id">Coverage row identifier.</param>
-/// <param name="SourceEntityId">Collection entity.</param>
-/// <param name="SourceEntityCode">Entity code.</param>
-/// <param name="SourceEntityName">Entity name; <c>null</c> — not set.</param>
-/// <param name="DataSourceCode">Connection code.</param>
-/// <param name="PeriodKey">Period; <c>null</c> — not recorded or a registry sync event (a registry does not live by periods).</param>
-/// <param name="Status">One of the <c>CollectionCoverage.KnownStatuses</c> statuses (<c>src/Ecr.Domain/Entities/Integration/IntegrationLogs.cs</c>): materialization and registry sync events.</param>
-/// <param name="Details">Server explanation for a human; <c>null</c> — not recorded.</param>
-/// <param name="At">When the event was recorded (UTC).</param>
+/// <summary>Подія журналу покриття: інтервал зібрано, але в комірки він не ліг.</summary>
+/// <param name="Id">Ідентифікатор рядка покриття.</param>
+/// <param name="SourceEntityId">Сутність збору.</param>
+/// <param name="SourceEntityCode">Код сутності.</param>
+/// <param name="SourceEntityName">Назва сутності; <c>null</c> — не задана.</param>
+/// <param name="DataSourceCode">Код з'єднання.</param>
+/// <param name="PeriodKey">Період; <c>null</c> — не записано або подія синку довідника (довідник не живе за періодами).</param>
+/// <param name="Status">Один зі статусів <c>CollectionCoverage.KnownStatuses</c> (<c>src/Ecr.Domain/Entities/Integration/IntegrationLogs.cs</c>): події матеріалізації й синку довідника.</param>
+/// <param name="Details">Пояснення сервера для людини; <c>null</c> — не записано.</param>
+/// <param name="At">Коли подію записано (UTC).</param>
 public sealed record CoverageEventView(
     long Id,
     int SourceEntityId,
@@ -53,32 +53,32 @@ public sealed record CoverageEventView(
     string? Details,
     DateTime At);
 
-/// <summary>Log filters; <c>null</c> — no restriction.</summary>
-/// <param name="DataSourceId">Connection (<c>ext.DataSource</c>).</param>
-/// <param name="SourceEntityId">Collection entity.</param>
-/// <param name="Status">Run state.</param>
-/// <param name="FromUtc">Run start not earlier than (inclusive).</param>
-/// <param name="ToUtc">Run start earlier than (exclusive).</param>
+/// <summary>Фільтри журналу; <c>null</c> — без обмеження.</summary>
+/// <param name="DataSourceId">З'єднання (<c>ext.DataSource</c>).</param>
+/// <param name="SourceEntityId">Сутність збору.</param>
+/// <param name="Status">Стан прогону.</param>
+/// <param name="FromUtc">Початок прогону не раніше (включно).</param>
+/// <param name="ToUtc">Початок прогону раніше (виключно).</param>
 public sealed record CollectionRunFilter(
     int? DataSourceId, int? SourceEntityId, string? Status, DateTime? FromUtc, DateTime? ToUtc);
 
-/// <summary>Run log row.</summary>
-/// <param name="Id">Run identifier.</param>
-/// <param name="SourceEntityId">Collection entity.</param>
-/// <param name="SourceEntityCode">Entity code.</param>
-/// <param name="SourceEntityName">Entity name; <c>null</c> — not set.</param>
-/// <param name="DataSourceId">Entity connection.</param>
-/// <param name="DataSourceCode">Connection code.</param>
-/// <param name="RangeFrom">Start of the collected interval (UTC).</param>
-/// <param name="RangeTo">End of the collected interval (UTC).</param>
-/// <param name="StartedAt">Run start (UTC).</param>
-/// <param name="FinishedAt">Completion; <c>null</c> — still running.</param>
-/// <param name="DurationMs">Duration; <c>null</c> — the run is still running.</param>
-/// <param name="Status"><c>Running</c>, <c>Succeeded</c>, <c>Degraded</c> or <c>Failed</c>.</param>
-/// <param name="PointsRetrieved">How many values were received.</param>
-/// <param name="IsCatchUp">Catching up a missed window.</param>
-/// <param name="HasError">Whether there is an error text — the text itself only in the detail.</param>
-/// <param name="TriggeredByUserId">Who started it; <c>null</c> — by schedule.</param>
+/// <summary>Рядок журналу прогонів.</summary>
+/// <param name="Id">Ідентифікатор прогону.</param>
+/// <param name="SourceEntityId">Сутність збору.</param>
+/// <param name="SourceEntityCode">Код сутності.</param>
+/// <param name="SourceEntityName">Назва сутності; <c>null</c> — не задана.</param>
+/// <param name="DataSourceId">З'єднання сутності.</param>
+/// <param name="DataSourceCode">Код з'єднання.</param>
+/// <param name="RangeFrom">Початок зібраного інтервалу (UTC).</param>
+/// <param name="RangeTo">Кінець зібраного інтервалу (UTC).</param>
+/// <param name="StartedAt">Початок прогону (UTC).</param>
+/// <param name="FinishedAt">Завершення; <c>null</c> — ще триває.</param>
+/// <param name="DurationMs">Тривалість; <c>null</c> — прогін ще триває.</param>
+/// <param name="Status"><c>Running</c>, <c>Succeeded</c>, <c>Degraded</c> або <c>Failed</c>.</param>
+/// <param name="PointsRetrieved">Скільки значень отримано.</param>
+/// <param name="IsCatchUp">Наздоганяння пропущеного вікна.</param>
+/// <param name="HasError">Чи є текст помилки — сам текст лише в деталі.</param>
+/// <param name="TriggeredByUserId">Хто запустив; <c>null</c> — за розкладом.</param>
 public sealed record CollectionRunView(
     long Id,
     int SourceEntityId,
@@ -97,18 +97,18 @@ public sealed record CollectionRunView(
     bool HasError,
     int? TriggeredByUserId);
 
-/// <summary>Run detail.</summary>
-/// <param name="Run">The same row as in the list.</param>
-/// <param name="ErrorMessage">Error text (up to 2000 characters); <c>null</c> — no error.</param>
-/// <param name="Coverage">Intervals this run covered, ascending.</param>
-/// <param name="CoverageTruncated">There are more intervals than the ceiling — the first ones are shown.</param>
+/// <summary>Деталь прогону.</summary>
+/// <param name="Run">Той самий рядок, що в переліку.</param>
+/// <param name="ErrorMessage">Текст помилки (до 2000 символів); <c>null</c> — без помилки.</param>
+/// <param name="Coverage">Інтервали, які цей прогін покрив, за зростанням.</param>
+/// <param name="CoverageTruncated">Інтервалів більше за стелю — показано перші.</param>
 public sealed record CollectionRunDetail(
     CollectionRunView Run,
     string? ErrorMessage,
     IReadOnlyList<CollectionRunCoverage> Coverage,
     bool CoverageTruncated);
 
-/// <summary>Interval covered by a run (UTC).</summary>
-/// <param name="CoveredFrom">Start.</param>
-/// <param name="CoveredTo">End.</param>
+/// <summary>Покритий прогоном інтервал (UTC).</summary>
+/// <param name="CoveredFrom">Початок.</param>
+/// <param name="CoveredTo">Кінець.</param>
 public sealed record CollectionRunCoverage(DateTime CoveredFrom, DateTime CoveredTo);

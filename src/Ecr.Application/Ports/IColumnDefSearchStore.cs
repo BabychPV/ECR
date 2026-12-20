@@ -7,16 +7,16 @@ namespace Ecr.Application.Ports;
 /// One result of a column search (the directive "search a column by name
 /// instead of a bare ColumnDefId").
 /// </summary>
-/// <param name="Id">Column identifier — the same value that goes into
-/// <c>ColumnDefId</c> of mandatory input columns and methodology bindings.</param>
-/// <param name="Code">Column code. Unique WITHIN A TABLE, not globally —
-/// so in the result label it goes TOGETHER with the table and sheet code.</param>
-/// <param name="HeaderL10n">Column header in the catalog languages.</param>
-/// <param name="TableDefId">Column table.</param>
-/// <param name="TableCode">Table code — for the result label.</param>
-/// <param name="SheetDefId">Table sheet.</param>
-/// <param name="SheetCode">Sheet code — for the result label.</param>
-/// <param name="TemplateVersionId">Template version the sheet belongs to.</param>
+/// <param name="Id">Ідентифікатор колонки — те саме значення, що йде у
+/// <c>ColumnDefId</c> обов'язкових вхідних колонок і прив'язок методології.</param>
+/// <param name="Code">Код колонки. Унікальний У МЕЖАХ ТАБЛИЦІ, не глобально —
+/// тому в підписі результату йде РАЗОМ із кодом таблиці й аркуша.</param>
+/// <param name="HeaderL10n">Заголовок колонки мовами каталогу.</param>
+/// <param name="TableDefId">Таблиця колонки.</param>
+/// <param name="TableCode">Код таблиці — для підпису результату.</param>
+/// <param name="SheetDefId">Аркуш таблиці.</param>
+/// <param name="SheetCode">Код аркуша — для підпису результату.</param>
+/// <param name="TemplateVersionId">Версія шаблону, якій належить аркуш.</param>
 public sealed record ColumnDefSearchResult(
     int Id,
     string Code,
@@ -43,10 +43,10 @@ public sealed record ColumnDefSearchResult(
 /// </remarks>
 public interface IColumnDefSearchStore
 {
-    /// <summary>Searches columns by a substring of the code or of any header translation.</summary>
-    /// <param name="query"><c>null</c> or empty — no filter, the first ones by code.</param>
-    /// <param name="limit">Ceiling on the number of results.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Шукає колонки за підрядком коду чи будь-якого перекладу заголовка.</summary>
+    /// <param name="query"><c>null</c> або порожній — без фільтра, перші за кодом.</param>
+    /// <param name="limit">Стеля кількості результатів.</param>
+    /// <param name="ct">Токен скасування.</param>
     public Task<IReadOnlyList<ColumnDefSearchResult>> SearchAsync(
         string? query, int limit, CancellationToken ct);
 }

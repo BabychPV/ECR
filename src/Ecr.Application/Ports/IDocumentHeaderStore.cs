@@ -11,9 +11,9 @@ namespace Ecr.Application.Ports;
 public interface IDocumentHeaderStore
 {
     /// <summary>
-    /// Raw document header values: <c>HeaderFieldDefId</c> → value.
-    /// A field without a record does not appear in the result (an empty header is a normal
-    /// state of a just-created document).
+    /// Сирі значення шапки документа: <c>HeaderFieldDefId</c> → значення.
+    /// Поле без запису в результат не потрапляє (порожня шапка — нормальний
+    /// стан щойно створеного документа).
     /// </summary>
     public Task<IReadOnlyDictionary<int, DocumentHeaderValueData>> GetValuesAsync(
         long documentId, CancellationToken ct);
@@ -24,13 +24,13 @@ public interface IDocumentHeaderStore
     /// different version than the header fields (a "from month" transfer rewrites the header to the current version for all periods).
     /// </summary>
     /// <remarks>
-    /// A field that the version does not have (or that is logically deleted there) does not appear in the result. The version matches the values'
-    /// version — the result is the same as in <see cref="GetValuesAsync"/> (without deleted fields). <see cref="GetValuesAsync"/>
-    /// remains for the header screens of the document itself.
+    /// Поле, якого у версії немає (або воно там видалене логічно), у результат не потрапляє. Версія збігається з версією
+    /// значень — результат той самий, що в <see cref="GetValuesAsync"/> (без видалених полів). <see cref="GetValuesAsync"/>
+    /// лишається для екранів шапки самого документа.
     /// </remarks>
-    /// <param name="documentId">Document.</param>
-    /// <param name="templateVersionId">Template version whose field Ids the values are returned for (usually — the period's version).</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="templateVersionId">Версія шаблону, у Id полів якої віддати значення (зазвичай — версія періоду).</param>
+    /// <param name="ct">Токен скасування.</param>
     public Task<IReadOnlyDictionary<int, DocumentHeaderValueData>> GetValuesForVersionAsync(
         long documentId, int templateVersionId, CancellationToken ct);
 
@@ -48,8 +48,8 @@ public interface IDocumentHeaderStore
     /// ✎ D-603/D-118 (batch write): <see cref="GetExpressionValuesAsync"/> for many documents. Every requested
     /// document is in the result (without values — an empty dictionary, as with one-by-one calls).
     /// </summary>
-    /// <param name="documentIds">Documents.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="documentIds">Документи.</param>
+    /// <param name="ct">Токен скасування.</param>
     public async Task<IReadOnlyDictionary<long, IReadOnlyDictionary<string, ExpressionValue>>> GetExpressionValuesManyAsync(
         IReadOnlyCollection<long> documentIds, CancellationToken ct)
     {
@@ -68,9 +68,9 @@ public interface IDocumentHeaderStore
     /// the caller's responsibility (audit is written separately, the same split
     /// as in <c>ICellStore.ApplyAsync</c>/<c>IAuditWriter</c>).
     /// </summary>
-    /// <param name="documentId">Document.</param>
-    /// <param name="values"><c>HeaderFieldDefId</c> → new value.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="values"><c>HeaderFieldDefId</c> → нове значення.</param>
+    /// <param name="ct">Токен скасування.</param>
     public Task SaveValuesAsync(
         long documentId,
         IReadOnlyDictionary<int, DocumentHeaderValueData> values,

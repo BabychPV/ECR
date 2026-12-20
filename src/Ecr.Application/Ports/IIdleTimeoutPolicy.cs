@@ -23,36 +23,36 @@ public interface IIdleTimeoutPolicy
 /// <summary>Session settings store (<c>sys_ecr.SystemSetting</c>).</summary>
 public interface ISessionSettingsStore
 {
-    /// <summary>Stored value; <c>null</c> — the row does not exist or is not a number.</summary>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Збережене значення; <c>null</c> — рядка немає або він не число.</summary>
+    /// <param name="ct">Токен скасування.</param>
     public Task<int?> ReadIdleTimeoutMinutesAsync(CancellationToken ct);
 
-    /// <summary>Writes the value (insert or update) in the current transaction.</summary>
-    /// <param name="minutes">Minutes.</param>
-    /// <param name="byUserId">Who changed it.</param>
-    /// <param name="at">Moment in UTC.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Записує значення (вставка або оновлення) у поточній транзакції.</summary>
+    /// <param name="minutes">Хвилини.</param>
+    /// <param name="byUserId">Хто змінив.</param>
+    /// <param name="at">Момент у UTC.</param>
+    /// <param name="ct">Токен скасування.</param>
     public Task WriteIdleTimeoutMinutesAsync(int minutes, int byUserId, DateTime at, CancellationToken ct);
 
-    /// <summary>Raw value of <c>Retention.TechnicalLogDays</c>; <c>null</c> — the row does not exist. Parsing and bounds — <c>SessionSettings.ResolveTechnicalLogRetentionDays</c>.</summary>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Сире значення <c>Retention.TechnicalLogDays</c>; <c>null</c> — рядка немає. Розбір і межі — <c>SessionSettings.ResolveTechnicalLogRetentionDays</c>.</summary>
+    /// <param name="ct">Токен скасування.</param>
     public Task<string?> ReadTechnicalLogRetentionDaysAsync(CancellationToken ct);
 
-    /// <summary>Writes the <c>sec.LoginAttempt</c> retention period (insert or update) in the current transaction.</summary>
-    /// <param name="days">Days.</param>
-    /// <param name="byUserId">Who changed it.</param>
-    /// <param name="at">Moment in UTC.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Записує строк зберігання <c>sec.LoginAttempt</c> (вставка або оновлення) у поточній транзакції.</summary>
+    /// <param name="days">Дні.</param>
+    /// <param name="byUserId">Хто змінив.</param>
+    /// <param name="at">Момент у UTC.</param>
+    /// <param name="ct">Токен скасування.</param>
     public Task WriteTechnicalLogRetentionDaysAsync(int days, int byUserId, DateTime at, CancellationToken ct);
 
-    /// <summary>Raw value of <c>Retention.AuditMonths</c>; <c>null</c> — the row does not exist. Parsing and bounds — <c>SessionSettings.ResolveAuditRetentionMonths</c>.</summary>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Сире значення <c>Retention.AuditMonths</c>; <c>null</c> — рядка немає. Розбір і межі — <c>SessionSettings.ResolveAuditRetentionMonths</c>.</summary>
+    /// <param name="ct">Токен скасування.</param>
     public Task<string?> ReadAuditRetentionMonthsAsync(CancellationToken ct);
 
-    /// <summary>Writes the minimum audit depth (insert or update) in the current transaction.</summary>
-    /// <param name="months">Months.</param>
-    /// <param name="byUserId">Who changed it.</param>
-    /// <param name="at">Moment in UTC.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Записує мінімальну глибину аудиту (вставка або оновлення) у поточній транзакції.</summary>
+    /// <param name="months">Місяці.</param>
+    /// <param name="byUserId">Хто змінив.</param>
+    /// <param name="at">Момент у UTC.</param>
+    /// <param name="ct">Токен скасування.</param>
     public Task WriteAuditRetentionMonthsAsync(int months, int byUserId, DateTime at, CancellationToken ct);
 }

@@ -10,8 +10,8 @@ namespace Ecr.Application.Ports;
 /// </remarks>
 public interface IAccessProfileInvalidator
 {
-    /// <summary>Removes ALL profile entries of a user — for any stamp and group fingerprint.</summary>
-    /// <param name="userId">User.</param>
+    /// <summary>Видаляє ВСІ записи профілю користувача — за будь-якого штампа й відбитку груп.</summary>
+    /// <param name="userId">Користувач.</param>
     public void InvalidateUser(int userId);
 
     /// <summary>Resets the whole profile cache (fail-closed).</summary>

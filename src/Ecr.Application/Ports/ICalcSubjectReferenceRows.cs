@@ -7,19 +7,19 @@ namespace Ecr.Application.Ports;
 /// </summary>
 public interface ICalcSubjectReferenceRows
 {
-    /// <summary>Rows of streams with codes <paramref name="streamCodes"/> (case-insensitive) whose time (<c>RowDate ?? SourceTime</c>) is earlier than <paramref name="until"/>.</summary>
-    /// <param name="streamCodes">Stream codes (<c>calc.CalcSubject.Code</c>).</param>
-    /// <param name="until">Time bound, exclusive (the day after the end of the period).</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <summary>Рядки потоків із кодами <paramref name="streamCodes"/> (без регістру), час яких (<c>RowDate ?? SourceTime</c>) раніший за <paramref name="until"/>.</summary>
+    /// <param name="streamCodes">Коди потоків (<c>calc.CalcSubject.Code</c>).</param>
+    /// <param name="until">Межа часу, виключно (наступний день після кінця періоду).</param>
+    /// <param name="ct">Скасування.</param>
     public Task<IReadOnlyList<CalcSubjectReferenceRow>> ReadAsync(
         IReadOnlyCollection<string> streamCodes, DateTime until, CancellationToken ct);
 }
 
-/// <summary>Stored row of a reference stream.</summary>
-/// <param name="StreamCode">Stream code (as in the configuration).</param>
-/// <param name="RowKey">Row key.</param>
-/// <param name="SourceTime">Event time (UTC).</param>
-/// <param name="RowDate">Row date.</param>
-/// <param name="ValuesJson">Values (<c>CalcSubjectValues</c>).</param>
+/// <summary>Збережений рядок довідкового потоку.</summary>
+/// <param name="StreamCode">Код потоку (як у конфігурації).</param>
+/// <param name="RowKey">Ключ рядка.</param>
+/// <param name="SourceTime">Час події (UTC).</param>
+/// <param name="RowDate">Дата рядка.</param>
+/// <param name="ValuesJson">Значення (<c>CalcSubjectValues</c>).</param>
 public sealed record CalcSubjectReferenceRow(
     string StreamCode, string RowKey, DateTime SourceTime, DateTime? RowDate, string ValuesJson);

@@ -9,16 +9,16 @@ namespace Ecr.Application.Ports;
 /// <remarks>
 /// ⛔ C4. Two kinds of events, and the difference between them is not style but the truth of the journal:
 /// <list type="bullet">
-/// <item><b>Result</b> event ("role renamed", "version
-/// published") describes a change and must live EXACTLY as long as it does:
-/// all methods except <see cref="WriteIndependentSecurityEventAsync"/>
-/// join the current transaction. So the caller writes the event and saves
-/// the change inside <see cref="IUnitOfWork.ExecuteInTransactionAsync"/>:
-/// outside a transaction the <c>INSERT</c> autocommits at once, and rolling back the change leaves
-/// in the journal an event that did not happen (while an audit write AFTER the commit leaves a change without
-/// a trace if the audit fails).</item>
-/// <item><b>Attempt</b> (data access, access denial) is a fact regardless
-/// of how the request ended: only
+/// <item><b>Результатна</b> подія («роль перейменовано», «версію
+/// опубліковано») описує зміну і мусить жити РІВНО стільки, скільки вона:
+/// усі методи, крім <see cref="WriteIndependentSecurityEventAsync"/>,
+/// приєднуються до поточної транзакції. Тож викликач пише подію і зберігає
+/// зміну всередині <see cref="IUnitOfWork.ExecuteInTransactionAsync"/>:
+/// поза транзакцією <c>INSERT</c> автокомітиться одразу, і відкат зміни лишає
+/// в журналі подію, якої не сталося (а запис аудиту ПІСЛЯ коміту — зміну без
+/// сліду, якщо впав аудит).</item>
+/// <item><b>Спроба</b> (доступ до даних, відмова в доступі) — факт незалежно
+/// від того, чим скінчився запит: лише
 /// <see cref="WriteIndependentSecurityEventAsync"/>.</item>
 /// </list>
 /// </remarks>
@@ -55,12 +55,12 @@ public interface IAuditWriter
     public Task WriteSecurityEventsAsync(IReadOnlyList<SecurityEventRecord> events, CancellationToken ct);
 
     /// <summary>
-    /// Writes a security ATTEMPT event that stays in the journal even when
-    /// the surrounding transaction is rolled back (C4).
+    /// Записує подію-СПРОБУ безпеки, яка лишається в журналі навіть тоді, коли
+    /// транзакцію навколо відкочено (C4).
     /// </summary>
     /// <remarks>
-    /// ⚠ Not for result events: a change event written this way survives
-    /// the rollback of the change itself — exactly the defect this method is separated from.
+    /// ⚠ Не для результатних подій: подія зміни, записана так, переживе
+    /// відкат самої зміни — рівно той дефект, від якого цей метод відділено.
     /// </remarks>
     public Task WriteIndependentSecurityEventAsync(SecurityEventRecord evt, CancellationToken ct);
 
@@ -68,20 +68,20 @@ public interface IAuditWriter
     public Task WritePublicationEventAsync(PublicationEventRecord evt, CancellationToken ct);
 }
 
-/// <summary>Cell change for audit.</summary>
-/// <param name="ChangedAt">Moment of the change in UTC — the audit partition key.</param>
-/// <param name="Address">Cell address.</param>
-/// <param name="DocumentId">Document.</param>
-/// <param name="RowKey">Row key — so the audit can be read without a join.</param>
-/// <param name="OldValue">Old value as text.</param>
-/// <param name="NewValue">New value.</param>
-/// <param name="ChangedByUserId">Author (<b>not SID</b>, R-A2).</param>
+/// <summary>Зміна комірки для аудиту.</summary>
+/// <param name="ChangedAt">Момент зміни в UTC — партиційний ключ аудиту.</param>
+/// <param name="Address">Адреса комірки.</param>
+/// <param name="DocumentId">Документ.</param>
+/// <param name="RowKey">Ключ рядка — щоб аудит читався без join.</param>
+/// <param name="OldValue">Старе значення в текстовому вигляді.</param>
+/// <param name="NewValue">Нове значення.</param>
+/// <param name="ChangedByUserId">Автор (<b>не SID</b>, R-A2).</param>
 /// <param name="Origin">UserEdit | Import | Recalculation | Migration.</param>
-/// <param name="IsLateEdit">Change in <c>Grace</c> or after <c>Reopen</c> (D-70).</param>
-/// <param name="CorrelationId">End-to-end request identifier.</param>
+/// <param name="IsLateEdit">Зміна в <c>Grace</c> або після <c>Reopen</c> (D-70).</param>
+/// <param name="CorrelationId">Наскрізний ідентифікатор запиту.</param>
 /// <param name="IsOutOfWindow">
-/// The edit is allowed by the <c>Warn</c> policy ("allow with a mark") outside the period's access
-/// window (<c>FR-2.16</c>, <c>D-239</c>). Do not confuse with
+/// Правка дозволена політикою <c>Warn</c> («дозволити з позначкою») поза вікном
+/// доступу до періоду (<c>ФВ-2.16</c>, <c>D-239</c>). Не плутати з
 /// <paramref name="IsLateEdit"/>.
 /// </param>
 /// <param name="IsOverwrite">

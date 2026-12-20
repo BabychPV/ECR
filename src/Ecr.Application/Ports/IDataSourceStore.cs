@@ -9,18 +9,18 @@ namespace Ecr.Application.Ports;
 /// configuration, not collected data (<c>BE-21</c>, FR-14.3).
 /// </summary>
 /// <remarks>
-/// ⚠ A separate port, not a method in <see cref="ICollectionStore"/>. That port
-/// serves COLLECTION and sees only active sources
-/// (<see cref="ICollectionStore.FindDataSourceAsync"/> filters out
-/// <c>IsActive = 0</c>) — correct for the collector, but fatal for the configurator:
-/// a disabled source would vanish from the screen on which it is turned back on.
+/// ⚠ Окремий порт, а не метод у <see cref="ICollectionStore"/>. Той порт
+/// обслуговує ЗБІР і бачить лише чинні джерела
+/// (<see cref="ICollectionStore.FindDataSourceAsync"/> відсіює
+/// <c>IsActive = 0</c>) — для збирача це правильно, а для конфігуратора
+/// згубно: вимкнене джерело зникло б з екрана, на якому його вмикають назад.
 /// </remarks>
 public interface IDataSourceStore
 {
     /// <summary>All sources by code, together with how much relies on them.</summary>
     public Task<IReadOnlyList<DataSourceRow>> ListAsync(CancellationToken ct);
 
-    /// <summary>Source for editing; <c>null</c> — none. Disabled ones are returned too.</summary>
+    /// <summary>Джерело для правки; <c>null</c> — немає. Вимкнені теж віддаються.</summary>
     public Task<DataSource?> FindAsync(int dataSourceId, CancellationToken ct);
 
     /// <summary>Whether the code is taken by another source.</summary>
@@ -48,8 +48,8 @@ public interface IDataSourceStore
 public sealed record DataSourceRow(DataSource Source, DataSourceUsage Usage);
 
 /// <summary>
-/// How much configuration relies on the source — exactly what makes deletion
-/// dangerous.
+/// Скільки конфігурації спирається на джерело — рівно те, що робить видалення
+/// небезпечним.
 /// </summary>
 /// <param name="SourceEntities">Collection entities <c>ext.SourceEntity</c>.</param>
 /// <param name="CollectionSchedules">Collection schedules of these entities.</param>

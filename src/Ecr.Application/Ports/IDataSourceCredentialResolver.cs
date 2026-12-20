@@ -4,10 +4,10 @@ using Ecr.Domain.Entities.External;
 
 namespace Ecr.Application.Ports;
 
-/// <summary>Source login and password at connection time (P-1126-SRCCRED, AC-3).</summary>
-/// <remarks>⛔ The password is a <see cref="SecretString"/>: printing the record gives <c>***</c>, not the value.</remarks>
-/// <param name="UserName">Login.</param>
-/// <param name="Password">Password.</param>
+/// <summary>Логін і пароль джерела в момент з'єднання (P-1126-SRCCRED, AC-3).</summary>
+/// <remarks>⛔ Пароль — <see cref="SecretString"/>: друк запису дає <c>***</c>, а не значення.</remarks>
+/// <param name="UserName">Логін.</param>
+/// <param name="Password">Пароль.</param>
 public sealed record ResolvedCredentials(string UserName, SecretString Password);
 
 /// <summary>
@@ -29,9 +29,9 @@ public interface IDataSourceCredentialResolver
     public byte[] Protect(SecretString password);
 
     /// <summary>
-    /// Credentials for the connection: <c>null</c> — the source uses Windows login (no credentials needed).
+    /// Облікові дані для з'єднання: <c>null</c> — джерело ходить Windows-входом (облікові дані не потрібні).
     /// </summary>
-    /// <param name="source">Source.</param>
+    /// <param name="source">Джерело.</param>
     /// <exception cref="CredentialsUnreadableException">
     /// UserPassword, and there is no password or it cannot be decrypted (key ring after a database restore).
     /// </exception>
@@ -82,8 +82,8 @@ public interface IDataSourceCredentialRejections
 }
 
 /// <summary>
-/// Resets the driver's connection pools after credentials are replaced or erased (R-20): an open connection with the old password
-/// must not live on in the process pool.
+/// Скидає пули з'єднань драйвера після заміни чи стирання облікових даних (R-20): відкрите з'єднання зі старим паролем
+/// не має жити далі в пулі процесу.
 /// </summary>
 public interface IConnectionPoolReset
 {

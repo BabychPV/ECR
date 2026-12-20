@@ -18,9 +18,9 @@ public interface IFieldMapConversionStore
     /// <summary>Maximum mappings the conversion takes in one query (protection against "all mappings of the installation").</summary>
     public const int MaxCandidates = 2000;
 
-    /// <summary>Whether the template version exists (in any state).</summary>
-    /// <param name="templateVersionId">Version.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <summary>Чи є версія шаблону (будь-якого стану).</summary>
+    /// <param name="templateVersionId">Версія.</param>
+    /// <param name="ct">Скасування.</param>
     public Task<bool> TemplateVersionExistsAsync(int templateVersionId, CancellationToken ct);
 
     /// <summary>
@@ -42,9 +42,9 @@ public interface IFieldMapConversionStore
     public Task<IReadOnlySet<int>> VersionSplitTablesAsync(IReadOnlyCollection<int> tableDefIds, CancellationToken ct);
 
     /// <summary>
-    /// How many cells of each target currently carry a person's value: a non-empty entered value, the last change in the log is
-    /// human (<c>CellChangeOrigins.HumanOriginsSql</c>, the same rule by which the legacy sync does not overwrite them), and there is no
-    /// manual value mark yet. All original table instances, all periods; one command.
+    /// Скільки комірок кожної цілі зараз несуть значення людини: непорожнє введене значення, остання зміна в журналі —
+    /// людська (<c>CellChangeOrigins.HumanOriginsSql</c>, те саме правило, яким legacy-синк їх не перезаписує), позначки
+    /// ручного значення ще немає. Усі оригінальні екземпляри таблиці, усі періоди; одна команда.
     /// </summary>
     /// <param name="cells">Targets (table, column, row).</param>
     /// <param name="ct">Cancellation.</param>
@@ -92,9 +92,9 @@ public sealed record FieldMapConversionCandidate(
     bool CellTaken,
     bool TemplateRowExists);
 
-/// <summary>Template cell (table, column, row) and the binding that fills it (in a dry run — <c>0</c>).</summary>
-/// <param name="BindingId">Binding.</param>
-/// <param name="TableDefId">Table.</param>
-/// <param name="ColumnDefId">Column.</param>
-/// <param name="RowKey">Row key.</param>
+/// <summary>Комірка шаблону (таблиця, колонка, рядок) і прив'язка, що її наповнює (у пробному запуску — <c>0</c>).</summary>
+/// <param name="BindingId">Прив'язка.</param>
+/// <param name="TableDefId">Таблиця.</param>
+/// <param name="ColumnDefId">Колонка.</param>
+/// <param name="RowKey">Ключ рядка.</param>
 public sealed record ConvertedCellTarget(int BindingId, int TableDefId, int ColumnDefId, string RowKey);

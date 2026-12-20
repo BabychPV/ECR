@@ -3,7 +3,7 @@
 namespace Ecr.Application.Ports;
 
 /// <summary>
-/// Ready <c>.xlsx</c> workbooks built by a background job.
+/// Готові книги <c>.xlsx</c>, побудовані фоновою задачею.
 /// </summary>
 /// <remarks>
 /// ⚠ The port exists because the export is **separated in time**: a job builds the workbook, and
@@ -27,26 +27,26 @@ public interface IExportStore
     /// <paramref name="exportId"/>.
     /// </param>
     /// <param name="ownerUserId">
-    /// Who ordered the export — S6: the file is built within THEIR read bounds, and
-    /// is given only to them, not to anyone with visibility of the document.
+    /// Хто замовив експорт — S6: файл побудований у ЙОГО межах читання, і
+    /// віддається лише йому, а не будь-кому з видимістю документа.
     /// </param>
-    /// <param name="content">Workbook content.</param>
-    /// <param name="lifetime">How long it lives.</param>
-    /// <param name="ct">Cancellation.</param>
-    /// <param name="fileBaseName">X-1: file name base without extension; <c>null</c> — a name by document id.</param>
+    /// <param name="content">Вміст книги.</param>
+    /// <param name="lifetime">Скільки живе.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <param name="fileBaseName">X-1: основа імені файлу без розширення; <c>null</c> — ім'я за id документа.</param>
     public Task SaveAsync(
         string exportId, long documentId, int ownerUserId, byte[] content, TimeSpan lifetime, CancellationToken ct,
         string? fileBaseName = null);
 
-    /// <summary>Reads a workbook; <c>null</c> — none or expired.</summary>
-    /// <param name="exportId">Export key.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <summary>Читає книгу; <c>null</c> — її немає або строк вийшов.</summary>
+    /// <param name="exportId">Ключ експорту.</param>
+    /// <param name="ct">Скасування.</param>
     public Task<ExportedBook?> FindAsync(string exportId, CancellationToken ct);
 }
 
-/// <summary>Ready workbook together with the document it was built from.</summary>
-/// <param name="DocumentId">Document — needed to check the grant on download (Q-180).</param>
-/// <param name="OwnerUserId">Who ordered — the only one the workbook is given to (S6).</param>
-/// <param name="Content">Workbook content.</param>
-/// <param name="FileBaseName">X-1: file name base; <c>null</c> — a job from before X-1.</param>
+/// <summary>Готова книга разом із документом, з якого вона побудована.</summary>
+/// <param name="DocumentId">Документ — потрібен для перевірки гранта при завантаженні (Q-180).</param>
+/// <param name="OwnerUserId">Хто замовив — єдиний, кому книга віддається (S6).</param>
+/// <param name="Content">Вміст книги.</param>
+/// <param name="FileBaseName">X-1: основа імені файлу; <c>null</c> — завдання до X-1.</param>
 public sealed record ExportedBook(long DocumentId, int OwnerUserId, byte[] Content, string? FileBaseName = null);

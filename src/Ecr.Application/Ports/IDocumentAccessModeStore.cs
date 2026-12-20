@@ -6,43 +6,43 @@ namespace Ecr.Application.Ports;
 public interface IDocumentAccessModeStore
 {
     /// <summary>
-    /// Project under a lock of its row (<c>UPDLOCK, HOLDLOCK</c> — the same one document creation takes), tracked;
-    /// <c>null</c> — none.
+    /// Проєкт під блоком його рядка (<c>UPDLOCK, HOLDLOCK</c> — той самий, що бере створення документа), відстежуваний;
+    /// <c>null</c> — немає.
     /// </summary>
-    /// <param name="projectId">Project.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="ct">Токен скасування.</param>
     public Task<Project?> FindForUpdateAsync(int projectId, CancellationToken ct);
 
     /// <summary>
     /// What prevents enabling the owner mode: submitted sheets, submitted (not approved) assignments, active assignments from a non-owner.
     /// </summary>
-    /// <param name="projectId">Project.</param>
-    /// <param name="utcNow">Moment: assignments whose term has expired are not counted.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="utcNow">Момент: передачі, чий строк минув, не рахуються.</param>
+    /// <param name="ct">Токен скасування.</param>
     public Task<IReadOnlyList<AccessModeBusyItem>> ListBusyAsync(int projectId, DateTime utcNow, CancellationToken ct);
 
     /// <summary>
     /// ✎ access-med AC-6: FULL counts of reasons by kind (<see cref="AccessModeBusyItem.Submitted"/> etc.) — the list of
     /// <see cref="ListBusyAsync"/> is truncated, counts in the refusal must not be truncated.
     /// </summary>
-    /// <param name="projectId">Project.</param>
-    /// <param name="utcNow">Moment.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <returns>Kind → count; <c>null</c> — the store cannot do it (counts then come from the list).</returns>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="utcNow">Момент.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Вид → кількість; <c>null</c> — сховище не вміє (кількості тоді з переліку).</returns>
     public Task<IReadOnlyDictionary<string, int>?> CountBusyAsync(int projectId, DateTime utcNow, CancellationToken ct)
         => Task.FromResult<IReadOnlyDictionary<string, int>?>(null);
 }
 
-/// <summary>One reason for <c>409 accessModeBusy</c>.</summary>
-/// <param name="Kind"><see cref="Submitted"/>, <see cref="Filled"/> or <see cref="Foreign"/>.</param>
-/// <param name="DocumentId">Document.</param>
-/// <param name="DocumentKey">Document business key.</param>
-/// <param name="SheetCode">Sheet; <c>null</c> — an assignment for the whole document.</param>
-/// <param name="TableCode">Assignment table.</param>
-/// <param name="PeriodKey">Period of the submitted sheet or assignment.</param>
-/// <param name="MonthNumber">Assignment month.</param>
-/// <param name="AssignmentId">Assignment; <c>null</c> — a submitted sheet.</param>
-/// <param name="RecipientCount">How many assignees are in the assignment.</param>
+/// <summary>Одна причина <c>409 accessModeBusy</c>.</summary>
+/// <param name="Kind"><see cref="Submitted"/>, <see cref="Filled"/> або <see cref="Foreign"/>.</param>
+/// <param name="DocumentId">Документ.</param>
+/// <param name="DocumentKey">Бізнес-ключ документа.</param>
+/// <param name="SheetCode">Аркуш; <c>null</c> — передача на весь документ.</param>
+/// <param name="TableCode">Таблиця передачі.</param>
+/// <param name="PeriodKey">Період поданого аркуша чи передачі.</param>
+/// <param name="MonthNumber">Місяць передачі.</param>
+/// <param name="AssignmentId">Передача; <c>null</c> — поданий аркуш.</param>
+/// <param name="RecipientCount">Скільки виконавців у передачі.</param>
 public sealed record AccessModeBusyItem(
     string Kind,
     long DocumentId,

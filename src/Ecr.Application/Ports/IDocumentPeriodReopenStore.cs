@@ -13,50 +13,50 @@ public interface IDocumentPeriodReopenStore
     /// Document and month facts for the decision: project, its state and time zone, effective period state WITHOUT the exception.
     /// <c>null</c> — there is no document.
     /// </summary>
-    /// <param name="documentId">Document.</param>
-    /// <param name="periodKey">Month.</param>
-    /// <param name="utcNow">Moment for the effective state.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="periodKey">Місяць.</param>
+    /// <param name="utcNow">Момент для ефективного стану.</param>
+    /// <param name="ct">Токен скасування.</param>
     public Task<DocumentPeriodFacts?> GetFactsAsync(long documentId, int periodKey, DateTime utcNow, CancellationToken ct);
 
-    /// <summary>Document's unclosed exception for a month (tracked); <c>null</c> — none.</summary>
-    /// <param name="documentId">Document.</param>
-    /// <param name="periodKey">Month.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <remarks>⚠ May already be expired but not yet marked closed: the decision is <see cref="DocumentPeriodReopen.IsActiveAt"/>.</remarks>
+    /// <summary>Незакритий виняток документа за місяць (відстежуваний); <c>null</c> — немає.</summary>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="periodKey">Місяць.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <remarks>⚠ Може бути вже простроченим, але ще не позначеним закритим: рішення — <see cref="DocumentPeriodReopen.IsActiveAt"/>.</remarks>
     public Task<DocumentPeriodReopen?> FindOpenAsync(long documentId, int periodKey, CancellationToken ct);
 
-    /// <summary>Active exception with the name of whoever opened it; <c>null</c> — none.</summary>
-    /// <param name="documentId">Document.</param>
-    /// <param name="periodKey">Month.</param>
-    /// <param name="utcNow">Moment.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Діючий виняток із іменем того, хто відкрив; <c>null</c> — немає.</summary>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="periodKey">Місяць.</param>
+    /// <param name="utcNow">Момент.</param>
+    /// <param name="ct">Токен скасування.</param>
     public Task<DocumentPeriodReopenView?> FindActiveViewAsync(
         long documentId, int periodKey, DateTime utcNow, CancellationToken ct);
 
-    /// <summary>Adds a new exception to the unit of work.</summary>
-    /// <param name="exception">Exception.</param>
+    /// <summary>Додає новий виняток до одиниці роботи.</summary>
+    /// <param name="exception">Виняток.</param>
     public void Add(DocumentPeriodReopen exception);
 
     /// <summary>
-    /// Active exceptions of all project documents (the Periods tab, acceptance i4) — WITHOUT a visibility filter: it is applied by the
-    /// handler.
+    /// Діючі винятки всіх документів проєкту (вкладка Periods, приймальна i4) — БЕЗ фільтра видимості: його накладає
+    /// обробник.
     /// </summary>
-    /// <param name="projectId">Project.</param>
-    /// <param name="utcNow">Moment: expired but not yet marked closed ones are not returned.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="utcNow">Момент: прострочені, але ще не позначені закритими, не повертаються.</param>
+    /// <param name="ct">Токен скасування.</param>
     public Task<IReadOnlyList<ProjectDocumentReopenItem>> ListActiveForProjectAsync(
         int projectId, DateTime utcNow, CancellationToken ct);
 }
 
-/// <summary>Active exception of a project document — a row of the Periods tab (acceptance i4).</summary>
-/// <param name="Id">Exception identifier.</param>
-/// <param name="DocumentId">Document.</param>
-/// <param name="DocumentName">Document number (<c>BusinessKey</c>).</param>
-/// <param name="PeriodKey">Month.</param>
-/// <param name="OpenUntil">Until which moment (UTC) the document is open.</param>
-/// <param name="Reason">Reason for opening.</param>
-/// <param name="OpenedByName">Name of whoever opened it; <c>null</c> — unknown.</param>
+/// <summary>Діючий виняток документа проєкту — рядок вкладки Periods (приймальна i4).</summary>
+/// <param name="Id">Ідентифікатор винятку.</param>
+/// <param name="DocumentId">Документ.</param>
+/// <param name="DocumentName">Номер документа (<c>BusinessKey</c>).</param>
+/// <param name="PeriodKey">Місяць.</param>
+/// <param name="OpenUntil">До якого моменту (UTC) документ відкрито.</param>
+/// <param name="Reason">Причина відкриття.</param>
+/// <param name="OpenedByName">Ім'я того, хто відкрив; <c>null</c> — невідоме.</param>
 public sealed record ProjectDocumentReopenItem(
     int Id,
     long DocumentId,
@@ -66,15 +66,15 @@ public sealed record ProjectDocumentReopenItem(
     string Reason,
     string? OpenedByName);
 
-/// <summary>Document and month facts for opening an exception.</summary>
-/// <param name="ProjectId">Document project.</param>
-/// <param name="ProjectCode">Project code — for the "archived" refusal.</param>
-/// <param name="ProjectStatus">Project state.</param>
-/// <param name="TemplateVersionId">Project template version — for the log.</param>
-/// <param name="TimeZoneId">Site time zone (IANA).</param>
-/// <param name="BusinessKey">Document number — for the log.</param>
-/// <param name="PeriodState">Effective month state WITHOUT the exception; <c>null</c> — the month is not in the project calendar.</param>
-/// <param name="IsArchiving">B69 (G3): the project is being archived — the exception is not opened, as in an archived one.</param>
+/// <summary>Факти документа й місяця для відкриття винятку.</summary>
+/// <param name="ProjectId">Проєкт документа.</param>
+/// <param name="ProjectCode">Код проєкту — для відмови «архівований».</param>
+/// <param name="ProjectStatus">Стан проєкту.</param>
+/// <param name="TemplateVersionId">Версія шаблону проєкту — для журналу.</param>
+/// <param name="TimeZoneId">Пояс майданчика (IANA).</param>
+/// <param name="BusinessKey">Номер документа — для журналу.</param>
+/// <param name="PeriodState">Ефективний стан місяця БЕЗ винятку; <c>null</c> — місяця в календарі проєкту немає.</param>
+/// <param name="IsArchiving">B69 (G3): триває архівація проєкту — виняток не відкривається, як і в архівованому.</param>
 public sealed record DocumentPeriodFacts(
     int ProjectId,
     string ProjectCode,
@@ -86,20 +86,20 @@ public sealed record DocumentPeriodFacts(
     bool IsArchiving = false)
 {
     /// <summary>
-    /// ✎ project-window (stage 2, §5.2 item 7): end of the project window (exclusive) — the exception is not opened beyond it;
-    /// <c>null</c> — no boundary (direct constructions in tests).
+    /// ✎ project-window (етап 2, §5.2 п. 7): кінець вікна проєкту (виключно) — виняток не відкривається далі нього;
+    /// <c>null</c> — межі немає (прямі конструювання в тестах).
     /// </summary>
     public DateTime? WindowEndsAtUtc { get; init; }
 }
 
-/// <summary>Active document exception for a month.</summary>
-/// <param name="Id">Exception identifier.</param>
-/// <param name="PeriodKey">Month.</param>
-/// <param name="OpenUntil">Until which moment (UTC) the document is open.</param>
-/// <param name="Reason">Reason for opening.</param>
-/// <param name="OpenedByUserId">Who opened it.</param>
-/// <param name="OpenedByName">Name of whoever opened it; <c>null</c> — unknown.</param>
-/// <param name="OpenedAt">When it was opened (UTC).</param>
+/// <summary>Діючий виняток документа за місяць.</summary>
+/// <param name="Id">Ідентифікатор винятку.</param>
+/// <param name="PeriodKey">Місяць.</param>
+/// <param name="OpenUntil">До якого моменту (UTC) документ відкрито.</param>
+/// <param name="Reason">Причина відкриття.</param>
+/// <param name="OpenedByUserId">Хто відкрив.</param>
+/// <param name="OpenedByName">Ім'я того, хто відкрив; <c>null</c> — невідоме.</param>
+/// <param name="OpenedAt">Коли відкрито (UTC).</param>
 public sealed record DocumentPeriodReopenView(
     int Id,
     int PeriodKey,

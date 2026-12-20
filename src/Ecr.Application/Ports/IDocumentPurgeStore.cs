@@ -13,8 +13,8 @@ namespace Ecr.Application.Ports;
 /// </remarks>
 public interface IDocumentPurgeStore
 {
-    /// <summary>What will be deleted and what prevents it. <c>null</c> — there is no document.</summary>
-    /// <param name="documentId">Document.</param>
+    /// <summary>Що буде видалено і що цьому заважає. <c>null</c> — документа немає.</summary>
+    /// <param name="documentId">Документ.</param>
     /// <param name="lockForDelete">
     /// <c>true</c> — in the deletion transaction: project and document rows under <c>UPDLOCK</c>, so that a parallel
     /// archiving or a new event map does not slip in between the check and the deletion.
@@ -23,29 +23,29 @@ public interface IDocumentPurgeStore
     public Task<DocumentPurgeFacts?> ReadFactsAsync(long documentId, bool lockForDelete, CancellationToken ct);
 
     /// <summary>
-    /// Deletes the document with all its data: the document's jobs are cancelled, the approval history (events, submission snapshots), then
-    /// the working data by the same <see cref="IDocumentDeletionStore.DeleteAsync"/> as draft deletion, — and the document
-    /// row. Called inside the caller's transaction.
+    /// Видаляє документ з усіма даними: задачі документа скасовуються, історія погодження (події, зрізи подання), далі
+    /// робочі дані тим самим <see cref="IDocumentDeletionStore.DeleteAsync"/>, що й видалення чернетки, — і рядок
+    /// документа. Кличеться всередині транзакції викликача.
     /// </summary>
-    /// <param name="documentId">Document.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <returns>How many cells were deleted and how many document jobs were cancelled.</returns>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Скільки комірок видалено і скільки задач документа скасовано.</returns>
     /// <exception cref="Errors.ConcurrencyConflictException">
-    /// 409 <c>purgeConcurrentChange</c>: a row appeared in parallel that is not in the facts (FK 547) — the transaction
-    /// is rolled back, nothing is deleted.
+    /// 409 <c>purgeConcurrentChange</c>: паралельно з'явився рядок, якого немає у фактах (FK 547), — транзакція
+    /// відкочується, нічого не видалено.
     /// </exception>
     public Task<ProjectPurgeResult> PurgeAsync(long documentId, CancellationToken ct);
 }
 
-/// <summary>Row counts that will disappear together with the document.</summary>
-/// <param name="Cells">Cells.</param>
-/// <param name="CalculationResults">Calculation results of the document (and of the document's runs).</param>
-/// <param name="CalculationRuns">Runs of the document ITSELF (project runs stay).</param>
-/// <param name="CalculationIssues">Calculation issues of the document.</param>
-/// <param name="ApprovalEvents">Approval events.</param>
-/// <param name="ApprovalStates">Sheet × period states.</param>
-/// <param name="SubmissionSnapshots">Submission snapshots.</param>
-/// <param name="ChatMessages">Table chat messages.</param>
+/// <summary>Кількості рядків, що зникнуть разом із документом.</summary>
+/// <param name="Cells">Комірки.</param>
+/// <param name="CalculationResults">Результати розрахунків документа (і прогонів документа).</param>
+/// <param name="CalculationRuns">Прогони САМЕ документа (прогони проєкту лишаються).</param>
+/// <param name="CalculationIssues">Проблеми розрахунків документа.</param>
+/// <param name="ApprovalEvents">Події погодження.</param>
+/// <param name="ApprovalStates">Стани аркуш × період.</param>
+/// <param name="SubmissionSnapshots">Зрізи подання.</param>
+/// <param name="ChatMessages">Повідомлення чату таблиць.</param>
 public sealed record DocumentPurgeCounts(
     long Cells,
     long CalculationResults,
@@ -56,19 +56,19 @@ public sealed record DocumentPurgeCounts(
     long SubmissionSnapshots,
     long ChatMessages);
 
-/// <summary>Everything from which the handler decides whether the document can be deleted with its data, and what to show the person.</summary>
-/// <param name="ProjectId">Document project.</param>
-/// <param name="ProjectCode">Project code.</param>
-/// <param name="ProjectStatus">Project state.</param>
-/// <param name="ProjectIsArchiving">Project archiving is in progress.</param>
-/// <param name="Code">Document key (the person types it to confirm).</param>
-/// <param name="TemplateCode">Template code (may be <c>null</c> for documents before B74).</param>
-/// <param name="Counts">Counts.</param>
-/// <param name="DataMonths">Period keys (<c>yyyyMM</c>) with table instances of the document.</param>
-/// <param name="ArchivedPeriodKeys">Keys of periods whose data was moved to the archive (<c>arc.*</c>, B69).</param>
-/// <param name="Dependants">Other documents (of any project) that read this one (B80).</param>
-/// <param name="EventMaps">Source event maps to this document (<c>ext.SourceEventMap</c>) — to be removed in Sources.</param>
-/// <param name="ApprovedMonths">Keys of periods with approved sheets (deleted without return — into the log).</param>
+/// <summary>Усе, з чого обробник вирішує, чи документ можна видалити з даними, і що показати людині.</summary>
+/// <param name="ProjectId">Проєкт документа.</param>
+/// <param name="ProjectCode">Код проєкту.</param>
+/// <param name="ProjectStatus">Стан проєкту.</param>
+/// <param name="ProjectIsArchiving">Триває архівація проєкту.</param>
+/// <param name="Code">Ключ документа (людина набирає його для підтвердження).</param>
+/// <param name="TemplateCode">Код шаблону (може бути <c>null</c> для документів до B74).</param>
+/// <param name="Counts">Кількості.</param>
+/// <param name="DataMonths">Ключі періодів (<c>yyyyMM</c>) з екземплярами таблиць документа.</param>
+/// <param name="ArchivedPeriodKeys">Ключі періодів, дані яких перенесено в архів (<c>arc.*</c>, B69).</param>
+/// <param name="Dependants">Інші документи (будь-якого проєкту), що читають цей (B80).</param>
+/// <param name="EventMaps">Мапи подій джерела на цей документ (<c>ext.SourceEventMap</c>) — прибрати в Sources.</param>
+/// <param name="ApprovedMonths">Ключі періодів із затвердженими аркушами (видаляються без повернення — у журнал).</param>
 public sealed record DocumentPurgeFacts(
     int ProjectId,
     string ProjectCode,

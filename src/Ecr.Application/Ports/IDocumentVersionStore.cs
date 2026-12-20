@@ -4,8 +4,8 @@ using Ecr.Domain.ValueObjects;
 namespace Ecr.Application.Ports;
 
 /// <summary>
-/// Reading document versions for comparison (FR-5.22). A version is a submission snapshot
-/// <c>calc.SubmissionSnapshot</c>; the "current" one — the document's live cells.
+/// Читання версій документа для порівняння (ФВ-5.22). Версія — зріз подання
+/// <c>calc.SubmissionSnapshot</c>; «поточна» — живі комірки документа.
 /// </summary>
 public interface IDocumentVersionStore
 {
@@ -13,7 +13,7 @@ public interface IDocumentVersionStore
     public Task<IReadOnlyList<DocumentVersionRecord>> ListAsync(
         long documentId, PeriodKey periodKey, int max, CancellationToken ct);
 
-    /// <summary>Snapshot of this document; <c>null</c> — none or it belongs to another document.</summary>
+    /// <summary>Зріз цього документа; <c>null</c> — немає або належить іншому документу.</summary>
     public Task<DocumentVersionPayload?> FindAsync(long documentId, long versionId, CancellationToken ct);
 
     /// <summary>
@@ -23,7 +23,7 @@ public interface IDocumentVersionStore
     public Task<IReadOnlyList<SubmissionPayloadCell>> ReadCurrentAsync(
         long documentId, PeriodKey periodKey, CancellationToken ct);
 
-    /// <summary>Table and row key — including already deleted ones.</summary>
+    /// <summary>Таблиця й ключ рядків — зокрема вже видалених.</summary>
     public Task<IReadOnlyDictionary<long, RowLabel>> DescribeRowsAsync(
         PeriodKey periodKey, IReadOnlyCollection<long> rowIds, CancellationToken ct);
 
@@ -34,8 +34,8 @@ public interface IDocumentVersionStore
 
 /// <summary>Submission snapshot without content.</summary>
 /// <remarks>
-/// V-2: <c>TemplateVersionId</c> — the version on which the snapshot was taken (a project migration does not rewrite the snapshot);
-/// <c>0</c> — unknown (test doubles), read as the document's version.
+/// V-2: <c>TemplateVersionId</c> — версія, на якій знято зріз (перенос проєкту зріз не переписує);
+/// <c>0</c> — невідома (двійники в тестах), читається як версія документа.
 /// </remarks>
 public sealed record DocumentVersionRecord(
     long Id, int SheetDefId, int PeriodKey, DateTime SubmittedAt, int SubmittedByUserId, string? SubmittedByDisplayName,

@@ -12,17 +12,17 @@ namespace Ecr.Application.Ports;
 /// </remarks>
 public interface ICellSourceCatalog
 {
-    /// <summary>Active bindings of a template version (version-derived cache; "none" lives no longer than the revision window).</summary>
-    /// <param name="templateVersionId">Template version.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <returns>Set of bindings; <see cref="CellSourceBindingSet.None"/> — none.</returns>
+    /// <summary>Діючі прив'язки версії шаблону (кеш похідних версії; «немає» живе не довше за вікно ревізії).</summary>
+    /// <param name="templateVersionId">Версія шаблону.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Набір прив'язок; <see cref="CellSourceBindingSet.None"/> — немає.</returns>
     public Task<CellSourceBindingSet> ForVersionAsync(int templateVersionId, CancellationToken ct);
 
-    /// <summary>Latest PI values of all bindings of a table instance for a period — one query.</summary>
-    /// <param name="tableInstanceId">Table instance.</param>
-    /// <param name="periodKey">Period key.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <returns>Binding → value.</returns>
+    /// <summary>Останні значення PI всіх прив'язок екземпляра таблиці за період — один запит.</summary>
+    /// <param name="tableInstanceId">Екземпляр таблиці.</param>
+    /// <param name="periodKey">Ключ періоду.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Прив'язка → значення.</returns>
     public Task<IReadOnlyDictionary<int, CellSourceValueFact>> ReadValuesAsync(
         long tableInstanceId, int periodKey, CancellationToken ct);
 
@@ -31,18 +31,18 @@ public interface ICellSourceCatalog
     /// the commit (<c>UPDLOCK, HOLDLOCK</c>): a sync collapse that updates the same value waits for the return's commit and then
     /// writes the cell itself (the mark is already gone) — the cell does not stay with the old number.
     /// </summary>
-    /// <param name="tableInstanceId">Table instance.</param>
-    /// <param name="periodKey">Period key.</param>
-    /// <param name="bindingIds">Bindings.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <returns>Binding → value; bindings without a stored value are absent.</returns>
+    /// <param name="tableInstanceId">Екземпляр таблиці.</param>
+    /// <param name="periodKey">Ключ періоду.</param>
+    /// <param name="bindingIds">Прив'язки.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Прив'язка → значення; прив'язки без збереженого значення відсутні.</returns>
     public Task<IReadOnlyDictionary<int, decimal?>> LockValuesAsync(
         long tableInstanceId, int periodKey, IReadOnlyCollection<int> bindingIds, CancellationToken ct);
 
     /// <summary>
-    /// Drops the cache of bindings of the version that owns the table (together with the version snapshot — <see cref="IMetadataCache.InvalidateAsync"/>):
-    /// a new, changed or deactivated binding takes effect for access and the slice immediately, not after the revision window. Called by the binding
-    /// handlers AFTER the commit.
+    /// Скидає кеш прив'язок версії, якій належить таблиця (разом зі знімком версії — <see cref="IMetadataCache.InvalidateAsync"/>):
+    /// нова, змінена чи знята прив'язка діє на доступ і зріз одразу, а не через вікно ревізії. Викликають обробники
+    /// прив'язок ПІСЛЯ коміту.
     /// </summary>
     /// <param name="tableDefId">Binding table.</param>
     /// <param name="ct">Cancellation token.</param>

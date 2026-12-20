@@ -15,12 +15,12 @@ public static class AuditCursorCodec
 {
     private const string Prefix = "v2";
 
-    /// <summary>Encodes a position.</summary>
-    /// <param name="sort">The order the cursor was issued for.</param>
-    /// <param name="at">Moment of the last row (UTC).</param>
-    /// <param name="id">Its <c>Id</c>.</param>
-    /// <param name="userId">Author (0 = none); needed by the "by user" orders.</param>
-    /// <param name="name">Author name key; <see langword="null"/> = empty.</param>
+    /// <summary>Кодує позицію.</summary>
+    /// <param name="sort">Порядок, у якому курсор виданий.</param>
+    /// <param name="at">Момент останнього рядка (UTC).</param>
+    /// <param name="id">Його <c>Id</c>.</param>
+    /// <param name="userId">Автор (0 — немає); потрібен порядкам «за користувачем».</param>
+    /// <param name="name">Ключ імені автора; <see langword="null"/> — порожній.</param>
     public static string Encode(AuditSort sort, DateTime at, long id, int userId, string? name)
         => Convert.ToBase64String(Encoding.UTF8.GetBytes(string.Join(
             '|',
@@ -31,8 +31,8 @@ public static class AuditCursorCodec
             userId.ToString(CultureInfo.InvariantCulture),
             name ?? string.Empty)));
 
-    /// <summary>Parses a cursor; <see langword="null"/> = empty, corrupted or old format.</summary>
-    /// <param name="cursor">Value from the client.</param>
+    /// <summary>Розбирає курсор; <see langword="null"/> — порожній, зіпсований або старий формат.</summary>
+    /// <param name="cursor">Значення від клієнта.</param>
     public static (AuditSort Sort, DateTime At, long Id, int UserId, string Name)? TryDecode(string? cursor)
     {
         if (string.IsNullOrWhiteSpace(cursor))

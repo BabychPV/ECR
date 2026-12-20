@@ -41,11 +41,11 @@ public interface IFormulaEngine
     /// </remarks>
     /// <param name="expression">Parsed expression.</param>
     /// <param name="snapshot">
-    /// Snapshot of the structure of the version within which cell references are resolved;
-    /// <c>null</c> — no structure. ⚠ This is not a "lightweight mode": in the methodology dialect
-    /// there are no cell references by construction (the parser rejects them),
-    /// so there is nothing to resolve, and dependencies between <c>!Code</c> formulas are visible
-    /// without a structure.
+    /// Знімок структури версії, у межах якої резолвляться посилання на комірки;
+    /// <c>null</c> — структури немає. ⚠ Це не «полегшений режим»: у діалекті
+    /// методологій посилань на комірки немає за побудовою (парсер їх відхиляє),
+    /// тож резолвити нічого, а залежності між формулами <c>!Code</c> видно і
+    /// без структури.
     /// </param>
     /// <param name="context">Formula location: table, row, column.</param>
     /// <returns>Dependencies and remarks obtained by the same walk.</returns>
@@ -64,12 +64,12 @@ public interface IFormulaEngine
     /// would mean that a <c>Legacy</c> run could start computing in <c>decimal</c>
     /// in the middle of an expression because a neighbouring thread switched the mode.
     ///
-    /// ⚠ The default is <c>Strict</c>, and this is not a decision about methodologies, but
-    /// preservation of the current behaviour of the two other callers
-    /// (<c>RecalculationService</c>, <c>ValidationEngine</c>): they compute
-    /// TEMPLATE formulas, i.e. dialect A, which is <c>decimal</c> throughout by
-    /// construction. A silent choice must match what was, not be
-    /// a new claim about numbers.
+    /// ⚠ Умовчання — <c>Strict</c>, і це не рішення про методології, а
+    /// збереження чинної поведінки двох інших викликачів
+    /// (<c>RecalculationService</c>, <c>ValidationEngine</c>): вони рахують
+    /// формули ШАБЛОНІВ, тобто діалект A, який наскрізь <c>decimal</c> за
+    /// побудовою. Мовчазний вибір мусить збігатися з тим, що було, а не бути
+    /// новим твердженням про числа.
     /// </remarks>
     public EvaluationResult Evaluate(
         ParsedExpression expression,
@@ -102,11 +102,11 @@ public interface IFormulaEngine
 /// are not included here: they are set by whoever stores the dependency, not by whoever
 /// extracts it from the expression.
 /// </remarks>
-/// <param name="DependsOnKind">0 Cell, 1 Header, 2 Registry, 3 CrossPeriod, 4 CrossProject, 5 CrossPeriodAbsolute (<c>[Period:#k]</c>, k in <c>PeriodOffset</c>).</param>
-/// <param name="TableDefId">Table the dependency points to.</param>
-/// <param name="RowKey"><b>Specific</b> row; <c>null</c> for a predicate (B03 §4).</param>
-/// <param name="ColumnDefId">Column.</param>
-/// <param name="FilterJson">Predicate for <c>RowMode = Dynamic</c>.</param>
+/// <param name="DependsOnKind">0 Cell, 1 Header, 2 Registry, 3 CrossPeriod, 4 CrossProject, 5 CrossPeriodAbsolute (<c>[Period:#k]</c>, k у <c>PeriodOffset</c>).</param>
+/// <param name="TableDefId">Таблиця, на яку вказує залежність.</param>
+/// <param name="RowKey"><b>Конкретний</b> рядок; <c>null</c> для предиката (B03 §4).</param>
+/// <param name="ColumnDefId">Колонка.</param>
+/// <param name="FilterJson">Предикат для <c>RowMode = Dynamic</c>.</param>
 /// <param name="PeriodOffset"><c>[Period:-1]</c> → −1.</param>
 /// <param name="SortOrder">Position in the expanded range.</param>
 public sealed record FormulaDependencyRef(
@@ -119,8 +119,8 @@ public sealed record FormulaDependencyRef(
     int SortOrder)
 {
     /// <summary>
-    /// Code of the formula referenced by the <c>!Code</c> token; <c>null</c> — this is a
-    /// dependency of another kind.
+    /// Код формули, на яку посилається токен <c>!Code</c>; <c>null</c> — це
+    /// залежність іншого виду.
     /// </summary>
     /// <remarks>
     /// ⛔ Unpacking lives HERE, in one place, because the encoding is non-obvious:
@@ -138,12 +138,12 @@ public sealed record FormulaDependencyRef(
 /// Extraction result: dependencies and remarks obtained in one walk.
 /// </summary>
 /// <remarks>
-/// ⛔ Remarks are returned TOGETHER with the dependencies, not collected by a separate
-/// check. Reference resolving is the same walk: it either gives
-/// a dependency or explains why it did not ("column "Apr" is not in the table").
-/// Separating them would mean walking the expression twice and getting two lists
-/// of remarks that diverge — and <c>FR-9.15a</c> rests on this:
-/// the editor says the same thing as publishing, and at the same positions.
+/// ⛔ Зауваження повертаються РАЗОМ із залежностями, а не збираються окремою
+/// перевіркою. Резолвінг посилань — це і є той самий обхід: він або дає
+/// залежність, або пояснює, чому не дав («колонки „Apr“ немає в таблиці»).
+/// Розділити їх означало б обходити вираз двічі й отримати два переліки
+/// зауважень, які розходяться, — а на цьому тримається <c>ФВ-9.15a</c>:
+/// редактор каже те саме, що публікація, і на тих самих позиціях.
 /// </remarks>
 /// <param name="Dependencies">Expanded dependencies of the expression.</param>
 /// <param name="Diagnostics">What was not resolved; empty — everything was resolved.</param>
@@ -161,16 +161,16 @@ public sealed record DependencyExtraction(
 /// string? currentRowKey, …, int? currentColumnDefId)</c> and
 /// <c>ReferenceResolver.Resolve(...)</c> from `05d`.
 ///
-/// ⚠ The <c>TemplateVersionId</c> field is NO LONGER here (<c>H-3</c>). It existed
-/// precisely so that the port itself would fetch the snapshot from the cache; now the snapshot
-/// arrives as a parameter and carries its own version. Keeping the identifier would mean
-/// allowing a call in which the snapshot and the version come from different places.
+/// ⚠ Поля <c>TemplateVersionId</c> тут БІЛЬШЕ НЕМАЄ (<c>H-3</c>). Воно існувало
+/// рівно заради того, щоб порт сам дістав знімок із кешу; тепер знімок
+/// приходить параметром і сам несе свою версію. Лишити ідентифікатор означало б
+/// дозволити виклик, у якому знімок і версія з різних місць.
 /// </remarks>
-/// <param name="CurrentTableDefId">Table in which the formula lives — for shortened forms.</param>
-/// <param name="CurrentRowKey">Formula row; <c>null</c> for column-level formulas.</param>
+/// <param name="CurrentTableDefId">Таблиця, в якій живе формула — для скорочених форм.</param>
+/// <param name="CurrentRowKey">Рядок формули; <c>null</c> для формул рівня колонки.</param>
 /// <param name="CurrentColumnDefId">
-/// Column substituted by the <c>{Month}</c> placeholder; <c>null</c> — the formula is not
-/// bound to a monthly column.
+/// Колонка, яку підставляє плейсхолдер <c>{Month}</c>; <c>null</c> — формула не
+/// прив'язана до місячної колонки.
 /// </param>
 public sealed record DependencyContext(
     int CurrentTableDefId,

@@ -14,17 +14,17 @@ public sealed record GasRegistryIds(int Stream, int Case, int Composition, int C
     public IReadOnlyList<int> All => [Stream, Case, Composition, Component];
 }
 
-/// <summary>Stream as the page sees it.</summary>
-/// <param name="Id">Record <c>STREAM</c>.</param>
-/// <param name="StreamId">Stream Id (FLERT <c>FlaringStream.ID</c>; PI events refer to it).</param>
-/// <param name="Number">Number.</param>
-/// <param name="Name">Name.</param>
-/// <param name="IsOnshore">Onshore.</param>
-/// <param name="IsSour">Sour.</param>
-/// <param name="IsHmb">HMB stream.</param>
-/// <param name="HmbDoc">HMB document.</param>
-/// <param name="Group">Group.</param>
-/// <param name="Hidden">Hidden in lists.</param>
+/// <summary>Потік, як його бачить сторінка.</summary>
+/// <param name="Id">Запис <c>STREAM</c>.</param>
+/// <param name="StreamId">Id потоку (FLERT <c>FlaringStream.ID</c>; на нього посилаються події PI).</param>
+/// <param name="Number">Номер.</param>
+/// <param name="Name">Назва.</param>
+/// <param name="IsOnshore">Суша.</param>
+/// <param name="IsSour">Кислий.</param>
+/// <param name="IsHmb">Потік HMB.</param>
+/// <param name="HmbDoc">Документ HMB.</param>
+/// <param name="Group">Група.</param>
+/// <param name="Hidden">Прихований у списках.</param>
 public sealed record GasStreamRecord(
     long Id, int StreamId, string? Number, string? Name, bool IsOnshore, bool IsSour, bool IsHmb, string? HmbDoc, int? Group, bool Hidden);
 
@@ -68,54 +68,54 @@ public sealed record GasVersionRecord(
     public IEnumerable<GasRowRecord> ActiveRows => Rows.Where(r => r.IsActive);
 }
 
-/// <summary>Version composition row.</summary>
-/// <param name="Id">Record <c>GAS_COMPOSITION</c>.</param>
-/// <param name="Code">Record code.</param>
-/// <param name="Component">Component code.</param>
-/// <param name="MolPct">Mol %.</param>
-/// <param name="IsActive">Enabled.</param>
+/// <summary>Рядок складу версії.</summary>
+/// <param name="Id">Запис <c>GAS_COMPOSITION</c>.</param>
+/// <param name="Code">Код запису.</param>
+/// <param name="Component">Код компонента.</param>
+/// <param name="MolPct">Мол.%.</param>
+/// <param name="IsActive">Увімкнений.</param>
 public sealed record GasRowRecord(long Id, string Code, string Component, decimal MolPct, bool IsActive);
 
-/// <summary>Component of the <c>COMPONENT</c> reference list.</summary>
-/// <param name="Id">Record.</param>
-/// <param name="Code">Code.</param>
-/// <param name="Names">Record name per language, without values equal to the code (those are not a name, but an import placeholder).</param>
-/// <param name="Formula">Chemical formula.</param>
-/// <param name="Mw">Molar mass, g/mol.</param>
-/// <param name="Ordinal">Order.</param>
-/// <param name="Group">Group from the reference list's <c>GROUP</c> field (✎ no-hardcode-templates PR7); <c>null</c> — not set.</param>
+/// <summary>Компонент довідника <c>COMPONENT</c>.</summary>
+/// <param name="Id">Запис.</param>
+/// <param name="Code">Код.</param>
+/// <param name="Names">Назва запису за мовами, без значень, рівних коду (такі — не назва, а заглушка імпорту).</param>
+/// <param name="Formula">Хімічна формула.</param>
+/// <param name="Mw">Молярна маса, г/моль.</param>
+/// <param name="Ordinal">Порядок.</param>
+/// <param name="Group">Група з поля <c>GROUP</c> довідника (✎ no-hardcode-templates PR7); <c>null</c> — не задано.</param>
 public sealed record GasComponentRecord(
     long Id, string Code, IReadOnlyDictionary<string, string> Names, string? Formula, decimal? Mw, int Ordinal, string? Group = null);
 
 /// <summary>Reading the gas composition for the "Gas composition" page (D-NEW).</summary>
 public interface IGasCompositionStore
 {
-    /// <summary>Reference list Ids and their codes; <c>null</c> — the reference lists do not exist yet (nothing imported or created).</summary>
-    /// <param name="ct">Cancellation.</param>
+    /// <summary>Id довідників і їхні коди; <c>null</c> — довідників ще немає (нічого не імпортовано й не створено).</summary>
+    /// <param name="ct">Скасування.</param>
     public Task<GasRegistryIds?> FindRegistriesAsync(CancellationToken ct);
 
-    /// <summary>Live streams.</summary>
-    /// <param name="ids">Reference lists.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <summary>Живі потоки.</summary>
+    /// <param name="ids">Довідники.</param>
+    /// <param name="ct">Скасування.</param>
     public Task<IReadOnlyList<GasStreamRecord>> ListStreamsAsync(GasRegistryIds ids, CancellationToken ct);
 
-    /// <summary>Live case versions: all or of one stream; with composition rows.</summary>
-    /// <param name="ids">Reference lists.</param>
-    /// <param name="streamEntryId">Stream; <c>null</c> — all (without composition rows, only Σ in <see cref="GasVersionRecord.Rows"/>).</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <summary>Живі версії кейсів: усі або одного потоку; з рядками складу.</summary>
+    /// <param name="ids">Довідники.</param>
+    /// <param name="streamEntryId">Потік; <c>null</c> — усі (без рядків складу, лише Σ у <see cref="GasVersionRecord.Rows"/>).</param>
+    /// <param name="ct">Скасування.</param>
     public Task<IReadOnlyList<GasVersionRecord>> ListVersionsAsync(GasRegistryIds ids, long? streamEntryId, CancellationToken ct);
 
-    /// <summary>Components.</summary>
-    /// <param name="ids">Reference lists.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <summary>Компоненти.</summary>
+    /// <param name="ids">Довідники.</param>
+    /// <param name="ct">Скасування.</param>
     public Task<IReadOnlyList<GasComponentRecord>> ListComponentsAsync(GasRegistryIds ids, CancellationToken ct);
 
     /// <summary>
-    /// Locked periods: the current run of a methodology that reads at least one of the composition reference lists (<c>cfg.RegistryUse</c>), in a
-    /// closed period or on an approved sheet.
+    /// Замкнені періоди: актуальний прогін методології, що читає хоч один із довідників складу (<c>cfg.RegistryUse</c>), у
+    /// закритому періоді або на затвердженому аркуші.
     /// </summary>
-    /// <param name="ids">Reference lists.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <param name="ids">Довідники.</param>
+    /// <param name="ct">Скасування.</param>
     public Task<IReadOnlyList<GasLockedPeriod>> ListLockedPeriodsAsync(GasRegistryIds ids, CancellationToken ct);
 
     /// <summary>
@@ -123,18 +123,18 @@ public interface IGasCompositionStore
     /// <c>FLARE_LOCATION</c>) — the same link <c>cfg.RegistryUse.SourceId = CalculationResult.MethodologyVersionId</c>;
     /// the window of each period — from <c>doc.Period.PeriodStart/PeriodEnd</c>.
     /// </summary>
-    /// <param name="registryDefIds">Reference lists.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <param name="registryDefIds">Довідники.</param>
+    /// <param name="ct">Скасування.</param>
     public Task<IReadOnlyList<GasLockedPeriod>> ListLockedPeriodsAsync(IReadOnlyCollection<int> registryDefIds, CancellationToken ct);
 
-    /// <summary>Years with open/grace dependent documents for each gas composition reference list.</summary>
-    /// <param name="ids">Reference lists.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <summary>Роки з відкритими/пільговими залежними документами для кожного довідника складу.</summary>
+    /// <param name="ids">Довідники.</param>
+    /// <param name="ct">Скасування.</param>
     public Task<IReadOnlyDictionary<int, IReadOnlyList<int>>> ListDependentYearsAsync(GasRegistryIds ids, CancellationToken ct);
 
-    /// <summary>Largest stream Id among ALL records (including deleted): an Id is not reused.</summary>
-    /// <param name="ids">Reference lists.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <summary>Найбільший Id потоку серед УСІХ записів (зокрема видалених): Id не перевикористовується.</summary>
+    /// <param name="ids">Довідники.</param>
+    /// <param name="ct">Скасування.</param>
     public Task<int> MaxStreamIdAsync(GasRegistryIds ids, CancellationToken ct);
 
     /// <summary>All record codes of a reference list (including deleted): a code of a deleted one stays taken.</summary>

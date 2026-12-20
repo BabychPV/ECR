@@ -15,7 +15,7 @@ public interface IExternalDataSource
     /// <summary>Transport implemented by the adapter.</summary>
     public ExternalTransport Transport { get; }
 
-    /// <summary>Catalog of source entities — for the configurator, so that names are not typed by hand.</summary>
+    /// <summary>Каталог сутностей джерела — для конфігуратора, щоб не вводити імена руками.</summary>
     public Task<IReadOnlyList<SourceEntityDescriptor>> DiscoverAsync(int dataSourceId, CancellationToken ct);
 
     /// <summary>
@@ -45,12 +45,12 @@ public interface IExternalDataSource
     /// each path.
     /// </summary>
     /// <remarks>
-    /// ⛔ An attribute that is not in the source is not in
-    /// <see cref="CurrentValuesResult.Values"/> either: it goes to
-    /// <see cref="CurrentValuesResult.Failures"/> with its path. A "zero" or
-    /// <c>null</c> instead of a failure would be read by the sync as "the source cleared the field".
-    /// A failure of the whole source (unavailability, authentication) is an exception, as in
-    /// <see cref="ReadAsync"/>: an incomplete snapshot is not passed off as a complete one (D-187).
+    /// ⛔ Атрибута, якого немає в джерелі, немає і в
+    /// <see cref="CurrentValuesResult.Values"/>: він іде в
+    /// <see cref="CurrentValuesResult.Failures"/> зі своїм шляхом. «Нуль» чи
+    /// <c>null</c> замість відмови синк прочитав би як «джерело очистило поле».
+    /// Відмова всього джерела (недоступність, автентифікація) — виняток, як у
+    /// <see cref="ReadAsync"/>: неповний знімок не видається за повний (D-187).
     /// <para>
     /// ⚠ The default implementation is a <b>refusal</b> <c>ECR-INT-0422</c>
     /// (<c>.currentValueNotSupported</c>): a transport that cannot do current
@@ -58,9 +58,9 @@ public interface IExternalDataSource
     /// implementations do not change because of this.
     /// </para>
     /// </remarks>
-    /// <param name="dataSourceId">Source.</param>
-    /// <param name="paths">Attribute paths; duplicates are read once.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <param name="dataSourceId">Джерело.</param>
+    /// <param name="paths">Шляхи атрибутів; повтори читаються один раз.</param>
+    /// <param name="ct">Скасування.</param>
     public Task<CurrentValuesResult> ReadCurrentAsync(
         int dataSourceId, IReadOnlyCollection<string> paths, CancellationToken ct)
         => Task.FromException<CurrentValuesResult>(new BusinessRuleException(
@@ -83,14 +83,14 @@ public interface IExternalDataSource
     /// <see cref="SourceElementsResult.IsComplete"/> = <c>false</c> when the list may have been truncated
     /// or an element has no GUID — then disappearance is not judged (<c>D-187</c>).
     /// <para>
-    /// ⚠ The default implementation is a <b>refusal</b> <c>ECR-INT-0422</c> (<c>.queryKindNotSupported</c>,
-    /// <c>queryKind = ElementList</c>): a transport without a list must say so rather than return
-    /// an empty complete snapshot.
+    /// ⚠ Типова реалізація — <b>відмова</b> <c>ECR-INT-0422</c> (<c>.queryKindNotSupported</c>,
+    /// <c>queryKind = ElementList</c>): транспорт без переліку мусить сказати це, а не повернути
+    /// порожній повний знімок.
     /// </para>
     /// </remarks>
-    /// <param name="dataSourceId">Source.</param>
-    /// <param name="root">Root: a path (PI Web API) or what the query text understands (PI SQL Client).</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <param name="dataSourceId">Джерело.</param>
+    /// <param name="root">Корінь: шлях (PI Web API) або те, що розуміє текст запиту (PI SQL Client).</param>
+    /// <param name="ct">Скасування.</param>
     public Task<SourceElementsResult> DiscoverElementsAsync(int dataSourceId, string root, CancellationToken ct)
         => Task.FromException<SourceElementsResult>(new BusinessRuleException(
             QueryRefusedCode,
@@ -103,15 +103,15 @@ public interface IExternalDataSource
             }));
 
     /// <summary>
-    /// PI-FLOW-C (DESIGN §1a): template attribute <c>template|attribute</c> → collection addresses <c>element|attribute</c> for each
-    /// element of the template.
+    /// PI-FLOW-C (DESIGN §1a): атрибут шаблону <c>шаблон|атрибут</c> → адреси збору <c>елемент|атрибут</c> для кожного
+    /// елемента шаблону.
     /// </summary>
     /// <remarks>
     /// ⚠ The default implementation returns the input unchanged: a transport without templates (PI Web API, SQL) reads the address as is.
     /// </remarks>
-    /// <param name="dataSourceId">Source.</param>
-    /// <param name="templateAttribute">Template attribute code <c>template|attribute</c>.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <param name="dataSourceId">Джерело.</param>
+    /// <param name="templateAttribute">Код атрибута шаблону <c>шаблон|атрибут</c>.</param>
+    /// <param name="ct">Скасування.</param>
     public Task<IReadOnlyList<string>> ExpandTemplateAttributeAsync(
         int dataSourceId, string templateAttribute, CancellationToken ct)
         => Task.FromResult<IReadOnlyList<string>>([templateAttribute]);
@@ -122,8 +122,8 @@ public interface IExternalDataSource
     /// — for reference list sync instead of the <see cref="DiscoverElementsAsync"/> + <see cref="ReadCurrentAsync"/> pair.
     /// </summary>
     /// <remarks>
-    /// <c>null</c> — the transport does not give rows for this kind, and the sync goes the existing way (element list + current
-    /// values). ⚠ The default implementation is <c>null</c>: PI Web API and SQL behave as before C2.
+    /// <c>null</c> — транспорт рядків для цього виду не дає, і синк іде наявним шляхом (перелік елементів + поточні
+    /// значення). ⚠ Типова реалізація — <c>null</c>: PI Web API і SQL поводяться як до C2.
     /// </remarks>
     /// <param name="query">Kind, view or template name, attributes.</param>
     /// <param name="ct">Cancellation.</param>
@@ -131,12 +131,12 @@ public interface IExternalDataSource
         => Task.FromResult<SourceRowsResult?>(null);
 
     /// <summary>
-    /// PI-FLOW-C2 (AC-9): key of the adapter refusal "the view is not in the source" (parameter <c>view</c>) — the template disappeared from AF
-    /// after the transition (ER-I-02). The sync catches it, writes a coverage event and ends the job with a refusal: it deletes nothing.
+    /// PI-FLOW-C2 (AC-9): ключ відмови адаптера «вʼюхи немає в джерелі» (параметр <c>view</c>) — шаблон зник з AF
+    /// після переходу (ER-I-02). Синк ловить її, пише подію покриття і завершує задачу відмовою: нічого не видаляє.
     /// </summary>
     public const string ViewMissingKey = "err.ECR-INT-0422.sourceViewMissing";
 
-    /// <summary>Name of the "element list" query kind in refusal details.</summary>
+    /// <summary>Ім'я виду запиту «перелік елементів» у деталях відмови.</summary>
     public const string ElementListQueryKind = "ElementList";
 
     /// <summary>Refusal code "the read type is not configured or the transport does not perform it".</summary>
@@ -160,8 +160,8 @@ public interface IExternalDataSource
         => QueryKindNotSupported(kind.ToString(), transport);
 
     /// <summary>
-    /// Catalog of the source's event templates and their attributes — for the configurator,
-    /// so that the template and attributes are chosen from a list and not typed by hand (HSE301 §4.7.1).
+    /// Каталог шаблонів подій джерела та їхніх атрибутів — для конфігуратора,
+    /// щоб шаблон і атрибути обирались зі списку, а не вводились руками (HSE301 §4.7.1).
     /// </summary>
     /// <remarks>
     /// ⚠ The default implementation is a <b>refusal</b> <c>ECR-INT-0422</c>
@@ -169,8 +169,8 @@ public interface IExternalDataSource
     /// a transport that does not read events must say so rather than return
     /// an empty catalog. Existing implementations do not change because of this.
     /// </remarks>
-    /// <param name="dataSourceId">Source.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <param name="dataSourceId">Джерело.</param>
+    /// <param name="ct">Скасування.</param>
     public Task<IReadOnlyList<SourceEventTemplate>> DiscoverEventTemplatesAsync(int dataSourceId, CancellationToken ct)
         => Task.FromException<IReadOnlyList<SourceEventTemplate>>(
             QueryKindNotSupported(EventTemplateQueryKind, Transport));
@@ -190,10 +190,10 @@ public interface IExternalDataSource
     public Task<SourceEventResult> ReadEventsAsync(SourceEventQuery query, CancellationToken ct)
         => Task.FromException<SourceEventResult>(QueryKindNotSupported(EventQueryKind, Transport));
 
-    /// <summary>Name of the "source events" query kind in <c>ECR-INT-0422</c> refusals.</summary>
+    /// <summary>Ім'я типу запиту «події джерела» у відмовах <c>ECR-INT-0422</c>.</summary>
     public const string EventQueryKind = "Event";
 
-    /// <summary>Name of the "event template catalog" query kind in <c>ECR-INT-0422</c> refusals.</summary>
+    /// <summary>Ім'я типу запиту «каталог шаблонів подій» у відмовах <c>ECR-INT-0422</c>.</summary>
     public const string EventTemplateQueryKind = "EventTemplate";
 
     /// <summary>Refusal of an adapter that does not perform the query kind <paramref name="kind"/> at all.</summary>
@@ -211,19 +211,19 @@ public interface IExternalDataSource
             });
 }
 
-/// <summary>Attribute to read from an event.</summary>
-/// <param name="Name">Attribute name from the catalog.</param>
-/// <param name="Scope">Where the attribute comes from.</param>
+/// <summary>Атрибут, який треба прочитати з події.</summary>
+/// <param name="Name">Ім'я атрибута з каталогу.</param>
+/// <param name="Scope">Звідки атрибут.</param>
 public sealed record SourceEventAttributeRef(string Name, SourceEventAttributeScope Scope);
 
-/// <summary>Request for the events of one template for a window (HSE301 §4.7.1).</summary>
-/// <param name="DataSourceId">Source.</param>
-/// <param name="SourceEntityId">Source entity — an event template from the catalog.</param>
-/// <param name="Template">Name of the event template in the source.</param>
-/// <param name="FromUtc">Window start, inclusive; UTC.</param>
-/// <param name="ToUtc">Window end, exclusive; UTC.</param>
-/// <param name="Attributes">Which attributes to keep; an empty list — all that the source returned.</param>
-/// <param name="MaxEvents">Event ceiling; if there is another event beyond it — <see cref="SourceEventResult.Truncated"/>.</param>
+/// <summary>Запит подій одного шаблону за вікно (HSE301 §4.7.1).</summary>
+/// <param name="DataSourceId">Джерело.</param>
+/// <param name="SourceEntityId">Сутність джерела — шаблон подій із каталогу.</param>
+/// <param name="Template">Ім'я шаблону подій у джерелі.</param>
+/// <param name="FromUtc">Початок вікна, включно; UTC.</param>
+/// <param name="ToUtc">Кінець вікна, виключно; UTC.</param>
+/// <param name="Attributes">Які атрибути лишити; порожній список — усі, що повернуло джерело.</param>
+/// <param name="MaxEvents">Стеля подій; є ще подія понад неї — <see cref="SourceEventResult.Truncated"/>.</param>
 /// <param name="EntityKind">
 /// PI-FLOW-C2: entity kind — <see cref="SourceEntityKind.TemplateView"/> is read from the view <paramref name="Template"/>,
 /// <see cref="SourceEntityKind.EventTemplate"/> without a configured event query — by a template query; <c>null</c> — as before C2.
@@ -249,8 +249,8 @@ public sealed record SourceEventQuery(
 /// <summary>
 /// ✎ integ-pi-source-wizard lane 3: a selected column with a role for reading by roles (<see cref="SourceEventQuery.Roles"/>).
 /// </summary>
-/// <param name="ColumnName">Column name in the source.</param>
-/// <param name="Role">Role.</param>
+/// <param name="ColumnName">Ім'я колонки в джерелі.</param>
+/// <param name="Role">Роль.</param>
 public sealed record SourceRoleColumn(string ColumnName, SourceColumnRole Role);
 
 /// <summary>
@@ -261,8 +261,8 @@ public sealed record SourceRoleColumn(string ColumnName, SourceColumnRole Role);
 /// <param name="Sql">Custom query (only <see cref="SourceReadMethod.Sql"/>): a single SELECT with <c>@PeriodStart</c>/<c>@PeriodEnd</c>.</param>
 /// <param name="Columns">Selected columns with roles.</param>
 /// <param name="ChangedSinceUtc">
-/// Delta: only rows with <c>ChangedAt &gt;=</c> this bound (the <c>@Modified</c> parameter of the custom query); <c>null</c> — full
-/// read of the window. A delta does not prove absence — disappeared ones are not determined by it.
+/// Дельта: лише рядки з <c>ChangedAt &gt;=</c> цієї межі (параметр <c>@Modified</c> власного запиту); <c>null</c> — повне
+/// читання вікна. Дельта не доводить відсутності — зниклих за нею не визначають.
 /// </param>
 public sealed record SourceRoleRead(
     SourceReadMethod Method,
@@ -270,14 +270,14 @@ public sealed record SourceRoleRead(
     IReadOnlyList<SourceRoleColumn> Columns,
     DateTime? ChangedSinceUtc = null)
 {
-    /// <summary>Column of the role <paramref name="role"/>; <c>null</c> — none.</summary>
-    /// <param name="role">Role.</param>
+    /// <summary>Колонка ролі <paramref name="role"/>; <c>null</c> — немає.</summary>
+    /// <param name="role">Роль.</param>
     public string? ColumnOf(SourceColumnRole role)
         => Columns.FirstOrDefault(c => c.Role == role)?.ColumnName;
 
     /// <summary>
-    /// Whether it is read as a delta: there is a bound and a modification-time column; a custom query — only if it really narrows by
-    /// <c>@Modified</c> (✎ review #1144 MED-2: a query without the parameter reads the whole window — that is a full read, and disappeared ones are determined).
+    /// Чи читається дельтою: є межа і колонка часу зміни; власний запит — лише якщо він справді звужує за
+    /// <c>@Modified</c> (✎ огляд #1144 MED-2: запит без параметра читає все вікно — це повне читання, і зниклі визначаються).
     /// </summary>
     public bool IsDelta => ChangedSinceUtc is not null
                            && ColumnOf(SourceColumnRole.ChangedAt) is not null
@@ -287,10 +287,10 @@ public sealed record SourceRoleRead(
                                        .Any(p => string.Equals(p.Name, "Modified", StringComparison.OrdinalIgnoreCase))));
 
     /// <summary>
-    /// Reading by entity roles; <c>null</c> — an entity without a method or columns (existing rows, behaviour unchanged).
+    /// Читання за ролями сутності; <c>null</c> — сутність без способу чи колонок (наявні рядки, поведінка без змін).
     /// </summary>
-    /// <param name="entity">Collection entity.</param>
-    /// <param name="changedSinceUtc">Delta bound; <c>null</c> — full read.</param>
+    /// <param name="entity">Сутність збору.</param>
+    /// <param name="changedSinceUtc">Межа дельти; <c>null</c> — повне читання.</param>
     public static SourceRoleRead? Of(Domain.Entities.External.SourceEntity entity, DateTime? changedSinceUtc = null)
     {
         ArgumentNullException.ThrowIfNull(entity);
@@ -304,12 +304,12 @@ public sealed record SourceRoleRead(
     }
 }
 
-/// <summary>Value of an event attribute: a number <b>or</b> text, never both.</summary>
-/// <param name="Name">Attribute name.</param>
-/// <param name="Scope">Where the attribute comes from.</param>
-/// <param name="ValueNumeric">Number in the source unit.</param>
-/// <param name="ValueString">Text: a digital state, an enumeration, a string that is not a number.</param>
-/// <param name="SourceUnitSymbol">Source UOM; <c>null</c> — the source did not name one.</param>
+/// <summary>Значення атрибута події: число <b>або</b> текст, ніколи обидва.</summary>
+/// <param name="Name">Ім'я атрибута.</param>
+/// <param name="Scope">Звідки атрибут.</param>
+/// <param name="ValueNumeric">Число в одиниці джерела.</param>
+/// <param name="ValueString">Текст: цифровий стан, перелік, рядок, який не є числом.</param>
+/// <param name="SourceUnitSymbol">UOM джерела; <c>null</c> — джерело не назвало.</param>
 public sealed record SourceEventAttribute(
     string Name,
     SourceEventAttributeScope Scope,
@@ -317,16 +317,16 @@ public sealed record SourceEventAttribute(
     string? ValueString,
     string? SourceUnitSymbol);
 
-/// <summary>Source event — a neutral core concept (V-16); in PI AF it is an Event Frame.</summary>
-/// <param name="EventId">Immutable event identifier in the source — the sync key.</param>
-/// <param name="TemplateName">Event template.</param>
-/// <param name="Name">Event name; not unique.</param>
-/// <param name="StartUtc">Start, UTC.</param>
-/// <param name="EndUtc">End, UTC; <c>null</c> — the event is still ongoing.</param>
-/// <param name="ModifiedUtc">Last change in the source, UTC; <c>null</c> — the source does not give it.</param>
-/// <param name="PrimaryElementPath">Primary element of the event; <c>null</c> — none.</param>
-/// <param name="ParentId">Identifier of the parent event; <c>null</c> — a top-level event.</param>
-/// <param name="Attributes">Attributes in the order in which the source returned them.</param>
+/// <summary>Подія джерела — нейтральне поняття ядра (V-16); у PI AF це Event Frame.</summary>
+/// <param name="EventId">Незмінний ідентифікатор події в джерелі — ключ синхронізації.</param>
+/// <param name="TemplateName">Шаблон події.</param>
+/// <param name="Name">Назва події; не унікальна.</param>
+/// <param name="StartUtc">Початок, UTC.</param>
+/// <param name="EndUtc">Кінець, UTC; <c>null</c> — подія ще триває.</param>
+/// <param name="ModifiedUtc">Остання зміна в джерелі, UTC; <c>null</c> — джерело не дає.</param>
+/// <param name="PrimaryElementPath">Первинний елемент події; <c>null</c> — немає.</param>
+/// <param name="ParentId">Ідентифікатор батьківської події; <c>null</c> — подія верхнього рівня.</param>
+/// <param name="Attributes">Атрибути в порядку, у якому їх повернуло джерело.</param>
 public sealed record SourceEvent(
     string EventId,
     string TemplateName,
@@ -344,34 +344,34 @@ public sealed record SourceEvent(
 /// The ceiling was reached and there were more events: the window was not read completely, and no event
 /// can be marked "disappeared" in this run (§4.7.4, step 6).
 /// </param>
-/// <param name="ErrorCode">Source refusal code; <c>null</c> — there were no refusals.</param>
+/// <param name="ErrorCode">Код відмови джерела; <c>null</c> — відмов не було.</param>
 public sealed record SourceEventResult(
     IReadOnlyList<SourceEvent> Events,
     bool Truncated,
     string? ErrorCode);
 
-/// <summary>Event template attribute in the catalog.</summary>
-/// <param name="Name">Attribute name.</param>
-/// <param name="Scope">Where the attribute comes from.</param>
-/// <param name="SourceUnitSymbol">Source UOM; <c>null</c> — dimensionless or not named.</param>
-/// <param name="DataType">Value type in source terms.</param>
+/// <summary>Атрибут шаблону подій у каталозі.</summary>
+/// <param name="Name">Ім'я атрибута.</param>
+/// <param name="Scope">Звідки атрибут.</param>
+/// <param name="SourceUnitSymbol">UOM джерела; <c>null</c> — безрозмірний або не названий.</param>
+/// <param name="DataType">Тип значення в термінах джерела.</param>
 public sealed record SourceEventAttributeDescriptor(
     string Name,
     SourceEventAttributeScope Scope,
     string? SourceUnitSymbol,
     string? DataType);
 
-/// <summary>Source event template with attributes — for the configurator.</summary>
-/// <param name="TemplateName">Template name.</param>
-/// <param name="Attributes">Attributes of the template and the primary element.</param>
+/// <summary>Шаблон подій джерела з атрибутами — для конфігуратора.</summary>
+/// <param name="TemplateName">Ім'я шаблону.</param>
+/// <param name="Attributes">Атрибути шаблону й первинного елемента.</param>
 public sealed record SourceEventTemplate(
     string TemplateName,
     IReadOnlyList<SourceEventAttributeDescriptor> Attributes);
 
 /// <summary>Current attribute values — the result of <see cref="IExternalDataSource.ReadCurrentAsync"/>.</summary>
 /// <param name="Values">
-/// Values read in the <b>source unit</b> (FR-16.9): <see cref="SourceDataPoint.Timestamp"/> —
-/// the timestamp of the value in the source, <see cref="SourceDataPoint.Quality"/> — quality in its terms.
+/// Прочитані значення в <b>одиниці джерела</b> (ФВ-16.9): <see cref="SourceDataPoint.Timestamp"/> —
+/// мітка часу значення в джерелі, <see cref="SourceDataPoint.Quality"/> — якість у його термінах.
 /// </param>
 /// <param name="Failures">Paths that could not be read — each with its own reason.</param>
 public sealed record CurrentValuesResult(
@@ -383,47 +383,47 @@ public sealed record CurrentValuesResult(
 /// <param name="IsComplete">The list is not truncated and every element has a GUID — disappearance can be judged.</param>
 public sealed record SourceElementsResult(IReadOnlyList<SourceElement> Elements, bool IsComplete);
 
-/// <summary>Source element for reference list sync.</summary>
-/// <param name="ExternalId">GUID of the AF element (<c>dic.RegistryExternalKey.ExternalId</c>); empty — cannot be matched.</param>
-/// <param name="Name">Element name.</param>
-/// <param name="Path">Path in the hierarchy; <c>null</c> — the source does not give it.</param>
+/// <summary>Елемент джерела для синку довідника.</summary>
+/// <param name="ExternalId">GUID елемента AF (<c>dic.RegistryExternalKey.ExternalId</c>); порожній — не зіставити.</param>
+/// <param name="Name">Ім'я елемента.</param>
+/// <param name="Path">Шлях в ієрархії; <c>null</c> — джерело його не дає.</param>
 /// <param name="ReadAddress">
 /// What comes before <c>|attribute</c> in the path for <see cref="IExternalDataSource.ReadCurrentAsync"/>:
 /// PI Web API — the path, PI SQL Client — the name (RTQP looks up the element with <c>WHERE e.Name = ?</c>).
 /// </param>
 /// <param name="TemplateName">
-/// AF element template (PI Web API — <c>TemplateName</c>, PI SQL Client — an optional <c>TemplateName</c> column);
-/// <c>null</c> — the source does not give it. Read by the NAE tree loading by template (human 03.11); the reference list sync does not take it.
+/// Шаблон елемента AF (PI Web API — <c>TemplateName</c>, PI SQL Client — необов'язкова колонка <c>TemplateName</c>);
+/// <c>null</c> — джерело його не дає. Читає завантаження дерева НАЕ за шаблоном (людина 03.11); синк довідників його не бере.
 /// </param>
 public sealed record SourceElement(string ExternalId, string Name, string? Path, string ReadAddress, string? TemplateName = null);
 
-/// <summary>PI-FLOW-C2: query for rows of a view or element template (<see cref="IExternalDataSource.ReadEntityRowsAsync"/>).</summary>
-/// <param name="DataSourceId">Source.</param>
-/// <param name="Kind">Entity kind: a view or an element template.</param>
-/// <param name="Name">Name of the view or template (entity code).</param>
-/// <param name="Attributes">Attributes (columns) that are needed; for a template query — mandatory.</param>
+/// <summary>PI-FLOW-C2: запит рядків вʼюхи чи шаблону елементів (<see cref="IExternalDataSource.ReadEntityRowsAsync"/>).</summary>
+/// <param name="DataSourceId">Джерело.</param>
+/// <param name="Kind">Вид сутності: вʼюха чи шаблон елементів.</param>
+/// <param name="Name">Ім'я вʼюхи чи шаблону (код сутності).</param>
+/// <param name="Attributes">Атрибути (колонки), які потрібні; для запиту за шаблоном — обов'язкові.</param>
 public sealed record SourceRowsQuery(
     int DataSourceId,
     SourceEntityKind Kind,
     string Name,
     IReadOnlyList<string> Attributes);
 
-/// <summary>View / template-query row: an element and the values of its attributes.</summary>
-/// <param name="Id"><c>ID</c> of the AF element; empty — a row without a key.</param>
-/// <param name="Name">Element name.</param>
-/// <param name="Values">Values by attribute (column) name; a number — <see cref="decimal"/>, otherwise — text.</param>
+/// <summary>Рядок вʼюхи / запиту за шаблоном: елемент і значення його атрибутів.</summary>
+/// <param name="Id"><c>ID</c> елемента AF; порожній — рядок без ключа.</param>
+/// <param name="Name">Ім'я елемента.</param>
+/// <param name="Values">Значення за іменем атрибута (колонки); число — <see cref="decimal"/>, інше — текст.</param>
 public sealed record SourceRow(string? Id, string? Name, IReadOnlyDictionary<string, object?> Values);
 
-/// <summary>Rows read.</summary>
-/// <param name="Rows">Rows in source order.</param>
-/// <param name="IsComplete">Not truncated by the ceiling and every row has an <c>ID</c> — disappearance can be judged (D-187).</param>
-/// <param name="Rejections">Refusal rows (e.g. a mapped attribute that is not among the columns); <c>null</c> — none.</param>
+/// <summary>Прочитані рядки.</summary>
+/// <param name="Rows">Рядки в порядку джерела.</param>
+/// <param name="IsComplete">Не обрізано стелею і кожен рядок має <c>ID</c> — можна судити про зникнення (D-187).</param>
+/// <param name="Rejections">Рядки відмови (напр. змаплений атрибут, якого немає серед колонок); <c>null</c> — немає.</param>
 public sealed record SourceRowsResult(IReadOnlyList<SourceRow> Rows, bool IsComplete, IReadOnlyList<string>? Rejections = null);
 
 /// <summary>Path whose current value was not read.</summary>
 /// <param name="SourcePath">Attribute path.</param>
 /// <param name="ErrorCode">
-/// <c>ECR-INT-0404</c> — the attribute or element does not exist; <c>ECR-INT-0503</c> — the source answered without a value.
+/// <c>ECR-INT-0404</c> — атрибута чи елемента немає; <c>ECR-INT-0503</c> — джерело відповіло без значення.
 /// </param>
 /// <param name="MessageKey">Message catalog key.</param>
 public sealed record CurrentValueFailure(string SourcePath, string ErrorCode, string MessageKey);
@@ -451,13 +451,13 @@ public enum SourceSummaryKind : byte
     /// <summary>Time-weighted average over the covered time.</summary>
     Average = 1,
 
-    /// <summary>Smallest of the usable points in the window.</summary>
+    /// <summary>Найменше з придатних точок у вікні.</summary>
     Minimum = 2,
 
-    /// <summary>Largest of the usable points in the window.</summary>
+    /// <summary>Найбільше з придатних точок у вікні.</summary>
     Maximum = 3,
 
-    /// <summary>Number of usable points in the window.</summary>
+    /// <summary>Кількість придатних точок у вікні.</summary>
     Count = 4,
 }
 
@@ -471,17 +471,17 @@ public enum WindowComputedBy : byte
     Server = 1,
 }
 
-/// <summary>Request to fold one window.</summary>
-/// <param name="DataSourceId">Source.</param>
-/// <param name="SourceEntityId">Source entity.</param>
-/// <param name="SourcePath">Attribute path.</param>
-/// <param name="FromUtc">Window start, inclusive.</param>
-/// <param name="ToUtc">Window end, exclusive.</param>
-/// <param name="Summary">Fold method.</param>
-/// <param name="IsStep">The series is stepped (the value holds until the next point).</param>
+/// <summary>Запит згортки одного вікна.</summary>
+/// <param name="DataSourceId">Джерело.</param>
+/// <param name="SourceEntityId">Сутність джерела.</param>
+/// <param name="SourcePath">Шлях атрибута.</param>
+/// <param name="FromUtc">Початок вікна, включно.</param>
+/// <param name="ToUtc">Кінець вікна, виключно.</param>
+/// <param name="Summary">Спосіб згортки.</param>
+/// <param name="IsStep">Ряд ступінчастий (значення тримається до наступної точки).</param>
 /// <param name="MaxGap">
-/// Gap between points, beyond which the segment is a gap; <c>null</c> — no
-/// threshold. It also sets the margin for looking up points outside the window (<see cref="WindowFold"/>).
+/// Розрив між точками, довший за який відрізок — прогалина; <c>null</c> — порога
+/// немає. Задає й запас пошуку точок за межами вікна (<see cref="WindowFold"/>).
 /// </param>
 public sealed record WindowRequest(
     int DataSourceId,
@@ -494,20 +494,20 @@ public sealed record WindowRequest(
     TimeSpan? MaxGap = null)
 {
     /// <summary>
-    /// ✎ all1217-pi-data-flow: ID of the AF element addressed by <see cref="SourcePath"/> (an entity with a defined ID); <c>null</c> —
-    /// the adapter looks up the element by name, as before. AF names are not unique — with an ID exactly this element is read.
+    /// ✎ all1217-pi-data-flow: ID елемента AF, який адресує <see cref="SourcePath"/> (сутність з визначеним ID); <c>null</c> —
+    /// адаптер шукає елемент за іменем, як раніше. Імена AF не унікальні — з ID читається саме цей елемент.
     /// </summary>
     public string? ElementId { get; init; }
 }
 
-/// <summary>Folded window.</summary>
-/// <param name="Value">Number in the source unit; <c>null</c> — there was nothing to fold.</param>
-/// <param name="SourceUnitSymbol">Source UOM of the last used point.</param>
-/// <param name="PointCount">Usable points inside the window.</param>
-/// <param name="PercentGood">Share of the window covered by data (0–100); <c>null</c> — for point folds.</param>
-/// <param name="ComputedBy">Locally or by the server.</param>
-/// <param name="Gaps">Uncovered segments of the window: gaps, bad quality, failed reads.</param>
-/// <param name="ErrorCode">Source refusal code; <c>null</c> — there were no refusals.</param>
+/// <summary>Згорнуте вікно.</summary>
+/// <param name="Value">Число в одиниці джерела; <c>null</c> — згортати не було чого.</param>
+/// <param name="SourceUnitSymbol">UOM джерела останньої використаної точки.</param>
+/// <param name="PointCount">Придатних точок усередині вікна.</param>
+/// <param name="PercentGood">Покрита даними частка вікна (0–100); <c>null</c> — для згорток точок.</param>
+/// <param name="ComputedBy">Локально чи сервером.</param>
+/// <param name="Gaps">Непокриті відрізки вікна: прогалини, погана якість, невдале читання.</param>
+/// <param name="ErrorCode">Код відмови джерела; <c>null</c> — відмов не було.</param>
 public sealed record WindowResult(
     decimal? Value,
     string? SourceUnitSymbol,
@@ -522,37 +522,37 @@ public sealed record WindowResult(
 // ─────────────────────────────────────────────────────────────────────────────
 
 /// <summary>
-/// Source catalog item — what the configurator sees in the list and from which it
-/// creates <c>ext.SourceEntity</c>.
+/// Елемент каталогу джерела — те, що конфігуратор бачить у списку і з чого
+/// створює <c>ext.SourceEntity</c>.
 /// </summary>
 /// <remarks>
-/// ⚠ <b>Q-014, rationale — partial</b> (first "weak"; refined after the
-/// Stage 0 review). The fields correspond literally to the columns of <c>ext.SourceEntity</c>
-/// (<c>02a</c> line 1342): <c>Code</c>, <c>DisplayName</c>, <c>EntityPath</c> —
-/// exactly those are filled by the "source entity catalog — for the configurator, so as not to
-/// type names by hand". The adapter does <b>not create artifacts in the source
-/// database</b> (FR-11.2): <c>Discover</c> only reads.
-/// <see cref="SourceUnitSymbol"/> was added by me, because both implementations of
-/// <c>DiscoverAsync</c> write in their <c>TODO</c> "collect attributes
-/// <b>with their UOM</b>": the source unit is "the most frequent source of silent
-/// number discrepancies" (FR-16.9), and it must be seen already in the catalog.
-/// <c>Id</c>, <c>DataSourceId</c>, <c>RegistryDefId</c>, <c>IsActive</c> are not
-/// included here: these are our fields, not the source's fields.
+/// ⚠ <b>Q-014, обґрунтування — часткове</b> (спершу «слабке»; уточнено після
+/// рев'ю Етапу 0). Поля дослівно відповідають колонкам <c>ext.SourceEntity</c>
+/// (<c>02a</c> рядок 1342): <c>Code</c>, <c>DisplayName</c>, <c>EntityPath</c> —
+/// саме їх заповнює «каталог сутностей джерела — для конфігуратора, щоб не
+/// вводити імена руками». Адаптер при цьому <b>не створює артефактів у базі
+/// джерела</b> (ФВ-11.2): <c>Discover</c> лише читає.
+/// <see cref="SourceUnitSymbol"/> додано мною, бо обидві реалізації
+/// <c>DiscoverAsync</c> у своїх <c>TODO</c> пишуть «збирати атрибути
+/// <b>з їхнім UOM</b>»: одиниця джерела — «найчастіше джерело мовчазних
+/// розбіжностей у числах» (ФВ-16.9), і побачити її треба вже в каталозі.
+/// <c>Id</c>, <c>DataSourceId</c>, <c>RegistryDefId</c>, <c>IsActive</c> сюди
+/// не входять: це наші поля, а не поля джерела.
 /// </remarks>
-/// <param name="Code">Code unique within the source.</param>
-/// <param name="DisplayName">Human-readable name.</param>
-/// <param name="EntityPath">Path in the AF hierarchy.</param>
-/// <param name="SourceUnitSymbol">UOM of the attribute in source terms; <c>null</c> — dimensionless.</param>
-/// <param name="DataType">Value type in source terms.</param>
+/// <param name="Code">Унікальний у межах джерела код.</param>
+/// <param name="DisplayName">Людська назва.</param>
+/// <param name="EntityPath">Шлях в ієрархії AF.</param>
+/// <param name="SourceUnitSymbol">UOM атрибута в термінах джерела; <c>null</c> — безрозмірний.</param>
+/// <param name="DataType">Тип значення в термінах джерела.</param>
 /// <param name="ExternalId">
-/// Immutable identifier of the AF <b>element</b> (GUID <c>Id</c>) — what goes into
+/// Незмінний ідентифікатор <b>елемента</b> AF (GUID <c>Id</c>) — те, що лягає в
 /// <c>dic.RegistryExternalKey.ExternalId</c> (FEATURE-REGISTRY-SYNC §2.1, S1).
-/// For an attribute — the GUID of the element it belongs to. <c>null</c> — the source does not give it
-/// (an SQL source, an overridden catalog query without an <c>ElementId</c> column).
+/// Для атрибута — GUID елемента, якому він належить. <c>null</c> — джерело його не дає
+/// (SQL-джерело, перевизначений запит каталогу без колонки <c>ElementId</c>).
 /// </param>
 /// <param name="Kind">
-/// PI-FLOW-A: kind of a hierarchical catalog item (<see cref="SourceCatalogKinds"/>); <c>null</c> — the old
-/// flat catalog, where the kind is derived from <paramref name="DataType"/> (<c>Element</c> or an attribute).
+/// PI-FLOW-A: вид позиції ієрархічного каталогу (<see cref="SourceCatalogKinds"/>); <c>null</c> — старий
+/// плаский каталог, де вид виводиться з <paramref name="DataType"/> (<c>Element</c> чи атрибут).
 /// </param>
 public sealed record SourceEntityDescriptor(
     string Code,
@@ -564,8 +564,8 @@ public sealed record SourceEntityDescriptor(
     string? Kind = null);
 
 /// <summary>
-/// PI-FLOW-A: kinds of source catalog items (human's Q1 09.12: "an attribute is an entity; a template is an entity;
-/// a view based on a template is also an entity; an event frame and its template are also separate entities").
+/// PI-FLOW-A: види позицій каталогу джерела (Q1 людини 09.12: «атрибут — сутність; шаблон — сутність;
+/// вʼюха на основі шаблону — теж сутність; івентфрейм і його шаблон також окремі сутності»).
 /// </summary>
 /// <remarks>
 /// ⚠ Strings, not an enum: they go into the <c>SourceCatalogItem.Kind</c> contract as is, and the client branches precisely on them.
@@ -596,12 +596,12 @@ public static class SourceCatalogKinds
     public const string Attribute = "Attribute";
 
     /// <summary>
-    /// "Level truncated" mark: the last row of a level when there are more rows than the catalog shows. The caption — how many are
-    /// shown; there is no path (it is neither opened nor selected) — the client writes "list truncated, refine the search".
+    /// Позначка «рівень обрізано»: останній рядок рівня, коли рядків більше, ніж каталог показує. Підпис — скільки
+    /// показано; шляху немає (не відкривається й не обирається) — клієнт пише «список обрізано, уточніть пошук».
     /// </summary>
     public const string Truncated = "Truncated";
 
-    /// <summary>Code of the <see cref="Truncated"/> item: <c>?</c> is forbidden in AF names, so it does not coincide with a name.</summary>
+    /// <summary>Код позиції <see cref="Truncated"/>: <c>?</c> заборонений в іменах AF, тож з іменем не збігається.</summary>
     public const string TruncatedCode = "?truncated";
 
     /// <summary>Order of kinds at a catalog level: templates first, then views, events, elements, attributes.</summary>
@@ -617,7 +617,7 @@ public static class SourceCatalogKinds
     };
 }
 
-/// <summary>Request to read a range from the source.</summary>
+/// <summary>Запит на читання діапазону з джерела.</summary>
 /// <remarks>
 /// ⚠ <b>Q-014, rationale — weak (a guess).</b> The shape is derived from
 /// <c>CollectionRunner.RunAsync(int sourceEntityId, DateTime from, DateTime to, …)</c>
@@ -647,9 +647,9 @@ public sealed record CollectionRequest(
     TimeSpan? Step = null)
 {
     /// <summary>
-    /// ✎ all1217-pi-data-flow: ID of the AF element of the address; <c>null</c> — unknown (reading by name, as before). Names
-    /// of AF elements are not unique: when an ID is given, the adapter looks up the element (and its template) by ID, and the name in
-    /// <see cref="SourcePath"/> is only for display and the point's natural key (there may be <c>name{ID}</c> for same-named ones).
+    /// ✎ all1217-pi-data-flow: ID елемента AF адреси; <c>null</c> — не відомий (читання за іменем, як раніше). Імена
+    /// елементів AF не унікальні: коли ID задано, адаптер шукає елемент (і його шаблон) за ID, а ім'я в
+    /// <see cref="SourcePath"/> — лише показ і природний ключ точки (там може стояти <c>ім'я{ID}</c> для однойменних).
     /// </summary>
     public string? ElementId { get; init; }
 }
@@ -661,9 +661,9 @@ public sealed record CollectionRequest(
 /// </summary>
 public interface ITemplateElementExpansionSource
 {
-    /// <summary>Addresses <c>element|attribute</c> of each template element with an ID (same-named ones — <c>name{ID}|attribute</c>).</summary>
-    /// <param name="dataSourceId">Source.</param>
-    /// <param name="templateAttribute">Template attribute code <c>template|attribute</c>.</param>
+    /// <summary>Адреси <c>елемент|атрибут</c> кожного елемента шаблону з ID (однойменні — <c>ім'я{ID}|атрибут</c>).</summary>
+    /// <param name="dataSourceId">Джерело.</param>
+    /// <param name="templateAttribute">Код атрибута шаблону <c>шаблон|атрибут</c>.</param>
     /// <param name="keyOwners">
     /// ✎ review L #1312 MED-2: addresses of the entity already issued (address → element ID, <see cref="ISourceElementKeyStore"/>):
     /// an element with an issued address keeps it, new same-named ones get <c>name{ID}</c> — the point key does not move.
@@ -679,58 +679,58 @@ public interface ITemplateElementExpansionSource
 /// </summary>
 public interface IElementIdPrimingSource
 {
-    /// <summary>Prepares (caches for the run) the elements from <paramref name="elementIds"/>.</summary>
-    /// <param name="dataSourceId">Source.</param>
-    /// <param name="elementIds">IDs of the elements of the run's addresses.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <summary>Готує (кешує на прогін) елементи з <paramref name="elementIds"/>.</summary>
+    /// <param name="dataSourceId">Джерело.</param>
+    /// <param name="elementIds">ID елементів адрес прогону.</param>
+    /// <param name="ct">Скасування.</param>
     public Task PrimeElementIdsAsync(int dataSourceId, IReadOnlyCollection<string> elementIds, CancellationToken ct);
 }
 
-/// <summary>✎ all1217-pi-data-flow: collection address with the ID of the AF element (<c>null</c> — the transport does not give an ID).</summary>
-/// <param name="Path">Address <c>element|attribute</c> (for same-named elements — <c>name{ID}|attribute</c>).</param>
-/// <param name="ElementId">ID of the AF element.</param>
+/// <summary>✎ all1217-pi-data-flow: адреса збору з ID елемента AF (<c>null</c> — транспорт ID не дає).</summary>
+/// <param name="Path">Адреса <c>елемент|атрибут</c> (для однойменних елементів — <c>ім'я{ID}|атрибут</c>).</param>
+/// <param name="ElementId">ID елемента AF.</param>
 public sealed record SourceElementAddress(string Path, string? ElementId);
 
-/// <summary>What was read from the source plus what could not be read.</summary>
+/// <summary>Прочитане з джерела плюс те, що прочитати не вдалося.</summary>
 /// <remarks>
-/// ⚠ <b>Q-014, rationale — partial.</b> The presence of
-/// <see cref="FailedIntervals"/> is not decoration, but a direct requirement of the <c>TODO</c>
-/// of both implementations: "a partial batch failure is NOT a general failure: save the successful
-/// points, return the failed ones to catch-up". Without this field the adapter can
-/// report only "all good" or "all bad", and the coverage log
-/// (<c>itg.CollectionCoverage</c>) would become untrue.
+/// ⚠ <b>Q-014, обґрунтування — часткове.</b> Наявність
+/// <see cref="FailedIntervals"/> — не прикраса, а пряма вимога <c>TODO</c>
+/// обох реалізацій: «часткова відмова батча — це НЕ загальний провал: успішні
+/// точки зберегти, невдалі повернути в catch-up». Без цього поля адаптер може
+/// повідомити лише «все добре» або «все погано», і журнал покриття
+/// (<c>itg.CollectionCoverage</c>) стане неправдивим.
 /// </remarks>
-/// <param name="Points">Points in the <b>source unit</b> (FR-16.9).</param>
-/// <param name="FailedIntervals">Intervals that must be collected later.</param>
-/// <param name="ErrorCode">Source error code (<c>ECR-INT-0503</c>); <c>null</c> — there were no refusals.</param>
+/// <param name="Points">Точки в <b>одиниці джерела</b> (ФВ-16.9).</param>
+/// <param name="FailedIntervals">Інтервали, які треба дозібрати.</param>
+/// <param name="ErrorCode">Код помилки джерела (<c>ECR-INT-0503</c>); <c>null</c> — відмов не було.</param>
 public sealed record CollectionResult(
     IReadOnlyList<SourceDataPoint> Points,
     IReadOnlyList<TimeInterval> FailedIntervals,
     string? ErrorCode)
 {
     /// <summary>
-    /// ✎ Audit 31.10 (G5, D-462): the answer came from the source's SECONDARY address (<c>SecondaryEndpoint</c>). The secondary server
-    /// may lag: its empty or incomplete answer does not prove that there are no more points in PI, so deleting
-    /// disappeared points for such a chunk is disabled (<c>Collection:DeleteMissingOnSecondary</c>, <c>false</c> by default).
+    /// ✎ Аудит 31.10 (G5, D-462): відповідь дала ЗАПАСНА адреса джерела (<c>SecondaryEndpoint</c>). Запасний сервер
+    /// може відставати: його порожня чи неповна відповідь не доводить, що точок у PI більше немає, тож видалення
+    /// зниклих точок за такий шматок вимкнене (<c>Collection:DeleteMissingOnSecondary</c>, типово <c>false</c>).
     /// </summary>
     public bool ServedBySecondary { get; init; }
 
     /// <summary>
-    /// ✎ Audit 31.10 (G6, D-462): the answer is successful, but does not qualify as evidence of "what is absent from the source" — part of the
-    /// elements was not read (the timestamp cannot be parsed) or it consists only of errors (all elements
-    /// <c>Good: false</c>, a system value such as a 1970 timestamp). What was read is saved, deletion of disappeared
-    /// points for the chunk is not.
+    /// ✎ Аудит 31.10 (G6, D-462): відповідь успішна, але як доказ «чого в джерелі немає» не годиться — частину
+    /// елементів не прочитано (мітка не розбирається) або вона складається лише з помилок (усі елементи
+    /// <c>Good: false</c>, системне значення на кшталт мітки 1970 року). Прочитане зберігається, видалення зниклих
+    /// точок за шматок — ні.
     /// </summary>
     public bool DeletionUnsafe { get; init; }
 }
 
-/// <summary>One point read — an <c>ext.RawDataPoint</c> row before saving.</summary>
-/// <param name="SourcePath">Attribute path.</param>
-/// <param name="Timestamp">Point timestamp.</param>
-/// <param name="ValueNumeric">Numeric value in the source unit.</param>
-/// <param name="ValueString">Text value for non-numeric tags.</param>
-/// <param name="SourceUnitSymbol">Source UOM; conversion — at the boundary, with a log entry.</param>
-/// <param name="Quality">Quality in source terms.</param>
+/// <summary>Одна прочитана точка — рядок <c>ext.RawDataPoint</c> до збереження.</summary>
+/// <param name="SourcePath">Шлях атрибута.</param>
+/// <param name="Timestamp">Мітка часу точки.</param>
+/// <param name="ValueNumeric">Числове значення в одиниці джерела.</param>
+/// <param name="ValueString">Текстове значення для нечислових тегів.</param>
+/// <param name="SourceUnitSymbol">UOM джерела; конверсія — на межі, із записом у журнал.</param>
+/// <param name="Quality">Якість у термінах джерела.</param>
 public sealed record SourceDataPoint(
     string SourcePath,
     DateTime Timestamp,

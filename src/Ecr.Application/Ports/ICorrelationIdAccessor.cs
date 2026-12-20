@@ -3,8 +3,8 @@
 namespace Ecr.Application.Ports;
 
 /// <summary>
-/// Correlation identifier of the current request — the one written to the log and
-/// returned in <c>X-Correlation-Id</c> (BE-08).
+/// Ідентифікатор кореляції поточного запиту — той, що пишеться в лог і
+/// повертається в <c>X-Correlation-Id</c> (BE-08).
 /// </summary>
 /// <remarks>
 /// ⚠ A separate port, not <c>ICurrentUser.CorrelationId</c>: that one throws outside
@@ -13,6 +13,6 @@ namespace Ecr.Application.Ports;
 /// </remarks>
 public interface ICorrelationIdAccessor
 {
-    /// <summary>Request correlation; <c>null</c> — a call outside an HTTP request.</summary>
+    /// <summary>Кореляція запиту; <c>null</c> — виклик поза HTTP-запитом.</summary>
     public string? CorrelationId { get; }
 }

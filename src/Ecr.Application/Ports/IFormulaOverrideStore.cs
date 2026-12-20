@@ -4,8 +4,8 @@ using Ecr.Domain.ValueObjects;
 namespace Ecr.Application.Ports;
 
 /// <summary>
-/// ✎ D-461: "manual value instead of a formula" — a flag of the template formula (<c>cfg.FormulaDef.AllowManualOverride</c>)
-/// and marks of document cells (<c>doc.CellFormulaOverride</c>).
+/// ✎ D-461: «ручне значення замість формули» — прапорець формули шаблону (<c>cfg.FormulaDef.AllowManualOverride</c>)
+/// і позначки комірок документа (<c>doc.CellFormulaOverride</c>).
 /// </summary>
 /// <remarks>
 /// ⚠ Writes (<see cref="ApplyAsync"/>, <see cref="SetAllowManualOverrideAsync"/>) go into the CURRENT transaction
@@ -13,19 +13,19 @@ namespace Ecr.Application.Ports;
 /// </remarks>
 public interface IFormulaOverrideStore
 {
-    /// <summary>Formula of a template version; <c>null</c> — the version has no such formula (or it is deleted).</summary>
+    /// <summary>Формула версії шаблону; <c>null</c> — у версії такої немає (або вона видалена).</summary>
     public Task<FormulaOverrideTarget?> FindFormulaAsync(int templateVersionId, int formulaId, CancellationToken ct);
 
     /// <summary>Sets the "Allow manual value" flag — also in a published version (without a new version).</summary>
     public Task SetAllowManualOverrideAsync(int formulaId, bool allow, CancellationToken ct);
 
-    /// <summary>How many cells (and in how many documents) currently have a manual value instead of this formula.</summary>
+    /// <summary>Скільки комірок (і в скількох документах) зараз мають ручне значення замість цієї формули.</summary>
     public Task<FormulaOverrideCounts> CountAsync(FormulaOverrideTarget target, CancellationToken ct);
 
-    /// <summary>Whether there are manual value marks in documents of the template version (EXISTS; cached by the caller per snapshot revision).</summary>
+    /// <summary>Чи є позначки ручних значень у документах версії шаблону (EXISTS; кешує викликач на ревізію знімка).</summary>
     public Task<bool> AnyForVersionAsync(int templateVersionId, CancellationToken ct);
 
-    /// <summary>Marks of a table instance (existing rows only) with the author's name — for the grid hint.</summary>
+    /// <summary>Позначки екземпляра таблиці (лише наявних рядків) з іменем автора — для підказки в сітці.</summary>
     public Task<IReadOnlyList<FormulaOverrideMark>> ReadInstanceAsync(
         long tableInstanceId, PeriodKey periodKey, CancellationToken ct);
 
@@ -38,8 +38,8 @@ public interface IFormulaOverrideStore
         IReadOnlyCollection<long> tableInstanceIds, PeriodKey periodKey, CancellationToken ct);
 
     /// <summary>
-    /// Locks (until the end of the current transaction) and returns marks at addresses — BEFORE the recalculation write: an edit that
-    /// sets a mark in parallel is either already committed (the mark is visible) or waits for the recalculation commit.
+    /// Блокує (до кінця поточної транзакції) і повертає позначки на адресах — ПЕРЕД записом перерахунку: правка, що
+    /// ставить позначку паралельно, або вже закомічена (позначку видно), або чекає на коміт перерахунку.
     /// </summary>
     public Task<IReadOnlySet<CellAddress>> LockKeysAsync(IReadOnlyCollection<CellAddress> addresses, CancellationToken ct);
 
@@ -67,14 +67,14 @@ public interface IFormulaOverrideStore
         IReadOnlyCollection<int>? allowingFormulaIds = null);
 }
 
-/// <summary>Template formula from the "manual value" point of view: where it computes and whether it allows a manual value.</summary>
-/// <param name="FormulaId">Formula.</param>
-/// <param name="TemplateVersionId">Template version.</param>
-/// <param name="TableDefId">Table.</param>
-/// <param name="Scope">Scope (Column/Row/Cell).</param>
-/// <param name="ColumnDefId">Target column; <c>null</c> — a row formula "in all columns".</param>
-/// <param name="RowKey">Target row key (Row/Cell); <c>null</c> — a column formula.</param>
-/// <param name="AllowManualOverride">Flag now.</param>
+/// <summary>Формула шаблону з погляду «ручного значення»: де вона рахує і чи дозволяє ручне значення.</summary>
+/// <param name="FormulaId">Формула.</param>
+/// <param name="TemplateVersionId">Версія шаблону.</param>
+/// <param name="TableDefId">Таблиця.</param>
+/// <param name="Scope">Область (Column/Row/Cell).</param>
+/// <param name="ColumnDefId">Колонка цілі; <c>null</c> — формула рядка «у всіх колонках».</param>
+/// <param name="RowKey">Ключ рядка цілі (Row/Cell); <c>null</c> — формула колонки.</param>
+/// <param name="AllowManualOverride">Прапорець зараз.</param>
 public sealed record FormulaOverrideTarget(
     int FormulaId,
     int TemplateVersionId,
@@ -84,25 +84,25 @@ public sealed record FormulaOverrideTarget(
     string? RowKey,
     bool AllowManualOverride);
 
-/// <summary>Manual value mark for the slice.</summary>
-/// <param name="TableRowId">Row.</param>
-/// <param name="ColumnDefId">Column.</param>
-/// <param name="Reason">Current reason.</param>
-/// <param name="SetByUserId">Who set it.</param>
-/// <param name="SetByDisplayName">Author's name; <c>null</c> — the user no longer exists.</param>
-/// <param name="SetAt">When (UTC).</param>
-/// <param name="SourceKind">✎ D-603: what was replaced — a formula or a PI value.</param>
-/// <param name="BindingId">✎ D-603: PI binding (only for <see cref="CellOverrideSourceKind.Pi"/>).</param>
+/// <summary>Позначка ручного значення для зрізу.</summary>
+/// <param name="TableRowId">Рядок.</param>
+/// <param name="ColumnDefId">Колонка.</param>
+/// <param name="Reason">Чинна причина.</param>
+/// <param name="SetByUserId">Хто поставив.</param>
+/// <param name="SetByDisplayName">Ім'я автора; <c>null</c> — користувача вже немає.</param>
+/// <param name="SetAt">Коли (UTC).</param>
+/// <param name="SourceKind">✎ D-603: що замінено — формулу чи значення PI.</param>
+/// <param name="BindingId">✎ D-603: прив'язка до PI (лише для <see cref="CellOverrideSourceKind.Pi"/>).</param>
 public sealed record FormulaOverrideMark(
     long TableRowId, int ColumnDefId, string Reason, int SetByUserId, string? SetByDisplayName, DateTime SetAt,
     CellOverrideSourceKind SourceKind = CellOverrideSourceKind.Formula, int? BindingId = null);
 
-/// <summary>Manual value mark in a project document (version migration).</summary>
-/// <param name="Address">Cell.</param>
-/// <param name="DocumentId">Document.</param>
-/// <param name="RowKey">Row key.</param>
-/// <param name="Value">Current value as text (for the log); <c>null</c> — no cell.</param>
-/// <param name="SourceKind">✎ D-603: what was replaced — a formula or a PI value (version migration leaves the PI mark as is).</param>
+/// <summary>Позначка ручного значення в документі проєкту (перенос версії).</summary>
+/// <param name="Address">Комірка.</param>
+/// <param name="DocumentId">Документ.</param>
+/// <param name="RowKey">Ключ рядка.</param>
+/// <param name="Value">Поточне значення текстом (для журналу); <c>null</c> — комірки немає.</param>
+/// <param name="SourceKind">✎ D-603: що замінено — формулу чи значення PI (перенос версії лишає позначку PI як є).</param>
 public sealed record ProjectFormulaOverride(
     CellAddress Address, long DocumentId, string RowKey, string? Value,
     CellOverrideSourceKind SourceKind = CellOverrideSourceKind.Formula);

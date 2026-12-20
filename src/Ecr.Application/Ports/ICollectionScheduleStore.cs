@@ -9,14 +9,14 @@ namespace Ecr.Application.Ports;
 /// (<c>BE-21b</c>, FR-14.3).
 /// </summary>
 /// <remarks>
-/// ⚠ A separate port, not a method in <see cref="ICollectionStore"/>: that one serves
-/// the collection RUN (runs, coverage, points) and lives in the source adapters, while this one serves
-/// the schedule configuration that a human edits. A shared port would force the PI AF
-/// adapter to know about editing, which it does not do.
+/// ⚠ Окремий порт, а не метод у <see cref="ICollectionStore"/>: той обслуговує
+/// ПРОГІН збору (прогони, покриття, точки) і живе в адаптерах джерела, а цей —
+/// конфігурацію розкладу, яку править людина. Спільний порт змусив би адаптер
+/// PI AF знати про редагування, якого він не робить.
 /// <para>
-/// ⛔ A schedule is always returned TOGETHER with the source entity code: by itself it
-/// has only <c>SourceEntityId</c>, and a list with bare numbers does not answer
-/// the only question it is opened for — WHAT exactly is collected on this
+/// ⛔ Розклад завжди віддається РАЗОМ із кодом сутності джерела: сам по собі він
+/// має лише <c>SourceEntityId</c>, і перелік із голими числами не дає відповіді
+/// на єдине питання, заради якого його відкривають, — ЩО саме збирається за цим
 /// cron.
 /// </para>
 /// </remarks>
@@ -36,18 +36,18 @@ public interface ICollectionScheduleStore
     public Task<ScheduledSourceEntity?> FindAsync(int collectionScheduleId, CancellationToken ct);
 
     /// <summary>
-    /// Source entity together with whether it already has a schedule;
-    /// <c>null</c> — there is no entity.
+    /// Сутність джерела разом із тим, чи вже має вона розклад;
+    /// <c>null</c> — сутності немає.
     /// </summary>
     /// <param name="sourceEntityId">Source entity.</param>
     /// <param name="ct">Cancellation.</param>
     /// <remarks>
-    /// ⛔ ONE query for both schedule creation questions: "is there such an entity"
-    /// (404) and "does it already have a schedule" (409). With two queries they would drift apart
-    /// in time, and the answer to the second is exactly what makes <c>POST</c>
-    /// idempotent in the sense that matters: a second schedule for the same
-    /// entity means TWO Quartz triggers with the same payload, i.e. a double
-    /// collection that is not visible anywhere.
+    /// ⛔ ОДИН запит на обидва питання створення розкладу: «чи є така сутність»
+    /// (404) і «чи розклад у неї вже є» (409). Двома запитами вони роз'їхалися б
+    /// у часі, а відповідь на друге — саме те, що робить <c>POST</c>
+    /// ідемпотентним у сенсі, який має значення: другий розклад на ту саму
+    /// сутність означає ДВА тригери Quartz із тим самим payload, тобто подвійний
+    /// збір, якого ніде не видно.
     /// </remarks>
     public Task<SourceEntityScheduling?> FindSourceEntityAsync(int sourceEntityId, CancellationToken ct);
 
@@ -84,17 +84,17 @@ public interface ICollectionScheduleStore
     public void Remove(CollectionSchedule schedule);
 }
 
-/// <summary>Source entity as seen by the schedule screen.</summary>
-/// <param name="Code">Entity code in the source.</param>
-/// <param name="Name">Entity label; <c>null</c> — the source catalog did not provide it.</param>
-/// <param name="ScheduleId">Schedule it already has; <c>null</c> — no schedule.</param>
-/// <param name="DataSourceId">Connection the entity belongs to.</param>
-/// <param name="DataSourceCode">Code of that connection.</param>
+/// <summary>Сутність джерела очима екрана розкладу.</summary>
+/// <param name="Code">Код сутності в джерелі.</param>
+/// <param name="Name">Підпис сутності; <c>null</c> — каталог джерела його не дав.</param>
+/// <param name="ScheduleId">Розклад, який у неї вже є; <c>null</c> — розкладу немає.</param>
+/// <param name="DataSourceId">З'єднання, якому належить сутність.</param>
+/// <param name="DataSourceCode">Код цього з'єднання.</param>
 /// <param name="SourceKind">
 /// Who is the master for the entity's data; <see cref="RegistrySourceKind.Local"/> — ECR's own
 /// form, there can be no schedule for it (FR-12.8).
 /// </param>
-/// <param name="EntityKind">Entity kind in the source (D-597): templates, views and event templates are not collected by a schedule.</param>
+/// <param name="EntityKind">Вид сутності в джерелі (D-597): шаблони, вʼюхи й шаблони подій розкладом не збираються.</param>
 /// <param name="SourceEntityActive">
 /// Entity is enabled (fx-source-entity-active-toggle); for a disabled one the schedule is kept, but it is not put into the scheduler.
 /// </param>
@@ -108,17 +108,17 @@ public sealed record SourceEntityScheduling(
     SourceEntityKind EntityKind = SourceEntityKind.Element,
     bool SourceEntityActive = true);
 
-/// <summary>Collection schedule together with the source entity it belongs to.</summary>
-/// <param name="Schedule">The schedule itself.</param>
-/// <param name="SourceEntityCode">Entity code in the source.</param>
-/// <param name="SourceEntityName">Entity label; <c>null</c> — the source catalog did not provide it.</param>
-/// <param name="DataSourceId">Connection the entity belongs to.</param>
-/// <param name="DataSourceCode">Code of that connection.</param>
+/// <summary>Розклад збору разом із сутністю джерела, якій він належить.</summary>
+/// <param name="Schedule">Сам розклад.</param>
+/// <param name="SourceEntityCode">Код сутності в джерелі.</param>
+/// <param name="SourceEntityName">Підпис сутності; <c>null</c> — каталог джерела його не дав.</param>
+/// <param name="DataSourceId">З'єднання, якому належить сутність.</param>
+/// <param name="DataSourceCode">Код цього з'єднання.</param>
 /// <param name="SourceKind">
 /// Who is the master for the entity's data; <see cref="RegistrySourceKind.Local"/> — ECR's own
 /// form, a schedule cannot be enabled for it (FR-12.8).
 /// </param>
-/// <param name="EntityKind">Entity kind in the source (D-597): templates, views and event templates are not collected by a schedule.</param>
+/// <param name="EntityKind">Вид сутності в джерелі (D-597): шаблони, вʼюхи й шаблони подій розкладом не збираються.</param>
 /// <param name="SourceEntityActive">
 /// Entity is enabled (fx-source-entity-active-toggle); for a disabled one the schedule is kept, but it is not put into the scheduler.
 /// </param>

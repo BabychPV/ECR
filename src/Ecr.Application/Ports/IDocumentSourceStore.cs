@@ -11,20 +11,20 @@ public interface IDocumentSourceStore
     /// <param name="ct">Cancellation token.</param>
     public Task<IReadOnlyList<DocumentSourceView>> ListAsync(CancellationToken ct);
 
-    /// <summary>Source template under a row lock (in a transaction); <c>null</c> — not a source or does not exist.</summary>
-    /// <param name="templateId">Template.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Шаблон-джерело під блокуванням рядка (у транзакції); <c>null</c> — не джерело чи немає.</summary>
+    /// <param name="templateId">Шаблон.</param>
+    /// <param name="ct">Токен скасування.</param>
     public Task<Template?> LockAsync(int templateId, CancellationToken ct);
 
-    /// <summary>Selected source documents of a year — one per project.</summary>
-    /// <param name="templateId">Template.</param>
-    /// <param name="year">Year.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Обрані документи-джерела року — по одному на проєкт.</summary>
+    /// <param name="templateId">Шаблон.</param>
+    /// <param name="year">Рік.</param>
+    /// <param name="ct">Токен скасування.</param>
     public Task<IReadOnlyList<SourceDocumentFacts>> ChosenSourceDocumentsAsync(int templateId, int year, CancellationToken ct);
 
-    /// <summary>Years for which source documents exist.</summary>
-    /// <param name="templateId">Template.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Роки, за які є документи-джерела.</summary>
+    /// <param name="templateId">Шаблон.</param>
+    /// <param name="ct">Токен скасування.</param>
     public Task<IReadOnlyList<int>> SourceYearsAsync(int templateId, CancellationToken ct);
 
     /// <summary>Saves changes.</summary>
@@ -49,8 +49,8 @@ public sealed record DocumentSourceView(
     IReadOnlyList<string> ConsumerTemplateCodes,
     DateTime? StateChangedAt);
 
-/// <summary>Facts of the selected source document.</summary>
-/// <param name="DocumentId">Document.</param>
-/// <param name="PeriodKind">Project periodicity.</param>
-/// <param name="WorkflowMode">Version approval mode.</param>
+/// <summary>Факти обраного документа-джерела.</summary>
+/// <param name="DocumentId">Документ.</param>
+/// <param name="PeriodKind">Періодичність проєкту.</param>
+/// <param name="WorkflowMode">Режим погодження версії.</param>
 public sealed record SourceDocumentFacts(long DocumentId, PeriodKind PeriodKind, WorkflowMode WorkflowMode);

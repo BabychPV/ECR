@@ -6,11 +6,11 @@ namespace Ecr.Application.Ports;
 /// Temporary store of built import diffs.
 /// </summary>
 /// <remarks>
-/// ⚠ The import is split into preview and apply (FR-4.3), and between them
-/// time passes and, as a rule, a different HTTP request — possibly to another
-/// application instance. So the diff lives <b>outside process memory</b>: in
-/// memory it would be found only if we happened to land on the same
-/// instance, and "apply" would break at random.
+/// ⚠ Імпорт розділений на перегляд і застосування (ФВ-4.3), а між ними
+/// проходить час і, як правило, інший HTTP-запит — можливо, до іншого
+/// інстансу застосунку. Тому diff живе <b>поза пам'яттю процесу</b>: у
+/// пам'яті він знайшовся б лише тоді, коли пощастило потрапити на той самий
+/// інстанс, і «застосувати» ламалося б випадково.
 /// <para>
 /// ⛔ The lifetime is limited deliberately. A diff is a snapshot of someone else's data at the moment of
 /// preview; applied a day later, it would overwrite work done
@@ -26,9 +26,9 @@ public interface IImportPreviewStore
     /// <param name="ct">Cancellation.</param>
     public Task SaveAsync(string token, string payloadJson, TimeSpan lifetime, CancellationToken ct);
 
-    /// <summary>Reads a diff; <c>null</c> — no such token or it expired.</summary>
-    /// <param name="token">Preview token.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <summary>Читає diff; <c>null</c> — токена немає або строк вийшов.</summary>
+    /// <param name="token">Токен перегляду.</param>
+    /// <param name="ct">Скасування.</param>
     public Task<string?> FindAsync(string token, CancellationToken ct);
 
     /// <summary>Removes an applied diff.</summary>

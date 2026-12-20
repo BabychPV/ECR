@@ -2,10 +2,10 @@ using Ecr.Application.Common;
 
 namespace Ecr.Application.Ports;
 
-/// <summary>Consistency check finding as the reader sees it.</summary>
-/// <param name="Id">Log row identifier.</param>
-/// <param name="DetectedAt">Detection moment in UTC.</param>
-/// <param name="Severity">Severity: 1 information, 2 warning, 3 error.</param>
+/// <summary>Знахідка перевірки узгодженості, як її бачить читач.</summary>
+/// <param name="Id">Ідентифікатор рядка журналу.</param>
+/// <param name="DetectedAt">Момент виявлення в UTC.</param>
+/// <param name="Severity">Вага: 1 інформація, 2 попередження, 3 помилка.</param>
 /// <param name="RuleCode">
 /// Код правила: <c>ORPHANED_CELL</c> (комірка посилається на відсутній запис
 /// довідника; <c>doc.CellValue</c>, вага 2), <c>BROKEN_FK</c> (рядок посилається
@@ -17,8 +17,8 @@ namespace Ecr.Application.Ports;
 /// <c>Formula</c> опублікованої або виведеної з обігу версії без формули шаблону
 /// й без чинної прив'язки методології; <c>cfg.ColumnDef</c>, вага 2).
 /// </param>
-/// <param name="EntityType">Type of the affected entity: <c>doc.CellValue</c>, <c>doc.TableRow</c>…</param>
-/// <param name="EntityId">Identifier of the affected entity.</param>
+/// <param name="EntityType">Тип зачепленої сутності: <c>doc.CellValue</c>, <c>doc.TableRow</c>…</param>
+/// <param name="EntityId">Ідентифікатор зачепленої сутності.</param>
 /// <param name="Message">
 /// Текст знахідки, як його записала задача.
 /// </param>
@@ -31,16 +31,16 @@ namespace Ecr.Application.Ports;
 /// <c>null</c> — місце невідоме або читач його не бачить (див. <c>GetConsistencyIssuesHandler</c>).
 /// </param>
 /// <param name="PeriodKey">
-/// Period of the finding by document row (<c>doc.CellValue</c>, <c>doc.TableRow</c>); <c>null</c> — a finding without a period
-/// or recorded before N1-05. ⛔ Only for laying out the location: it does NOT go into the API response (<c>JsonIgnore</c>) — the reader
-/// must not see the period of a hidden sheet.
+/// Період знахідки по рядку документа (<c>doc.CellValue</c>, <c>doc.TableRow</c>); <c>null</c> — знахідка без періоду
+/// або записана до N1-05. ⛔ Лише для розкладу місця: у відповідь API НЕ йде (<c>JsonIgnore</c>) — період прихованого
+/// аркуша читач не мусить бачити.
 /// </param>
 /// <remarks>
-/// ⚠ <paramref name="Message"/> comes from <c>aud.ConsistencyIssue</c>
-/// in Ukrainian and is NOT localized: the string catalog mechanism exists for API
-/// refusals (<c>err.*</c>), not for the findings log. The field is returned as is —
-/// translating it would mean creating a second catalog for texts written by a
-/// background job, and that is a separate piece of work, not a side effect of showing the log.
+/// ⚠ <paramref name="Message"/> приходить із <c>aud.ConsistencyIssue</c>
+/// українською і НЕ локалізується: механізм каталогу рядків існує для відмов
+/// API (<c>err.*</c>), а не для журналу знахідок. Поле віддається як є —
+/// перекладати його означало б завести другий каталог для текстів, які пише
+/// фонова задача, і це окрема робота, а не побічний ефект показу журналу.
 /// </remarks>
 public sealed record ConsistencyIssueView(
     long Id,
@@ -55,13 +55,13 @@ public sealed record ConsistencyIssueView(
     ConsistencyIssueWhere? Where = null,
     [property: System.Text.Json.Serialization.JsonIgnore] int? PeriodKey = null);
 
-/// <summary>Location of a consistency finding: business codes only, without cell values or names.</summary>
-/// <param name="DocumentId">Document; <c>null</c> — the finding is about the template structure, not a document.</param>
-/// <param name="DocumentBusinessKey">Document business key; <c>null</c> together with <paramref name="DocumentId"/>.</param>
-/// <param name="SheetCode">Sheet code.</param>
-/// <param name="TableCode">Table code.</param>
-/// <param name="RowKey">Row key; <c>null</c> — the finding is not at the row level.</param>
-/// <param name="ColumnCode">Column code; <c>null</c> — the column is not determined.</param>
+/// <summary>Місце знахідки консистентності: лише бізнес-коди, без значень комірок і без назв.</summary>
+/// <param name="DocumentId">Документ; <c>null</c> — знахідка про структуру шаблону, а не документа.</param>
+/// <param name="DocumentBusinessKey">Бізнес-ключ документа; <c>null</c> разом із <paramref name="DocumentId"/>.</param>
+/// <param name="SheetCode">Код аркуша.</param>
+/// <param name="TableCode">Код таблиці.</param>
+/// <param name="RowKey">Ключ рядка; <c>null</c> — знахідка не на рівні рядка.</param>
+/// <param name="ColumnCode">Код колонки; <c>null</c> — колонку не визначено.</param>
 public sealed record ConsistencyIssueWhere(
     long? DocumentId,
     string? DocumentBusinessKey,
@@ -71,15 +71,15 @@ public sealed record ConsistencyIssueWhere(
     string? ColumnCode);
 
 /// <summary>
-/// Raw location of a finding with the database: identifiers the handler needs to decide on
-/// visibility, and codes for the response. NOT returned to the client as is.
+/// Сире місце знахідки з базою: ідентифікатори, потрібні обробнику для рішення про
+/// видимість, і коди для відповіді. НЕ віддається клієнтові як є.
 /// </summary>
-/// <param name="ProjectId">Document project; <c>null</c> — template level.</param>
-/// <param name="TemplateVersionId">Template version whose structure sets the read boundaries.</param>
-/// <param name="PeriodKey">Row period; <c>null</c> — template level.</param>
-/// <param name="SheetDefId">Sheet.</param>
-/// <param name="TableDefId">Table.</param>
-/// <param name="Where">Location codes.</param>
+/// <param name="ProjectId">Проєкт документа; <c>null</c> — рівень шаблону.</param>
+/// <param name="TemplateVersionId">Версія шаблону, чия структура задає межі читання.</param>
+/// <param name="PeriodKey">Період рядка; <c>null</c> — рівень шаблону.</param>
+/// <param name="SheetDefId">Аркуш.</param>
+/// <param name="TableDefId">Таблиця.</param>
+/// <param name="Where">Коди місця.</param>
 public sealed record ConsistencyLocation(
     int? ProjectId,
     int TemplateVersionId,
@@ -89,12 +89,12 @@ public sealed record ConsistencyLocation(
     ConsistencyIssueWhere Where);
 
 /// <summary>
-/// Reading the findings log <c>aud.ConsistencyIssue</c>.
+/// Читання журналу знахідок <c>aud.ConsistencyIssue</c>.
 /// </summary>
 /// <remarks>
-/// ⛔ The log is **read only** — the same as audit (<see cref="IAuditReader"/>):
-/// a finding is closed by whoever removed the cause, not by whoever looks at it.
-/// A modification method would appear here only together with such a scenario.
+/// ⛔ Журнал **тільки читається** — так само, як аудит (<see cref="IAuditReader"/>):
+/// знахідку закриває той, хто усунув причину, а не той, хто на неї дивиться.
+/// Метод зміни тут з'явився б лише разом із таким сценарієм.
 ///
 /// ⚠ A separate port from <see cref="IAuditReader"/>, although the table is in the
 /// <c>aud</c> schema: audit answers "who changed this number", while here it is "what in the data
@@ -104,9 +104,9 @@ public sealed record ConsistencyLocation(
 public interface IConsistencyIssueReader
 {
     /// <summary>
-    /// Page of findings, from newest to oldest.
+    /// Сторінка знахідок, від найновішої до найстарішої.
     /// </summary>
-    /// <param name="ruleCode">Filter by rule code; <c>null</c> — all.</param>
+    /// <param name="ruleCode">Фільтр за кодом правила; <c>null</c> — усі.</param>
     /// <param name="openOnly">
     /// <c>true</c> — only those not yet closed (<c>ResolvedAt IS NULL</c>).
     /// </param>
@@ -119,14 +119,14 @@ public interface IConsistencyIssueReader
     /// <param name="page">Cursor pagination.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⚠ The order is by <c>Id DESC</c>, and the cursor goes in the same direction: the log is
-    /// read from the end ("what was found tonight"), not from the beginning.
+    /// ⚠ Порядок — за <c>Id DESC</c>, і курсор іде тим самим напрямком: журнал
+    /// читають із кінця («що знайшлося цієї ночі»), а не з початку.
     /// </remarks>
     public Task<ConsistencyIssuePage> ReadIssuesAsync(
         string? ruleCode, bool openOnly, byte? severity, string? query, CursorRequest page, CancellationToken ct);
 
     /// <summary>
-    /// Counters of findings by severity (all rule codes) — for the metrics strip of the screen.
+    /// Лічильники знахідок за вагою (усі коди правил) — для смуги показників екрана.
     /// </summary>
     /// <param name="openOnly"><c>true</c> — only those not yet closed.</param>
     /// <param name="ct">Cancellation token.</param>
@@ -137,44 +137,44 @@ public interface IConsistencyIssueReader
     /// per entity type, regardless of the number of findings.
     /// </summary>
     /// <param name="entities">
-    /// Triples <c>(EntityType, EntityId, PeriodKey)</c> of the findings of one page. N1-05: the period is the partition key of
-    /// <c>doc.TableRow</c>, with it the row lookup reads one partition, not all; <c>null</c> (a finding recorded before N1-05)
-    /// — a safe fallback path: lookup by <c>Id</c> alone.
+    /// Трійки <c>(EntityType, EntityId, PeriodKey)</c> знахідок однієї сторінки. N1-05: період — ключ партиції
+    /// <c>doc.TableRow</c>, з ним пошук рядка читає одну партицію, а не всі; <c>null</c> (знахідка записана до N1-05)
+    /// — безпечний запасний шлях: пошук за самим <c>Id</c>.
     /// </param>
     /// <param name="ct">Токен скасування.</param>
     /// <returns>
-    /// Only the resolved pairs. <c>doc.CellValue</c> (row id) → document/sheet/table/row
-    /// (the column cannot be determined: the finding records only the row id); <c>cfg.ColumnDef</c> → sheet/table/column.
-    /// <c>doc.TableRow</c> (the table instance no longer exists), <c>itg.ArchiveRun</c> and unknown types
-    /// are absent. A pair whose entity disappeared is also absent.
+    /// Лише розкладені пари. <c>doc.CellValue</c> (id рядка) → документ/аркуш/таблиця/рядок
+    /// (колонку не визначити: знахідка пише лише id рядка); <c>cfg.ColumnDef</c> → аркуш/таблиця/колонка.
+    /// <c>doc.TableRow</c> (екземпляра таблиці вже немає), <c>itg.ArchiveRun</c> і невідомі типи
+    /// відсутні. Пара, чия сутність зникла, теж відсутня.
     /// </returns>
     public Task<IReadOnlyDictionary<(string EntityType, long EntityId), ConsistencyLocation>> ResolveLocationsAsync(
         IReadOnlyCollection<(string EntityType, long EntityId, int? PeriodKey)> entities, CancellationToken ct);
 }
 
-/// <summary>Counters of findings by severity within the list filter (without the severity filter).</summary>
-/// <param name="Info">Severity 1.</param>
-/// <param name="Warnings">Severity 2.</param>
-/// <param name="Errors">Severity 3.</param>
+/// <summary>Лічильники знахідок за вагою в межах фільтра переліку (без фільтра ваги).</summary>
+/// <param name="Info">Вага 1.</param>
+/// <param name="Warnings">Вага 2.</param>
+/// <param name="Errors">Вага 3.</param>
 public sealed record ConsistencySeverityTotals(int Info, int Warnings, int Errors);
 
-/// <summary>Page of findings with overall counters.</summary>
-/// <param name="Items">Page items.</param>
-/// <param name="NextCursor">Cursor of the next page; <c>null</c> — the end.</param>
-/// <param name="TotalCount">How many findings match ALL filters (including severity).</param>
-/// <param name="Totals">Breakdown by severity under the filters without severity.</param>
+/// <summary>Сторінка знахідок із загальними лічильниками.</summary>
+/// <param name="Items">Елементи сторінки.</param>
+/// <param name="NextCursor">Курсор наступної сторінки; <c>null</c> — кінець.</param>
+/// <param name="TotalCount">Скільки знахідок збігається з УСІМА фільтрами (разом із вагою).</param>
+/// <param name="Totals">Розбивка за вагою за фільтрами без ваги.</param>
 public sealed record ConsistencyIssuePage(
     IReadOnlyList<ConsistencyIssueView> Items,
     string? NextCursor,
     int? TotalCount,
     ConsistencySeverityTotals Totals);
 
-/// <summary>Overall counters of the findings log.</summary>
-/// <param name="Info">Findings of severity 1 (information).</param>
-/// <param name="Warnings">Findings of severity 2 (warning).</param>
-/// <param name="Errors">Findings of severity 3 (error).</param>
-/// <param name="Total">Total (another severity, if one appears, goes only here).</param>
-/// <param name="LastDetectedAt">Moment of the newest finding in UTC; <c>null</c> — the log is empty.</param>
+/// <summary>Загальні лічильники журналу знахідок.</summary>
+/// <param name="Info">Знахідок ваги 1 (інформація).</param>
+/// <param name="Warnings">Знахідок ваги 2 (попередження).</param>
+/// <param name="Errors">Знахідок ваги 3 (помилка).</param>
+/// <param name="Total">Усього (інша вага, якщо така з'явиться, потрапляє лише сюди).</param>
+/// <param name="LastDetectedAt">Момент найновішої знахідки в UTC; <c>null</c> — журнал порожній.</param>
 /// <param name="LastRun">
 /// ✎ 24.11: останній ЗАВЕРШЕНИЙ прогін перевірки з переліком правил і кількістю знахідок кожного — екран показує,
 /// ЩО перевірено, а не лише «0 знахідок»; <c>null</c> — завершених прогонів ще не було.
@@ -182,17 +182,17 @@ public sealed record ConsistencyIssuePage(
 public sealed record ConsistencySummary(
     int Info, int Warnings, int Errors, int Total, DateTime? LastDetectedAt, ConsistencyLastRun? LastRun = null);
 
-/// <summary>Last completed consistency check run (<c>itg.MaintenanceRun</c>, <c>consistency-check</c>).</summary>
-/// <param name="StartedAt">Start, UTC.</param>
-/// <param name="FinishedAt">End, UTC.</param>
-/// <param name="Status"><c>Succeeded</c> (no findings), <c>Degraded</c> (there are findings) or <c>Failed</c>.</param>
-/// <param name="Checks">Run rules in display order; empty — a run before 24.11 (details without a list) or a failure.</param>
+/// <summary>Останній завершений прогін перевірки узгодженості (<c>itg.MaintenanceRun</c>, <c>consistency-check</c>).</summary>
+/// <param name="StartedAt">Старт, UTC.</param>
+/// <param name="FinishedAt">Кінець, UTC.</param>
+/// <param name="Status"><c>Succeeded</c> (знахідок немає), <c>Degraded</c> (є знахідки) або <c>Failed</c>.</param>
+/// <param name="Checks">Правила прогону в порядку показу; порожньо — прогін до 24.11 (деталі без переліку) або збій.</param>
 public sealed record ConsistencyLastRun(
     DateTime StartedAt, DateTime FinishedAt, string Status, IReadOnlyList<ConsistencyCheckTally> Checks);
 
-/// <summary>One run rule.</summary>
-/// <param name="RuleCode">Rule code.</param>
-/// <param name="Found">Findings of this run.</param>
-/// <param name="Complete">Checked completely (D-480); <c>false</c> — hit the ceiling, old findings of the rule remain.</param>
-/// <param name="Skipped">Not executed (the condition is off, e.g. purging superseded runs).</param>
+/// <summary>Одне правило прогону.</summary>
+/// <param name="RuleCode">Код правила.</param>
+/// <param name="Found">Знахідок цього прогону.</param>
+/// <param name="Complete">Перевірено повністю (D-480); <c>false</c> — уперлося в стелю, старі знахідки правила лишились.</param>
+/// <param name="Skipped">Не виконувалось (умова вимкнена, напр. прибирання витіснених прогонів).</param>
 public sealed record ConsistencyCheckTally(string RuleCode, int Found, bool Complete, bool Skipped);

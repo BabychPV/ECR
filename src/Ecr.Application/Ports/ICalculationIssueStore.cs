@@ -23,8 +23,8 @@ public interface ICalculationIssueStore
     public const string MissingInputs = "MissingInputs";
 
     /// <summary>
-    /// Issue kind "methodology output without a result because of an error" (B66: <c>#VALUE</c>, <c>#ARG</c>…): one issue per
-    /// row — the first such output and its code, plus the number of distinct outputs of the row without a result.
+    /// Вид проблеми «вихід методики без результату через помилку» (B66: <c>#VALUE</c>, <c>#ARG</c>…): одна проблема на
+    /// рядок — перший такий вихід і код, кількість різних виходів рядка без результату.
     /// </summary>
     public const string StepError = "StepError";
 
@@ -40,7 +40,7 @@ public interface ICalculationIssueStore
     public const int MaxPerTable = 1000;
 
     /// <summary>
-    /// Replaces the issues of the tables that the pass of run <paramref name="calculationRunId"/> recalculated.
+    /// Замінює проблеми таблиць, які прохід прогону <paramref name="calculationRunId"/> перерахував.
     /// </summary>
     /// <param name="calculationRunId">Run; its period is the pass key.</param>
     /// <param name="evaluatedTableInstanceIds">Table instances whose rows were matched against rules (even without issues).</param>
@@ -81,22 +81,22 @@ public interface ICalculationIssueStore
     /// <param name="ct">Cancellation token.</param>
     /// <returns>How many issues were carried over.</returns>
     /// <remarks>
-    /// ⛔ An issue lives no longer than its run (<c>FK_CIssue_Run</c>; purging a run deletes its issues too), and a run made
-    /// non-current is purged right after the commit (D-560). Without the carry-over, the current issue of a table that was not
-    /// recalculated would disappear together with the old run.
-    /// Only the issue of a table whose instance exists in the document is carried over (document × table × period × copy): a table that
-    /// no longer exists (template version change, Land rebuild) stays on the old run and disappears with it. Runs immediately,
-    /// in the switch transaction, AFTER <see cref="ReplaceAsync"/>.
+    /// ⛔ Проблема живе не довше за свій прогін (<c>FK_CIssue_Run</c>; прибирання прогону видаляє і його проблеми), а знятий
+    /// з актуальності прогін прибирається одразу після коміту (D-560). Без переносу поточна проблема неперерахованої таблиці
+    /// зникла б разом зі старим прогоном.
+    /// Переноситься лише проблема таблиці, екземпляр якої в документі є (документ × таблиця × період × копія): таблиця, якої
+    /// вже немає (зміна версії шаблону, перебудова Land), лишається на старому прогоні й зникає з ним. Виконується одразу,
+    /// у транзакції перемикання, ПІСЛЯ <see cref="ReplaceAsync"/>.
     /// </remarks>
     public Task<int> CarryOverAsync(
         long calculationRunId, IReadOnlyCollection<long> supersededRunIds, CancellationToken ct);
 
-    /// <summary>Reads the document's current issues for a period and sheet copy — in ONE query.</summary>
-    /// <param name="documentId">Document.</param>
-    /// <param name="periodKey">Period.</param>
-    /// <param name="sheetCopyId">Sheet copy; <c>null</c> — the original.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <returns>All tables (visibility is applied by the handler), ordered by table and row number.</returns>
+    /// <summary>Читає поточні проблеми документа за період і копію аркуша — ОДНИМ запитом.</summary>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="periodKey">Період.</param>
+    /// <param name="sheetCopyId">Копія аркуша; <c>null</c> — оригінал.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Усі таблиці (видимість застосовує обробник), за таблицею й номером рядка.</returns>
     public Task<IReadOnlyList<CalculationIssueRow>> ListAsync(
         long documentId, int periodKey, long? sheetCopyId, CancellationToken ct);
 
@@ -118,15 +118,15 @@ public interface ICalculationIssueStore
     }
 }
 
-/// <summary>Issue to write: a table instance row without a rule.</summary>
-/// <param name="TableInstanceId">Table instance.</param>
-/// <param name="RowNumber">Row number, from 1.</param>
-/// <param name="RowKey">Row key.</param>
-/// <param name="MethodologyId">Methodology of the binding; <c>null</c> — unknown.</param>
-/// <param name="Kind">Issue kind; <c>null</c> — <see cref="ICalculationIssueStore.NoMatchingRule"/>.</param>
-/// <param name="StepCode">B66: the first failed step (<see cref="ICalculationIssueStore.StepError"/>).</param>
-/// <param name="ErrorCode">B66: error code of that step.</param>
-/// <param name="AffectedCount">B66: failed steps of the row (StepError) or filtered-out rows of the table (RowInactive).</param>
+/// <summary>Проблема для запису: рядок екземпляра таблиці без правила.</summary>
+/// <param name="TableInstanceId">Екземпляр таблиці.</param>
+/// <param name="RowNumber">Номер рядка, з 1.</param>
+/// <param name="RowKey">Ключ рядка.</param>
+/// <param name="MethodologyId">Методологія прив'язки; <c>null</c> — невідома.</param>
+/// <param name="Kind">Вид проблеми; <c>null</c> — <see cref="ICalculationIssueStore.NoMatchingRule"/>.</param>
+/// <param name="StepCode">B66: перший невдалий крок (<see cref="ICalculationIssueStore.StepError"/>).</param>
+/// <param name="ErrorCode">B66: код помилки цього кроку.</param>
+/// <param name="AffectedCount">B66: невдалих кроків рядка (StepError) або відсіяних рядків таблиці (RowInactive).</param>
 public sealed record CalculationIssueInput(
     long TableInstanceId,
     int RowNumber,
@@ -137,20 +137,20 @@ public sealed record CalculationIssueInput(
     string? ErrorCode = null,
     int? AffectedCount = null);
 
-/// <summary>Stored issue for reading.</summary>
-/// <param name="TableDefId">Template table (for visibility).</param>
-/// <param name="TableCode">Table code.</param>
-/// <param name="SheetCopyId">Sheet copy; <c>null</c> — the original.</param>
-/// <param name="RowNumber">Row number, from 1.</param>
-/// <param name="RowKey">Row key.</param>
-/// <param name="Kind">Issue kind.</param>
-/// <param name="MethodologyCode">Methodology code (from <c>cfg.Methodology</c>, not the version label); <c>null</c> — unknown.</param>
-/// <param name="DetectedAt">When detected (UTC).</param>
-/// <param name="MethodologyId">Methodology (not the version); <c>null</c> — unknown. Needed for the rejection reason.</param>
-/// <param name="StepCode">B66: the first failed step (StepError).</param>
-/// <param name="ErrorCode">B66: error code of the step (StepError).</param>
-/// <param name="AffectedCount">B66: failed steps of the row (StepError) or filtered-out rows of the table (RowInactive).</param>
-/// <param name="CalculationRunId">✎ D-565: the run that wrote the issue — it is used to read the fact "whose steps were written".</param>
+/// <summary>Збережена проблема для читання.</summary>
+/// <param name="TableDefId">Таблиця шаблону (для видимості).</param>
+/// <param name="TableCode">Код таблиці.</param>
+/// <param name="SheetCopyId">Копія аркуша; <c>null</c> — оригінал.</param>
+/// <param name="RowNumber">Номер рядка, з 1.</param>
+/// <param name="RowKey">Ключ рядка.</param>
+/// <param name="Kind">Вид проблеми.</param>
+/// <param name="MethodologyCode">Код методології (з <c>cfg.Methodology</c>, не мітка версії); <c>null</c> — невідома.</param>
+/// <param name="DetectedAt">Коли виявлено (UTC).</param>
+/// <param name="MethodologyId">Методологія (не версія); <c>null</c> — невідома. Потрібна причині відхилення.</param>
+/// <param name="StepCode">B66: перший невдалий крок (StepError).</param>
+/// <param name="ErrorCode">B66: код помилки кроку (StepError).</param>
+/// <param name="AffectedCount">B66: невдалих кроків рядка (StepError) або відсіяних рядків таблиці (RowInactive).</param>
+/// <param name="CalculationRunId">✎ D-565: прогін, що записав проблему — за ним читається факт «чиї кроки записано».</param>
 public sealed record CalculationIssueRow(
     int TableDefId,
     string TableCode,

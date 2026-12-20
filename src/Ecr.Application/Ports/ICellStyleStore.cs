@@ -29,7 +29,7 @@ public interface ICellStyleStore
     public Task<IReadOnlyList<CellStyle>> LoadForUpdateAsync(
         PeriodKey periodKey, IReadOnlyCollection<long> rowIds, CancellationToken ct);
 
-    /// <summary>Adds a new styling row (saved together with the change in the transaction).</summary>
+    /// <summary>Додає новий рядок оформлення (зберігається разом зі зміною в транзакції).</summary>
     public void Add(CellStyle style);
 
     /// <summary>Deletes a styling row (the cell was reset).</summary>

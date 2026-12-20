@@ -2,37 +2,37 @@ using Ecr.Application.Common;
 
 namespace Ecr.Application.Ports;
 
-/// <summary>Cell change in the journal as the audit reader sees it.</summary>
-/// <param name="ChangedAt">Moment of the change in UTC.</param>
-/// <param name="PeriodKey">Reporting period.</param>
-/// <param name="DocumentId">Document.</param>
-/// <param name="RowKey">Row key — so the journal can be read without a join.</param>
-/// <param name="ColumnDefId">Column.</param>
-/// <param name="OldValue">Old value.</param>
-/// <param name="NewValue">New value.</param>
-/// <param name="ChangedByUserId">Author — <b>UserId</b>, not SID (R-A2, D-86).</param>
-/// <param name="Origin">Where the change came from: edit, import, recalculation, migration.</param>
-/// <param name="IsLateEdit">Change in <c>Grace</c> or after <c>Reopen</c> (D-70).</param>
-/// <param name="IsOutOfWindow">Edit under the <c>Warn</c> policy outside the access window (<c>FR-2.16</c>, <c>D-239</c>).</param>
+/// <summary>Зміна комірки в журналі, як її бачить читач аудиту.</summary>
+/// <param name="ChangedAt">Момент зміни в UTC.</param>
+/// <param name="PeriodKey">Звітний період.</param>
+/// <param name="DocumentId">Документ.</param>
+/// <param name="RowKey">Ключ рядка — щоб журнал читався без join.</param>
+/// <param name="ColumnDefId">Колонка.</param>
+/// <param name="OldValue">Старе значення.</param>
+/// <param name="NewValue">Нове значення.</param>
+/// <param name="ChangedByUserId">Автор — <b>UserId</b>, не SID (R-A2, D-86).</param>
+/// <param name="Origin">Звідки зміна: правка, імпорт, перерахунок, міграція.</param>
+/// <param name="IsLateEdit">Зміна в <c>Grace</c> або після <c>Reopen</c> (D-70).</param>
+/// <param name="IsOutOfWindow">Правка за політикою <c>Warn</c> поза вікном доступу (<c>ФВ-2.16</c>, <c>D-239</c>).</param>
 /// <param name="ChangedByDisplayName">
 /// Ім'я автора (<c>sec.User.DisplayName</c>); <c>null</c> — запису користувача
 /// вже немає (`R-18`). ⛔ Не логін: логін і SID показувати людині заборонено
 /// (R-A2, D-86). Журнал показував «By user 3» — число, з яким аудитор нічого
 /// не зробить.
 /// </param>
-/// <param name="DocumentBusinessKey">Document business key; <c>null</c> = the document no longer exists.</param>
-/// <param name="DocumentNameL10n">Human-readable document name, if set.</param>
-/// <param name="ColumnCode">Column code; <c>null</c> = the column no longer exists.</param>
-/// <param name="ColumnHeaderL10n">Column header in the catalog languages.</param>
+/// <param name="DocumentBusinessKey">Бізнес-ключ документа; <c>null</c> — документа вже немає.</param>
+/// <param name="DocumentNameL10n">Людська назва документа, якщо її задано.</param>
+/// <param name="ColumnCode">Код колонки; <c>null</c> — колонки вже немає.</param>
+/// <param name="ColumnHeaderL10n">Заголовок колонки мовами каталогу.</param>
 /// <param name="ColumnDataType">
 /// Тип колонки (<c>Decimal</c>, <c>Date</c>…) — щоб клієнт показав значення
 /// за правилом показу (U-05/U-24), а не у форматі сховища
 /// (<c>53.1771000000000000</c>).
 /// </param>
-/// <param name="SheetCode">Sheet code of the column (UI-38, C1); <c>null</c> = the column no longer exists.</param>
-/// <param name="SheetNameL10n">Sheet name in the catalog languages.</param>
-/// <param name="TableCode">Table code of the column.</param>
-/// <param name="TableNameL10n">Table name in the catalog languages.</param>
+/// <param name="SheetCode">Код аркуша колонки (UI-38, C1); <c>null</c> — колонки вже немає.</param>
+/// <param name="SheetNameL10n">Назва аркуша мовами каталогу.</param>
+/// <param name="TableCode">Код таблиці колонки.</param>
+/// <param name="TableNameL10n">Назва таблиці мовами каталогу.</param>
 /// <param name="RowLabelL10n">
 /// Підпис фіксованого рядка (<c>cfg.RowDef.LabelL10n</c>) за ключем рядка; <c>null</c> — рядок динамічний
 /// або визначення вже немає. Лише структура, значень комірок тут немає.
@@ -47,7 +47,7 @@ namespace Ecr.Application.Ports;
 /// (<c>aud.CellChange.IsOverwrite</c>). Окремо від <paramref name="Origin"/>: у погоджувача
 /// <c>Origin = ApproverEdit</c>, і перезапис видно лише з цього прапорця.
 /// </param>
-/// <param name="Id">Identifier of the journal row (second cursor component); does not reach the API response.</param>
+/// <param name="Id">Ідентифікатор рядка журналу (другий складник курсора); у відповідь API не потрапляє.</param>
 /// <param name="Reason">
 /// ✎ D-461: причина ручного значення замість формули (<c>aud.CellChange.Reason</c>, <c>Origin = FormulaOverride</c>);
 /// <c>null</c> — інші походження.
@@ -68,8 +68,8 @@ namespace Ecr.Application.Ports;
 /// </param>
 /// <param name="NewValueLabelL10n">Те саме для нового значення.</param>
 /// <param name="TableInstanceId">
-/// ✎ DOCUX (b19): table instance of the row (<c>doc.TableRow.TableInstanceId</c>) — only to compute the on-screen row number
-/// (<c>CellChangeRowPositions</c>); not sent in the response. <c>null</c> = the row no longer exists (archive, deleted).
+/// ✎ DOCUX (b19): екземпляр таблиці рядка (<c>doc.TableRow.TableInstanceId</c>) — лише для обчислення номера рядка на екрані
+/// (<c>CellChangeRowPositions</c>); у відповідь не йде. <c>null</c> — рядка вже немає (архів, видалено).
 /// </param>
 /// <param name="RowAddedByUser">
 /// ✎ Борги 27.11 (п. 5): ключ рядка не є рядком шаблону таблиці колонки (<c>cfg.RowDef</c>, і видалений теж) — рядок
@@ -115,13 +115,13 @@ public sealed record CellChangeView(
 /// ✎ AC-8: колонка, яку змінювали в документі у вікні, — варіант фільтра «Column» (незалежно від завантажених сторінок
 /// журналу). Лише структура: значень тут немає.
 /// </summary>
-/// <param name="ColumnDefId">Column — the filter value.</param>
-/// <param name="ColumnCode">Column code; <c>null</c> = the column no longer exists.</param>
-/// <param name="ColumnHeaderL10n">Column header in the catalog languages.</param>
-/// <param name="SheetCode">Sheet code of the column.</param>
-/// <param name="SheetNameL10n">Sheet name in the catalog languages.</param>
-/// <param name="TableCode">Table code of the column.</param>
-/// <param name="TableNameL10n">Table name in the catalog languages.</param>
+/// <param name="ColumnDefId">Колонка — значення фільтра.</param>
+/// <param name="ColumnCode">Код колонки; <c>null</c> — колонки вже немає.</param>
+/// <param name="ColumnHeaderL10n">Заголовок колонки мовами каталогу.</param>
+/// <param name="SheetCode">Код аркуша колонки.</param>
+/// <param name="SheetNameL10n">Назва аркуша мовами каталогу.</param>
+/// <param name="TableCode">Код таблиці колонки.</param>
+/// <param name="TableNameL10n">Назва таблиці мовами каталогу.</param>
 public sealed record CellChangeColumnView(
     int ColumnDefId,
     string? ColumnCode = null,
@@ -131,11 +131,11 @@ public sealed record CellChangeColumnView(
     string? TableCode = null,
     Ecr.Domain.ValueObjects.LocalizedText? TableNameL10n = null);
 
-/// <summary>Summary of the cell change journal over the window (UI-38, C2) — only what the reader sees.</summary>
-/// <param name="Total">Total changes in the window and under the filter.</param>
-/// <param name="Today">Of which for the current UTC day (window changes that fall on today).</param>
-/// <param name="ByImport">Of which by import (<c>Origin = Import</c>).</param>
-/// <param name="ByRecalculation">Of which by recalculation (<c>Origin = Recalculation</c>).</param>
+/// <summary>Підсумок журналу змін комірок за вікном (UI-38, C2) — лише те, що читач бачить.</summary>
+/// <param name="Total">Усього змін у вікні й за фільтром.</param>
+/// <param name="Today">З них — за поточну добу UTC (зміни вікна, що припали на сьогодні).</param>
+/// <param name="ByImport">З них — імпортом (<c>Origin = Import</c>).</param>
+/// <param name="ByRecalculation">З них — перерахунком (<c>Origin = Recalculation</c>).</param>
 /// <remarks>
 /// ⚠ There is deliberately no counter of late edits (<c>late</c>) here — coordinator decision. The filtered index
 /// <c>IX_CellChange_LateEdit</c> (<c>IsLateEdit = 1</c>) in <c>aud.CellChange</c> ALREADY exists
@@ -144,25 +144,25 @@ public sealed record CellChangeColumnView(
 /// </remarks>
 public sealed record CellChangeSummaryView(long Total, long Today, long ByImport, long ByRecalculation);
 
-/// <summary>Journal counters per column: raw, still WITHOUT filtering out what is beyond the read bounds.</summary>
-/// <param name="ColumnDefId">Column.</param>
-/// <param name="Total">Total changes.</param>
-/// <param name="Today">For the current UTC day.</param>
-/// <param name="ByImport">By import.</param>
-/// <param name="ByRecalculation">By recalculation.</param>
+/// <summary>Лічильники журналу в розрізі колонки: сирі, ще БЕЗ відсіву за межами читання.</summary>
+/// <param name="ColumnDefId">Колонка.</param>
+/// <param name="Total">Усього змін.</param>
+/// <param name="Today">За поточну добу UTC.</param>
+/// <param name="ByImport">Імпортом.</param>
+/// <param name="ByRecalculation">Перерахунком.</param>
 public sealed record CellChangeColumnCount(int ColumnDefId, long Total, long Today, long ByImport, long ByRecalculation);
 
-/// <summary>Structural change in the journal as the reader sees it.</summary>
-/// <param name="ChangedAt">Moment of the change in UTC.</param>
-/// <param name="EntityType">Entity: <c>cfg.RegistryDef</c>, <c>cfg.RegistryRuleDef</c>.</param>
-/// <param name="EntityId">Entity identifier; <c>0</c> = an operation on a set.</param>
-/// <param name="Operation">What was done: <c>SaveRules</c>, <c>SwitchSourceSet</c>.</param>
-/// <param name="OldJson">State before the change.</param>
-/// <param name="NewJson">State after the change.</param>
-/// <param name="ChangeReason">Reason, if the operation required one.</param>
-/// <param name="ChangedByUserId">Author — <b>UserId</b>, not SID (R-A2, D-86).</param>
-/// <param name="ChangedByDisplayName">Author name (`R-18`); <c>null</c> = the user record no longer exists.</param>
-/// <param name="EntityLabel">Readable entity label (code/name at that moment); <c>null</c> = undetermined or the entity was deleted: the identifier is shown.</param>
+/// <summary>Структурна зміна в журналі, як її бачить читач.</summary>
+/// <param name="ChangedAt">Момент зміни в UTC.</param>
+/// <param name="EntityType">Сутність: <c>cfg.RegistryDef</c>, <c>cfg.RegistryRuleDef</c>.</param>
+/// <param name="EntityId">Ідентифікатор сутності; <c>0</c> — операція над набором.</param>
+/// <param name="Operation">Що зробили: <c>SaveRules</c>, <c>SwitchSourceSet</c>.</param>
+/// <param name="OldJson">Стан до зміни.</param>
+/// <param name="NewJson">Стан після зміни.</param>
+/// <param name="ChangeReason">Причина, якщо її вимагала операція.</param>
+/// <param name="ChangedByUserId">Автор — <b>UserId</b>, не SID (R-A2, D-86).</param>
+/// <param name="ChangedByDisplayName">Ім'я автора (`R-18`); <c>null</c> — запису користувача вже немає.</param>
+/// <param name="EntityLabel">Читабельний підпис сутності (код/назва на цей момент); <c>null</c> — не визначено або сутність видалено: показується ідентифікатор.</param>
 public sealed record StructureChangeView(
     DateTime ChangedAt,
     string EntityType,
@@ -175,12 +175,12 @@ public sealed record StructureChangeView(
     string? ChangedByDisplayName = null,
     string? EntityLabel = null);
 
-/// <summary>Filter of the cell change journal.</summary>
+/// <summary>Фільтр журналу змін комірок.</summary>
 /// <remarks>
-/// ⛔ The time window consists of REQUIRED record fields, not optional parameters:
-/// <c>aud.CellChange</c> is partitioned by <c>ChangedAt</c>, and a query without bounds
-/// would go over all partitions, including archive ones. The remaining fields only narrow
-/// the set already cut by the window and therefore have default values.
+/// ⛔ Вікно часу — ОБОВ'ЯЗКОВІ поля запису, а не необов'язкові параметри:
+/// <c>aud.CellChange</c> партиційована за <c>ChangedAt</c>, і запит без меж
+/// пішов би по всіх партиціях, включно з архівними. Решта полів лише звужує
+/// вже відсічений вікном набір і тому має значення за замовчуванням.
 ///
 /// ⚠ Why a record and not seven positional parameters. The signature
 /// <c>(from, to, documentId, rowKey, columnDefId, userId, origin, lateOnly, page, ct)</c>
@@ -189,49 +189,49 @@ public sealed record StructureChangeView(
 /// compile silently and yield the journal of ANOTHER cell. Named fields make
 /// such a swap impossible.
 /// </remarks>
-/// <param name="From">Start of the window in UTC, inclusive.</param>
-/// <param name="To">End of the window in UTC, exclusive.</param>
-/// <param name="DocumentId">Filter by document; <c>null</c> = all.</param>
-/// <param name="RowKey">Row key; makes sense only together with <paramref name="DocumentId"/>.</param>
-/// <param name="ColumnDefId">Column; makes sense only together with <paramref name="DocumentId"/>.</param>
-/// <param name="ChangedByUserId">Author of the change — <b>UserId</b>, not SID (R-A2, D-86).</param>
-/// <param name="Origin">Origin: <c>UserEdit</c>, <c>Import</c>, <c>Recalculation</c>, <c>Migration</c>.</param>
-/// <param name="LateOnly">Only late edits (<c>Grace</c>/after <c>Reopen</c>, D-70).</param>
+/// <param name="From">Початок вікна в UTC, включно.</param>
+/// <param name="To">Кінець вікна в UTC, виключно.</param>
+/// <param name="DocumentId">Фільтр за документом; <c>null</c> — усі.</param>
+/// <param name="RowKey">Ключ рядка; має сенс лише разом із <paramref name="DocumentId"/>.</param>
+/// <param name="ColumnDefId">Колонка; має сенс лише разом із <paramref name="DocumentId"/>.</param>
+/// <param name="ChangedByUserId">Автор зміни — <b>UserId</b>, не SID (R-A2, D-86).</param>
+/// <param name="Origin">Походження: <c>UserEdit</c>, <c>Import</c>, <c>Recalculation</c>, <c>Migration</c>.</param>
+/// <param name="LateOnly">Лише пізні правки (<c>Grace</c>/після <c>Reopen</c>, D-70).</param>
 /// <param name="Query">
-/// Search (UI-38, C3): substring of the document business key, row key or column code; the handler truncates it
-/// to 100 characters. <c>null</c> = no search. <c>LIKE</c> special characters (<c>% _ [ \</c>) are literal.
+/// Пошук (UI-38, C3): підрядок бізнес-ключа документа, ключа рядка або коду колонки; обробник обрізає його
+/// до 100 знаків. <c>null</c> — без пошуку. Спецсимволи <c>LIKE</c> (<c>% _ [ \</c>) — буквальні.
 /// </param>
 /// <param name="VisibleColumnIds">
-/// R-11 (S6): columns whose changes the reader SEES; <c>null</c> = no restriction (cross-cutting journal without a document).
-/// Applied in SQL BEFORE <c>TOP</c>/the cursor, so the page, <c>nextCursor</c> and the count are computed over the visible ones;
-/// an empty list = no rows. A column absent from the list is invisible (closed by default).
+/// R-11 (S6): колонки, зміни яких читач БАЧИТЬ; <c>null</c> — без обмеження (наскрізний журнал без документа).
+/// Застосовується в SQL ДО <c>TOP</c>/курсора, тож сторінка, <c>nextCursor</c> і підрахунок рахуються по видимих;
+/// порожній перелік — жодного рядка. Колонка, якої немає в переліку, невидима (закрито за замовчуванням).
 /// </param>
 /// <param name="HumanOnly">Only the "human" origins (<c>CellChangeOrigins.HumanOriginsSql</c>): without recalculation, integration, migration.</param>
 /// <param name="PeriodKey">
-/// AN-98 (N3-07): reporting period of the changes; <c>null</c> = all. This is an axis distinct from the <c>ChangedAt</c> window (the month of the change ≠
-/// the reporting period), so without it a cell's history collected changes of ALL periods of the document, and the client filtered out the foreign ones
-/// only after the server had returned the page.
+/// AN-98 (N3-07): звітний період змін; <c>null</c> — усі. Це вісь, відмінна від вікна <c>ChangedAt</c> (місяць зміни ≠
+/// звітний період), тож без неї історія комірки збирала зміни ВСІХ періодів документа, а клієнт відсіював чужі вже
+/// після того, як сервер віддав сторінку.
 /// </param>
 /// <param name="Sort">Page order; newest first by default (the general journal used to go oldest first).</param>
 /// <param name="ColumnLineage">
-/// V-4: Ids of the same column in other template versions (<c>IColumnPathMapper.LineageAsync</c>); with <paramref name="ColumnDefId"/>
-/// the filter is <c>IN</c> over this list, because the journal before a project transfer stays on the old version's Id. <c>null</c> or
-/// one element — plain equality.
+/// V-4: Id тієї самої колонки в інших версіях шаблону (<c>IColumnPathMapper.LineageAsync</c>); з <paramref name="ColumnDefId"/>
+/// фільтр — <c>IN</c> по цьому переліку, бо журнал до переносу проєкту лишається на Id старої версії. <c>null</c> або
+/// один елемент — звичайна рівність.
 /// </param>
 /// <param name="OwnerPeriodColumns">
-/// Q-17 (LAND-YEAR G1/G2): pairs "owner period → columns" whose changes for the view period <paramref name="PeriodKey"/>
-/// lie IN ANOTHER period (a non-monthly column of a "months in columns" table — the year anchor, a monthly M{m} — period m; PATCH
-/// writes them there). Works only together with <paramref name="PeriodKey"/>: the period condition becomes "the view's <c>PeriodKey</c> OR a pair
-/// (period, column) from the list". The other narrowings (<paramref name="VisibleColumnIds"/>, document, author…) apply to both
-/// branches. <c>null</c> or empty — the period condition is verbatim as it was. The list is composed by the handler AFTER the read bounds (logical
-/// address + the owner period's D-214 bound), the port does not widen it.
+/// Q-17 (LAND-YEAR G1/G2): пари «період-власник → колонки», зміни яких для періоду перегляду <paramref name="PeriodKey"/>
+/// лежать В ІНШОМУ періоді (не-місячна колонка таблиці «місяці в колонках» — якір року, місячна M{m} — період m; туди їх
+/// пише PATCH). Діє лише разом із <paramref name="PeriodKey"/>: умова періоду стає «<c>PeriodKey</c> перегляду АБО пара
+/// (період, колонка) з переліку». Решта звужень (<paramref name="VisibleColumnIds"/>, документ, автор…) діють на обидві
+/// гілки. <c>null</c> або порожньо — умова періоду дослівно як була. Перелік складає обробник ПІСЛЯ меж читання (логічна
+/// адреса + межа D-214 періоду-власника), порт його не розширює.
 /// </param>
 /// <param name="AuthorKey">Author key from the screen address (<c>AuditAuthorView.Key</c>, <c>system</c>, <c>anonymous</c>); the handler derives <c>ChangedByUserId</c> from it.</param>
 /// <param name="OtherPeriodKeys">
-/// ✎ LAND-YEAR L6 (year journal of a sheet): other periods (months of the year) whose changes are taken together with
-/// <paramref name="PeriodKey"/> — only those where the reader sees ALL columns <paramref name="VisibleColumnIds"/> (the handler
-/// checks the bounds of each month; a month with narrower bounds goes through pairs <paramref name="OwnerPeriodColumns"/>). Works only
-/// together with <paramref name="PeriodKey"/>; <c>null</c> or empty — as without it.
+/// ✎ LAND-YEAR L6 (річний журнал аркуша): інші періоди (місяці року), зміни яких беруться разом з
+/// <paramref name="PeriodKey"/> — лише ті, де читач бачить УСІ колонки <paramref name="VisibleColumnIds"/> (обробник
+/// перевіряє межі кожного місяця; місяць із вужчими межами йде парами <paramref name="OwnerPeriodColumns"/>). Діє лише
+/// разом із <paramref name="PeriodKey"/>; <c>null</c> або порожньо — як без нього.
 /// </param>
 public sealed record CellChangeFilter(
     DateTime From,
@@ -254,20 +254,20 @@ public sealed record CellChangeFilter(
 {
     /// <summary>The filter addresses EXACTLY ONE cell — document, row and column.</summary>
     /// <remarks>
-    /// ⚠ This is not a convenience but an ACCESS BOUNDARY (D15-16): the history of one's own cell
-    /// is seen by whoever sees the document, while the general journal only by
-    /// <c>Security.ViewAudit</c>. A cell address is complete if and only if
-    /// all three components are set: without <c>ColumnDefId</c> the query would return the whole
-    /// row, without <c>RowKey</c> — the whole column of the document.
+    /// ⚠ Це не зручність, а МЕЖА ДОСТУПУ (D15-16): історію своєї комірки
+    /// бачить той, хто бачить документ, а загальний журнал — лише
+    /// <c>Security.ViewAudit</c>. Адреса комірки повна тоді й лише тоді, коли
+    /// задані всі три складники: без <c>ColumnDefId</c> запит віддав би весь
+    /// рядок, без <c>RowKey</c> — усю колонку документа.
     /// </remarks>
     public bool IsSingleCell
         => DocumentId is not null && RowKey is not null && ColumnDefId is not null;
 
     /// <summary>The filter mentions a cell address but without a document — there is no address.</summary>
     /// <remarks>
-    /// <c>RowKey</c> is unique within a table instance, not within the system:
-    /// "R1" exists in every document. A search by it without <c>DocumentId</c> would have collected
-    /// rows from other people's documents and looked like an answer.
+    /// <c>RowKey</c> унікальний у межах екземпляра таблиці, а не системи:
+    /// «R1» є в кожному документі. Пошук за ним без <c>DocumentId</c> зібрав
+    /// би рядки з чужих документів і виглядав би як відповідь.
     /// </remarks>
     public bool IsCellAddressWithoutDocument
         => DocumentId is null && (RowKey is not null || ColumnDefId is not null);
@@ -287,11 +287,11 @@ public sealed record CellChangeOwnerColumns(int PeriodKey, IReadOnlyList<int> Co
 /// (<c>11-audit-tables.sql</c>), so the window cuts the partitions and is also
 /// the only indexed access to the table.
 /// </remarks>
-/// <param name="From">Start of the window in UTC, inclusive.</param>
-/// <param name="To">End of the window in UTC, exclusive.</param>
-/// <param name="EntityType">Entity type (<c>cfg.RegistryDef</c> etc.); <c>null</c> = all.</param>
-/// <param name="ChangedByUserId">Author of the change — <b>UserId</b>, not SID (R-A2, D-86).</param>
-/// <param name="Sort">Page order (newest first by default).</param>
+/// <param name="From">Початок вікна в UTC, включно.</param>
+/// <param name="To">Кінець вікна в UTC, виключно.</param>
+/// <param name="EntityType">Тип сутності (<c>cfg.RegistryDef</c> тощо); <c>null</c> — усі.</param>
+/// <param name="ChangedByUserId">Автор зміни — <b>UserId</b>, не SID (R-A2, D-86).</param>
+/// <param name="Sort">Порядок сторінок (типово — найновіші першими).</param>
 public sealed record StructureChangeFilter(
     DateTime From,
     DateTime To,
@@ -301,20 +301,20 @@ public sealed record StructureChangeFilter(
 
 /// <summary>Last change of one cell — who and when (<c>BE-06</c>).</summary>
 /// <remarks>
-/// ⛔ This is the ANSWER TO THE USER'S QUESTION "whose edit and when", not a journal
-/// row: the cell value is deliberately not included. The current value lives in
-/// <c>doc.CellValue</c>, and taking it from the audit's <c>NewValue</c> would mean
-/// showing what was written LAST within the window, not what the cell
-/// holds now. The difference shows exactly when it is the most costly: a change outside the
-/// window or a write bypassing the journal.
+/// ⛔ Це ВІДПОВІДЬ НА ПИТАННЯ КОРИСТУВАЧА «чия правка і коли», а не рядок
+/// журналу: значення комірки сюди не входить навмисно. Чинне значення живе в
+/// <c>doc.CellValue</c>, і взяти його з <c>NewValue</c> аудиту означало б
+/// показати те, що записали ОСТАННІМ разом у вікні, а не те, що в комірці
+/// лежить зараз. Різниця видна рівно тоді, коли вона найдорожча: зміна поза
+/// вікном або запис в обхід журналу.
 /// </remarks>
-/// <param name="ChangedAt">Moment of the change in UTC.</param>
-/// <param name="ChangedByUserId">Author — <b>UserId</b>, not SID (R-A2, D-86).</param>
+/// <param name="ChangedAt">Момент зміни в UTC.</param>
+/// <param name="ChangedByUserId">Автор — <b>UserId</b>, не SID (R-A2, D-86).</param>
 /// <param name="ChangedByDisplayName">
-/// Author display name (<c>sec.User.DisplayName</c>); <c>null</c> —
-/// the user record no longer exists. ⛔ Specifically <c>DisplayName</c>, not <c>UserName</c>:
-/// showing the login and SID to a person is forbidden (R-A2, D-86), and "whose edit is this"
-/// is not answered by a login — the conflict dialog must show a name.
+/// Відображуване ім'я автора (<c>sec.User.DisplayName</c>); <c>null</c> —
+/// запису користувача вже немає. ⛔ Саме <c>DisplayName</c>, не <c>UserName</c>:
+/// логін і SID показувати людині заборонено (R-A2, D-86), а «чия це правка»
+/// логіном не відповідається — у діалозі конфлікту має стояти ім'я.
 /// </param>
 /// <param name="Origin">
 /// Origin: <c>UserEdit</c>, <c>Import</c>, <c>ImportOverwrite</c>,
@@ -338,17 +338,17 @@ public interface IAuditReader
     /// History of cell changes in a time window.
     /// </summary>
     /// <remarks>
-    /// ⚠ The window <see cref="CellChangeFilter.From"/>…<see cref="CellChangeFilter.To"/>
-    /// is **required**: <c>aud.CellChange</c> is partitioned by <c>ChangedAt</c>,
-    /// and a query without bounds would go over all partitions, including archive ones. The month
-    /// of the change and the reporting period are different axes: an edit for January can happen in March.
+    /// ⚠ Вікно <see cref="CellChangeFilter.From"/>…<see cref="CellChangeFilter.To"/>
+    /// **обов'язкове**: <c>aud.CellChange</c> партиційована за <c>ChangedAt</c>,
+    /// і запит без меж пішов би по всіх партиціях, включно з архівними. Місяць
+    /// зміни і звітний період — різні осі: правка за січень може статися в березні.
     ///
-    /// ⛔ NFR-8.9.6 / D-247: the reader sees both the HOT journal (<c>aud.CellChange</c>) and the ARCHIVE
-    /// (<c>arc.AuditCellChange</c>, partitions moved by <c>arc.usp_ArchiveAudit</c>): changes that the window
-    /// covers in both tables come in ONE feed by the key <c>(ChangedAt, Id)</c> (Ids in the archive are the same as they were
-    /// in the hot table — SWITCH preserves them), so the cursor does not notice the "hot/archive" boundary. All narrowings of the filter,
-    /// including <see cref="CellChangeFilter.VisibleColumnIds"/>, are applied to both tables with ONE condition
-    /// text: the archive cannot be weaker than the hot journal. An archive row carries <see cref="CellChangeView.FromArchive"/>.
+    /// ⛔ НФ-8.9.6 / D-247: читач бачить і ГАРЯЧИЙ журнал (<c>aud.CellChange</c>), і АРХІВ
+    /// (<c>arc.AuditCellChange</c>, партиції, перенесені <c>arc.usp_ArchiveAudit</c>): зміни, які вікно
+    /// захоплює з обох таблиць, йдуть ОДНІЄЮ видачею за ключем <c>(ChangedAt, Id)</c> (Id в архіві ті самі, що були
+    /// в гарячій таблиці, — SWITCH їх зберігає), тож курсор не помічає межі «гаряче/архів». Усі звуження фільтра,
+    /// включно з <see cref="CellChangeFilter.VisibleColumnIds"/>, застосовуються до обох таблиць ОДНИМ текстом
+    /// умови: архів не може бути слабшим за гарячий журнал. Рядок з архіву несе <see cref="CellChangeView.FromArchive"/>.
     /// </remarks>
     /// <param name="filter">Window and narrowing of the journal.</param>
     /// <param name="page">Cursor pagination.</param>
@@ -357,28 +357,28 @@ public interface IAuditReader
         CellChangeFilter filter, CursorRequest page, CancellationToken ct);
 
     /// <summary>
-    /// Counters of cell changes in the window per column (UI-38, C2/C4).
+    /// Лічильники змін комірок у вікні в розрізі колонки (UI-38, C2/C4).
     /// </summary>
     /// <remarks>
-    /// ⚠ Raw counters over ALL columns of the window: filtering out what is beyond the read bounds (S6) is done by the caller over the column
-    /// dictionary — the reader never gets a sum that includes hidden ones. One pass over the window, no N+1.
+    /// ⚠ Сирі лічильники по ВСІХ колонках вікна: відсів за межами читання (S6) робить виклик над словником
+    /// колонок — читач ніколи не отримує суму з прихованих. Один прохід по вікну, без N+1.
     ///
     /// ⚠ NFR-8.9.6: counts the same as <see cref="ReadCellChangesAsync"/> returns — the hot journal plus the
     /// archive (<c>arc.AuditCellChange</c>) within the window; the page sum and the total do not diverge at the archive boundary.
     /// </remarks>
-    /// <param name="filter">Window and narrowing of the journal (the cursor is not applied).</param>
-    /// <param name="todayStartUtc">Start of the current UTC day.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="filter">Вікно й звуження журналу (курсор не застосовується).</param>
+    /// <param name="todayStartUtc">Початок поточної доби UTC.</param>
+    /// <param name="ct">Токен скасування.</param>
     public Task<IReadOnlyList<CellChangeColumnCount>> CountCellChangesByColumnAsync(
         CellChangeFilter filter, DateTime todayStartUtc, CancellationToken ct);
 
     /// <summary>
-    /// ✎ AC-8: distinct columns of the cell change journal in the window and under the filter (hot + archive) with labels — filter options
+    /// ✎ AC-8: різні колонки журналу змін комірок у вікні й за фільтром (гаряче + архів) з підписами — варіанти фільтра
     /// «Column».
     /// </summary>
     /// <remarks>
-    /// ⛔ The read bounds <see cref="CellChangeFilter.VisibleColumnIds"/> are in the QUERY with the same condition text as in
-    /// the page (<c>@visibleSet</c>): a hidden column does not get into the list even by its label. An empty list = none.
+    /// ⛔ Межі читання <see cref="CellChangeFilter.VisibleColumnIds"/> — у ЗАПИТІ тим самим текстом умови, що й у
+    /// сторінці (<c>@visibleSet</c>): прихована колонка не потрапляє в перелік навіть підписом. Порожній перелік — жодної.
     /// </remarks>
     /// <param name="filter">Window and narrowing of the journal (the cursor is not applied).</param>
     /// <param name="ct">Cancellation token.</param>
@@ -398,10 +398,10 @@ public interface IAuditReader
     /// <c>ps_AuditByMonth</c>, like <c>aud.CellChange</c>: structural changes
     /// are a handful per day. The volume is limited by <paramref name="limit"/>.
     /// </remarks>
-    /// <param name="entityTypes">Entity types; an empty set = nothing.</param>
-    /// <param name="entityId">Entity identifier.</param>
-    /// <param name="limit">How many latest records to return.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="entityTypes">Типи сутностей; порожній набір — нічого.</param>
+    /// <param name="entityId">Ідентифікатор сутності.</param>
+    /// <param name="limit">Скільки останніх записів віддати.</param>
+    /// <param name="ct">Токен скасування.</param>
     public Task<IReadOnlyList<StructureChangeView>> ReadStructureChangesAsync(
         IReadOnlyList<string> entityTypes, int entityId, int limit, CancellationToken ct);
 
@@ -409,9 +409,9 @@ public interface IAuditReader
     /// Source set switches (<c>SwitchSourceSet</c>, <c>FR-13.10</c>) that name a registry.
     /// </summary>
     /// <remarks>
-    /// ⛔ S18: the filter by code is in the QUERY, before <paramref name="limit"/>. A switch is written as one
-    /// record for the whole set with <c>EntityId = 0</c>, and "last N, then filter" lost a registry's switch
-    /// as soon as N foreign ones came after it.
+    /// ⛔ S18: фільтр за кодом — у ЗАПИТІ, до <paramref name="limit"/>. Перемикання пишеться одним
+    /// записом на весь набір із <c>EntityId = 0</c>, і «останні N, потім фільтр» губило перемикання
+    /// довідника, щойно за ним набиралось N чужих.
     /// </remarks>
     /// <param name="registryCode">Registry code in <c>NewJson.registryCodes</c> (exact element match, not a substring).</param>
     /// <param name="limit">How many latest records to return.</param>
@@ -434,19 +434,19 @@ public interface IAuditReader
     public Task<PagedResult<StructureChangeView>> ReadStructureJournalAsync(
         StructureChangeFilter filter, CursorRequest page, CancellationToken ct);
 
-    /// <summary>Number of journal records under the same filter — for the export ceiling.</summary>
-    /// <param name="filter">Window and narrowing of the journal.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Кількість записів журналу за тим самим фільтром — для стелі експорту.</summary>
+    /// <param name="filter">Вікно й звуження журналу.</param>
+    /// <param name="ct">Токен скасування.</param>
     public Task<int> CountStructureJournalAsync(StructureChangeFilter filter, CancellationToken ct);
 
-    /// <summary>Number of security events under the same filter — for the export ceiling.</summary>
-    /// <param name="filter">Window and narrowing of the journal.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Кількість подій безпеки за тим самим фільтром — для стелі експорту.</summary>
+    /// <param name="filter">Вікно й звуження журналу.</param>
+    /// <param name="ct">Токен скасування.</param>
     public Task<int> CountSecurityEventsAsync(SecurityEventFilter filter, CancellationToken ct);
 
-    /// <summary>Number of approval events under the same filter — for the export ceiling.</summary>
-    /// <param name="filter">Window and narrowing of the journal.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Кількість подій погодження за тим самим фільтром — для стелі експорту.</summary>
+    /// <param name="filter">Вікно й звуження журналу.</param>
+    /// <param name="ct">Токен скасування.</param>
     public Task<int> CountWorkflowEventsAsync(WorkflowEventFilter filter, CancellationToken ct);
 
     /// <summary>Journal of approval events (<c>wf.ApprovalEvent</c>) in a time window, cursor pagination, order from the filter.</summary>
@@ -464,23 +464,23 @@ public interface IAuditReader
         SecurityEventFilter filter, CursorRequest page, CancellationToken ct);
 
     /// <summary>
-    /// ✎ P-1124-4: distinct security event types in the window — for choosing in the "Event type" filter (exact code match instead of
-    /// free text that a person does not know).
+    /// ✎ P-1124-4: різні типи подій безпеки у вікні — для вибору у фільтрі «Event type» (точний збіг коду замість
+    /// вільного тексту, якого людина не знає).
     /// </summary>
-    /// <param name="from">Start of the window in UTC, inclusive.</param>
-    /// <param name="to">End of the window in UTC, exclusive.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="from">Початок вікна в UTC, включно.</param>
+    /// <param name="to">Кінець вікна в UTC, виключно.</param>
+    /// <param name="ct">Токен скасування.</param>
     public Task<IReadOnlyList<string>> ReadSecurityEventTypesAsync(DateTime from, DateTime to, CancellationToken ct);
 
-    /// <summary>✎ P-1124-4: distinct entity types of the structural change journal in the window — for choosing in the "Entity type" filter.</summary>
-    /// <param name="from">Start of the window in UTC, inclusive.</param>
-    /// <param name="to">End of the window in UTC, exclusive.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>✎ P-1124-4: різні типи сутностей журналу структурних змін у вікні — для вибору у фільтрі «Entity type».</summary>
+    /// <param name="from">Початок вікна в UTC, включно.</param>
+    /// <param name="to">Кінець вікна в UTC, виключно.</param>
+    /// <param name="ct">Токен скасування.</param>
     public Task<IReadOnlyList<string>> ReadStructureEntityTypesAsync(DateTime from, DateTime to, CancellationToken ct);
 
     /// <summary>
-    /// ✎ P-1124-4: all users (Id + name; login only when the name matches, AC-7; SID never) — for the "By user" filter of the audit journals with the right
-    /// <c>Security.ViewAudit</c>, without <c>Security.ManageUsers</c>.
+    /// ✎ P-1124-4: усі користувачі (Id + ім'я; логін — лише за збігу імені, AC-7; SID — ніколи) — для фільтра «By user» журналів аудиту за правом
+    /// <c>Security.ViewAudit</c>, без <c>Security.ManageUsers</c>.
     /// </summary>
     /// <param name="ct">Токен скасування.</param>
     public Task<IReadOnlyList<AuditAuthorView>> ReadAuditAuthorsAsync(CancellationToken ct);
@@ -507,10 +507,10 @@ public interface IAuditReader
     /// found" and "nobody changed it at the zero date" are different statements, and the second
     /// would be an invention.
     /// </remarks>
-    /// <param name="documentId">Document — the first column of <c>IX_CellChange_Cell</c>.</param>
-    /// <param name="cells">Cell addresses within the document.</param>
-    /// <param name="since">Start of the window in UTC, inclusive.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="documentId">Документ — перша колонка <c>IX_CellChange_Cell</c>.</param>
+    /// <param name="cells">Адреси комірок у межах документа.</param>
+    /// <param name="since">Початок вікна в UTC, включно.</param>
+    /// <param name="ct">Токен скасування.</param>
     public Task<IReadOnlyDictionary<(long TableRowId, int ColumnDefId), LastCellChange>> ReadLastChangesAsync(
         long documentId,
         IReadOnlyCollection<(long TableRowId, int ColumnDefId)> cells,
@@ -518,8 +518,8 @@ public interface IAuditReader
         CancellationToken ct);
 
     /// <summary>
-    /// Cells of a document for a period whose LAST change in the journal is an edit
-    /// outside the access window (<c>FR-2.16</c>, <c>D-239</c>), in ONE query.
+    /// Комірки документа за період, чия ОСТАННЯ зміна в журналі — правка
+    /// поза вікном доступу (<c>ФВ-2.16</c>, <c>D-239</c>), ОДНИМ запитом.
     /// </summary>
     /// <remarks>
     /// ⛔ Needed by the slice (<c>GetTableSliceHandler</c>): the "outside the window" badge
@@ -530,18 +530,18 @@ public interface IAuditReader
     /// reopened window) means the cell already holds another value, and the badge
     /// about it would lie.
     ///
-    /// ⚠ There is no time window here, unlike <see cref="ReadLastChangesAsync"/>:
-    /// the claim's bound is "the last change at all", and a window would cut it. The cost
-    /// is held by the filtered index <c>IX_CellChange_OutOfWindow</c>
-    /// (<c>11-audit-tables.sql</c>): such edits are rare, so in every partition
-    /// the probe goes over an almost empty index.
+    /// ⚠ Вікна часу тут немає, на відміну від <see cref="ReadLastChangesAsync"/>:
+    /// межа твердження — «остання зміна взагалі», і вікно її обрізало б. Ціну
+    /// тримає фільтрований індекс <c>IX_CellChange_OutOfWindow</c>
+    /// (<c>11-audit-tables.sql</c>): такі правки рідкісні, тож у кожній партиції
+    /// засічка по майже порожньому індексу.
     ///
-    /// ⚠ The whole document, not a table instance: <c>aud.CellChange</c>
-    /// does not know the instance. Other tables are cut off by the caller — by the slice rows.
+    /// ⚠ Документ цілком, а не екземпляр таблиці: <c>aud.CellChange</c>
+    /// екземпляра не знає. Відсікає чужі таблиці викликач — за рядками зрізу.
     /// </remarks>
-    /// <param name="documentId">Document.</param>
-    /// <param name="periodKey">Reporting period.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="periodKey">Звітний період.</param>
+    /// <param name="ct">Токен скасування.</param>
     public Task<IReadOnlyCollection<(long TableRowId, int ColumnDefId)>> ReadOutOfWindowCellsAsync(
         long documentId, int periodKey, CancellationToken ct);
 }

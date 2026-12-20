@@ -8,9 +8,9 @@ namespace Ecr.Application.Ports;
 /// </summary>
 public interface ICalcSubjectSourceLock
 {
-    /// <summary>Tries to take the source lock without waiting.</summary>
-    /// <param name="dataSourceId">Source.</param>
-    /// <param name="ct">Cancellation.</param>
-    /// <returns>Lock (released via <see cref="IAsyncDisposable.DisposeAsync"/>); <c>null</c> — another instance is syncing the source.</returns>
+    /// <summary>Пробує взяти лок джерела без очікування.</summary>
+    /// <param name="dataSourceId">Джерело.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <returns>Лок (звільнення — <see cref="IAsyncDisposable.DisposeAsync"/>); <c>null</c> — джерело синхронізує інший інстанс.</returns>
     public Task<IAsyncDisposable?> TryEnterAsync(int dataSourceId, CancellationToken ct);
 }

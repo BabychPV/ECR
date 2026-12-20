@@ -28,8 +28,8 @@ public interface IApprovalQueueStore
     /// </summary>
     /// <param name="projectIds">Projects whose documents the caller sees.</param>
     /// <param name="requireIncludedSheet">
-    /// The sheet must be part of the document (<c>IsIncluded</c>) — only for a reader with restrictions below the project
-    /// (like <c>RequireSheetVisibleAsync</c>); without restrictions it is not checked, as in approval.
+    /// Аркуш має бути у складі документа (<c>IsIncluded</c>) — лише для читача з обмеженнями нижче проєкту
+    /// (як <c>RequireSheetVisibleAsync</c>); без обмежень — не перевіряється, як і в затвердженні.
     /// </param>
     /// <param name="after">Cursor (exclusive); <c>null</c> = from the start.</param>
     /// <param name="take">Page size.</param>
@@ -46,13 +46,13 @@ public interface IApprovalQueueStore
     /// ✎ P-1129-ACCESS (3a, AC-12): the same plus the caller's OWN documents in owner-mode projects where they see
     /// only their own (<paramref name="owned"/>) — in the same query. Legacy calls the overload without them.
     /// </summary>
-    /// <param name="projectIds">The caller's "full" projects.</param>
-    /// <param name="requireIncludedSheet">The sheet is part of the document (see the overload without <paramref name="owned"/>).</param>
-    /// <param name="after">Cursor (exclusive); <c>null</c> = from the start.</param>
-    /// <param name="take">Page size.</param>
-    /// <param name="participatedDocumentIds">Documents with a grant (D-444).</param>
-    /// <param name="owned">"Own documents only" projects and the owner.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="projectIds">«Повні» проєкти викликача.</param>
+    /// <param name="requireIncludedSheet">Аркуш у складі документа (див. перевантаження без <paramref name="owned"/>).</param>
+    /// <param name="after">Курсор (виключно); <c>null</c> — з початку.</param>
+    /// <param name="take">Розмір порції.</param>
+    /// <param name="participatedDocumentIds">Документи-надання (D-444).</param>
+    /// <param name="owned">Проєкти «лише власні документи» і власник.</param>
+    /// <param name="ct">Токен скасування.</param>
     public Task<IReadOnlyList<ApprovalQueueCandidate>> ListSubmittedAsync(
         IReadOnlyCollection<int> projectIds, bool requireIncludedSheet, ApprovalQueueCursor? after, int take,
         IReadOnlyCollection<long> participatedDocumentIds, OwnedDocumentsScope owned, CancellationToken ct);
@@ -61,16 +61,16 @@ public interface IApprovalQueueStore
     /// ✎ P-1129-ACCESS (3c, AC-17): handovers where <paramref name="userId"/> is the assignee (level ≥ <c>Write</c>; including expired
     /// or with an invalid delegator), in the page's documents: the queue does not offer a person their own work.
     /// </summary>
-    /// <param name="userId">User.</param>
-    /// <param name="documentIds">Candidate documents.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="userId">Користувач.</param>
+    /// <param name="documentIds">Документи кандидатів.</param>
+    /// <param name="ct">Токен скасування.</param>
     public Task<IReadOnlyDictionary<long, IReadOnlyList<Security.ParticipationGrant>>> ListOwnWorkAsync(
         int userId, IReadOnlyCollection<long> documentIds, CancellationToken ct);
 
     /// <summary>
-    /// ✎ B79 (Q13): which of the given state rows of the queue page carry the "recalculated after submission" mark — the same
-    /// rule as <c>sheets[].recalculatedAfterSubmission</c> of the document card (journal record
-    /// <c>SheetRecalc / RecalculatedAfterSubmission</c>, later than the last submission). ONE query per page.
+    /// ✎ B79 (Q13): які з поданих рядків стану сторінки черги мають позначку «перераховано після подання» — те саме
+    /// правило, що <c>sheets[].recalculatedAfterSubmission</c> картки документа (запис журналу
+    /// <c>SheetRecalc / RecalculatedAfterSubmission</c>, пізніший за останнє подання). ОДИН запит на сторінку.
     /// </summary>
     /// <param name="stateIds">State keys (<see cref="ApprovalQueueCandidate.StateId"/>) of the page rows.</param>
     /// <param name="ct">Cancellation token.</param>
@@ -86,14 +86,14 @@ public interface IApprovalQueueStore
     /// return, after <paramref name="after"/>, at most <paramref name="take"/>.
     /// </summary>
     /// <remarks>
-    /// There is deliberately no separate port: the same "sheet × period" pair from <c>wf.ApprovalState</c>, the same projects
-    /// (<see cref="ListProjectsAsync"/> — an archived project is not served again) and the same keyset. Whose task it is and whether
-    /// the sheet is visible is decided by the handler (<c>ListMyReturnedSheetsHandler</c>); the store only narrows the candidates.
+    /// Окремого порту немає навмисно: та сама пара «аркуш × період» з <c>wf.ApprovalState</c>, ті самі проєкти
+    /// (<see cref="ListProjectsAsync"/> — архівний проєкт повторно не подається) і той самий keyset. Чия це задача й чи
+    /// видно аркуш — вирішує обробник (<c>ListMyReturnedSheetsHandler</c>), сховище лише звужує кандидатів.
     /// </remarks>
     /// <param name="userId">Caller (owner = <c>Document.CreatedByUserId</c>, D-443: the owner can be transferred).</param>
     /// <param name="ownedProjectIds">Projects whose documents the caller sees by roles.</param>
     /// <param name="requireIncludedSheet">
-    /// The sheet must be part of the document (<c>IsIncluded</c>) — for a reader with restrictions below the project, as in the queue.
+    /// Аркуш має бути у складі документа (<c>IsIncluded</c>) — для читача з обмеженнями нижче проєкту, як у черзі.
     /// </param>
     /// <param name="after">Cursor (exclusive); <c>null</c> = from the start.</param>
     /// <param name="take">Page size.</param>
@@ -109,22 +109,22 @@ public interface IApprovalQueueStore
         CancellationToken ct);
 
     /// <summary>
-    /// ✎ B74 P3 (D-576): template version of a document of another (non-primary) project template for the period —
-    /// <c>doc.fn_TemplateVersionOf</c>; the queue takes the snapshot and route of this version, not of the primary template's version.
+    /// ✎ B74 P3 (D-576): версія шаблону документа іншого (не основного) шаблону проєкту за період —
+    /// <c>doc.fn_TemplateVersionOf</c>; черга бере знімок і маршрут цієї версії, а не версії основного шаблону.
     /// </summary>
     public Task<int?> TemplateVersionOfAsync(int projectId, int templateId, int periodKey, CancellationToken ct)
         => throw new NotSupportedException("Версія пари проєкт × шаблон (B74) не реалізована цим сховищем.");
 }
 
-/// <summary>Project for the queue.</summary>
-/// <param name="ProjectId">Project.</param>
-/// <param name="ProjectCode">Project code.</param>
-/// <param name="TemplateVersionId">Project template version.</param>
-/// <param name="TemplateCode">Template code.</param>
-/// <param name="Status">Project status.</param>
-/// <param name="IsArchiving">Archiving in progress.</param>
-/// <param name="MultiVersion">RPT-STABLE B2: part of the project's periods is on another template version (version scale).</param>
-/// <param name="PrimaryTemplateId">✎ B74 P3 (D-576): primary template of the project (template of <paramref name="TemplateVersionId"/>).</param>
+/// <summary>Проєкт для черги.</summary>
+/// <param name="ProjectId">Проєкт.</param>
+/// <param name="ProjectCode">Код проєкту.</param>
+/// <param name="TemplateVersionId">Версія шаблону проєкту.</param>
+/// <param name="TemplateCode">Код шаблону.</param>
+/// <param name="Status">Статус проєкту.</param>
+/// <param name="IsArchiving">Іде архівація.</param>
+/// <param name="MultiVersion">RPT-STABLE B2: частина періодів проєкту на іншій версії шаблону (шкала версій).</param>
+/// <param name="PrimaryTemplateId">✎ B74 P3 (D-576): основний шаблон проєкту (шаблон <paramref name="TemplateVersionId"/>).</param>
 public sealed record ApprovalQueueProject(
     int ProjectId, string ProjectCode, int TemplateVersionId, string TemplateCode, ProjectStatus Status, bool IsArchiving,
     bool MultiVersion = false, int? PrimaryTemplateId = null);
@@ -135,24 +135,24 @@ public sealed record ApprovalQueueProject(
 public sealed record ApprovalQueueRoutes(
     IReadOnlyList<ApprovalRoute> Routes, IReadOnlyDictionary<int, string> RoleCodes)
 {
-    /// <summary>✎ B155: template of the version — for the template's routes (only versions referenced by projects and documents).</summary>
+    /// <summary>✎ B155: шаблон версії — для маршрутів шаблону (лише версії, на які посилаються проєкти й документи).</summary>
     public IReadOnlyDictionary<int, int> VersionTemplates { get; init; } = new Dictionary<int, int>();
 
     /// <summary>✎ B155: built-in general role <c>Approver</c>; <c>null</c> = absent.</summary>
     public int? GeneralApproverRoleId { get; init; }
 }
 
-/// <summary>Submitted "sheet × period" pair of a document.</summary>
-/// <param name="StateId">State key (order tie-breaker).</param>
-/// <param name="DocumentId">Document.</param>
-/// <param name="ProjectId">Project.</param>
-/// <param name="DocumentKey">Document business key.</param>
-/// <param name="SheetDefId">Sheet.</param>
-/// <param name="PeriodKey">Period.</param>
-/// <param name="SubmittedAt">Submission moment (UTC); order and cursor.</param>
-/// <param name="SubmittedByUserId">Who submitted.</param>
-/// <param name="SubmittedByDisplayName">Name of the submitter; <c>null</c> = no user.</param>
-/// <param name="CurrentStepId">Stored route step.</param>
+/// <summary>Подана пара «аркуш × період» документа.</summary>
+/// <param name="StateId">Ключ стану (тай-брейк порядку).</param>
+/// <param name="DocumentId">Документ.</param>
+/// <param name="ProjectId">Проєкт.</param>
+/// <param name="DocumentKey">Бізнес-ключ документа.</param>
+/// <param name="SheetDefId">Аркуш.</param>
+/// <param name="PeriodKey">Період.</param>
+/// <param name="SubmittedAt">Момент подання (UTC); порядок і курсор.</param>
+/// <param name="SubmittedByUserId">Хто подав.</param>
+/// <param name="SubmittedByDisplayName">Ім'я того, хто подав; <c>null</c> — користувача немає.</param>
+/// <param name="CurrentStepId">Збережений крок маршруту.</param>
 public sealed record ApprovalQueueCandidate(
     long StateId,
     long DocumentId,
@@ -168,12 +168,12 @@ public sealed record ApprovalQueueCandidate(
     /// <summary>Sheet copy (RS); <c>null</c> = original.</summary>
     public long? SheetCopyId { get; init; }
 
-    /// <summary>✎ B74 P3 (D-576): document template (<c>Document.TemplateId</c>); <c>null</c> = the project's primary template.</summary>
+    /// <summary>✎ B74 P3 (D-576): шаблон документа (<c>Document.TemplateId</c>); <c>null</c> — основний шаблон проєкту.</summary>
     public int? DocumentTemplateId { get; init; }
 
     /// <summary>
-    /// ✎ P-1129-ACCESS (3a): document owner (<c>Document.CreatedByUserId</c>); <c>null</c> = unknown (in owner
-    /// mode — closed).
+    /// ✎ P-1129-ACCESS (3a): власник документа (<c>Document.CreatedByUserId</c>); <c>null</c> — невідомий (у режимі
+    /// власника — закрито).
     /// </summary>
     public int? DocumentOwnerUserId { get; init; }
 
@@ -181,28 +181,28 @@ public sealed record ApprovalQueueCandidate(
     public Ecr.Domain.ValueObjects.LocalizedText? DocumentNameL10n { get; init; }
 }
 
-/// <summary>✎ P-1129-ACCESS (3a): the user's own documents in owner-mode projects (without ViewAll).</summary>
-/// <param name="UserId">Owner (<c>Document.CreatedByUserId</c>).</param>
-/// <param name="ProjectIds">"Own documents only" projects.</param>
+/// <summary>✎ P-1129-ACCESS (3a): власні документи користувача в проєктах режиму власника (без ViewAll).</summary>
+/// <param name="UserId">Власник (<c>Document.CreatedByUserId</c>).</param>
+/// <param name="ProjectIds">Проєкти «лише власні документи».</param>
 public sealed record OwnedDocumentsScope(int UserId, IReadOnlyCollection<int> ProjectIds);
 
-/// <summary>Position in the queue order: submission moment (UTC ticks) and state key.</summary>
-/// <param name="SubmittedAtTicks">Ticks of the submission moment.</param>
-/// <param name="StateId">State key.</param>
+/// <summary>Позиція в порядку черги: момент подання (тики UTC) і ключ стану.</summary>
+/// <param name="SubmittedAtTicks">Тики моменту подання.</param>
+/// <param name="StateId">Ключ стану.</param>
 public sealed record ApprovalQueueCursor(long SubmittedAtTicks, long StateId);
 
-/// <summary>Rejected "sheet × period" pair of a document.</summary>
-/// <param name="StateId">State key (order tie-breaker).</param>
-/// <param name="DocumentId">Document.</param>
-/// <param name="ProjectId">Project.</param>
-/// <param name="DocumentKey">Document business key.</param>
-/// <param name="DocumentNameL10n">Document name; <c>null</c> = not set.</param>
-/// <param name="OwnerUserId">Document owner.</param>
-/// <param name="SheetDefId">Sheet.</param>
-/// <param name="PeriodKey">Period.</param>
-/// <param name="ReturnedAt">When returned (UTC); order and cursor.</param>
-/// <param name="ReturnedByDisplayName">Who returned it; <c>null</c> = no user.</param>
-/// <param name="Reason">Reason for the return.</param>
+/// <summary>Відхилена пара «аркуш × період» документа.</summary>
+/// <param name="StateId">Ключ стану (тай-брейк порядку).</param>
+/// <param name="DocumentId">Документ.</param>
+/// <param name="ProjectId">Проєкт.</param>
+/// <param name="DocumentKey">Бізнес-ключ документа.</param>
+/// <param name="DocumentNameL10n">Назва документа; <c>null</c> — не задана.</param>
+/// <param name="OwnerUserId">Власник документа.</param>
+/// <param name="SheetDefId">Аркуш.</param>
+/// <param name="PeriodKey">Період.</param>
+/// <param name="ReturnedAt">Коли повернуто (UTC); порядок і курсор.</param>
+/// <param name="ReturnedByDisplayName">Хто повернув; <c>null</c> — користувача немає.</param>
+/// <param name="Reason">Причина повернення.</param>
 public sealed record ReturnedSheetCandidate(
     long StateId,
     long DocumentId,
@@ -216,10 +216,10 @@ public sealed record ReturnedSheetCandidate(
     string? ReturnedByDisplayName,
     string Reason)
 {
-    /// <summary>Last submitter of the sheet for the period (<c>ApprovalState.SubmittedByUserId</c>; set only by submission).</summary>
+    /// <summary>Останній подавач аркуша за період (<c>ApprovalState.SubmittedByUserId</c>; ставить лише подання).</summary>
     public int? SubmittedByUserId { get; init; }
 
-    /// <summary>Who returned it; <c>null</c> = unknown.</summary>
+    /// <summary>Хто повернув; <c>null</c> — невідомо.</summary>
     public int? ReturnedByUserId { get; init; }
 
     /// <summary>Kind of return.</summary>
@@ -228,7 +228,7 @@ public sealed record ReturnedSheetCandidate(
     /// <summary>Sheet copy (RS); <c>null</c> = original.</summary>
     public long? SheetCopyId { get; init; }
 
-    /// <summary>✎ B74 P3 (D-576): document template (<c>Document.TemplateId</c>); <c>null</c> = the project's primary template.</summary>
+    /// <summary>✎ B74 P3 (D-576): шаблон документа (<c>Document.TemplateId</c>); <c>null</c> — основний шаблон проєкту.</summary>
     public int? DocumentTemplateId { get; init; }
 }
 
@@ -238,7 +238,7 @@ public enum ReturnKind
     /// <summary>Rejection by the approver (<c>Rejected</c>).</summary>
     Rejected = 1,
 
-    /// <summary>Return to work with the <c>Document.Reopen</c> permission (<c>Draft</c>, last event is <c>Reopen</c>).</summary>
+    /// <summary>Повернення в роботу правом <c>Document.Reopen</c> (<c>Draft</c>, остання подія — <c>Reopen</c>).</summary>
     Reopened = 2,
 }
 
