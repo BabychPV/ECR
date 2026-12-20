@@ -13,43 +13,43 @@ import { CredentialsStateBadge } from './CredentialsStateBadge';
 import { DataSourcesQueryKey } from './dataSourcesKey';
 
 /**
- * Сторінка з'єднання — окремим чанком (`D-132`; її показує `SourcesPage` за `?panel=<code>`). Вантажиться заздалегідь,
- * щойно приїхав перелік (див. `useEffect` нижче): перший клік відкриває її без очікування мережі.
+ * The connection page — as a separate chunk (`D-132`; shown by `SourcesPage` at `?panel=<code>`). Loads in advance,
+ * as soon as the list arrived (see `useEffect` below): the first click opens it without waiting for the network.
  */
 export const loadDataSourcePage = () => import('./DataSourcePage');
 
 /**
- * Перелік З'ЄДНАНЬ (джерел даних, `ФВ-14.3`) на екрані `/admin/sources`
- * (директива №15 §3 `UI-09`).
+ * The list of CONNECTIONS (data sources, `ФВ-14.3`) on the `/admin/sources` screen
+ * (directive №15 §3 `UI-09`).
  *
- * ⛔ Не плутати з таблицею над ним: там СУТНОСТІ збору (`/api/v1/sources`),
- * тобто що саме збирається; тут — звідки й через що. Одна сутність належить
- * одному з'єднанню, тож лічильник `sourceEntities` — міст між двома таблицями.
+ * ⛔ Do not confuse with the table above it: that one has collection ENTITIES (`/api/v1/sources`),
+ * i.e. what exactly is collected; this one — from where and through what. An entity belongs to
+ * one connection, so the `sourceEntities` counter is the bridge between the two tables.
  *
- * ⚠ Подробиці рядка — на сторінці з'єднання за `?panel=<code>` (`useUrlState('panel')`), а не в
- * локальному стані: посилання на з'єднання можна надіслати колезі.
+ * ⚠ Row details — on the connection page at `?panel=<code>` (`useUrlState('panel')`), not in
+ * local state: a link to a connection can be sent to a colleague.
  */
 export function DataSourcesTable(): JSX.Element {
   const session = useSession();
-  // ⚠ `?panel=` — через `useUrlState`, а не `useDetailPanel` з `DetailDrawer`: той тягнув Mantine `Drawer` у
-  // маршрут. Ключ той самий — `panel`; сторінку з'єднання за ним показує `SourcesPage`.
+  // ⚠ `?panel=` — via `useUrlState`, not `useDetailPanel` from `DetailDrawer`: that pulled the Mantine `Drawer` into
+  // the route. The key is the same — `panel`; the connection page for it is shown by `SourcesPage`.
   const [panel, setPanel] = useUrlState('panel');
   const [creating, setCreating] = useState(false);
 
-  // ⛔ `Integration.Manage`: без нього кнопок правки НЕМАЄ, а не вимкнені —
-  // сервер відповів би `403` на кожну.
+  // ⛔ `Integration.Manage`: without it the edit buttons are ABSENT, not disabled —
+  // the server would answer `403` to each.
   //
-  // ⛔ L9-18: під симуляцією «очима користувача» сервер відхиляє КОЖЕН не-GET
-  // (`ECR-SIM-0403`), а `can()` бачить права ЦІЛІ. Тож перегляд (вкладки
-  // сутностей і подій, що читаються з тим самим правом) лишається за `canView`,
-  // а керування — лише поза симуляцією. Те саме правило, що `SheetActions.tsx`.
+  // ⛔ L9-18: under simulation "through the user's eyes" the server rejects EVERY non-GET
+  // (`ECR-SIM-0403`), and `can()` sees the rights of the TARGET. So viewing (the tabs
+  // of entities and events, read with the same right) stays under `canView`,
+  // and management — only outside simulation. The same rule as `SheetActions.tsx`.
   const canView = can(session.data, 'Integration.Manage');
   const simulated = session.data?.isSimulation === true;
   const canManage = canView && !simulated;
 
   const sources = useQuery({ queryKey: DataSourcesQueryKey, queryFn: listDataSources });
 
-  // Чанк сторінки з'єднання — заздалегідь, щойно є перелік: перший клік відкриває її без очікування мережі.
+  // The connection page chunk — in advance, as soon as there is a list: the first click opens it without waiting for the network.
   const listed = sources.data !== undefined;
   useEffect(() => {
     if (listed) void loadDataSourcePage();
@@ -66,7 +66,7 @@ export function DataSourcesTable(): JSX.Element {
           {t('sources.connections')}
         </Title>
 
-        {/* ⚠ Єдина primary-кнопка в `main`: «Collect» у рядках — `default`. */}
+        {/* ⚠ The only primary button in `main`: "Collect" in rows is `default`. */}
         {canManage && (
           <Button onClick={() => setCreating(true)} data-new-connection="">
             {t('sources.newConnection')}
@@ -91,12 +91,12 @@ export function DataSourcesTable(): JSX.Element {
               <TwoLine
                 primary={
                   /*
-                   * ⛔ Кнопка, а не лише клац по `<tr>`: рядок таблиці не
-                   * фокусується, тож без неї шухляда з клавіатури недосяжна.
+                   * ⛔ A button, not only a click on `<tr>`: a table row is not
+                   * focusable, so without it the drawer is unreachable from the keyboard.
                    *
-                   * ⚠ `stopPropagation` — не косметика: інакше той самий клац
-                   * дійшов би до `onRowClick`, і два синхронні записи
-                   * `?panel=` поспіль губляться ОБИДВА (`useUrlState.ts`).
+                   * ⚠ `stopPropagation` is not cosmetic: otherwise the same click
+                   * would reach `onRowClick`, and two synchronous writes of
+                   * `?panel=` in a row both get lost (`useUrlState.ts`).
                    */
                   <Anchor
                     component="button"
@@ -139,8 +139,8 @@ export function DataSourcesTable(): JSX.Element {
                 </Group>
               ),
           },
-          // Лічильники — числа за своєю природою, тож форматування розрядів
-          // `DataTable` тут доречне.
+          // Counters are numbers by nature, so digit grouping
+          // of `DataTable` is appropriate here.
           { key: 'sourceEntities', label: t('sources.entities'), num: true },
           { key: 'collectionSchedules', label: t('sources.schedules'), num: true },
         ]}
@@ -150,8 +150,8 @@ export function DataSourcesTable(): JSX.Element {
         error={sources.error}
         onRetry={() => void sources.refetch()}
         emptyTitle={t('sources.connectionsEmpty')}
-        // ⚠ Що робити й де прочитати (`docs/admin/admin-guide.md`, п. 5) — одним
-        // рядком із поясненням: тестувальник без PI бачить причину, а не порожнечу.
+        // ⚠ What to do and where to read (`docs/admin/admin-guide.md`, item 5) — in one
+        // line with the explanation: a tester without PI sees the reason, not emptiness.
         emptyHint={`${t('sources.connectionsEmptyHint')} ${t('sources.notConfiguredHint')}`}
         onRowClick={open}
         selectedKey={panel ?? undefined}

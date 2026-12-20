@@ -1,19 +1,19 @@
 import type { SourceEntityStatus } from '@/api/types';
 import type { CatalogKind } from '@/features/mapping/piafCatalogApi';
 
-/** Те, що потрібно від рядка сутності, щоб назвати її вид і підпис. */
+/** What is needed from an entity row to name its kind and label. */
 type EntityLike = Pick<SourceEntityStatus, 'code' | 'displayName' | 'entityPath' | 'transport'> & {
   readonly kind?: SourceEntityStatus['kind'] | undefined;
 };
 
 /**
- * Вид збереженої сутності збору (PI-FLOW-A, `D-597`).
+ * Kind of a stored collection entity (PI-FLOW-A, `D-597`).
  *
- * ✎ ui2: вид читається з API (`kind`, колонка `ext.SourceEntity.Kind`); `Unclassified` — власний бейдж (старі сутності
- * з порожнім шляхом не підписуються вигаданим видом). Виведення з форми коду/шляху — лише запасне, коли `kind` не
- * прийшов (старий сервер). Його правила — ті самі, якими каталог PI SQL Client заводить позиції:
- * `елемент|атрибут` — атрибут; PI SQL Client без шляху — шаблон подій (каталог не дає йому шляху);
- * решта — елемент. Невідоме — `null`, бейджа немає (краще без підпису, ніж із вигаданим).
+ * ✎ ui2: the kind is read from the API (`kind`, column `ext.SourceEntity.Kind`); `Unclassified` — its own badge (old entities
+ * with an empty path are not labelled with an invented kind). Deriving from the code/path form is only a fallback, when `kind` did not
+ * arrive (an old server). Its rules are the same ones by which the PI SQL Client catalog creates items:
+ * `element|attribute` — an attribute; PI SQL Client without a path — an event template (the catalog gives it no path);
+ * the rest — an element. Unknown — `null`, no badge (better without a label than with an invented one).
  */
 export function sourceEntityKind(entity: EntityLike): CatalogKind | null {
   if (entity.kind !== undefined && entity.kind !== null) return entity.kind;
@@ -27,11 +27,11 @@ export function sourceEntityKind(entity: EntityLike): CatalogKind | null {
 }
 
 /**
- * Підпис сутності з власником (Q2 людини: «атрибут не має ходити сам»).
+ * Entity label with the owner (human Q2: "an attribute must not walk alone").
  *
- * ⛔ Колега людини 09.12: у вкладці Entities було «Name_En / 0001» — не видно, що `0001` — елемент, а `Name_En` —
- * його атрибут. Підпис з каталогу PI-FLOW-A вже несе ланцюг `шаблон › елемент › атрибут`; для сутностей, заведених
- * раніше (підпис = ім'я атрибута), ланцюг складається з коду `елемент|атрибут`.
+ * ⛔ Human's colleague 09.12: in the Entities tab there was "Name_En / 0001" — it is not visible that `0001` is an element and `Name_En` is
+ * its attribute. The PI-FLOW-A catalog label already carries the chain `template › element › attribute`; for entities created
+ * earlier (label = the attribute name), the chain is composed from the code `element|attribute`.
  */
 export function sourceEntityLabel(entity: EntityLike): string {
   const name = entity.displayName ?? '';

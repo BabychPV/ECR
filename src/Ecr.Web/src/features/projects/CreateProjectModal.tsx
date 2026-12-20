@@ -17,26 +17,26 @@ import { StillNeeded } from '@/shared/ui/StillNeeded';
 import { truncatedOption } from '@/shared/ui/truncatedOption';
 import { t } from '@/shared/i18n';
 
-/** Види періоду; значення збігаються з `PeriodKind` домену. */
+/** Period kinds; values match the domain `PeriodKind`. */
 const PeriodKinds = ['Monthly', 'Quarterly', 'Yearly', 'Custom'];
 
-// ⚠ `timeZones` живе в `./timeZones` (D-132): `PeriodsPage` бере його
-// статично, а сам діалог — лише лінивим чанком; ре-експорт лишає старий шлях.
+// ⚠ `timeZones` lives in `./timeZones` (D-132): `PeriodsPage` takes it
+// statically, while the dialog itself is only a lazy chunk; the re-export keeps the old path.
 export { timeZones } from './timeZones';
 import { timeZones } from './timeZones';
 
 /**
- * Тіло запиту на створення проєкту.
+ * Request body for creating a project.
  *
- * ⛔ Винесене з компонента ОКРЕМОЮ функцією навмисно. Дефект `A7-56` жив
- * саме тут: у тілі не було ані `templateVersionId`, ані `periodPolicyId`, і
- * сервер відхиляв кожну спробу (`ECR-TMPL-0404`). Перевірити це рендером
- * Mantine у jsdom можна, але один такий тест іде понад дві хвилини — тобто
- * його вимкнуть. Чиста функція перевіряється за мілісекунди й пильнує рівно
- * те, що ламалося: **склад тіла**.
+ * ⛔ Deliberately extracted from the component as a SEPARATE function. Defect `A7-56` lived
+ * right here: the body had neither `templateVersionId` nor `periodPolicyId`, and
+ * the server rejected every attempt (`ECR-TMPL-0404`). This can be checked by rendering
+ * Mantine in jsdom, but one such test runs over two minutes, so
+ * it would get disabled. A pure function is checked in milliseconds and guards exactly
+ * what broke: **the body composition**.
  *
- * ⚠ Числа перетворюються ТУТ. `Select` віддає рядок, а сервер чекає `int`:
- * `"42"` у полі `templateVersionId` дало б `400` ще до обробника.
+ * ⚠ Numbers are converted HERE. `Select` yields a string, but the server expects an `int`:
+ * `"42"` in the `templateVersionId` field would give `400` before the handler.
  */
 export function createProjectBody(form: {
   code: string;
@@ -46,43 +46,43 @@ export function createProjectBody(form: {
   versionId: string | null;
   policyId: string | null;
   customPeriodCount?: number | null;
-  /** ✎ B74 P4 (D-576): версії ДОДАТКОВИХ шаблонів проєкту «рік · об'єкт»; основний — `versionId`. */
+  /** ✎ B74 P4 (D-576): versions of the project's ADDITIONAL templates for a "year · object" project; the primary one is `versionId`. */
   extraVersionIds?: readonly string[] | undefined;
 }): CreateProjectRequest {
-  // ⚠ Основна версія серед додаткових — повтор шаблону (`422 duplicateTemplate`); відкидається тут.
+  // ⚠ The primary version among the additional ones is a template repeat (`422 duplicateTemplate`); it is dropped here.
   const extras = (form.extraVersionIds ?? []).filter((id) => id !== form.versionId);
 
   return {
-    // ✎ B74 P4: кілька шаблонів — `templateVersionIds`, ПЕРША — основна (та сама, що й `templateVersionId`); без
-    // додаткових поле не надсилається зовсім — тіло одношаблонного проєкту не змінюється.
+    // ✎ B74 P4: several templates — `templateVersionIds`, the FIRST is the primary (the same as `templateVersionId`); without
+    // additional ones the field is not sent at all — the body of a single-template project does not change.
     ...(extras.length > 0 ? { templateVersionIds: [Number(form.versionId), ...extras.map(Number)] } : {}),
     code: form.code.trim(),
     nameL10n: form.name,
     periodKind: form.periodKind,
 
-    // ⚠ Часовий пояс — ПРОЄКТУ, а не сервера і не браузера: межі періоду
-    // рахуються в ньому (`D-6`). Сервер у Європі не має вирішувати, коли
-    // закінчився місяць на місці видобутку — і браузер конфігуратора теж.
+    // ⚠ The time zone belongs to the PROJECT, not the server or the browser: period boundaries
+    // are computed in it (`D-6`). A server in Europe must not decide when
+    // a month ended at the production site — and neither must the configurator's browser.
     timeZoneId: form.timeZoneId,
     templateVersionId: Number(form.versionId),
     periodPolicyId: Number(form.policyId),
-    // ✎ no-hardcode PR6: «не джерело даних» (проєкт золотих тестів) ставить лише збирач HSE400; з екрана — звичайний проєкт.
+    // ✎ no-hardcode PR6: "not a data source" (golden-test project) is set only by the HSE400 builder; from the screen — an ordinary project.
     excludeFromSources: false,
 
-    // ⛔ T6/#36: надсилається лише для `Custom` — для решти періодичностей
-    // кількість визначає сам вид, і поле лишається `null`, а не нулем чи
-    // старим значенням із попереднього вибору `Custom` у тій самій формі.
+    // ⛔ T6/#36: sent only for `Custom` — for the other periodicities
+    // the kind itself determines the count, and the field stays `null`, not zero or
+    // the stale value from an earlier `Custom` choice in the same form.
     customPeriodCount: form.periodKind === 'Custom' ? (form.customPeriodCount ?? null) : null,
   };
 }
 
 /**
- * Версія шаблону за замовчуванням — остання ОПУБЛІКОВАНА (`ФВ-1.2`).
+ * Default template version — the latest PUBLISHED one (`ФВ-1.2`).
  *
- * ⚠ Це лише початкове значення форми: проєкт фіксує версію, слідування за
- * новими версіями немає, перенос — явним migrate-version. «Остання» — за
- * `publishedAt` (за рівності чи відсутності дати — більший `id`); непубліковані
- * ігноруються. Порожній перелік → `null`.
+ * ⚠ This is only the initial form value: the project pins a version, there is no following of
+ * new versions, migration is an explicit migrate-version. "Latest" is by
+ * `publishedAt` (on a tie or missing date — the larger `id`); unpublished ones
+ * are ignored. An empty list → `null`.
  */
 export function latestPublishedVersionId(
   versions: ReadonlyArray<{ id: number; status: string; publishedAt: string | null }>,
@@ -99,7 +99,7 @@ export function latestPublishedVersionId(
   return best === null ? null : String(best.id);
 }
 
-/** Опублікована версія шаблону як пункт вибору — з шаблоном, якому вона належить. */
+/** A published template version as a choice item — with the template it belongs to. */
 export interface TemplateVersionOption {
   readonly value: string;
   readonly label: string;
@@ -107,11 +107,11 @@ export interface TemplateVersionOption {
 }
 
 /**
- * ✎ B74 P4 (D-576): що пропонувати в «Project templates» (додаткові шаблони) і що з уже обраного лишається чинним.
+ * ✎ B74 P4 (D-576): what to offer in "Project templates" (additional templates) and what of the already chosen remains valid.
  *
- * ⛔ Кожен шаблон у проєкті — ОДИН раз (`422 ECR-TMPL-0422 duplicateTemplate`): шаблон основної версії не
- * пропонується, а з версій уже обраного додаткового шаблону лишається лише обрана. Обраний додатковий, чий шаблон
- * став основним, випадає з `chosen` — інакше форма надіслала б запит, який гарантовано відмовлять.
+ * ⛔ Each template in a project appears ONCE (`422 ECR-TMPL-0422 duplicateTemplate`): the primary version's template is not
+ * offered, and of the versions of an already chosen additional template only the chosen one remains. A chosen additional one whose template
+ * became the primary drops out of `chosen` — otherwise the form would send a request that is guaranteed to be rejected.
  */
 export function extraTemplateChoices(
   options: readonly TemplateVersionOption[],
@@ -139,10 +139,10 @@ export function extraTemplateChoices(
   return { available, chosen };
 }
 
-/** Поле форми створення проєкту, якого може бракувати для надсилання. */
+/** A create-project form field that may be missing for submission. */
 type MissingProjectField = 'code' | 'name' | 'timeZone' | 'version' | 'policy' | 'customPeriodCount';
 
-/** Ключ напису для кожного бракуючого поля — той самий, що й у `label` полів нижче. */
+/** Label key for each missing field — the same as in the `label` of the fields below. */
 export const ProjectFieldLabelKey: Record<MissingProjectField, string> = {
   code: 'periods.code',
   name: 'periods.name',
@@ -153,22 +153,22 @@ export const ProjectFieldLabelKey: Record<MissingProjectField, string> = {
 };
 
 /**
- * Чого формі бракує, щоб її можна було надіслати.
+ * What the form still lacks before it can be submitted.
  *
- * ⛔ Винесене ОКРЕМОЮ чистою функцією з тієї ж причини, що й
- * {@link createProjectBody} (`D1-12`): рендер Mantine у jsdom для цієї форми
- * йде понад дві хвилини, тобто такий тест вимкнули б. Перевіряти ж тут є що —
- * пояс став обов'язковим, і саме забутий пункт у цьому переліку дозволив би
- * надіслати форму без нього.
+ * ⛔ Extracted as a SEPARATE pure function for the same reason as
+ * {@link createProjectBody} (`D1-12`): rendering Mantine in jsdom for this form
+ * takes over two minutes, so such a test would be disabled. And there is something to check here —
+ * the zone became required, and precisely a forgotten item in this list would allow
+ * submitting the form without it.
  *
- * ⚠ `timeZoneId === null` означає «не обрано». Порожній рядок сюди не
- * потрапляє: `Select` віддає або значення зі списку, або `null`.
+ * ⚠ `timeZoneId === null` means "not chosen". An empty string does not get here:
+ * `Select` yields either a value from the list or `null`.
  *
- * ⛔ Q-298: раніше існував лише `boolean` (`createProjectIncomplete` нижче) —
- * кнопка ставала `disabled` без жодного пояснення, ЯКЕ саме поле ще
- * порожнє. Перелік бракуючих полів рахується тут же, чистою функцією, без
- * рендеру Mantine в jsdom — той самий підхід, яким варто було б колись
- * замінити й голий `disabled={...}` у `CreateDocumentModal.tsx`.
+ * ⛔ Q-298: previously there was only a `boolean` (`createProjectIncomplete` below) —
+ * the button became `disabled` with no explanation of WHICH field is still
+ * empty. The list of missing fields is computed here too, as a pure function, without
+ * Mantine rendering in jsdom — the same approach that should one day also
+ * replace the bare `disabled={...}` in `CreateDocumentModal.tsx`.
  */
 export function createProjectMissingFields(form: {
   code: string;
@@ -187,9 +187,9 @@ export function createProjectMissingFields(form: {
   if (form.versionId === null) missing.push('version');
   if (form.policyId === null) missing.push('policy');
 
-  // ⛔ T6/#36: `Custom` без кількості надсилає `customPeriodCount: null`,
-  // і сервер відхиляє це як `0` поза межами `1..12` (`ECR-PRD-4224`) —
-  // краще не давати надіслати запит, який гарантовано відмовлять.
+  // ⛔ T6/#36: `Custom` without a count sends `customPeriodCount: null`,
+  // and the server rejects it as `0` outside the `1..12` range (`ECR-PRD-4224`) —
+  // better not to allow submitting a request that is guaranteed to be rejected.
   if (form.periodKind === 'Custom' && !(form.customPeriodCount && form.customPeriodCount > 0)) {
     missing.push('customPeriodCount');
   }
@@ -198,12 +198,12 @@ export function createProjectMissingFields(form: {
 }
 
 /**
- * Чи готова форма до надсилання.
+ * Whether the form is ready to submit.
  *
- * ⚠ Тонка обгортка над {@link createProjectMissingFields}: наявні виклики й
- * тести очікують `boolean`, а компонент додатково показує САМ перелік
- * (`missingFields` нижче) як підказку біля кнопки — дві різні обіцянки з
- * однієї перевірки, а не дублювання логіки.
+ * ⚠ A thin wrapper over {@link createProjectMissingFields}: existing calls and
+ * tests expect a `boolean`, while the component additionally shows the list ITSELF
+ * (`missingFields` below) as a hint by the button — two different promises from
+ * one check, not duplicated logic.
  */
 export function createProjectIncomplete(form: {
   code: string;
@@ -218,19 +218,19 @@ export function createProjectIncomplete(form: {
 }
 
 /**
- * Створення проєкту (`ФВ-1.1`, `D-5`).
+ * Project creation (`ФВ-1.1`, `D-5`).
  *
- * ⛔ Форма винесена зі сторінки не заради стислості. `A7-56`: вона надсилала
- * запит **без версії шаблону і без політики періодів**, а сервер відхиляє
- * створення без них (`ECR-TMPL-0404`, `ECR-PRD-0422`). Тобто перший крок
- * роботи із системою не працював із інтерфейсу жодного разу, а сторож «кожна
- * дія сервера має споживача» був зелений: споживач був, просто ніколи не
- * спрацьовував. Окремий компонент дає цій формі власний тест, який дивиться
- * на **тіло запиту**, а не на те, що форма відкрилася.
+ * ⛔ The form was extracted from the page not for brevity. `A7-56`: it sent
+ * a request **without a template version and without a period policy**, and the server rejects
+ * creation without them (`ECR-TMPL-0404`, `ECR-PRD-0422`). So the first step
+ * of working with the system never worked from the UI, while the guard "every
+ * server action has a consumer" was green: the consumer existed, it just never
+ * fired. A separate component gives this form its own test that looks
+ * at the **request body**, not at whether the form opened.
  *
- * ⚠ Проєкт створюється ЧЕРНЕТКОЮ: періоди лишаються закритими, доки його не
- * активують. Це не зайвий крок — календар будується з рішень, які доти ще
- * можна виправити без сліду в аудиті.
+ * ⚠ A project is created as a DRAFT: periods stay closed until it is
+ * activated. This is not an extra step — the calendar is built from decisions that until then
+ * can still be fixed without a trace in the audit.
  */
 export function CreateProjectModal({
   opened,
@@ -245,31 +245,31 @@ export function CreateProjectModal({
   const [name, setName] = useState<LocalizedValue>({});
   const [periodKind, setPeriodKind] = useState('Monthly');
 
-  // ⛔ Поле починається ПОРОЖНІМ (директива ПК-1 №06 §3 скасувала `D1-09`).
-  // Тут стояв пояс браузера як початкове значення — і це та сама мовчазна
-  // підстановка, тільки на крок пізніше: форму можна було надіслати, жодного
-  // разу не глянувши на поле, і пояс конфігуратора ставав ВІЧНОЮ властивістю
-  // проєкту (`ФВ-1.1a`). Конфігуратор сидить, скажімо, в Києві (+02:00/+03:00),
-  // майданчик — в Атирау (+05:00): кожен період закривався б на 2–3 години
-  // пізніше, ніж чекають на місці, і помітили б це за скаргою «не встиг подати».
+  // ⛔ The field starts EMPTY (directive ПК-1 №06 §3 cancelled `D1-09`).
+  // The browser's zone used to be the initial value here — and that is the same silent
+  // substitution, only one step later: the form could be submitted without ever
+  // looking at the field, and the configurator's zone became an ETERNAL property
+  // of the project (`ФВ-1.1a`). Say the configurator sits in Kyiv (+02:00/+03:00),
+  // the site is in Atyrau (+05:00): every period would close 2–3 hours
+  // later than expected on site, and it would be noticed from the complaint "could not submit in time".
   const [timeZoneId, setTimeZoneId] = useState<string | null>(null);
   const [versionId, setVersionId] = useState<string | null>(null);
   const [policyId, setPolicyId] = useState<string | null>(null);
 
-  // T6/#36: скільки періодів у Custom-проєкті; сенс має лише при
-  // `periodKind === 'Custom'` — для решти вид сам визначає кількість.
+  // T6/#36: how many periods in a Custom project; only meaningful when
+  // `periodKind === 'Custom'` — for the others the kind determines the count.
   const [customPeriodCount, setCustomPeriodCount] = useState<number | null>(null);
 
-  // ⛔ PSS-19c: усі шаблони й усі їхні версії, а не перші 100 мовчки (`templateQueries.ts`).
+  // ⛔ PSS-19c: all templates and all their versions, not the first 100 silently (`templateQueries.ts`).
   const templates = useQuery({ ...templatesListQuery, enabled: opened });
 
-  // ⛔ Q-274: `GET /api/v1/templates/{id}/versions` — курсорний ендпоінт
-  // (Q-225), відповідь `{items, nextCursor, totalCount}`, а не голий масив.
-  // Тут стояв тип `TemplateVersionSummary[]`, тож `.data` при пагінованій
-  // відповіді був ОБ'ЄКТОМ, не `undefined` — `?? []` не рятував, і
-  // `.filter` нижче падав на кожному відкритті цієї форми (`ECR-WEB-8662`).
-  // Тепер — `versionsOfTemplatesQuery`: повний перелік версій кожного шаблону (`templateVersionsQuery`), але
-  // не більше чотирьох запитів одночасно (рецензія L10, L5) — а не по запиту на шаблон в одну мить.
+  // ⛔ Q-274: `GET /api/v1/templates/{id}/versions` is a cursor endpoint
+  // (Q-225), the response is `{items, nextCursor, totalCount}`, not a bare array.
+  // The type used to be `TemplateVersionSummary[]`, so `.data` on a paginated
+  // response was an OBJECT, not `undefined` — `?? []` did not help, and
+  // `.filter` below crashed on every opening of this form (`ECR-WEB-8662`).
+  // Now it is `versionsOfTemplatesQuery`: the full list of versions of each template (`templateVersionsQuery`), but
+  // no more than four requests at once (review L10, L5) — not one request per template at the same moment.
   const queryClient = useQueryClient();
   const templateItems = templates.data?.items ?? [];
   const versionsOfAll = useQuery({
@@ -283,7 +283,7 @@ export function CreateProjectModal({
     enabled: opened,
   });
 
-  /** Опубліковані версії всіх шаблонів, підписані кодом шаблону. */
+  /** Published versions of all templates, labelled with the template code. */
   const publishedVersions: TemplateVersionOption[] = templateItems.flatMap((template, index) =>
     (versionsOfAll.data?.[index]?.items ?? [])
       .filter((version) => version.status === 'Published')
@@ -294,12 +294,12 @@ export function CreateProjectModal({
       })),
   );
 
-  // ✎ B74 P4 (D-576): додаткові шаблони проєкту «рік · об'єкт»; основний — поле версії вище.
+  // ✎ B74 P4 (D-576): additional templates of a "year · object" project; the primary one is the version field above.
   const [extraVersionIds, setExtraVersionIds] = useState<string[]>([]);
   const extras = extraTemplateChoices(publishedVersions, versionId, extraVersionIds);
 
-  // Початкове значення — остання опублікована версія; щойно людина сама
-  // торкнулася поля (чи вже отримала значення), форма його більше не чіпає.
+  // The initial value is the latest published version; as soon as the person
+  // touches the field (or has already received a value), the form no longer touches it.
   const versionTouched = useRef(false);
   const defaultVersionId = latestPublishedVersionId(
     (versionsOfAll.data ?? []).flatMap((page) => page.items),
@@ -313,8 +313,8 @@ export function CreateProjectModal({
       apiFetch<ProjectIdResponse>('/api/v1/projects', {
         method: 'POST',
         body: JSON.stringify(
-          // `timeZoneId` тут уже не `null`: кнопка недоступна, доки пояс не
-          // обрано (`incomplete` нижче).
+          // `timeZoneId` is no longer `null` here: the button is unavailable until the zone
+          // is chosen (`incomplete` below).
           createProjectBody({
             code, name, periodKind, timeZoneId: timeZoneId ?? '', versionId, policyId, customPeriodCount,
             extraVersionIds: extras.chosen,
@@ -330,7 +330,7 @@ export function CreateProjectModal({
       versionTouched.current = false;
       setPolicyId(null);
       setCustomPeriodCount(null);
-      // ⚠ fx-activate-after-clone: грант на новий проєкт — лише з /me (staleTime 30 с).
+      // ⚠ fx-activate-after-clone: the grant on a new project comes only from /me (staleTime 30 s).
       await queryClient.invalidateQueries({ queryKey: MeQueryKey });
       onClose();
       await onCreated(result.projectId);
@@ -338,35 +338,35 @@ export function CreateProjectModal({
     onError: showApiError,
   });
 
-  // ⛔ Пояс у переліку обов'язкових. Без нього форму можна було надіслати
-  // (браузерне значення підставлялося саме), і сервер приймав її — з чужим
-  // поясом, який після відкриття першого періоду вже не змінити (`ФВ-1.1a`).
+  // ⛔ The zone is in the list of required fields. Without it the form could be submitted
+  // (the browser value was substituted by itself), and the server accepted it — with a foreign
+  // zone that cannot be changed after the first period opens (`ФВ-1.1a`).
   //
-  // ⛔ Q-298: раніше тут одразу рахувався `boolean`, і кнопка ставала
-  // `disabled` без жодного пояснення, чого саме бракує (той самий пробіл
-  // UX, що й `CreateDocumentModal.tsx` до свого фіксу). Перелік бракуючих
-  // полів рахується один раз і використовується двічі: для `incomplete` і
-  // для підказки біля кнопки нижче.
+  // ⛔ Q-298: previously a `boolean` was computed here straight away, and the button became
+  // `disabled` with no explanation of what is missing (the same UX
+  // gap as `CreateDocumentModal.tsx` before its fix). The list of missing
+  // fields is computed once and used twice: for `incomplete` and
+  // for the hint by the button below.
   const missingFields = createProjectMissingFields({
     code, name, timeZoneId, versionId, policyId, periodKind, customPeriodCount,
   });
   const incomplete = missingFields.length > 0;
 
   /*
-   * ⛔ Обидва обов'язкові переліки — версія шаблону й політика періодів —
-   * збиралися через `?? []`, тобто при відмові сервера ставали ПОРОЖНІМИ і
-   * мовчали. А підказка нижче (`StillNeeded`) сумлінно перелічувала їх
-   * як «ще не заповнено».
+   * ⛔ Both required lists — template version and period policy —
+   * were collected via `?? []`, so on a server failure they became EMPTY and
+   * stayed silent. And the hint below (`StillNeeded`) dutifully listed them
+   * as "not filled in yet".
    *
-   * ⚠ Наслідок не «людина не зрозуміла»: конфігуратор читає порожній перелік
-   * як «опублікованих версій шаблону ще немає» чи «політик не заведено» — і
-   * йде створювати ЩЕ ОДНУ версію шаблону або ЩЕ ОДНУ політику. Відмова запиту
-   * штовхає його робити зайву, а потім дублюючу конфігурацію, яку хтось
-   * прибиратиме.
+   * ⚠ The consequence is not "the person did not understand": the configurator reads an empty list
+   * as "there are no published template versions yet" or "no policies defined" — and
+   * goes to create ANOTHER template version or ANOTHER policy. The failed request
+   * pushes them to make an extra and then a duplicate configuration that someone
+   * would have to clean up.
    *
-   * ⚠ Версії — один запит `versionsOfAll` (пул по шаблонах); береться ПЕРША
-   * відмова з усіх трьох джерел. Три банери поруч розповідали б про
-   * влаштування клієнта замість того, що сталося.
+   * ⚠ Versions are one `versionsOfAll` request (a pool across templates); the FIRST
+   * failure of all three sources is taken. Three banners side by side would tell
+   * about the client's internals instead of what happened.
    */
   const loadError =
     templates.error ??
@@ -383,21 +383,21 @@ export function CreateProjectModal({
   return (
     <Modal opened={opened} onClose={onClose} title={t('periods.create')}>
       {/*
-       * ⛔ Перед полями, а не після: людина має побачити причину ДО того, як
-       * почне гадати, чому переліки порожні. Решта форми лишається робочою —
-       * код, назву й пояс заповнити можна, а кнопка й так заблокована, бо
-       * обов'язкові поля не обрані.
+       * ⛔ Before the fields, not after: the person must see the reason BEFORE
+       * starting to guess why the lists are empty. The rest of the form stays working —
+       * code, name and zone can be filled in, and the button is blocked anyway, because
+       * the required fields are not chosen.
        */}
       {loadError !== null && <ErrorAlert error={loadError} onRetry={refetchSources} />}
 
       {/*
-       * ⛔ U-13: кожне поле, яке може з'явитися в рядку «Still needed» нижче,
-       * позначене `required` — тобто зірочкою. Раніше її мав лише пояс, а
-       * рядок унизу перелічував п'ять незаповнених: форма казала одне
-       * позначкою і інше текстом. Вид періоду теж позначений, хоч і не може
-       * бути порожнім: він обов'язковий так само, просто має початкове
-       * значення, і поле без зірочки серед позначених читалося б як
-       * необов'язкове.
+       * ⛔ U-13: every field that can appear in the "Still needed" line below
+       * is marked `required` — i.e. with an asterisk. Previously only the zone had it, and
+       * the line below listed five unfilled ones: the form said one thing
+       * with the mark and another with the text. The period kind is marked too, although it cannot
+       * be empty: it is just as required, it simply has an initial
+       * value, and a field without an asterisk among the marked ones would read as
+       * optional.
        */}
       <TextInput
         required
@@ -410,9 +410,9 @@ export function CreateProjectModal({
 
       <LocalizedInput required label={t('periods.name')} value={name} onChange={setName} />
 
-      {/* ⛔ Вид періоду задається при створенні і потім визначає весь
-          календар: у квартальному проєкті `Sequence` іде від 1 до 4, і
-          змінити це згодом означало б переписати ключі всіх даних. */}
+      {/* ⛔ The period kind is set at creation and then determines the whole
+          calendar: in a quarterly project `Sequence` goes from 1 to 4, and
+          changing it later would mean rewriting the keys of all data. */}
       <Select
         mt="sm"
         required
@@ -424,10 +424,10 @@ export function CreateProjectModal({
         allowDeselect={false}
       />
 
-      {/* ⛔ T6/#36: без цього поля `PeriodKind.Custom` був недосяжний через
-          API — домен розумів його, а форма не мала звідки взяти кількість
-          періодів, тож запит завжди йшов би з нею відсутньою. Видиме лише
-          для `Custom`: для решти видів кількість визначає сам вид. */}
+      {/* ⛔ T6/#36: without this field `PeriodKind.Custom` was unreachable through the
+          API — the domain understood it, but the form had nowhere to get the count of
+          periods, so the request would always go with it missing. Visible only
+          for `Custom`: for the other kinds the kind itself determines the count. */}
       {periodKind === 'Custom' && (
         <NumberInput
           mt="sm"
@@ -441,17 +441,17 @@ export function CreateProjectModal({
         />
       )}
 
-      {/* ⛔ Пояс ВИДИМИЙ, ОБОВ'ЯЗКОВИЙ і без початкового значення (директива
-          ПК-1 №06 §3). Спершу він надсилався мовчки з браузера, потім браузер
-          лише підставляв початкове значення — обидва варіанти дозволяли
-          створити проєкт, жодного разу не подивившись на поле. Помилку тут не
-          виправити після відкриття першого періоду (`ФВ-1.1a`). */}
+      {/* ⛔ The zone is VISIBLE, REQUIRED and without an initial value (directive
+          ПК-1 №06 §3). First it was sent silently from the browser, then the browser
+          only supplied the initial value — both variants allowed
+          creating a project without ever looking at the field. The error cannot be
+          fixed after the first period opens (`ФВ-1.1a`). */}
       <Select
         mt="sm"
         required
         searchable
-        // ⚠ Поясів близько шестисот. Без межі список малюється весь: пошук
-        // лишається по ВСЬОМУ переліку, обрізається лише показане.
+        // ⚠ There are about six hundred zones. Without a limit the whole list is drawn: search
+        // stays over the WHOLE list, only what is shown is truncated.
         limit={50}
         label={t('periods.timeZone')}
         description={t('periods.timeZoneHint')}
@@ -460,8 +460,8 @@ export function CreateProjectModal({
         onChange={setTimeZoneId}
       />
 
-      {/* ⚠ Лише ОПУБЛІКОВАНІ версії: чернетка не має ані замороженої
-          структури, ані гарантії, що комірки знайдуть свої описи. */}
+      {/* ⚠ Only PUBLISHED versions: a draft has neither a frozen
+          structure nor a guarantee that cells will find their descriptions. */}
       <Select
         mt="sm"
         required
@@ -475,9 +475,9 @@ export function CreateProjectModal({
         }}
       />
 
-      {/* ✎ B74 P4 (D-576, рішення людини 13.11): проєкт «рік · об'єкт» — документи кількох шаблонів. Основний —
-          поле вище (перший у `templateVersionIds`); тут — решта, по одній версії на шаблон. Необов'язкове: шаблони
-          можна додати й пізніше, у налаштуваннях проєкту. */}
+      {/* ✎ B74 P4 (D-576, human decision 13.11): a "year · object" project — documents of several templates. The primary one is the
+          field above (first in `templateVersionIds`); here — the rest, one version per template. Optional: templates
+          can be added later, in the project settings. */}
       <MultiSelect
         mt="sm"
         searchable
@@ -502,13 +502,13 @@ export function CreateProjectModal({
         onChange={setPolicyId}
       />
 
-      {/* ⛔ Q-298: раніше кнопка була просто `disabled` без жодного
-          пояснення, чого саме бракує: користувач бачив непрацездатну кнопку
-          і мав сам здогадатися, яке поле ще заповнити. `CreateDocumentModal.tsx`
-          має той самий дефект (`disabled={...}` без підказки) — цей фікс
-          його поки не зачіпає, лише документує ту саму форму рішення на
-          майбутнє.
-          ⚠ U-18: рядок тепер спільний (`StillNeeded`) — той самий, що й у
+      {/* ⛔ Q-298: the button used to be just `disabled` without any
+          explanation of what exactly is missing: the user saw a dead button
+          and had to guess which field still needed filling. `CreateDocumentModal.tsx`
+          has the same defect (`disabled={...}` without a hint) — this fix
+          does not touch it yet, only documents the same shape of solution for
+          the future.
+          ⚠ U-18: the line is now shared (`StillNeeded`) — the same as in
           «New registry». */}
       <StillNeeded fields={missingFields.map((field) => t(ProjectFieldLabelKey[field]))} />
 
@@ -520,8 +520,8 @@ export function CreateProjectModal({
           disabled={incomplete}
           loading={create.isPending}
           onClick={() => {
-            // ⛔ B149 (KIT §6.9): `ProjectsPage` тримає діалог змонтованим, закриття форму не скидає — кнопка закритого
-            // `Modal` (~200 мс у DOM) заводила проєкт уже після «Cancel».
+            // ⛔ B149 (KIT §6.9): `ProjectsPage` keeps the dialog mounted, closing does not reset the form — the button of a closed
+            // `Modal` (~200 ms in the DOM) created a project after "Cancel".
             if (!opened || create.isPending) return;
             create.mutate();
           }}

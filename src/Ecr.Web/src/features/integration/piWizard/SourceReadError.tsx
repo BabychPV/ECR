@@ -5,16 +5,16 @@ import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { problemText } from '@/shared/ui/problemText';
 
-/** Сервер відмовив у читанні джерела, бо воно зайняте іншими читаннями (`SourceReadGate`, 503). */
+/** The server refused to read the source because it is busy with other reads (`SourceReadGate`, 503). */
 export function isSourceBusy(error: unknown): boolean {
   return error instanceof EcrApiError && error.problem.status === 503;
 }
 
 /**
- * Помилка читання PI в майстрі (каталог, колонки, перегляд, пробне читання). 503 — це не поломка: джерело зайняте
- * іншими читаннями (на процес і на користувача — стеля), тож людина бачить «зайнято, спробуйте за мить» і кнопку
- * «Повторити». ⛔ Самоповтору немає: запити з `retry: false`, повтор — лише кнопкою (інакше черга лише росте).
- * Решта помилок — звичайний `ErrorAlert`.
+ * PI read error in the wizard (catalog, columns, preview, probe read). 503 is not a breakage: the source is busy
+ * with other reads (per process and per user — a ceiling), so the person sees "busy, try in a moment" and a button
+ * "Retry". ⛔ No self-retry: requests are `retry: false`, retry only by the button (otherwise the queue only grows).
+ * The other errors — an ordinary `ErrorAlert`.
  */
 export function SourceReadError({ error, onRetry }: { readonly error: unknown; readonly onRetry: () => void }): JSX.Element | null {
   if (!isSourceBusy(error)) return <ErrorAlert error={error} onRetry={onRetry} />;

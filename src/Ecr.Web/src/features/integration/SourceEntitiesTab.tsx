@@ -29,18 +29,18 @@ import { LazyPiSourceWizard, supportsPiWizard } from './piWizard/LazyPiSourceWiz
 import { SourceDeleteDialog } from './SourceDeleteDialog';
 import type { SourceDeletionKind } from './sourceDeletionApi';
 
-/** Значення «не прив'язана» у виборі довідника: `Select` не приймає `null` як опцію. */
+/** The "not bound" value in the reference choice: `Select` does not accept `null` as an option. */
 const Unbound = '';
 
-/** Службові колонки таблиці сутностей не переносяться: на 1366 «by PI ID» і кнопка «Change» ламались у два рядки. */
+/** Service columns of the entity table do not wrap: at 1366 "by PI ID" and the "Change" button broke into two lines. */
 const NoWrap = { whiteSpace: 'nowrap' } as const;
-/** Ім'я сутності читається повністю: рядок переноситься (і посеред довгого слова без пробілів), а не обрізається. */
+/** The entity name is read in full: the row wraps (even in the middle of a long word without spaces), not truncated. */
 const WrapName = { overflowWrap: 'anywhere', whiteSpace: 'normal', minWidth: 0 } as const;
 
 /**
- * Чинна політика синку сутності (`D-212`) — з рядка `GET /api/v1/sources`:
- * `SourceEntityStatus` несе всі чотири поля обов'язковими, тож форма завжди
- * стартує з того, що лежить у базі, а не з типової.
+ * The entity's effective sync policy (`D-212`) — from a `GET /api/v1/sources` row:
+ * `SourceEntityStatus` carries all four fields as required, so the form always
+ * starts from what is in the database, not from the default.
  */
 function policyOf(row: SourceEntityStatus): RegistrySyncPolicy {
   return {
@@ -52,26 +52,26 @@ function policyOf(row: SourceEntityStatus): RegistrySyncPolicy {
 }
 
 /**
- * Вкладка «Entities» шухляди з'єднання (`ФВ-13.11`, `ФВ-8.11`).
+ * The "Entities" tab of the connection drawer (`ФВ-13.11`, `ФВ-8.11`).
  *
- * ⛔ До неї сутність збору з вебу не заводилась узагалі — лише сідом чи SQL.
- * Тут: перелік сутностей цього з'єднання, кнопка «Додати» з каталогу джерела
- * і прив'язка кожної до довідника, без якої мапінг на поле довідника сервер
- * відхиляє.
+ * ⛔ Before it, a collection entity was not created from the web at all — only by seed or SQL.
+ * Here: the list of this connection's entities, an "Add" button from the source catalog
+ * and binding of each to a reference, without which the server rejects a mapping to a reference
+ * field.
  *
- * ⚠ Сутності — з того самого запиту `['sources']`, що й таблиця та вкладка
- * розкладу; довідники — з `queryKeys.registries.list()`, як у редакторі колонки.
+ * ⚠ Entities come from the same `['sources']` query as the table and the
+ * schedule tab; references — from `queryKeys.registries.list()`, as in the column editor.
  *
- * ✎ PI-FLOW-A (`D-597`, колега людини 09.12, «червоні» параметри): колонки — «Что в PI → Куда в ECR → Состояние»;
- * сутність підписана видом і ланцюгом власників; «Registry» → «Справочник, куда пишем», «Sync policy» →
- * «Если элемент исчез в PI»; кожен заголовок має підказку ⓘ.
+ * ✎ PI-FLOW-A (`D-597`, the person's colleague 09.12, "red" parameters): columns — "What is in PI → Where in ECR → State";
+ * the entity is labelled with the kind and owner chain; "Registry" → "Reference where we write", "Sync policy" →
+ * "If the element disappeared in PI"; every heading has an ⓘ hint.
  */
 export function SourceEntitiesTab({
   source,
   readOnly = false,
 }: {
   readonly source: DataSource;
-  /** L9-18: лише перегляд (симуляція) — без «Додати», прив'язки й політики. */
+  /** L9-18: view only (simulation) — without "Add", binding and policy. */
   readonly readOnly?: boolean;
 }): JSX.Element {
   const queryClient = useQueryClient();
@@ -82,9 +82,9 @@ export function SourceEntitiesTab({
   const session = useSession();
   const [policyFor, setPolicyFor] = useState<number | null>(null);
   const [keyFor, setKeyFor] = useState<number | null>(null);
-  // ✎ integ-source-delete-cascade: видалення сутності (рядок) чи потоку (колонка «Feeds») — діалог наслідків.
+  // ✎ integ-source-delete-cascade: deleting an entity (row) or a stream ("Feeds" column) — a consequences dialog.
   const [deleting, setDeleting] = useState<{ kind: SourceDeletionKind; id: number; name: string } | null>(null);
-  // Потік видаляє лише той, хто ним керує (сервер вимагає ще й Calculation.ManageSourceBinding).
+  // A stream is deleted only by whoever manages it (the server also requires Calculation.ManageSourceBinding).
   const mayDeleteStream = !readOnly && can(session.data, 'Calculation.ManageSourceBinding');
 
   const entities = useQuery({
@@ -97,12 +97,12 @@ export function SourceEntitiesTab({
     queryFn: () => apiFetch<RegistryDefDto[]>('/api/v1/registries'),
   });
 
-  // fx-source-entity-active-toggle: розрахунок, що читає сутність, — у підтвердженні вимкнення; ux-sources-panel: і в колонці
-  // «Feeds» (посилання на картку розрахунку) — тож читається й у перегляді, якщо є право бачити розрахунки.
+  // fx-source-entity-active-toggle: the calculation that reads the entity — in the disable confirmation; ux-sources-panel: and in the
+  // "Feeds" column (a link to the calculation card) — so it is read in view mode too, if the person may see calculations.
   const streams = useStreamsBySourceEntity(!readOnly || can(session.data, 'Calculation.View'));
 
   const bind = useMutation({
-    // ⚠ Відмову показує `ErrorAlert` у рендері — без `handled` сітка додала б тост (L9-01).
+    // ⚠ The refusal is shown by `ErrorAlert` in render — without `handled` the net would add a toast (L9-01).
     meta: { handled: true },
     mutationFn: ({ id, registryDefId }: { id: number; registryDefId: number | null }) =>
       bindSourceEntityRegistry(id, registryDefId),
@@ -142,7 +142,7 @@ export function SourceEntitiesTab({
   return (
     <Stack gap="sm" data-entities-tab={source.code}>
       <Group justify="space-between" wrap="nowrap" align="flex-start">
-        {/* ux-sources-panel: пояснення «не прив'язана» — ОДИН раз тут, а не п'ятьма рядками в кожному рядку таблиці. */}
+        {/* ux-sources-panel: the "not bound" explanation — ONCE here, not five lines in every table row. */}
         <Text size="xs" c="dimmed" maw={760}>
           {t('sources.registryHint')}
           {showUnboundNote(rows.map((row) => row.view)) && (
@@ -167,7 +167,7 @@ export function SourceEntitiesTab({
                 </Button>
               </Hint>
             )}
-            {/* ✎ integ-pi-wizard-6: для PI SQL Client — майстер «Add PI data» (макет 11.12); стара форма лишається для решти. */}
+            {/* ✎ integ-pi-wizard-6: for PI SQL Client — the "Add PI data" wizard (layout 11.12); the old form stays for the rest. */}
             {supportsPiWizard(source.transport) ? (
               <Button onClick={() => setWizard(true)} data-add-pi-data={source.code}>
                 {t('piWizard.addPiData')}
@@ -181,7 +181,7 @@ export function SourceEntitiesTab({
         )}
       </Group>
 
-      {/* ⛔ L10: відмова читання довідників — видно, а вибір вимкнено. */}
+      {/* ⛔ L10: a reference read refusal — visible, and the choice is disabled. */}
       {registries.isError && (
         <ErrorAlert error={registries.error} onRetry={() => void registries.refetch()} />
       )}
@@ -192,7 +192,7 @@ export function SourceEntitiesTab({
           {t('sources.scheduleNoEntities')}
         </Text>
       ) : (
-        // ux-sources-panel: сторінка на всю ширину — один рядок на сутність; прокрутка лише як запасний вихід на вузькому екрані.
+        // ux-sources-panel: a full-width page — one row per entity; scrolling only as a fallback on a narrow screen.
         <Table.ScrollContainer minWidth={960} type="native">
           <Table verticalSpacing={6} data-entities="">
             <Table.Thead>
@@ -242,12 +242,12 @@ export function SourceEntitiesTab({
                   key={view.id}
                   data-entity-row={view.code}
                   data-entity-active={view.isActive ? 'true' : 'false'}
-                  // Зчитувач екрана не бачить сірого як «вимкнено» — у назві рядка слово (як у картці з'єднання).
+                  // A screen reader does not see grey as "disabled" — the row name has a word (as in the connection card).
                   aria-label={view.isActive ? undefined : `${view.label} — ${t('sources.inactive')}`}
                 >
                   <Table.Td>
-                    {/* Один рядок: вид · назва (сторінка сутності: PI → атрибути → куди пишемо → методологія) · код. */}
-                    {/* ✎ fx-b82-ui-meds: імена не обрізаються (тестер b82: «HSE_Thermaloxidizer_Limi…» ×2 не розрізнити) — переносяться, підказка лишається. */}
+                    {/* One row: kind · name (entity page: PI → attributes → where we write → methodology) · code. */}
+                    {/* ✎ fx-b82-ui-meds: names are not truncated (tester b82: "HSE_Thermaloxidizer_Limi…" ×2 cannot be told apart) — they wrap, the hint stays. */}
                     <Group gap="xs" wrap="wrap" miw={0} align="baseline" data-entity-name-group="">
                       {view.kind !== null && (
                         <Hint label={catalogKindHint(view.kind)} focusable>
@@ -277,7 +277,7 @@ export function SourceEntitiesTab({
                     </Group>
                   </Table.Td>
                   <Table.Td style={NoWrap}>
-                    {/* PI-FLOW-C2 (AC-8): атрибут ключа вʼюхи й шаблонів — видно і можна змінити після заведення. */}
+                    {/* PI-FLOW-C2 (AC-8): the key attribute of a view and templates — visible and changeable after creation. */}
                     {view.keyed ? (
                       <Group gap="xs" wrap="nowrap" data-entity-key={view.code}>
                         <Text size="xs" c="dimmed">
@@ -372,13 +372,13 @@ export function SourceEntitiesTab({
                     </Group>
                   </Table.Td>
                   <Table.Td>
-                    {/* Політика — лише для прив'язаної сутності й лише з правом на дані довідника. */}
+                    {/* The policy — only for a bound entity and only with the right to reference data. */}
                     {!readOnly && entity.registryDefId != null && canEditRegistrySyncPolicy(session.data, entity.registryDefId) ? (
                       <Button size="xs" variant="default" onClick={() => setPolicyFor(view.id)} data-entity-sync-policy={view.code}>
                         {t('piflow.missingPolicyButton')}
                       </Button>
                     ) : (
-                      // Причина «спершу прив'яжіть довідник» — у підказці заголовка й тут для зчитувача, не текстом у кожному рядку.
+                      // The reason "bind a reference first" — in the heading hint and here for the screen reader, not as text in every row.
                       <Text size="xs" c="dimmed" title={view.bound ? undefined : t('piflow.missingPolicyUnbound')} data-entity-missing-unbound={view.bound ? undefined : view.code}>
                         —
                       </Text>
@@ -392,7 +392,7 @@ export function SourceEntitiesTab({
       )}
 
       <AddSourceEntityModal
-        // AN-40 / L9-27: стежка каталогу й обрана позиція належать одному з'єднанню.
+        // AN-40 / L9-27: the catalog path and the chosen item belong to one connection.
         key={source.id}
         dataSourceId={source.id}
         sourceName={source.code}

@@ -8,19 +8,19 @@ import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { showApiError } from '@/shared/ui/notify';
 import { usePurgePreview, usePurgeProject } from './purgeProject';
 
-/** Найдовша причина — та сама межа, що на сервері (`PurgeProjectHandler.MaxReasonLength`). */
+/** Longest reason — the same limit as on the server (`PurgeProjectHandler.MaxReasonLength`). */
 const MaxReasonLength = 500;
 
 /**
- * Сторінка Sources (мапи подій джерела) — літерал, як `AdminUnitsPath` у `features/mapping/UnitChangeAction.tsx`: шар
- * features не імпортує `app/routes` (ClientLayerRulesTests).
+ * The Sources page (source event maps) — a literal, like `AdminUnitsPath` in `features/mapping/UnitChangeAction.tsx`: the
+ * features layer does not import `app/routes` (ClientLayerRulesTests).
  */
 const AdminSourcesPath = '/admin/sources';
 
-/** Місце коду в перекладі підпису: переклад може ставити `{code}` будь-де в реченні. */
+/** Position of the code in the label translation: a translation may place `{code}` anywhere in the sentence. */
 const CodeMarker = '⁣';
 
-/** Підпис звичайним текстом, у якому моноширинний лише сам код проєкту. */
+/** Label as plain text in which only the project code itself is monospaced. */
 function CodeLabel({ text, code }: { readonly text: string; readonly code: string }): JSX.Element {
   const [before, ...rest] = text.split(CodeMarker);
   if (rest.length === 0) return <>{text}</>;
@@ -35,11 +35,11 @@ function CodeLabel({ text, code }: { readonly text: string; readonly code: strin
 }
 
 /**
- * ✎ 25.11: діалог «Видалити проєкт з усіма даними» (вкладка Lifecycle, лише `Project.DeleteWithData`).
+ * ✎ 25.11: the "Delete project with all data" dialog (Lifecycle tab, only `Project.DeleteWithData`).
  *
- * ⛔ Незворотне: перелік того, що зникне (документи з ключами, кількості комірок, результатів, проблем, погоджень,
- * місяці), попередження, ТОЧНО набраний код проєкту й обов'язкова причина. Архів (B69) чи залежні документи інших
- * проєктів (B80) — причина видима, кнопка недоступна (сервер однаково відмовить 409).
+ * ⛔ Irreversible: a list of what will disappear (documents with keys, counts of cells, results, issues, approvals,
+ * months), a warning, the project code typed EXACTLY and a mandatory reason. An archive (B69) or dependent documents of other
+ * projects (B80) — the reason is visible, the button unavailable (the server would refuse with 409 anyway).
  */
 export function PurgeProjectModal({
   projectId,
@@ -56,7 +56,7 @@ export function PurgeProjectModal({
 }): JSX.Element {
   const preview = usePurgePreview(projectId, opened);
   const purge = usePurgeProject(projectId, onDeleted);
-  // ФВ-14.26: спінер — лише коли видалення триває довше за поріг, а не з першого кадру.
+  // ФВ-14.26: the spinner only when deletion takes longer than the threshold, not from the first frame.
   const purgingBusy = usePendingLoading(purge.isPending);
   const [typed, setTyped] = useState('');
   const [reason, setReason] = useState('');
@@ -75,7 +75,7 @@ export function PurgeProjectModal({
   const data = preview.data;
   const incomplete = data?.incomplete ?? null;
   const blocked = data === undefined || data.blocker !== null;
-  // ✎ project-window (§7.8, рішення 14.12): дані потоків розрахунку за місяці проєкту — показуємо, лише коли є що видаляти.
+  // ✎ project-window (§7.8, decision 14.12): calculation stream data for the project's months — shown only when there is something to delete.
   const streamData = data?.calcSubjectStreamData ?? null;
   const streamCodes = data?.calcSubjectStreams ?? [];
   const streamTotal =
@@ -109,14 +109,14 @@ export function PurgeProjectModal({
               </Alert>
             ) : null}
 
-            {/* ✎ b29 AC-5: попереднє видалення обірвалось — скільки вже видалено; повтор продовжить. */}
+            {/* ✎ b29 AC-5: the previous deletion was interrupted — how much is already deleted; a retry continues. */}
             {incomplete !== null && (
               <Alert color="statusError" data-purge-incomplete="">
                 {t('projects.purge.incomplete', { deleted: incomplete.deleted, total: incomplete.total })}
               </Alert>
             )}
 
-            {/* ✎ R3 C2-b: мапи подій на ВЛАСНИХ документах — своя причина й вихід (Sources), не «читають інші проєкти». */}
+            {/* ✎ R3 C2-b: event maps on the project's OWN documents — their own reason and way out (Sources), not "read by other projects". */}
             {data.eventMaps.length > 0 && (
               <Alert color="statusWarning" data-purge-blocker="eventMaps">
                 <Text size="sm" fw={500}>
@@ -133,14 +133,14 @@ export function PurgeProjectModal({
               </Alert>
             )}
 
-            {/* ✎ R3 C2-g: попередження не блокує — рішення за людиною. */}
+            {/* ✎ R3 C2-g: the warning does not block — the decision is the person's. */}
             {data.warnings.map((warning) => (
               <Alert key={warning} color="statusWarning" variant="light" data-purge-warning={warning}>
                 {warning === 'hse400Tools' ? t('projects.purge.warning.hse400Tools') : warning}
               </Alert>
             ))}
 
-            {/* ✎ b27 (AC-2): залежних, яких викликач не бачить, не названо й не пораховано — лише причина «приховані». */}
+            {/* ✎ b27 (AC-2): dependents the caller cannot see are neither named nor counted — only the reason "hidden". */}
             {data.blocker === 'err.ECR-PRD-0409.purgeHasDependantsHidden' && (
               <Alert color="statusWarning" data-purge-blocker="dependantsHidden">
                 {t('projects.purge.dependantsHidden')}
@@ -199,14 +199,14 @@ export function PurgeProjectModal({
                 {t('projects.purge.months', { months: data.dataMonths.map((k) => formatPeriodKey(k)).join(', ') })}
               </Text>
             )}
-            {/* ✎ R3 C2-f: затверджені місяці видаляються без повернення — людина бачить це до підтвердження. */}
+            {/* ✎ R3 C2-f: approved months are deleted without recovery — the person sees this before confirming. */}
             {data.approvedMonths.length > 0 && (
               <Text size="sm" fw={500} data-purge-approved-months="">
                 {t('projects.purge.approvedMonths', { months: data.approvedMonths.map((k) => formatPeriodKey(k)).join(', ') })}
               </Text>
             )}
-            {/* ✎ project-window (§7.8; рішення 14.12): дані потоків розрахунку за місяці цього проєкту видаляються разом із
-                ним; погоджені місяці потоку не блокують, але число видно до підтвердження. */}
+            {/* ✎ project-window (§7.8; decision 14.12): calculation stream data for the months of this project is deleted together with
+                it; approved stream months do not block, but the number is visible before confirming. */}
             {streamData !== null && streamTotal > 0 && (
               <>
                 <Text size="sm" fw={600} data-purge-streams="">
@@ -248,7 +248,7 @@ export function PurgeProjectModal({
           onChange={(event) => setTyped(event.currentTarget.value)}
           autoComplete="off"
           spellCheck={false}
-          // ⚠ Моноширинний — лише саме поле вводу коду; `ff` на TextInput лягав і на підпис (увесь підпис моноширинним).
+          // ⚠ Monospace is only for the code input field itself; `ff` on TextInput also hit the label (the whole label monospaced).
           styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)' } }}
           disabled={blocked}
           data-autofocus

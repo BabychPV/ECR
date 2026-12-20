@@ -21,16 +21,16 @@ import { TestReadPanel } from './TestReadPanel';
 import { columnProblems, type PickedObject, type WizardColumn } from './wizardModel';
 import { createWizardEntity, isEntityDuplicate, NoProgress, prepareEntity, saveWizard, type SaveProgress } from './wizardSave';
 
-/** Кроки майстра (макет 11.12: екрани 2–5). */
+/** Wizard steps (layout 11.12: screens 2–5). */
 const StepCount = 4;
 
 /**
- * Майстер «Add PI data · <з'єднання>» (integ-pi-source-wizard, ланка 6; макет, погоджений людиною 11.12):
- * 1 Template → 2 Attributes → 3 Where to write → 4 Schedule and check. Нічого не пише в PI (`D-44`); до «Create» нічого
- * не зберігає.
+ * The "Add PI data · <connection>" wizard (integ-pi-source-wizard, link 6; layout approved by the human 11.12):
+ * 1 Template → 2 Attributes → 3 Where to write → 4 Schedule and check. Writes nothing to PI (`D-44`); saves nothing
+ * before "Create".
  *
- * ⚠ Діалог тримає власник змонтованим лише поки він відкритий (`opened && <PiSourceWizard …/>`): стан майстра — свій для
- * кожного відкриття.
+ * ⚠ The owner keeps the dialog mounted only while it is open (`opened && <PiSourceWizard …/>`): the wizard state is its own for
+ * each opening.
  */
 export function PiSourceWizard({
   dataSourceId,
@@ -43,7 +43,7 @@ export function PiSourceWizard({
   readonly dataSourceId: number;
   readonly dataSourceCode: string;
   readonly existing: readonly SourceEntityStatus[];
-  /** «Add input from PI» зі сторінки потоку: крок 3 — варіант A з цим потоком. */
+  /** "Add input from PI" from the stream page: step 3 — variant A with this stream. */
   readonly presetStream?: number | null;
   readonly onClose: () => void;
   readonly onCreated?: (entityId: number) => void;
@@ -53,12 +53,12 @@ export function PiSourceWizard({
   const [picked, setPickedState] = useState<PickedObject | null>(null);
   const [columns, setColumns] = useState<WizardColumn[] | null>(null);
   const session = useSession();
-  // SRC-4: вхід потоку — запис потоку; без права прив'язки варіант A недоступний (типово тоді — довідник).
+  // SRC-4: a stream input is a stream write; without the binding right variant A is unavailable (the default is then a reference).
   const canLinkStream = can(session.data, 'Integration.Manage') && can(session.data, 'Calculation.ManageSourceBinding');
   const [destination, setDestination] = useState<DestinationState>(
     presetStream === null ? EmptyDestination : { ...EmptyDestination, kind: 'Calc', calcSubjectId: presetStream },
   );
-  // Права приходять із сесії: без права прив'язки потоку типовий варіант A змінюється на довідник (B).
+  // Rights come from the session: without the stream binding right the default variant A changes to a reference (B).
   const sessionLoaded = session.data !== undefined;
   useEffect(() => {
     if (sessionLoaded && !canLinkStream && presetStream === null) {
@@ -67,7 +67,7 @@ export function PiSourceWizard({
   }, [sessionLoaded, canLinkStream, presetStream]);
   const [schedule, setSchedule] = useState<ScheduleState>(() => defaultSchedule());
   const [progress, setProgress] = useState<SaveProgress>(NoProgress);
-  // Колонки змінили після пробного читання — «Create» (чи наступне пробне читання) запише їх знову.
+  // The columns changed after the probe read — "Create" (or the next probe read) will write them again.
   const onColumns = useCallback((next: WizardColumn[] | null) => {
     setColumns(next);
     setProgress((current) => (current.columns ? { ...current, columns: false } : current));
@@ -75,7 +75,7 @@ export function PiSourceWizard({
 
   const setPicked = useCallback((next: PickedObject | null) => {
     setPickedState((previous) => {
-      // Інший об'єкт — інші колонки: вибір ролей попереднього тут нічого не значить.
+      // Another object — other columns: the previous role choice means nothing here.
       if (
         previous?.code !== next?.code ||
         previous?.method !== next?.method ||
@@ -88,8 +88,8 @@ export function PiSourceWizard({
     });
   }, []);
 
-  // ОДНЕ заведення сутності на майстер: «Create» і «Read months» беруть ту саму обіцянку — другого `POST /sources` (і
-  // `409 sourceEntityDuplicate`) не буде, навіть якщо обидві дії стартували разом. Відмова звільняє місце для повтору.
+  // ONE entity creation per wizard: "Create" and "Read months" take the same promise — there will be no second `POST /sources` (and
+  // `409 sourceEntityDuplicate`) even if both actions started together. A refusal frees the place for a retry.
   const entityPromise = useRef<Promise<number> | null>(null);
   const createEntity = useCallback((): Promise<number> => {
     if (picked === null) return Promise.reject(new Error('wizard incomplete'));
@@ -100,8 +100,8 @@ export function PiSourceWizard({
 
     return entityPromise.current;
   }, [dataSourceId, picked, existing]);
-  // ✎ integ-pi-wizard-inline-create: «+ New stream» на кроці 3 — потоку потрібна сутність-вхід; заводиться тим самим шляхом
-  // і обліком, що й пробне читання (`prepareEntity`), тож «Create» продовжить з того ж місця.
+  // ✎ integ-pi-wizard-inline-create: "+ New stream" in step 3 — the stream needs an input entity; it is created the same way
+  // and with the same accounting as the probe read (`prepareEntity`), so "Create" continues from the same place.
   const ensureEntity = useCallback((): Promise<number> => {
     if (picked === null || columns === null) return Promise.reject(new Error('wizard incomplete'));
 
@@ -123,7 +123,7 @@ export function PiSourceWizard({
       void queryClient.invalidateQueries({ queryKey: ['collection-schedules'] });
       void queryClient.invalidateQueries({ queryKey: ['mapping-preview'] });
       if (destination.kind === 'Calc' && destination.calcSubjectId !== null) {
-        // Екран 7 показує входи потоку з `pipeline`/`stream` — без цього там до 5 хв висів би попередній вхід.
+        // Screen 7 shows stream inputs from `pipeline`/`stream` — without this the previous input would hang there for up to 5 min.
         void queryClient.invalidateQueries({ queryKey: streamReadKeys.pipeline(destination.calcSubjectId) });
         void queryClient.invalidateQueries({ queryKey: streamReadKeys.stream(destination.calcSubjectId) });
       }
@@ -137,9 +137,9 @@ export function PiSourceWizard({
     },
   });
   const saveLoading = usePendingLoading(save.isPending);
-  // Сутність уже заведена (пробним читанням чи невдалим «Create»), а майстер не завершено: закриття її не прибирає.
-  // ⛔ Сутність, заведену пробним читанням, треба показати на «Sources» одразу: без оновлення переліку вона «зникала» до
-  // перезавантаження сторінки (b67 MED).
+  // The entity is already created (by a probe read or a failed "Create"), and the wizard is not finished: closing does not remove it.
+  // ⛔ An entity created by a probe read must be shown in "Sources" at once: without refreshing the list it "vanished" until
+  // the page reload (b67 MED).
   const leave = (): void => {
     if (progress.entityId !== null) void queryClient.invalidateQueries({ queryKey: SourceEntitiesQueryKey });
     onClose();
@@ -246,7 +246,7 @@ export function PiSourceWizard({
               {t('common.cancel')}
             </Button>
           ) : (
-            // Сутність уже заведена пробним читанням — інший об'єкт PI означав би другу сутність: назад до вибору не можна.
+            // The entity is already created by a probe read — another PI object would mean a second entity: going back to the choice is not allowed.
             <Hint label={sourceLocked ? t('piWizard.sourceLocked') : ''} disabled={!sourceLocked}>
               <Button
                 variant="default"
@@ -259,7 +259,7 @@ export function PiSourceWizard({
             </Hint>
           )}
           <Button
-            // Пробне читання ще йде — «Create» чекає: обидва заводять ту саму сутність.
+            // The probe read is still running — "Create" waits: both create the same entity.
             disabled={!canNext || (step === StepCount - 1 && readPending)}
             loading={saveLoading}
             onClick={() => {
@@ -301,7 +301,7 @@ export function PiSourceWizard({
   );
 }
 
-/** Смуга кроків: поточний — колір теми, пройдені — «✓» і зелений. */
+/** Step strip: the current one — theme colour, completed — "✓" and green. */
 function StepsBar({ step }: { readonly step: number }): JSX.Element {
   const labels = [t('piWizard.stepTemplate'), t('piWizard.stepAttributes'), t('piWizard.stepWhere'), t('piWizard.stepSchedule')];
 

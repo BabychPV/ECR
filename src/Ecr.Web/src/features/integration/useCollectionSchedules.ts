@@ -1,29 +1,29 @@
 import { useQuery } from '@tanstack/react-query';
 import { listCollectionSchedules } from '@/features/integration/scheduleApi';
 
-/** Префікс ключів переліку розкладів збору — для інвалідизації всіх з'єднань разом. */
+/** Prefix of the collection schedule list keys — to invalidate all connections together. */
 const CollectionSchedulesKey = ['collection-schedules'] as const;
 
 /**
- * Ключ переліку розкладів ОДНОГО з'єднання.
+ * Key of the schedule list of ONE connection.
  *
- * ⛔ Код з'єднання — частина ключа, а не лише параметр запиту: зі спільним
- * ключем дві шухляди ділили б один запис кешу, і розклади одного з'єднання
- * показалися б під іншим, доки не прийде перечитування.
+ * ⛔ The connection code is part of the key, not only a request parameter: with a shared
+ * key two drawers would share one cache entry, and the schedules of one connection
+ * would show under another until a re-read arrives.
  */
 export function collectionSchedulesKey(dataSource: string) {
   return [...CollectionSchedulesKey, dataSource] as const;
 }
 
 /**
- * Розклади збору одного з'єднання (сервер фільтрує `?dataSource=<code>`).
+ * Collection schedules of one connection (the server filters `?dataSource=<code>`).
  *
- * ⛔ `refetchOnWindowFocus: false` — не косметика. Форма тримає `rowVersion`
- * рядка, який ПОКАЗАЛИ людині, і шле саме його в `If-Match`. Мовчазне
- * перечитування на фокусі вікна підмінило б показаний рядок свіжим, форма
- * перемонтувалася б із чужими значеннями — і людина зберегла б поверх чужої
- * правки, так і не побачивши її. Свіжу версію беруть свідомо: кнопкою
- * перечитування після конфлікту.
+ * ⛔ `refetchOnWindowFocus: false` is not cosmetic. The form holds the `rowVersion`
+ * of the row that was SHOWN to the person and sends exactly it in `If-Match`. A silent
+ * re-read on window focus would replace the shown row with a fresh one, the form
+ * would remount with someone else's values — and the person would save over someone else's
+ * edit without ever seeing it. The fresh version is taken deliberately: with the button
+ * of the re-read after a conflict.
  */
 export function useCollectionSchedules(dataSource: string) {
   return useQuery({

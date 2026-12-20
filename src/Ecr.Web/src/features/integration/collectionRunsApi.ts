@@ -2,50 +2,50 @@ import { apiFetch } from '@/api/client';
 import type { components } from '@/api/schema';
 
 /**
- * Журнал прогонів збору (ФВ-5.23) — `GET /api/v1/collection-runs` і
+ * Collection run log (ФВ-5.23) — `GET /api/v1/collection-runs` and
  * `GET /api/v1/collection-runs/{id}`.
  *
- * ⛔ Право те саме, що на `/admin/sources` (`Integration.View` АБО
- * `Integration.Manage`, `routes.ts:adminSources`): сервер
- * (`ListCollectionRunsHandler`/`GetCollectionRunHandler`) вимагає рівно ту
- * саму пару прав, що й `ListDataSourcesHandler`. Тому журнал живе СЕКЦІЄЮ на
- * тій самій сторінці (`SourcesPage.tsx`), а не власним маршрутом: власний
- * маршрут ввів би НОВИЙ ключ `labelKey` у `routes.ts`, а
+ * ⛔ The right is the same as for `/admin/sources` (`Integration.View` OR
+ * `Integration.Manage`, `routes.ts:adminSources`): the server
+ * (`ListCollectionRunsHandler`/`GetCollectionRunHandler`) requires exactly the
+ * same pair of rights as `ListDataSourcesHandler`. So the log lives as a SECTION on
+ * the same page (`SourcesPage.tsx`), not its own route: its own
+ * route would introduce a NEW `labelKey` key in `routes.ts`, and
  * `EndpointCoverageTests.RouteLabelKeys` (`tests/Ecr.Architecture.Tests`) —
- * файл поза дозволеним для цієї задачі списком — статично перелічує кожен
- * ключ цього реєстру. Новий ключ, не дописаний туди, валить сторожа
- * `Перелік_ключів_через_змінну_не_застарів`, а дописати його ця задача не
- * може. Секція на наявному маршруті цього не потребує взагалі.
+ * a file outside the list allowed for this task — statically lists every
+ * key of this registry. A new key not added there fails the guard
+ * `Перелік_ключів_через_змінну_не_застарів`, and this task cannot
+ * add it. A section on the existing route does not need this at all.
  */
 export type CollectionRunView = components['schemas']['CollectionRunView'];
 export type CollectionRunDetail = components['schemas']['CollectionRunDetail'];
 type CollectionRunPage = components['schemas']['PagedResultOfCollectionRunView'];
 
-/** Стани прогону — рівно перелік сервера (`ListCollectionRunsHandler.KnownStates`). */
+/** Run states — exactly the server list (`ListCollectionRunsHandler.KnownStates`). */
 export const CollectionRunStates = ['Running', 'Succeeded', 'Degraded', 'Failed'] as const;
 
-/** Фільтр журналу — усі поля необов'язкові, `null`/відсутнє поле в запит не йде. */
+/** Log filter — all fields optional, `null`/an absent field does not go into the request. */
 export interface CollectionRunFilters {
   readonly dataSource?: number | null | undefined;
   readonly entity?: number | null | undefined;
   readonly state?: string | null | undefined;
 
-  /** UTC, включно (`ISO 8601`). */
+  /** UTC, inclusive (`ISO 8601`). */
   readonly from?: string | null | undefined;
 
-  /** UTC, виключно (`ISO 8601`). */
+  /** UTC, exclusive (`ISO 8601`). */
   readonly to?: string | null | undefined;
 }
 
-/** Розмір сторінки за замовчуванням — той самий, що бере сервер на `limit=0`. */
+/** Default page size — the same as the server takes on `limit=0`. */
 const CollectionRunsDefaultLimit = 50;
 
 /**
- * Ключ запиту переліку — стабільний масив полів фільтра, БЕЗ курсора.
+ * The list query key — a stable array of filter fields, WITHOUT the cursor.
  *
- * ⚠ `useInfiniteQuery` (`CollectionRunsPanel.tsx`) сам відповідає за курсор
- * через `pageParam`: один ключ на весь набір сторінок фільтра, інакше зміна
- * сторінки заводила б окремий незалежний запит замість «дочитати далі».
+ * ⚠ `useInfiniteQuery` (`CollectionRunsPanel.tsx`) itself is responsible for the cursor
+ * through `pageParam`: one key for the whole set of filter pages, otherwise changing the
+ * page would create a separate independent request instead of "read on".
  */
 export function collectionRunsQueryKey(filters: CollectionRunFilters): readonly unknown[] {
   return [
@@ -58,12 +58,12 @@ export function collectionRunsQueryKey(filters: CollectionRunFilters): readonly 
   ];
 }
 
-/** Ключ запиту деталі одного прогону. */
+/** Query key of one run's details. */
 export function collectionRunDetailQueryKey(id: number): readonly unknown[] {
   return ['collectionRunDetail', id];
 }
 
-/** Сторінка журналу, новіші першими. */
+/** A log page, newest first. */
 export function listCollectionRuns(
   filters: CollectionRunFilters,
   cursor: string | null,
@@ -93,58 +93,58 @@ export function listCollectionRuns(
   return apiFetch<CollectionRunPage>(`/api/v1/collection-runs?${query.toString()}`);
 }
 
-/** Прогін із текстом помилки й покриттям (до 500 інтервалів). */
+/** A run with the error text and coverage (up to 500 intervals). */
 export function getCollectionRunDetail(id: number): Promise<CollectionRunDetail> {
   return apiFetch<CollectionRunDetail>(`/api/v1/collection-runs/${id}`);
 }
 
 /*
- * Події журналу покриття (ІНТ-3.3, `D-118`) —
- * `GET /api/v1/collection-runs/coverage-events`: інтервал зібрано, але в
- * комірки він не ліг. Право те саме, що в журналу прогонів.
+ * Coverage log events (ІНТ-3.3, `D-118`) —
+ * `GET /api/v1/collection-runs/coverage-events`: an interval was collected, but did not
+ * land in the cells. The right is the same as for the run log.
  */
 export type CoverageEventView = components['schemas']['CoverageEventView'];
 type CoverageEventPage = components['schemas']['PagedResultOfCoverageEventView'];
 
-/** Статуси подій — рівно перелік сервера (`CollectionCoverage.KnownStatuses`). */
+/** Event statuses — exactly the server list (`CollectionCoverage.KnownStatuses`). */
 export const CoverageEventStatuses = [
   'SkippedPointCeiling',
   'SkippedPeriodClosed',
   'SkippedWriteConflict',
   'SkippedNeedsConfirmation',
   'ConflictKeptManual',
-  // Синк довідника (RegistrySyncJob, S5): події без періоду (`periodKey = null`).
+  // Reference sync (RegistrySyncJob, S5): events without a period (`periodKey = null`).
   'RegistryDiverged',
   'RegistryConflictKeptManual',
   'RegistrySourceMissing',
   'RegistryElementUnlinked',
   'RegistryValueRejected',
   'RegistryPendingUpdate',
-  // Збір: джерело відмовило віддати дані інтервалу з кодом каталогу (`CollectionRunner`);
-  // інтервал лишається прогалиною, причина — конвертом у `details`.
+  // Collection: the source refused to return the interval data with a catalog code (`CollectionRunner`);
+  // the interval stays a gap, the reason is an envelope in `details`.
   'SourceDataRefused',
-  // Синк довідника з AF за політикою D-212 (PR-3): автостворення, вимкнення й
-  // повторне ввімкнення запису, порушення правила, переприв'язка за шляхом.
+  // Reference sync from AF under the D-212 policy (PR-3): auto-create, disable and
+  // re-enable of a record, rule violation, re-binding by path.
   'RegistryAutoCreated',
   'RegistryDeactivated',
   'RegistryReactivated',
   'RegistryRuleViolation',
   'RegistryExternalKeyRelinked',
-  // Збір: плановий запуск пропущено за залежністю розкладу (ФВ-13.15) — затримка, не втрата.
+  // Collection: a scheduled run skipped due to the schedule dependency (ФВ-13.15) — a delay, not a loss.
   'SkippedDependency',
-  // Матеріалізація скінченого періоду (D2-02): число записано з неповним покриттям /
-  // придатних точок немає, комірку не оновлено.
+  // Materialization of a finished period (D2-02): a number written with incomplete coverage /
+  // no usable points, the cell not updated.
   'PartialCoverage',
   'SkippedNoData',
 ] as const;
 export type CoverageEventStatus = (typeof CoverageEventStatuses)[number];
 
-/** Ключ запиту подій — без курсора, з тієї самої причини, що {@link collectionRunsQueryKey}. */
+/** Event query key — without a cursor, for the same reason as {@link collectionRunsQueryKey}. */
 export function coverageEventsQueryKey(status: string | null): readonly unknown[] {
   return ['coverageEvents', status];
 }
 
-/** Сторінка подій журналу покриття, новіші першими. */
+/** A page of coverage log events, newest first. */
 export function listCoverageEvents(status: string | null, cursor: string | null): Promise<CoverageEventPage> {
   const query = new URLSearchParams();
 

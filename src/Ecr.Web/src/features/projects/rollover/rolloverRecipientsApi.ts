@@ -4,10 +4,10 @@ import type { components } from "@/api/schema";
 type Schemas = components["schemas"];
 
 /**
- * ✎ project-window (етап 6, §9): отримувачі сповіщень переходу року — перелік проєкту, системні типові і пошук
- * користувачів для вибору. Права перевіряє сервер.
+ * ✎ project-window (stage 6, §9): year rollover notification recipients — the project list, system defaults and user
+ * search for selection. Rights are checked by the server.
  *
- * ⚠ Типи — прямо зі схеми: рукописних копій відповідей тут немає.
+ * ⚠ Types come straight from the schema: there are no handwritten copies of responses here.
  */
 export type ProjectRolloverRecipientsView =
   Schemas["ProjectRolloverRecipientsView"];
@@ -24,9 +24,9 @@ function recipientsUrl(projectId: number | undefined): string {
 }
 
 /**
- * `GET /api/v1/projects/{id}/rollover/recipients` (`Project.Manage` і грант Manage) або, без `projectId`,
- * `GET /api/v1/settings/project-rollover/recipients` (глобальне `Project.Manage`) — перелік, хто отримає зараз і чи
- * налаштовано пошту.
+ * `GET /api/v1/projects/{id}/rollover/recipients` (`Project.Manage` and the Manage grant) or, without `projectId`,
+ * `GET /api/v1/settings/project-rollover/recipients` (global `Project.Manage`) — the list, who will receive now and whether
+ * mail is configured.
  */
 export function fetchRolloverRecipients(
   projectId?: number,
@@ -35,8 +35,8 @@ export function fetchRolloverRecipients(
 }
 
 /**
- * `PUT` тих самих адрес — перелік замінюється цілком; порожній — «як у системі». Рядок не «рівно користувач або роль»,
- * без каналу, невідомий отримувач, більше 100 — 422.
+ * `PUT` of the same addresses — the list is replaced entirely; an empty one — "as in the system". A row that is not "exactly a user or a role",
+ * without a channel, an unknown recipient, more than 100 — 422.
  */
 export function saveRolloverRecipients(
   projectId: number | undefined,
@@ -50,14 +50,14 @@ export function saveRolloverRecipients(
   });
 }
 
-/** `GET /api/v1/users/search?q=` — пошук користувача за логіном, іменем або адресою (`Security.ManageUsers`). */
+/** `GET /api/v1/users/search?q=` — search a user by login, name or address (`Security.ManageUsers`). */
 export function searchUsers(text: string): Promise<UserLookupView[]> {
   return apiFetch<UserLookupView[]>(
     `/api/v1/users/search?q=${encodeURIComponent(text)}`,
   );
 }
 
-/** Ключ кешу: перелік проєкту або системні типові (✎ project-general-ui: тут, щоб рядок налаштувань не тягнув редактор). */
+/** Cache key: the project list or system defaults (✎ project-general-ui: here, so the settings row does not pull in the editor). */
 export function rolloverRecipientsKey(projectId?: number): readonly unknown[] {
   return ["projectRollover", "recipients", projectId ?? "system"];
 }

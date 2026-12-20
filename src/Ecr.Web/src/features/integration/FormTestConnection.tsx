@@ -6,11 +6,11 @@ import { testConnectionFromBody, type TestConnectionBody } from './dataSourceApi
 import { runSourceTest, useSourceTestRunning } from './sourceTest';
 
 /**
- * «Test connection» за значеннями НЕЗБЕРЕЖЕНОЇ форми (DESIGN §13.1): нічого не зберігає.
+ * "Test connection" by the values of the UNSAVED form (DESIGN §13.1): stores nothing.
  *
- * ⛔ Причини немає (source-test-hang, 2026-12-09): кнопка одразу шле ОДИН запит, хід і результат — у сповіщенні
- * `source-test-<code>` (`sourceTest.tsx`), а не банером у формі: закрита форма результату не губить.
- * ⚠ Тіло збирає власник форми в момент натиску (`build`), а не ззовні знімком: пароль живе лише в чернетці.
+ * ⛔ There is no reason (source-test-hang, 2026-12-09): the button sends exactly ONE request at once, the progress and result — in the notification
+ * `source-test-<code>` (`sourceTest.tsx`), not a banner in the form: a closed form does not lose the result.
+ * ⚠ The body is assembled by the form owner at the moment of the press (`build`), not as an outside snapshot: the password lives only in the draft.
  */
 export function FormTestConnection({
   build,
@@ -19,17 +19,17 @@ export function FormTestConnection({
   sourceName,
   onEnterPassword,
 }: {
-  /** Тіло запиту: форма знає свої поля. */
+  /** Request body: the form knows its fields. */
   readonly build: () => TestConnectionBody;
-  /** Код з'єднання (у новому — те, що вписано): ключ «перевірка вже йде» і id сповіщення. */
+  /** Connection code (in a new one — what is typed): the "check already running" key and the notification id. */
   readonly code: string;
   readonly disabled: boolean;
-  /** Підставляється в заголовок і в `{dataSource}` текстів відмов. */
+  /** Substituted into the heading and into `{dataSource}` of the refusal texts. */
   readonly sourceName: string;
   readonly onEnterPassword: () => void;
 }): JSX.Element {
   const running = useSourceTestRunning(code);
-  // ФВ-14.26: спінер лише після порогу; повторний натиск закриває `disabled` одразу (проба — до чужої системи).
+  // ФВ-14.26: the spinner only after a threshold; a repeated press is closed by `disabled` at once (the probe goes to a foreign system).
   const loading = usePendingLoading(running);
 
   return (

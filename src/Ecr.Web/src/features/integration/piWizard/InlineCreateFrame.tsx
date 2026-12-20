@@ -3,12 +3,12 @@ import { Paper, Stack, Title } from '@mantine/core';
 import { EcrApiError } from '@/api/client';
 
 /**
- * Рамка вбудованої форми кроку 3 («+ New stream», «+ New registry»): форма всередині майстра, не новий діалог.
+ * Frame of the inline step 3 form ("+ New stream", "+ New registry"): a form inside the wizard, not a new dialog.
  *
- * ⛔ Esc закриває лише форму. Діалог майстра слухає Esc на `window` у фазі захоплення (Mantine `useModal`) — зупинити
- * подію звідси вже пізно; він пропускає Esc, лише коли в цілі стоїть `data-mantine-stop-propagation="true"`. Тому кожне
- * поле й кнопка форми несуть цей атрибут (`StopEsc`), а сама рамка ловить Esc і закриває форму. Esc у відкритому списку
- * вибору закриває спершу список (`aria-expanded`), форма лишається.
+ * ⛔ Esc closes only the form. The wizard dialog listens to Esc on `window` in the capture phase (Mantine `useModal`) — stopping
+ * the event from here is already too late; it lets Esc through only when the target has `data-mantine-stop-propagation="true"`. So every
+ * field and button of the form carries this attribute (`StopEsc`), and the frame itself catches Esc and closes the form. Esc in an open choice
+ * list closes the list first (`aria-expanded`), the form stays.
  */
 export function InlineCreateFrame({
   title,
@@ -41,10 +41,10 @@ export function InlineCreateFrame({
   );
 }
 
-/** Атрибут, з яким Esc у полі не закриває діалог майстра (див. `InlineCreateFrame`). */
+/** The attribute with which Esc in a field does not close the wizard dialog (see `InlineCreateFrame`). */
 export const StopEsc = { 'data-mantine-stop-propagation': 'true' } as const;
 
-/** Поле, яке сервер назвав у відмові (`extensions.field`), у нижньому регістрі; `null` — не назвав. */
+/** The field the server named in the refusal (`extensions.field`), in lower case; `null` — not named. */
 export function refusedField(error: unknown): string | null {
   if (!(error instanceof EcrApiError)) return null;
   const field = error.problem.extensions2?.['field'];
@@ -52,7 +52,7 @@ export function refusedField(error: unknown): string | null {
   return typeof field === 'string' ? field.toLowerCase() : null;
 }
 
-/** Ключ каталогу відмови (`messageKey`); `null` — немає. */
+/** The refusal catalog key (`messageKey`); `null` — none. */
 export function refusalKey(error: unknown): string | null {
   if (!(error instanceof EcrApiError)) return null;
   const key = error.problem.extensions2?.['messageKey'];

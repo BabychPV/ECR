@@ -1,23 +1,23 @@
 import { zoneClock } from '@/shared/siteMoment';
 
 /*
- * ✎ Приймання 08.11, рядок f5 («policy with a date preview»): дати, які дасть політика, — ЖИВЦЕМ, поки адміністратор
- * міняє зсуви, без запиту на сервер.
+ * ✎ Acceptance 08.11, row f5 ("policy with a date preview"): the dates a policy will give — LIVE, while the administrator
+ * changes offsets, without a server request.
  *
- * ⛔ Правило — рівно серверне, `Period.RecomputeBoundaries` (Ecr.Domain/Entities/Documents/Period.cs):
- *   ComputedOpenAt  = опівніч (PeriodStart + OpenOffsetDays)      у поясі майданчика;
- *   ComputedGraceAt = опівніч (PeriodEnd   + GraceOffsetDays)     — з цієї миті правка позначається пізньою;
- *   ComputedCloseAt = опівніч (PeriodEnd   + HardCloseOffsetDays) — з цієї миті місяць закрито.
- * Вікно року — `YearGraceWindow.For` (Ecr.Domain/Services/PeriodStateCalculator.cs): останній день правок —
- * `Project.PeriodEnd + max(0, YearGraceOffsetDays)` включно.
+ * ⛔ The rule is exactly the server's, `Period.RecomputeBoundaries` (Ecr.Domain/Entities/Documents/Period.cs):
+ *   ComputedOpenAt  = midnight (PeriodStart + OpenOffsetDays)      in the site time zone;
+ *   ComputedGraceAt = midnight (PeriodEnd   + GraceOffsetDays)     — from this moment an edit is marked late;
+ *   ComputedCloseAt = midnight (PeriodEnd   + HardCloseOffsetDays) — from this moment the month is closed.
+ * The year window is `YearGraceWindow.For` (Ecr.Domain/Services/PeriodStateCalculator.cs): the last day of edits is
+ * `Project.PeriodEnd + max(0, YearGraceOffsetDays)` inclusive.
  *
- * ⚠ Кожна межа — ОПІВНІЧ КАЛЕНДАРНОЇ ДАТИ в поясі майданчика, тож на екрані вона — сама ця дата. Тому тут рахуються
- * лише дати (`yyyy-MM-dd`, арифметика в UTC без переходів часу), а пояс потрібен один раз — щоб прочитати дату
- * початку першого періоду з `startsAt`. Показ — `formatDate` з `timeZone: 'UTC'` над тією самою датою: та сама
- * дата, що й «Locked since …» на вкладці Periods (`siteMomentText`, пояс майданчика).
+ * ⚠ Each boundary is MIDNIGHT OF A CALENDAR DATE in the site time zone, so on screen it is that very date. Therefore only
+ * dates are computed here (`yyyy-MM-dd`, UTC arithmetic without time transitions), and the zone is needed once — to read the start date
+ * of the first period from `startsAt`. Display — `formatDate` with `timeZone: 'UTC'` over the same date: the same
+ * date as "Locked since …" on the Periods tab (`siteMomentText`, site time zone).
  */
 
-/** Чотири зсуви політики (чернетка в діалозі або збережена політика). */
+/** The four policy offsets (a draft in the dialog or a stored policy). */
 export interface PolicyOffsets {
   readonly openOffsetDays: number;
   readonly graceOffsetDays: number;
@@ -25,21 +25,21 @@ export interface PolicyOffsets {
   readonly yearGraceOffsetDays: number;
 }
 
-/** Період для прев'ю: ключ і календарні межі (`yyyy-MM-dd`, обидві включно). */
+/** Period for the preview: key and calendar boundaries (`yyyy-MM-dd`, both inclusive). */
 export interface PreviewPeriod {
   readonly periodKey: number;
   readonly periodStart: string;
   readonly periodEnd: string;
 }
 
-/** Дати однієї політики для одного періоду (`yyyy-MM-dd` за майданчиком). */
+/** Dates of one policy for one period (`yyyy-MM-dd` by site). */
 export interface PreviewDates {
   readonly periodKey: number;
-  /** Відкривається (стан Open) — `PeriodStart + OpenOffsetDays`. */
+  /** Opens (state Open) — `PeriodStart + OpenOffsetDays`. */
   readonly opensOn: string;
-  /** Правки позначаються пізніми (стан Grace) — `PeriodEnd + GraceOffsetDays`. */
+  /** Edits are marked late (state Grace) — `PeriodEnd + GraceOffsetDays`. */
   readonly lateFrom: string;
-  /** Закривається (стан Closed) — `PeriodEnd + HardCloseOffsetDays`. */
+  /** Closes (state Closed) — `PeriodEnd + HardCloseOffsetDays`. */
   readonly locksOn: string;
 }
 
@@ -53,7 +53,7 @@ function toIso(at: Date): string {
   return `${pad(at.getUTCFullYear(), 4)}-${pad(at.getUTCMonth() + 1, 2)}-${pad(at.getUTCDate(), 2)}`;
 }
 
-/** Опівніч UTC дати `yyyy-MM-dd`; `null` — не дата. */
+/** UTC midnight of a `yyyy-MM-dd` date; `null` — not a date. */
 export function utcMidnight(isoDate: string): Date | null {
   const parts = IsoDate.exec(isoDate);
   if (parts === null) return null;
@@ -61,7 +61,7 @@ export function utcMidnight(isoDate: string): Date | null {
   return new Date(Date.UTC(Number(parts[1]), Number(parts[2]) - 1, Number(parts[3])));
 }
 
-/** `DateOnly.AddDays`: календарна дата плюс `days` діб; не дата — як є. */
+/** `DateOnly.AddDays`: a calendar date plus `days` days; not a date — as is. */
 export function addDays(isoDate: string, days: number): string {
   const at = utcMidnight(isoDate);
   if (at === null) return isoDate;
@@ -71,9 +71,9 @@ export function addDays(isoDate: string, days: number): string {
   return toIso(at);
 }
 
-/** Момент із сервера → календарна дата майданчика (`yyyy-MM-dd`); спершу дата з самого рядка зі зсувом. */
+/** A moment from the server → the site calendar date (`yyyy-MM-dd`); first the date from the string itself with its offset. */
 export function siteDateOf(value: string, timeZoneId: string): string | null {
-  // Зсув у рядку — пояс, яким межу порахував сервер (як у `siteMomentText`): дата — його настінна.
+  // The offset in the string is the zone the server used to compute the boundary (as in `siteMomentText`): the date is its wall date.
   if (/T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?[+-]\d{2}:\d{2}$/u.test(value)) return IsoDate.exec(value)?.[0] ?? null;
 
   const at = Date.parse(value);
@@ -83,7 +83,7 @@ export function siteDateOf(value: string, timeZoneId: string): string | null {
   return `${parts.year ?? ''}-${parts.month ?? ''}-${parts.day ?? ''}`;
 }
 
-/** Дати політики для періоду — `Period.RecomputeBoundaries`. */
+/** Policy dates for a period — `Period.RecomputeBoundaries`. */
 export function policyDates(period: PreviewPeriod, offsets: PolicyOffsets): PreviewDates {
   return {
     periodKey: period.periodKey,

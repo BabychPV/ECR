@@ -3,31 +3,31 @@ import { Badge } from '@mantine/core';
 import { t } from '@/shared/i18n';
 
 /**
- * Бейдж стану прогону збору — ЛОКАЛЬНИЙ, а не `shared/ui/StatusBadge`
- * (ФВ-5.23, явна вимога постановки: `Running` — info, `Succeeded` — success,
+ * Collection run state badge — LOCAL, not `shared/ui/StatusBadge`
+ * (ФВ-5.23, an explicit requirement of the statement: `Running` — info, `Succeeded` — success,
  * `Degraded` — warning, `Failed` — danger).
  *
- * ⛔ Не той самий словник, що `statusTable.collectionRun`
- * (`shared/ui/StatusBadge.tsx`). Той словник — ФУНДАМЕНТ (спільний ресурс:
- * `statusTable` уже споживає `SourcesPage.tsx` і сторож
- * `EndpointCoverageTests.DynamicKeySites` статично перелічує КОЖЕН його
- * ключ), і чіпати його поза списком дозволених файлів цієї задачі не можна.
- * До того ж він навмисно не має тону «успіх»: `KIT.md` §1.3 забороняє зелений
- * для «усе гаразд» на статичному стані. Постановка ФВ-5.23 хоче саме
- * чотириколірну шкалу — це свідоме рішення ЦЬОГО екрана, не заднім числом
- * застосоване до решти застосунку.
+ * ⛔ Not the same dictionary as `statusTable.collectionRun`
+ * (`shared/ui/StatusBadge.tsx`). That dictionary is a FOUNDATION (a shared resource:
+ * `statusTable` is already consumed by `SourcesPage.tsx` and the guard
+ * `EndpointCoverageTests.DynamicKeySites` statically lists EVERY one of its
+ * keys), and touching it outside this task's allowed file list is not allowed.
+ * Besides, it deliberately has no "success" tone: `KIT.md` §1.3 forbids green
+ * for "all is well" on a static state. The ФВ-5.23 statement wants exactly a
+ * four-colour scale — this is a deliberate decision of THIS screen, not applied retroactively
+ * to the rest of the app.
  *
- * ⚠ Токени кольору — ті самі `statusSuccess`/`statusWarning`/`statusError`
- * теми (`shared/theme/theme.ts`), що вже несуть контрастну перевірку
- * (`ConsistencyIssuesPage.tsx`, `SourcesPage.tsx`). Для `Running` контрастного
- * токена «інформація» в темі немає (лише три статусних кольори), тому
- * використано вбудований Mantine `blue` — лінтер забороняє голі `red`/
- * `orange` (W4.2), але не `blue`. Названо прогалину: токен `statusInfo` варто
- * завести окремим рішенням, коли з'явиться другий споживач тону «інформація».
+ * ⚠ Colour tokens — the same `statusSuccess`/`statusWarning`/`statusError`
+ * of the theme (`shared/theme/theme.ts`) that already carry a contrast check
+ * (`ConsistencyIssuesPage.tsx`, `SourcesPage.tsx`). For `Running` there is no contrasting
+ * "information" token in the theme (only three status colours), so the
+ * built-in Mantine `blue` is used — the linter forbids bare `red`/
+ * `orange` (W4.2), but not `blue`. The gap is named: a `statusInfo` token is worth
+ * creating as a separate decision when a second consumer of the "information" tone appears.
  *
- * ⛔ Невідомий стан (розбіжність клієнта й сервера) — теж видимий, не тихий:
- * `data-state-known="false"` і підпис самим кодом, а не мовчазний нейтральний
- * колір (той самий аргумент, що й `UnknownStateTone` у `StatusBadge.tsx`).
+ * ⛔ An unknown state (client and server mismatch) is also visible, not silent:
+ * `data-state-known="false"` and the label is the code itself, not a silent neutral
+ * colour (the same argument as `UnknownStateTone` in `StatusBadge.tsx`).
  */
 const Colors: Readonly<Record<string, string>> = {
   Running: 'blue',
@@ -37,12 +37,12 @@ const Colors: Readonly<Record<string, string>> = {
 };
 
 /**
- * Підпис стану — ЛІТЕРАЛЬНИМИ викликами `t(...)`, а не ключем зі змінної.
+ * The state label — with LITERAL `t(...)` calls, not a key from a variable.
  *
- * ⛔ `t(Tones[state].labelKey)` сторож `EndpointCoverageTests` бачив би як
- * ДИНАМІЧНИЙ виклик (перший аргумент — не літерал) і вимагав би запису в
- * `DynamicKeySites` — файлі поза дозволеним списком цієї задачі. `switch` із
- * літералом у кожній гілці лишається для сторожа звичайним `t('...')`.
+ * ⛔ `t(Tones[state].labelKey)` would be seen by the `EndpointCoverageTests` guard as a
+ * DYNAMIC call (the first argument is not a literal) and would require an entry in
+ * `DynamicKeySites` — a file outside this task's allowed list. A `switch` with
+ * a literal in each branch stays an ordinary `t('...')` for the guard.
  */
 function stateLabel(state: string): string {
   switch (state) {
@@ -55,8 +55,8 @@ function stateLabel(state: string): string {
     case 'Failed':
       return t('collectionRuns.stateFailed');
     default:
-      // ⛔ Невідомий стан — сам код, а не мовчазний переклад: розбіжність
-      // клієнта й сервера мусить бути видимою (`data-state-known` нижче).
+      // ⛔ An unknown state — the code itself, not a silent translation: a client
+      // and server mismatch must be visible (`data-state-known` below).
       return state;
   }
 }

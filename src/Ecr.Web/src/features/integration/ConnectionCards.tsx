@@ -24,14 +24,14 @@ import { InactiveEntityChip } from './SourceEntityActiveToggle';
 import { sourceEntityKind, sourceEntityLabel } from './sourceEntityKind';
 import { chainIsEmpty, listStreams, readPipeline, readStream, streamReadKeys } from './streamReads';
 
-/** Куди пише сутність (колонка «Writes to»). */
+/** Where an entity writes (the "Writes to" column). */
 export interface WritesTo {
   readonly kind: 'Calc' | 'Registry' | 'None';
   readonly label: string;
   readonly detail: string | null;
 }
 
-/** «Writes to»: потік зовнішнього розрахунку (його `sourceEntityId`) → довідник → не задано. */
+/** "Writes to": external calculation stream (its `sourceEntityId`) → reference → not set. */
 export function writesTo(
   entity: Pick<SourceEntityStatus, 'id' | 'registryDefId'>,
   streams: ReadonlyMap<number, CalcSubject>,
@@ -55,7 +55,7 @@ export function writesTo(
   return { kind: 'None', label: '', detail: null };
 }
 
-/** Чернетка: сутність заведена (напр. пробним читанням майстра), але розкладу, читань і призначення ще немає. */
+/** Draft: the entity is created (e.g. by the wizard's probe read), but there is no schedule, reads or destination yet. */
 export function isDraftEntity(
   entity: Pick<SourceEntityStatus, 'lastRun'>,
   target: WritesTo,
@@ -64,7 +64,7 @@ export function isDraftEntity(
   return entity.lastRun === null && target.kind === 'None' && schedule === undefined;
 }
 
-/** Розклад людською мовою; немає — «лише вручну». */
+/** Schedule in human language; none — "manual only". */
 export function scheduleText(schedule: CollectionSchedule | undefined): string {
   if (schedule === undefined) return t('piWizard.byHand');
   if (!schedule.isEnabled) return t('sources.cards.paused');
@@ -75,9 +75,9 @@ export function scheduleText(schedule: CollectionSchedule | undefined): string {
 }
 
 /**
- * З'єднання як картки (макет 11.12, екран 1): під кожним — його сутності з колонкою «Writes to» (куди пишуться дані),
- * розкладом, останнім читанням і станом. «+ Add PI data» відкриває майстер, «Edit connection» — шухляду з'єднання
- * (`?panel=`), назва сутності — її сторінку (`?entity=`).
+ * Connections as cards (layout 11.12, screen 1): under each — its entities with a "Writes to" column (where data is written),
+ * the schedule, the last read and the state. "+ Add PI data" opens the wizard, "Edit connection" — the connection drawer
+ * (`?panel=`), the entity name — its page (`?entity=`).
  */
 export function ConnectionCards({
   entities,
@@ -202,16 +202,16 @@ export function ConnectionCards({
                         <Table.Tr
                           key={entity.id}
                           data-connection-entity={entity.code}
-                          // ⛔ Зчитувач екрана не бачить сірого бейджа як «вимкнено»: неактивний рядок має назву зі словом.
+                          // ⛔ A screen reader does not see a grey badge as "disabled": an inactive row has a name with a word.
                           aria-label={
                             entity.isActive ? undefined : `${entity.displayName ?? entity.code} — ${t('sources.inactive')}`
                           }
                         >
                           <Table.Td>
-                            {/* wrap: у вузькій колонці бейджі (чернетка, «Inactive») переносяться, а не стискаються до «I…». */}
+                            {/* wrap: in a narrow column badges (draft, "Inactive") wrap instead of shrinking to "I…". */}
                             <Group gap="xs" wrap="wrap">
                               {kind !== null && <KindBadge kind={kind} size="xs" />}
-                              {/* Посилання, а не кнопка: сторінка сутності — адреса (`?entity=`), її можна відкрити в новій вкладці. */}
+                              {/* A link, not a button: the entity page is an address (`?entity=`), it can be opened in a new tab. */}
                               <Anchor
                                 component={Link}
                                 to={`?entity=${String(entity.id)}`}
@@ -272,13 +272,13 @@ export function ConnectionCards({
                             )}
                           </Table.Td>
                           <Table.Td>
-                            {/* Вимкнена сутність не збирається — її прогалина не дефект (як і в здоров'ї джерел). */}
+                            {/* A disabled entity is not collected — its gap is not a defect (as in source health). */}
                             {entity.oldestGap === null || !entity.isActive ? (
                               <Text size="sm" c="dimmed">
                                 —
                               </Text>
                             ) : (
-                              // ⚠ Година потрібна (не `dateOnly`): найсвіжіша прогалина починається сьогодні.
+                              // ⚠ The hour is needed (not `dateOnly`): the freshest gap starts today.
                               <Badge color="statusError" variant="light" miw="fit-content" tt="none">
                                 <Timestamp value={entity.oldestGap} />
                               </Badge>
@@ -286,7 +286,7 @@ export function ConnectionCards({
                           </Table.Td>
                           <Table.Td>
                             {mayCollect && (
-                              // fx-source-entity-active-toggle: вимкнена сутність не збирається — кнопка недоступна з причиною.
+                              // fx-source-entity-active-toggle: a disabled entity is not collected — the button is unavailable with a reason.
                               <Hint
                                 label={t('sources.entityActive.collectDisabled')}
                                 disabled={entity.isActive}
@@ -331,13 +331,13 @@ export function ConnectionCards({
   );
 }
 
-/** Картка без з'єднання в переліку (немає права бачити з'єднання, або воно видалене): `id` від'ємний. */
+/** A card without a connection in the list (no right to see connections, or it is deleted): `id` is negative. */
 interface ConnectionGroup {
   readonly connection: DataSource;
   readonly own: readonly SourceEntityStatus[];
 }
 
-/** З'єднання з їхніми сутностями; сутності, чийого з'єднання в переліку немає, — окремими картками за кодом. */
+/** Connections with their entities; entities whose connection is not in the list — separate cards by code. */
 export function connectionGroups(connections: readonly DataSource[], entities: readonly SourceEntityStatus[]): ConnectionGroup[] {
   const known = new Set(connections.map((connection) => connection.id));
   const groups: ConnectionGroup[] = connections.map((connection) => ({
@@ -368,7 +368,7 @@ function orphanConnection(id: number, code: string): DataSource {
   } as unknown as DataSource;
 }
 
-/** Потоки зовнішнього розрахунку за сутністю-входом (`CalcSubjectStream.sourceEntityId`). */
+/** External calculation streams by input entity (`CalcSubjectStream.sourceEntityId`). */
 export function useStreamsBySourceEntity(enabled: boolean): ReadonlyMap<number, CalcSubject> {
   const list = useQuery({
     queryKey: queryKeys.calcSubjects.list(),
@@ -376,8 +376,8 @@ export function useStreamsBySourceEntity(enabled: boolean): ReadonlyMap<number, 
     enabled,
   });
   const subjects = list.data?.items ?? [];
-  // ⛔ Лише справжні потоки: `/stream` розрахунку без потоку — 404/порожньо (ExternalCalculationsPage тримає те саме правило).
-  // Ланцюги — той самий кеш, що й міні-ланцюг у переліку зовнішніх розрахунків.
+  // ⛔ Only real streams: `/stream` of a calculation without a stream — 404/empty (ExternalCalculationsPage keeps the same rule).
+  // The chains — the same cache as the mini-chain in the external calculations list.
   const chains = useQueries({
     queries: subjects.map((subject) => ({
       queryKey: streamReadKeys.pipeline(subject.id),

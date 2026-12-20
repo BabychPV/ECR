@@ -24,22 +24,22 @@ import {
   type CredentialsDraft,
 } from './SourceCredentialsFields';
 
-/** Транспорти, які знає сервер (`ExternalTransport`). */
+/** Transports known to the server (`ExternalTransport`). */
 const Transports: readonly SaveDataSourceBody['transport'][] = ['PiWebApi', 'PiSqlClient', 'Sql'];
 
 type Transport = SaveDataSourceBody['transport'];
 
-/** B-17: моноширинним робимо лише ВВЕДЕНЕ значення; підказка під полем лишається звичайним шрифтом (prop ff на корені чіпав і її). */
+/** B-17: only the ENTERED value is monospaced; the hint under the field stays in the regular font (the root `ff` prop also hit it). */
 const MonoInput = { input: { fontFamily: 'var(--mantine-font-family-monospace)' } } as const;
 
 /**
- * Підказки полів за транспортом: що саме вводити. Ключі — літерали (а не склеєні), щоб сторож ключів
- * каталогу їх бачив. Зміст звірено з сервером: `DataSourceHandlers.ValidateAsync`, `DataSourceEndpointPolicy`,
- * `SqlDataSource` (рядок SqlClient, `Catalog` перекриває `Initial Catalog`), `PiWebApiDataSource`
- * (`assetdatabases/{Catalog}/elements`), `PiSqlClientDataSource` (рядок ODBC; `Catalog` не читає),
- * `EndpointFailover` (запасна адреса — лише PiWebApi і PiSqlClient).
+ * Field hints by transport: what exactly to enter. Keys are literals (not concatenated) so that the catalog key
+ * guard sees them. The content is checked against the server: `DataSourceHandlers.ValidateAsync`, `DataSourceEndpointPolicy`,
+ * `SqlDataSource` (SqlClient string, `Catalog` overrides `Initial Catalog`), `PiWebApiDataSource`
+ * (`assetdatabases/{Catalog}/elements`), `PiSqlClientDataSource` (ODBC string; `Catalog` is not read),
+ * `EndpointFailover` (the fallback address — only PiWebApi and PiSqlClient).
  */
-/** Літерали в умовному виразі, а не склеєний ключ: сторож ключів каталогу бачить кожен. */
+/** Literals in a conditional expression, not a concatenated key: the catalog key guard sees each one. */
 function transportHint(transport: Transport): string {
   return t(
     transport === 'PiSqlClient'
@@ -80,9 +80,9 @@ function catalogHint(transport: Transport): string {
   );
 }
 /**
- * Приклади-заповнювачі — технічні значення, не переклад, тому не в каталозі. Лише нейтральні хости
- * (`*.example.local`), без імен користувачів і паролів; для рядків з'єднання — лише вбудована
- * автентифікація Windows. `undefined` — прикладу немає (поле для транспорту не використовується).
+ * Placeholder examples are technical values, not a translation, so they are not in the catalog. Only neutral hosts
+ * (`*.example.local`), without user names and passwords; for connection strings — only built-in
+ * Windows authentication. `undefined` — there is no example (the field is not used for the transport).
  */
 const EndpointExample: Readonly<Record<Transport, string>> = {
   PiSqlClient: 'Driver={PI SQL Client};AF Server=pi.example.local;AF Database=ECR;Integrated Security=SSPI',
@@ -103,17 +103,17 @@ const CatalogExample: Readonly<Record<Transport, string | undefined>> = {
 };
 
 /**
- * Чи читає транспорт поле. ⛔ Sql не має запасної адреси (`EndpointFailover` — лише PiWebApi і PiSqlClient),
- * PiSqlClient не читає каталогу (база — `AF Database` у рядку з'єднання); сервер відмовляє в значенні
- * такого поля `dataSourceFieldNotRead`. Тому порожнє поле для такого транспорту приховане, а вже введене чи
- * збережене значення показується лише для читання з поясненням і кнопкою «Очистити» — мовчки не зникає.
+ * Whether the transport reads the field. ⛔ Sql has no fallback address (`EndpointFailover` — only PiWebApi and PiSqlClient),
+ * PiSqlClient does not read the catalog (the database is `AF Database` in the connection string); the server rejects a value
+ * of such a field with `dataSourceFieldNotRead`. So an empty field for such a transport is hidden, while an already entered or
+ * stored value is shown read-only with an explanation and a "Clear" button — it does not vanish silently.
  */
 const ReadsSecondary: Readonly<Record<Transport, boolean>> = { PiSqlClient: true, PiWebApi: true, Sql: false };
 const ReadsCatalog: Readonly<Record<Transport, boolean>> = { PiSqlClient: false, PiWebApi: true, Sql: true };
 
 /**
- * Кнопка очищення поля, якого транспорт не читає. ⚠ Таке поле в формі щонайбільше одне (Sql читає каталог,
- * PiSqlClient — запасну адресу), тож назва кнопки однозначна й без імені поля.
+ * Button to clear a field the transport does not read. ⚠ There is at most one such field in the form (Sql reads the catalog,
+ * PiSqlClient — the fallback address), so the button name is unambiguous even without the field name.
  */
 function ClearUnused({ onClear }: { readonly onClear: () => void }): JSX.Element {
   return (
@@ -134,22 +134,22 @@ type FailedField =
   | 'confirmEndpointChange';
 
 /**
- * Відмови сервера, які належать КОНКРЕТНОМУ полю, — за `messageKey`.
+ * Server refusals that belong to a SPECIFIC field — by `messageKey`.
  *
- * ⛔ `dataSourceSecretReentryRequired` (S3): адреса нова, а секрет середовища
- * під це джерело не підтверджено — відмова стоїть біля поля секрету.
+ * ⛔ `dataSourceSecretReentryRequired` (S3): the address is new, and the environment secret
+ * is not confirmed for this source — the refusal stands next to the secret field.
  *
- * Решта відмов (`dataSourceInvalid`, 403, 5xx) — загальний `ErrorAlert` над
- * кнопками.
+ * The remaining refusals (`dataSourceInvalid`, 403, 5xx) — a general `ErrorAlert` above
+ * the buttons.
  *
- * ⚠ `dataSourceEndpointCarriesSecret` сервер кидає за будь-яку з двох адрес і
- * називає її полем `field` верхнього рівня (`endpoint` | `secondaryEndpoint`).
- * Без `field` (старий сервер) — біля ОСНОВНОЇ: власного правила «де саме
- * облікові дані» клієнт не вигадує.
+ * ⚠ The server throws `dataSourceEndpointCarriesSecret` for either of the two addresses and
+ * names it with the top-level field `field` (`endpoint` | `secondaryEndpoint`).
+ * Without `field` (an old server) — next to the PRIMARY one: the client does not invent its own rule of "where exactly
+ * the credentials are".
  */
 const FieldOfKey: Readonly<Record<string, FailedField>> = {
   'err.ECR-REQ-0422.dataSourceEndpointCarriesSecret': 'endpoint',
-  // D1: політика адреси (SSRF) — відмова стоїть біля поля адреси, а не загальним алертом.
+  // D1: the address policy (SSRF) — the refusal stands next to the address field, not as a general alert.
   'err.ECR-REQ-0422.dataSourceEndpointScheme': 'endpoint',
   'err.ECR-REQ-0422.dataSourceEndpointHostForbidden': 'endpoint',
   'err.ECR-REQ-0422.dataSourceEndpointMalformed': 'endpoint',
@@ -158,18 +158,18 @@ const FieldOfKey: Readonly<Record<string, FailedField>> = {
   'err.ECR-REQ-0422.dataSourceEndpointSqlLinkLocal': 'endpoint',
   'err.ECR-REQ-0422.dataSourceEndpointSqlForbiddenOption': 'endpoint',
   'err.ECR-REQ-0422.dataSourceEndpointNotConnectionString': 'endpoint',
-  // SRC-1 (#1137): PI SQL Client без `Driver={PI SQL Client}` — текст відмови сам називає драйвер.
+  // SRC-1 (#1137): PI SQL Client without `Driver={PI SQL Client}` — the refusal text itself names the driver.
   'err.ECR-REQ-0422.dataSourceEndpointDriverNotAllowed': 'endpoint',
-  // Поле, якого транспорт не читає: сервер називає його в `field` (`secondaryEndpoint` | `catalog`).
+  // A field the transport does not read: the server names it in `field` (`secondaryEndpoint` | `catalog`).
   'err.ECR-REQ-0422.dataSourceFieldNotRead': 'secondaryEndpoint',
   'err.ECR-REQ-0422.dataSourceCodeTaken': 'code',
   'err.ECR-REQ-0422.dataSourceSecretReentryRequired': 'secretConfirmation',
-  // P-1126-SRCCRED: адреса, транспорт чи логін змінились — пароль вводять заново, біля поля пароля.
+  // P-1126-SRCCRED: the address, transport or login changed — the password is entered again, next to the password field.
   'err.ECR-REQ-0422.dataSourcePasswordReentryRequired': 'password',
   'err.ECR-REQ-0422.dataSourceCredentialsInvalid': 'userName',
-  // Символи, що ламають рядок ODBC (`{`, `}`, `;`): біля поля, де їх ввели (поле уточнює `field`, типово — пароль).
+  // Characters that break an ODBC string (`{`, `}`, `;`): next to the field where they were entered (the field is given in `field`, by default — the password).
   'err.ECR-REQ-0422.dataSourceCredentialsCharacters': 'password',
-  // Sql з паролем: Encrypt=false / TrustServerCertificate=true в адресі — біля поля адреси.
+  // Sql with a password: Encrypt=false / TrustServerCertificate=true in the address — next to the address field.
   'err.ECR-REQ-0422.dataSourcePasswordUnencrypted': 'endpoint',
   'err.ECR-REQ-0422.dataSourceEndpointChangeUnconfirmed': 'confirmEndpointChange',
 };
@@ -179,7 +179,7 @@ interface FieldFailure {
   readonly text: string;
 }
 
-/** Відмова → поле, біля якого її показати; `null` — відмова не про поле. */
+/** Refusal → the field next to which to show it; `null` — the refusal is not about a field. */
 export function fieldFailureOf(error: unknown): FieldFailure | null {
   if (!(error instanceof EcrApiError) || error.problem.status !== 422) return null;
 
@@ -196,7 +196,7 @@ export function fieldFailureOf(error: unknown): FieldFailure | null {
       ? named
       : byKey;
 
-  // Символи в логіні: сервер може назвати поле `userName`.
+  // Characters in the login: the server may name the field `userName`.
   const finalField = key === 'err.ECR-REQ-0422.dataSourceCredentialsCharacters' && named === 'userName' ? 'userName' : field;
 
   const code = error.problem.extensions2?.['code'];
@@ -204,7 +204,7 @@ export function fieldFailureOf(error: unknown): FieldFailure | null {
   return { field: finalField, text: t(key, typeof code === 'string' ? { code } : undefined) };
 }
 
-/** PI SQL Client ламає рядок ODBC на `{`, `}`, `;` у логіні й паролі (сервер: `dataSourceCredentialsCharacters`). */
+/** PI SQL Client breaks the ODBC string on `{`, `}`, `;` in the login and password (server: `dataSourceCredentialsCharacters`). */
 const OdbcBreakers = /[{};]/;
 
 function credentialCharactersProblem(draft: Pick<Draft, 'userName' | 'password'>): 'userName' | 'password' | null {
@@ -214,7 +214,7 @@ function credentialCharactersProblem(draft: Pick<Draft, 'userName' | 'password'>
   return null;
 }
 
-/** Відмова збереження «пароль не читається / відхилено» → ключ стану; `null` — відмова не про це. */
+/** A save refusal "password is not read / rejected" → state key; `null` — the refusal is not about this. */
 function credentialsStateOf(error: unknown): string | null {
   if (!(error instanceof EcrApiError)) return null;
   const key = error.problem.extensions2?.['messageKey'];
@@ -222,7 +222,7 @@ function credentialsStateOf(error: unknown): string | null {
   return typeof key === 'string' && key in CredentialsStateKeys ? key : null;
 }
 
-/** Чернетка форми: рядки — як їх бачить людина, `null` лише в числі. */
+/** Form draft: strings — as the person sees them, `null` only in the number. */
 interface Draft extends CredentialsDraft {
   code: string;
   name: string;
@@ -232,13 +232,13 @@ interface Draft extends CredentialsDraft {
   catalog: string;
   maxParallel: number | null;
   isActive: boolean;
-  /** Повторно введений секрет; живе лише в чернетці, у переліку не буває. */
+  /** A re-entered secret; lives only in the draft, never in the list. */
   secretConfirmation: string;
-  /** Явне підтвердження зміни адреси джерела з Windows-автентифікацією (без секрету). */
+  /** Explicit confirmation of changing the address of a source with Windows authentication (no secret). */
   confirmEndpointChange: boolean;
 }
 
-/** Чи змінює правка транспорт чи адресу (буквальне порівняння; остаточне слово — за сервером). */
+/** Whether the edit changes the transport or the address (literal comparison; the final word is the server's). */
 function addressChanged(draft: Draft, source: DataSource | null): boolean {
   return (
     source !== null &&
@@ -248,22 +248,22 @@ function addressChanged(draft: Draft, source: DataSource | null): boolean {
   );
 }
 
-/** Правка адреси джерела БЕЗ секрету (Windows-автентифікація) потребує явного підтвердження. */
+/** Editing the address of a source WITHOUT a secret (Windows authentication) requires explicit confirmation. */
 export function needsEndpointConfirmation(draft: Draft, source: DataSource | null): boolean {
-  // ⚠ P-1126-SRCCRED: підтвердження потрібне, коли ПІСЛЯ збереження режим — Windows (зокрема UserPassword→Windows
-  // з новою адресою). Якщо режим лишається UserPassword, зміну цілі закриває повторне введення пароля.
+  // ⚠ P-1126-SRCCRED: confirmation is needed when AFTER saving the mode is Windows (including UserPassword→Windows
+  // with a new address). If the mode stays UserPassword, re-entering the password covers the target change.
   const resultingWindows = !supportsCredentials(draft.transport) || draft.authMode === 'Windows';
 
   return source !== null && resultingWindows && !source.hasSecret && addressChanged(draft, source);
 }
 
 /**
- * Чи правка веде секрет джерела на НОВУ адресу (S3).
+ * Whether the edit leads the source secret to a NEW address (S3).
  *
- * ⚠ Порівняння буквальне — ширше за серверне (сервер не вважає зміною регістр
- * хоста чи кінцеву `/`). Зайве поле коштує одного введення; пропущене — `422`
- * після натиску «Зберегти». Остаточне слово за сервером: його відмова
- * `dataSourceSecretReentryRequired` теж відкриває поле.
+ * ⚠ The comparison is literal — wider than the server's (the server does not count a change in the host's
+ * case or a trailing `/`). An extra field costs one input; a missed one — `422`
+ * after pressing "Save". The final word is the server's: its refusal
+ * `dataSourceSecretReentryRequired` opens the field too.
  */
 export function needsSecretReentry(draft: Draft, source: DataSource | null): boolean {
   if (source === null || !source.hasSecret) return false;
@@ -279,7 +279,7 @@ function draftOf(source: DataSource | null): Draft {
   return {
     code: source?.code ?? '',
     name: source === null ? '' : (source.nameL10n[language()] ?? dataSourceName(source)),
-    // D-212: типовий транспорт нового з'єднання — PI SQL (views — основний канал), не PI Web API.
+    // D-212: the default transport of a new connection — PI SQL (views are the main channel), not PI Web API.
     transport: source?.transport ?? 'PiSqlClient',
     endpoint: source?.endpoint ?? '',
     secondaryEndpoint: source?.secondaryEndpoint ?? '',
@@ -293,18 +293,18 @@ function draftOf(source: DataSource | null): Draft {
 }
 
 /**
- * Тіло запиту з чернетки.
+ * Request body from the draft.
  *
- * ⚠ Назва пишеться мовою інтерфейсу ПОВЕРХ наявних мов, а не замість них:
- * правка англійською не має стирати російську й казахську назви.
+ * ⚠ The name is written in the interface language ON TOP of the existing languages, not instead of them:
+ * an edit in English must not erase the Russian and Kazakh names.
  *
- * ⚠ `isActive` при створенні сервер ігнорує — тому й перемикача в формі
- * створення немає, а в тілі стоїть `true`.
+ * ⚠ The server ignores `isActive` on creation — so there is no switch in the
+ * create form, and the body has `true`.
  */
 export function bodyOf(draft: Draft, base: DataSource | null): SaveDataSourceBody {
   const optional = (value: string): string | null => (value.trim().length === 0 ? null : value);
 
-  // ⚠ PiWebApi входу за логіном не має: джерело з логіном, що переїхало на PiWebApi, стає Windows (і пароль стирається).
+  // ⚠ PiWebApi has no login sign-in: a source with a login that moved to PiWebApi becomes Windows (and the password is erased).
   const credentials = supportsCredentials(draft.transport);
   const userPassword = credentials && draft.authMode === 'UserPassword';
 
@@ -317,38 +317,38 @@ export function bodyOf(draft: Draft, base: DataSource | null): SaveDataSourceBod
     catalog: optional(draft.catalog),
     maxParallel: draft.maxParallel,
     isActive: base === null ? true : draft.isActive,
-    // ⛔ Лише коли людина його ввела: сервер звіряє й не зберігає.
+    // ⛔ Only when the person entered it: the server checks and does not store.
     secretConfirmation: draft.secretConfirmation.length === 0 ? null : draft.secretConfirmation,
-    // `true` лише коли людина підтвердила й це правка (при створенні не потрібне).
+    // `true` only when the person confirmed and it is an edit (not needed on creation).
     confirmEndpointChange: base !== null && draft.confirmEndpointChange,
     authMode: credentials ? draft.authMode : base?.authMode === 'UserPassword' ? 'Windows' : null,
     userName: userPassword ? draft.userName.trim() : null,
-    // ⛔ Лише введене ЦЬОГО разу; без пробілів по краях не обрізаємо — пароль може їх мати.
+    // ⛔ Only what was entered THIS time; we do not trim spaces at the edges — the password may have them.
     password: userPassword && draft.password.length > 0 ? draft.password : null,
     clearPassword: draft.clearPassword || (!credentials && base?.authMode === 'UserPassword'),
   };
 }
 
 /**
- * Створення (`source === null`) або правка з'єднання (`ФВ-14.3`, `UI-09`).
+ * Create (`source === null`) or edit a connection (`ФВ-14.3`, `UI-09`).
  *
- * ⛔ Поля «задати секрет» НЕМАЄ (`Q15-06`): джерела ходять під службовим
- * обліковим записом. Облікові дані в адресі сервер відхиляє `422
- * dataSourceEndpointCarriesSecret` — відмова стоїть біля поля адреси.
+ * ⛔ There is NO "set secret" field (`Q15-06`): sources go under a service
+ * account. The server rejects credentials in the address with `422
+ * dataSourceEndpointCarriesSecret` — the refusal stands next to the address field.
  *
- * ⛔ S3: якщо середовище дає секрет під це джерело (`hasSecret`) і правка
- * змінює транспорт чи адресу, з'являється поле «секрет ще раз» — без нього
- * сервер не пустить секрет на нову адресу. Це підтвердження, а не збереження.
+ * ⛔ S3: if the environment provides a secret for this source (`hasSecret`) and the edit
+ * changes the transport or address, a "secret again" field appears — without it
+ * the server will not let the secret go to a new address. This is a confirmation, not a save.
  *
- * ⛔ Правка шле `If-Match` із `rowVersion` рядка, який ПОКАЗАЛИ людині.
- * Хтось змінив з'єднання між читанням і збереженням — `409 dataSourceChanged`:
- * причина над кнопками, «Зберегти» заблоковано, а кнопка «взяти свіжу версію»
- * бере чинну версію з тіла відмови й перечитує перелік. Поля людини при цьому
- * лишаються — вона бачить, що змінилося, і зберігає ще раз свідомо.
+ * ⛔ An edit sends `If-Match` with the `rowVersion` of the row that was SHOWN to the person.
+ * Someone changed the connection between the read and the save — `409 dataSourceChanged`:
+ * the reason is above the buttons, "Save" is blocked, and the "take the fresh version" button
+ * takes the current version from the refusal body and re-reads the list. The person's fields
+ * stay meanwhile — they see what changed and save again deliberately.
  *
- * ⛔ Чернетка живе, доки діалог відкритий: будь-яка відмова лишає введене як
- * є, а перелік, перечитаний під час правки, чернетки не перезаписує
- * (`useState` читає `source` лише при монтуванні).
+ * ⛔ The draft lives while the dialog is open: any refusal leaves what was entered
+ * as is, and a list re-read during editing does not overwrite the draft
+ * (`useState` reads `source` only on mount).
  */
 export function DataSourceFormModal({
   opened,
@@ -370,8 +370,8 @@ export function DataSourceFormModal({
           : t('sources.editTitle', { name: dataSourceName(source) })
       }
     >
-      {/* Форма монтується з кожним відкриттям: чернетка попередньої спроби
-          не переходить у наступну. */}
+      {/* The form is mounted on every opening: the draft of the previous attempt
+          does not carry over to the next. */}
       {opened && <DataSourceForm source={source} onDone={onClose} />}
     </Modal>
   );
@@ -387,20 +387,20 @@ function DataSourceForm({
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState<Draft>(() => draftOf(source));
 
-  // ⚠ Версія, яку шле `If-Match`: спершу — показаного рядка; після `409` —
-  // та, яку сервер назвав чинною, і лише коли людина сама її взяла.
+  // ⚠ The version sent in `If-Match`: first — of the shown row; after `409` —
+  // the one the server named current, and only when the person took it themselves.
   const [rowVersion, setRowVersion] = useState<string>(() => source?.rowVersion ?? '');
 
-  // ⚠ Сервер попросив секрет (зокрема при СТВОРЕННІ, коли секрет під цей код
-  // уже заданий у середовищі, — клієнт цього знати не може): поле лишається
-  // відкритим до кінця діалогу, а не зникає на час наступного запиту.
+  // ⚠ The server asked for a secret (including on CREATE, when a secret for this code
+  // is already set in the environment — the client cannot know this): the field stays
+  // open until the end of the dialog, rather than vanishing for the next request.
   const [secretAsked, setSecretAsked] = useState(false);
 
-  // ⚠ Те саме для підтвердження зміни адреси (Negotiate-джерело): сервер знає
-  // про секрет-«Negotiate», клієнт — лише `hasSecret`.
+  // ⚠ The same for confirming an address change (a Negotiate source): the server knows
+  // about the "Negotiate" secret, the client only `hasSecret`.
   const [endpointAsked, setEndpointAsked] = useState(false);
 
-  // ⚠ Сервер попросив пароль заново (422 reentry, «не читається»/«відхилено»): поле лишається відкритим.
+  // ⚠ The server asked for the password again (422 reentry, "not read"/"rejected"): the field stays open.
   const [passwordAsked, setPasswordAsked] = useState(false);
 
   const save = useMutation({
@@ -437,8 +437,8 @@ function DataSourceForm({
     void queryClient.invalidateQueries({ queryKey: DataSourcesQueryKey });
   };
 
-  // ⚠ Лише обов'язковість — те, що сервер вимагає однаково й без чого запит
-  // гарантовано дав би `422`. Власних правил формату тут немає.
+  // ⚠ Only required-ness — what the server demands equally and without which the request
+  // would certainly give `422`. There are no format rules of our own here.
   const secretNeeded = needsSecretReentry(draft, source);
   const secretShown = secretNeeded || secretAsked;
 
@@ -475,7 +475,7 @@ function DataSourceForm({
         label={t('sources.code')}
         value={draft.code}
         onChange={(event) => set('code', event.currentTarget.value)}
-        // ⚠ Код не змінюється: на нього спираються сутності збору.
+        // ⚠ The code does not change: collection entities rely on it.
         disabled={source !== null}
         description={source === null ? t('sources.codeHint') : t('sources.codeFixed')}
         placeholder={source === null ? 'PI_MAIN' : undefined}
@@ -527,7 +527,7 @@ function DataSourceForm({
           placeholder={SecondaryExample[draft.transport]}
           value={draft.secondaryEndpoint}
           onChange={(event) => set('secondaryEndpoint', event.currentTarget.value)}
-          // Транспорт поля не читає, а значення є: лише для читання й очищення (сервер його не збереже).
+          // The transport does not read the field, but a value exists: read-only and clearable (the server will not store it).
           readOnly={!ReadsSecondary[draft.transport]}
           rightSectionWidth={ReadsSecondary[draft.transport] ? undefined : 'auto'}
           rightSection={
@@ -543,11 +543,11 @@ function DataSourceForm({
         />
       )}
 
-      {/* ⛔ S3: секрет середовища йде лише на адресу, яку підтвердив той, хто
-          його знає. Значення не зберігається ні тут, ні на сервері. */}
-      {/* ⚠ `TextInput type="password"`, а не `PasswordInput`: той не зв'язує
-          текст помилки з полем (`aria-describedby`), і читалка не почула б,
-          чому збереження відмовлено. */}
+      {/* ⛔ S3: the environment secret goes only to an address confirmed by someone
+          who knows it. The value is stored neither here nor on the server. */}
+      {/* ⚠ `TextInput type="password"`, not `PasswordInput`: the latter does not link
+          the error text to the field (`aria-describedby`), and the screen reader would not hear
+          why saving was refused. */}
       {secretShown && (
         <TextInput
           type="password"
@@ -562,8 +562,8 @@ function DataSourceForm({
         />
       )}
 
-      {/* ⛔ Адреса джерела з Windows-автентифікацією змінюється лише свідомо:
-          службова обліковка піде на новий хост. */}
+      {/* ⛔ The address of a source with Windows authentication changes only deliberately:
+          the service account will go to the new host. */}
       {confirmShown && (
         <Checkbox
           label={t('sources.confirmEndpointChange')}
@@ -622,7 +622,7 @@ function DataSourceForm({
 
       {supportsCredentials(draft.transport) && (
         <FormTestConnection
-          // Код збереженого з'єднання — той самий ключ, що в картці (одна перевірка джерела за раз); у новому — вписаний.
+          // The code of the stored connection — the same key as in the card (one source check at a time); in a new one — the typed one.
           code={source?.code ?? (draft.code.trim().length > 0 ? draft.code.trim() : 'new')}
           disabled={badChars !== null || draft.endpoint.trim().length === 0 || (userPassword && draft.userName.trim().length === 0)}
           sourceName={draft.name.trim().length > 0 ? draft.name.trim() : draft.code}
@@ -680,8 +680,8 @@ function DataSourceForm({
 
         <Button
           loading={save.isPending}
-          // ⛔ Поверх нерозв'язаного конфлікту не зберігаємо: та сама версія
-          // дала б той самий `409`.
+          // ⛔ We do not save on top of an unresolved conflict: the same version
+          // would give the same `409`.
           disabled={incomplete || fresh !== null}
           onClick={() => save.mutate(bodyOf(draft, source))}
         >

@@ -38,27 +38,27 @@ import { KeyedKinds } from './KeyAttributeModal';
 
 type RegistrySourceKind = components['schemas']['RegistrySourceKind'];
 
-/** Рівень стежки каталогу: шлях для сервера й підпис для людини. */
+/** Catalog breadcrumb level: the path for the server and the label for the person. */
 interface TrailStep {
   readonly path: string;
   readonly label: string;
 }
 
 /**
- * Адреса збору позиції каталогу: шлях, що починається з `?`, — навігаційний токен (`?element=<ID>`, `?template=…`;
- * `?` заборонений в іменах AF), а не адреса, тож `null`.
+ * Collection address of a catalog item: a path starting with `?` is a navigation token (`?element=<ID>`, `?template=…`;
+ * `?` is forbidden in AF names), not an address, so `null`.
  *
- * ⛔ Огляд #1092: елемент під шаблоном має шлях `?element=<GUID>`, і збережений як `entityPath` він давав збору пару
- * (`?element=…`, …) → нуль точок, а синку довідника — нічого. Ідентичність елемента для збору — його `code` (ім'я).
+ * ⛔ Review #1092: an element under a template has the path `?element=<GUID>`, and stored as `entityPath` it gave collection the pair
+ * (`?element=…`, …) → zero points, and reference sync — nothing. The element identity for collection is its `code` (name).
  */
 export function collectionPath(path: string | null): string | null {
   return path === null || path.length === 0 || path.startsWith('?') ? null : path;
 }
 
 /**
- * Значок «ⓘ» з підказкою (PI-FLOW-A, AC-5): кожен елемент вікна пояснено ru/en/kz.
+ * The "ⓘ" icon with a hint (PI-FLOW-A, AC-5): every window element is explained in ru/en/kz.
  *
- * ⚠ `Hint focusable`, а не `title`: `title` недосяжний з клавіатури й на дотику.
+ * ⚠ `Hint focusable`, not `title`: `title` is unreachable from the keyboard and on touch.
  */
 export function InfoMark({ hint, name }: { readonly hint: string; readonly name: string }): JSX.Element {
   return (
@@ -71,20 +71,20 @@ export function InfoMark({ hint, name }: { readonly hint: string; readonly name:
 }
 
 /**
- * Форма «Додати сутність збору» (`ФВ-13.11`, `ФВ-13.13`).
+ * The "Add collection entity" form (`ФВ-13.11`, `ФВ-13.13`).
  *
- * ⛔ Імені не вводять руками: сутність обирається з каталогу джерела. Код,
- * вписаний руками, відрізняється від справжнього одним символом рівно тоді,
- * коли це найважче помітити, — і збір за ним «успішно» віддає нуль точок.
+ * ⛔ The name is not typed by hand: the entity is chosen from the source catalog. A code
+ * typed by hand differs from the real one by one character exactly
+ * when it is hardest to notice — and collection by it "successfully" returns zero points.
  *
- * ✎ PI-FLOW-A (`D-597`, колега людини 09.12): «Вибрано» — угорі, закріплене, з видом, ланцюгом власників і шляхом
- * (раніше — під списком, і показувало ім'я елемента `0001` замість атрибута); пошук у гілці (раніше `search: ''`);
- * вибір «хто master» (External/Hybrid/Local; раніше завжди `null`); стежка підписана іменами, а не технічними шляхами;
- * кожен вид позиції і кожен елемент вікна має підказку; після «Add» — «що далі».
+ * ✎ PI-FLOW-A (`D-597`, the person's colleague 09.12): "Selected" — on top, pinned, with the kind, owner chain and path
+ * (before — under the list, and it showed the element name `0001` instead of the attribute); search in a branch (before `search: ''`);
+ * the "who is master" choice (External/Hybrid/Local; before always `null`); the breadcrumb is labelled with names, not technical paths;
+ * every item kind and every window element has a hint; after "Add" — "what next".
  *
- * ⚠ Не `PiAfCatalogPicker` із мапінгу: той завершує вибір лише АТРИБУТОМ (поле
- * мапінгу), а сутність збору — це найчастіше ЕЛЕМЕНТ AF. Кеш сторінок каталогу
- * спільний із тим переглядачем (той самий ключ і та сама форма даних).
+ * ⚠ Not the mapping's `PiAfCatalogPicker`: it finishes the choice only with an ATTRIBUTE (a mapping
+ * field), while a collection entity is most often an AF ELEMENT. The catalog page cache
+ * is shared with that viewer (the same key and the same data shape).
  */
 export function AddSourceEntityModal({
   dataSourceId,
@@ -95,14 +95,14 @@ export function AddSourceEntityModal({
 }: {
   readonly dataSourceId: number;
   readonly sourceName: string;
-  /** Сутності цього з'єднання: атрибут шаблону можна завести, лише коли сутність-шаблон уже є (власник). */
+  /** Entities of this connection: a template attribute can be created only when the template entity already exists (the owner). */
   readonly existing?: readonly SourceEntityStatus[];
   readonly opened: boolean;
   readonly onClose: () => void;
 }): JSX.Element {
   const queryClient = useQueryClient();
 
-  /** Стежка поточного рівня; порожня — корінь каталогу. */
+  /** Path of the current level; empty — the catalog root. */
   const [trail, setTrail] = useState<readonly TrailStep[]>([]);
   const [chosen, setChosen] = useState<SourceCatalogItem | null>(null);
   const [search, setSearch] = useState('');
@@ -113,7 +113,7 @@ export function AddSourceEntityModal({
   const path = trail.length === 0 ? null : (trail[trail.length - 1]?.path ?? null);
 
   const create = useMutation({
-    // ⚠ Відмову показує `ErrorAlert` у рендері — без `handled` сітка додала б тост (L9-01).
+    // ⚠ The refusal is shown by `ErrorAlert` in render — without `handled` the net would add a toast (L9-01).
     meta: { handled: true },
     mutationFn: (item: SourceCatalogItem) =>
       createSourceEntity({
@@ -153,7 +153,7 @@ export function AddSourceEntityModal({
       size="xl"
     >
       <Stack gap="sm" data-add-entity={dataSourceId}>
-        {/* ⛔ AC-5: «Вибрано» — угорі й закріплене: після «Choose» не треба гортати в кінець списку. */}
+        {/* ⛔ AC-5: "Selected" — on top and pinned: after "Choose" there is no need to scroll to the end of the list. */}
         <Paper
           withBorder
           p="xs"
@@ -229,7 +229,7 @@ export function AddSourceEntityModal({
           data-catalog-search=""
         />
 
-        {/* ⚠ `key` — рівень і пошук: сторінки іншого рівня чи іншого пошуку тут не значать нічого. */}
+        {/* ⚠ `key` — level and search: pages of another level or another search mean nothing here. */}
         {opened && (
           <CatalogLevel
             key={`${path ?? ''}|${term}`}
@@ -287,8 +287,8 @@ export function AddSourceEntityModal({
             disabled={chosen === null}
             loading={create.isPending}
             onClick={() => {
-              // ⛔ B149 (KIT §6.9): власник тримає діалог змонтованим, «Cancel» вибір не скидає — кнопка закритого `Modal`
-              // (~200 мс у DOM) заводила сутність збору вже після відмови.
+              // ⛔ B149 (KIT §6.9): the owner keeps the dialog mounted, "Cancel" does not reset the choice — the button of a closed `Modal`
+              // (~200 ms in the DOM) created a collection entity after the refusal.
               if (!opened || create.isPending) return;
               if (chosen !== null) create.mutate(chosen);
             }}
@@ -303,11 +303,11 @@ export function AddSourceEntityModal({
 }
 
 /**
- * Один рівень каталогу: сторінки, дочитані курсором.
+ * One catalog level: pages read on by cursor.
  *
- * ⚠ Сторінки — список курсорів у стані, позиції — похідні від `useQueries`
- * (той самий прийом, що в `PiAfCatalogPicker`): друга копія кешу в стані
- * розійшлася б із ним при першому ж перечитуванні.
+ * ⚠ Pages are a list of cursors in state, items are derived from `useQueries`
+ * (the same technique as in `PiAfCatalogPicker`): a second copy of the cache in state
+ * would diverge from it on the very first re-read.
  */
 function CatalogLevel({
   dataSourceId,
@@ -320,7 +320,7 @@ function CatalogLevel({
 }: {
   readonly dataSourceId: number;
   readonly path: string | null;
-  /** Рядок пошуку — уже після debounce (`useDebouncedFilter` у власника). */
+  /** Search string — already after debounce (`useDebouncedFilter` in the owner). */
   readonly term: string;
   readonly existing: readonly SourceEntityStatus[];
   readonly chosenCode: string | null;
@@ -333,8 +333,8 @@ function CatalogLevel({
     queries: cursors.map((cursor) => ({
       queryKey: ['piaf-catalog', dataSourceId, path ?? '', term, cursor] as const,
       queryFn: () => fetchSourceCatalog(dataSourceId, { path, search: term, cursor }),
-      // D11: каталог — інтерактивний вибір, не тло. Глобальне правило повторює 5xx двічі з
-      // паузою (503 джерела → причина лише через ~20 с); тут людина сама натисне «повторити».
+      // D11: the catalog is an interactive choice, not background. The global rule retries 5xx twice with
+      // a pause (a source 503 → the reason only after ~20 s); here the person presses "retry" themselves.
       retry: false,
     })),
   });
@@ -361,7 +361,7 @@ function CatalogLevel({
   return (
     <Stack gap="xs" data-catalog-level={path ?? ''}>
       {items.map((item) => {
-        // ⛔ Маркер «показано перші N» — не позиція: ні вибору, ні відкриття, ні бейджа.
+        // ⛔ The "first N shown" marker is not an item: no choice, no opening, no badge.
         if (isTruncatedMarker(item)) {
           return (
             <Text key="truncated" size="xs" c="dimmed" data-catalog-truncated="">
@@ -433,7 +433,7 @@ function CatalogLevel({
   );
 }
 
-/** Чи є в з'єднанні сутність-шаблон, якому належить атрибут шаблону (код сутності = ім'я шаблону). */
+/** Whether the connection has a template entity that owns the template attribute (entity code = template name). */
 function hasOwner(item: SourceCatalogItem, existing: readonly SourceEntityStatus[]): boolean {
   const template = templateNameOf(item);
 

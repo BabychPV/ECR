@@ -13,9 +13,9 @@ import {
 } from './sourceEntityApi';
 
 /**
- * Стан ID елемента людською мовою.
+ * Element ID state in human language.
  *
- * ⚠ Кожен `t()` — з літералом: сторож ключів має бачити ключі в тексті, а не в змінній.
+ * ⚠ Every `t()` — with a literal: the key guard must see the keys in the text, not in a variable.
  */
 function stateText(state: string): string {
   switch (state) {
@@ -51,7 +51,7 @@ function reasonText(reason: string): string {
   }
 }
 
-/** Вибір одного з однойменних елементів: кандидати — ID + повний шлях. */
+/** Choosing one of same-named elements: candidates — ID + full path. */
 function ChooseElement({ item, onChosen }: { readonly item: SourceElementIdItem; readonly onChosen: () => void }): JSX.Element {
   const [value, setValue] = useState<string | null>(null);
   const choose = useMutation({
@@ -93,10 +93,10 @@ function ChooseElement({ item, onChosen }: { readonly item: SourceElementIdItem;
 }
 
 /**
- * ✎ all1217-pi-data-flow: «ID елементів» — імена елементів AF не унікальні, збір читає за ID. Пробний прогін → таблиця
- * «код, стан, чому»; неоднозначні імена — перелік кандидатів для вибору (система не вгадує); «Застосувати» — запис.
+ * ✎ all1217-pi-data-flow: "Element IDs" — AF element names are not unique, collection reads by ID. A dry run → a table
+ * "code, state, why"; ambiguous names — a list of candidates to choose from (the system does not guess); "Apply" — the write.
  *
- * ⛔ Власник монтує вікно лише відкритим: пробний прогін іде при монтуванні.
+ * ⛔ The owner mounts the window only when open: the dry run happens on mount.
  */
 export function ElementIdsModal({
   dataSourceId,
