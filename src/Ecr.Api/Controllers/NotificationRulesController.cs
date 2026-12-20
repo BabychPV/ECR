@@ -22,7 +22,7 @@ public sealed class NotificationRulesController(
     ReplaceNotificationRulesHandler replace,
     ListNotificationDeliveriesHandler deliveries) : ControllerBase
 {
-    /// <summary>The whole "event x channel" matrix.</summary>
+    /// <summary>Матриця «подія × канал» цілком.</summary>
     /// <remarks>
     /// ⚠ <c>eventKinds</c> lists ALL event kinds, even those with no rule
     /// yet: an empty matrix cell means "no rule", not "such an
@@ -34,7 +34,7 @@ public sealed class NotificationRulesController(
     public async Task<IActionResult> Rules(CancellationToken ct)
         => Ok(await rules.HandleAsync(ct).ConfigureAwait(false));
 
-    /// <summary>Replaces the whole matrix; a cell absent from the body disappears.</summary>
+    /// <summary>Замінює матрицю цілком; клітинка, якої немає в тілі, зникає.</summary>
     /// <remarks>
     /// ⚠ Idempotent: the same body twice gives the same state and does not duplicate
     /// rules. A rule for a non-existent channel - <c>404</c>, two cells with the same
@@ -53,10 +53,10 @@ public sealed class NotificationRulesController(
         return Ok(await replace.HandleAsync(request.Rules, ct).ConfigureAwait(false));
     }
 
-    /// <summary>Delivery journal, newest first.</summary>
+    /// <summary>Журнал доставок, новіші першими.</summary>
     /// <remarks>
-    /// ⛔ The journal has neither the channel secret nor the message body - only
-    /// the event, channel, outcome and failure reason.
+    /// ⛔ Ні секрету каналу, ні тіла повідомлення в журналі немає — лише
+    /// подія, канал, підсумок і причина відмови.
     ///
     /// ⚠ The page ceiling is 200 (<see cref="ListNotificationDeliveriesHandler.MaxLimit"/>),
     /// lower than the shared one: nobody reads more here, and it costs the database.
@@ -72,7 +72,7 @@ public sealed class NotificationRulesController(
     /// Only this outcome (<c>Sent</c>, <c>Failed</c>, <c>Suppressed</c>);
     /// an unknown value - <c>422 ECR-REQ-0422</c>, not a silent "all".
     /// </param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpGet("deliveries")]
     [ProducesResponseType<PagedResult<NotificationDeliveryView>>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]

@@ -109,7 +109,7 @@ public sealed class PermitTypesController(
     }
 
     /// <summary>
-    /// Publishes the draft ATOMICALLY: header, all tables and hidden lists - in one transaction. Right
+    /// Публікує чернетку АТОМАРНО: шапка, усі таблиці й приховані списки - однією транзакцією. Право
     /// <c>Permit.PublishType</c>.
     /// </summary>
     /// <param name="code">Type code.</param>

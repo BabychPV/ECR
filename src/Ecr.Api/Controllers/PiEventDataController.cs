@@ -43,7 +43,7 @@ public sealed class PiEventDataController(PiEventDataHandler events, IConfigurat
     /// <param name="name">Event name contains.</param>
     /// <param name="cursor">Cursor of the next page.</param>
     /// <param name="limit">1..200; <c>0</c> — 50.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <param name="ct">Скасування.</param>
     [HttpGet]
     [ProducesResponseType<PagedResult<PiEventView>>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -75,7 +75,7 @@ public sealed class PiEventDataController(PiEventDataHandler events, IConfigurat
     public async Task<IActionResult> Removed(int id, [FromQuery] DateTime? fromUtc, [FromQuery] DateTime? toUtc, CancellationToken ct)
         => Ok(await events.RemovalsAsync(id, fromUtc, toUtc, ct).ConfigureAwait(false));
 
-    /// <summary>Mapping events x fields as a streamed CSV.</summary>
+    /// <summary>Події мапінгу × поля у CSV потоком.</summary>
     /// <remarks>
     /// Ceiling <c>Integration:RawDataExportMaxRows</c> (default 100,000 "event x field" rows); above it -
     /// <c>422 auditExportTooLarge</c> before the first byte. UTF-8 with BOM; time - UTC ISO 8601; source and cell text

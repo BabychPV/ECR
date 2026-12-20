@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>Counters of the background job queue.</summary>
+/// <summary>Лічильники черги фонових задач.</summary>
 /// <remarks>
 /// ⚠ A separate controller on the same <c>api/v1/jobs</c> prefix rather than an action in
 /// <see cref="JobsController"/>: that one is created manually in several tests, and

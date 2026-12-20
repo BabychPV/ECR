@@ -52,8 +52,8 @@ public sealed class PiRawDataController(RawDataHandler rawData, IConfiguration c
         => Ok(await rawData.PointsAsync(id, path, fromUtc, toUtc, cursor, limit, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Collapsed tag series for a chart: ≤ <paramref name="buckets"/> buckets (count, min, max, average)
-    /// over the whole window - the response size does not depend on the number of points.
+    /// Згорнутий ряд тега для графіка: ≤ <paramref name="buckets"/> кошиків (кількість, мін, макс, середнє)
+    /// на все вікно — розмір відповіді не залежить від кількості точок.
     /// </summary>
     /// <param name="id">Collection entity.</param>
     /// <param name="path">Tag.</param>
@@ -89,7 +89,7 @@ public sealed class PiRawDataController(RawDataHandler rawData, IConfiguration c
         int id, [FromQuery] DateTime? fromUtc, [FromQuery] DateTime? toUtc, CancellationToken ct)
         => Ok(await rawData.CoverageAsync(id, fromUtc, toUtc, ct).ConfigureAwait(false));
 
-    /// <summary>Tag points as a streamed CSV, in ascending time order.</summary>
+    /// <summary>Точки тега у CSV потоком, за зростанням часу.</summary>
     /// <remarks>
     /// Ceiling <c>Integration:RawDataExportMaxRows</c> (default 100,000); above it - <c>422 auditExportTooLarge</c>
     /// before the first byte. UTF-8 with BOM; time - UTC ISO 8601; text values starting with <c>= + - @</c>

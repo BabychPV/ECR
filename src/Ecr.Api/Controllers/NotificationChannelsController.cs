@@ -17,13 +17,13 @@ public sealed class NotificationChannelsController(
     ReplaceNotificationChannelSecretHandler secret,
     TestNotificationChannelHandler test) : ControllerBase
 {
-    /// <summary>All channels by name.</summary>
+    /// <summary>Усі канали за назвою.</summary>
     [HttpGet]
     [ProducesResponseType<IReadOnlyList<NotificationChannelView>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> List(CancellationToken ct)
         => Ok(await list.HandleAsync(ct).ConfigureAwait(false));
 
-    /// <summary>Creates an enabled channel without a secret.</summary>
+    /// <summary>Створює ввімкнений канал без секрету.</summary>
     [HttpPost]
     [ProducesResponseType<NotificationChannelView>(StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
@@ -37,7 +37,7 @@ public sealed class NotificationChannelsController(
         return Created(new Uri("/api/v1/notifications/channels", UriKind.Relative), created);
     }
 
-    /// <summary>Changes the name, state and non-secret parameters.</summary>
+    /// <summary>Змінює назву, стан і несекретні параметри.</summary>
     /// <remarks>
     /// ⛔ <c>settings.host</c>, <c>port</c>, <c>useTls</c>, <c>from</c> are not
     /// accepted: the SMTP transport is an application setting, and a channel does not
@@ -56,7 +56,7 @@ public sealed class NotificationChannelsController(
             .UpdateAsync(id, request.Name, request.IsEnabled, request.Settings, ct).ConfigureAwait(false));
     }
 
-    /// <summary>Deletes a channel together with its rules; the delivery journal remains.</summary>
+    /// <summary>Видаляє канал разом із його правилами; журнал доставок лишається.</summary>
     [HttpDelete("{id:int}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -67,7 +67,7 @@ public sealed class NotificationChannelsController(
         return NoContent();
     }
 
-    /// <summary>Replaces the secret (SMTP password or Teams webhook URL); empty - removes it.</summary>
+    /// <summary>Замінює секрет (пароль SMTP або URL вебхука Teams); порожній — прибирає.</summary>
     /// <remarks>
     /// ⛔ Webhook URL: only <c>https</c> and a host from the list
     /// <c>Notifications:WebhookAllowedHostSuffixes</c>, otherwise <c>422 ECR-REQ-0422</c>.

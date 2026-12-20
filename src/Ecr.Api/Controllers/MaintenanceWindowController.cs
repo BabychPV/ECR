@@ -21,7 +21,7 @@ public sealed class MaintenanceWindowController(IMaintenanceWindow window) : Con
     /// nothing secret (state, year, time bounds). Read with a node cache of ~5 s (<see cref="IMaintenanceWindow"/>);
     /// an expired state = no window. <c>Cache-Control: no-store</c>.
     /// </remarks>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpGet]
     [ProducesResponseType<MaintenanceWindowView>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Get(CancellationToken ct)

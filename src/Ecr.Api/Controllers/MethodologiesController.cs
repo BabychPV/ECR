@@ -91,9 +91,9 @@ public sealed class MethodologiesController(
     /// <param name="ids">Methodologies of interest.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// The three versioning axes are not mixed (FV-13.2): definition version, validity
-    /// window and data version. The last one does not appear here at all - it lives in
-    /// the reference books.
+    /// Три осі версійності не змішуються (ФВ-13.2): версія визначення, вікно
+    /// дії і версія даних. Остання тут не з'являється взагалі — вона живе в
+    /// довідниках.
     /// </remarks>
     [HttpGet]
     [ProducesResponseType<IReadOnlyList<MethodologyDto>>(StatusCodes.Status200OK)]
@@ -125,10 +125,10 @@ public sealed class MethodologiesController(
     /// <param name="request">Version number and, if needed, the source version.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⛔ **The only way to change a published version** (FV-9.1): it is
-    /// immutable, because already submitted forms reference its numbers. A "change" is a
-    /// clone with its own validity window, and that is why cloning is part of
-    /// editing, not a convenience.
+    /// ⛔ **Єдиний спосіб змінити опубліковану версію** (ФВ-9.1): вона
+    /// незмінна, бо на її числа посилаються вже подані форми. «Зміна» — це
+    /// клон із власним вікном дії, і саме тому клонування є частиною
+    /// редагування, а не зручністю.
     /// </remarks>
     [HttpPost("{id:int}/versions")]
     [ProducesResponseType<MethodologyDraftVersionDto>(StatusCodes.Status200OK)]
@@ -164,9 +164,9 @@ public sealed class MethodologiesController(
     /// <param name="vid">Version.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⚠ DISABLED rules are returned too, unlike what a run sees:
-    /// a disabled rule invisible in the editor can neither be enabled back nor
-    /// named as the cause of an empty calculation.
+    /// ⚠ Віддаються і ВИМКНЕНІ правила, на відміну від того, що бачить прогін:
+    /// вимкнене правило, невидиме в редакторі, неможливо ні ввімкнути назад, ні
+    /// назвати причиною порожнього розрахунку.
     /// </remarks>
     [HttpGet("{id:int}/versions/{vid:int}/rules")]
     [ProducesResponseType<IReadOnlyList<MethodologyRuleDto>>(StatusCodes.Status200OK)]
@@ -371,10 +371,10 @@ public sealed class MethodologiesController(
     /// <param name="request">Input, expected outputs, tolerance.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⛔ Not "tests for the sake of tests" but a publication condition (FV-9.12): an empty set is
-    /// NOT green, and a version without it is not published at all. While there was nothing
-    /// to fill the set with, publishing a methodology created from scratch was impossible in
-    /// principle - the rule worked, but it was of no use.
+    /// ⛔ Не «тести заради тестів», а умова публікації (ФВ-9.12): порожній набір
+    /// НЕ зелений, і версія без нього не публікується взагалі. Доки набір не було
+    /// чим заповнити, опублікувати заведену з нуля методологію було неможливо в
+    /// принципі — правило працювало, користі з нього не було.
     /// </remarks>
     [HttpPut("{id:int}/versions/{vid:int}/tests/{code}")]
     [ProducesResponseType<MethodologyTestCaseDto>(StatusCodes.Status200OK)]
@@ -456,7 +456,7 @@ public sealed class MethodologiesController(
     /// <param name="request">New name; empty or <c>null</c> - the code becomes the name; up to 200 characters after trimming.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⚠ The code does not change, no new version is created, recalculation is not started. The change goes to the structural-change journal.
+    /// ⚠ Код не змінюється, нова версія не заводиться, перерахунок не запускається. Зміна — у журнал структурних змін.
     /// </remarks>
     [HttpPut("{id:int}/name")]
     [ProducesResponseType<MethodologyNameDto>(StatusCodes.Status200OK)]
@@ -476,7 +476,7 @@ public sealed class MethodologiesController(
     /// <param name="id">Methodology.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⚠ It is what lets the number-explanation screen distinguish "steps not recorded because tracing is disabled" from "there are no steps".
+    /// ⚠ Саме за ним екран пояснення числа відрізняє «кроків не записано, бо трасування вимкнено» від «кроків немає».
     /// </remarks>
     [HttpGet("{id:int}/trace-steps")]
     [ProducesResponseType<MethodologyTraceStepsDto>(StatusCodes.Status200OK)]
@@ -491,8 +491,8 @@ public sealed class MethodologiesController(
     /// <param name="request">New flag value.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⛔ The flag lives on the container and does not change numbers (results and inputs are written the same way), hence no new version and
-    /// publication. Recalculation is not started: steps will appear in the next run. The change goes to the structural-change journal.
+    /// ⛔ Прапор живе на контейнері й чисел не змінює (результати й входи пишуться однаково), тому без нової версії й
+    /// публікації. Перерахунок не запускається: кроки з'являться в наступному прогоні. Зміна — у журнал структурних змін.
     /// </remarks>
     [HttpPut("{id:int}/trace-steps")]
     [ProducesResponseType<MethodologyTraceStepsDto>(StatusCodes.Status200OK)]
@@ -598,8 +598,8 @@ public sealed class MethodologiesController(
     /// <param name="request">Version and period.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// Shows what will result if published (FV-13.5). Stores nothing:
-    /// that is why it is available with the view right, not the publish right.
+    /// Показує, що вийде, якщо опублікувати (ФВ-13.5). Нічого не зберігає:
+    /// саме тому доступний із правом на перегляд, а не на публікацію.
     /// </remarks>
     [HttpPost("{id:int}/simulate")]
     [ProducesResponseType<SimulationResultDto>(StatusCodes.Status200OK)]
@@ -622,12 +622,12 @@ public sealed class MethodologiesController(
 /// <summary>Request to publish a methodology version.</summary>
 /// <param name="ChangeReason">Reason for the change; required and non-empty (FV-14.7).</param>
 /// <param name="EffectiveFrom">
-/// Effective date. Required: without it it is unknown which periods to calculate
-/// with this version and which with the previous one.
+/// Дата набуття чинності. Обов'язкова: без неї невідомо, які періоди рахувати
+/// цією версією, а які — попередньою.
 /// </param>
 public sealed record PublishMethodologyRequest(string ChangeReason, DateOnly? EffectiveFrom);
 
-/// <summary>Request to create a draft version.</summary>
+/// <summary>Запит на створення версії-чернетки.</summary>
 /// <param name="VersionNumber">
 /// Number of the new version; unique within the methodology (<c>UQ_MethodologyVersion</c>).
 /// </param>
@@ -636,9 +636,9 @@ public sealed record PublishMethodologyRequest(string ChangeReason, DateOnly? Ef
 /// methodology in which nothing exists yet.
 /// </param>
 /// <param name="Level">
-/// Expressiveness-ladder level for an EMPTY draft. A clone takes the level from the
-/// source: a version that changed the level is already a different methodology, not its new
-/// revision (FV-9.2).
+/// Рівень драбини виразності для ПОРОЖНЬОЇ чернетки. Клон бере рівень із
+/// джерела: версія, що змінила рівень, — уже інша методологія, а не її нова
+/// редакція (ФВ-9.2).
 /// </param>
 /// <param name="Engine">
 /// Engine of an EMPTY draft (MS): <c>Script</c> - the methodology text with a template. Not specified - <c>Script</c>.
@@ -648,12 +648,12 @@ public sealed record PublishMethodologyRequest(string ChangeReason, DateOnly? Ef
 public sealed record CreateMethodologyVersionRequest(
     string VersionNumber, int? CopyFromVersionId, CalculationLevel Level, MethodologyEngine? Engine = null);
 
-/// <summary>Request to create a container methodology.</summary>
+/// <summary>Запит на заведення методології-контейнера.</summary>
 /// <param name="Code">
 /// Code, unique in the system: what imports reference a methodology by
 /// (<c>!Name</c> through <c>calc.MethodologyImport</c>) and bindings.
 /// </param>
-/// <param name="NameL10n">Name in the catalog languages.</param>
+/// <param name="NameL10n">Назва мовами каталогу.</param>
 /// <param name="Kind">
 /// Methodology nature. ⛔ Not a descriptive field: <c>Bespoke</c> modules by
 /// principle have no binding rules, and <c>Library</c> calculates for nobody - and the publication check
@@ -666,7 +666,7 @@ public sealed record CreateMethodologyRequest(
     MethodologyKind Kind,
     string? Group);
 
-/// <summary>Request to write a row selection rule.</summary>
+/// <summary>Запит на запис правила відбору рядків.</summary>
 /// <param name="MatchJson">
 /// Structured predicate "column -> expected value"; <c>{}</c> - the whole
 /// table. ⚠ Not an expression: the methodology dialect has no cell references
@@ -676,9 +676,9 @@ public sealed record CreateMethodologyRequest(
 /// <param name="IsActive">A disabled rule takes part neither in matching nor in the coverage matrix.</param>
 public sealed record SaveMethodologyRuleRequest(string MatchJson, int Priority, bool IsActive);
 
-/// <summary>Request to replace the substance composition of a draft version.</summary>
+/// <summary>Запит на заміну складу речовин версії-чернетки.</summary>
 /// <param name="SubstanceEntryIds">
-/// Substance reference book entries in list order; an empty list clears the composition, an absent one - 422.
+/// Записи довідника речовин у порядку переліку; порожній перелік очищує склад, відсутній — 422.
 /// </param>
 public sealed record SaveMethodologySubstancesRequest(IReadOnlyList<long>? SubstanceEntryIds);
 
@@ -696,14 +696,14 @@ public sealed record SaveMethodologyRequiredInputRequest(
 /// <param name="InputJson">Run input in the form of <c>CalculationInput</c>.</param>
 /// <param name="ExpectedJson">Expected outputs: <c>{"tons":12.5}</c>.</param>
 /// <param name="Tolerance">
-/// Comparison tolerance; zero - exact equality. ⚠ It is needed precisely because numbers
-/// are calculated with rounding: expecting bitwise equality would mean a red
-/// test from a change in the order of summands.
+/// Допуск порівняння; нуль — точна рівність. ⚠ Потрібен саме тому, що числа
+/// рахуються з округленням: очікувати побітової рівності означало б червоний
+/// тест від зміни порядку доданків.
 /// </param>
 public sealed record SaveMethodologyTestCaseRequest(
     string InputJson, string ExpectedJson, decimal Tolerance);
 
-/// <summary>Request to change the calculation modes of a draft version.</summary>
+/// <summary>Запит на зміну режимів обчислення версії-чернетки.</summary>
 /// <param name="NumericMode">
 /// Arithmetic: <c>Legacy</c> reproduces the numbers of the current system, <c>Strict</c>
 /// returns <c>null</c> where that one silently gave zero (FV-9.9, FV-9.14).
@@ -725,14 +725,14 @@ public sealed record RenameMethodologyRequest(string? Name);
 /// <param name="Enabled"><c>true</c> - methodology runs write intermediate trace steps.</param>
 public sealed record SetTraceStepsRequest(bool Enabled);
 
-/// <summary>Request to bind a methodology output to a document column.</summary>
+/// <summary>Запит на прив'язку виходу методології до колонки документа.</summary>
 /// <param name="MatchJson">
 /// How to narrow table rows; <c>{}</c> - all. ⚠ An empty string is rejected: it
 /// matches no row, and the binding would silently never fire.
 /// </param>
 /// <param name="IsActive">
-/// A disabled binding takes no part in a run. Legitimate right away: it is created
-/// in advance while the methodology is still being edited.
+/// Вимкнена прив'язка не бере участі в прогоні. Законна одразу: її заводять
+/// наперед, поки методологію ще правлять.
 /// </param>
 public sealed record SaveCalculationBindingRequest(string MatchJson, bool IsActive);
 

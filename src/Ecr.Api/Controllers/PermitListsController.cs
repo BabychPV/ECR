@@ -20,7 +20,7 @@ public sealed class PermitListsController(
     /// <summary>
     /// All lists with the number of values and the columns that use them (published types). Right <c>Registry.View</c>.
     /// </summary>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpGet]
     [ProducesResponseType<IReadOnlyList<PermitListDto>>(StatusCodes.Status200OK)]
     public async Task<ActionResult<IReadOnlyList<PermitListDto>>> List(CancellationToken ct)

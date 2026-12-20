@@ -64,9 +64,9 @@ public sealed class EntityFieldMapsController(
     /// <param name="id">Mapping.</param>
     /// <param name="ct">Cancellation.</param>
     /// <remarks>
-    /// ⛔ A pause is not a deletion: the mapping stays in place together with its units and
-    /// row address, but collection stops writing values through it. This is the standard
-    /// way out for a mapping that has already collected data and therefore is not deleted.
+    /// ⛔ Пауза — не видалення: мапінг лишається на місці разом з одиницями й
+    /// адресою рядка, а збір за ним перестає писати значення. Це і є штатний
+    /// вихід для мапінгу, який уже зібрав дані й тому не видаляється.
     /// </remarks>
     [HttpPost("{id:int}/pause")]
     [ProducesResponseType<EntityFieldMapDto>(StatusCodes.Status200OK)]
@@ -153,7 +153,7 @@ public sealed record AcceptSourceUnitChangeRequest(int? SourceUnitId);
 /// <param name="TargetKind">Where the value goes: a column or a registry field.</param>
 /// <param name="TargetColumnDefId">Target column; required for <see cref="FieldTargetKind.Column"/>.</param>
 /// <param name="TargetRegistryFieldDefId">
-/// Target registry field; required for <see cref="FieldTargetKind.RegistryField"/>.
+/// Поле реєстру-ціль; обов'язкове для <see cref="FieldTargetKind.RegistryField"/>.
 /// </param>
 /// <param name="SourceUnitId">SOURCE unit (FV-16.9); <c>null</c> - dimensionless.</param>
 /// <param name="TargetUnitId">Unit in which the value is stored in ECR; <c>null</c> - dimensionless.</param>

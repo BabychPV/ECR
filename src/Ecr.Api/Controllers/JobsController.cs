@@ -29,18 +29,18 @@ public sealed class JobsController(
     /// <param name="limit">How many to return, 1…50.</param>
     /// <param name="hideRoutine">Without successful formula recalculations - for the "My tasks" drawer.</param>
     /// <param name="projectId">
-    /// Only jobs of the project: document jobs - of its documents, as well as recalculations of the whole project.
+    /// Лише задачі проєкту: документні — його документів, а також перерахунки всього проєкту.
     /// </param>
     /// <param name="parentJobId">Only child jobs of this schedule (project recalculation -> documents).</param>
     /// <param name="hideChildren">Without child jobs of the schedule - a project recalculation as a single row.</param>
     /// <param name="kind">
     /// Job kind: <c>projectRecalculation</c> or <c>documentRecalculation</c>. Unknown - <c>422</c>.
     /// </param>
-    /// <param name="ct">Cancellation.</param>
+    /// <param name="ct">Скасування.</param>
     /// <remarks>
-    /// ⛔ Without this endpoint a job failure was visible only to someone who already knows
-    /// its GUID: the list is the only way to find out WHAT failed, rather than merely
-    /// check what one has already guessed (`FV-12.4`).
+    /// ⛔ Без цього ендпоінта збій задачі був видимий лише тому, хто вже знає
+    /// її GUID: перелік — єдиний спосіб дізнатися, ЩО впало, а не лише
+    /// перевірити те, про що вже здогадався (`ФВ-12.4`).
     /// <para>
     /// ⛔ <b>The job's author CANNOT be named from the request.</b> The action does not have and
     /// will not have a user-identifier parameter: <c>mine=true</c> is
@@ -123,8 +123,8 @@ public sealed class JobsController(
     /// batch boundary, so at the moment of the response it is STILL RUNNING. The client reads
     /// the state with the same <c>GET /jobs/{jobId}</c> with which it already shows progress.
     /// <para>
-    /// ⛔ Before this route there was nothing to stop a twenty-minute recalculation from the UI:
-    /// <c>CancelAsync</c> was called only by eviction from the inside
+    /// ⛔ До цього маршруту зупинити двадцятихвилинний перерахунок з інтерфейсу
+    /// було нічим: <c>CancelAsync</c> кликало лише витіснення зсередини
     /// (<c>D2-64</c>).
     /// </para>
     /// <para>

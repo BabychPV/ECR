@@ -22,10 +22,10 @@ namespace Ecr.Api.Controllers;
 [Authorize]
 public sealed class LanguagesController(IUiStringCatalog catalog) : ControllerBase
 {
-    /// <summary>Enabled languages in display order.</summary>
+    /// <summary>Увімкнені мови в порядку показу.</summary>
     /// <remarks>
-    /// No right needed: the language list is not a secret, and it is needed by every screen that
-    /// has a localized name.
+    /// Без права: перелік мов не є таємницею, а потрібен кожному екрану, що
+    /// має локалізовану назву.
     ///
     /// ⛔ ✎ 2026-09-19 (<c>BE-07</c>): the sentence "it is not returned anonymously either -
     /// the sign-in page picks the language from the browser and the saved choice, it does not
@@ -33,14 +33,14 @@ public sealed class LanguagesController(IUiStringCatalog catalog) : ControllerBa
     /// truth. The sign-in screen mockup gives a language choice as an explicit switch, not only
     /// guessing from the browser, and the anonymous list for it is returned by
     /// <c>GET /api/v1/public/bootstrap</c> (<see cref="PublicController"/>).
-    /// THIS route stays closed: it serves the translation editor and
-    /// localized-name fields, i.e. already authenticated screens, and opening
-    /// it for the sign-in screen was not necessary.
+    /// ЦЕЙ маршрут лишається закритим: він обслуговує редактор перекладів і
+    /// поля локалізованих назв, тобто вже автентифіковані екрани, і відкривати
+    /// його заради екрана входу не було потреби.
     ///
     /// ✎ AN-40 / L9-13: each language carries <c>hasTranslations</c> - the language switcher in the user menu no longer pulls
     /// the full catalogs of all languages to decide which to show.
     /// </remarks>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpGet]
     [ProducesResponseType<IReadOnlyList<LanguageDto>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> List(CancellationToken ct)

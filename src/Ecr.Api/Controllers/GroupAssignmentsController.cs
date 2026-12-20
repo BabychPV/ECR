@@ -13,7 +13,7 @@ public sealed class GroupAssignmentsController(
     AssignGroupRoleHandler assign,
     RevokeGroupRoleHandler revoke) : ControllerBase
 {
-    /// <summary>All group assignments with resolved group names.</summary>
+    /// <summary>Усі групові призначення з резолвленими іменами груп.</summary>
     [HttpGet]
     [ProducesResponseType<IReadOnlyList<GroupRoleAssignmentView>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> List(CancellationToken ct)
@@ -48,7 +48,7 @@ public sealed class GroupAssignmentsController(
         return Created(new Uri("/api/v1/security/group-assignments", UriKind.Relative), result);
     }
 
-    /// <summary>Revokes a role from a group; takes effect immediately for those already signed in.</summary>
+    /// <summary>Відкликає роль у групи; діє на вже залогінених негайно.</summary>
     [HttpDelete("{id:int}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

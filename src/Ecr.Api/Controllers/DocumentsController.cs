@@ -124,7 +124,7 @@ public sealed class DocumentsController(
     }
 
     /// <summary>
-    /// ✎ D-450: owners of documents the user can see - for choosing in the "Owner" list filter. Right
+    /// ✎ D-450: власники документів, які користувач бачить, — для вибору у фільтрі переліку «Власник». Право
     /// <c>Document.View</c>.
     /// </summary>
     /// <remarks>
@@ -139,7 +139,7 @@ public sealed class DocumentsController(
         => Ok(await listDocuments.HandleOwnersAsync(projectId, periodKey, q, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// All template versions among documents the user can see - for choosing in the "Version" list filter. Right
+    /// Усі версії шаблону серед документів, які користувач бачить, — для вибору у фільтрі переліку «Version». Право
     /// <c>Document.View</c>.
     /// </summary>
     /// <remarks>
@@ -153,7 +153,7 @@ public sealed class DocumentsController(
         => Ok(await listDocuments.HandleTemplateVersionsAsync(projectId, periodKey, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// ✎ b27: years in which projects visible to the reader have periods - options of the list's "Year" filter. Right
+    /// ✎ b27: роки, у яких видимі читачеві проєкти мають періоди, — варіанти фільтра «Year» переліку. Право
     /// <c>Document.View</c>.
     /// </summary>
     /// <remarks>
@@ -510,7 +510,7 @@ public sealed class DocumentsController(
             .ConfigureAwait(false));
     }
 
-    /// <summary>Submitting a sheet for approval.</summary>
+    /// <summary>Подання аркуша на погодження.</summary>
     /// <remarks>
     /// FV-5.19: with unconfirmed warnings - <c>422</c> <c>ECR-SUB-4221</c> with
     /// <c>messageKey = err.ECR-SUB-4221.warningsNeedConfirmation</c> and a list;
@@ -531,7 +531,7 @@ public sealed class DocumentsController(
         return NoContent();
     }
 
-    /// <summary>Approval or rejection of a sheet.</summary>
+    /// <summary>Погодження або відхилення аркуша.</summary>
     [HttpPost("{id:long}/approve")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
@@ -563,7 +563,7 @@ public sealed class DocumentsController(
     /// ✎ For <c>edit</c> of a yearly/quarterly source - months (1-12) of the MONTHLY columns being edited (<c>months=1&amp;months=3</c>):
     /// the cascade will carry only them if the PERF-06b proof passes; otherwise - the whole year.
     /// </param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpGet("{id:long}/source-impact")]
     [ProducesResponseType<SourceImpactDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -749,9 +749,9 @@ public sealed class DocumentsController(
     /// returned it. So the question "did the methodology calculate correctly" had exactly
     /// one answer - <c>SELECT</c> in the database.
     ///
-    /// ⚠ The numbers of the CURRENT run are returned, not the latest by time: a run
-    /// that failed leaves some rows behind, and a mix of two methodology versions
-    /// on screen would look perfectly plausible.
+    /// ⚠ Віддаються числа АКТУАЛЬНОГО прогону, не останнього за часом: прогін,
+    /// який упав, лишає по собі частину рядків, і суміш двох версій методології
+    /// на екрані виглядала б цілком правдоподібно.
     /// </remarks>
     [HttpGet("{id:long}/calculation-results")]
     [ProducesResponseType<IReadOnlyList<Ecr.Application.Calculations.Dto.CalculationResultDto>>(
@@ -792,7 +792,7 @@ public sealed class DocumentsController(
             .ConfigureAwait(false));
 
     /// <summary>
-    /// A page of outputs of one year-overview table: 12 values as an array, reference data - only pages. Right
+    /// Сторінка виходів однієї таблиці огляду року: 12 значень масивом, довідники — лише сторінки. Право
     /// <c>Calculation.View</c>.
     /// </summary>
     /// <param name="id">Document.</param>
@@ -859,8 +859,8 @@ public sealed class DocumentsController(
     /// State of the document's current run for a period: rows without a rule (D14). Right <c>Calculation.View</c>.
     /// </summary>
     /// <remarks>
-    /// ⚠ Information, not an error: a row that matched no rule (e.g. status not Running) does not take part
-    /// in the calculation. The response contains no per-module timing profile and no other documents of the run.
+    /// ⚠ Інформація, а не помилка: рядок, якому не підійшло жодне правило (напр. статус не Running), у розрахунку
+    /// не бере участі. Відповідь не містить профілю часу по модулях і чужих документів прогону.
     /// </remarks>
     [HttpGet("{id:long}/calculation-run")]
     [ProducesResponseType<Ecr.Application.Calculations.Dto.CalculationRunStatusDto>(StatusCodes.Status200OK)]
@@ -992,10 +992,10 @@ public sealed class DocumentsController(
     /// Applying a previously previewed import. Right <c>Document.Import</c>.
     /// </summary>
     /// <remarks>
-    /// ⚠ 202 with jobId - only for a diff exceeding the threshold
+    /// ⚠ 202 з jobId — лише для diff, що перевищує поріг
     /// <see cref="Ecr.Application.Documents.ApplyImportHandler.LargeImportThreshold"/>
-    /// (directive no. 11, T10 #45); an ordinary, small import stays 200 with
-    /// the result immediately, as before.
+    /// (директива №11, T10 #45); звичайний, невеликий імпорт лишається 200 із
+    /// результатом одразу, як і раніше.
     /// </remarks>
     [HttpPost("{id:long}/import/apply")]
     [ProducesResponseType<Ecr.Application.Documents.Dto.PatchCellsResponse>(StatusCodes.Status200OK)]
@@ -1027,7 +1027,7 @@ public sealed class DocumentsController(
 /// <c>err.ECR-DOC-0422.versionNotProject</c>). The client does not need to send it:
 /// the sheet composition for the dialog is given by <c>GET /projects/{id}/document-template</c>.
 /// </param>
-/// <param name="SheetDefIds">Sheets included in the document.</param>
+/// <param name="SheetDefIds">Аркуші, які входять у документ.</param>
 /// <param name="Name">
 /// Human-readable document name in the catalog languages; <c>null</c> - no name.
 /// Optional and purely presentational: <c>BusinessKey</c> remains the technical
@@ -1066,8 +1066,8 @@ public sealed record RecalculateDocumentRequest(int PeriodKey, int? SheetDefId =
 /// <param name="SheetDefId">Sheet.</param>
 /// <param name="PeriodKey">Period.</param>
 /// <param name="AcknowledgeWarnings">
-/// The submitter confirmed validation warnings (FV-5.19); without this, submission
-/// of a sheet with warnings is rejected with their list.
+/// Подавач підтвердив попередження валідації (ФВ-5.19); без цього подання
+/// аркуша з попередженнями відхиляється з їхнім переліком.
 /// </param>
 /// <param name="SheetCopyId">RS: sheet copy (<c>sheetCopyId</c> from <c>GET …/tables</c>); <c>null</c> - the original.</param>
 public sealed record SheetWorkflowRequest(
@@ -1194,7 +1194,7 @@ public sealed record MigrateDocumentVersionRequest(
     Application.Documents.VersionMigration.VersionMigrationRange? Range = null,
     int? FromPeriodKey = null);
 
-/// <summary>Export request.</summary>
+/// <summary>Запит на експорт.</summary>
 /// <param name="IncludeFormulas">
 /// Add formulas to the export (FV-4.2): <c>xlsx</c> - translate expressions into
 /// Excel syntax; <c>csv</c>/<c>json</c> - the raw expression in the language of the project's
@@ -1279,7 +1279,7 @@ public sealed record ValidationResultResponse(
 /// <param name="RuleCode">Rule code.</param>
 /// <param name="Message">Text, already localized.</param>
 /// <param name="TableDefId">
-/// The table in which the remark was found.
+/// Таблиця, у якій знайдено зауваження.
 /// </param>
 /// <param name="RowKey">Row; <c>null</c> - a table remark.</param>
 /// <param name="ColumnCode">Column; <c>null</c> - a row remark.</param>
@@ -1341,7 +1341,7 @@ public sealed record ValidationFindingDto(
     /// Code for showing: <c>REL-CHK_TOT_v5</c> → <c>CHK_TOT</c>. Only the trailing <c>_v</c> + digits suffix;
     /// codes of non-relations (<c>cfg.ValidationRule</c>, <c>ECR-…</c>) - as is.
     /// </summary>
-    /// <param name="ruleCode">Rule code.</param>
+    /// <param name="ruleCode">Код правила.</param>
     public static string DisplayCodeOf(string ruleCode)
     {
         ArgumentNullException.ThrowIfNull(ruleCode);

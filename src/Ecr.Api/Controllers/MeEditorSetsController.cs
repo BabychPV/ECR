@@ -11,13 +11,13 @@ namespace Ecr.Api.Controllers;
 [Authorize]
 public sealed class MeEditorSetsController(EditorSetsHandler sets) : ControllerBase
 {
-    /// <summary>Sets of the current user.</summary>
+    /// <summary>Набори поточного користувача.</summary>
     [HttpGet]
     [ProducesResponseType<IReadOnlyList<EditorSetDto>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> List(CancellationToken ct)
         => Ok(await sets.ListAsync(ct).ConfigureAwait(false));
 
-    /// <summary>Creates a set.</summary>
+    /// <summary>Створює набір.</summary>
     [HttpPost]
     [ProducesResponseType<EditorSetDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
@@ -33,7 +33,7 @@ public sealed class MeEditorSetsController(EditorSetsHandler sets) : ControllerB
     public async Task<IActionResult> Update(int setId, [FromBody] SaveEditorSetRequest request, CancellationToken ct)
         => Ok(await sets.UpdateAsync(setId, request, ct).ConfigureAwait(false));
 
-    /// <summary>Deletes a set (handovers already created remain).</summary>
+    /// <summary>Видаляє набір (вже створені передачі лишаються).</summary>
     [HttpDelete("{setId:int}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
