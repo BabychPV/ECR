@@ -3585,8 +3585,12 @@ public sealed partial class RecalculationJob(
     /// <summary>Configuration key of <see cref="YieldToQueuedAfterMs"/> (review #1366 MED).</summary>
     public const string YieldToQueuedAfterMsKey = "Jobs:Recalculation:YieldToQueuedAfterMs";
 
-    /// <summary>Default of <see cref="YieldToQueuedAfterMsKey"/>: another target waiting 2 s in the lane takes the slot.</summary>
-    public const int DefaultYieldToQueuedAfterMs = 2000;
+    /// <summary>
+    /// Default of <see cref="YieldToQueuedAfterMsKey"/>: 1 ms — the step yields at the next month boundary once a claimable job
+    /// of another target waits. Measured on the live copy (#1366, 3 runs each, waits with both workers busy): 1 ms gave p50
+    /// 2.8 s / p95 7.1 s, 2000 ms gave 3.5 s / 8.1 s; the per-step chain gave 35–180 s.
+    /// </summary>
+    public const int DefaultYieldToQueuedAfterMs = 1;
 
     /// <summary>Value of <see cref="YieldToQueuedAfterMsKey"/> for new instances.</summary>
     public static int ConfiguredYieldToQueuedAfterMs { get; private set; } = DefaultYieldToQueuedAfterMs;
