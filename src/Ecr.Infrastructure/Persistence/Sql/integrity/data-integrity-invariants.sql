@@ -1,0 +1,188 @@
+-- Data integrity invariants of calculated data (integ-data-integrity-invariants, human 20.12:
+-- "100 % guarantee: data equals calculated values, no duplicates, every allowed manipulation keeps them correct or absent").
+--
+-- ONE set-based SELECT per rule, read-only. The same file is run by the product (ConsistencyCheckJob via
+-- DataIntegrityInvariantChecks, embedded resource) and by tools/check-data-integrity.ps1 - one source of truth.
+--
+-- Contract of every section (marker line "-- @rule <CODE>"):
+--   parameters  @ProjectId int NULL      - document rules: only this project; subject rules are skipped when set
+--               @CalcSubjectId int NULL  - subject rules: only this subject; document rules are skipped when set
+--               @GraceBefore datetime2   - UTC moment; input changes newer than it are still being recalculated
+--               @Limit int               - at most @Limit + 1 rows (the extra row says "more than the limit")
+--   columns     EntityId bigint, PeriodKey int NULL, DocumentId bigint NULL, RunId bigint NULL, Info nvarchar(400) NULL, Cnt int
+--
+-- "Effective current result" (the rows every reader shows, CurrentRunSelection.Effective): a document row of a Current run that
+-- is either the document's own run, or a project run (DocumentId NULL) while the document has no own Current run of that period.
+-- Only SELECT: no INSERT/UPDATE/DELETE/MERGE/EXEC/DDL (guarded by DataIntegrityInvariantsTests).
+
+-- @rule CALC_DUPLICATE_CURRENT_RESULT
+-- Rows are first collapsed per run by a hash aggregate over the result table alone (no join, no sort spill: live 20.12,
+-- 640 k subject rows - 3 s instead of 36-45 s with the join first), then only groups of effective Current runs are kept
+-- and regrouped by methodology (two versions of one methodology for the same row are a duplicate too).
+WITH cur AS (
+    SELECT r.Id, r.PeriodKey, r.DocumentId
+      FROM calc.CalculationRun AS r
+     WHERE r.Status = N'Current' AND r.ProjectId IS NOT NULL AND @CalcSubjectId IS NULL
+       AND (@ProjectId IS NULL OR r.ProjectId = @ProjectId)),
+docRows AS (
+    SELECT cr.CalculationRunId, cr.DocumentId, cr.PeriodKey, cr.TableInstanceId, cr.SourceRowKey, cr.MethodologyVersionId,
+           cr.OutputCode, cr.SubstanceEntryId, cr.Kind, COUNT_BIG(*) AS n, MIN(cr.Id) AS FirstId
+      FROM calc.CalculationResult AS cr
+     WHERE cr.DocumentId IS NOT NULL AND @CalcSubjectId IS NULL
+     GROUP BY cr.CalculationRunId, cr.DocumentId, cr.PeriodKey, cr.TableInstanceId, cr.SourceRowKey, cr.MethodologyVersionId,
+              cr.OutputCode, cr.SubstanceEntryId, cr.Kind),
+subjectRows AS (
+    SELECT cr.CalculationRunId, cr.CalcSubjectId, cr.PeriodKey, cr.SourceRowKey, cr.MethodologyVersionId, cr.OutputCode,
+           cr.SubstanceEntryId, cr.Kind, COUNT_BIG(*) AS n, MIN(cr.Id) AS FirstId
+      FROM calc.CalculationResult AS cr
+     WHERE cr.CalcSubjectId IS NOT NULL AND @ProjectId IS NULL AND (@CalcSubjectId IS NULL OR cr.CalcSubjectId = @CalcSubjectId)
+     GROUP BY cr.CalculationRunId, cr.CalcSubjectId, cr.PeriodKey, cr.SourceRowKey, cr.MethodologyVersionId, cr.OutputCode,
+              cr.SubstanceEntryId, cr.Kind),
+dup AS (
+    SELECT MIN(g.FirstId) AS EntityId, g.PeriodKey, g.DocumentId, MIN(g.CalculationRunId) AS RunId,
+           CONCAT(MIN(g.OutputCode), N' / ', ISNULL(MIN(g.SourceRowKey), N'-')) AS Info, CAST(SUM(g.n) AS int) AS Cnt
+      FROM docRows AS g
+      JOIN cur AS r ON r.Id = g.CalculationRunId
+      JOIN calc.MethodologyVersion AS mv ON mv.Id = g.MethodologyVersionId
+     WHERE r.DocumentId = g.DocumentId
+        OR (r.DocumentId IS NULL
+            AND NOT EXISTS (SELECT 1 FROM cur AS own WHERE own.DocumentId = g.DocumentId AND own.PeriodKey = g.PeriodKey))
+     GROUP BY g.DocumentId, g.PeriodKey, g.TableInstanceId, g.SourceRowKey, mv.MethodologyId, g.OutputCode, g.SubstanceEntryId, g.Kind
+    HAVING SUM(g.n) > 1
+    UNION ALL
+    SELECT MIN(g.FirstId), g.PeriodKey, NULL, MIN(g.CalculationRunId),
+           CONCAT(N'subject ', g.CalcSubjectId, N': ', MIN(g.OutputCode), N' / ', ISNULL(MIN(g.SourceRowKey), N'-')),
+           CAST(SUM(g.n) AS int)
+      FROM subjectRows AS g
+      JOIN calc.CalculationRun AS r ON r.Id = g.CalculationRunId AND r.Status = N'Current'
+      JOIN calc.MethodologyVersion AS mv ON mv.Id = g.MethodologyVersionId
+     GROUP BY g.CalcSubjectId, g.PeriodKey, g.SourceRowKey, mv.MethodologyId, g.OutputCode, g.SubstanceEntryId, g.Kind
+    HAVING SUM(g.n) > 1)
+SELECT TOP (@Limit + 1) EntityId, PeriodKey, DocumentId, RunId, Info, Cnt FROM dup ORDER BY EntityId
+OPTION (RECOMPILE);
+
+-- @rule CALC_CURRENT_RUN_NOT_SUCCEEDED
+SELECT TOP (@Limit + 1)
+       r.Id AS EntityId, r.PeriodKey, r.DocumentId, r.Id AS RunId,
+       CASE WHEN r.FinishedAt IS NULL THEN N'unfinished'
+            WHEN r.ErrorMessage IS NOT NULL THEN N'error'
+            ELSE N'finishedBeforeStart' END AS Info,
+       1 AS Cnt
+  FROM calc.CalculationRun AS r
+ WHERE r.Status = N'Current'
+   AND (r.FinishedAt IS NULL OR r.FinishedAt < r.StartedAt OR r.ErrorMessage IS NOT NULL)
+   AND (r.ProjectId IS NULL OR @CalcSubjectId IS NULL)
+   AND (r.CalcSubjectId IS NULL OR @ProjectId IS NULL)
+   AND (@ProjectId IS NULL OR r.ProjectId = @ProjectId)
+   AND (@CalcSubjectId IS NULL OR r.CalcSubjectId = @CalcSubjectId)
+ ORDER BY r.Id
+OPTION (RECOMPILE);
+
+-- @rule CALC_UNMARKED_INPUT_CHANGE
+WITH cur AS (
+    SELECT r.Id, r.PeriodKey, r.DocumentId, r.StartedAt
+      FROM calc.CalculationRun AS r
+     WHERE r.Status = N'Current' AND r.ProjectId IS NOT NULL AND @CalcSubjectId IS NULL
+       AND (@ProjectId IS NULL OR r.ProjectId = @ProjectId)),
+eff AS (
+    SELECT cr.DocumentId, cr.PeriodKey, MAX(r.StartedAt) AS StartedAt, MAX(r.Id) AS RunId
+      FROM cur AS r
+      JOIN calc.CalculationResult AS cr ON cr.CalculationRunId = r.Id
+     WHERE cr.DocumentId IS NOT NULL
+       AND (r.DocumentId = cr.DocumentId
+            OR (r.DocumentId IS NULL
+                AND NOT EXISTS (SELECT 1 FROM cur AS own WHERE own.DocumentId = cr.DocumentId AND own.PeriodKey = cr.PeriodKey)))
+     GROUP BY cr.DocumentId, cr.PeriodKey)
+SELECT TOP (@Limit + 1)
+       MIN(rc.Id) AS EntityId, e.PeriodKey, e.DocumentId, MIN(e.RunId) AS RunId, MIN(rc.RowKey) AS Info, COUNT(*) AS Cnt
+  FROM eff AS e
+  JOIN aud.RowChange AS rc
+    ON rc.DocumentId = e.DocumentId AND rc.PeriodKey = e.PeriodKey
+   AND rc.ChangedAt > e.StartedAt AND rc.ChangedAt < @GraceBefore
+   AND rc.Origin NOT IN (N'Recalculation', N'CalcError', N'CalcErrorResolved')
+ WHERE NOT EXISTS (SELECT 1
+                     FROM aud.CellChange AS c
+                    WHERE c.DocumentId = e.DocumentId AND c.PeriodKey = e.PeriodKey AND c.ChangedAt > e.StartedAt
+                      AND c.Origin NOT IN (N'Recalculation', N'CalcError', N'CalcErrorResolved'))
+ GROUP BY e.DocumentId, e.PeriodKey
+ ORDER BY MIN(rc.Id)
+OPTION (RECOMPILE);
+
+-- @rule CALC_PERIOD_MIXED_RUNS
+WITH cur AS (
+    SELECT r.Id, r.PeriodKey, r.DocumentId, r.ProjectId, r.CalcSubjectId
+      FROM calc.CalculationRun AS r
+     WHERE r.Status = N'Current'
+       AND (r.ProjectId IS NULL OR @CalcSubjectId IS NULL)
+       AND (r.CalcSubjectId IS NULL OR @ProjectId IS NULL)
+       AND (@ProjectId IS NULL OR r.ProjectId = @ProjectId)
+       AND (@CalcSubjectId IS NULL OR r.CalcSubjectId = @CalcSubjectId)),
+mixed AS (
+    SELECT MIN(cr.Id) AS EntityId, cr.PeriodKey, cr.DocumentId, MIN(cr.CalculationRunId) AS RunId,
+           CONCAT(N'runs ', MIN(cr.CalculationRunId), N'..', MAX(cr.CalculationRunId)) AS Info,
+           COUNT(DISTINCT cr.CalculationRunId) AS Cnt
+      FROM cur AS r
+      JOIN calc.CalculationResult AS cr ON cr.CalculationRunId = r.Id
+     WHERE r.ProjectId IS NOT NULL AND cr.DocumentId IS NOT NULL
+       AND (r.DocumentId = cr.DocumentId
+            OR (r.DocumentId IS NULL
+                AND NOT EXISTS (SELECT 1 FROM cur AS own WHERE own.DocumentId = cr.DocumentId AND own.PeriodKey = cr.PeriodKey)))
+     GROUP BY cr.DocumentId, cr.PeriodKey
+    HAVING COUNT(DISTINCT cr.CalculationRunId) > 1
+    UNION ALL
+    SELECT MIN(cr.Id), cr.PeriodKey, MIN(cr.DocumentId), r.Id,
+           CONCAT(N'run period ', r.PeriodKey), COUNT(*)
+      FROM cur AS r
+      JOIN calc.CalculationResult AS cr ON cr.CalculationRunId = r.Id AND cr.PeriodKey <> r.PeriodKey
+     WHERE r.PeriodKey IS NOT NULL
+     GROUP BY r.Id, r.PeriodKey, cr.PeriodKey)
+SELECT TOP (@Limit + 1) EntityId, PeriodKey, DocumentId, RunId, Info, Cnt FROM mixed ORDER BY EntityId
+OPTION (RECOMPILE);
+
+-- @rule CALC_ORPHAN_CURRENT_RESULT
+WITH cur AS (
+    SELECT r.Id, r.PeriodKey, r.DocumentId
+      FROM calc.CalculationRun AS r
+     WHERE r.Status = N'Current' AND r.ProjectId IS NOT NULL AND @CalcSubjectId IS NULL
+       AND (@ProjectId IS NULL OR r.ProjectId = @ProjectId)),
+eff AS (
+    SELECT cr.Id, cr.CalculationRunId, cr.DocumentId, cr.PeriodKey, cr.TableInstanceId, cr.SourceRowKey
+      FROM cur AS r
+      JOIN calc.CalculationResult AS cr ON cr.CalculationRunId = r.Id
+     WHERE cr.DocumentId IS NOT NULL
+       AND (r.DocumentId = cr.DocumentId
+            OR (r.DocumentId IS NULL
+                AND NOT EXISTS (SELECT 1 FROM cur AS own WHERE own.DocumentId = cr.DocumentId AND own.PeriodKey = cr.PeriodKey)))),
+orphan AS (
+    SELECT e.Id, e.CalculationRunId, e.DocumentId, e.PeriodKey,
+           CASE WHEN d.Id IS NULL THEN N'document'
+                WHEN e.TableInstanceId IS NOT NULL AND (ti.Id IS NULL OR ti.DocumentId <> e.DocumentId) THEN N'instance'
+                ELSE N'row' END AS Reason
+      FROM eff AS e
+      LEFT JOIN doc.Document AS d ON d.Id = e.DocumentId
+      LEFT JOIN doc.TableInstance AS ti ON ti.PeriodKey = e.PeriodKey AND ti.Id = e.TableInstanceId
+      LEFT JOIN doc.TableRow AS tr
+        ON tr.PeriodKey = e.PeriodKey AND tr.TableInstanceId = e.TableInstanceId AND tr.RowKey = e.SourceRowKey
+     WHERE d.Id IS NULL
+        OR (e.TableInstanceId IS NOT NULL AND (ti.Id IS NULL OR ti.DocumentId <> e.DocumentId))
+        OR (e.TableInstanceId IS NOT NULL AND e.SourceRowKey IS NOT NULL
+            AND (tr.Id IS NULL OR (tr.IsDeleted = 1 AND (tr.ModifiedAt IS NULL OR tr.ModifiedAt < @GraceBefore)))))
+SELECT TOP (@Limit + 1)
+       MIN(o.Id) AS EntityId, o.PeriodKey, o.DocumentId, MIN(o.CalculationRunId) AS RunId, o.Reason AS Info, COUNT(*) AS Cnt
+  FROM orphan AS o
+ GROUP BY o.DocumentId, o.PeriodKey, o.Reason
+ ORDER BY MIN(o.Id)
+OPTION (RECOMPILE);
+
+-- @rule CALC_DUPLICATE_SOURCE_ROW
+SELECT TOP (@Limit + 1)
+       CAST(s.CalcSubjectId AS bigint) AS EntityId, MIN(s.PeriodKey) AS PeriodKey, CAST(NULL AS bigint) AS DocumentId,
+       CAST(NULL AS bigint) AS RunId, MIN(s.EventId) AS Info, COUNT(*) AS Cnt
+  FROM (SELECT sr.CalcSubjectId, sr.EventId, MIN(sr.PeriodKey) AS PeriodKey
+          FROM calc.CalcSubjectSourceRow AS sr
+         WHERE @ProjectId IS NULL AND (@CalcSubjectId IS NULL OR sr.CalcSubjectId = @CalcSubjectId)
+         GROUP BY sr.CalcSubjectId, sr.EventId, sr.SourceTime, sr.ValuesHash
+        HAVING COUNT(*) > 1) AS s
+ GROUP BY s.CalcSubjectId
+ ORDER BY s.CalcSubjectId
+OPTION (RECOMPILE);
