@@ -5,17 +5,17 @@ import type { RegistryEntryEditor, ValidityEditor } from './RegistryEntryEditor'
 import { useRestoreFocus } from '@/shared/ui/useRestoreFocus';
 
 /*
- * Діалоги сторінки довідників — лінивими чанками (D-132, бюджет маршруту `RegistriesPage`).
+ * The registry page dialogs — as lazy chunks (D-132, the `RegistriesPage` route budget).
  *
- * ⚠ Кожна обгортка змонтована ЗАВЖДИ, як і статичний діалог до неї: у закритому стані Mantine
- * `Modal` нічого не малює, тож розмітка сторінки та сама, а чанк вантажиться разом зі сторінкою.
+ * ⚠ Every wrapper is ALWAYS mounted, like the static dialog before it: in the closed state Mantine
+ * `Modal` draws nothing, so the page markup is the same, and the chunk loads together with the page.
  *
- * ⛔ WCAG 2.4.3: відкривача запам'ятовує `useRestoreFocus` ОБГОРТКИ, а не лише `returnFocus` Mantine.
- * Той ловить кнопку на переході `opened` false → true усередині вже змонтованої `Modal`; натиснули
- * раніше, ніж приїхав чанк (мілісекунди після показу сторінки), — діалог монтується ВЖЕ відкритим,
- * переходу не було, і після закриття фокус падав на `BODY`. Обгортка ж змонтована завжди і бачить
- * перехід на коміті кліку, коли фокус ще на кнопці. Коли чанк уже є, обидва повертають на той самий
- * елемент — поведінка не змінюється. Виняток — `DeleteEntryDialog` (див. його обгортку).
+ * ⛔ WCAG 2.4.3: the opener is remembered by the WRAPPER's `useRestoreFocus`, not only by Mantine's `returnFocus`.
+ * That one catches the button on the `opened` false → true transition inside an already mounted `Modal`; if it was pressed
+ * before the chunk arrived (milliseconds after the page is shown), the dialog mounts ALREADY open,
+ * there was no transition, and after closing the focus fell to `BODY`. The wrapper is always mounted and sees
+ * the transition at the click commit, when the focus is still on the button. When the chunk is already there, both return to the same
+ * element — the behaviour does not change. The exception is `DeleteEntryDialog` (see its wrapper).
  */
 const CreateRegistryModalChunk = lazy(async () => ({
   default: (await import('./CreateRegistryModal')).CreateRegistryModal,
@@ -29,7 +29,7 @@ const ValidityEditorChunk = lazy(async () => ({
   default: (await import('./RegistryEntryEditor')).ValidityEditor,
 }));
 
-/** `CreateRegistryModal` лінивим чанком. */
+/** `CreateRegistryModal` as a lazy chunk. */
 export function LazyCreateRegistryModal(props: ComponentProps<typeof CreateRegistryModal>): JSX.Element {
   useRestoreFocus(props.opened);
 
@@ -40,7 +40,7 @@ export function LazyCreateRegistryModal(props: ComponentProps<typeof CreateRegis
   );
 }
 
-/** `RegistryEntryEditor` лінивим чанком. */
+/** `RegistryEntryEditor` as a lazy chunk. */
 export function LazyRegistryEntryEditor(props: ComponentProps<typeof RegistryEntryEditor>): JSX.Element {
   useRestoreFocus(props.opened);
 
@@ -51,7 +51,7 @@ export function LazyRegistryEntryEditor(props: ComponentProps<typeof RegistryEnt
   );
 }
 
-/** `ValidityEditor` лінивим чанком. */
+/** `ValidityEditor` as a lazy chunk. */
 export function LazyValidityEditor(props: ComponentProps<typeof ValidityEditor>): JSX.Element {
   useRestoreFocus(props.entry !== null);
 
@@ -66,10 +66,10 @@ const DeleteEntryDialogChunk = lazy(async () => ({
   default: (await import('./DeleteEntryDialog')).DeleteEntryDialog,
 }));
 
-/** `DeleteEntryDialog` лінивим чанком. */
+/** `DeleteEntryDialog` as a lazy chunk. */
 export function LazyDeleteEntryDialog(props: ComponentProps<typeof DeleteEntryDialog>): JSX.Element {
-  // ⚠ Без `useRestoreFocus` тут: `ConfirmModal` має власний і запам'ятовує відкривача на першому відкритому коміті, тобто
-  // коли приїхав чанк, — кнопка «Delete» рядка на той час досі у фокусі (`lazyDialogs.focus.test.tsx`).
+  // ⚠ No `useRestoreFocus` here: `ConfirmModal` has its own and remembers the opener on the first open commit, i.e.
+  // when the chunk arrived — the row's "Delete" button is still in focus by then (`lazyDialogs.focus.test.tsx`).
   return (
     <Suspense fallback={null}>
       <DeleteEntryDialogChunk {...props} />

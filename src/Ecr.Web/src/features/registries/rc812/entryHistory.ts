@@ -3,15 +3,15 @@ import { localized } from '@/shared/i18n/localized';
 import { t } from '@/shared/i18n';
 import type { RegistryField } from './rowModel';
 
-/** Ключ кешу історії запису: під `['registries']`, тож правка в шторці її оновлює. */
+/** The entry history cache key: under `['registries']`, so an edit in the drawer refreshes it. */
 export const entryHistoryKey = (code: string, entryId: number) =>
   ['registries', 'entryHistory', code, entryId] as const;
 
 /**
- * Що змінилось — словами (RT-15, `kind`).
+ * What changed — in words (RT-15, `kind`).
  *
- * ⚠ Для `value` — назва поля з опису довідника, а не код: людина бачить у сітці назви. Поля, якого
- * вже немає в описі (прибрали після правки), показуємо кодом — історія про нього лишається правдою.
+ * ⚠ For `value` — the field name from the registry description, not the code: a person sees names in the grid. A field that
+ * is no longer in the description (removed after the edit) is shown by code — the history about it stays true.
  */
 export function historyChangeLabel(item: RegistryEntryHistoryItem, fields: readonly RegistryField[]): string {
   switch (item.kind) {
@@ -19,7 +19,7 @@ export function historyChangeLabel(item: RegistryEntryHistoryItem, fields: reado
       const field = fields.find((f) => f.code === item.field);
       return (field === undefined ? '' : localized(field.nameL10n)) || item.field || '';
     }
-    // ⚠ Ключі — літералами: сторож `EndpointCoverageTests` має бачити кожен рядок, що доходить до `t()`.
+    // ⚠ Keys as literals: the guard `EndpointCoverageTests` must see every string that reaches `t()`.
     case 'created':
       return t('registries.entryHistory.kind.created');
     case 'name':
@@ -31,18 +31,18 @@ export function historyChangeLabel(item: RegistryEntryHistoryItem, fields: reado
     case 'deleted':
       return t('registries.entryHistory.kind.deleted');
     default:
-      // Новий вид зміни, якого клієнт ще не знає: код, а не `⟦…⟧`.
+      // A new change kind the client does not know yet: the code, not `⟦…⟧`.
       return item.kind;
   }
 }
 
 /**
- * Значення «було» або «стало» для показу.
+ * The "was" or "became" value for display.
  *
- * ⛔ `display` має перевагу: для `Lookup` `value` — Id цілі, а людині потрібна назва; для `Unit` —
- * код одиниці. Числа — рядком як є: `Number(...)` зрізав би знаки.
+ * ⛔ `display` takes precedence: for `Lookup` `value` is the target Id, and a person needs the name; for `Unit` —
+ * the unit code. Numbers — as a string as is: `Number(...)` would cut digits.
  *
- * ⚠ `validity` — інтервал ISO 8601 `2026-01-01/2027-01-01`, відкритий кінець — `..`.
+ * ⚠ `validity` — an ISO 8601 interval `2026-01-01/2027-01-01`, an open end — `..`.
  */
 export function historyValueText(item: RegistryEntryHistoryItem, side: 'old' | 'new'): string {
   const value = side === 'old' ? item.oldValue : item.newValue;
