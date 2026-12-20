@@ -5,12 +5,12 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>Огляд кампанії звітності: усі проєкти одного періоду (<c>BE-22</c>).</summary>
+/// <summary>Reporting campaign overview: all projects of one period (<c>BE-22</c>).</summary>
 /// <remarks>
-/// ⛔ Окремий контролер, а не дія в <c>ReportsController</c>: там межа — це
-/// <c>rpt.*</c>, опис звіту і зріз. Тут же питання інше й ширше за звітність —
-/// «на якому етапі кампанія в кожному проєкті», і відповідь складається з
-/// документів, аркушів і зрізів разом.
+/// ⛔ A separate controller, not an action in <c>ReportsController</c>: there the boundary is
+/// <c>rpt.*</c>, the report description and the slice. Here the question is different and wider than reporting —
+/// "at what stage is the campaign in each project", and the answer is composed of
+/// documents, sheets and slices together.
 /// </remarks>
 [ApiController]
 [Route("api/v1/campaign")]
@@ -18,18 +18,18 @@ namespace Ecr.Api.Controllers;
 public sealed class CampaignController(GetCampaignDocumentsHandler documents) : ControllerBase
 {
     /// <summary>
-    /// ✎ campaign-attention (B1/B2/B4): кампанія ПО ДОКУМЕНТАХ усіх проєктів періоду — підсумки, проєкти й сторінка рядків
-    /// «спершу найгірші». Право <c>Report.ViewCampaign</c>.
+    /// ✎ campaign-attention (B1/B2/B4): the campaign BY DOCUMENTS of all projects of the period — totals, projects and a page of rows
+    /// "worst first". Permission <c>Report.ViewCampaign</c>.
     /// </summary>
-    /// <param name="periodKey">Період кампанії (<c>Рік*100 + Номер</c>).</param>
-    /// <param name="filter">Чип: <c>Attention</c> (типово), <c>Overdue</c>, <c>AtRisk</c>, <c>Rework</c>, <c>OnTrack</c>, <c>Done</c>, <c>All</c>; смуга потоку — <c>HasDraft</c>, <c>HasSubmitted</c>, <c>HasRejected</c>.</param>
-    /// <param name="projectId">Лише цей проєкт.</param>
-    /// <param name="search">Пошук у коді й назві документа, шаблоні й коді проєкту.</param>
-    /// <param name="cursor">Курсор наступної сторінки з попередньої відповіді.</param>
-    /// <param name="limit">Розмір сторінки (1–100, типово 50).</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="periodKey">Campaign period (<c>Year*100 + Number</c>).</param>
+    /// <param name="filter">Chip: <c>Attention</c> (default), <c>Overdue</c>, <c>AtRisk</c>, <c>Rework</c>, <c>OnTrack</c>, <c>Done</c>, <c>All</c>; stream band — <c>HasDraft</c>, <c>HasSubmitted</c>, <c>HasRejected</c>.</param>
+    /// <param name="projectId">Only this project.</param>
+    /// <param name="search">Search in the document code and name, template and project code.</param>
+    /// <param name="cursor">Cursor of the next page from the previous response.</param>
+    /// <param name="limit">Page size (1–100, default 50).</param>
+    /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⛔ Межі грантів немає (<c>Q15-07</c>); імена тих, хто має діяти, — розширення B2 (рішення власника 16.12), див.
+    /// ⛔ There is no grant limit (<c>Q15-07</c>); the names of those who must act are an extension of B2 (owner decision 16.12), see
     /// <see cref="GetCampaignDocumentsHandler"/>.
     /// </remarks>
     [HttpGet("documents")]

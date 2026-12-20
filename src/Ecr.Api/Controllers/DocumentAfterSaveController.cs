@@ -15,15 +15,15 @@ using Microsoft.Net.Http.Headers;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// ✎ perf phase 2 (людина: «максимально продуктивне рішення для всіх випадків»): що сторінка документа читає ПІСЛЯ
-/// збереження комірки — двома запитами замість шести. Доти після PATCH ішли: опитування задачі перерахунку (2 с, ×2),
-/// <c>calc-status</c>, тиха перевірка, ще <c>calc-status</c>, <c>tables/status</c> і річний результат перевірки.
+/// ✎ perf phase 2 (human: "the most productive solution for all cases"): what the document page reads AFTER
+/// saving a cell — with two requests instead of six. Until then PATCH was followed by: recalculation job polling (2 s, ×2),
+/// <c>calc-status</c>, a quiet check, another <c>calc-status</c>, <c>tables/status</c> and the yearly check result.
 /// </summary>
 /// <remarks>
-/// ⛔ Окремі ендпоінти, а не нові поля старих: <c>GET /jobs/{id}</c>, <c>calc-status</c>, <c>validate</c>,
-/// <c>validation</c>, <c>tables/status</c> лишаються як були для решти споживачів. Права — ті самі обробники, тобто ті самі
-/// перевірки й відмови. Перевірка лишається під тим самим лімітом на користувача (<see cref="DocumentValidateRateLimitPolicy"/>),
-/// очікування задачі — читання, без ліміту.
+/// ⛔ Separate endpoints, not new fields on the old ones: <c>GET /jobs/{id}</c>, <c>calc-status</c>, <c>validate</c>,
+/// <c>validation</c>, <c>tables/status</c> stay as they were for the remaining consumers. Permissions — the same handlers, i.e. the same
+/// checks and denials. The check stays under the same per-user limit (<see cref="DocumentValidateRateLimitPolicy"/>),
+/// waiting for the job is a read, with no limit.
 /// </remarks>
 [ApiController]
 [Route("api/v1/documents")]
@@ -41,50 +41,50 @@ public sealed class DocumentAfterSaveController(
     Ecr.Api.Auth.CurrentUser currentUser) : ControllerBase
 {
     /// <summary>
-    /// ✎ fx-cell-commit-3-requests: найбільше зрізів, що <c>settle</c> віддає разом із кінцем задачі. Сітка перечитує лише
-    /// видимі змонтовані таблиці аркуша; понад межу клієнт їх не просить, а перечитує, як раніше.
+    /// ✎ fx-cell-commit-3-requests: the largest number of slices that <c>settle</c> returns together with the job end. The grid re-reads only
+    /// the visible mounted tables of the sheet; beyond the limit the client does not ask for them and re-reads them as before.
     /// </summary>
     public const int MaxSettleTables = 8;
 
-    /// <summary>Найдовше сервер тримає запит, чекаючи кінця задачі.</summary>
+    /// <summary>The longest the server holds the request while waiting for the job to end.</summary>
     public const int MaxWaitMs = 20_000;
 
-    /// <summary>Перша пауза між читаннями стану задачі, поки сервер чекає; далі вдвічі, до <see cref="MaxPollStep"/>.</summary>
+    /// <summary>First pause between job state reads while the server waits; then doubles, up to <see cref="MaxPollStep"/>.</summary>
     internal static readonly TimeSpan FirstPollStep = TimeSpan.FromMilliseconds(250);
 
-    /// <summary>Найдовша пауза між читаннями стану задачі.</summary>
+    /// <summary>The longest pause between job state reads.</summary>
     internal static readonly TimeSpan MaxPollStep = TimeSpan.FromSeconds(2);
 
-    /// <summary>Найбільше місяців в одній тихій перевірці (рік + запас).</summary>
+    /// <summary>The most months in one quiet check (year + margin).</summary>
     public const int MaxMonths = 13;
 
     /// <summary>
-    /// Кінець перерахунку, поставленого правкою: стан задачі (чекає до <paramref name="waitMs"/>, поки вона в черзі чи
-    /// виконується) разом зі станом розрахунку документа за період, прочитаним ПІСЛЯ кінця задачі. Право — як у
-    /// <c>GET /jobs/{jobId}</c> і <c>calc-status</c>.
+    /// End of a recalculation queued by an edit: the job state (waits up to <paramref name="waitMs"/> while it is queued or
+    /// running) together with the document calculation state for the period, read AFTER the job ended. Permission — as in
+    /// <c>GET /jobs/{jobId}</c> and <c>calc-status</c>.
     /// </summary>
-    /// <param name="id">Документ.</param>
-    /// <param name="jobId">Задача перерахунку правки.</param>
-    /// <param name="periodKey">Період екрана.</param>
-    /// <param name="waitMs">Скільки чекати кінця (0..20000); 0 — відповісти одразу.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="id">Document.</param>
+    /// <param name="jobId">The edit's recalculation job.</param>
+    /// <param name="periodKey">Screen period.</param>
+    /// <param name="waitMs">How long to wait for the end (0..20000); 0 — respond immediately.</param>
+    /// <param name="ct">Cancellation token.</param>
     /// <param name="tables">
-    /// ✎ fx-cell-commit-3-requests: екземпляри таблиць, чиї зрізи сітка перечитала б по кінцю задачі (≤ <see cref="MaxSettleTables"/>,
-    /// решта відкидається) — тоді вони в <see cref="JobSettleResponse.Slices"/> (компактна форма, як <c>GET …/tables/{id}/compact</c>).
+    /// ✎ fx-cell-commit-3-requests: table instances whose slices the grid would re-read after the job ends (≤ <see cref="MaxSettleTables"/>,
+    /// the rest is dropped) — then they are in <see cref="JobSettleResponse.Slices"/> (compact form, like <c>GET …/tables/{id}/compact</c>).
     /// </param>
-    /// <param name="issues">Віддати й проблеми розрахунку (як <c>GET …/calculation-issues</c> з <paramref name="sheetCopyId"/> і <paramref name="year"/>).</param>
-    /// <param name="sheetCopyId">Копія аркуша для <paramref name="issues"/>; <c>null</c> — оригінал.</param>
-    /// <param name="year">Проблеми всіх місяців року (документ «рік»), як <c>calculation-issues?year=true</c>.</param>
-    /// <param name="tableStatus">Віддати й стан таблиць за період (як <c>GET …/tables/status</c>).</param>
+    /// <param name="issues">Return the calculation issues too (like <c>GET …/calculation-issues</c> with <paramref name="sheetCopyId"/> and <paramref name="year"/>).</param>
+    /// <param name="sheetCopyId">Sheet copy for <paramref name="issues"/>; <c>null</c> — the original.</param>
+    /// <param name="year">Issues of all months of the year (a "year" document), like <c>calculation-issues?year=true</c>.</param>
+    /// <param name="tableStatus">Return the table state for the period too (like <c>GET …/tables/status</c>).</param>
     /// <remarks>
-    /// Не дочекався — відповідь із поточним станом задачі (<c>Queued</c>/<c>Running</c>), клієнт питає знову. Задачі немає —
-    /// <c>404</c>, як і <c>GET /jobs/{jobId}</c>.
+    /// Did not wait for the end — a response with the current job state (<c>Queued</c>/<c>Running</c>), the client asks again. No job —
+    /// <c>404</c>, like <c>GET /jobs/{jobId}</c>.
     ///
-    /// ✎ fx-cell-commit-3-requests (коміт комірки ≤ 3 запити): те, що сторінка перечитувала ОКРЕМИМИ запитами по кінцю задачі
-    /// (зрізи, проблеми розрахунку, стан таблиць), — у цій самій відповіді, прочитане ПІСЛЯ кінця задачі тими самими
-    /// обробниками (ті самі права: таблиці, якої людина не бачить, у відповіді просто немає). Лише коли задача завершилась і
-    /// щось записала (<c>writtenCount</c> ≠ 0 або невідомо): нічого не записано — клієнт нічого й не перечитує. Читання без
-    /// побічних дій — тому лишається <c>GET</c>.
+    /// ✎ fx-cell-commit-3-requests (cell commit ≤ 3 requests): what the page used to re-read with SEPARATE requests after the job ended
+    /// (slices, calculation issues, table state) — in this same response, read AFTER the job ended by the same
+    /// handlers (the same permissions: a table the person cannot see is simply absent from the response). Only when the job has finished and
+    /// written something (<c>writtenCount</c> ≠ 0 or unknown): nothing written — the client re-reads nothing. A read without
+    /// side effects — therefore it stays a <c>GET</c>.
     /// </remarks>
     [HttpGet("{id:long}/jobs/{jobId}/settle")]
     [ProducesResponseType<JobSettleResponse>(StatusCodes.Status200OK)]
@@ -104,13 +104,13 @@ public sealed class DocumentAfterSaveController(
         var wait = Math.Clamp(waitMs ?? 0, 0, MaxWaitMs);
         var timer = System.Diagnostics.Stopwatch.StartNew();
 
-        // Повний стан (право, повідомлення, місце в черзі) — на початку й наприкінці; між ними — лише стан задачі, одним
-        // читанням (огляд #1078 (1): повний обробник щоразу рахував і місце в черзі — SQL на кожні 200 мс). Пауза росте
-        // 250 мс → 2 с: задача правки зазвичай кінчається за секунду, а довга черга не коштує частих читань.
+        // Full state (permission, message, queue position) — at the start and at the end; in between — only the job state, in one
+        // read (review #1078 (1): the full handler counted the queue position every time too — SQL every 200 ms). The pause grows
+        // 250 ms → 2 s: an edit job usually ends within a second, and a long queue does not cost frequent reads.
         var job = await jobStatus.HandleAsync(jobId, ct).ConfigureAwait(false);
 
-        // ⛔ S-5 (аудит 17.12): задача ІНШОГО документа — та сама відповідь, що й «задачі немає» (404): інакше стару задачу
-        // можна було б «дочікуватись» з будь-якого документа й щоразу діставати важкі читання.
+        // ⛔ S-5 (audit 17.12): a job of ANOTHER document — the same response as "no job" (404): otherwise an old job
+        // could be "waited for" from any document, each time triggering heavy reads.
         if (job?.DocumentId is { } jobDocument && jobDocument != id)
         {
             return NotFound();
@@ -152,8 +152,8 @@ public sealed class DocumentAfterSaveController(
     }
 
     /// <summary>
-    /// Зрізи названих таблиць після кінця задачі; таблиця, якої людина не бачить чи якої в документі немає, пропускається
-    /// (клієнт перечитає її сам — і отримає ту саму відмову, що й доти).
+    /// Slices of the named tables after the job ends; a table the person cannot see or that is not in the document is skipped
+    /// (the client re-reads it itself — and gets the same denial as before).
     /// </summary>
     private async Task<IReadOnlyList<CompactTableSliceDto>?> SlicesAsync(long documentId, long[]? tables, CancellationToken ct)
     {
@@ -162,7 +162,7 @@ public sealed class DocumentAfterSaveController(
             return null;
         }
 
-        // Без користувача в сесії — без зрізів (клієнт перечитає їх сам і дістане ту саму відмову, що й доти).
+        // Without a user in the session — no slices (the client re-reads them itself and gets the same denial as before).
         if (currentUser.UserId is not { } userId)
         {
             return null;
@@ -179,7 +179,7 @@ public sealed class DocumentAfterSaveController(
             }
             catch (Ecr.Application.Errors.EcrException)
             {
-                // Відмова (право, чужа таблиця) — без зрізу: клієнт перечитає його окремо, як доти.
+                // Denial (permission, foreign table) — no slice: the client re-reads it separately, as before.
             }
         }
 
@@ -187,15 +187,15 @@ public sealed class DocumentAfterSaveController(
     }
 
     /// <summary>
-    /// Тиха перевірка після збереження: перевіряє місяці збережених комірок (як <c>POST …/validate</c> на кожен), і в тій самій
-    /// відповіді — стан таблиць, стан розрахунку і, для документа «рік», річний результат перевірки. Право — як у
+    /// Quiet check after saving: checks the months of the saved cells (like <c>POST …/validate</c> for each), and in the same
+    /// response — the table state, the calculation state and, for a "year" document, the yearly check result. Permission — as in
     /// <c>validate</c>.
     /// </summary>
-    /// <param name="id">Документ.</param>
-    /// <param name="request">Період екрана, місяці перевірки, чи документ «рік».</param>
-    /// <param name="clock">Годинник (момент прогону).</param>
-    /// <param name="budget">Спільний лічильник прогонів перевірки: місяці понад перший доплачуються з нього.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="id">Document.</param>
+    /// <param name="request">Screen period, months to check, whether the document is a "year".</param>
+    /// <param name="clock">Clock (the run moment).</param>
+    /// <param name="budget">Shared counter of check runs: months beyond the first are charged from it.</param>
+    /// <param name="ct">Cancellation token.</param>
     [HttpPost("{id:long}/revalidate")]
     [EnableRateLimiting(DocumentValidateRateLimitPolicy.PolicyName)]
     [ProducesResponseType<RevalidateResponse>(StatusCodes.Status200OK)]
@@ -218,8 +218,8 @@ public sealed class DocumentAfterSaveController(
             .Select(PeriodKey.Parse)
             .ToList();
 
-        // ✎ огляд #1078 (2): кожен місяць — прогін перевірки, як окремий `validate`: перший оплатив обмежувач запиту, решта —
-        // з того самого лічильника користувача. Не вистачає — 429 тим самим шляхом, що й обмежувач, нічого не перевіривши.
+        // ✎ review #1078 (2): each month is a check run, like a separate `validate`: the first was paid for by the request limiter, the rest —
+        // from the same user counter. Not enough — 429 by the same path as the limiter, with nothing checked.
         if (!budget.TryCharge(HttpContext, months.Count - 1))
         {
             await LoginRateLimiting.RejectAsync(
@@ -232,7 +232,7 @@ public sealed class DocumentAfterSaveController(
             return new EmptyResult();
         }
 
-        // Як `validateMonths` клієнта: послідовно (перевірка важка), помилка місяця не зупиняє решту, перша — після всіх.
+        // Like the client's `validateMonths`: sequentially (the check is heavy), a month's error does not stop the rest, the first one — after all.
         var validations = new List<ValidationResultResponse>(months.Count);
         Exception? failure = null;
         foreach (var month in months)
@@ -249,8 +249,8 @@ public sealed class DocumentAfterSaveController(
             }
             catch (Ecr.Application.Errors.NotFoundException) when (month != anchor)
             {
-                // ⛔ S-3 (аудит 17.12): місяць поза областю ролі, звуженої місяцями, — не перевіряється й не повертається
-                // (перевірка відмовила 404 до прогону). Якір — як і доти: його відмова — відповідь запиту.
+                // ⛔ S-3 (audit 17.12): a month outside the scope of a role narrowed by months is neither checked nor returned
+                // (the check denied with 404 before the run). The anchor — as before: its denial is the response to the request.
             }
             catch (Exception ex) when (ex is Ecr.Application.Errors.EcrException && failure is null)
             {
@@ -290,15 +290,15 @@ public sealed class DocumentAfterSaveController(
     private static bool IsPendingState(string? state) => state is "Queued" or "Running";
 }
 
-/// <summary>Кінець перерахунку правки (<c>GET …/jobs/{jobId}/settle</c>).</summary>
-/// <param name="Job">Стан задачі — той самий, що <c>GET /jobs/{jobId}</c>.</param>
-/// <param name="CalcStatus">Стан розрахунку документа за період — той самий, що <c>calc-status</c>, прочитаний після задачі.</param>
+/// <summary>End of an edit's recalculation (<c>GET …/jobs/{jobId}/settle</c>).</summary>
+/// <param name="Job">Job state — the same as <c>GET /jobs/{jobId}</c>.</param>
+/// <param name="CalcStatus">Document calculation state for the period — the same as <c>calc-status</c>, read after the job.</param>
 /// <param name="Slices">
-/// ✎ fx-cell-commit-3-requests: зрізи названих у запиті таблиць (<c>tables</c>), прочитані після кінця задачі, — лише коли вона
-/// завершилась і щось записала; інакше <c>null</c>. Таблиці, якої людина не бачить, тут немає.
+/// ✎ fx-cell-commit-3-requests: slices of the tables named in the request (<c>tables</c>), read after the job ended — only when it
+/// finished and wrote something; otherwise <c>null</c>. A table the person cannot see is absent here.
 /// </param>
-/// <param name="CalculationIssues">Проблеми розрахунку (запит <c>issues=true</c>) після кінця задачі; інакше <c>null</c>.</param>
-/// <param name="TableStatus">Стан таблиць за період (запит <c>tableStatus=true</c>) після кінця задачі; інакше <c>null</c>.</param>
+/// <param name="CalculationIssues">Calculation issues (request <c>issues=true</c>) after the job ended; otherwise <c>null</c>.</param>
+/// <param name="TableStatus">Table state for the period (request <c>tableStatus=true</c>) after the job ended; otherwise <c>null</c>.</param>
 public sealed record JobSettleResponse(
     JobStatus Job,
     DocumentCalcStatusDto CalcStatus,
@@ -306,27 +306,27 @@ public sealed record JobSettleResponse(
     Ecr.Application.Calculations.Dto.CalculationIssuesDto? CalculationIssues = null,
     IReadOnlyList<TableStatusDto>? TableStatus = null);
 
-/// <summary>Тиха перевірка після збереження (<c>POST …/revalidate</c>).</summary>
-/// <param name="PeriodKey">Період екрана (якір).</param>
-/// <param name="Months">Місяці збережених комірок; порожньо — лише якір. Понад 13 — відкидаються.</param>
-/// <param name="Year">Документ «рік»: повернути й річний результат перевірки.</param>
+/// <summary>Quiet check after saving (<c>POST …/revalidate</c>).</summary>
+/// <param name="PeriodKey">Screen period (anchor).</param>
+/// <param name="Months">Months of the saved cells; empty — anchor only. More than 13 are dropped.</param>
+/// <param name="Year">A "year" document: also return the yearly check result.</param>
 public sealed record RevalidateRequest(int PeriodKey, IReadOnlyList<int>? Months = null, bool Year = false);
 
-/// <summary>Відповідь тихої перевірки.</summary>
-/// <param name="Validations">Результат кожного перевіреного місяця (як <c>POST …/validate</c>), за зростанням місяця.</param>
-/// <param name="YearValidation">Лише <c>Year</c>: як <c>GET …/validation?year=true</c>; інакше <c>null</c>.</param>
-/// <param name="TableStatus">Як <c>GET …/tables/status</c> за якорем.</param>
-/// <param name="CalcStatus">Як <c>calc-status</c> за якорем.</param>
+/// <summary>Quiet check response.</summary>
+/// <param name="Validations">Result of each checked month (like <c>POST …/validate</c>), in ascending month order.</param>
+/// <param name="YearValidation">Only <c>Year</c>: like <c>GET …/validation?year=true</c>; otherwise <c>null</c>.</param>
+/// <param name="TableStatus">Like <c>GET …/tables/status</c> for the anchor.</param>
+/// <param name="CalcStatus">Like <c>calc-status</c> for the anchor.</param>
 public sealed record RevalidateResponse(
     IReadOnlyList<ValidationResultResponse> Validations,
     ValidationResultResponse? YearValidation,
     IReadOnlyList<TableStatusDto> TableStatus,
     DocumentCalcStatusDto CalcStatus);
 
-/// <summary>Відмова доплати дозволів перевірки — для спільного шляху відповіді 429 (<c>Retry-After</c> — хвилинне вікно).</summary>
+/// <summary>Denial of topping up check permits — for the shared 429 response path (<c>Retry-After</c> — the minute window).</summary>
 internal sealed class RefusedLease : System.Threading.RateLimiting.RateLimitLease
 {
-    /// <summary>Єдиний екземпляр.</summary>
+    /// <summary>The single instance.</summary>
     public static readonly RefusedLease Instance = new();
 
     /// <inheritdoc />

@@ -7,23 +7,23 @@ using Ecr.Application.Localization;
 namespace Ecr.Api.Auth;
 
 /// <summary>
-/// Реалізація <see cref="ICurrentUser"/> поверх <c>HttpContext</c>.
+/// Implementation of <see cref="ICurrentUser"/> on top of <c>HttpContext</c>.
 /// </summary>
 /// <remarks>
-/// Нижче рівня входу не видно, **як** користувач увійшов — доменний він чи
-/// локальний (ФВ-6.2). Обидва провайдери дають одну cookie і один
-/// <see cref="ICurrentUser"/>, тому use-cases не мають жодного розгалуження
-/// за способом автентифікації.
+/// Below the sign-in level it is not visible **how** the user signed in — domain or
+/// local (FR-6.2). Both providers produce one cookie and one
+/// <see cref="ICurrentUser"/>, so use-cases have no branching
+/// on the authentication method.
 /// </remarks>
 public sealed class CurrentUser(IHttpContextAccessor accessor) : ICurrentUser
 {
-    /// <summary>Мова за замовчуванням, коли її неможливо визначити.</summary>
+    /// <summary>Default language when it cannot be determined.</summary>
     private const string FallbackLanguage = "en";
 
     /// <inheritdoc />
     /// <remarks>
-    /// ⚠ Береться саме <c>ecr:uid</c>, а не SID: у локального користувача SID
-    /// не існує взагалі, а автором дії в аудиті завжди має бути наш
+    /// ⚠ <c>ecr:uid</c> is used, not the SID: a local user has no SID
+    /// at all, and the author of an action in the audit must always be our
     /// <c>UserId</c> (D-37, D-86).
     /// </remarks>
     public int? UserId
@@ -40,11 +40,11 @@ public sealed class CurrentUser(IHttpContextAccessor accessor) : ICurrentUser
 
     /// <inheritdoc />
     /// <remarks>
-    /// ⚠ Читається <c>ClaimTypes.GroupSid</c> — саме те, що кладе в токен
-    /// Negotiate. На вході це весь квиток; далі — наша cookie, куди вхід
-    /// переносить лише групи з призначеннями (<c>AuthController.SignInAsync</c>).
-    /// У локального користувача таких заявок немає, і перелік
-    /// порожній: це не помилка, а нормальний стан (`P-02`).
+    /// ⚠ Reads <c>ClaimTypes.GroupSid</c> — exactly what Negotiate puts
+    /// into the token. At sign-in it is the whole ticket; afterwards it is our cookie, to which sign-in
+    /// carries only the groups that have assignments (<c>AuthController.SignInAsync</c>).
+    /// A local user has no such claims, and the list is
+    /// empty: this is not an error but a normal state (`P-02`).
     /// </remarks>
     /// <inheritdoc />
     public long? SimulationSessionId
@@ -61,10 +61,10 @@ public sealed class CurrentUser(IHttpContextAccessor accessor) : ICurrentUser
 
     /// <inheritdoc />
     /// <remarks>
-    /// Якщо ідентифікатора немає в <c>HttpContext.Items</c>, це означає, що
-    /// <see cref="CorrelationIdMiddleware"/> не відпрацював — тобто конвеєр
-    /// зібрано неправильно. Генерувати новий тут означало б приховати дефект:
-    /// у логах був би один ідентифікатор, у відповіді інший.
+    /// If the identifier is absent from <c>HttpContext.Items</c>, it means
+    /// <see cref="CorrelationIdMiddleware"/> did not run — i.e. the pipeline
+    /// is assembled incorrectly. Generating a new one here would hide the defect:
+    /// the logs would carry one identifier, the response another.
     /// </remarks>
     public string CorrelationId
     {
@@ -84,9 +84,9 @@ public sealed class CurrentUser(IHttpContextAccessor accessor) : ICurrentUser
 
     /// <inheritdoc />
     /// <remarks>
-    /// Мова з <c>Accept-Language</c> (клієнт шле в ньому мову профілю), далі мова за
-    /// замовчуванням. Самі тексти беруться з <c>IUiStringCatalog</c>, а не
-    /// хардкодом (D-95): додати мову має означати запис у реєстр, а не збірку.
+    /// Language from <c>Accept-Language</c> (the client sends the profile language in it), then the default
+    /// language. The texts themselves come from <c>IUiStringCatalog</c>, not
+    /// hardcoded (D-95): adding a language should mean a registry entry, not a build.
     /// </remarks>
     public string Language
     {
@@ -98,22 +98,22 @@ public sealed class CurrentUser(IHttpContextAccessor accessor) : ICurrentUser
                 return FallbackLanguage;
             }
 
-            // Беремо перший тег без ваги: "ru-RU,ru;q=0.9,en;q=0.8" → "ru-RU".
+            // Take the first tag without weight: "ru-RU,ru;q=0.9,en;q=0.8" → "ru-RU".
             var first = accept.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                               .FirstOrDefault();
             var tag = first?.Split(';')[0].Trim();
 
-            // ⚠ `LanguageCodes.FromTag`, а не зріз до первинного субтега: у
-            // заголовку приходить ТЕГ BCP-47, а каталог і реєстр
-            // (`sys_ecr.Language`) оперують внутрішніми КОДАМИ. Для казахської
-            // це різні рядки — тег `kk`, код `kz`, — тож без переведення
-            // анонімний запит із казахського браузера просив каталог мовою,
-            // якої в реєстрі немає, і мовчки отримував мову за замовчуванням.
+            // ⚠ `LanguageCodes.FromTag`, not a cut down to the primary subtag: the
+            // header carries a BCP-47 TAG, while the catalog and registry
+            // (`sys_ecr.Language`) operate on internal CODES. For Kazakh
+            // these are different strings — tag `kk`, code `kz` — so without conversion
+            // an anonymous request from a Kazakh browser asked the catalog for a language
+            // that is not in the registry, and silently got the default language.
             //
-            // ⛔ L1-02: заголовок задає будь-хто, зокрема анонім. Лише форма коду
-            // мови (2–3 латинські літери); чи увімкнена мова, вирішує каталог
-            // (`IUiStringCatalog.ResolveLanguageAsync`), і ключ кешу будується з
-            // його відповіді, а не з заголовка.
+            // ⛔ L1-02: the header is set by anyone, including an anonymous user. Only the shape of the language
+            // code (2–3 Latin letters); whether the language is enabled is decided by the catalog
+            // (`IUiStringCatalog.ResolveLanguageAsync`), and the cache key is built from
+            // its answer, not from the header.
             var code = LanguageCodes.FromTag(tag);
             return IsLanguageCodeShape(code) ? code : FallbackLanguage;
         }

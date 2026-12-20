@@ -5,7 +5,7 @@ using Microsoft.Net.Http.Headers;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>Правила умовного форматування версії шаблону (ФВ-2.6/2.7).</summary>
+/// <summary>Conditional formatting rules of a template version (FR-2.6/2.7).</summary>
 [ApiController]
 [Route("api/v1/template-versions/{id:int}/conditional-formats")]
 [Authorize]
@@ -13,9 +13,9 @@ public sealed class ConditionalFormatsController(
     GetConditionalFormatsHandler get,
     SaveConditionalFormatsHandler save) : ControllerBase
 {
-    /// <summary>Правила версії: колонка → порядок застосування. Право <c>Template.View</c>.</summary>
-    /// <param name="id">Версія шаблону.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <summary>Version rules: column → order of application. Permission <c>Template.View</c>.</summary>
+    /// <param name="id">Template version.</param>
+    /// <param name="ct">Cancellation token.</param>
     [HttpGet]
     [ProducesResponseType<IReadOnlyList<ConditionalFormatRuleDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -23,21 +23,21 @@ public sealed class ConditionalFormatsController(
     {
         var rules = await get.HandleAsync(id, ct).ConfigureAwait(false);
 
-        // ⚠ Версія набору — у заголовку `ETag` (тіло лишається масивом); її
-        // повертають у `If-Match` на `PUT`. Опис дії в XML-доці не змінено
-        // свідомо: він їде в `openapi.snapshot.json`.
+        // ⚠ The set's version is in the `ETag` header (the body remains an array); it is
+        // returned in `If-Match` on `PUT`. The action description in the XML doc is deliberately
+        // unchanged: it goes into `openapi.snapshot.json`.
         Response.Headers[HeaderNames.ETag] = $"\"{ConditionalFormatsVersion.Of(rules)}\"";
 
         return Ok(rules);
     }
 
     /// <summary>
-    /// Замінює набір правил версії-чернетки (порожній список — прибрати всі).
-    /// Право <c>Template.Edit</c>; у замороженій версії — <c>409 ECR-TMPL-0409</c>.
+    /// Replaces the rule set of a draft version (an empty list — remove all).
+    /// Permission <c>Template.Edit</c>; in a frozen version — <c>409 ECR-TMPL-0409</c>.
     /// </summary>
-    /// <param name="id">Версія-чернетка.</param>
-    /// <param name="request">Повний набір правил; порядок у колонці — порядок у списку.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="id">Draft version.</param>
+    /// <param name="request">The full rule set; the order within a column is the order in the list.</param>
+    /// <param name="ct">Cancellation token.</param>
     [HttpPut]
     [ProducesResponseType<IReadOnlyList<ConditionalFormatRuleDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -48,10 +48,10 @@ public sealed class ConditionalFormatsController(
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        // ⛔ `If-Match` із `ETag` відповіді `GET`: набір змінили після читання —
-        // `409 ECR-TMPL-0409` (`condFormatChanged`, актуальна версія в
-        // `details.version`); без заголовка — `422 ECR-REQ-0422`
-        // (`condFormatIfMatch`). Нова версія — у `ETag` відповіді.
+        // ⛔ `If-Match` from the `ETag` of the `GET` response: the set was changed after reading —
+        // `409 ECR-TMPL-0409` (`condFormatChanged`, the current version in
+        // `details.version`); without the header — `422 ECR-REQ-0422`
+        // (`condFormatIfMatch`). The new version is in the response `ETag`.
         var ifMatch = Request.Headers[HeaderNames.IfMatch].ToString();
 
         var saved = await save.HandleAsync(id, request.Rules, ifMatch, ct).ConfigureAwait(false);
@@ -62,6 +62,6 @@ public sealed class ConditionalFormatsController(
     }
 }
 
-/// <summary>Тіло <c>PUT …/conditional-formats</c>.</summary>
-/// <param name="Rules">Повний набір правил версії.</param>
+/// <summary>Body of <c>PUT …/conditional-formats</c>.</summary>
+/// <param name="Rules">The full rule set of the version.</param>
 public sealed record SaveConditionalFormatsRequest(IReadOnlyList<ConditionalFormatRuleDto> Rules);

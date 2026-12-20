@@ -5,18 +5,18 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>✎ no-hardcode-templates PR9d: шаблони-джерела документа (з ребер DOCVALUE графа залежностей).</summary>
+/// <summary>✎ no-hardcode-templates PR9d: source templates of a document (from the DOCVALUE edges of the dependency graph).</summary>
 [ApiController]
 [Route("api/v1/documents")]
 [Authorize]
 public sealed class DocumentSourceTemplatesController(GetDocumentSourceTemplatesHandler sources) : ControllerBase
 {
     /// <summary>
-    /// Шаблони, документи яких цей документ читає напряму (<c>DOCVALUE</c> у формулах шаблону чи методологій, що в нього
-    /// пишуть), за Id шаблону. Порожньо — документ джерел не читає. Право <c>Document.View</c>; невидимий документ — 404.
+    /// Templates whose documents this document reads directly (<c>DOCVALUE</c> in formulas of the template or of methodologies that write
+    /// into it), by template Id. Empty — the document reads no sources. Permission <c>Document.View</c>; an invisible document — 404.
     /// </summary>
-    /// <param name="id">Документ.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="id">Document.</param>
+    /// <param name="ct">Cancellation token.</param>
     [HttpGet("{id:long}/source-templates")]
     [ProducesResponseType<IReadOnlyList<DocumentSourceTemplateDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

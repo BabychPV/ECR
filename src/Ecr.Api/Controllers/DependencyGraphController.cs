@@ -5,8 +5,8 @@ using Microsoft.AspNetCore.Mvc;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// B179 L4: граф залежностей документів для екрана адміністратора. Право <c>Calculation.ManageSourceBinding</c> (з вбудованих
-/// ролей — лише <c>SystemAdministrator</c>).
+/// B179 L4: document dependency graph for the administrator screen. Permission <c>Calculation.ManageSourceBinding</c> (of the built-in
+/// roles — only <c>SystemAdministrator</c>).
 /// </summary>
 [ApiController]
 [Route("api/v1/dependency-graph")]
@@ -14,11 +14,11 @@ namespace Ecr.Api.Controllers;
 public sealed class DependencyGraphController(GetDependencyGraphHandler graph) : ControllerBase
 {
     /// <summary>
-    /// Граф: вузли (шаблони, довідники, методології), ребра з видом і доказами, згорнуті зв'язки «джерело → споживач»,
-    /// рівні порядку обчислення, цикли й зауваження побудови; <c>revision</c> — ревізія вхідних даних. Право
+    /// Graph: nodes (templates, reference books, methodologies), edges with kind and evidence, collapsed "source → consumer" links,
+    /// calculation order levels, cycles and build remarks; <c>revision</c> — the input data revision. Permission
     /// <c>Calculation.ManageSourceBinding</c>.
     /// </summary>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="ct">Cancellation token.</param>
     [HttpGet]
     [ProducesResponseType<DependencyGraphDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]

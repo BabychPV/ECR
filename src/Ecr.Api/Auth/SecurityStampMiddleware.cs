@@ -8,25 +8,25 @@ using Microsoft.AspNetCore.Authentication.Cookies;
 namespace Ecr.Api.Auth;
 
 /// <summary>
-/// Перевіряє <c>SecurityStamp</c> на кожен запит.
+/// Checks the <c>SecurityStamp</c> on every request.
 /// </summary>
 /// <remarks>
-/// Сенс саме в негайності: відкликана роль має перестати діяти **до**
-/// завершення сесії, а не після закінчення cookie (тест безпеки №2).
+/// The point is precisely immediacy: a revoked role must stop taking effect **before**
+/// the session ends, not after the cookie expires (security test no. 2).
 /// </remarks>
 public sealed class SecurityStampMiddleware(RequestDelegate next)
 {
-    /// <summary>Обробляє запит.</summary>
+    /// <summary>Handles the request.</summary>
     public async Task InvokeAsync(HttpContext context, Ecr.Infrastructure.Security.SecurityStampValidator validator)
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(validator);
 
-        // Анонімні запити проходять без перевірки: перевіряти нема чого, а
-        // зайвий запит до БД на кожен виклик /health коштував би дорожче.
-        // ⛔ A1-09: оболонка SPA штампа не звіряє. Інакше F5 після зміни прав
-        // давав сирий JSON 401 замість застосунку, а вихід на завантаженні
-        // сторінки з'їдав причину: її клієнт отримує з `/api/v1/me`.
+        // Anonymous requests pass without a check: there is nothing to check, and
+        // an extra database query on every /health call would cost more.
+        // ⛔ A1-09: the SPA shell does not check the stamp. Otherwise F5 after a permission change
+        // gave a raw JSON 401 instead of the application, and a sign-out on page load
+        // swallowed the reason: the client gets it from `/api/v1/me`.
         if (context.User is not { Identity.IsAuthenticated: true } || Ecr.Api.Middleware.SpaShell.IsShellNavigation(context))
         {
             await next(context).ConfigureAwait(false);
@@ -40,9 +40,9 @@ public sealed class SecurityStampMiddleware(RequestDelegate next)
             || string.IsNullOrEmpty(stamp)
             || !await validator.IsCurrentAsync(userId, stamp, context.RequestAborted).ConfigureAwait(false))
         {
-            // Cookie підписана нами і формально дійсна, але за нею стоїть
-            // відкликаний стан. Вихід обов'язковий: інакше клієнт носитиме
-            // мертву cookie до закінчення терміну і отримуватиме 401 на все.
+            // The cookie is signed by us and formally valid, but behind it stands
+            // a revoked state. Sign-out is mandatory: otherwise the client would carry
+            // a dead cookie until expiry and get 401 on everything.
             await context.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme).ConfigureAwait(false);
 
             throw new Application.Errors.AccessDeniedException(
@@ -62,17 +62,17 @@ public sealed class SecurityStampMiddleware(RequestDelegate next)
     }
 
     /// <summary>
-    /// Дія могла прокрутити штамп самого виконавця (гранти власної ролі,
-    /// призначення ролей собі): тоді видаємо йому нову cookie з новим штампом
-    /// у тій самій відповіді, а не 401 на наступному запиті. Права в cookie не
-    /// лежать — профіль будується за новим штампом, тож звужені права діють одразу.
+    /// The action could have rotated the executor's own stamp (grants of their own role,
+    /// assigning roles to themselves): then we issue them a new cookie with the new stamp
+    /// in the same response, rather than a 401 on the next request. Permissions are not
+    /// stored in the cookie — the profile is built from the new stamp, so narrowed permissions take effect at once.
     /// </summary>
     /// <remarks>
-    /// ⛔ L1-01: перевидається ЛИШЕ штамп, який записав сам цей запит
-    /// (<see cref="Ecr.Infrastructure.Security.SelfStampRotation"/>), і лише поки
-    /// в БД стоїть саме він. Чужа ротація (блокування, скидання пароля, «вийти з
-    /// усіх» з іншого пристрою) — це відкликання, і перевидати на неї cookie
-    /// означало б подарувати відкликаній сесії нові 12 годин.
+    /// ⛔ L1-01: ONLY the stamp written by this very request is reissued
+    /// (<see cref="Ecr.Infrastructure.Security.SelfStampRotation"/>), and only while
+    /// it is the one in the DB. Someone else's rotation (lock, password reset, "sign out
+    /// everywhere" from another device) is a revocation, and reissuing the cookie for it
+    /// would hand the revoked session a fresh 12 hours.
     /// </remarks>
     private static async Task ReissueIfStampRotatedAsync(
         HttpContext context,
@@ -83,16 +83,16 @@ public sealed class SecurityStampMiddleware(RequestDelegate next)
     {
         if (context.Response.StatusCode >= 400 || AuthCookieAlreadyWritten(context))
         {
-            return; // ендпоінт сам вийшов (зміна пароля) або сам видав cookie
+            return; // the endpoint signed out by itself (password change) or issued the cookie itself
         }
 
         if (selfRotation.NewStamp is not { } expected)
         {
-            return; // штамп цей запит не крутив — перевидавати нема чого
+            return; // this request did not rotate the stamp — nothing to reissue
         }
 
-        // ⛔ AN-26b: ротацію почато не від штампа цієї cookie — її вже відкликали
-        // (скидання пароля, «вийти з усіх»), а запит проскочив перевірку з кешу.
+        // ⛔ AN-26b: the rotation was not started from this cookie's stamp — it has already been revoked
+        // (password reset, "sign out everywhere"), and the request slipped through the check from the cache.
         if (!string.Equals(selfRotation.PreviousStamp, stamp, StringComparison.Ordinal))
         {
             return;
@@ -101,7 +101,7 @@ public sealed class SecurityStampMiddleware(RequestDelegate next)
         var current = await validator.ReadCurrentAsync(userId, context.RequestAborted).ConfigureAwait(false);
         if (!string.Equals(current, expected, StringComparison.Ordinal))
         {
-            return; // транзакцію відкочено або штамп уже прокрутив хтось інший
+            return; // the transaction was rolled back or someone else already rotated the stamp
         }
 
         var claims = context.User.Claims
