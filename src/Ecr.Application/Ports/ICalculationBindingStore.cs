@@ -267,15 +267,17 @@ public interface ICalculationBindingStore
     /// <param name="binding">Нова прив'язка.</param>
     public void Add(CalculationBinding binding);
     /// <summary>
-    /// Document periods whose tables are bound to the methodology (active bindings), with the period end date —
-    /// candidates for the recalculation after a methodology version is published (D-NEW, template batch AC-3).
+    /// Document periods that the methodology's results reach (active bindings of the methodology or, for a library, of its
+    /// importers, transitively), with the period end date — candidates for the recalculation after a methodology version is
+    /// published (D-NEW, template batch AC-3). Every period of such a document in a year with a bound table instance counts
+    /// (a year-layout table may live only on the year anchor).
     /// </summary>
     /// <param name="methodologyId">Methodology.</param>
     /// <param name="endFrom">Lower bound of the period end date (inclusive): the version's EffectiveFrom.</param>
     /// <param name="endBefore">Upper bound of the period end date (exclusive): the next version's EffectiveFrom; null — open.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <returns>Distinct (document, period) pairs; one query.</returns>
-    /// <remarks>Default — none (test fakes); the real store answers with one set-based query.</remarks>
+    /// <returns>Distinct (document, period) pairs.</returns>
+    /// <remarks>Default — none (test fakes); the real store: one query per import hop plus one set-based query.</remarks>
     public Task<IReadOnlyList<BoundDocumentPeriod>> ListBoundDocumentPeriodsAsync(
         int methodologyId, DateOnly endFrom, DateOnly? endBefore, CancellationToken ct)
         => Task.FromResult<IReadOnlyList<BoundDocumentPeriod>>([]);

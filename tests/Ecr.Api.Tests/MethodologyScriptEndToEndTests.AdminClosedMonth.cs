@@ -64,6 +64,10 @@ public sealed partial class MethodologyScriptEndToEndTests
         await SaveTextAsync(u.Author, a, $"rows from {s.TableCode};\noutput OUT_A : t = row.{s.ValueColumn} * 2;").ConfigureAwait(true);
         await AddGoldenAsync(u.Author, a, s, rowIndex: 0, value: 10m, extra: [], expected: """{"OUT_A":20}""").ConfigureAwait(true);
         await PublishAsync(u.Publisher, a).ConfigureAwait(true);
+
+        // Template batch AC-3 (D-NEW): the publish queues the recalculation of the version's range for this document — let it
+        // finish first, so every job checked below is one this test's own steps caused.
+        await DrainDocumentJobsAsync(app, s).ConfigureAwait(true);
         await RecalculateAsync(app, u.Worker, s).ConfigureAwait(true);
         Assert.Equal(20m, await SliceValueAsync(u.Worker, s, 0, "OUT_A").ConfigureAwait(true));
 
@@ -173,6 +177,28 @@ public sealed partial class MethodologyScriptEndToEndTests
         Assert.False(status.GetProperty("resultsStale").GetBoolean(), status.ToString());
         Assert.Empty(status.GetProperty("activeJobs").EnumerateArray());
         Assert.Equal(JsonValueKind.Null, status.GetProperty("lastFailure").ValueKind);
+    }
+
+    /// <summary>Waits until no recalculation job of the stand's document is queued or running (any target of the document).</summary>
+    private static async Task DrainDocumentJobsAsync(EcrApiFactory app, Stand s)
+    {
+        var prefix = $"IRecalculationJob~doc{s.Document.DocumentId.ToString(CultureInfo.InvariantCulture)}-";
+        var until = DateTime.UtcNow + Deadline;
+        while (true)
+        {
+            await using var db = s.Builder.CreateContext();
+            var live = await db.JobProgresses.AsNoTracking()
+                .Where(p => p.TargetKey!.StartsWith(prefix) && (p.State == "Queued" || p.State == "Running"))
+                .Select(p => p.JobId)
+                .ToListAsync().ConfigureAwait(false);
+            if (live.Count == 0)
+            {
+                return;
+            }
+
+            Assert.True(DateTime.UtcNow < until, $"Jobs of the document did not finish: {string.Join(", ", live)}\n{app.ErrorsText}");
+            await Task.Delay(200).ConfigureAwait(false);
+        }
     }
 
     private static async Task<List<(string State, int? CreatedBy)>> AutoJobsAsync(Stand s, int periodKey)

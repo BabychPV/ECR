@@ -20,6 +20,8 @@ namespace Ecr.Application.Tests.Calculations;
 /// </remarks>
 public sealed class MethodologyPublishRecalculationTests
 {
+    private const long FailingDocument = 5_000;
+
     private static readonly DateTime Now = new(2026, 12, 20, 12, 0, 0, DateTimeKind.Utc);
 
     [Fact]
@@ -35,7 +37,10 @@ public sealed class MethodologyPublishRecalculationTests
             bindings, trigger, null, methodology, versions[1], CancellationToken.None);
 
         Assert.Equal([202604, 202605, 202606, 202607, 202608], trigger.Periods(101));
-        Assert.Equal(5, queued);
+
+        // Review MED (1000 docs): ONE job per document and year, not one per period.
+        Assert.Equal(1, queued);
+        Assert.Single(trigger.Jobs);
 
         // The store is asked for the range only: [2026-04-01, 2026-09-01).
         Assert.Equal((new DateOnly(2026, 4, 1), (DateOnly?)new DateOnly(2026, 9, 1)), bindings.Asked);
@@ -83,6 +88,57 @@ public sealed class MethodologyPublishRecalculationTests
             new FakeBindings([], fail: true), new FakeTrigger(), null, methodology, versions[0], CancellationToken.None);
 
         Assert.Equal(0, queued);
+    }
+
+    /// <summary>Review MED (year layout, Land): a mid-year EffectiveFrom recalculates exactly the months in range, one job.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    public async Task Річна_розкладка_дата_посеред_року_рахує_рівно_місяці_діапазону()
+    {
+        // Year layout: month m of the year document lives in period m (12 monthly periods, one document).
+        var (methodology, versions) = Methodology("LAND_YEAR", new DateOnly(2026, 1, 1), new DateOnly(2026, 7, 15));
+        var trigger = new FakeTrigger();
+
+        var queued = await MethodologyPublishRecalculation.EnqueueAsync(
+            new FakeBindings(Months(96, 2026)), trigger, null, methodology, versions[1], CancellationToken.None);
+
+        // July ends 07-31 >= 07-15: July belongs to the new version; June does not.
+        var job = Assert.Single(trigger.Jobs);
+        Assert.Equal((96L, 2026), (job.DocumentId, job.Year));
+        Assert.Equal([202607, 202608, 202609, 202610, 202611, 202612], job.Periods);
+        Assert.Equal(1, queued);
+    }
+
+    /// <summary>Review MED: 1000 documents ⇒ 1000 jobs (document × year), not 12 000; one failing document does not stop the rest.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    public async Task Тисяча_документів_тисяча_задач_і_збій_одного_не_зупиняє_решту()
+    {
+        var (methodology, versions) = Methodology("LAND_5_1", new DateOnly(2026, 1, 1));
+        var candidates = Enumerable.Range(1, 1000).SelectMany(d => Months(d == 500 ? FailingDocument : d, 2026)).ToList();
+        var trigger = new FakeTrigger();
+
+        var queued = await MethodologyPublishRecalculation.EnqueueAsync(
+            new FakeBindings(candidates), trigger, null, methodology, versions[0], CancellationToken.None);
+
+        Assert.Equal(999, queued);
+        Assert.Equal(999, trigger.Jobs.Count);
+        Assert.All(trigger.Jobs, j => Assert.Equal(12, j.Periods.Length));
+    }
+
+    /// <summary>Library (review HIGH): the importer's document periods resolved by the LIBRARY version range.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    public async Task Бібліотека_рахує_періоди_імпортерів_за_діапазоном_версії_бібліотеки()
+    {
+        // The store returns the importers' bound periods for the library id (CalculationBindingStoreBoundPeriodsTests).
+        var (library, versions) = Methodology("LIB_GWP", new DateOnly(2026, 1, 1), new DateOnly(2026, 10, 1));
+        var trigger = new FakeTrigger();
+
+        await MethodologyPublishRecalculation.EnqueueAsync(
+            new FakeBindings(Months(321, 2026)), trigger, null, library, versions[1], CancellationToken.None);
+
+        Assert.Equal([202610, 202611, 202612], trigger.Periods(321));
     }
 
     private static (Methodology Methodology, List<MethodologyVersion> Versions) Methodology(string code, params DateOnly[] froms)
@@ -143,13 +199,27 @@ public sealed class MethodologyPublishRecalculationTests
     {
         private readonly List<CalculationTarget> _requested = [];
 
+        public List<(long DocumentId, int Year, int[] Periods)> Jobs { get; } = [];
+
         public int[] Periods(long documentId)
             => [.. _requested.Where(t => t.DocumentId == documentId).Select(t => t.PeriodKey.Value).Order()];
 
         public Task<string?> RequestAsync(long documentId, PeriodKey periodKey, CancellationToken ct)
+            => throw new InvalidOperationException("per-period enqueue is not used: one job per document and year");
+
+        public Task<SourceCascadeEnqueued> RequestSourceCascadeAsync(
+            long documentId, int year, IReadOnlyCollection<int> periodKeys, int sourceHop, CancellationToken ct)
         {
-            _requested.Add(new CalculationTarget(documentId, periodKey));
-            return Task.FromResult<string?>($"job-{documentId}-{periodKey.Value}");
+            Assert.Equal(1, sourceHop);
+            if (documentId == FailingDocument)
+            {
+                throw new InvalidOperationException("enqueue failed");
+            }
+
+            var periods = periodKeys.Order().ToArray();
+            Jobs.Add((documentId, year, periods));
+            _requested.AddRange(periods.Select(p => new CalculationTarget(documentId, new PeriodKey(p))));
+            return Task.FromResult(new SourceCascadeEnqueued($"job-{documentId}-{year}", periods));
         }
     }
 }
