@@ -86,7 +86,7 @@ public sealed class SheetCopyIntegrationWritersTests(SqlServerFixture sql)
         var error = await Assert.ThrowsAsync<InvalidOperationException>(() => patcher.ApplyIntegrationAsync(
             chain.DocumentId, copyInstance, chain.PeriodKey,
             [new IntegrationCellValue(rowKey, chain.ColumnDefIds[1], 5m)], CancellationToken.None));
-        Assert.Contains("копії аркуша", error.Message, StringComparison.Ordinal);
+        Assert.Contains("sheet copy", error.Message, StringComparison.Ordinal);
     }
 
     private static MaterializeTask MaterializeFor(int sourceEntityId, TestDocument chain, long instanceId)
