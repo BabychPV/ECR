@@ -332,6 +332,13 @@ public sealed class DocumentDeletionStore(EcrDbContext db, IDependencyGraphProvi
     /// <inheritdoc />
     public async Task<int> DeleteAsync(long documentId, CancellationToken ct)
     {
+        // G2 (integ-data-integrity-invariants): the document row is locked FIRST, before its results are deleted below.
+        // A project run's switch (CalculationResultStore.SwitchCurrentRunAsync) takes the same lock before it drops rows of
+        // deleted documents; without this lock it could switch between the result delete and the document delete, still
+        // see the document and keep rows written after the result delete - orphans once this transaction commits.
+        // Lock order: document first (as EditAssignment/RowLock/purge), no calc.CalculationRun lock of a project run here.
+        await LockDocumentRowAsync(documentId, ct).ConfigureAwait(false);
+
         // ⛔ L10-06: мапа подій джерела (`ext.SourceEventMap`) — конфігурація
         // інтеграції, що посилається на документ зовнішнім ключем. Доти
         // видалення падало на FK 547 уже посеред транзакції — і людина бачила
@@ -515,12 +522,8 @@ public sealed class DocumentDeletionStore(EcrDbContext db, IDependencyGraphProvi
         // той самий блокування (IEditAssignmentManagementStore.LockDocumentAsync), тож вставка нової передачі
         // не може проскочити між видаленням передач і видаленням документа (FK) — вона або встигла раніше й
         // буде видалена нижче, або чекає й побачить, що документа немає (404).
-        _ = await db.Documents
-            .FromSql($"SELECT * FROM doc.Document WITH (UPDLOCK, ROWLOCK) WHERE Id = {documentId}")
-            .OrderBy(d => d.Id)
-            .Select(d => d.Id)
-            .Take(1)
-            .ToListAsync(ct).ConfigureAwait(false);
+        // (Already held since the start of DeleteAsync - G2; kept here so this guarantee does not depend on that one.)
+        await LockDocumentRowAsync(documentId, ct).ConfigureAwait(false);
 
         // TC: чат таблиць іде разом з документом (текст видалених повідомлень лишається в журналі аудиту).
         await db.TableDiscussionMentions.Where(m => m.DocumentId == documentId).ExecuteDeleteAsync(ct).ConfigureAwait(false);
@@ -551,4 +554,12 @@ public sealed class DocumentDeletionStore(EcrDbContext db, IDependencyGraphProvi
 
         return cells;
     }
+
+    private Task<List<long>> LockDocumentRowAsync(long documentId, CancellationToken ct)
+        => db.Documents
+            .FromSql($"SELECT * FROM doc.Document WITH (UPDLOCK, ROWLOCK) WHERE Id = {documentId}")
+            .OrderBy(d => d.Id)
+            .Select(d => d.Id)
+            .Take(1)
+            .ToListAsync(ct);
 }
