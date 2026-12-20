@@ -18,17 +18,18 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// <see cref="JobWorkerOptions.PollInterval"/>.
 /// </summary>
 /// <remarks>
-/// <c>PollInterval</c> = 1 година: наступну задачу може взяти ЛИШЕ сигнал завершення. Межа 50 мс — від фіксації
+/// <c>PollInterval</c> = 10 с: раніше за половину інтервалу наступну задачу може взяти ЛИШЕ сигнал завершення (не мілісекунди раннера). Вимір — від фіксації
 /// (<c>CompleteAsync</c>) першої задачі до claim, що віддав другу; 30 с — лише запобіжник від зависання.
 /// Мутація: прибрати <c>signal.Notify(job.Lane)</c> з <c>JobWorker.RunAsync</c> — червоний (таймаут).
 /// </remarks>
 [Trait(TestCategories.Stage, TestCategories.Stage5)]
 public sealed class JobWorkerCompletionWakeTests
 {
+    private static readonly TimeSpan Poll = TimeSpan.FromSeconds(10);
     private static readonly string JobCode = typeof(CompletionWakeProbeJob).FullName!;
 
     [Fact]
-    public async Task Завершення_задачі_будить_цикл_і_наступний_claim_не_пізніше_50_мс()
+    public async Task Job_completion_wakes_loop_so_next_claim_comes_well_before_poll_interval()
     {
         var signal = new JobQueueSignal();
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -95,7 +96,7 @@ public sealed class JobWorkerCompletionWakeTests
                 Lanes = [JobLanes.Recalc],
                 Role = JobProgressStore.CurrentRole,
                 MaxConcurrency = 2,
-                PollInterval = TimeSpan.FromHours(1),
+                PollInterval = Poll,
             },
             signal,
             NullLogger<JobWorker>.Instance);
@@ -111,7 +112,7 @@ public sealed class JobWorkerCompletionWakeTests
             await settled.Task.WaitAsync(TimeSpan.FromSeconds(30));
 
             var wake = Stopwatch.GetElapsedTime(Interlocked.Read(ref completedAt), claimedAt);
-            Assert.True(wake <= TimeSpan.FromMilliseconds(50), $"Від фіксації задачі до наступного claim — {wake.TotalMilliseconds:0} мс.");
+            Assert.True(wake < Poll / 2, $"Between completion and the next claim: {wake.TotalMilliseconds:0} ms; poll interval {Poll.TotalMilliseconds:0} ms.");
         }
         finally
         {
