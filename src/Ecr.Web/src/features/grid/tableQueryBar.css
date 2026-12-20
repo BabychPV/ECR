@@ -1,0 +1,55 @@
+/* integ-table-filter-sort: рядок-запит над сіткою (варіант D). Лише токени теми; висота — як сусідні кнопки панелі. */
+.ecr-tq-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--mantine-spacing-xs);
+  min-width: 0;
+}
+
+.ecr-tq-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--mantine-spacing-xs);
+  max-width: 24rem;
+  padding-inline: var(--mantine-spacing-xs);
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-xl);
+  background: var(--mantine-color-default);
+  font-size: var(--mantine-font-size-xs);
+  line-height: 1.8;
+}
+
+.ecr-tq-chip > button {
+  all: unset;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ecr-tq-chip > button:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: 2px;
+}
+
+.ecr-tq-stale {
+  color: var(--mantine-color-yellow-text);
+  font-size: var(--mantine-font-size-xs);
+}
+
+.ecr-tq-count {
+  margin-inline-start: auto;
+  font-size: var(--mantine-font-size-xs);
+  color: var(--mantine-color-dimmed);
+}
+
+.ecr-tq-columns {
+  max-height: 14rem;
+  overflow-y: auto;
+}
+
+/* Рядок, що перестав відповідати умові після правки (штрихування + підпис у смузі). */
+.ecr-row-stale {
+  background-image: repeating-linear-gradient(135deg, transparent 0 6px, var(--mantine-color-yellow-light) 6px 8px);
+}
