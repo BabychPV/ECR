@@ -5,39 +5,39 @@ import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
 
 /**
- * Селектор банера над сіткою: панель «Calculation results» веде сюди посиланням «not calculated: N rows» (✎ 10.11).
- * ⚠ Не `id` на `Alert`: Mantine сам дає тілу `<id>-body`, і це перекрило б `document-unmatched-rows-body` згортання.
+ * Selector of the banner above the grid: the "Calculation results" panel leads here with the link "not calculated: N rows" (✎ 10.11).
+ * ⚠ Not an `id` on `Alert`: Mantine itself gives the body `<id>-body`, which would override the collapse's `document-unmatched-rows-body`.
  */
-// ✎ b14 doc-notices-compact: над сіткою тепер СМУГА (`document-calc-strip`, перша в порядку документа) — фокус іде на її
-// «Details»; панель місяця лишається запасним збігом (вона всередині «Technical details»).
+// ✎ b14 doc-notices-compact: above the grid there is now a STRIP (`document-calc-strip`, first in document order) — focus goes to its
+// "Details"; the month panel stays as a fallback match (it is inside "Technical details").
 export const UnmatchedRowsBannerSelector = '[data-testid="document-calc-strip"], [data-testid="document-calc-issues"]';
 
-/** Вид проблеми рядка, що його відхилило правило категорії (✎ 10.11, doc 95). */
+/** Kind of row problem rejected by the category rule (✎ 10.11, doc 95). */
 export const CategoryRuleRejectedKind = 'CategoryRuleRejected';
 
-/** Вид проблеми рядка, який правило закрило, але формулам бракує входів — жодного результату (AN-164). */
+/** Kind of row problem the rule closed, but the formulas lack inputs — no result at all (AN-164). */
 export const MissingInputsKind = 'MissingInputs';
 
-/** B66: вихід методики рядка без результату через помилку (`#VALUE`, `#ARG`…) — одна проблема на рядок. */
+/** B66: the row's methodology output has no result because of an error (`#VALUE`, `#ARG`…) — one problem per row. */
 export const StepErrorKind = 'StepError';
 
-/** B66: рядки, відсіяні фільтром активності (D-425) — ОДИН підсумок на таблицю з кількістю (`affectedCount`). */
+/** B66: rows filtered out by the activity filter (D-425) — ONE summary per table with a count (`affectedCount`). */
 export const RowInactiveKind = 'RowInactive';
 
-/** Колонка, яку треба заповнити, щоб рядок порахувався. */
+/** The column that must be filled in for the row to be calculated. */
 export interface MissingColumnRef {
   readonly code: string;
   readonly name: string;
   /**
-   * AN-164b: `false` — це не колонка таблиці, а вхід формули, якого серед колонок немає (сервер дає порожній заголовок);
-   * підпис — «вхідні дані «код»», переходу на комірку немає.
+   * AN-164b: `false` — this is not a table column but a formula input that is not among the columns (the server gives an empty header);
+   * the label is "input data "code"", there is no jump to the cell.
    */
   readonly column: boolean;
 }
 
 /**
- * ✎ fx-live-b70-meds: заголовок місячної колонки — «January · Jan»: назва й скорочення того самого слова. У тексті
- * «Fill in: …» це читалось як повтор, тому скорочення, що є початком назви, відкидається («Running hours (h) · Oct» лишається).
+ * ✎ fx-live-b70-meds: the header of a monthly column is "January · Jan": the name and abbreviation of the same word. In the text
+ * "Fill in: …" this read as a repeat, so an abbreviation that is the start of the name is dropped ("Running hours (h) · Oct" stays).
  */
 export function collapseShortName(name: string): string {
   const match = /^(.+?) · ([^·]+)$/.exec(name);
@@ -47,7 +47,7 @@ export function collapseShortName(name: string): string {
   return short.length > 0 && full.toLowerCase().startsWith(short.toLowerCase()) ? full : name;
 }
 
-/** AN-164b: колонки до заповнення без повторів коду; вхід поза колонками — підписом каталогу, а не кодом. */
+/** AN-164b: columns to fill in without repeated codes; an input outside the columns — by catalog label, not by code. */
 function missingColumnsOf(columns: CalculationIssue['columns']): readonly MissingColumnRef[] {
   const seen = new Set<string>();
   const result: MissingColumnRef[] = [];
@@ -66,21 +66,21 @@ function missingColumnsOf(columns: CalculationIssue['columns']): readonly Missin
   return result;
 }
 
-/** Один рядок без правила (або відхилений правилом категорії) в групі таблиці. */
+/** One row without a rule (or rejected by the category rule) in a table group. */
 export interface UnmatchedRowRef {
   readonly rowKey: string;
   readonly rowNumber: number;
-  /** Значення рядка в колонках підказки (порядок `hint.columns`, `''` — порожньо); `null` — підказки немає. */
+  /** Row values in the hint columns (order of `hint.columns`, `''` — empty); `null` — no hint. */
   readonly currentValues: readonly string[] | null;
-  /** ✎ 10.11: правило методології, що закрило відхилений рядок; `null` — не відхилений або невідоме. */
+  /** ✎ 10.11: the methodology rule that closed the rejected row; `null` — not rejected or unknown. */
   readonly ruleCode: string | null;
-  /** ✎ 10.11: порожні колонки відхиленого рядка, які треба заповнити; порожньо — назвати нічого. */
+  /** ✎ 10.11: empty columns of the rejected row that must be filled in; empty — nothing to name. */
   readonly missingColumns: readonly MissingColumnRef[];
   /**
-   * B66: перший вихід без результату (`step` — код виходу), код помилки й кількість таких виходів (`StepError`).
-   * ✎ D-565: `trace` — чи записав ПРОГІН проблеми кроки її методології (`Recorded` — крок, що впав, можна відкрити;
-   * `NotRecorded` — трасування було вимкнено; `null` — невідомо); `methodologyId` — для переходу до прапора;
-   * `monthNumber` — місяць прогону (річна розкладка).
+   * B66: the first output without a result (`step` — the output code), the error code and the number of such outputs (`StepError`).
+   * ✎ D-565: `trace` — whether the RUN recorded the steps of the problem's methodology (`Recorded` — the failed step can be opened;
+   * `NotRecorded` — tracing was off; `null` — unknown); `methodologyId` — for the jump to the flag;
+   * `monthNumber` — the run's month (yearly layout).
    */
   readonly stepError: {
     readonly step: string;
@@ -92,10 +92,10 @@ export interface UnmatchedRowRef {
   } | null;
 }
 
-/** ✎ D-565: чи записав прогін кроки методології рядка. */
+/** ✎ D-565: whether the run recorded the row's methodology steps. */
 export type TraceState = 'Recorded' | 'NotRecorded' | null;
 
-/** ✎ D-565: методологія, чиї кроки прогін не записав (група StepError). */
+/** ✎ D-565: the methodology whose steps the run did not record (StepError group). */
 export interface TraceOffMethodology {
   readonly methodologyId: number;
   readonly code: string | null;
@@ -105,71 +105,71 @@ function traceStateOf(value: string | null | undefined): TraceState {
   return value === 'Recorded' || value === 'NotRecorded' ? value : null;
 }
 
-/** Що приймають правила методологій таблиці (UAT 08.11 b3). */
+/** What the table's methodology rules accept (UAT 08.11 b3). */
 export interface UnmatchedTableHint {
-  /** Назви колонок, які згадують правила. */
+  /** Names of the columns the rules mention. */
   readonly columns: readonly string[];
-  /** Допустимі варіанти — вже текстом («0903» або «Col A = x · Col B = y» для кількох колонок). */
+  /** Allowed options — already as text ("0903" or "Col A = x · Col B = y" for several columns). */
   readonly options: readonly string[];
-  /** Назви методологій (код — лише коли назви немає). */
+  /** Names of the methodologies (the code — only when there is no name). */
   readonly methodologies: readonly string[];
   /**
-   * ✎ integ-ms-script-rules: текст умови скрипта, з якої правил не виведено (не рівності), — чесне «умову не розпізнано»
-   * замість переліку значень; `null` — перелік з правил.
+   * ✎ integ-ms-script-rules: the script condition text from which no rules were derived (not equalities) — an honest "condition not recognized"
+   * instead of a list of values; `null` — a list from the rules.
    */
   readonly unrecognizedCondition: string | null;
 }
 
-/** Рядки без правила однієї таблиці документа (D14 + AN-69, UAT 08.11 b1). */
+/** Rows without a rule of one document table (D14 + AN-69, UAT 08.11 b1). */
 export interface UnmatchedTableGroup {
-  /** Стабільний ключ групи: код таблиці + копія аркуша. */
+  /** Stable group key: table code + sheet copy. */
   readonly key: string;
-  /** Назва аркуша (копії — її власна назва); порожньо — таблиці серед таблиць документа немає. */
+  /** Sheet name (copies — their own name); empty — the table is not among the document's tables. */
   readonly sheetName: string;
-  /** Назва таблиці; без таблиці в документі — її код. */
+  /** Table name; without a table in the document — its code. */
   readonly tableName: string;
-  /** Екземпляр таблиці для переходу; `null` — таблиці в документі за цей період немає, перейти нікуди. */
+  /** Table instance for the jump; `null` — the document has no table for this period, nowhere to jump. */
   readonly tableInstanceId: number | null;
-  /** Методологія прив'язки (перша відома серед рядків групи); `null` — невідома. */
+  /** Binding methodology (the first known among the group's rows); `null` — unknown. */
   readonly methodologyCode: string | null;
-  /** Що приймають правила; `null` — сервер підказки не дав (немає правил з колонками таблиці чи колонка прихована). */
+  /** What the rules accept; `null` — the server gave no hint (no rules with the table's columns, or the column is hidden). */
   readonly hint: UnmatchedTableHint | null;
-  /** Рядки за зростанням номера, без повторів ключа. */
+  /** Rows in ascending number order, without repeated keys. */
   readonly rows: readonly UnmatchedRowRef[];
   /**
-   * ✎ 10.11: рядкам правило підійшло, але їх не пораховано (відхилені правилом категорії або, з AN-164, без входів
-   * формул), а не «без правила»: причина — правило й колонки, які треба заповнити.
+   * ✎ 10.11: the rule matched the rows but they were not calculated (rejected by the category rule or, since AN-164, without formula
+   * inputs), rather than "without a rule": the cause is the rule and the columns that must be filled in.
    */
   readonly rejected: boolean;
-  /** AN-164: правило підійшло, але формулам бракує входів (`MissingInputs`); `rejected` теж `true`. */
+  /** AN-164: the rule matched, but the formulas lack inputs (`MissingInputs`); `rejected` is also `true`. */
   readonly missingInputs: boolean;
-  /** B66: рядки з помилкою кроку методики (`StepError`); рядок несе крок і код. */
+  /** B66: rows with a methodology step error (`StepError`); the row carries the step and the code. */
   readonly stepError: boolean;
   /**
-   * ✎ D-565: методології групи StepError, чиї кроки прогін НЕ записав (трасування вимкнено) — про них панель каже, що
-   * кроку, який упав, не видно, і хто може ввімкнути трасування. Порожньо — таких немає.
+   * ✎ D-565: StepError group methodologies whose steps the run did NOT record (tracing off) — the panel says about them that
+   * the failed step is not visible, and who can turn tracing on. Empty — there are none.
    */
   readonly traceOff: readonly TraceOffMethodology[];
   /**
-   * B66: підсумок рядків, відсіяних фільтром активності (`RowInactive`): `rows` порожній (поштучно не показуємо — у Land
-   * це виключення за задумом), кількість — `inactiveCount`.
+   * B66: summary of rows filtered out by the activity filter (`RowInactive`): `rows` is empty (we do not show them one by one — in Land this
+   * is an exclusion by design), the count — `inactiveCount`.
    */
   readonly inactive: boolean;
-  /** B66: скільки рядків таблиці відсіяно фільтром активності; 0 — не підсумок. */
+  /** B66: how many table rows were filtered out by the activity filter; 0 — not a summary. */
   readonly inactiveCount: number;
 }
 
 /**
- * Групує рядки без правила за таблицею (і аркушем) у порядку аркушів і таблиць документа.
+ * Groups rows without a rule by table (and sheet) in the order of the document's sheets and tables.
  *
- * ⛔ Повтори «1 (S01), 2 (S02), 1 (S01)…» старого банера — це ОДНАКОВІ ключі рядків РІЗНИХ таблиць, зведені в один
- * рядок без назви таблиці. Тут ключ групи — таблиця (код + копія аркуша), а рядок у групі — унікальний `rowKey`.
+ * ⛔ The repeats "1 (S01), 2 (S02), 1 (S01)…" of the old banner are the SAME row keys of DIFFERENT tables merged into one
+ * row without a table name. Here the group key is the table (code + sheet copy), and a row in the group is a unique `rowKey`.
  *
- * ⚠ Проблема таблиці, якої в переліку таблиць документа немає (таблиця прихована чи прибрана з шаблону), лишається
- * у списку з кодом таблиці замість назви й без переходу — сховати її означало б показати меншу кількість, ніж є.
+ * ⚠ A table problem whose table is not in the document's table list (the table is hidden or removed from the template) stays
+ * in the list with the table code instead of the name and without a jump — hiding it would show a smaller count than there is.
  *
- * ✎ UAT 08.11 b3: підказка таблиці (`hints`, з тієї ж відповіді сервера) — допустимі значення колонок правил; варіант
- * однієї колонки — саме значення, кількох — «Колонка = значення» через « · », колонка без обмеження пропускається.
+ * ✎ UAT 08.11 b3: the table hint (`hints`, from the same server response) — allowed values of the rule columns; an option
+ * of one column is just the value, of several — "Column = value" joined by " · ", a column without a restriction is skipped.
  */
 export function groupUnmatchedRows(
   issues: readonly CalculationIssue[],
@@ -199,11 +199,11 @@ export function groupUnmatchedRows(
   >();
   for (const issue of issues) {
     const tableKey = groupKey(issue.tableCode, issue.sheetCopyId ?? null);
-    // ✎ 10.11: відхилені правилом категорії — окремою групою тієї ж таблиці: причина й дія інші, ніж у «без правила».
-    // AN-164: рядки без входів формул — своєю групою з тією ж формою рядка (правило й колонки, які треба заповнити).
+    // ✎ 10.11: rows rejected by the category rule — a separate group of the same table: the cause and action differ from "without a rule".
+    // AN-164: rows without formula inputs — their own group with the same row shape (the rule and the columns that must be filled in).
     const missingInputs = issue.kind === MissingInputsKind;
     const rejected = missingInputs || issue.kind === CategoryRuleRejectedKind;
-    // B66: помилки кроків і підсумок неактивних — своїми групами тієї ж таблиці (причина й дія інші).
+    // B66: step errors and the inactive summary — their own groups of the same table (the cause and action differ).
     const stepError = issue.kind === StepErrorKind;
     const inactive = issue.kind === RowInactiveKind;
     const key = inactive
@@ -241,8 +241,8 @@ export function groupUnmatchedRows(
     }
     group.methodology ??= issue.methodologyCode ?? null;
     if (inactive) {
-      // Підсумок таблиці: кількість із сервера. Рік (YearWithMonthColumns) — по підсумку на місяць для ТИХ САМИХ рядків
-      // річного аркуша: беремо найбільший (найгірший місяць), сума рахувала б той самий рядок по разу на місяць.
+      // Table summary: the count from the server. A year (YearWithMonthColumns) has a summary per month for the SAME rows
+      // of the yearly sheet: we take the largest (worst month), a sum would count the same row once per month.
       group.inactiveCount = Math.max(group.inactiveCount, issue.affectedCount ?? 1);
       continue;
     }
@@ -302,12 +302,12 @@ export function groupUnmatchedRows(
     });
 }
 
-/** Скільки рядків у групі: поштучні рядки, а для підсумку неактивних (B66) — його кількість. */
+/** How many rows in the group: individual rows, and for the inactive summary (B66) — its count. */
 export function groupRowCount(group: UnmatchedTableGroup): number {
   return group.inactive ? group.inactiveCount : group.rows.length;
 }
 
-/** Загальна кількість рядків у групах. */
+/** Total number of rows in the groups. */
 export function unmatchedRowCount(groups: readonly UnmatchedTableGroup[]): number {
   return groups.reduce((sum, group) => sum + groupRowCount(group), 0);
 }
@@ -320,8 +320,8 @@ function hintTextOf(hint: CalculationIssueTableHint): UnmatchedTableHint {
       single
         ? (option[0] ?? '')
         : option
-            // ✎ fg6 F13 P3: назви колонок — один раз у «Calculated only for «A, B»», варіант — значення через « / »;
-            // колонка, яку правило не обмежує, — «any».
+            // ✎ fg6 F13 P3: column names — once in "Calculated only for "A, B"", the option — values joined by " / ";
+            // a column the rule does not restrict — "any".
             .map((value) => (value === '' ? t('document.unmatchedRows.anyValue') : value))
             .join(' / '),
     )

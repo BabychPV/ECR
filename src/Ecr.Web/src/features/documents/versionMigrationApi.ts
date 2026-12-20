@@ -1,56 +1,56 @@
 import { apiFetch } from '@/api/client';
 import type { components } from '@/api/schema';
 
-/** Звіт переносу документа на нову версію шаблону (ФВ-7.5) — тип зі згенерованої схеми. */
+/** Report of moving a document to a new template version (ФВ-7.5) — a type from the generated schema. */
 export type VersionMigrationReport = components['schemas']['DocumentVersionMigrationDto'];
 
-/** Прийнятий у чергу фоновий перенос: `jobId` для `GET /jobs/{jobId}` (D-2 RC15B). */
+/** A background move accepted into the queue: `jobId` for `GET /jobs/{jobId}` (D-2 RC15B). */
 export type MigrationAccepted = components['schemas']['MigrationAcceptedResponse'];
 
-/** Поточна версія і версії, на які можна перенести документ. */
+/** The current version and the versions the document can be moved to. */
 type VersionMigrationTargets = components['schemas']['DocumentVersionMigrationTargetsDto'];
 
-/** Обсяг переносу, який обирає людина (контракт допускає ще null - це те саме, що WholeProject). */
+/** The move scope chosen by the person (the contract also allows null — it is the same as WholeProject). */
 export type VersionMigrationRangeChoice = 'WholeProject' | 'FromMonth';
 
-/** Режим переносу: `Safe` — без втрати даних, `Presentation` — лише зміни вигляду. */
+/** Move mode: `Safe` — without data loss, `Presentation` — only appearance changes. */
 export type VersionMigrationMode = components['schemas']['VersionMigrationMode'];
 
 /**
- * Право, під яким сервер переносить документ на нову версію шаблону —
- * дзеркало `MigrateDocumentVersionHandler.Permission`.
+ * The permission under which the server moves a document to a new template version —
+ * a mirror of `MigrateDocumentVersionHandler.Permission`.
  */
 export const MigrateDocumentVersionPermission = 'Template.Edit';
 
 /**
- * Версії, на які можна перенести документ: опубліковані версії того самого
- * шаблону, крім поточної.
+ * Versions the document can be moved to: published versions of the same
+ * template, except the current one.
  */
 export function getVersionMigrationTargets(documentId: number): Promise<VersionMigrationTargets> {
   return apiFetch<VersionMigrationTargets>(`/api/v1/documents/${String(documentId)}/migrate-version`);
 }
 
-/** Параметри переносу. */
+/** Move parameters. */
 interface MigrateDocumentVersionParams {
   readonly documentId: number;
   readonly targetVersionId: number;
   readonly mode: VersionMigrationMode;
-  /** `true` — лише звіт, сервер нічого не змінює. */
+  /** `true` — report only, the server changes nothing. */
   readonly dryRun: boolean;
-  /** ACC-OW: `true` - згода людини перезаписати введені значення новою комірочною формулою (діалог «Перезаписати N значень»). */
+  /** ACC-OW: `true` - the person's consent to overwrite entered values with the new cell formula (the "Overwrite N values" dialog). */
   readonly acceptGuardedOverwrite?: boolean;
-  /** Шлях і/або час резервної копії бази; обов'язкове від `BackupConfirmationThreshold` значень (інакше 422 `migrateBackupRequired`). */
+  /** Path and/or time of the database backup; required from `BackupConfirmationThreshold` values (otherwise 422 `migrateBackupRequired`). */
   readonly backupConfirmation?: string;
-  /** RPT-STABLE Part B: обсяг переносу; без поля - увесь проєкт. */
+  /** RPT-STABLE Part B: move scope; without the field - the whole project. */
   readonly range?: VersionMigrationRangeChoice;
-  /** Період X (`Рік*100+№`) для `FromMonth`. */
+  /** Period X (`Year*100+No`) for `FromMonth`. */
   readonly fromPeriodKey?: number | null;
 }
 
 /**
- * Від скількох значень, що переносяться, сервер вимагає backupConfirmation - дзеркало
- * `MigrateDocumentVersionHandler.DefaultBackupConfirmationThreshold` (рішення людини 21.10, варіант «б»).
- * Звіт сухого прогону каже `transferredValues`, тож діалог показує поле до старту, а не після відмови задачі.
+ * From how many moved values the server requires backupConfirmation - a mirror of
+ * `MigrateDocumentVersionHandler.DefaultBackupConfirmationThreshold` (human decision 21.10, option "b").
+ * The dry-run report says `transferredValues`, so the dialog shows the field before the start, not after the task is refused.
  */
 export const BackupConfirmationThreshold = 500_000;
 
@@ -66,12 +66,12 @@ const backupField = (value: string | undefined): { backupConfirmation?: string }
 };
 
 /**
- * Переносить документ на нову версію шаблону (ФВ-7.5) або, з `dryRun`,
- * лише рахує наслідки.
+ * Moves a document to a new template version (ФВ-7.5) or, with `dryRun`,
+ * only counts the consequences.
  *
- * ⚠ Версія шаблону живе на проєкті: сервер переносить усі документи проєкту
- * разом, звіт каже скільки (`documentCount`). Режим без стратегії для змін —
- * `422` `ECR-SCHM-0422`; подані чи затверджені аркуші — `409` `ECR-DOC-0409`.
+ * ⚠ The template version lives on the project: the server moves all of the project's documents
+ * together, the report says how many (`documentCount`). A mode without a strategy for changes —
+ * `422` `ECR-SCHM-0422`; submitted or approved sheets — `409` `ECR-DOC-0409`.
  */
 export function migrateDocumentVersion(params: MigrateDocumentVersionParams): Promise<VersionMigrationReport> {
   return apiFetch<VersionMigrationReport>(`/api/v1/documents/${String(params.documentId)}/migrate-version`, {
@@ -82,19 +82,19 @@ export function migrateDocumentVersion(params: MigrateDocumentVersionParams): Pr
       dryRun: params.dryRun,
       ...(params.acceptGuardedOverwrite === true ? { acceptGuardedOverwrite: true } : {}),
       ...rangeFields(params),
-      // Синхронний шлях (сухий прогін завжди синхронний; apply у фоні йде через `startMigrateDocumentVersion`).
+      // Synchronous path (a dry run is always synchronous; apply in the background goes through `startMigrateDocumentVersion`).
       async: false,
     } satisfies components['schemas']['MigrateDocumentVersionRequest']),
   });
 }
 
 /**
- * Ставить перенос на нову версію шаблону у ФОН (D-2 RC15B): `202` з `jobId`, а не звіт.
+ * Puts the move to a new template version in the BACKGROUND (D-2 RC15B): `202` with `jobId`, not a report.
  *
- * ⛔ Перенос великого проєкту (мільйони значень) триває десятки хвилин — довше за таймаут проксі й браузера, тож
- * синхронний запит обривався б, а перенос лишався неочевидним. Стан, прогрес і підсумок — `GET /jobs/{jobId}`
- * (`useJobStatus`). Права й ціль сервер перевіряє одразу (`404`/`403`/`409`/`422`); відмову за даними
- * (`ECR-SCHM-0422`) задача повертає станом `Failed`, документи лишаються на старій версії.
+ * ⛔ Moving a large project (millions of values) takes tens of minutes — longer than the proxy and browser timeout, so
+ * a synchronous request would be cut off and the move would stay unclear. State, progress and result — `GET /jobs/{jobId}`
+ * (`useJobStatus`). The server checks rights and target at once (`404`/`403`/`409`/`422`); a data-related
+ * refusal (`ECR-SCHM-0422`) is returned by the task with state `Failed`, the documents stay on the old version.
  */
 export function startMigrateDocumentVersion(
   params: Omit<MigrateDocumentVersionParams, 'dryRun'>,

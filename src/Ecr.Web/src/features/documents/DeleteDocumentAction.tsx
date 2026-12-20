@@ -6,28 +6,28 @@ import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { t } from '@/shared/i18n';
 
 /**
- * ✎ b18 D-132: мутація й діалог підтвердження — окремий чанк (`DeleteDocumentHost`); у маршруті лишається пункт меню.
- * Вантажиться з першим відкриттям, на наведенні на пункт — заздалегідь.
+ * ✎ b18 D-132: the mutation and the confirmation dialog — a separate chunk (`DeleteDocumentHost`); the menu item stays in the route.
+ * Loaded on first open, and in advance on hovering the item.
  */
 const loadDeleteDocumentHost = () => import('./DeleteDocumentHost');
 const DeleteDocumentHost = lazy(loadDeleteDocumentHost);
 
-/** Право, під яким сервер приймає `DELETE /api/v1/documents/{id}`. */
+/** The permission under which the server accepts `DELETE /api/v1/documents/{id}`. */
 export const DeleteDocumentPermission = 'Document.Delete';
 
 /**
- * Чи документ, НАСКІЛЬКИ ЙОГО ЗНАЄ КЛІЄНТ, — чернетка.
+ * Whether the document, AS FAR AS THE CLIENT KNOWS IT, is a draft.
  *
- * ⚠ «Наскільки знає» — не застереження заради застереження. Сервер вважає
- * чернеткою документ, у якого ВСІ аркуші в `Draft` **і** немає жодного сліду
- * погодження (`DraftDocumentDeletion.EnsureDraft`). Другої половини клієнт не
- * бачить: відкликаний аркуш знову `Draft`, а історія лишилася. Тому `true`
- * тут означає «кнопку показати», а не «видалення пройде» — остаточну відповідь
- * дає сервер, і його відмову показуємо з причиною.
+ * ⚠ "As far as it knows" is not a caveat for the caveat's sake. The server considers
+ * a document a draft when ALL its sheets are in `Draft` **and** there is no trace of
+ * approval (`DraftDocumentDeletion.EnsureDraft`). The client does not see the second half:
+ * a withdrawn sheet is `Draft` again, but the history remains. So `true`
+ * here means "show the button", not "the deletion will pass" — the final answer
+ * comes from the server, and we show its refusal with the reason.
  *
- * ⛔ Аркуш, якого немає в `sheetStates`, — `Draft`: так само його читає й
- * сторінка документа (`?? 'Draft'`). Інакше документ, для якого сервер ще не
- * завів рядок стану, втратив би кнопку без жодної причини.
+ * ⛔ A sheet that is not in `sheetStates` is `Draft`: the document page reads it
+ * the same way (`?? 'Draft'`). Otherwise a document for which the server has not yet
+ * created a state row would lose the button for no reason.
  */
 export function isKnownDraft(
   sheetStates: Readonly<Record<string, string>>,
@@ -42,54 +42,54 @@ export function isKnownDraft(
 interface DeleteDocumentActionArgs {
   readonly documentId: number;
 
-  /** `undefined` — документ ще не приїхав: кнопки немає, бо назви немає. */
+  /** `undefined` — the document has not arrived yet: no button, because there is no name. */
   readonly document: DocumentSummary | undefined;
 
-  /** Коди аркушів документа за обраний період (з переліку таблиць). */
+  /** Codes of the document's sheets for the chosen period (from the table list). */
   readonly sheetCodes: readonly string[];
 
-  /** Чи має сесія право `Document.Delete`. */
+  /** Whether the session has the `Document.Delete` permission. */
   readonly allowed: boolean;
 }
 
 interface DeleteDocumentAction {
   /**
-   * Пункт меню «More» на сторінці документа; `null`, якщо дії немає.
+   * The "More" menu item on the document page; `null` if there is no action.
    *
-   * ⛔ Пункт меню, а не кнопка в рядку дій: рідкісна й незворотна дія не
-   * живе серед щоденних — у рядку вона переповнювала його й «випадала» на
-   * окремий рядок під поле періоду (знімок людини, 1290 px). Меню ж у рядку
-   * займає рівно одне місце, хоч би що в ньому лежало.
+   * ⛔ A menu item, not a button in the action row: a rare and irreversible action does not
+   * live among the daily ones — in the row it overflowed it and "fell out" onto
+   * a separate row under the period field (human's screenshot, 1290 px). A menu in the row
+   * takes exactly one place, whatever is inside it.
    */
   readonly menuItem: JSX.Element | null;
 
   /**
-   * Підтвердження. ⚠ ОКРЕМО від пункту: випадне меню розмонтовує свій вміст,
-   * щойно закривається, а закривається воно саме кліком по пункту — діалог
-   * усередині пункту зник би разом із меню.
+   * Confirmation. ⚠ SEPARATE from the item: a dropdown menu unmounts its content
+   * as soon as it closes, and it closes by the click on the item itself — a dialog
+   * inside the item would disappear along with the menu.
    */
   readonly dialog: JSX.Element | null;
 
-  /** Банер відмови сервера — під шапкою; `null`, якщо відмови не було. */
+  /** The server refusal banner — under the header; `null` if there was no refusal. */
   readonly refusal: JSX.Element | null;
 }
 
 /**
- * Дія «Видалити документ-чернетку» на сторінці документа.
+ * The "Delete draft document" action on the document page.
  *
- * ⚠ Хук повертає ТРИ вузли (пункт, діалог, відмова), а не один компонент, і це рішення про місце, не
- * про стиль. Пункт живе в меню «More» сторінки (`DocumentMoreMenu`), а
- * відмова — банер `ErrorAlert` із причиною, кодом і кореляцією, якому в ряду
- * кнопок не місце. Покласти банер у `ConfirmModal` не можна: його `text`
- * загорнутий у `<Text>` (`<p>`), а `Alert` — це `<div>`, тобто невалідна
- * вкладеність. Діалог після відмови закривається, банер лишається на сторінці,
- * доки людина не відкриє діалог знову.
+ * ⚠ The hook returns THREE nodes (item, dialog, refusal), not one component, and this is a decision about placement, not
+ * about style. The item lives in the page's "More" menu (`DocumentMoreMenu`), and
+ * the refusal is an `ErrorAlert` banner with the reason, code and correlation, which has no place in the
+ * button row. A banner cannot be put into `ConfirmModal`: its `text`
+ * is wrapped in `<Text>` (`<p>`), and `Alert` is a `<div>`, i.e. invalid
+ * nesting. After a refusal the dialog closes, the banner stays on the page
+ * until the person opens the dialog again.
  *
- * ⛔ Відмова показується ПРИЧИНОЮ сервера, а не «не вдалося»: `409
- * ECR-DOC-0409` каже, ЧОМУ документ не чернетка (`deleteNotDraft` з аркушем і
- * станом або `deleteHasHistory`), `403` — що немає гранта на запис у проєкт.
- * Текст приходить уже локалізованим (`messageKey`), його розбирає
- * `ErrorAlert` → `problemText` — єдине місце на весь застосунок.
+ * ⛔ A refusal is shown with the server's REASON, not "failed": `409
+ * ECR-DOC-0409` says WHY the document is not a draft (`deleteNotDraft` with the sheet and
+ * state or `deleteHasHistory`), `403` — that there is no write grant to the project.
+ * The text arrives already localized (`messageKey`), it is parsed by
+ * `ErrorAlert` → `problemText` — the single place in the whole application.
  */
 export function useDeleteDocumentAction({
   documentId,
@@ -136,8 +136,8 @@ export function useDeleteDocumentAction({
       </Suspense>
     ) : null;
 
-  // ⚠ Без `onRetry`: «повторити» тут означало б повторне видалення БЕЗ
-  // підтвердження. Банер знімає наступне відкриття діалогу (скидання мутації в хості).
+  // ⚠ No `onRetry`: "retry" here would mean deleting again WITHOUT
+  // confirmation. The banner is cleared by the next opening of the dialog (mutation reset in the host).
   const refusal = error === null ? null : <ErrorAlert error={error} />;
 
   return { menuItem, dialog, refusal };

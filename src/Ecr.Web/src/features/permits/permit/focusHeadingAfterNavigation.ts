@@ -1,13 +1,13 @@
 import { RouteHeadingClass } from '@/shared/theme/routeHeading';
 
 export interface HeadingFocusOptions {
-  /** Заголовок сторінки ДО переходу: новий `h1` має бути іншим елементом (інша сторінка) або містити `expectText`. */
+  /** The page heading BEFORE the navigation: the new `h1` must be a different element (another page) or contain `expectText`. */
   readonly previous: Element | null;
-  /** Текст, що з'являється в заголовку лише на сторінці-призначенні (номер нової чернетки); той самий екран перемонтовується без нового `h1`. */
+  /** Text that appears in the heading only on the destination page (the number of the new draft); the same screen is remounted without a new `h1`. */
   readonly expectText?: string;
 }
 
-/** Скільки кадрів чекати на сторінку-призначення (~2 с), перш ніж поставити фокус на те, що є. */
+/** How many frames to wait for the destination page (~2 s) before putting focus on what is there. */
 const MaxFrames = 120;
 
 export function pageHeading(): HTMLElement | null {
@@ -21,10 +21,10 @@ function isSettled(heading: HTMLElement, options: HeadingFocusOptions): boolean 
 }
 
 /**
- * Фокус після діалогу, який закривається РАЗОМ із переходом на іншу сторінку (Renew -> нова чернетка, Delete draft ->
- * перелік). Хук `useRestoreFocus` встигає повернути фокус на кнопку «More», але сторінка за мить змінюється - і фокус
- * падав на `BODY`. Тут фокус переноситься на `h1.ecr-route-heading` (`tabIndex=-1`) вже ПЕРЕХОДУ-призначення: чекаємо
- * (rAF), поки заголовок новий, а не той, що був до переходу. Якщо користувач сам перевів фокус деінде - не чіпаємо.
+ * Focus after a dialog that closes TOGETHER with navigation to another page (Renew -> new draft, Delete draft ->
+ * list). The `useRestoreFocus` hook manages to return focus to the "More" button, but the page changes a moment later - and focus
+ * fell on `BODY`. Here focus moves to `h1.ecr-route-heading` (`tabIndex=-1`) of the DESTINATION: we wait
+ * (rAF) until the heading is the new one, not the one from before the navigation. If the user moved focus elsewhere themselves - we do not touch it.
  */
 export function focusHeadingAfterNavigation(options: HeadingFocusOptions): void {
   let frames = 0;

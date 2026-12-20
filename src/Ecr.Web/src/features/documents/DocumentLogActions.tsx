@@ -5,25 +5,25 @@ import type { DocumentLogKind } from './DocumentLogDialog';
 import { onCompareVersionsRequest } from './header/headSignals';
 
 /**
- * Діалог — окремим чанком (`D-132`): разом із журналом і порівнянням він не
- * потрібен у мить першого малюнка сторінки й не повинен збільшувати її бюджет.
+ * The dialog is a separate chunk (`D-132`): together with the log and comparison it is not
+ * needed at the moment of the page's first paint and must not increase its budget.
  */
 const DocumentLogDialog = lazy(async () => ({
   default: (await import('./DocumentLogDialog')).DocumentLogDialog,
 }));
 
 interface DocumentLogActions {
-  /** Пункти меню «More»: «History» і «Compare versions». */
+  /** "More" menu items: "History" and "Compare versions". */
   readonly menuItems: readonly JSX.Element[];
 
-  /** Діалог — поза меню: меню розмонтовує вміст, щойно закривається. */
+  /** The dialog is outside the menu: the menu unmounts its content as soon as it closes. */
   readonly dialog: JSX.Element | null;
 }
 
 /**
- * «History» (журнал переходів аркушів) і «Compare versions» (ФВ-5.22) — пункти
- * меню «More» замість двох великих посилань між шапкою й сіткою (макет
- * `screen-document.js`: у сторінці їх немає).
+ * "History" (sheet transition log) and "Compare versions" (ФВ-5.22) — items of the
+ * "More" menu instead of two large links between the header and the grid (mockup
+ * `screen-document.js`: they are not on the page).
  */
 export function useDocumentLogActions({
   documentId,
@@ -32,11 +32,11 @@ export function useDocumentLogActions({
 }: {
   readonly documentId: number;
   readonly periodKey: number;
-  /** ✎ LAND-YEAR L7b: документ «рік» — «History» показує переходи всіх місяців року, згруповані за місяцем. */
+  /** ✎ LAND-YEAR L7b: a "year" document — "History" shows the transitions of all months of the year, grouped by month. */
   readonly year?: boolean;
 }): DocumentLogActions {
   const [kind, setKind] = useState<DocumentLogKind | null>(null);
-  // ✎ doc-head-a2 (вада 3): «Recalculated after submit · Compare with submitted» у шапці відкриває це саме порівняння версій.
+  // ✎ doc-head-a2 (defect 3): "Recalculated after submit · Compare with submitted" in the header opens this same version comparison.
   useEffect(() => onCompareVersionsRequest(() => setKind('compare')), []);
 
   return {
