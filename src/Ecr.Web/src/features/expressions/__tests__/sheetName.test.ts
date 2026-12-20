@@ -4,12 +4,12 @@ import { functionSnippet, signatureOf, suggestionsAt } from '../completion';
 import { functionDoc } from '../describe';
 
 /**
- * `SHEETNAME()` у редакторі виразів шаблону: функція без аргументів приходить із
- * сервера (`GET /expressions/metadata`), пропонується в переліку доповнення,
- * має сигнатуру `SHEETNAME()` і підставляється з курсором ПІСЛЯ дужок.
+ * `SHEETNAME()` in the template expression editor: a function without arguments comes from
+ * the server (`GET /expressions/metadata`), is offered in the completion list,
+ * has the signature `SHEETNAME()` and is inserted with the cursor AFTER the parentheses.
  *
- * ⚠ Мутаційний доказ (локально): повернути в `functionSnippet` курсор між
- * дужками для `maxArgs === 0` — червоніє «підставляється з курсором після дужок».
+ * ⚠ Mutation proof (local): return the cursor between the
+ * parentheses in `functionSnippet` for `maxArgs === 0` — "inserted with the cursor after the parentheses" turns red.
  */
 
 const sheetName: ExpressionFunctionDto = {

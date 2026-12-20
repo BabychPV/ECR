@@ -9,22 +9,22 @@ import { resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
- * `U-17`: одна відмова — одне повідомлення.
+ * `U-17`: one refusal — one message.
  *
- * ⛔ Що було. Та сама відмова стояла на екрані двічі поруч: у рядку кнопок —
- * «NOT SAVED — SEE THE ERROR ABOVE» великими червоними, а безпосередньо ПІД
- * ним — рамка «Not saved — see the error above» і вже сама причина. Обидва
- * написи малював ОДИН ключ (`grid.saveError`), тому вони й не могли не
- * збігатися, а верхній ще й відсилав «вище» до того, що насправді нижче.
+ * ⛔ What there was. The same refusal stood on screen twice side by side: in the button row —
+ * "NOT SAVED — SEE THE ERROR ABOVE" in large red, and directly BELOW
+ * it — the frame "Not saved — see the error above" and then the reason itself. Both
+ * texts were drawn by ONE key (`grid.saveError`), so they could not
+ * help coinciding, and the upper one even pointed "above" to what is actually below.
  *
- * ⛔ Чому перевіряються РІЗНІ ключі, а не «badge зник». Позначка в рядку
- * кнопок лишається навмисно: банер може бути прокручений, а `role="alert"` на
- * позначці тримає `DocumentGrid.a11y-status.test.tsx`. Вада була не в тому,
- * що місць два, а в тому, що обидва говорили ОДНЕ Й ТЕ САМЕ речення.
+ * ⛔ Why DIFFERENT keys are checked, not "the badge disappeared". The mark in the button
+ * row stays deliberately: the banner may be scrolled away, and `role="alert"` on
+ * the mark is held by `DocumentGrid.a11y-status.test.tsx`. The defect was not that
+ * there are two places, but that both said THE SAME sentence.
  *
- * ⚠ Каталог у компонентних тестах порожній, тож `t()` віддає `⟦ключ⟧` — саме
- * тому тут видно, ЯКИЙ ключ малює кожне з двох місць. Що самі тексти в сіді
- * різні й не посилаються «вище», доводить `saveRefusalTexts.test.ts` поруч.
+ * ⚠ The catalog in component tests is empty, so `t()` returns `⟦key⟧` — which is
+ * why here you can see WHICH key draws each of the two places. That the seed texts themselves
+ * differ and do not refer "above" is proven by `saveRefusalTexts.test.ts` nearby.
  */
 
 vi.mock('@revolist/react-datagrid', () => ({
@@ -96,7 +96,7 @@ function mockRejectingServer(): void {
             errorCode: 'ECR-CELL-0422',
             correlationId: 'c1',
             columnCode: 'C1',
-            // Сервер локалізує цю відмову (`CellValueReader`, `U-02`).
+            // The server localizes this refusal (`CellValueReader`, `U-02`).
             messageKey: 'err.ECR-CELL-0422.expectsNumber',
           }),
           { status: 422, headers: { 'Content-Type': 'application/problem+json' } },
@@ -131,7 +131,7 @@ function show(): void {
   );
 }
 
-/** Автозбереження — реальний дебаунс 500 мс. */
+/** Autosave — a real 500 ms debounce. */
 const AutosaveTimeoutMs = 5_000;
 
 afterEach(() => {
@@ -150,7 +150,7 @@ describe('U-17 · відмова збереження не друкується 
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'simulate-edit' }));
 
-    // Причина (текст сервера) з'являється — це і є той єдиний банер.
+    // The reason (server text) appears — this is the single banner.
     await waitFor(() => expect(screen.getByText(SERVER_MESSAGE)).toBeTruthy(), {
       timeout: AutosaveTimeoutMs,
     });
@@ -161,22 +161,22 @@ describe('U-17 · відмова збереження не друкується 
 
     const markText = (mark?.textContent ?? '').trim();
 
-    // ⛔ Саме те, що ламалося: позначка малювалася ключем `grid.saveError` —
-    // тим самим, що й заголовок банера нижче.
+    // ⛔ Exactly what used to break: the mark was drawn with the key `grid.saveError` —
+    // the same as the banner title below.
     expect(markText).toContain('grid.saveFailedMark');
     expect(markText).not.toContain('grid.saveError');
 
-    // ⛔ І з іншого боку: заголовок банера свій ключ не втратив, тобто два
-    // місця не «злилися» тим, що обидва стали позначкою.
+    // ⛔ And from the other side: the banner title did not lose its key, i.e. the two
+    // places did not "merge" by both becoming a mark.
     const banner = screen.getByText(SERVER_MESSAGE).closest('[role="alert"]');
 
     expect(banner, 'банер із причиною має бути').not.toBeNull();
     expect(banner?.textContent ?? '').toContain('grid.saveError');
 
     /*
-     * ⛔ Головне твердження одним рядком: жоден із двох текстів не є копією
-     * іншого. Без нього тест лишився б зеленим, якби ключ перейменували, а
-     * значення в каталозі залишили тим самим реченням.
+     * ⛔ The main assertion in one line: neither of the two texts is a copy of
+     * the other. Without it the test would stay green if the key were renamed and
+     * the catalog value left as the same sentence.
      */
     expect(markText).not.toBe((banner?.textContent ?? '').trim());
   });

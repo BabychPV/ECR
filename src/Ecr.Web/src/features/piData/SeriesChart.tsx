@@ -7,24 +7,24 @@ import { t } from '@/shared/i18n';
 import type { RawSeriesView } from './api';
 
 /**
- * Графік згорнутого ряду PI (`D-463`): смуга «мін–макс» кошика і лінія середнього.
+ * Chart of an aggregated PI series (`D-463`): a «min–max» bucket band and an average line.
  *
- * ⛔ Малює рівно те, що прийшло з сервера: ≤ 2000 кошиків незалежно від довжини вікна (рік щохвилини — це
- * 525 600 точок, які браузер не мав би ні отримувати, ні малювати). Власної бібліотеки графіків у застосунку
- * немає, і заради однієї лінії її не заведено (бюджет `D-132`): чистий SVG у лінивому чанку.
+ * ⛔ Draws exactly what came from the server: ≤ 2000 buckets regardless of window length (a year per minute is
+ * 525 600 points that the browser should neither receive nor draw). The app has no chart library of its own,
+ * and none was introduced for a single line (budget `D-132`): plain SVG in a lazy chunk.
  *
- * ⚠ Порожні кошики РОЗРИВАЮТЬ лінію: з'єднати точки через прогалину означало б намалювати дані, яких PI не
- * віддавав. Прогалини збору окремо називає секція покриття.
+ * ⚠ Empty buckets BREAK the line: connecting points across a gap would draw data that PI did not
+ * return. Collection gaps are named separately by the coverage section.
  *
- * ⚠ Доступність: графік — `role="img"` з підсумком словами; значення кошика під курсором (миша) чи стрілками
- * (клавіатура) читає живий регіон. Точні значення — у таблиці точок під графіком.
+ * ⚠ Accessibility: the chart is `role="img"` with a summary in words; the bucket value under the cursor (mouse) or arrows
+ * (keyboard) is read by a live region. Exact values are in the points table under the chart.
  */
 export interface SeriesChartProps {
   readonly series: RawSeriesView;
-  /** Одиниця джерела для підпису осі; `null` — не відома. */
+  /** Source unit for the axis label; `null` — unknown. */
   readonly unit?: string | null | undefined;
   readonly height?: number | undefined;
-  /** Ширина до першого виміру контейнера (тести без розмітки); у браузері її одразу замінює вимір. */
+  /** Width before the container's first measurement (tests without layout); in the browser it is replaced by the measurement at once. */
   readonly initialWidth?: number | undefined;
 }
 
@@ -174,7 +174,7 @@ interface Model {
   readonly xTicks: readonly number[];
 }
 
-/** Числові кошики, сегменти без прогалин і поділки осей. Експортовано для тестів. */
+/** Numeric buckets, gap-free segments and axis ticks. Exported for tests. */
 export function build(series: RawSeriesView): Model {
   const from = Date.parse(series.fromUtc);
   const to = Date.parse(series.toUtc);
@@ -217,7 +217,7 @@ export function build(series: RawSeriesView): Model {
   return { from, to, min, max, buckets, segments, yTicks, xTicks };
 }
 
-/** Найближчий кошик до моменту (за початком). */
+/** The bucket nearest to a moment (by start). */
 export function nearest(buckets: readonly Bucket[], ms: number): number {
   let best = 0;
   let distance = Number.POSITIVE_INFINITY;
@@ -256,7 +256,7 @@ function format(value: number): string {
 function formatTime(ms: number, range: number): string {
   const date = new Date(ms);
 
-  // ⚠ Довге вікно — лише дата; коротке (≤ 2 доби) — і час: інакше п'ять поділок осі з однаковою датою.
+  // ⚠ A long window — date only; a short one (≤ 2 days) — and time: otherwise five axis ticks with the same date.
   return range > 2 * 24 * 60 * 60 * 1000
     ? formatDate(date, { day: '2-digit', month: 'short', year: '2-digit' })
     : formatDateTime(date, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });

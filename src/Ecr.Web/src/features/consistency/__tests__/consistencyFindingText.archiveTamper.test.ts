@@ -2,9 +2,9 @@ import { describe, it, expect } from 'vitest';
 import { consistencyFindingText } from '@/features/consistency/consistencyFindingText';
 
 /**
- * B70: знахідка прямої правки архіву (`ARCHIVE_CHECKSUM`, сутність `arc.Period`) приходить конвертом із ключем
- * `consistency.finding.ARCHIVE_TAMPER`. Каталог у тесті порожній, тож `t()` повертає позначку `⟦ключ (параметри)⟧`.
- * Мутація: прибрати гілку `ARCHIVE_TAMPER` зі `switch` — повертається сирий JSON (`translated: false`), червоний.
+ * B70: a finding of direct archive editing (`ARCHIVE_CHECKSUM`, entity `arc.Period`) arrives as an envelope with the key
+ * `consistency.finding.ARCHIVE_TAMPER`. The catalog in the test is empty, so `t()` returns the marker `⟦key (parameters)⟧`.
+ * Mutation: remove the `ARCHIVE_TAMPER` branch from the `switch` — raw JSON is returned (`translated: false`), red.
  */
 describe('consistencyFindingText: ARCHIVE_TAMPER', () => {
   it('перекладає конверт прямої правки архіву, а не показує сирий JSON', () => {

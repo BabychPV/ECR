@@ -88,12 +88,12 @@ public sealed class EditorSetsHandler(
         {
             if (await sets.CountByOwnerAsync(userId, innerCt).ConfigureAwait(false) >= EditorSet.MaxPerOwner)
             {
-                throw EditAssignmentAccess.Invalid("err.ECR-REQ-0422.editorSetTooMany", "Забагато наборів виконавців.");
+                throw EditAssignmentAccess.Invalid("err.ECR-REQ-0422.editorSetTooMany", "Too many executor sets.");
             }
 
             if (await sets.NameExistsAsync(userId, name, null, innerCt).ConfigureAwait(false))
             {
-                throw EditAssignmentAccess.Invalid("err.ECR-REQ-0422.editorSetNameTaken", "Набір із такою назвою вже є.");
+                throw EditAssignmentAccess.Invalid("err.ECR-REQ-0422.editorSetNameTaken", "A set with this name already exists.");
             }
 
             var set = new EditorSet(userId, name, now);
@@ -129,13 +129,13 @@ public sealed class EditorSetsHandler(
             var actual = EditAssignmentVersion.OfBytes(set.RowVersion);
             if (string.IsNullOrWhiteSpace(request.BaseVersion))
             {
-                throw EditAssignmentAccess.Invalid("err.ECR-REQ-0422.editorSetBaseVersion", "Запит має нести baseVersion набору.");
+                throw EditAssignmentAccess.Invalid("err.ECR-REQ-0422.editorSetBaseVersion", "The request must carry the set baseVersion.");
             }
 
             if (!string.Equals(actual, request.BaseVersion.Trim(), StringComparison.OrdinalIgnoreCase))
             {
                 throw new ConcurrencyConflictException(
-                    Domain.Errors.ErrorCodes.DocumentSubmitted, "Набір змінили після того, як його відкрили.",
+                    Domain.Errors.ErrorCodes.DocumentSubmitted, "The set was changed after it was opened.",
                     new Dictionary<string, object?>
                     {
                         ["messageKey"] = "err.ECR-DOC-0409.editorSetStale",
@@ -145,7 +145,7 @@ public sealed class EditorSetsHandler(
 
             if (await sets.NameExistsAsync(userId, name, setId, innerCt).ConfigureAwait(false))
             {
-                throw EditAssignmentAccess.Invalid("err.ECR-REQ-0422.editorSetNameTaken", "Набір із такою назвою вже є.");
+                throw EditAssignmentAccess.Invalid("err.ECR-REQ-0422.editorSetNameTaken", "A set with this name already exists.");
             }
 
             set.Rename(name, now);
@@ -189,7 +189,7 @@ public sealed class EditorSetsHandler(
         }
         catch (Exception ex) when (EditAssignmentAccess.IsUniqueViolation(ex))
         {
-            throw EditAssignmentAccess.Invalid("err.ECR-REQ-0422.editorSetNameTaken", "Набір із такою назвою вже є.");
+            throw EditAssignmentAccess.Invalid("err.ECR-REQ-0422.editorSetNameTaken", "A set with this name already exists.");
         }
     }
     /// <summary>
@@ -208,13 +208,13 @@ public sealed class EditorSetsHandler(
         var name = request.Name?.Trim();
         if (string.IsNullOrEmpty(name) || name.Length > EditorSet.MaxNameLength || name.Any(char.IsControl))
         {
-            throw EditAssignmentAccess.Invalid("err.ECR-REQ-0422.editorSetNameInvalid", "Назва набору — 1..100 символів без керувальних.");
+            throw EditAssignmentAccess.Invalid("err.ECR-REQ-0422.editorSetNameInvalid", "The set name is 1..100 characters without control characters.");
         }
 
         var ids = (request.MemberUserIds ?? []).Distinct().ToList();
         if (ids.Count > EditorSet.MaxMembers)
         {
-            throw EditAssignmentAccess.Invalid("err.ECR-REQ-0422.editorSetTooManyMembers", "У наборі забагато виконавців.");
+            throw EditAssignmentAccess.Invalid("err.ECR-REQ-0422.editorSetTooManyMembers", "Too many executors in the set.");
         }
 
         if (ids.Count > 0)
@@ -233,7 +233,7 @@ public sealed class EditorSetsHandler(
 
                 if (!valid)
                 {
-                    throw EditAssignmentAccess.Invalid("err.ECR-REQ-0422.editorSetMemberInvalid", "Одного з виконавців не можна додати до набору.");
+                    throw EditAssignmentAccess.Invalid("err.ECR-REQ-0422.editorSetMemberInvalid", "One of the executors cannot be added to the set.");
                 }
             }
         }
@@ -299,7 +299,7 @@ public sealed class BatchEditAssignmentsHandler(
         RequireSlices(request.Slices);
 
         var set = await sets.FindAsync(userId, request.SetId, ct).ConfigureAwait(false)
-            ?? throw EditAssignmentAccess.Invalid("err.ECR-REQ-0422.editorSetNotFound", "Набору виконавців не знайдено.");
+            ?? throw EditAssignmentAccess.Invalid("err.ECR-REQ-0422.editorSetNotFound", "Executor set not found.");
         var members = set.Members.Select(m => m.UserId).ToList();
         var snapshot = new AppliedSetSnapshot(set.Id, set.Name);
 
@@ -373,7 +373,7 @@ public sealed class BatchEditAssignmentsHandler(
         if (existing.Count + added > EditAssignment.MaxPerDocument)
         {
             throw EditAssignmentAccess.Invalid(
-                "err.ECR-REQ-0422.editAssignmentTooManyAssignments", "У документі забагато передач.");
+                "err.ECR-REQ-0422.editAssignmentTooManyAssignments", "Too many handovers in the document.");
         }
     }
     private async Task<EditAssignmentBatchDto> CommitAllAsync(List<PreparedUpsert> prepared, CancellationToken ct)
@@ -402,7 +402,7 @@ public sealed class BatchEditAssignmentsHandler(
         if (slices is null || slices.Count == 0 || slices.Count > MaxSlices)
         {
             throw EditAssignmentAccess.Invalid(
-                "err.ECR-REQ-0422.editAssignmentTooManySlices", "За один виклик можна вказати від 1 до 12 зрізів.");
+                "err.ECR-REQ-0422.editAssignmentTooManySlices", "One call can specify 1 to 12 slices.");
         }
     }
 }

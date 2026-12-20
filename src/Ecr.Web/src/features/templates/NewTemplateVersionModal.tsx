@@ -9,18 +9,18 @@ import { showApiError, showDone } from '@/shared/ui/notify';
 import { t } from '@/shared/i18n';
 
 /**
- * Діалог «New version» для одного шаблону.
+ * The "New version" dialog for one template.
  *
- * ⛔ Винесений з `TemplatesPage` (`U-19`), бо тепер ту саму дію пропонує й
- * картка шаблону. Дві копії мутації розійшлися б першою ж правкою — а
- * розходження тут не косметичне: `cloneFrom` вирішує, з якої версії береться
- * структура, і копія з іншим правилом тихо клонувала б не те.
+ * ⛔ Extracted from `TemplatesPage` (`U-19`), because the template card now offers the same action. Two
+ * copies of the mutation would diverge with the first edit — and the
+ * divergence here is not cosmetic: `cloneFrom` decides which version the structure
+ * is taken from, and a copy with another rule would silently clone the wrong thing.
  *
- * ⚠ `templateId === null` — діалог закритий. Одне значення замість пари
- * `opened` + `templateId`: відкритий діалог без шаблону не має сенсу.
+ * ⚠ `templateId === null` — the dialog is closed. One value instead of the pair
+ * `opened` + `templateId`: an open dialog without a template makes no sense.
  *
- * ⚠ `cloneFrom` — остання версія шаблону або `null`, якщо версій ще немає;
- * рахує його той, хто відкриває діалог, бо саме він уже тримає перелік.
+ * ⚠ `cloneFrom` — the latest template version or `null` if there are no versions yet;
+ * it is computed by whoever opens the dialog, because it already holds the list.
  */
 export function NewTemplateVersionModal({
   templateId,
@@ -33,7 +33,7 @@ export function NewTemplateVersionModal({
 }): JSX.Element {
   const queryClient = useQueryClient();
   const [versionNumber, setVersionNumber] = useState('');
-  // ✎ AC-2 (тестер 06.12, B-03): відмова про введене — під полем, а не тостом поверх підпису.
+  // ✎ AC-2 (tester 06.12, B-03): a refusal about the entered value — under the field, not as a toast over the label.
   const [fieldError, setFieldError] = useState<string | null>(null);
 
   const createVersion = useMutation({
@@ -49,14 +49,14 @@ export function NewTemplateVersionModal({
       await queryClient.invalidateQueries({
         queryKey: queryKeys.templates.versionsOf(target.templateId),
       });
-      // ⛔ L9-23: і пакетний перелік `/admin/templates` (`versionsBatch`) — окремий ключ, під
-      // `versionsOf` не потрапляє; модалка відкривається й з картки шаблону, де `TemplatesPage`
-      // власного `onClose`-скидання не має.
+      // ⛔ L9-23: and the batch list of `/admin/templates` (`versionsBatch`) — a separate key, it does not fall under
+      // `versionsOf`; the modal opens from the template card too, where `TemplatesPage`
+      // has no `onClose` reset of its own.
       await queryClient.invalidateQueries({ queryKey: queryKeys.templates.allVersionsBatch() });
       await queryClient.invalidateQueries({ queryKey: queryKeys.templates.list() });
       onClose();
       setVersionNumber('');
-      // LOW: «створено з останньої» — лише коли була попередня версія, з якої клонували.
+      // LOW: "created from the latest" — only when there was a previous version to clone from.
       showDone(t(target.cloneFrom === null ? 'templates.versionCreatedEmpty' : 'templates.versionCreated'));
     },
     onError: (error) => {

@@ -6,16 +6,16 @@ import { columnDraftOf, type ColumnDraft } from './column';
 import { columnKey, getColumn } from './columnApi';
 
 /**
- * Завантажує НАЯВНУ колонку цілком і лише тоді віддає форму правки (X-02).
+ * Loads an EXISTING column in full and only then gives the edit form (X-02).
  *
- * ⛔ Форма не відкривається на неповних даних: доти вона стартувала з бідного
- * опису структури й попереджала «Saving will clear them» — тобто пропонувала
- * дію, яка мовчки стирала одиницю, точність, довідник і стиль. Порядок той
- * самий, що в `AsyncBoundary`: `error` → `isPending` → дані.
+ * ⛔ The form does not open on incomplete data: before this it started from a poor
+ * structure description and warned "Saving will clear them" — i.e. offered an
+ * action that silently erased the unit, precision, registry and style. The order is the
+ * same as in `AsyncBoundary`: `error` → `isPending` → data.
  *
- * ⚠ `gcTime: 0`: чернетка береться з відповіді один раз при монтуванні
- * (`LocalDraft`), і кешована з минулого відкриття відповідь підставила б у
- * форму значення, яких на сервері вже немає.
+ * ⚠ `gcTime: 0`: the draft is taken from the response once on mounting
+ * (`LocalDraft`), and a response cached from the last opening would put values
+ * that no longer exist on the server into the form.
  */
 export function ExistingColumn({
   templateVersionId,
@@ -35,9 +35,9 @@ export function ExistingColumn({
   });
 
   /*
-   * ⛔ L9-26: відмова ЗАМІСТЬ форми — лише поки даних ще немає. Відмова фонового перечитування
-   * (фокус вікна після `staleTime`) лишає дані в кеші; доти вона розмонтовувала форму, а з нею —
-   * `LocalDraft` із незбереженими правками колонки. Тепер `ErrorAlert` стоїть над формою.
+   * ⛔ L9-26: a refusal INSTEAD of the form — only while there is no data yet. A refusal of a background re-read
+   * (window focus after `staleTime`) leaves the data in the cache; before that it unmounted the form, and with it —
+   * `LocalDraft` with unsaved column edits. Now `ErrorAlert` stands above the form.
    */
   if (column.data === undefined) {
     if (column.error !== null) {

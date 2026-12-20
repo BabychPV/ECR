@@ -1,15 +1,15 @@
 /**
- * Клас заголовка, на який фокус переносить САМ ЗАСТОСУНОК.
+ * The heading class to which the APPLICATION ITSELF moves focus.
  *
- * ⛔ Константа, а не рядок на місці виклику, і це не педантизм: клас живе в
- * `motion.css`, а вживається у трьох різних місцях (`PageHeader`,
- * `NotFoundPage`, `AccessDeniedPage`). Розсипаний літерал розходиться тихо —
- * перейменували в CSS, у двох файлах із трьох лишилося старе, і кільце в них
- * знову стало гучним, нічого не зламавши.
+ * ⛔ A constant, not a string at the call site, and this is not pedantry: the class lives in
+ * `motion.css`, and is used in three different places (`PageHeader`,
+ * `NotFoundPage`, `AccessDeniedPage`). A scattered literal diverges silently —
+ * it was renamed in the CSS, two of the three files kept the old one, and the ring in them
+ * became loud again without anything breaking.
  *
- * ⚠ Що саме він означає: фокус сюди переніс КОД (на монтуванні маршруту), а не
- * користувач. Не ставити його на цілі, куди користувач приходить свідомо — як
- * `<main>` за посиланням «Пропустити навігацію»: там потрібне звичайне помітне
- * кільце. Розбір — у коментарі над правилом у `motion.css`.
+ * ⚠ What exactly it means: focus was moved here by CODE (on route mount), not by
+ * the user. Do not put it on targets where the user arrives deliberately — like
+ * `<main>` via the "Skip navigation" link: a regular visible
+ * ring is needed there. The analysis is in the comment above the rule in `motion.css`.
  */
 export const RouteHeadingClass = 'ecr-route-heading';

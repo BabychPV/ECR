@@ -4,10 +4,10 @@ import { gridColumns } from '../DocumentGrid';
 import { NoLocalFlags } from '../cellState';
 
 /**
- * D-441 (AN-128): колонка місяця k таблиці `MonthsInColumns` позначається станом аркуша за період k —
- * «Подано» / «Затверджено» у рядку назви заголовка (`monthStatus` з `GET …/submission-target`).
+ * D-441 (AN-128): the month column k of a `MonthsInColumns` table is marked with the sheet state for period k —
+ * "Submitted" / "Approved" in the header name row (`monthStatus` from `GET …/submission-target`).
  *
- * ⛔ На старому коді параметра не було, і заголовок місячної колонки нічого не казав про її період.
+ * ⛔ In the old code the parameter did not exist, and a month column header said nothing about its period.
  */
 
 function column(overrides: Partial<ColumnDto> = {}): ColumnDto {

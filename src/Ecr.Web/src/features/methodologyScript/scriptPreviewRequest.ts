@@ -5,24 +5,24 @@ import type {
   ScriptPreviewTableDto,
 } from './types';
 
-/** Стеля рядків перегляду на сервері. */
+/** Ceiling of preview rows on the server. */
 export const MaxPreviewRows = 200;
 export const DefaultPreviewRows = 50;
 
 export interface PreviewSelection {
   readonly documentId: number | null;
   readonly periodKey: number | null;
-  /** `null` — усі екземпляри таблиць документа. */
+  /** `null` means all table instances of the document. */
   readonly tableInstanceId: number | null;
   readonly maxRows?: number;
 }
 
 /**
- * Запит перегляду. ⛔ Текст — ПОТОЧНИЙ текст редактора (зі збереженим чи без),
- * бо людина дивиться на те, що щойно написала; порожній текст не шлемо — тоді
- * сервер візьме збережений.
+ * Preview request. ⛔ The text is the CURRENT editor text (saved or not),
+ * because the person looks at what they just wrote; empty text is not sent, in which case
+ * the server takes the saved one.
  *
- * `null` — перегляд ще не можна просити: не обрано документ або період.
+ * `null` means a preview cannot be requested yet: no document or period chosen.
  */
 export function buildPreviewRequest(
   text: string,
@@ -44,7 +44,7 @@ export function buildPreviewRequest(
   };
 }
 
-/** Екземпляр таблиці, до якого належить рядок перегляду. */
+/** Table instance a preview row belongs to. */
 export function tableOfRow(
   tables: readonly ScriptPreviewTableDto[],
   row: ScriptPreviewRowDto,
@@ -52,7 +52,7 @@ export function tableOfRow(
   return tables.find((table) => table.rows.includes(row));
 }
 
-/** Єдиний шаблон, названий у скрипті; `null` — не названо або їх кілька (тоді документи не звужуються). */
+/** The single template named in the script; `null` if none is named or there are several (documents are then not narrowed). */
 export function singleTemplateCode(outline: ScriptOutlineDto | null): string | null {
   const codes = new Set<string>();
   for (const table of outline?.tables ?? []) {
@@ -61,7 +61,7 @@ export function singleTemplateCode(outline: ScriptOutlineDto | null): string | n
   return codes.size === 1 ? ([...codes][0] ?? null) : null;
 }
 
-/** Період за замовчуванням для документа: перший відкритий, інакше перший; `null` — станів немає. */
+/** Default period for a document: the first open one, otherwise the first; `null` means no states. */
 export function defaultPeriodKey(
   periodStates: readonly { readonly periodKey: number; readonly state: string }[] | null | undefined,
 ): number | null {

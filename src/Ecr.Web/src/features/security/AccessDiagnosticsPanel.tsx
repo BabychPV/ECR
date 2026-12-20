@@ -3,21 +3,21 @@ import { Alert, Badge, Code, Group, Stack, Table, Text, Title } from '@mantine/c
 import type { AccessDiagnosticsView } from '@/api/types';
 import { t } from '@/shared/i18n';
 
-/** Скільки кодів ролей групи показувати в рядку; більше — числом (повний перелік — у «Effective roles»). */
+/** How many group role codes to show in a row; more — as a number (the full list is in "Effective roles"). */
 const MaxInlineRoles = 3;
 
 /**
- * Звідки взялися (або не взялися) ролі людини (`H-21`).
+ * Where a person's roles came from (or did not come from) (`H-21`).
  *
- * ⛔ Панель існує проти **тиші**. Ролі доменних користувачів призначаються на
- * AD-групу (`ФВ-6.15`), членство приходить із квитка входу (`ФВ-6.15a`), і
- * доки контур без домену — більшість отримає нуль ролей. Виглядає це
- * точнісінько як справна система без даних: людина входить, бачить порожні
- * переліки і вважає, що документів просто немає.
+ * ⛔ The panel exists against **silence**. Roles of domain users are assigned to
+ * an AD group (`FR-6.15`), the membership comes from the sign-in ticket (`FR-6.15a`), and
+ * while the environment is without a domain — most will get zero roles. It looks
+ * exactly like a healthy system without data: the person signs in, sees empty
+ * lists and thinks there are simply no documents.
  *
- * ⚠ Показуються **всі** SID із квитка, а не самі лише збіги. Перелік із самих
- * збігів у людини без прав був би порожній — тобто та сама тиша, тільки на
- * окремому екрані. SID, який нічого не дав, і є тим, з чим ідуть до відділу AD.
+ * ⚠ **All** SIDs from the ticket are shown, not only the matches. A list of only
+ * matches would be empty for a person without rights — the same silence, just on
+ * a separate screen. A SID that gave nothing is exactly what one takes to the AD department.
  */
 export function AccessDiagnosticsPanel({
   view,
@@ -30,18 +30,18 @@ export function AccessDiagnosticsPanel({
         <Text fw={600}>{view.userName}</Text>
         <Badge variant="light">{view.provider}</Badge>
 
-        {/* ⚠ Власний SID — не секрет і водночас єдине, чим людину впізнає
-            каталог: без нього звернення до відділу AD доводиться починати з
-            «а хто ви». */}
+        {/* ⚠ One's own SID is not a secret and at the same time the only thing by which a person is recognized
+            catalog: without it an appeal to the AD department has to start with
+            "who are you". */}
         {view.principalSid !== null && <Code>{view.principalSid}</Code>}
       </Group>
 
       {/*
-       * ⛔ Найважливіший рядок панелі. Для ЧУЖОГО запису перелік груп порожній
-       * завжди — квитка чужої сесії в нас немає (`P-02`), — і без цього
-       * пояснення порожнеча читалася б як «людина ні в яких групах не
-       * перебуває». Це неправда, і саме такою неправдою екран проти тиші
-       * породив би власну.
+       * ⛔ The most important row of the panel. For SOMEONE ELSE's record the group list is empty
+       * always — we do not have the other session's ticket (`P-02`) — and without this
+       * explanation the emptiness would read as "the person is in no
+       * groups". That is untrue, and with exactly such an untruth the screen against silence
+       * would produce its own.
        */}
       {!view.groupsFromTicket && (
         <Alert color="statusWarning" title={t('myGroups.notMineTitle')}>
@@ -84,22 +84,22 @@ export function AccessDiagnosticsPanel({
                       <Code>{group.sid}</Code>
                     </Table.Td>
                     <Table.Td>
-                      {/* ⚠ Слово, а не колір: «збіглося» і «ні» мусять
+                      {/* ⚠ A word, not a colour: "matched" and "no" must
                           читатися тим, хто не бачить кольору (`ФВ-14.16`). */}
-                      {/* ⛔ Q-272: голий `color="green"` — той самий дефект
-                          класу T7-02/T7-03 (Q-262), лишений поза межею тієї
-                          картки. `variant="light"` на темі з `primaryShade:
-                          { light: 6, dark: 5 }` бере текст/тло з дефолтної
-                          Mantine-шкали `green` (індекс 6), а не з підібраної
-                          — і давав 2.175:1 у світлій темі (нижче AA
-                          text=4.5:1); `gray` — нейтраль, не статус, тому не
-                          займано. */}
+                      {/* ⛔ Q-272: a bare `color="green"` — the same defect
+                          class T7-02/T7-03 (Q-262), left outside the boundary of that
+                          card. `variant="light"` on a theme with `primaryShade:
+                          { light: 6, dark: 5 }` takes text/background from the default
+                          Mantine `green` scale (index 6), not from the tuned one
+                          — and gave 2.175:1 in the light theme (below AA
+                          text=4.5:1); `gray` is neutral, not a status, so it is not
+                          touched. */}
                       <Badge color={group.matched ? 'statusSuccess' : 'gray'} variant="light">
                         {group.matched ? t('myGroups.yes') : t('myGroups.no')}
                       </Badge>
                     </Table.Td>
                     <Table.Td>
-                      {/* LOW: 20 кодів ролей не повторюються тут і в «Effective roles» нижче — довгий перелік лише числом. */}
+                      {/* LOW: 20 role codes are not repeated here and in "Effective roles" below — a long list only as a number. */}
                       {group.roleCodes.length === 0
                         ? '—'
                         : group.roleCodes.length > MaxInlineRoles
@@ -128,9 +128,9 @@ export function AccessDiagnosticsPanel({
           </Text>
         )}
 
-        {/* ⛔ «Роль була, підміна скінчилася» і «ролі не було ніколи» — різні
-            відповіді: перша лікується продовженням призначення, друга —
-            заведенням нового. */}
+        {/* ⛔ "The role was there, the substitution ended" and "the role was never there" — different
+            responses: the first is cured by extending the assignment, the second —
+            by creating a new one. */}
         {view.expiredRoleCodes.length > 0 && (
           <Text size="sm" c="statusWarning">
             {t('myGroups.expired', { roles: view.expiredRoleCodes.join(', ') })}

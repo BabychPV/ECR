@@ -15,24 +15,24 @@ import {
   type DraftColumn,
 } from './ops';
 
-/** Звідки беруться стовпці нової таблиці. */
+/** Where the columns of the new table come from. */
 export type TableSource = 'blank' | 'csv' | 'copy';
 
-/** Дані майстра «Add a table»; живуть у `Wizard`, не в адресі. */
+/** Data of the "Add a table" wizard; lives in `Wizard`, not in the address. */
 export interface TableWizardData {
   readonly nameEn: string;
   readonly nameRu: string;
   readonly from: TableSource;
 
-  /** Код таблиці, яку копіюють (`from === 'copy'`). */
+  /** Code of the table being copied (`from === 'copy'`). */
   readonly copyCode: string;
 
-  /** Ім'я прочитаного CSV; `null` — файл ще не обрано. */
+  /** Name of the CSV read; `null` — no file chosen yet. */
   readonly fileName: string | null;
   readonly columns: readonly DraftColumn[];
 }
 
-/** Початкові дані: один порожній ключовий стовпець «Name» (як у мокапі). */
+/** Initial data: one empty key column "Name" (as in the mockup). */
 export function initialTableData(): TableWizardData {
   return {
     nameEn: '',
@@ -52,7 +52,7 @@ function defaultColumn(): DraftColumn {
   });
 }
 
-/** Текст файлу; `Blob.text()` бракує старішим рушіям (і частині jsdom). */
+/** File text; `Blob.text()` is missing in older engines (and some jsdom). */
 function readFileText(file: File): Promise<string> {
   if (typeof file.text === 'function') return file.text();
 
@@ -73,14 +73,14 @@ interface StepProps {
   readonly update: (patch: Partial<TableWizardData>) => void;
 }
 
-/** Колонки нової таблиці як копія стовпців наявної. */
+/** Columns of the new table as a copy of the columns of an existing one. */
 function copiedColumns(type: PermitType, tableCode: string): DraftColumn[] {
   const source = type.tables.find((table) => table.code === tableCode);
 
   return source === undefined ? [defaultColumn()] : source.columns.map(draftFromColumn);
 }
 
-/** Крок 1 «Table»: назви й спосіб почати. */
+/** Step 1 "Table": names and the way to start. */
 export function TableBasicsStep({
   data,
   update,
@@ -200,7 +200,7 @@ export function TableBasicsStep({
   );
 }
 
-/** Крок 2 «Columns»: рядки стовпців, «Add column», «Add months January to December». */
+/** Step 2 "Columns": column rows, "Add column", "Add months January to December". */
 export function TableColumnsStep({
   data,
   update,

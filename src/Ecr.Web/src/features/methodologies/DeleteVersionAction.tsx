@@ -13,27 +13,27 @@ import { showDone } from '@/shared/ui/notify';
 interface DeleteVersionActionArgs {
   readonly methodologyId: number;
 
-  /** Чи має сесія право `Calculation.EditFormula`. */
+  /** Whether the session has the `Calculation.EditFormula` permission. */
   readonly allowed: boolean;
 }
 
 interface DeleteVersionAction {
-  /** Кнопка для рядка версії; `null`, якщо версію видаляти не можна. */
+  /** The button for a version row; `null` if the version cannot be deleted. */
   readonly triggerFor: (version: MethodologyDraftVersionDto) => JSX.Element | null;
 
-  /** Підтвердження — один на екран, а не на рядок. */
+  /** The confirmation is one per screen, not per row. */
   readonly dialog: JSX.Element;
 
-  /** Банер відмови; `null`, якщо відмови не було. */
+  /** The failure banner; `null` if there was no failure. */
   readonly refusal: JSX.Element | null;
 }
 
 /**
- * «Видалити чернетку» версії методології (`BE-25`).
+ * "Delete draft" of a methodology version (`BE-25`).
  *
- * ⚠ Той самий розподіл, що й `useDeleteDocumentAction`: кнопка — у рядку,
- * відмова — банером на сторінці. У `ConfirmModal` банеру місця немає: його
- * `text` загорнутий у `<p>`, а `Alert` — це `<div>`.
+ * ⚠ The same split as `useDeleteDocumentAction`: the button is in the row,
+ * the failure is a banner on the page. `ConfirmModal` has no room for a banner: its
+ * `text` is wrapped in `<p>`, while `Alert` is a `<div>`.
  */
 export function useDeleteVersionAction({
   methodologyId,
@@ -56,8 +56,8 @@ export function useDeleteVersionAction({
     onError: async () => {
       setOpened(false);
 
-      // ⚠ Відмова могла статися тому, що стан версії змінився за спиною
-      // (опублікували з іншої вкладки): перечитаний перелік сховає кнопку.
+      // ⚠ The failure could have happened because the version state changed behind the back
+      // (published from another tab): the reread list will hide the button.
       await queryClient.invalidateQueries({ queryKey: versionsKey });
     },
   });
@@ -95,13 +95,13 @@ export function useDeleteVersionAction({
     />
   );
 
-  // ⚠ Відмова — стандартним `ErrorAlert`, як скрізь. Причину (`versionNotDraft`
-  // / `versionUsedInCalculations`) сервер кладе в `detail`, зібраний із
-  // каталогу за `messageKey`; заголовок коду `ECR-CALC-0409` нейтральний
-  // («Conflicting methodology state», `b0f4cacd`), тож власний банер, що
-  // ховав колишнє «second pair of eyes», більше не потрібен.
+  // ⚠ The failure is a standard `ErrorAlert`, as everywhere. The reason (`versionNotDraft`
+  // / `versionUsedInCalculations`) is put by the server in `detail`, assembled from
+  // the catalog by `messageKey`; the code title `ECR-CALC-0409` is neutral
+  // ("Conflicting methodology state", `b0f4cacd`), so the own banner that
+  // hid the former "second pair of eyes" is no longer needed.
   //
-  // ⚠ Без `onRetry`: «повторити» означало б видалення без підтвердження.
+  // ⚠ Without `onRetry`: "retry" would mean a deletion without confirmation.
   const refusal = remove.error === null ? null : <ErrorAlert error={remove.error} />;
 
   return { triggerFor, dialog, refusal };

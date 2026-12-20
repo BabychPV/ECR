@@ -6,15 +6,15 @@ import type {
 } from '@/api/types';
 
 /**
- * Чернетка зв'язку між таблицями в редакторі (`ФВ-2.12`, `ФВ-2.13`).
+ * Relation draft between tables in the editor (`FR-2.12`, `FR-2.13`).
  *
- * ⚠ Окремий тип від `TableRelationDto`. У DTO є `id`, `isEditable` і коди
- * таблиць — усе три рахує сервер, і жодного з них форма не задає. Правити
- * прямо DTO означало б, що форма тримає поля, які нікуди не надсилаються, і
- * рано чи пізно хтось спробує змінити в ній `isEditable`.
+ * ⚠ A type separate from `TableRelationDto`. The DTO has `id`, `isEditable` and table
+ * codes — all three are computed by the server, and the form sets none of them. Editing
+ * the DTO directly would mean the form holds fields that are sent nowhere, and
+ * sooner or later someone would try to change `isEditable` in it.
  */
 export interface RelationDraft {
-  /** Код зв'язку; після створення не змінюється — це його адреса в API. */
+  /** Relation code; unchanged after creation — it is its address in the API. */
   readonly code: string;
   readonly sourceTableDefId: number | null;
   readonly targetTableDefId: number | null;
@@ -24,16 +24,16 @@ export interface RelationDraft {
   readonly onSourceChange: number;
   readonly isActive: boolean;
 
-  /** Чи це нова чернетка: код нової ще можна набрати. */
+  /** Whether this is a new draft: the code of a new one can still be typed. */
   readonly isNew: boolean;
 }
 
 /**
- * Види зв'язку — рівно ті, що є в переліку домену.
+ * Relation kinds — exactly those in the domain list.
  *
- * ⛔ Перелік виписаний, а не зібраний із рядка: підпис `t(\`tables.kind.${kind}\`)`
- * невидимий для сторожа «кожен рядок, якого просить клієнт, є в каталозі», і
- * новий вид зв'язку мовчки з'явився б на екрані як `⟦tables.kind.…⟧`
+ * ⛔ The list is written out, not assembled from a string: the label `t(\`tables.kind.${kind}\`)`
+ * is invisible to the guard «every string the client asks for is in the catalog», and
+ * a new relation kind would silently appear on screen as `⟦tables.kind.…⟧`
  * (`D2-172`).
  */
 export const RelationKinds: readonly TableRelationKind[] = [
@@ -45,24 +45,24 @@ export const RelationKinds: readonly TableRelationKind[] = [
   'Copy',
 ];
 
-/** Реакція на зміну джерела: 0 Recalc, 1 Warn, 2 Block. */
+/** Source-change reaction: 0 Recalc, 1 Warn, 2 Block. */
 export const OnSourceChangeValues: readonly number[] = [0, 1, 2];
 
-/** Таблиця версії у списку вибору. */
+/** A version table in the choice list. */
 export interface TableOption {
   readonly id: number;
   readonly label: string;
 }
 
 /**
- * Таблиці версії для вибору джерела й приймача.
+ * Version tables for choosing the source and the target.
  *
- * ⛔ Береться зі **структури** версії, а не з окремого маршруту: другий
- * перелік тих самих таблиць розійшовся б із першим на першій же зміні
- * структури, і форма пропонувала б таблицю, якої у версії вже немає.
+ * ⛔ Taken from the version **structure**, not from a separate route: a second
+ * list of the same tables would diverge from the first at the first change of
+ * structure, and the form would offer a table that is no longer in the version.
  *
- * ⚠ Підпис несе код аркуша: коди таблиць унікальні лише в межах аркуша, і
- * два `Main` у списку без цього не розрізнити.
+ * ⚠ The label carries the sheet code: table codes are unique only within a sheet, and
+ * two `Main`s in the list cannot be told apart without it.
  */
 export function tableOptions(structure: TemplateStructureDto | undefined): TableOption[] {
   if (structure === undefined) return [];
@@ -72,7 +72,7 @@ export function tableOptions(structure: TemplateStructureDto | undefined): Table
   );
 }
 
-/** Порожня чернетка нового зв'язку. */
+/** Empty draft of a new relation. */
 export function emptyDraft(): RelationDraft {
   return {
     code: '',
@@ -87,7 +87,7 @@ export function emptyDraft(): RelationDraft {
   };
 }
 
-/** Чернетка з наявного зв'язку — для правки. */
+/** Draft from an existing relation — for editing. */
 export function draftOf(relation: TableRelationDto): RelationDraft {
   return {
     code: relation.code,
@@ -103,16 +103,16 @@ export function draftOf(relation: TableRelationDto): RelationDraft {
 }
 
 /**
- * Що саме заважає зберегти чернетку.
+ * What exactly prevents saving the draft.
  *
- * ⛔ Q-336 (`table.ts`) розділила той самий блокувальник на `CodeEmpty` і
- * `CodeInvalid` — тут ця перевірка кодом раніше НЕ ІСНУВАЛА взагалі: форма
- * приймала код із недопустимими символами (`[`, `]`, `-`) і везла його в
- * мережу, де його відхиляв лише сервер (`EcrCode.Create`, `ECR-CFG-0422` —
- * саме той валідатор, який конструює `TableRelationDef`,
- * `TableRelationHandlers.cs`). Тепер клієнт ловить те саме ДО запиту, як і
- * сусідні форми (`sheet.ts`, `column.ts`, `table.ts`, `validationRule.ts`) —
- * той самий формат коду, той самий регулярний вираз.
+ * ⛔ Q-336 (`table.ts`) split the same blocker into `CodeEmpty` and
+ * `CodeInvalid` — here this check by code previously DID NOT EXIST at all: the form
+ * accepted a code with invalid characters (`[`, `]`, `-`) and carried it to
+ * the network, where only the server rejected it (`EcrCode.Create`, `ECR-CFG-0422` —
+ * the very validator that constructs `TableRelationDef`,
+ * `TableRelationHandlers.cs`). Now the client catches the same thing BEFORE the request, like
+ * the neighbouring forms (`sheet.ts`, `column.ts`, `table.ts`, `validationRule.ts`) —
+ * the same code format, the same regular expression.
  */
 export type RelationBlocker =
   | 'CodeEmpty'
@@ -124,17 +124,17 @@ export type RelationBlocker =
   | 'MatchSyntax';
 
 /**
- * Чому чернетку ще не можна зберегти; `null` — можна.
+ * Why the draft cannot be saved yet; `null` — it can.
  *
- * ⛔ Це **не** копія серверних правил, а те саме питання, поставлене раніше.
- * Кожну з цих відмов сервер дає й сам (`ECR-CFG-0422` на код, `ECR-TMPL-0422`
- * на решту), і саме він лишається межею: форма, яка була б єдиною перевіркою,
- * впала б від першого прямого запиту. Тут вона існує рівно для того, щоб не
- * везти в мережу те, що напевно повернеться відмовою.
+ * ⛔ This is **not** a copy of the server rules, but the same question asked earlier.
+ * The server gives each of these refusals itself (`ECR-CFG-0422` for the code, `ECR-TMPL-0422`
+ * for the rest), and it remains the boundary: a form that was the only check
+ * would fall at the first direct request. Here it exists exactly so as not to
+ * carry to the network what will certainly come back refused.
  *
- * ⛔ Повертається ПЕРЕЛІК, а не ключ рядка. Ключ звідси потрапив би в `t()`
- * змінною, і сторож «кожен рядок, якого просить клієнт, є в каталозі» його не
- * побачив би — забутий у seed підпис вийшов би на екран як `⟦tables.…⟧`
+ * ⛔ A LIST is returned, not a row key. A key from here would get into `t()`
+ * as a variable, and the guard «every string the client asks for is in the catalog» would not
+ * see it — a label forgotten in the seed would appear on screen as `⟦tables.…⟧`
  * (`D2-172`).
  */
 export function whyCannotSave(draft: RelationDraft): RelationBlocker | null {
@@ -143,30 +143,30 @@ export function whyCannotSave(draft: RelationDraft): RelationBlocker | null {
   if (draft.sourceTableDefId === null) return 'Source';
   if (draft.targetTableDefId === null) return 'Target';
 
-  // ⛔ Та сама перевірка, що й `CK_Rel_NotSelf` у схемі. Без неї користувач
-  // діставав би не відмову форми, а помилку бази.
+  // ⛔ The same check as `CK_Rel_NotSelf` in the schema. Without it the user
+  // would get not a form refusal but a database error.
   if (draft.sourceTableDefId === draft.targetTableDefId) return 'Self';
 
-  // ⚠ Зв'язок без зіставлення виглядає налаштованим і не з'єднує жодного
-  // рядка — саме та мовчазна порожнеча, яку ловить домен.
+  // ⚠ A relation without a mapping looks configured and joins no
+  // row — exactly the silent emptiness the domain catches.
   if (draft.matchJson.trim().length === 0) return 'Match';
 
-  // ⛔ UI-аудит, lane 7 (`Q-337`): форма приймала геть будь-який текст —
-  // `totally not valid syntax {{{ ??? nonsense_column_xyz` зберігався
-  // успішно (`200 OK`). Той самий живий UX-компроміс, що вже working для
-  // порожнього поля вище: клієнт ловить очевидне ДО мережевого запиту,
-  // сервер (`TableRelationDef.Apply`, `ECR-TMPL-0422`) лишається межею.
-  // Взірець структурованого предиката в застосунку (`MethodologyRule`,
-  // `CalculationBinding`, `RegistryRuleDef`) — завжди JSON-об'єкт, тому й
-  // тут відхиляється не лише поламаний синтаксис, а й валідний JSON, що не
-  // є об'єктом (`"true"` — крос-джойн без жодного натяку, що це, ймовірно,
-  // не те, що малося на увазі).
+  // ⛔ UI audit, lane 7 (`Q-337`): the form accepted absolutely any text —
+  // `totally not valid syntax {{{ ??? nonsense_column_xyz` was saved
+  // successfully (`200 OK`). The same live UX compromise as already works for
+  // the empty field above: the client catches the obvious BEFORE the network request,
+  // the server (`TableRelationDef.Apply`, `ECR-TMPL-0422`) remains the boundary.
+  // The model of a structured predicate in the app (`MethodologyRule`,
+  // `CalculationBinding`, `RegistryRuleDef`) is always a JSON object, so
+  // not only broken syntax is rejected here, but also valid JSON that is not
+  // an object (`"true"` — a cross join with no hint that this is probably
+  // not what was meant).
   if (!isJsonObject(draft.matchJson)) return 'MatchSyntax';
 
   return null;
 }
 
-/** Чи є рядок синтаксично валідним JSON-об'єктом (`{}` — увесь перелік). */
+/** Whether a string is a syntactically valid JSON object (`{}` — the whole list). */
 function isJsonObject(text: string): boolean {
   try {
     const parsed: unknown = JSON.parse(text);
@@ -177,10 +177,10 @@ function isJsonObject(text: string): boolean {
 }
 
 /**
- * Тіло запиту `PUT …/relations/{code}`.
+ * Body of the `PUT …/relations/{code}` request.
  *
- * ⚠ Порожній `mapJson` їде як `null`, а не як `''`: «перенесення немає» і
- * «перенесення описане порожнім рядком» — різні стани, і другий не має сенсу.
+ * ⚠ An empty `mapJson` goes as `null`, not as `''`: «no transfer» and
+ * «transfer described by an empty string» are different states, and the second makes no sense.
  */
 export function relationBody(draft: RelationDraft): SaveTableRelationRequest {
   return {

@@ -7,12 +7,12 @@ import { JobsPage } from '@/pages/admin/JobsPage';
 import { testTheme } from '@/test/render';
 
 /**
- * P4 ФВ-9.8: батько-розклад перерахунку лишається `Succeeded`, а екран показує
- * похідний стан дочірніх — інакше оператор читає «виконано» на непорахованому.
+ * P4 FR-9.8: the parent recalculation schedule stays `Succeeded`, and the screen shows
+ * the derived state of the children — otherwise the operator reads «done» on something not calculated.
  *
- * ⚠ Перевіряється атрибут `data-job-fanout` (похідний стан), а не текст: текст іде
- * з каталогу, якого в тесті немає. Мутація: `FanOutSummary` повертає `null` —
- * обидва тести червоні.
+ * ⚠ The `data-job-fanout` attribute (derived state) is checked, not text: the text comes
+ * from a catalog that is absent in the test. Mutation: `FanOutSummary` returns `null` —
+ * both tests red.
  */
 
 const Session = {
@@ -125,7 +125,7 @@ describe('JobsPage: розклад на дочірні задачі', () => {
       });
       show();
 
-      // ⛔ Мутація «бейдж за `status.state`» показує тут «Succeeded» над непорахованими документами.
+      // ⛔ The mutation «badge by `status.state`» shows «Succeeded» here over uncalculated documents.
       expect(await screen.findByText('⟦status.job.FannedOut⟧', {}, { timeout: SlowEnvTimeout })).toBeTruthy();
       expect(screen.queryByText('⟦status.job.Succeeded⟧')).toBeNull();
     },

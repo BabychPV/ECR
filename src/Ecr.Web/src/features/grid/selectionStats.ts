@@ -3,50 +3,50 @@ import { cellKey } from './permissions';
 import { addendOf, isTotalableColumn, scaledOf, unscale, type TotalsEdit } from './gridTotals';
 import type { GridSelection } from './selection';
 
-/** Підсумок виділених числових комірок (UI-23). */
+/** Summary of selected numeric cells (UI-23). */
 export interface SelectionStats {
-  /** Скільки числових непорожніх комірок у виділенні. */
+  /** How many numeric non-empty cells are in the selection. */
   readonly count: number;
-  /** Сума — канонічний десятковий рядок. */
+  /** Sum — a canonical decimal string. */
   readonly sum: string;
-  /** Середнє — канонічний десятковий рядок, округлене до `AverageExtraDigits` знаків понад масштаб. */
+  /** Average — a canonical decimal string, rounded to `AverageExtraDigits` digits beyond the scale. */
   readonly average: string;
 }
 
-/** Скільки знаків після коми середнє має понад найбільший масштаб доданків. */
+/** How many decimal places the average has beyond the largest scale of the addends. */
 const AverageExtraDigits = 4;
 
 interface SelectionStatsInput {
   readonly slice: TableSliceDto;
-  /** Колонки, які отримала сітка (з колонкою підпису, якщо вона є). */
+  /** Columns the grid received (with the label column, if there is one). */
   readonly columns: readonly { readonly prop?: string | number }[];
-  /** Моделі рядків, які отримала сітка. */
+  /** Row models the grid received. */
   readonly rows: readonly Record<string, unknown>[];
   readonly range: GridSelection['range'] | null;
-  /** Незбережені правки, ключ — `rowKey:columnCode`. */
+  /** Unsaved edits, key — `rowKey:columnCode`. */
   readonly pending?: ReadonlyMap<string, TotalsEdit>;
 }
 
 /**
- * Count / Sum / Average виділеного діапазону, як у рядку стану Excel (макет
+ * Count / Sum / Average of the selected range, as in the Excel status bar (mockup
  * `screen-document.js`, `selstats`).
  *
- * ⛔ Арифметика — рядкова через `BigInt` (`gridTotals.ts`): `decimal(25,16)`
- * не вкладається в `Number`. Порожні й нечислові комірки не беруть участі
- * (не стають нулем), як і в рядку підсумків. Колонка підпису рядка, колонки
- * без коду зрізу і колонки, що не підсумовуються (`Lookup`, `Unit`, текст), пропускаються.
+ * ⛔ The arithmetic is string-based via `BigInt` (`gridTotals.ts`): `decimal(25,16)`
+ * does not fit into `Number`. Empty and non-numeric cells do not take part
+ * (do not become zero), as in the totals row. The row-label column, columns
+ * without a slice code and columns that are not summed (`Lookup`, `Unit`, text) are skipped.
  *
- * ⚠ `null` — підсумку немає: виділення однієї комірки (макет тоді показує
- * розмір таблиці) або в діапазоні менше двох чисел.
+ * ⚠ `null` — no summary: a single-cell selection (the mockup then shows
+ * the table size) or fewer than two numbers in the range.
  */
 export function selectionStats(input: SelectionStatsInput): SelectionStats | null {
   const { slice, columns, rows, range, pending } = input;
   if (range === null) return null;
   if (range.fromRow === range.toRow && range.fromColumn === range.toColumn) return null;
 
-  // ⛔ N3-03: лише колонки, які підсумовує й рядок підсумків (`isTotalableColumn`).
-  // Раніше сюди потрапляла будь-яка колонка зі значенням-числом — `Lookup` (Id
-  // довідника), `Unit` (Id одиниці) і текст «123»: сума Id виглядала як вимірювання.
+  // ⛔ N3-03: only columns that the totals row also sums (`isTotalableColumn`).
+  // Previously any column with a numeric value got here — `Lookup` (reference
+  // Id), `Unit` (unit Id) and the text "123": a sum of Ids looked like a measurement.
   const codes = new Set(
     slice.columns.filter((column) => isTotalableColumn(column)).map((column) => column.code),
   );
@@ -71,8 +71,8 @@ export function selectionStats(input: SelectionStatsInput): SelectionStats | nul
 
   if (addends.length < 2) return null;
 
-  // ⛔ Не `Math.max(...addends)`: розгортання сотень тисяч аргументів (Ctrl+A по
-  // великій таблиці) кидає RangeError — стек викликів має межу.
+  // ⛔ Not `Math.max(...addends)`: spreading hundreds of thousands of arguments (Ctrl+A on
+  // a large table) throws RangeError — the call stack has a limit.
   let scale = 0;
   for (const addend of addends) scale = Math.max(scale, scaleOf(addend));
   const total = addends.reduce((sum, addend) => sum + scaledOf(addend, scale), 0n);
@@ -81,7 +81,7 @@ export function selectionStats(input: SelectionStatsInput): SelectionStats | nul
   const widened = total * 10n ** BigInt(AverageExtraDigits);
   const count = BigInt(addends.length);
 
-  // Округлення половини від нуля, як `decimal` сервера (`MidpointRounding.AwayFromZero`).
+  // Round half away from zero, like the server's `decimal` (`MidpointRounding.AwayFromZero`).
   const quotient = widened / count;
   const remainder = widened % count;
   const twice = (remainder < 0n ? -remainder : remainder) * 2n;

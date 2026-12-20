@@ -107,7 +107,7 @@ public sealed class ListPermitTypesHandler(
         {
             throw new BusinessRuleException(
                 ErrorCodes.RequestInvalid,
-                $"Розмір сторінки поза межами 1..{CursorRequest.MaxLimit}.",
+                $"Page size is outside 1..{CursorRequest.MaxLimit}.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-REQ-0422.pageSizeOutOfRange",

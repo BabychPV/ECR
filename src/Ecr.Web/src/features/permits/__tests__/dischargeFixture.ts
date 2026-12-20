@@ -1,9 +1,9 @@
 import type { PermitColumn, PermitRow } from '../lib/columns';
 
 /**
- * Фікстура: таблиця «Discharge volumes» типу «Water discharge permit» з мокапу
- * (`docs/design/permits/screens-permits.js`, `TYPES[2]`) — 31 стовпець у п'яти групах.
- * Підписи англійські, як у мокапі. Лише для тестів.
+ * Fixture: the "Discharge volumes" table of the "Water discharge permit" type from the mockup
+ * (`docs/design/permits/screens-permits.js`, `TYPES[2]`) — 31 columns in five groups.
+ * Labels are English, as in the mockup. For tests only.
  */
 const Volume = '10³ m³';
 const Months = [
@@ -98,7 +98,7 @@ export const dischargeRows: readonly PermitRow[] = [
     Norm_clean: 96.156,
     Norm_treated: 0,
     ...monthValues(monthSample.map((v) => Number((v * 0.5).toFixed(3)))),
-    // Обовʼязкове «Annual» навмисно порожнє: комірка має позначитися як «Required».
+    // The required "Annual" is intentionally empty: the cell must be marked "Required".
     Annual: null,
   },
 ];

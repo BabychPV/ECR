@@ -5,22 +5,22 @@ import { normalizeOverrideReason, OverrideReasonMaxLength } from './formulaOverr
 import type { OverrideKind } from './piCells';
 
 /**
- * ✎ D-461: причина «ручного значення замість формули» — обов'язкова (рішення людини 30.10).
+ * ✎ D-461: the reason for a "manual value instead of a formula" is mandatory (human decision 30.10).
  *
- * ⚠ Закриття без «Зберегти» (хрестик, `Esc`, клік поза, «Скасувати») — СКАСУВАННЯ: значення в комірку не ляже
- * (`onBeforeEdit` заблокував його синхронно, як і діалог підтвердження `ФВ-2.16`).
+ * ⚠ Closing without "Save" (the X, `Esc`, a click outside, "Cancel") is a CANCELLATION: the value will not go into the cell
+ * (`onBeforeEdit` blocked it synchronously, like the confirmation dialog `FR-2.16`).
  *
- * ⚠ «Зберегти» вимкнена, доки причина не пройде ту саму перевірку, що й на сервері (`normalizeOverrideReason`):
- * порожня, задовга або з керівними символами причина дала б `422` уже після закриття діалогу.
+ * ⚠ "Save" is disabled until the reason passes the same check as on the server (`normalizeOverrideReason`):
+ * an empty, too long or control-character reason would give `422` after the dialog is already closed.
  *
- * ⛔ Лінивий модуль (`D-132`): сітка тягне його `import()` лише тоді, коли діалог справді відкривається.
+ * ⛔ A lazy module (`D-132`): the grid pulls its `import()` only when the dialog is actually opened.
  */
 export interface FormulaOverrideReasonDialogProps {
-  /** Скільки комірок отримають ручне значення з цією причиною (1 — одинична правка). */
+  /** How many cells will get a manual value with this reason (1 - a single edit). */
   readonly count: number;
-  /** Причина, з якою відкрити поле (наявна причина ручної комірки), або `''`. */
+  /** The reason with which to open the field (the existing reason of a manual cell), or `''`. */
   readonly initialReason: string;
-  /** ✎ D-603: що замінює ручне значення — формулу, значення PI чи і те, і те (формулювання заголовка й тексту). */
+  /** ✎ D-603: what the manual value replaces - a formula, a PI value or both (wording of the title and text). */
   readonly kind?: OverrideKind;
   readonly onSave: (reason: string) => void;
   readonly onCancel: () => void;
@@ -58,7 +58,7 @@ export default function FormulaOverrideReasonDialog({
           error={tooLong ? t('grid.formulaOverride.reasonTooLong', { max: OverrideReasonMaxLength }) : undefined}
           onChange={(event) => setRaw(event.currentTarget.value)}
           onKeyDown={(event) => {
-            // Ctrl+Enter — зберегти (Enter лишається переносом рядка: причина може бути в кілька рядків).
+            // Ctrl+Enter - save (Enter stays a line break: the reason can span several lines).
             if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
               event.preventDefault();
               save();
@@ -79,7 +79,7 @@ export default function FormulaOverrideReasonDialog({
   );
 }
 
-/** ✎ D-603: заголовок за тим, що замінено (кожен ключ — літералом для сторожа каталогу). */
+/** ✎ D-603: the title by what was replaced (each key as a literal for the catalog guard). */
 function titleOf(kind: OverrideKind): string {
   if (kind === 'Pi') return t('grid.pi.dialogTitle');
   if (kind === 'Mixed') return t('grid.pi.dialogTitleMixed');

@@ -3,8 +3,8 @@ import { Navigate, useLocation } from 'react-router-dom';
 import { routes } from '@/app/routes';
 
 /**
- * Колишній екран «Факели» (`/admin/flaring`) — тепер лише редирект на «Зовнішні розрахунки» (✎ integ-calc-pi-4):
- * `?q=`, `?state=`, `?panel=subject-<id>` переносяться як є, тож закладки й посилання не ламаються.
+ * Former «Flares» screen (`/admin/flaring`) — now only a redirect to «External calculations» (✎ integ-calc-pi-4):
+ * `?q=`, `?state=`, `?panel=subject-<id>` are carried over as is, so bookmarks and links do not break.
  */
 export function FlaringPage(): JSX.Element {
   const { search } = useLocation();

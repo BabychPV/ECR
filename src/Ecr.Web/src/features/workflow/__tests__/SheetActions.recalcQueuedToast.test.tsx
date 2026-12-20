@@ -10,15 +10,15 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SheetActions } from '../SheetActions';
 
 /**
- * B46(2), живий прохід W15s: тост F9 / «Recalculate» показував сирий ідентифікатор задачі
- * («Recalculation queued as job Recalculation-doc96-p202610-s218-…») — `humanizeJobId` такого
- * вигляду не впізнає й віддає його як є. Тепер тост лише каже, що перерахунок аркуша в черзі;
- * шлях до задачі — посилання на `/admin/jobs?id=…`, і лише з `System.ViewHealth` (маршрут
- * `/admin/jobs` закритий цим правом — без нього посилання вело б у 403).
+ * B46(2), live pass W15s: the F9 / "Recalculate" toast showed the raw job identifier
+ * ("Recalculation queued as job Recalculation-doc96-p202610-s218-…") — `humanizeJobId` does not recognize such
+ * a form and returns it as is. Now the toast only says that the sheet recalculation is queued;
+ * the way to the task is a link to `/admin/jobs?id=…`, and only with `System.ViewHealth` (the route
+ * `/admin/jobs` is closed by this right — without it the link would lead to 403).
  *
- * B98(2): перехід — звичайне посилання за `href` (повне завантаження), без `UNSAFE_NavigationContext`;
- * і в роутері, і поза ним (тости, `DocumentActionBar`) поведінка одна: клік не перехоплюється, тост ховається.
- * `router.navigate` застосунку недоступний — `features` не імпортують `app` (`ClientLayerRulesTests`).
+ * B98(2): navigation is an ordinary link by `href` (full page load), without `UNSAFE_NavigationContext`;
+ * both inside the router and outside it (toasts, `DocumentActionBar`) the behaviour is the same: the click is not intercepted, the toast hides.
+ * The application's `router.navigate` is unavailable — `features` do not import `app` (`ClientLayerRulesTests`).
  */
 const SheetActionsSource = readFileSync(resolve(__dirname, '../SheetActions.tsx'), 'utf8');
 
@@ -97,9 +97,9 @@ describe('SheetActions: тост F9 без сирого id задачі (B46(2))
     show(false);
     await pressF9();
 
-    // Будь-який тост постановки — і старий, і новий текст містять «queued».
+    // Any queueing toast — both the old and the new text contain "queued".
     const toast = await screen.findByText(/queued/i);
-    // ⛔ RED до фіксу: тост був `workflow.recalcQueued` з `{job}` = сирий `Recalculation-doc96-…`.
+    // ⛔ RED before the fix: the toast was `workflow.recalcQueued` with `{job}` = the raw `Recalculation-doc96-…`.
     expect(toast.textContent).not.toContain('doc96');
     expect(document.body.textContent).not.toContain(RawJobId);
     expect(toast.textContent).toMatch(QueuedText);
@@ -124,12 +124,12 @@ describe('SheetActions: тост F9 без сирого id задачі (B46(2))
 
     const link = await screen.findByRole('link', { name: OpenJobLink });
     expect(link.getAttribute('href')).toBe(JobTo);
-    // B107(a): нова вкладка — аркуш лишається відкритим; noopener — сторінка задач не дістає window.opener.
+    // B107(a): a new tab — the sheet stays open; noopener — the jobs page cannot reach window.opener.
     expect(link.getAttribute('target')).toBe('_blank');
     expect(link.getAttribute('rel')).toContain('noopener');
 
-    // ⛔ RED до B98(2): у роутері клік перехоплював навігатор з `UNSAFE_NavigationContext` (preventDefault).
-    // jsdom сам переходу не виконує («Not implemented: navigation») — перевіряємо, що браузерові його не заборонено.
+    // ⛔ RED before B98(2): inside the router the click was intercepted by the navigator with `UNSAFE_NavigationContext` (preventDefault).
+    // jsdom itself does not perform navigation ("Not implemented: navigation") — we check that the browser is not forbidden from doing it.
     const notPrevented = fireEvent.click(link);
 
     expect(notPrevented).toBe(true);

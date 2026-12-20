@@ -9,33 +9,33 @@ using Microsoft.Extensions.Caching.Memory;
 namespace Ecr.Infrastructure.Notifications;
 
 /// <summary>
-/// Дані розсилки поверх <see cref="EcrDbContext"/> з кешем конфігурації за
-/// ревізією (<c>BE-34</c>).
+/// Dispatch data over <see cref="EcrDbContext"/> with a configuration cache by
+/// revision (<c>BE-34</c>).
 /// </summary>
 /// <remarks>
-/// Кеш побудований тим самим прийомом, що <c>MetadataCache</c> і
-/// <c>RegistryEntryCache</c> (D-16): ревізія — ЧАСТИНА КЛЮЧА, тож явної
-/// інвалідації немає взагалі. Змінена конфігурація дає інший ключ, і наступний
-/// прогін просто читає за ним; старий запис доживає своє і зникає.
+/// The cache is built with the same technique as <c>MetadataCache</c> and
+/// <c>RegistryEntryCache</c> (D-16): the revision is PART OF THE KEY, so there is no explicit
+/// invalidation at all. A changed configuration gives a different key, and the next
+/// run simply reads by it; the old entry lives out its life and disappears.
 /// </remarks>
 public sealed class NotificationDispatchStore(EcrDbContext db, IMemoryCache memory) : INotificationDispatchStore
 {
     /// <summary>
-    /// Стеля правил у знімку: матриця «подія × канал», тобто п'ять подій на
-    /// кожен із <see cref="NotificationStore.MaxChannels"/> каналів (подій — стільки, скільки в enum).
+    /// Ceiling of rules in the snapshot: the "event × channel" matrix, i.e. five events for
+    /// each of <see cref="NotificationStore.MaxChannels"/> channels (events — as many as in the enum).
     /// </summary>
     public static readonly int MaxRules = NotificationStore.MaxChannels * Enum.GetValues<NotificationEventKind>().Length;
 
     /// <summary>
-    /// Стеля життя знімка.
+    /// Snapshot lifetime ceiling.
     /// </summary>
     /// <remarks>
-    /// ⚠ Не для актуальності — її тримає ревізія в ключі, — а для пам'яті й для
-    /// однієї названої прогалини: проба нижче бачить появу, зникнення,
-    /// перейменування й вимкнення каналу чи правила, але НЕ бачить зміну самої
-    /// лише межі <see cref="NotificationRule.MinSeverity"/> у наявному правилі
-    /// (у тій таблиці немає ні позначки часу, ні <c>rowversion</c>). Така
-    /// правка доходить до відправника за цю хвилину, а не миттєво.
+    /// ⚠ Not for freshness — the revision in the key holds that — but for memory and for
+    /// one named gap: the probe below sees the appearance, disappearance,
+    /// renaming and disabling of a channel or rule, but does NOT see a change of only
+    /// the <see cref="NotificationRule.MinSeverity"/> bound in an existing rule
+    /// (that table has neither a timestamp nor a <c>rowversion</c>). Such
+    /// an edit reaches the sender within this minute, not instantly.
     /// </remarks>
     public static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(1);
 
@@ -70,9 +70,9 @@ public sealed class NotificationDispatchStore(EcrDbContext db, IMemoryCache memo
 
     /// <inheritdoc />
     /// <remarks>
-    /// ⚠ Фіксація ОДРАЗУ, рядок за рядком: журнал доставок має пережити падіння
-    /// посеред розсилки по каналах — інакше видно було б лише ті спроби, після
-    /// яких процес дожив до кінця.
+    /// ⚠ Commit IMMEDIATELY, row by row: the delivery log must survive a crash
+    /// in the middle of dispatching across channels — otherwise only those attempts after which
+    /// the process survived to the end would be visible.
     /// </remarks>
     public async Task AppendDeliveryAsync(NotificationDelivery delivery, CancellationToken ct)
     {
@@ -82,18 +82,18 @@ public sealed class NotificationDispatchStore(EcrDbContext db, IMemoryCache memo
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
     }
 
-    /// <summary>Ключ знімка конфігурації.</summary>
-    /// <param name="revision">Мітка ревізії.</param>
+    /// <summary>Configuration snapshot key.</summary>
+    /// <param name="revision">Revision mark.</param>
     public static string CacheKey(string revision) => $"notifications:plan:{revision}";
 
     /// <summary>
-    /// Ревізія конфігурації — ОДНИМ запитом.
+    /// Configuration revision — in ONE query.
     /// </summary>
     /// <remarks>
-    /// ⛔ Проба навмисно НЕ кешується. Кешувати її означало б, що вимкнений
-    /// адміністратором канал ще якийсь час шле — тобто рівно та поведінка, від
-    /// якої ревізія в ключі й рятує. Сам запит — чотири агрегати без читання
-    /// рядків.
+    /// ⛔ The probe is deliberately NOT cached. Caching it would mean that a channel disabled by
+    /// the administrator keeps sending for some time — exactly the behaviour that the revision in the key
+    /// saves us from. The query itself is four aggregates without reading
+    /// rows.
     /// </remarks>
     private async Task<string> RevisionAsync(CancellationToken ct)
     {
@@ -110,8 +110,8 @@ public sealed class NotificationDispatchStore(EcrDbContext db, IMemoryCache memo
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
 
-        // Жодного каналу — жодної розсилки; окрема мітка, щоб порожня
-        // конфігурація не ділила ключ із будь-якою іншою.
+        // No channels — no dispatch; a separate mark so that an empty
+        // configuration does not share a key with any other.
         return probe is null
             ? "empty"
             : string.Create(
@@ -120,13 +120,13 @@ public sealed class NotificationDispatchStore(EcrDbContext db, IMemoryCache memo
     }
 
     /// <summary>
-    /// Читає канали й правила ЦІЛКОМ, разом із вимкненими.
+    /// Reads channels and rules IN FULL, including disabled ones.
     /// </summary>
-    /// <param name="revision">Мітка, з якою знімок ляже в кеш.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="revision">The mark under which the snapshot goes into the cache.</param>
+    /// <param name="ct">Cancellation.</param>
     /// <remarks>
-    /// ⚠ Фільтр «лише ввімкнені» тут був би ДРУГИМ місцем того самого правила:
-    /// його вже знають <c>NotificationDispatchPlan.TargetsOf</c> і
+    /// ⚠ An "enabled only" filter here would be a SECOND place of the same rule:
+    /// it is already known by <c>NotificationDispatchPlan.TargetsOf</c> and
     /// <c>NotificationRule.Matches</c>.
     /// </remarks>
     private async Task<NotificationDispatchPlan> LoadAsync(string revision, CancellationToken ct)

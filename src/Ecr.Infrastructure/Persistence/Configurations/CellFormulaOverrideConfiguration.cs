@@ -6,8 +6,8 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 namespace Ecr.Infrastructure.Persistence.Configurations;
 
 /// <summary>
-/// ✎ D-461: конфігурація <see cref="CellFormulaOverride"/> (<c>doc.CellFormulaOverride</c>) — позначки «ручне значення
-/// замість формули».
+/// ✎ D-461: configuration of <see cref="CellFormulaOverride"/> (<c>doc.CellFormulaOverride</c>), the "manual value
+/// instead of a formula" marks.
 /// </summary>
 /// <remarks>
 /// ⛔ Зовнішніх ключів НЕМАЄ навмисно (як у <c>doc.CellStyle</c>): архівація звільняє партиції <c>doc.TableRow</c>

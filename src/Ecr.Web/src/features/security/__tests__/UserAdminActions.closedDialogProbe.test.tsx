@@ -8,16 +8,16 @@ import { holdWrites, renderKeepMounted } from '@/test/closedDialogProbe';
 import { gateReads, probeThreeWindows } from '@/test/stillOpenProbe';
 
 /**
- * B149, група «скидання після успіху → кнопка вимкнена»: «Reset password» і «Correct SID» на рядку
- * користувача, що закрилися (ще в DOM) або ще чекають перечитування переліку, не шлють запит удруге.
+ * B149, group "reset after success → button disabled": "Reset password" and "Correct SID" on a user
+ * row that have closed (still in the DOM) or are still waiting for the list refetch do not send the request a second time.
  *
- * Зонд (справжній компонент, `keepMountedModalsTheme`, запис тримає тест, перечитування `['users']` — ворота):
- * - Reset password — вікно 1: `loading={reset.isPending}` (вимкнена; неявне подання форми з вимкненою кнопкою
- *   браузер теж не робить); вікно 2: `closeReset()` стоїть ДО `await refresh()` — діалог уже закритий, поле
- *   пароля порожнє; вікно 3: `password.length === 0` → `disabled`, і обробник `onSubmit` теж нічого не шле.
- *   ЗАКРИТО, один `POST /users/42/reset-password`.
- * - Correct SID — вікно 1: спінер `usePendingLoading` ще вимкнений, стримує `!fixSid.isPending` в обробнику;
- *   вікна 2–3: `closeSid()` до очікування, SID порожній → `disabled`. ЗАКРИТО, один `PUT /users/42/windows-sid`.
+ * Probe (real component, `keepMountedModalsTheme`, the write is held by the test, the refetch of `['users']` is a gate):
+ * - Reset password — window 1: `loading={reset.isPending}` (disabled; the browser also does not do implicit form submission
+ *   with a disabled button); window 2: `closeReset()` stands BEFORE `await refresh()` — the dialog is already closed, the password
+ *   field is empty; window 3: `password.length === 0` → `disabled`, and the `onSubmit` handler sends nothing either.
+ *   CLOSED, one `POST /users/42/reset-password`.
+ * - Correct SID — window 1: the `usePendingLoading` spinner is still off, held back by `!fixSid.isPending` in the handler;
+ *   windows 2–3: `closeSid()` before the wait, SID is empty → `disabled`. CLOSED, one `PUT /users/42/windows-sid`.
  */
 
 function UsersList(): null {

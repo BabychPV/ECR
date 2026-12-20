@@ -9,18 +9,18 @@ import { valueLabels } from '../lists/listsModel';
 import { useChangeListItems } from '../lists/useLists';
 
 export interface AddValueDialogProps {
-  /** Ключ списку (`shared:…` або `type:…`). */
+  /** List key (`shared:…` or `type:…`). */
   readonly listKey: string;
-  /** Спільний довідник чи список лише цього типу: від цього залежить пояснення, кому значення стане доступним. */
+  /** A shared reference list or a list only of this type: the explanation of who will have the value available depends on this. */
   readonly scope: 'shared' | 'type';
-  /** Код довідника для пояснення спільного списку. */
+  /** Reference list code for the explanation of the shared list. */
   readonly listName: string;
-  /** Нове значення вже в списку, а пікери перечитано: форма ставить його в поле. */
+  /** The new value is already in the list and the pickers were re-read: the form sets it into the field. */
   readonly onAdded: (item: PermitListValue) => void;
   readonly onClose: () => void;
 }
 
-/** Нове значення серед відповіді: найновіший запис із введеним англійським підписом (якщо підпис не збігся — останній). */
+/** The new value among the response: the newest record with the entered English label (if the label did not match — the last). */
 export function addedItem(items: readonly PermitListValue[], text: string): PermitListValue | undefined {
   const wanted = text.trim().toLowerCase();
   const matching = items.filter((item) => (item.displayL10n.en ?? '').trim().toLowerCase() === wanted);
@@ -30,9 +30,9 @@ export function addedItem(items: readonly PermitListValue[], text: string): Perm
 }
 
 /**
- * «Not in the list? Add a value…» (мокап `screens-permits.js`): діалог із одним полем. Значення пишеться в СПІЛЬНИЙ
- * довідник (його побачать усі типи) або в список лише цього типу — за областю стовпця; права перевіряє сервер
- * (`PUT /permit-lists/{key}/items`), а кнопка в формі показується лише з правом (`editable` переліку).
+ * "Not in the list? Add a value…" (mockup `screens-permits.js`): a dialog with one field. The value is written to the SHARED
+ * reference list (all types will see it) or to a list only of this type — by the column's scope; rights are checked by the server
+ * (`PUT /permit-lists/{key}/items`), and the button in the form is shown only with the right (`editable` of the list).
  */
 export function AddValueDialog({ listKey, scope, listName, onAdded, onClose }: AddValueDialogProps): JSX.Element {
   const change = useChangeListItems(listKey);

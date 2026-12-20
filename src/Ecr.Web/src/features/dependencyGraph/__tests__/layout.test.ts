@@ -6,15 +6,15 @@ import { buildGraphView } from '../graphView';
 import { layoutGraph, type Layout, type PlacedNode } from '../layout';
 
 /**
- * P-1208-DEPGRAPH-A, AC-2: розкладка схеми за рівнями — без накладань, стрілки не перетинають вузлів, детермінована,
- * швидка на 40 шаблонах / 60 зв'язках.
+ * P-1208-DEPGRAPH-A, AC-2: layout of the diagram by levels — no overlaps, arrows do not cross nodes, deterministic,
+ * fast on 40 templates / 60 links.
  *
- * ⚠ Мутації (локально, кожна червоніє): у `layoutGraph` прибрати проміжні точки довгих ребер (`chain.push(waypoint…)`)
- * — «стрілки не перетинають вузлів» червоний; прибрати `Math.max(desired, cursor)` (накладання дозволено) — «без
- * накладань» червоний; прибрати проходи barycenter — «перетинів менше, ніж за кодом» червоний.
+ * ⚠ Mutations (locally, each goes red): in `layoutGraph` remove the waypoints of long edges (`chain.push(waypoint…)`)
+ * — "arrows do not cross nodes" is red; remove `Math.max(desired, cursor)` (overlaps allowed) — "no
+ * overlaps" is red; remove the barycenter passes — "fewer crossings than by code" is red.
  */
 
-/** Точки шляху SVG (`M`, `L`, `C`), кубічні криві — з кроком 1/24. */
+/** SVG path points (`M`, `L`, `C`), cubic curves — with step 1/24. */
 function samplePath(d: string): { x: number; y: number }[] {
   const tokens = d.split(/\s+/).filter((s) => s.length > 0);
   const points: { x: number; y: number }[] = [];
@@ -68,7 +68,7 @@ function layoutOf(graph = largeGraph): { layout: Layout; ms: number } {
   return { layout, ms: performance.now() - started };
 }
 
-/** Перетини стрілок між сусідніми колонками за координатами портів (наближено — за серединами кінців). */
+/** Arrow crossings between adjacent columns by port coordinates (approximately — by the middles of the ends). */
 function crossingCount(layout: Layout): number {
   const segments = layout.edges.map((e) => {
     const a = layout.nodes.get(e.from) as PlacedNode;
@@ -126,7 +126,7 @@ describe('Розкладка схеми «Граф залежностей» (AC-
     }
 
     expect([...new Set(hits)]).toEqual([]);
-    // Довгі зв'язки справді є (інакше перевірка вище нічого не доводила б про проміжні точки).
+    // Long links really exist (otherwise the check above would prove nothing about waypoints).
     expect(layout.edges.some((e) => (layout.nodes.get(e.to) as PlacedNode).column - (layout.nodes.get(e.from) as PlacedNode).column > 1)).toBe(true);
   });
 
@@ -141,7 +141,7 @@ describe('Розкладка схеми «Граф залежностей» (AC-
   it('упорядкування зменшує перетини проти порядку за кодом', () => {
     const { layout } = layoutOf();
 
-    // Наївний стос за кодом (id зростає разом із кодом у фікстурі) — те, що було б без проходів barycenter.
+    // A naive stack by code (id grows with the code in the fixture) — what there would be without barycenter passes.
     const naive = [...layout.nodes.values()].sort((x, y) => x.column - y.column || x.id - y.id);
     const cols = new Map<number, number>();
     const naiveY = new Map<number, number>();

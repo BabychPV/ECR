@@ -7,8 +7,8 @@ import type { JSX } from 'react';
 import { testTheme } from '@/test/render';
 
 /**
- * W-3d/e/f: спільна обв'язка тестів нескінченної прокрутки журналів-панелей. Дві сторінки одного ендпоінта:
- * без курсора — `first` і `nextCursor: 'c2'`, з `cursor=c2` — `second`.
+ * W-3d/e/f: shared scaffolding for infinite-scroll tests of the journal panels. Two pages of one endpoint:
+ * without a cursor — `first` and `nextCursor: 'c2'`, with `cursor=c2` — `second`.
  */
 export const SlowEnvTimeout = 400_000;
 

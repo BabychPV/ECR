@@ -4,22 +4,22 @@ using Microsoft.EntityFrameworkCore;
 namespace Ecr.Infrastructure.Persistence;
 
 /// <summary>
-/// Реалізація <see cref="IColumnRenameMap"/> над <c>cfg.ColumnRename</c>: читається раз на скоуп і проєкт.
-/// ✎ B127: для документа — лише пари його проєкту (<c>cfg.ColumnRenameProject</c>) і застарілі глобальні.
+/// Implementation of <see cref="IColumnRenameMap"/> over <c>cfg.ColumnRename</c>: read once per scope and project.
+/// ✎ B127: for a document only the pairs of its project (<c>cfg.ColumnRenameProject</c>) and obsolete global ones.
 /// </summary>
 public sealed class ColumnRenameMap(EcrDbContext db) : IColumnRenameMap
 {
-    /// <summary>Мапи за проєктом; ключ <c>-1</c> — усі пари (без документа).</summary>
+    /// <summary>Maps by project; the key <c>-1</c> means all pairs (without a document).</summary>
     private readonly Dictionary<int, (IReadOnlyDictionary<int, int>, IReadOnlyDictionary<int, int>)> _loaded = [];
 
-    /// <summary>Проєкт документа (документ свого проєкту не змінює) — один запит на документ за скоуп.</summary>
+    /// <summary>The document's project (a document does not change its project): one query per document per scope.</summary>
     private readonly Dictionary<long, int> _projects = [];
 
     /// <inheritdoc />
     public async Task<(IReadOnlyDictionary<int, int> Forward, IReadOnlyDictionary<int, int> Backward)> GetAsync(
         long? documentId, CancellationToken ct)
     {
-        // Невідомий документ — проєкт 0: лише застарілі глобальні пари (межа не розширюється через помилку викликача).
+        // An unknown document is project 0: only obsolete global pairs (the boundary is not widened by a caller's error).
         var projectId = -1;
         if (documentId is { } id && !_projects.TryGetValue(id, out projectId))
         {

@@ -1,6 +1,6 @@
 import type { PermitType, PermitTypeColumn, PermitTypeTable } from '@/features/permits/api/types';
 
-/** Фікстури визначення типу для тестів діалогів і вкладок конструктора (PM-08c). */
+/** Type definition fixtures for tests of builder dialogs and tabs (PM-08c). */
 
 export function column(overrides: Partial<PermitTypeColumn> = {}): PermitTypeColumn {
   return {

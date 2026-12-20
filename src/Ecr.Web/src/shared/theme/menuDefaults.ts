@@ -2,31 +2,31 @@ import { useState, type KeyboardEvent } from 'react';
 import { InputBase, type MantineThemeComponents } from '@mantine/core';
 
 /**
- * Поведінка списків і меню (P-1206-FULL-UI-PASS, G3: A-09, C-06, C-07).
+ * Behaviour of lists and menus (P-1206-FULL-UI-PASS, G3: A-09, C-06, C-07).
  *
- * 1. **Тема: прокрутка сторінки закриває відкритий список/меню/поповер** (A-09, C-06). Floating UI тримає
- *    випадне вікно біля кнопки, тож під час прокрутки воно їхало разом із нею й лягало під фіксовану
- *    верхню смугу або над нею. Прийом — подія `wheel` у `clickOutsideEvents`: Mantine вже слухає ці
- *    події на `document` і закриває лише ті вікна, ПОЗА якими сталася подія. Прокрутка всередині самого
- *    списку чи над його кнопкою вікно не закриває; клік і дотик — як і були.
- *    ⚠ `Menu` має власний перелік (`mousedown`, `touchstart`, `keydown`), тож його задано окремо —
- *    інакше тема перекрила б `keydown`, яким меню закривається при наборі поза ним.
- * 2. **За згодою екрана (`useSearchSelect`): Enter бере перший збіг, Esc повертає текст пошуку** (C-07).
- *    ⛔ НЕ типовий проп теми (огляд картки 07.12). `selectFirstOptionOnChange` тримає підсвічену опцію за
- *    ІНДЕКСОМ, і Enter клацає те, що там зараз: у списках, які фільтрує сервер із затримкою (комірка-довідник,
- *    `ColumnDefPicker`), Enter до відповіді брав застарілий рядок, а після — з `allowDeselect` за замовчуванням
- *    знімав чинне значення (поле ставало порожнім). Тому лише там, де перелік фільтрує сам клієнт і чинне
- *    значення не знімається Enter-ом. Esc — власним станом пошуку, без штучного `blur`: той запускав `onBlur`
- *    кожного поля (позначка «торкнулись», збереження) посеред правки.
+ * 1. **Theme: scrolling the page closes an open list/menu/popover** (A-09, C-06). Floating UI keeps
+ *    the dropdown next to its button, so during scrolling it travelled with it and ended up under the fixed
+ *    top bar or above it. The technique is the `wheel` event in `clickOutsideEvents`: Mantine already listens to these
+ *    events on `document` and closes only those dropdowns OUTSIDE which the event happened. Scrolling inside the
+ *    list itself or over its button does not close the dropdown; click and touch — as before.
+ *    ⚠ `Menu` has its own list (`mousedown`, `touchstart`, `keydown`), so it is set separately —
+ *    otherwise the theme would override `keydown`, with which the menu closes on typing outside it.
+ * 2. **By the screen's consent (`useSearchSelect`): Enter takes the first match, Esc restores the search text** (C-07).
+ *    ⛔ NOT a default theme prop (card review 07.12). `selectFirstOptionOnChange` keeps the highlighted option
+ *    by INDEX, and Enter clicks whatever is there now: in lists that the server filters with a delay (a registry cell,
+ *    `ColumnDefPicker`), Enter before the response took a stale row, and after it — with the default `allowDeselect`
+ *    cleared the current value (the field became empty). Hence only where the list is filtered by the client itself and the current
+ *    value is not cleared by Enter. Esc works through its own search state, without an artificial `blur`: that triggered `onBlur`
+ *    of each field (the "touched" flag, saving) in the middle of an edit.
  */
 
-/** Події, на які відкрите випадне вікно закривається, якщо сталися поза ним і поза його кнопкою. */
+/** Events on which an open dropdown closes if they happen outside it and outside its button. */
 export const PopoverDismissEvents: string[] = ['mousedown', 'touchstart', 'wheel'];
 
-/** Те саме для `Menu`: його власний перелік Mantine (`keydown` — набір поза меню) плюс прокрутка. */
+/** The same for `Menu`: its own Mantine list (`keydown` — typing outside the menu) plus scrolling. */
 export const MenuDismissEvents: string[] = ['mousedown', 'touchstart', 'keydown', 'wheel'];
 
-/** Пропи `Select` з пошуком по переліку клієнта: Enter — перший збіг, Esc — назад до обраного. */
+/** `Select` props with search over the client's list: Enter — first match, Esc — back to the selected one. */
 export interface SearchSelectProps {
   readonly searchable: true;
   readonly searchValue: string;
@@ -37,11 +37,11 @@ export interface SearchSelectProps {
 }
 
 /**
- * Пошук у `Select`, який фільтрує клієнт (C-07).
+ * Search in a `Select` that the client filters (C-07).
  *
- * ⚠ Лише для переліку, що вже весь на клієнті: індекс підсвіченої опції тоді відповідає тому, що бачить людина.
- * `allowDeselect: false` — Enter на чинному значенні його не знімає (знімати — `clearable`, якщо екран дозволяє).
- * Esc повертає текст пошуку до підпису обраного (або порожнечі); фокус і `onBlur` поля не чіпаються.
+ * ⚠ Only for a list that is already entirely on the client: the index of the highlighted option then matches what the person sees.
+ * `allowDeselect: false` — Enter on the current value does not clear it (clearing is `clearable`, if the screen allows).
+ * Esc restores the search text to the label of the selected option (or to empty); focus and the field's `onBlur` are not touched.
  */
 export function useSearchSelect(
   data: readonly { readonly value: string; readonly label: string }[],
@@ -50,7 +50,7 @@ export function useSearchSelect(
   const label = data.find((option) => option.value === value)?.label ?? '';
   const [state, setState] = useState({ label, search: label });
 
-  // Обране змінилося ззовні (вибір, скидання форми, дані доїхали) — пошук показує його підпис.
+  // The selection changed from outside (choice, form reset, data arrived) — the search shows its label.
   let search = state.search;
   if (state.label !== label) {
     search = label;
@@ -69,17 +69,17 @@ export function useSearchSelect(
   };
 }
 
-/** Частина `theme.components` — розгортається в `theme.ts` поруч з іншими типовими пропами. */
+/** Part of `theme.components` — expanded in `theme.ts` next to other default props. */
 export const menuDefaults = {
   Popover: { defaultProps: { clickOutsideEvents: PopoverDismissEvents } },
   Menu: { defaultProps: { clickOutsideEvents: MenuDismissEvents } },
-  // ⚠ `size: 'sm'` — те, що стояло в `theme.ts` до цієї картки: розгортання після нього заміняє весь запис.
+  // ⚠ `size: 'sm'` — what stood in `theme.ts` before this card: an expansion after it replaces the whole entry.
   Select: { defaultProps: { size: 'sm' } },
   /*
-   * ⛔ Не прибирати як «порожній» (D-132, замір 06.12). Ядро полів (`Input`/`InputBase`) жило у вхідному чанку лише
-   * завдяки рідному `NativeSelect` перемикача мови (C-13 його прибрав). Без посилання тут Rollup виносить ядро в окремі
-   * файли, і кожен маршрут із полем платить за зайві файли (~+0.8 КБ gzip; `ReportDatasetEditorPage` за межею 250 КБ).
-   * Той самий прийом, що `SelectChunkAnchor` у `UserAccessEditor.tsx`.
+   * ⛔ Do not remove as "empty" (D-132, measurement 06.12). The field core (`Input`/`InputBase`) lived in the entry chunk only
+   * thanks to the native `NativeSelect` of the language switcher (C-13 removed it). Without a reference here Rollup moves the core into separate
+   * files, and every route with a field pays for extra files (~+0.8 KB gzip; `ReportDatasetEditorPage` beyond the 250 KB limit).
+   * The same technique as `SelectChunkAnchor` in `UserAccessEditor.tsx`.
    */
   InputBase: InputBase.extend({}),
 } satisfies MantineThemeComponents;

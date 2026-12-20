@@ -119,7 +119,7 @@ internal static class RolePermissionRules
         if (unknown.Count > 0)
         {
             throw new NotFoundException(
-                "ECR-SEC-0404", $"Прав не існує в каталозі: {string.Join(", ", unknown)}.",
+                "ECR-SEC-0404", $"Permissions not in the catalog: {string.Join(", ", unknown)}.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-SEC-0404.permissionsUnknown",
@@ -132,7 +132,7 @@ internal static class RolePermissionRules
 
     public static NotFoundException RoleNotFound(int roleId)
         => new(
-            ErrorCodes.SecurityPrincipalNotFound, $"Ролі {roleId} не існує.",
+            ErrorCodes.SecurityPrincipalNotFound, $"Role {roleId} does not exist.",
             new Dictionary<string, object?>
             {
                 ["messageKey"] = "err.ECR-SEC-0404.roleNotFound",

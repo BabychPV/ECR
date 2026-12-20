@@ -4,8 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { readSeedSql } from '@/test/seedSql';
 
 /**
- * ✎ project-window (етап 7, порція 2, P7b): усе, що банер вікна обслуговування просить у `t()` під `maintenance.window.*`, є в секції
- * `PROJECTS:archive-banner` сіду трьома мовами з однаковими підстановками; зайвих ключів у секції немає.
+ * ✎ project-window (stage 7, portion 2, P7b): everything the maintenance window banner requests in `t()` under `maintenance.window.*` is in the section
+ * `PROJECTS:archive-banner` of the seed in three languages with identical substitutions; there are no extra keys in the section.
  */
 const seed = readSeedSql();
 const Marker = '-- PROJECTS:archive-banner ── ';

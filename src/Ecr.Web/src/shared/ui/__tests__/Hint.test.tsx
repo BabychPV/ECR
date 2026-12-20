@@ -11,16 +11,16 @@ import { AA, contrast } from '@/shared/theme/contrast';
 import { testTheme } from '@/test/render';
 
 /**
- * `Hint` — підказка замість атрибута `title`.
+ * `Hint` - a hint instead of the `title` attribute.
  *
- * ⚠ Опис перевіряється фільтром `description` у `getByRole` — він рахує
- * accname через `dom-accessibility-api`, ту саму реалізацію, що стоїть за
- * `toHaveAccessibleDescription` у `jest-dom` (його проєкт не підключає, а
- * пряма залежність від `dom-accessibility-api` не типізується під
+ * ⚠ The description is checked with the `description` filter in `getByRole` - it computes
+ * accname via `dom-accessibility-api`, the same implementation that is behind
+ * `toHaveAccessibleDescription` in `jest-dom` (the project does not include it, and
+ * a direct dependency on `dom-accessibility-api` is not typed under
  * `moduleResolution: bundler`).
  *
- * ⛔ Фокус — ТАБУЛЯЦІЄЮ (`user.tab()`), а не `element.focus()`: скриптовий
- * фокус проходить і на елемент без `tabIndex`, тобто довів би не те.
+ * ⛔ Focus is by TABBING (`user.tab()`), not `element.focus()`: scripted
+ * focus works on an element without `tabIndex` too, i.e. it would prove the wrong thing.
  */
 
 const Text = 'Numbers are rounded to 15 significant digits';
@@ -33,7 +33,7 @@ function tooltip(): HTMLElement | null {
   return screen.queryByRole('tooltip');
 }
 
-/** Просуває фейковий час усередині `act`: переходи `Transition` доходять до кінця. */
+/** Advances fake time inside `act`: `Transition` transitions run to completion. */
 async function elapse(ms: number): Promise<void> {
   await act(async () => {
     await vi.advanceTimersByTimeAsync(ms);
@@ -41,10 +41,10 @@ async function elapse(ms: number): Promise<void> {
 }
 
 /**
- * Переводить мишу з `from` на `to` так, як це робить браузер: `mouseout` на
- * старому елементі з `relatedTarget` = новий, далі `mouseover` на новому.
- * React будує `onMouseLeave`/`onMouseEnter` саме з цієї пари, тож обидва
- * обробники спрацьовують в одній події — як і за справжнього руху миші.
+ * Moves the mouse from `from` to `to` the way a browser does: `mouseout` on
+ * the old element with `relatedTarget` = the new one, then `mouseover` on the new one.
+ * React builds `onMouseLeave`/`onMouseEnter` from exactly this pair, so both
+ * handlers fire in one event - as with real mouse movement.
  */
 function moveMouse(from: Element | null, to: Element): void {
   if (from !== null) fireEvent.mouseOut(from, { relatedTarget: to });
@@ -55,7 +55,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-/** Елементи ролі `role`, чий обчислений опис — рівно `text`. */
+/** Elements of role `role` whose computed description is exactly `text`. */
 function describedAs(role: string, text: string): HTMLElement[] {
   return screen.queryAllByRole(role, { description: text });
 }
@@ -71,8 +71,8 @@ describe('Hint', () => {
 
     const badge = screen.getByTestId('badge');
 
-    // Опис прив'язаний ще ДО будь-якої взаємодії — читач озвучить його при
-    // фокусі, не чекаючи, поки відкриється видима підказка.
+    // The description is bound BEFORE any interaction - a reader will announce it on
+    // focus, without waiting for the visible hint to open.
     expect(describedAs('generic', Text)).toContain(badge);
     expect(tooltip()).toBeNull();
 
@@ -81,7 +81,7 @@ describe('Hint', () => {
     expect(document.activeElement).toBe(badge);
     expect((await screen.findByRole('tooltip')).textContent).toContain(Text);
 
-    // ⛔ `title` не лишився: інакше браузер показав би ДРУГУ, рідну підказку.
+    // ⛔ `title` did not remain: otherwise the browser would show a SECOND, native hint.
     expect(badge.hasAttribute('title')).toBe(false);
   });
 
@@ -102,7 +102,7 @@ describe('Hint', () => {
     expect(document.activeElement).toBe(screen.getByTestId('badge'));
     expect(describedAs('generic', Text)).toContain(screen.getByTestId('badge'));
 
-    // Наступний фокус відкриває знову: Escape закриває цей показ, а не назавжди.
+    // The next focus opens it again: Escape closes this showing, not forever.
     await user.tab({ shift: true });
     await user.tab();
     expect((await screen.findByRole('tooltip')).textContent).toContain(Text);
@@ -139,7 +139,7 @@ describe('Hint', () => {
     await user.unhover(screen.getByTestId('badge'));
     await waitFor(() => expect(tooltip()).toBeNull());
 
-    // Звичайне закриття не «відхиляє» підказку: наступне наведення — знову.
+    // A normal close does not "dismiss" the hint: the next hover shows it again.
     await user.hover(screen.getByTestId('badge'));
     expect((await screen.findByRole('tooltip')).textContent).toContain(Text);
   });
@@ -179,7 +179,7 @@ describe('Hint', () => {
       </MantineProvider>,
     );
 
-    // ⛔ Не перемонтовано: фокус клавіатури на тригері переживає зміну стану.
+    // ⛔ Not remounted: keyboard focus on the trigger survives the state change.
     expect(screen.getByTestId('action')).toBe(action);
     expect(document.activeElement).toBe(action);
     expect(describedAs('button', Text)).toContain(action);
@@ -225,21 +225,21 @@ describe('Hint', () => {
   });
 
   /**
-   * ⚠ Час — фейковий. Раніше тут стояв справжній `setTimeout(300)`, і за ці
-   * 300 мс `Transition` Mantine (два `requestAnimationFrame` і `setTimeout` на
-   * тривалість переходу) міняв стан ПОЗА `act` — звідси попередження
-   * `An update to @mantine/core/Transition … not wrapped in act(...)`, а
-   * результат залежав від того, скільки справжнього часу встигло минути.
-   * Тепер кожен крок часу — `advanceTimersByTimeAsync` усередині `act`, і
-   * «тримає відкритою» перевіряється на 1 с — із запасом довше за перехід
-   * закриття (150 мс + два кадри), тобто закриття, якби воно почалося, уже
-   * встигло б завершитися.
+   * ⚠ Time is fake. Previously a real `setTimeout(300)` stood here, and during those
+   * 300 ms the Mantine `Transition` (two `requestAnimationFrame`s and a `setTimeout` for
+   * the transition duration) changed state OUTSIDE `act` - hence the warning
+   * `An update to @mantine/core/Transition … not wrapped in act(...)`, and the
+   * result depended on how much real time had managed to pass.
+   * Now every time step is `advanceTimersByTimeAsync` inside `act`, and
+   * "keeps it open" is checked at 1 s - comfortably longer than the closing
+   * transition (150 ms + two frames), i.e. a close, had it started, would already
+   * have finished.
    *
-   * ⚠ Миша — `moveMouse` (`fireEvent`), а не `user-event`: кожен виклик
-   * `user-event` загорнутий в `asyncWrapper` Testing Library, що завершується
-   * `setTimeout(0)` і просуває час лише для фейкових таймерів ЯКОГОСЬ `jest`;
-   * фейкові таймери vitest він не впізнає й чекає вічно (тест висів до
-   * 5 с таймауту). З тієї ж причини — жодних `findBy*`/`waitFor`.
+   * ⚠ The mouse is `moveMouse` (`fireEvent`), not `user-event`: every `user-event`
+   * call is wrapped in Testing Library's `asyncWrapper`, which ends with
+   * `setTimeout(0)` and advances time only for the fake timers of SOME `jest`;
+   * it does not recognise vitest fake timers and waits forever (the test hung until the
+   * 5 s timeout). For the same reason - no `findBy*`/`waitFor`.
    */
   it('наведення на саму підказку тримає її відкритою (WCAG 1.4.13)', async () => {
     vi.useFakeTimers();
@@ -254,7 +254,7 @@ describe('Hint', () => {
     await elapse(1_000);
     const tip = screen.getByRole('tooltip');
 
-    // З тригера — на саму підказку: тригер мишу відпустив.
+    // From the trigger to the hint itself: the trigger released the mouse.
     moveMouse(badge, tip);
     await elapse(1_000);
     expect(tooltip()?.textContent).toContain(Text);
@@ -283,14 +283,14 @@ describe('Hint', () => {
   });
 
   /**
-   * ⛔ Контраст підказки — на ЗЛИТІЙ темі застосунку, а не на палітрі Mantine
-   * напряму: перевизначення `dark` чи `white` у `theme.ts` або тексту в
-   * `surfaces` змінило б колір підказки, і тест має це побачити.
+   * ⛔ The hint contrast is on the MERGED app theme, not on the Mantine palette
+   * directly: overriding `dark` or `white` in `theme.ts`, or the text in
+   * `surfaces`, would change the hint colour, and the test must see that.
    *
-   * ⚠ Тло — з CSS самого Mantine (`Popover.css`), а не з пам'яті: оновлення
-   * Mantine, що змінить дефолт, зробить перші твердження червоними, замість
-   * того щоб тест тихо міряв колір, якого на екрані вже немає. Текст —
-   * `--mantine-color-text`, його задає `cssVariables.ts` із `surfaces.*.text`.
+   * ⚠ The background is from Mantine's own CSS (`Popover.css`), not from memory: a
+   * Mantine update that changes the default will turn the first assertions red, instead of
+   * the test quietly measuring a colour that is no longer on screen. The text is
+   * `--mantine-color-text`, set by `cssVariables.ts` from `surfaces.*.text`.
    */
   it('текст підказки контрастний в обох темах (AA)', () => {
     const css = readFileSync(

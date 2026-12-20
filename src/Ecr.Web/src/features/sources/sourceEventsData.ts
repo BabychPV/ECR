@@ -11,20 +11,20 @@ import type {
 import type { MapColumn } from './sourceEventMapForm';
 
 /**
- * Допоміжні читання вкладки «Події з PI» і форми мапінгу подій: документи, динамічні таблиці документа, їхні
- * колонки, одиниці й записи довідників — усе чинними ендпоінтами, без нового контракту.
+ * Auxiliary reads of the "PI events" tab and the event mapping form: documents, the document's dynamic tables, their
+ * columns, units and reference records, all via existing endpoints, without a new contract.
  *
- * ⚠ Ключі кешу — власні, з префіксом `source-events`, а не з `queryKeys.ts` (спільний файл, зміни в ньому йдуть
- * через попередження). Ключі одиниць і довідників збігаються з рештою клієнта за формою запиту, але не за іменем —
- * подвійне читання тут дешевше, ніж правка спільного файлу.
+ * ⚠ Cache keys are our own, with the `source-events` prefix, not from `queryKeys.ts` (a shared file, changes to it go
+ * through a warning). The unit and reference keys match the rest of the client by request shape but not by name:
+ * a double read here is cheaper than editing the shared file.
  */
 export const SourceEventsKeys = {
   all: ['source-events'] as const,
   events: (sourceEntityId: number, filters: unknown) => ['source-events', 'events', sourceEntityId, filters] as const,
-  /** Префікс усіх сторінок і фільтрів подій сутності — для інвалідації після синку й правки мапінгу. */
+  /** Prefix of all pages and filters of an entity's events, for invalidation after sync and mapping edit. */
   eventsOf: (sourceEntityId: number) => ['source-events', 'events', sourceEntityId] as const,
   maps: (sourceEntityId: number) =>['source-events', 'maps', sourceEntityId] as const,
-  /** Префікс усіх переліків прив'язок вікна рядка — для інвалідації після збереження, паузи, видалення. */
+  /** Prefix of all row-window binding lists, for invalidation after save, pause, delete. */
   rowWindowMapsAll: ['source-events', 'row-window-maps'] as const,
   rowWindowMaps: (sourceEntityId: number) => ['source-events', 'row-window-maps', sourceEntityId] as const,
   templates: (dataSourceId: number) => ['source-events', 'templates', dataSourceId] as const,
@@ -37,17 +37,17 @@ export const SourceEventsKeys = {
 };
 
 /**
- * Документи, які користувач бачить — УСІ сторінки (PSS-19c): мапінг подій прив'язується до документа ділянки, і
- * прив'язка до документа поза першою сторінкою (500) лишалась без назви й без вибору.
+ * Documents the user sees: ALL pages (PSS-19c): an event mapping is bound to a site document, and
+ * a binding to a document beyond the first page (500) stayed without a name and without a choice.
  */
 export function fetchDocuments({ signal }: { signal?: AbortSignal } = {}): Promise<CursorPage<DocumentSummary>> {
-  // ⚠ Сторінкою (`items` + `nextCursor`), а не масивом: вкладка каже «показано перші N», якщо спрацював запобіжник.
+  // ⚠ A page (`items` + `nextCursor`), not an array: the tab says "showing the first N" if the safety limit fired.
   return fetchAllPages<DocumentSummary>('/api/v1/documents', { signal });
 }
 
 /**
- * Динамічні таблиці документа — по одній на визначення таблиці (події лягають у визначення, а екземпляр
- * потрібен лише, щоб прочитати колонки).
+ * Dynamic document tables, one per table definition (events go into the definition, and an instance
+ * is needed only to read the columns).
  */
 export async function fetchDynamicTables(documentId: number): Promise<DocumentTableDto[]> {
   const tables = await apiFetch<DocumentTableDto[]>(`/api/v1/documents/${documentId}/tables`);
@@ -60,7 +60,7 @@ export async function fetchDynamicTables(documentId: number): Promise<DocumentTa
   });
 }
 
-/** Колонки таблиці з одного її екземпляра (`ColumnDto` несе тип, довідник і одиницю колонки). */
+/** Columns of a table from one of its instances (`ColumnDto` carries the type, reference and unit of the column). */
 export async function fetchTableColumns(documentId: number, tableInstanceId: number): Promise<MapColumn[]> {
   const slice = await apiFetch<TableSliceDto>(`/api/v1/documents/${documentId}/tables/${tableInstanceId}`);
 
@@ -86,13 +86,13 @@ export function fetchRegistryEntries(code: string): Promise<RegistryEntryDto[]> 
   return apiFetch<RegistryEntryDto[]>(`/api/v1/registries/${encodeURIComponent(code)}/entries`);
 }
 
-/** Адреса документа на потрібному періоді — та сама форма, що в переліку документів. */
+/** Document URL for the needed period: the same form as in the document list. */
 export function documentHref(documentId: number, periodKey: number | null): string {
   return `/documents/${documentId}` + (periodKey === null ? '' : `?periodKey=${periodKey}`);
 }
 
 /**
- * Каталог шаблонів не налаштовано на середовищі — стан, а не порожній список (§4.7.2): `422 ECR-INT-0422`
+ * The template catalog is not configured on the environment: a state, not an empty list (§4.7.2): `422 ECR-INT-0422`
  * (`eventQueryNotConfigured`, `queryKindNotConfigured`, `queryKindNotSupported`).
  */
 export function isEventsNotConfigured(error: unknown): boolean {

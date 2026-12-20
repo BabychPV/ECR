@@ -8,18 +8,18 @@ import { UnitsPage } from '../UnitsPage';
 import { testTheme } from '@/test/render';
 
 /**
- * Що екран одиниць отримав від переїзду на `DataTable` набору — і що при цьому
- * НЕ мало змінитися.
+ * What the units screen gained from moving to the kit's `DataTable` — and what must
+ * NOT have changed in the process.
  *
- * ⛔ Переїзд — рефакторинг, тож половина цього набору стереже саме
- * незмінність: порядок при відкритті (розмірність, усередині неї код) і те,
- * що множник лишається рядком сервера, а не округленим числом. Друга половина
- * стереже нове: клацання по шапці сортує, і сортує ЧИСЛОВО.
+ * ⛔ The move is a refactoring, so half of this suite guards exactly
+ * immutability: the order on open (dimension, then code within it) and the fact
+ * that the factor stays a server string, not a rounded number. The second half
+ * guards the new: clicking the header sorts, and sorts NUMERICALLY.
  *
- * ⚠ «Показати ще» тут не перевіряється, бо екран його не має:
- * `GET /api/v1/units` віддає довідник одним масивом без курсора, тож
- * `total`/`onShowMore` таблиці не передаються і кнопка не малюється взагалі.
- * Перевірка кнопки, якої на екрані немає, стерегла б чужий компонент.
+ * ⚠ "Show more" is not checked here because the screen does not have it:
+ * `GET /api/v1/units` returns the reference as one array without a cursor, so
+ * `total`/`onShowMore` are not passed to the table and the button is not rendered at all.
+ * Checking a button that is not on the screen would guard someone else's component.
  */
 
 const SeededStrings: Record<string, string> = {
@@ -48,18 +48,18 @@ const SeededStrings: Record<string, string> = {
 };
 
 /**
- * Фікстура підібрана так, щоб КОЖНЕ твердження нижче мало чим зламатися.
+ * The fixture is chosen so that EVERY assertion below has something to break on.
  *
- * ⚠ Порядок у масиві — НЕ той, у якому екран має показати рядки: інакше
- * прибирання сортування при відкритті лишилося б непоміченим.
+ * ⚠ The order in the array is NOT the one in which the screen should show the rows: otherwise
+ * removing the sort-on-open would go unnoticed.
  *
- * ⚠ Множники `0.5`, `2`, `9`, `10`: текстовий порядок цих рядків
- * (`'0.5…' < '10…' < '2…' < '9…'`) не збігається з числовим, тож колонка,
- * відсортована колатором замість `compareDecimals`, дасть інший перелік, а не
- * той самий.
+ * ⚠ Factors `0.5`, `2`, `9`, `10`: the text order of these strings
+ * (`'0.5…' < '10…' < '2…' < '9…'`) does not match the numeric one, so a column
+ * sorted by a collator instead of `compareDecimals` will give a different list, not
+ * the same one.
  *
- * ⚠ Жоден множник не дорівнює одиниці: значка `base` в першій клітинці немає,
- * і текст клітинки — рівно код одиниці.
+ * ⚠ No factor equals one: there is no `base` badge in the first cell,
+ * and the cell text is exactly the unit code.
  */
 const seededUnits = [
   {
@@ -87,9 +87,9 @@ const seededUnits = [
     dimensionCode: 'Mass',
   },
   {
-    // ⚠ Інша розмірність, і код у ній АБЕТКОВО ПЕРШИЙ з усіх чотирьох: якщо
-    // впорядкування загубить розмірність і лишить сам код, цей рядок поїде
-    // нагору.
+    // ⚠ A different dimension, and its code is ALPHABETICALLY FIRST of all four: if
+    // ordering loses the dimension and keeps only the code, this row will jump
+    // to the top.
     id: 4,
     code: 'a_first',
     dimensionId: 2,
@@ -99,7 +99,7 @@ const seededUnits = [
   },
 ];
 
-/** Відповідь `GET /api/v1/units`: перелік, порожньо або відмова. */
+/** Response of `GET /api/v1/units`: a list, empty, or a rejection. */
 type UnitsReply = { kind: 'list'; units: unknown[] } | { kind: 'fail' };
 
 function mockApi(reply: UnitsReply): void {
@@ -136,13 +136,13 @@ function mockApi(reply: UnitsReply): void {
             {
               status: 500,
               title: 'Unit catalogue is unavailable',
-              // ⚠ Код мусить бути з КАТАЛОГУ (`ErrorCodes.cs`), навіть у заглушці
-              // відмови: сторож `ClientErrorCodeTests.Клієнт_не_згадує_кодів_яких
-              // _немає_в_каталозі` читає ВЕСЬ `src/Ecr.Web/src` і продукт від тесту
-              // не відрізняє. Вигаданий `ECR-UOM-0500` червонив гейти `test` і
-              // `server` на спільній гілці — другий такий випадок за добу (перший
-              // був `ECR-SYS-0499`). Родини `UOM-05xx` немає взагалі: п'ятисоті
-              // коди каталогу — лише системні.
+              // ⚠ The code must be from the CATALOG (`ErrorCodes.cs`), even in a rejection
+              // stub: the guard `ClientErrorCodeTests.Client_does_not_mention_codes_that_
+              // _are_absent_from_catalog` reads ALL of `src/Ecr.Web/src` and cannot tell the product from the test.
+              // The invented `ECR-UOM-0500` turned the `test` and
+              // `server` gates red on the shared branch — the second such case in a day (the first
+              // was `ECR-SYS-0499`). There is no `UOM-05xx` family at all: the five-hundreds
+              // catalog codes are system-only.
               errorCode: 'ECR-SYS-0500',
               detail: 'Unit catalogue is unavailable',
               correlationId: 'c-42',
@@ -178,12 +178,12 @@ async function show(reply: UnitsReply): Promise<void> {
 }
 
 /**
- * Коди одиниць у тому порядку, у якому вони намальовані.
+ * Unit codes in the order in which they are drawn.
  *
- * ⚠ Читається ПЕРША клітинка кожного рядка тіла, а не текст усієї таблиці:
- * порядок — це саме послідовність рядків, і перевіряти його через
- * `textContent` таблиці означало б зелене твердження на будь-якій перестановці
- * колонок.
+ * ⚠ The FIRST cell of each body row is read, not the text of the whole table:
+ * order is precisely the sequence of rows, and checking it through
+ * the table's `textContent` would mean a green assertion on any permutation of
+ * columns.
  */
 function codes(table: HTMLElement): string[] {
   return within(table)
@@ -192,7 +192,7 @@ function codes(table: HTMLElement): string[] {
     .map((row) => (row.querySelector('td')?.textContent ?? '').trim());
 }
 
-/** Шапка колонки як елемент `<th>` — з нього читається `aria-sort`. */
+/** The column header as a `<th>` element — `aria-sort` is read from it. */
 function header(table: HTMLElement, label: string): HTMLElement {
   const cell = within(table).getByRole('button', { name: label }).closest('th');
 
@@ -212,14 +212,14 @@ describe('UnitsPage на DataTable: порядок при відкритті н�
     await within(table).findByText('a_nine');
 
     /*
-     * ⛔ Мутаційний доказ: приберіть `defaultSort` у `<DataTable>` — і перелік
-     * вийде в порядку відповіді сервера (`c_half, b_ten, a_nine, a_first`).
-     * Замініть кортеж `sortValue` колонки `dimensionCode` на самий лише
-     * `unit.code` — нагору поїде `a_first` із чужої розмірності.
+     * ⛔ Mutation proof: remove `defaultSort` in `<DataTable>` — and the list
+     * comes out in server response order (`c_half, b_ten, a_nine, a_first`).
+     * Replace the `sortValue` tuple of the `dimensionCode` column with just
+     * `unit.code` — `a_first` from another dimension jumps to the top.
      */
     expect(codes(table)).toEqual(['a_nine', 'b_ten', 'c_half', 'a_first']);
 
-    // Жодна колонка ще не відсортована користувачем: стрілок немає.
+    // No column is sorted by the user yet: no arrows.
     expect(header(table, 'Unit').getAttribute('aria-sort')).toBe('none');
   });
 
@@ -251,12 +251,12 @@ describe('UnitsPage на DataTable: порядок при відкритті н�
     await within(table).findByText('a_nine');
 
     /*
-     * ⛔ Мутаційні докази:
-     *  - поверніть `exact: true` без `render` — на екрані знову
-     *    `1000000000.000000000000000000` (макет `26-units.png`: «1000»);
-     *  - замініть `formatDecimal(x)` на стелю переліку
-     *    `formatDecimal(x, undefined, 3)` — `0.45359237` стане `0.454`, тобто
-     *    екран округлить саму відповідь, по яку сюди приходять (`e470777a`).
+     * ⛔ Mutation proofs:
+     *  - restore `exact: true` without `render` — the screen again shows
+     *    `1000000000.000000000000000000` (mockup `26-units.png`: "1000");
+     *  - replace `formatDecimal(x)` with the list ceiling
+     *    `formatDecimal(x, undefined, 3)` — `0.45359237` becomes `0.454`, i.e.
+     *    the screen would round the very response it is fetched for (`e470777a`).
      */
     expect(within(table).getByText('1,000,000,000')).toBeDefined();
     expect(within(table).getByText('0.45359237')).toBeDefined();
@@ -275,15 +275,15 @@ describe('UnitsPage на DataTable: сортування колонки — те
     fireEvent.click(within(table).getByRole('button', { name: 'Factor to base' }));
 
     /*
-     * ⛔ Мутаційний доказ: зніміть `num: true` з колонки `factorToBase` — і
-     * порядок стане текстовим: `c_half, b_ten, a_first, a_nine`, тобто «десять»
-     * опиниться між «пів» і «два». Літерали тут саме такі, щоб ця різниця була
-     * видимою: числовий і текстовий порядки цих чотирьох рядків не збігаються.
+     * ⛔ Mutation proof: remove `num: true` from the `factorToBase` column — and
+     * the order becomes textual: `c_half, b_ten, a_first, a_nine`, i.e. "ten"
+     * lands between "half" and "two". The literals here are such that this difference is
+     * visible: the numeric and text orders of these four rows do not match.
      */
     expect(codes(table)).toEqual(['c_half', 'a_first', 'a_nine', 'b_ten']);
     expect(header(table, 'Factor to base').getAttribute('aria-sort')).toBe('ascending');
 
-    // Другий клац — назад, від більшого до меншого.
+    // The second click — back, from larger to smaller.
     fireEvent.click(within(table).getByRole('button', { name: 'Factor to base' }));
 
     expect(codes(table)).toEqual(['b_ten', 'a_nine', 'a_first', 'c_half']);
@@ -300,7 +300,7 @@ describe('UnitsPage на DataTable: порожньо й відмова лиши�
       screen.getByText('Without units a formula cannot state what its numbers mean.'),
     ).toBeDefined();
 
-    // ⛔ Порожньо — це відсутність таблиці, а не таблиця з самою шапкою.
+    // ⛔ Empty means no table, not a table with only a header.
     expect(screen.queryByRole('table')).toBeNull();
   });
 
@@ -308,11 +308,11 @@ describe('UnitsPage на DataTable: порожньо й відмова лиши�
     await show({ kind: 'fail' });
 
     /*
-     * ⛔ Мутаційний доказ і головна причина, чому ця перевірка тут є: переїзд
-     * прибрав зовнішню `AsyncBoundary`, і правило «відмова ≠ порожньо» тепер
-     * тримає обгортка ВСЕРЕДИНІ таблиці. Приберіть проп `error` у `DataTable` —
-     * і на місці відмови з'явиться «No units registered», тобто екран скаже,
-     * що довідник порожній, хоча його просто не вдалося прочитати.
+     * ⛔ Mutation proof and the main reason this check is here: the move
+     * removed the outer `AsyncBoundary`, and the "rejection ≠ empty" rule is now
+     * held by the wrapper INSIDE the table. Remove the `error` prop in `DataTable` —
+     * and "No units registered" appears in place of the rejection, i.e. the screen will say
+     * the reference is empty, although it simply could not be read.
      */
     const alert = await screen.findByRole('alert');
 

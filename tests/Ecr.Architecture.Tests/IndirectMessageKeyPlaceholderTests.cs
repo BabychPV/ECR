@@ -27,6 +27,7 @@ namespace Ecr.Architecture.Tests;
 /// перевірити — їх стережуть прогони справжніх відмов крізь конвеєр
 /// (<c>MainPathLocalizedErrorTests</c>).
 /// </remarks>
+[Trait("Category", "LaneGuard")]
 public sealed partial class IndirectMessageKeyPlaceholderTests
 {
     [Fact]

@@ -9,12 +9,12 @@ import type { PolicyOffsets } from './policyPreviewDates';
 type Field = keyof PolicyDraft;
 
 /**
- * Три поля зсувів: людський підпис і ключ кольору тієї фази смуги, яку поле зсуває. Підписи — літералами в `t()`
- * (сторож `EndpointCoverageTests`), тому перелік будується під час рендера.
+ * Three offset fields: a human label and the colour key of the band phase that the field shifts. Labels are literals in `t()`
+ * (guard `EndpointCoverageTests`), so the list is built during render.
  *
- * ✎ project-window (етап 2): поля «Year grace» більше немає — скільки діб після кінця року приймаються пізні правки,
- * тепер задає вікно проєкту (налаштування проєкту → «Project window»). Число політики лишається в чернетці й іде в `PUT`
- * незмінним: сервер його досі вимагає.
+ * ✎ project-window (stage 2): the "Year grace" field is gone — how many days after the year end late edits are accepted
+ * is now set by the project window (project settings → "Project window"). The policy number stays in the draft and goes into `PUT`
+ * unchanged: the server still requires it.
  */
 function fields(): readonly { readonly field: Field; readonly label: string; readonly phase: Phase; readonly min?: number }[] {
   return [
@@ -25,8 +25,8 @@ function fields(): readonly { readonly field: Field; readonly label: string; rea
 }
 
 /**
- * ✎ policy-calendar: що станеться, якщо зберегти чернетку. Попередження ДО збереження — вимога власника: збереження одразу
- * перераховує стани місяців КОЖНОГО проєкту політики, а заблоковані місяці назад не відкриваються.
+ * ✎ policy-calendar: what will happen if the draft is saved. The warning BEFORE saving is an owner requirement: saving immediately
+ * recalculates the month states of EVERY project of the policy, and locked months are not reopened.
  */
 function SaveImpact({
   basis,
@@ -72,7 +72,7 @@ function SaveImpact({
       </Text>
       {projectLine}
       <Text size="xs">{t('periods.policyCalendar.impact.others')}</Text>
-      {/* ✎ F13 e1 (09.11): заблоковані місяці лишаються заблокованими — назад веде лише Reopen на вкладці Periods. */}
+      {/* ✎ F13 e1 (09.11): locked months stay locked — going back is only via Reopen on the Periods tab. */}
       <Text size="xs" data-policy-preview-locked-stay="">
         {t('periods.policyPreview.lockedStay')}
       </Text>
@@ -81,9 +81,9 @@ function SaveImpact({
 }
 
 /**
- * ✎ policy-calendar (12.12): редактор однієї політики — заголовок і легенда, три поля зсувів одним рядком, календар
- * доріжок і (для наявної політики зі зміненою чернеткою) попередження про наслідки збереження. Той самий редактор — і для
- * нової політики (поле коду — у `codeField`).
+ * ✎ policy-calendar (12.12): editor of one policy — heading and legend, three offset fields in one row, the lane
+ * calendar and (for an existing policy with a changed draft) a warning about the consequences of saving. The same editor serves a
+ * new policy (the code field is in `codeField`).
  */
 export function PolicyEditor({
   heading,
@@ -99,19 +99,19 @@ export function PolicyEditor({
   footer,
 }: {
   readonly heading: string;
-  /** Рядок під заголовком: «Used by …» або «показано на зразковому році». */
+  /** Line under the heading: "Used by …" or "shown on a sample year". */
   readonly note?: ReactNode;
   readonly codeField?: ReactNode;
   readonly draft: PolicyDraft;
-  /** Збережені зсуви; нова політика — `null` (попередження не показується: її ще ніхто не використовує). */
+  /** Stored offsets; a new policy — `null` (no warning is shown: nobody uses it yet). */
   readonly saved: PolicyOffsets | null;
   readonly onChange: (patch: Partial<PolicyDraft>) => void;
   readonly basis: CalendarBasis;
   readonly lanes: readonly LaneSpec[];
   readonly projectCode: string | undefined;
   /**
-   * ✎ project-window: чи редагована політика — політика САМОГО проєкту. Якщо її вживає лише правило шаблону, стани
-   * періодів проєкту збереження не рухає, і перелік «місяць: було → стане» не показується.
+   * ✎ project-window: whether the edited policy is the project's OWN policy. If it is used only by a template rule, saving does not move
+   * the project's period states, and the "month: was → will be" list is not shown.
    */
   readonly impactsProject?: boolean;
   readonly footer: ReactNode;

@@ -1,7 +1,7 @@
 /*
- * PeriodPicker за макетом (UI-13): docs/design/hybrid/index.html, `.period`,
- * `.period-state`, `.months`. Кольори — лише змінні теми Mantine
- * (світла й темна тема перемикаються самі).
+ * PeriodPicker per the mockup (UI-13): docs/design/hybrid/index.html, `.period`,
+ * `.period-state`, `.months`. Colors — only Mantine theme variables
+ * (light and dark themes switch by themselves).
  */
 .ecr-period-anchor {
   position: relative;
@@ -13,7 +13,7 @@
 .ecr-period {
   display: inline-flex;
   align-items: stretch;
-  /* Висота контролу — шкала `--ecr-ctl-height` (docs/design/ui-conventions.md); 30 px — `input-xs` без неї. */
+  /* Control height — the `--ecr-ctl-height` scale (docs/design/ui-conventions.md); 30 px — `input-xs` without it. */
   height: var(--ecr-ctl-height, 30px);
   border: 1px solid var(--ecr-border-strong);
   border-radius: var(--mantine-radius-sm);
@@ -21,7 +21,7 @@
 }
 
 .ecr-period > button {
-  /* CL-18 (B-3, WCAG 2.5.8): ціль >= 24x24 (була 18x26); вигляд стрілки той самий, центр у ширшій області. */
+  /* CL-18 (B-3, WCAG 2.5.8): target >= 24x24 (was 18x26); the arrow looks the same, centered in a wider area. */
   min-width: 24px;
   min-height: 24px;
   justify-content: center;
@@ -85,7 +85,7 @@
   top: calc(100% + 4px);
   left: 0;
   z-index: var(--mantine-z-index-popover);
-  /* ⛔ Ніколи ширше за вікно: зсув уліво робить `PeriodMonthGrid` (колізія з краєм). */
+  /* ⛔ Never wider than the window: the shift to the left is done by `PeriodMonthGrid` (collision with the edge). */
   width: min(18.75rem, calc(100vw - 16px));
   max-width: calc(100vw - 16px);
   box-sizing: border-box;
@@ -111,7 +111,7 @@
   padding: 4px;
 }
 
-/* Вузьке вікно: 2 стовпці, щоб назви місяців не обрізались (стрілки ↑/↓ рахують стовпці з розкладки). */
+/* Narrow window: 2 columns so month names are not truncated (↑/↓ arrows count columns from the layout). */
 @media (max-width: 360px) {
   .ecr-period-months {
     grid-template-columns: repeat(2, 1fr);
@@ -157,7 +157,7 @@
 }
 
 .ecr-period-calendar {
-  /* CL-18: ціль >= 24x24 (була 18x18). */
+  /* CL-18: target >= 24x24 (was 18x18). */
   min-width: 24px;
   min-height: 24px;
   justify-content: center;
@@ -177,10 +177,10 @@
 }
 
 /*
- * ⛔ Поле без власної рамки (`variant="unstyled"`), а Mantine гасить йому
- * `outline` на фокусі й показує фокус лише кольором рамки — тобто тут не
- * показував би нічого. Кільце — той самий `--ecr-focus`, що й у решти
- * елементів (`shared/theme/motion.css`); `e2e/keyboardPath.spec.ts` міряє саме його.
+ * ⛔ The field has no own frame (`variant="unstyled"`), and Mantine turns off its
+ * `outline` on focus and shows focus only by frame color — i.e. here it would
+ * show nothing. The ring is the same `--ecr-focus` as on all the other
+ * elements (`shared/theme/motion.css`); `e2e/keyboardPath.spec.ts` measures exactly it.
  */
 .ecr-period .ecr-period-field input:focus-visible {
   outline: 2px solid var(--ecr-focus);

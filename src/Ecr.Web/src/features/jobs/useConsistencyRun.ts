@@ -7,34 +7,34 @@ import { problemText } from '@/shared/ui/problemText';
 import { runConsistencyCheck } from './api';
 
 /**
- * Право, яке вимагає `POST /api/v1/consistency/run`
+ * The right required by `POST /api/v1/consistency/run`
  * (`RunConsistencyCheckHandler.Permission`).
  *
- * ⚠ Не `System.ViewHealth`, яким відкривається сам екран: журнал читає
- * більше людей, ніж може ставити повний обхід партицій у чергу.
+ * ⚠ Not `System.ViewHealth`, which opens the screen itself: the log is read by
+ * more people than may queue a full partition sweep.
  */
 export const RunConsistencyPermission = 'System.RunJob';
 
-/** Ключ переліку знахідок — те, що перечитується після успішного прогону. */
+/** Key of the findings list — what is re-read after a successful run. */
 export const ConsistencyIssuesKey = ['consistency-issues'] as const;
 
 /**
- * Код відмови «перевірка вже в черзі або виконується»
+ * Failure code "the check is already queued or running"
  * (`RunConsistencyCheckHandler.AlreadyRunningErrorCode` = `ErrorCodes.JobStateConflict`).
  */
 const AlreadyRunningCode = 'ECR-JOB-0409';
 
 /**
- * Задача, яку сервер назвав у відмові «перевірка вже йде»; `null` — це інша
- * відмова або задачу не названо.
+ * The task the server named in the "the check is already running" failure; `null` — this is another
+ * failure or the task is not named.
  *
- * ⛔ Гілкування — за КОДОМ, а не за статусом `409`: той самий статус дають і
- * інші конфлікти, і вони лишаються відмовами з `ErrorAlert`.
+ * ⛔ The branching is by CODE, not by the `409` status: the same status is given by
+ * other conflicts, and they remain failures with `ErrorAlert`.
  *
- * ⚠ `jobId` лежить плоско у верхньому рівні тіла: `ExceptionHandlingMiddleware`
- * копіює `Details` обробника в `problem.Extensions`, а `problemOf` кладе все
- * нестандартне в `extensions2`. `409` без `jobId` — лишається відмовою: стежити
- * нема за чим, а «виконується» без задачі було б неправдою про стан сервера.
+ * ⚠ `jobId` lies flat at the top level of the body: `ExceptionHandlingMiddleware`
+ * copies the handler's `Details` into `problem.Extensions`, and `problemOf` puts everything
+ * non-standard into `extensions2`. A `409` without `jobId` remains a failure: there is
+ * nothing to follow, and "running" without a task would be an untruth about the server state.
  */
 function runningJobOf(error: unknown): string | null {
   if (!(error instanceof EcrApiError) || problemText(error).code !== AlreadyRunningCode) return null;
@@ -44,45 +44,45 @@ function runningJobOf(error: unknown): string | null {
   return typeof jobId === 'string' && jobId.length > 0 ? jobId : null;
 }
 
-/** Стан ручного прогону перевірки узгодженості для екрана. */
+/** State of the manual consistency check run for the screen. */
 export interface ConsistencyRun {
-  /** Поставити перевірку в чергу з причиною. */
+  /** Queue the check with a reason. */
   start: (reason: string) => void;
 
-  /** Запит постановки ще в дорозі. */
+  /** The queueing request is still in flight. */
   isStarting: boolean;
 
-  /** Відмова ПОСТАНОВКИ (не задачі); `null` — відмови не було. */
+  /** Failure of QUEUEING (not of the task); `null` — there was no failure. */
   startError: unknown;
 
-  /** Підсумок стеження; `null` — у цьому сеансі екрана нічого не ставили. */
+  /** Tracking outcome; `null` — nothing was queued in this screen session. */
   outcome: PlainJobOutcome | null;
 
-  /** Текст сервера про збій задачі, якщо він є. */
+  /** Server text about the task failure, if there is one. */
   failure: string | null;
 
   /**
-   * Стежимо за задачею, яку поставив хтось інший або раніше: сервер відповів
-   * `409 ECR-JOB-0409` і назвав її `jobId`.
+   * We follow the task queued by someone else or earlier: the server answered
+   * `409 ECR-JOB-0409` and named its `jobId`.
    */
   joined: boolean;
 }
 
 /**
- * Прогін перевірки узгодженості «зараз» і стеження за ним.
+ * A consistency check run "now" and tracking of it.
  *
- * ⛔ Правило опитування і підсумку — спільні (`jobFollow.ts`), власного тут
- * немає. Так само немає власного таймера «здаємося»: після серверної правки
- * ретраї задачі сплять 30 → 60 → 120 с, і до `Failed` може минути ~210 с.
- * Клієнтська межа, коротша за цю, показала б «не вдалося» на задачі, яка ще
- * йде, — тобто неправду про стан сервера.
+ * ⛔ The polling and outcome rule are shared (`jobFollow.ts`), there is none of its own
+ * here. Likewise there is no own "we give up" timer: after a server fix
+ * the task retries sleep 30 → 60 → 120 s, and up to `Failed` ~210 s may pass.
+ * A client limit shorter than this would show "failed" on a task that is still
+ * running — i.e. an untruth about the server state.
  *
- * ⛔ «Стан прочитати не вдалося» (`GET /jobs/{id}` вимагає окремого права) —
- * це `unknown`, а не «виконується»: `retry: false` і `outcomeOf(…, isError)`.
+ * ⛔ "The state could not be read" (`GET /jobs/{id}` requires a separate right) is
+ * `unknown`, not "running": `retry: false` and `outcomeOf(…, isError)`.
  *
- * ⚠ Перелік знахідок перечитується ОДИН раз на задачу, на кінцевому
- * `Succeeded`, а не на відповіді `202`: у момент постановки перевірка ще нічого
- * не записала (той самий дефект, який пройшов `SnapshotsPage`).
+ * ⚠ The findings list is re-read ONCE per task, on the final
+ * `Succeeded`, not on the `202` response: at the moment of queueing the check has not yet written
+ * anything (the same defect that went through `SnapshotsPage`).
  */
 export function useConsistencyRun(): ConsistencyRun {
   const queryClient = useQueryClient();
@@ -95,9 +95,9 @@ export function useConsistencyRun(): ConsistencyRun {
       setJoined(false);
       setJobId(job.jobId);
     },
-    // ⚠ Перевірка вже йде — це не відмова, а та сама задача, яку людина й
-    // хотіла: стежимо за нею так само, як за власною (і так само перечитуємо
-    // перелік на її `Succeeded`).
+    // ⚠ The check is already running — this is not a failure but the same task the person
+    // wanted: we follow it the same way as our own (and likewise re-read
+    // the list on its `Succeeded`).
     onError: (error) => {
       const running = runningJobOf(error);
       if (running === null) return;
@@ -117,7 +117,7 @@ export function useConsistencyRun(): ConsistencyRun {
 
   const outcome = jobId === null ? null : outcomeOf(job.data?.state, job.isError);
 
-  // ⚠ `ref`, не стан: перечитати перелік рівно раз на задачу, а не на кожен рендер.
+  // ⚠ A `ref`, not state: re-read the list exactly once per task, not on every render.
   const reported = useRef<string | null>(null);
 
   useEffect(() => {

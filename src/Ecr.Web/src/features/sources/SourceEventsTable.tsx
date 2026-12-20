@@ -43,12 +43,12 @@ import {
 } from "./sourceEventsApi";
 import { documentHref, SourceEventsKeys } from "./sourceEventsData";
 
-/** Розмір сторінки таблиці подій: сервер приймає 1..500. */
+/** Event table page size: the server accepts 1..500. */
 export const EventsPageSize = 50;
 
 /**
- * `@mantine/dates` — за `import()`, як у `CollectionRunsPanel.tsx`: діапазон дат відкриває не кожен, а чанк
- * сторінки джерел рахується в бюджет (`D-132`).
+ * `@mantine/dates` is behind `import()`, as in `CollectionRunsPanel.tsx`: not everyone opens the date range, and the chunk
+ * counts toward the sources page budget (`D-132`).
  */
 const DateInput = lazy(async () => {
   const module = await import("@/shared/dates/DateInputWithStyles");
@@ -57,10 +57,10 @@ const DateInput = lazy(async () => {
 });
 
 /**
- * Межа доби в UTC: `from` — початок обраної доби, `to` — початок НАСТУПНОЇ (контракт `toUtc` — «раніше»).
+ * Day boundary in UTC: `from` is the start of the chosen day, `to` is the start of the NEXT one (the `toUtc` contract means "earlier").
  *
- * ⚠ Доби — UTC, а не пояс проєкту: пояс приходить лише з рядками, а фільтр треба зібрати до першого рядка.
- * Підпис поля каже це прямо («UTC»).
+ * ⚠ Days are UTC, not the project time zone: the zone arrives only with rows, and the filter must be built before the first row.
+ * The field label says so directly ("UTC").
  */
 export function dayBoundUtc(value: string, next: boolean): string {
   const [year, month, day] = value.split("-").map(Number);
@@ -71,11 +71,11 @@ export function dayBoundUtc(value: string, next: boolean): string {
 }
 
 /**
- * Момент у поясі проєкту (`timeZoneId` рядка), мовою інтерфейсу.
+ * A moment in the project time zone (the row's `timeZoneId`), in the interface language.
  *
- * ⚠ Сервер віддає і `startLocal` (зі зсувом), і `startUtc`; форматується UTC з `timeZone` проєкту — тоді
- * браузер у будь-якому поясі показує рівно час ділянки. Невідомий браузеру пояс — сирий локальний рядок сервера,
- * а не мовчки час браузера.
+ * ⚠ The server returns both `startLocal` (with offset) and `startUtc`; it is formatted as UTC with the project `timeZone`, so that
+ * a browser in any zone shows exactly the site's time. A zone unknown to the browser gets the server's raw local string,
+ * not silently the browser's time.
  */
 export function formatInZone(
   utc: string | null,
@@ -95,14 +95,14 @@ export function formatInZone(
   }
 }
 
-/** Той самий момент в UTC — для підказки. */
+/** The same moment in UTC, for the tooltip. */
 function formatUtc(utc: string | null): string {
   return utc === null
     ? ""
     : `${formatDateTime(utc, { dateStyle: "medium", timeStyle: "medium", timeZone: "UTC" })} UTC`;
 }
 
-/** `422 eventSyncNoMap`: у сутності немає активного мапінгу — підказка «створіть мапінг», а не лише відмова. */
+/** `422 eventSyncNoMap`: the entity has no active mapping: a "create a mapping" hint, not only a refusal. */
 function isNoMap(error: unknown): boolean {
   return (
     error instanceof EcrApiError &&
@@ -128,7 +128,7 @@ const NoFilters: Filters = {
   to: null,
 };
 
-/** Фільтри форми → рядок запиту сервера (без курсора). */
+/** Form filters → server query string (without the cursor). */
 export function eventsQuery(filters: Filters): SourceEventsQuery {
   return {
     ...(filters.mapId === null ? {} : { mapId: filters.mapId }),
@@ -146,12 +146,12 @@ function EventRow({ row }: { readonly row: SourceEventRow }): JSX.Element {
   return (
     <Table.Tr data-source-event-row={row.id}>
       <Table.Td>
-        {/* ⚠ UTC — у `title`, а не в `Tooltip`: Mantine `Tooltip` тут виносив спільний чанк у вхідний і зсував
-            бюджет `DocumentPage` (248.6 → 253.5 КБ, `D-132`). */}
+        {/* ⚠ UTC goes in `title`, not in `Tooltip`: Mantine `Tooltip` here pulled a shared chunk into the entry one and shifted
+            the `DocumentPage` budget (248.6 → 253.5 KB, `D-132`). */}
         <Text size="sm" data-event-start="">
           {formatInZone(row.startUtc, row.timeZoneId, row.startLocal)}
         </Text>
-        {/* UTC — видимим текстом (не лише `title`): доступний з клавіатури й сенсорних. */}
+        {/* UTC as visible text (not only `title`): reachable from keyboard and touch. */}
         <Text size="xs" c="dimmed" data-event-start-utc="">
           {formatUtc(row.startUtc)}
         </Text>
@@ -251,13 +251,13 @@ function EventRow({ row }: { readonly row: SourceEventRow }): JSX.Element {
 }
 
 /**
- * Таблиця подій сутності (`GET /sources/{id}/source-events`): час у поясі проєкту з UTC у підказці, назва й
- * первинний елемент, стан із поясненням, ключ рядка `EF-…`, документ і період посиланням, колонки, лишені за
- * людиною, і значення без відповідника. Фільтри — мапінг, стани, період, діапазон дат; далі — «Показати ще»
- * курсором, без повного перечитування.
+ * Entity event table (`GET /sources/{id}/source-events`): time in the project zone with UTC in the tooltip, name and
+ * primary element, state with explanation, row key `EF-…`, document and period as a link, columns left by
+ * the person, and values without a counterpart. Filters: mapping, states, period, date range; then "Show more"
+ * by cursor, without a full re-read.
  *
- * ⛔ «Отримати з PI зараз» — лише з `Integration.Manage`; без активного мапінгу сервер відмовляє
- * (`422 eventSyncNoMap`), і тут показується не лише відмова, а й дія «Створити мапінг».
+ * ⛔ "Fetch from PI now" only with `Integration.Manage`; without an active mapping the server refuses
+ * (`422 eventSyncNoMap`), and here not only the refusal is shown but also the "Create mapping" action.
  */
 export function SourceEventsTable({
   sourceEntityId,
@@ -288,9 +288,9 @@ export function SourceEventsTable({
   });
 
   /*
-   * ⚠ L9-20: `202` — задача лише в черзі, синк ще нічого не записав. Перелік
-   * перечитується ОДИН раз на задачу, на її `Succeeded` (той самий прийом, що
-   * `useConsistencyRun`), а не на відповіді постановки.
+   * ⚠ L9-20: `202` means the job is only queued, the sync has not written anything yet. The list
+   * is re-read ONCE per job, on its `Succeeded` (the same approach as
+   * `useConsistencyRun`), not on the enqueue response.
    */
   const [syncJobId, setSyncJobId] = useState<string | null>(null);
   const syncJob = useQuery({
@@ -311,7 +311,7 @@ export function SourceEventsTable({
   }, [syncJobId, syncOutcome, queryClient, sourceEntityId]);
 
   const sync = useMutation({
-    // ⚠ Відмову показує `ErrorAlert` у рендері — без `handled` сітка додала б тост (L9-01).
+    // ⚠ The refusal is shown by `ErrorAlert` in the render: without `handled` the grid would add a toast (L9-01).
     meta: { handled: true },
     mutationFn: () => syncSourceEvents(sourceEntityId),
     onSuccess: (accepted) => {
@@ -325,13 +325,13 @@ export function SourceEventsTable({
   });
 
   /*
-   * ⛔ D-464: прогін НЕ видалив зниклі з PI події, бо їх більше за ліміт «повної звірки» (`eventRemovalBlocked`
-   * завершеної задачі) — людині видно скільки і яка межа, а «Підтвердити видалення» ставить той самий синк із
-   * `confirmRemoval` (право те саме, слід — у журналі). Без підтвердження сервер не видаляє нічого.
+   * ⛔ D-464: the run did NOT delete events that disappeared from PI, because there are more than the "full reconciliation" limit (`eventRemovalBlocked`
+   * of the finished job): the person sees how many and what the limit is, and "Confirm removal" enqueues the same sync with
+   * `confirmRemoval` (the same right, the trace is in the log). Without confirmation the server deletes nothing.
    */
   const removalBlocked =
     syncOutcome === "succeeded" ? (syncJob.data?.eventRemovalBlocked ?? null) : null;
-  // ✎ Аудит 31.10 (G3): підтверджується рівно показане — мапінги й кандидати; без переліку (старий підсумок) — нічого.
+  // ✎ Audit 31.10 (G3): exactly what was shown is confirmed: mappings and candidates; without a list (an old summary), nothing.
   const shownBlocks = removalBlocked?.perMap ?? [];
   const [confirming, setConfirming] = useState(false);
   const confirmRemoval = useMutation({
@@ -348,7 +348,7 @@ export function SourceEventsTable({
     },
   });
 
-  // ⚠ «Отримати з PI зараз» на час запиту `loading` (= `disabled`) — фокус повертається на кнопку.
+  // ⚠ "Fetch from PI now" is `loading` (= `disabled`) for the request duration: focus returns to the button.
   const syncFocus = useFocusAfterBusy(sync.isPending);
 
   const rows = events.data?.pages.flatMap((page) => page.items) ?? [];
@@ -461,10 +461,10 @@ export function SourceEventsTable({
           <Text size="xs" fw={500}>
             {t("sourceEvents.filterStatus")}
           </Text>
-          {/* ⚠ Кнопки-перемикачі, а не `MultiSelect`: той виносить спільний чанк комбобоксів у вхідний чанк і
-              зсуває бюджет `DocumentPage` (248.6 → 253.5 КБ, `D-132`). */}
-          {/* ⚠ Кнопки нижчі за поле: коробка висотою поля ставить їх по центру
-              його лінії, а не на нижню межу (`FilterInline`). */}
+          {/* ⚠ Toggle buttons, not `MultiSelect`: that pulls the shared combobox chunk into the entry chunk and
+              shifts the `DocumentPage` budget (248.6 → 253.5 KB, `D-132`). */}
+          {/* ⚠ Buttons are shorter than the field: a box of the field's height centers them on
+              its line, not on the bottom edge (`FilterInline`). */}
           <FilterInline
             gap="xs"
             role="group"
@@ -538,11 +538,11 @@ export function SourceEventsTable({
         />
       )}
 
-      {/* ⛔ ФВ-14.25: перша сторінка в дорозі — завантаження, а не порожнє місце під фільтрами («подій немає»). */}
+      {/* ⛔ ФВ-14.25: the first page in flight is loading, not an empty space under the filters ("no events"). */}
       {events.isPending && <Loader size="sm" />}
 
       {total !== null && (
-        // ⚠ `role="status"`: після зміни фільтра читач чує нову кількість, а не мовчання.
+        // ⚠ `role="status"`: after a filter change the reader hears the new count, not silence.
         <Text size="xs" c="dimmed" role="status" data-source-events-total={total}>
           {t("sourceEvents.total", { count: formatNumber(total) })}
         </Text>

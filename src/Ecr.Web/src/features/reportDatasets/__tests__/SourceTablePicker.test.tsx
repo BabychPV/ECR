@@ -36,7 +36,7 @@ function renderPicker(value: SourcePick, onChange: (next: SourcePick) => void): 
 }
 
 describe('SourceTablePicker', () => {
-  // Знайдено на стенді: вибір «факт за дозволом» мовчки лишав «Table rows» — обробник знав лише дві форми.
+  // Found on the stand: choosing «fact by permit» silently left «Table rows» — the handler knew only two forms.
   it.each([
     ['Rows by month', 'MonthRows'],
     ['Fact by permit (a row per cell and permit)', 'PermitFact'],
@@ -51,7 +51,7 @@ describe('SourceTablePicker', () => {
     expect(onChange).toHaveBeenCalledWith({ ...EmptySourcePick, shape });
   });
 
-  // integ-calc-pi-3 AC-5: «Зовнішній розрахунок» замість таблиці шаблону обирає потік розрахунку.
+  // integ-calc-pi-3 AC-5: «External calculation» chooses a calculation flow instead of a template table.
   it('«External calculation» скидає вибір таблиці шаблону', async () => {
     const user = userEvent.setup();
     const onChange = vi.fn();
@@ -89,7 +89,7 @@ describe('SourceTablePicker', () => {
       shape: 'CalcSubject',
       calcSubjectCode: 'FLARE300',
     });
-    // ✎ integ-calc-pi-4: потік без `calcPermitType` (перелік ще не приїхав) — вибір не завершено, інакше набір створився б без шапки дозволу.
+    // ✎ integ-calc-pi-4: a flow without `calcPermitType` (the list has not arrived yet) — the choice is incomplete, otherwise the dataset would be created without the permit header.
     expect(pickMissing({ ...calc, calcSubjectCode: 'FLARE300' })).toEqual(['Calculation stream']);
     expect(pickMissing({ ...calc, calcSubjectCode: 'FLARE300', calcPermitType: null })).toEqual([]);
     expect(pickMissing(EmptySourcePick)).toEqual(['Template', 'Sheet', 'Table']);

@@ -241,19 +241,19 @@ public sealed class CalculationRowStatusStore(EcrDbContext db) : ICalculationRow
         public byte Reason { get; set; }
     }
 
-    /// <summary>Рядків в одному операторі вставки статусів (JSON-параметр, без межі 2 100 параметрів).</summary>
+    /// <summary>Rows in one status insert statement (a JSON parameter, without the 2 100 parameter limit).</summary>
     internal const int InsertChunkRows = 5_000;
 
     /// <summary>
-    /// ✎ CALC-ENGINE-PERF 18.12 (крок 2): статуси рядків — <c>INSERT … SELECT</c> з JSON-параметра, а не <c>SqlBulkCopy</c>.
+    /// ✎ CALC-ENGINE-PERF 18.12 (step 2): row statuses - <c>INSERT … SELECT</c> from a JSON parameter, not <c>SqlBulkCopy</c>.
     /// </summary>
     /// <remarks>
-    /// ⛔ <c>insert bulk</c> з <c>CheckConstraints</c> перевіряв <c>FK_CRowStatus_Run</c> злиттям зі сканом
-    /// <c>PK_CalculationRun</c>: під RCSI така перевірка бере S-блокування й на ЧУЖИХ рядках прогонів, а кожна транзакція
-    /// завершення тримає X на своєму рядку <c>calc.CalculationRun</c> (перемикання актуальності). Дві одночасні
-    /// транзакції завершення чекали одна одну — аудит 18.12, сценарій A3: 42 взаємоблокування на 250 прогонів, 60/60 графів
-    /// саме тут. Тепер прогін у вставці — один параметр, перевірка FK — пошук одного ключа (власного рядка, X якого тримає
-    /// ця ж транзакція), <c>LOOP JOIN</c> не дає оптимізатору вибрати скан навіть на великих пачках.
+    /// ⛔ <c>insert bulk</c> with <c>CheckConstraints</c> checked <c>FK_CRowStatus_Run</c> with a merge against a scan of
+    /// <c>PK_CalculationRun</c>: under RCSI such a check takes S locks on FOREIGN run rows too, while every completion transaction
+    /// holds X on its own <c>calc.CalculationRun</c> row (the currency switch). Two simultaneous
+    /// completion transactions waited for each other - audit 18.12, scenario A3: 42 deadlocks on 250 runs, 60/60 graphs
+    /// right here. Now the run in the insert is a single parameter, the FK check is a seek of one key (its own row, whose X is held by
+    /// this same transaction), and <c>LOOP JOIN</c> keeps the optimizer from choosing a scan even on large batches.
     /// </remarks>
     private async Task BulkInsertAsync(long runId, int periodKey, List<RowStatusInput> rows, CancellationToken ct)
     {
@@ -272,7 +272,7 @@ public sealed class CalculationRowStatusStore(EcrDbContext db) : ICalculationRow
         }
     }
 
-    /// <summary>Рядок статусу в JSON-параметрі вставки (короткі імена — менший параметр).</summary>
+    /// <summary>Status row in the JSON insert parameter (short names - a smaller parameter).</summary>
     private sealed record RowJson(
         [property: System.Text.Json.Serialization.JsonPropertyName("i")] long TableInstanceId,
         [property: System.Text.Json.Serialization.JsonPropertyName("k")] string RowKey,

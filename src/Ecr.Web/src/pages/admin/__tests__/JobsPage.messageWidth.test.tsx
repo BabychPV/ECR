@@ -6,12 +6,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { JobsPage } from '@/pages/admin/JobsPage';
 
 /**
- * `X-22`: при 1280 перелік задач був ширший за екран (живцем: таблиця 1114 px
- * у вікні 996), і «Started»/«Watch» стояли за правим краєм. Найширше —
- * повідомлення задачі (ключ експорту на 32 знаки без пробілів).
+ * `X-22`: at 1280 the job list was wider than the screen (live: table 1114 px
+ * in a 996 window), and «Started»/«Watch» stood past the right edge. The widest is
+ * the job message (an export key of 32 characters without spaces).
  *
- * ✎ UI-28: повідомлення — другим рядком назви задачі (макет `twoLine`), а
- * колонки дій немає зовсім.
+ * ✎ UI-28: the message is the second line of the job name (mockup `twoLine`), and
+ * there is no actions column at all.
  */
 
 const Key = '02df27c667a74410b463b142ae6bedbf';
@@ -24,7 +24,7 @@ describe('JobsPage: довге повідомлення не розсуває т
   it('повідомлення обрізається з повним текстом у title, кнопок дій у рядку немає', async () => {
     vi.stubGlobal(
       'fetch',
-      // S-2 (`D-496`): сторінка читає профіль `/api/v1/me` (право `System.RunJob`, власність задачі).
+      // S-2 (`D-496`): the page reads the `/api/v1/me` profile (right `System.RunJob`, job ownership).
       vi.fn(async (input: RequestInfo | URL) =>
         new Response(
           JSON.stringify(String(input).endsWith('/api/v1/me') ? { userId: 7, userName: 'tester', permissions: ['System.ViewHealth'], denies: [], grants: {}, isSimulation: false, language: 'uk', mustChangePassword: false } : [
@@ -47,11 +47,11 @@ describe('JobsPage: довге повідомлення не розсуває т
 
     const message = await screen.findByText(Key);
 
-    // ⛔ Мутація «повернути голий `job.message`» — ні обрізання, ні `title`.
+    // ⛔ Mutation «return the bare `job.message`» — neither truncation nor `title`.
     expect(message.classList.contains('ecr-ellipsis')).toBe(true);
     expect(message.getAttribute('title')).toBe(Key);
-    // ✎ UI-28: «Watch» і решта дій переїхали в шторку — у рядку лише кнопка
-    // назви задачі, яка шторку й відкриває.
+    // ✎ UI-28: «Watch» and other actions moved to the drawer — the row has only the
+    // job name button, which opens the drawer.
     const row = message.closest('tr') as HTMLElement;
     expect(Array.from(row.querySelectorAll('button')).map((node) => node.textContent)).toEqual([
       '⟦jobs.kind.excelExport⟧',

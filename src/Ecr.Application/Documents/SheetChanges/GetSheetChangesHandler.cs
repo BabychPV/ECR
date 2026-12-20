@@ -285,7 +285,7 @@ public sealed class GetSheetChangesHandler(
     private static NotFoundException NotFound(long documentId)
         => new(
             "ECR-DOC-0404",
-            $"Документ {documentId} не знайдено.",
+            $"Document {documentId} not found.",
             new Dictionary<string, object?>(StringComparer.Ordinal)
             {
                 ["messageKey"] = "err.ECR-DOC-0404.document",

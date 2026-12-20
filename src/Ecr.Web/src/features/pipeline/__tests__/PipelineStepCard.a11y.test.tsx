@@ -6,13 +6,13 @@ import { describe as describeViolations, findViolations } from '@/test/a11y';
 import { Shell, Themes } from '@/test/__tests__/a11yFixtures';
 
 /**
- * Кроки конвеєра (`ФВ-14.3`, область 9) — axe без блокуючих порушень в обох
- * темах (`ФВ-14.16`), зокрема підсвічений крок «звужує до нуля» і бейдж
- * кожного стану.
+ * Pipeline steps (`FR-14.3`, area 9) — axe without blocking violations in both
+ * themes (`FR-14.16`), including the highlighted "narrows to zero" step and the badge
+ * of each state.
  *
- * ⚠ Картки перевіряються окремо від сторінки: маршрут `/admin/pipeline` в
- * a11y-наборі сканується без обраної сутності, тобто без кроків, а вміст
- * кроків (розклад, мапінги) уже має власні a11y-тести.
+ * ⚠ The cards are checked separately from the page: the `/admin/pipeline` route in the
+ * a11y suite is scanned without a selected entity, i.e. without steps, and the content of
+ * the steps (schedule, mappings) already has its own a11y tests.
  */
 const States: readonly PipelineStepState[] = ['ok', 'zero', 'idle', 'warn', 'off', 'error'];
 
@@ -35,7 +35,7 @@ describe('Кроки конвеєра — axe без блокуючих пору
       </Shell>,
     );
 
-    // Підсвітка справді на екрані — інакше зелений axe нічого б не доводив.
+    // The highlight is really on screen — otherwise a green axe would prove nothing.
     expect(container.querySelectorAll('[data-narrowed="true"]')).toHaveLength(1);
 
     const violations = await findViolations(container);

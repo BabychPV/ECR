@@ -310,7 +310,7 @@ public static class DocumentVisibility
     public static NotFoundException DocumentNotFound(long documentId)
         => new(
             "ECR-DOC-0404",
-            $"Документ {documentId} не знайдено.",
+            $"Document {documentId} not found.",
             new Dictionary<string, object?>
             {
                 ["messageKey"] = "err.ECR-DOC-0404.document",
@@ -434,7 +434,7 @@ public static class DocumentVisibility
     public static NotFoundException NotFound(long documentId)
         => new(
             ErrorCodes.DocumentNotFound,
-            $"Документ {documentId} не знайдено.",
+            $"Document {documentId} not found.",
             new Dictionary<string, object?>(StringComparer.Ordinal)
             {
                 ["messageKey"] = "err.ECR-DOC-0404.document",

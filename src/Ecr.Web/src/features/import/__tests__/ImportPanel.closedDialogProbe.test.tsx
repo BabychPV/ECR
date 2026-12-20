@@ -7,15 +7,15 @@ import { holdWrites, renderKeepMounted } from '@/test/closedDialogProbe';
 import { gateReads, probeThreeWindows } from '@/test/stillOpenProbe';
 
 /**
- * B149, група «null-захист в обробнику»: «Apply» перегляду імпорту книги, що закрився (ще в DOM) або ще чекає
- * перечитування документа, не застосовує імпорт удруге.
+ * B149, group «null-guard in the handler»: «Apply» of the review of a workbook import that has closed (still in the DOM) or is still waiting for
+ * the document re-read does not apply the import a second time.
  *
- * Зонд (справжня панель, `keepMountedModalsTheme`, запис тримає тест, перечитування — ворота):
- * - вікно 1: `settled.run` — одна дія в польоті (`inFlight`), повтор нічого;
- * - вікно 2: після відповіді панель чекає `invalidateQueries(['document', …])`, діалог відкритий — `run`
- *   ще не відпустив `inFlight` (чекає завершення `mutateAsync` разом з `onSuccess`);
- * - вікно 3: тіло діалогу живе лише при `preview !== null` (з нього береться `previewToken`) — кнопка
- *   від'єднана. ЗАКРИТО, один `POST /api/v1/documents/1/import/apply`.
+ * Probe (real panel, `keepMountedModalsTheme`, the write is held by the test, the re-read is a gate):
+ * - window 1: `settled.run` — one action in flight (`inFlight`), a repeat does nothing;
+ * - window 2: after the response the panel waits for `invalidateQueries(['document', …])`, the dialog is open — `run`
+ *   has not released `inFlight` yet (waits for `mutateAsync` to finish together with `onSuccess`);
+ * - window 3: the dialog body lives only while `preview !== null` (`previewToken` is taken from it) — the button is
+ *   detached. CLOSED, one `POST /api/v1/documents/1/import/apply`.
  */
 
 function DocumentCard(): null {

@@ -24,6 +24,7 @@ namespace Ecr.Architecture.Tests;
 /// Мутаційний доказ (локально, виконано): додати у файл поза переліком (<c>Persistence/SheetCopyQueries.cs</c>) метод
 /// <c>db.ApprovalStates.Count()</c> — червоніє <see cref="Нове_місце_запиту_до_таблиць_копій_потребує_рішення_про_копію"/>.
 /// </remarks>
+[Trait("Category", "LaneGuard")]
 public sealed partial class SheetCopyQuerySitesTests
 {
     /// <summary>Переглянуті місця: що файл робить із копією.</summary>
@@ -204,6 +205,8 @@ public sealed partial class SheetCopyQuerySitesTests
             "перенос версії міняє TableDefId/SheetDefId на місці — SheetCopyId лишається; значення копій входять у «втрату» (Q4)",
         ["src/Ecr.Infrastructure/Persistence/DocumentVersionStore.cs"] =
             "перелік і порівняння зрізів — за Id зрізу/рядка; рядки копій мають власні Id",
+        ["src/Ecr.Infrastructure/Persistence/CalculationBindingStore.cs"] =
+            "template batch AC-3: кандидати перерахунку після публікації — DISTINCT (документ, період); копія чи оригінал не важить, перерахунок іде на весь документ за період",
         ["src/Ecr.Infrastructure/Persistence/SourceEmptyMonths.cs"] =
             "land-gas-silent-zero: копієвідомий — розрахункові рядки беруться за Id екземпляра (кожна копія — свій екземпляр), клітинки зіставляються за (TableDefId, SheetCopyId, RowKey), SheetCopyId іде в рядок проблеми; перевірено читанням запиту (рядки 168-233)",
     };

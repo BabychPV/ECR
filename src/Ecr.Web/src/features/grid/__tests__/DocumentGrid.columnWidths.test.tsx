@@ -9,18 +9,18 @@ import { resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
- * `ФВ-14.29`, `D-201`: ширини колонок — на КОРИСТУВАЧА і ВИЗНАЧЕННЯ таблиці.
+ * `FR-14.29`, `D-201`: column widths — per USER and table DEFINITION.
  *
- * ⛔ Ключ — `tableDefId`, а не `tableInstanceId`: екземпляр новий на кожен
- * документ × період, і ширини, прив'язані до нього, губилися б щомісяця.
- * Тому тест рендерить ДВА екземпляри (різні `tableInstanceId`) одного
- * визначення і вимагає однакових ширин.
+ * ⛔ The key is `tableDefId`, not `tableInstanceId`: an instance is new for every
+ * document × period, and widths bound to it would be lost every month.
+ * So the test renders TWO instances (different `tableInstanceId`) of one
+ * definition and requires identical widths.
  *
- * Мутаційні докази (перевірено вручну у власному worktree):
- * - `useColumnWidths(tableInstanceId)` замість `tableDefId` → червоні обидва
- *   тести (ширина 140 замість серверних 300);
- * - `onColumnResize` без виклику `saveColumnWidths` → червоний другий тест
- *   (ширина лишилась 300 замість 222, PUT немає).
+ * Mutation proofs (checked by hand in my own worktree):
+ * - `useColumnWidths(tableInstanceId)` instead of `tableDefId` → both
+ *   tests red (width 140 instead of the server's 300);
+ * - `onColumnResize` without calling `saveColumnWidths` → the second test red
+ *   (width stayed 300 instead of 222, no PUT).
  */
 
 vi.mock('@revolist/react-datagrid', () => ({
@@ -99,7 +99,7 @@ function mockServer(): void {
           return json({ key: 'x', value: body, updatedAt: '2026-09-28T00:00:00Z' });
         }
 
-        // Серверні ширини — під ключем ВИЗНАЧЕННЯ таблиці.
+        // Server widths — under the table DEFINITION key.
         return json([
           {
             key: `grid.columnWidths.${String(TableDefId)}`,
@@ -192,7 +192,7 @@ describe('ФВ-14.29: ширини колонок на користувача і
       within(screen.getByTestId('host-1')).getByRole('button', { name: 'simulate-resize' }),
     );
 
-    // Кеш і стан — одразу; сервер — лише після дебаунсу.
+    // Cache and state — immediately; the server — only after the debounce.
     expect(widthIn('host-1')).toBe('222');
     expect(puts).toEqual([]);
 
@@ -205,7 +205,7 @@ describe('ФВ-14.29: ширини колонок на користувача і
       },
     ]);
 
-    // Інший екземпляр того самого визначення бачить нові ширини з кешу запиту.
+    // Another instance of the same definition sees the new widths from the query cache.
     await vi.waitFor(() => {
       expect(widthIn('host-2')).toBe('222');
     });

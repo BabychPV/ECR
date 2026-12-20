@@ -11,17 +11,17 @@ import { NoLocalFlags } from '../cellState';
 import { DocumentGrid, gridColumns } from '../DocumentGrid';
 
 /**
- * `UI-08`: підключення рядка формули й рядка підсумків до сітки документа.
+ * `UI-08`: wiring the formula bar and the totals row to the document grid.
  *
- * ⛔ Чисті модулі (`gridTotals.ts`, `formulaBar.ts`) мають власні тести; тут
- * перевіряється рівно те, чого вони довести не можуть, — що сітка справді
- * ОТРИМУЄ закріплений рядок і що подія фокуса з тіньового дерева доходить до
- * рядка формули. Обидва з'єднання беззвучні: без них екран виглядає так само,
- * як і до цієї роботи.
+ * ⛔ The pure modules (`gridTotals.ts`, `formulaBar.ts`) have their own tests; here
+ * we verify exactly what they cannot prove - that the grid really
+ * RECEIVES the pinned row and that a focus event from the shadow tree reaches
+ * the formula bar. Both connections are silent: without them the screen looks the same
+ * as before this work.
  *
- * ⚠ RevoGrid підмінено — той самий прийом, що в `DocumentGrid.saveError.test.tsx`
- * (справжній веб-компонент у jsdom лише заважає). Заглушка ВІДДАЄ назад те, що
- * їй передали, і вміє підняти `focuscell` тим самим шляхом, що й
+ * ⚠ RevoGrid is replaced - the same technique as in `DocumentGrid.saveError.test.tsx`
+ * (the real web component only gets in the way in jsdom). The stub RETURNS what
+ * it was given, and can raise `focuscell` by the same path as
  * `revogr-overlay-selection`: `bubbles: true, composed: true`.
  */
 
@@ -39,7 +39,7 @@ vi.mock('@revolist/react-datagrid', () => ({
 
 let stub: HTMLElement | null = null;
 
-/** Підіймає `focuscell` так, як його шле `revogr-overlay-selection`. */
+/** Raises `focuscell` the way `revogr-overlay-selection` sends it. */
 function focusCell(columnIndex: number, rowIndex: number): void {
   stub?.dispatchEvent(
     new CustomEvent('focuscell', {
@@ -173,12 +173,12 @@ afterEach(() => {
 describe('DocumentGrid: рядок підсумків (UI-08)', () => {
   it('сітка отримує ЗАКРІПЛЕНИЙ знизу рядок із сумами колонок', async () => {
     /*
-     * ⛔ Мутаційний доказ: прибери `pinnedBottomSource` з `<RevoGrid>` — і
-     * тест падає `expected [] to have a length of 1`. Порахований підсумок,
-     * який нікуди не переданий, на екрані не видно взагалі.
+     * ⛔ Mutation proof: remove `pinnedBottomSource` from `<RevoGrid>` - and
+     * the test fails with `expected [] to have a length of 1`. A computed total
+     * that is passed nowhere is not visible on screen at all.
      *
-     * ⛔ І це саме ЗАКРІПЛЕНИЙ рядок, а не зайвий рядок у `source`: доданий у
-     * дані, він поїхав би у вставку, копіювання і `PATCH` як звичайний.
+     * ⛔ And it is a PINNED row, not an extra row in `source`: added to the
+     * data, it would go into paste, copy and `PATCH` like a regular one.
      */
     mockServer();
     show();
@@ -206,11 +206,11 @@ describe('DocumentGrid: рядок підсумків (UI-08)', () => {
 
   it('комірка підсумку — лише для читання, хоч документ і відкритий на запис', async () => {
     /*
-     * ⛔ `decide()` на невідомому рядку звичайної колонки чесно віддає
-     * «можна»: заборон у `cellPermissions` на нього немає. Без перевірки
-     * `isTotalsRow` RevoGrid відкрив би редактор на сумі, а `captureEdit`
-     * мовчки викинув би введене — правка, яка виглядає зробленою і нікуди не
-     * доїжджає.
+     * ⛔ `decide()` on an unknown row of a regular column honestly returns
+     * "allowed": there are no denials in `cellPermissions` for it. Without the
+     * `isTotalsRow` check RevoGrid would open an editor on a total, and `captureEdit`
+     * would silently discard the input - an edit that looks done and never
+     * arrives anywhere.
      */
     mockServer();
     show();
@@ -228,8 +228,8 @@ describe('DocumentGrid: рядок підсумків (UI-08)', () => {
 
     expect(readonly({ model: { __rowKey: TotalsRowKey } })).toBe(true);
 
-    // ⚠ Опудало: звичайний рядок тієї самої колонки лишається редагованим —
-    // інакше твердження вище доводило б лише те, що сітку замкнули цілком.
+    // ⚠ Control: a regular row of the same column stays editable -
+    // otherwise the assertion above would only prove that the grid was locked entirely.
     expect(readonly({ model: { __rowKey: 'r1' } })).toBe(false);
   });
 });
@@ -237,9 +237,9 @@ describe('DocumentGrid: рядок підсумків (UI-08)', () => {
 describe('DocumentGrid: рядок формули (UI-08)', () => {
   it('подія фокуса з тіньового дерева доходить до рядка формули', async () => {
     /*
-     * ⛔ Мутаційний доказ: прибери `trackFocusedCell` із `gridContainerRef` —
-     * і рядок формули назавжди лишається в стані «оберіть комірку», бо фокус
-     * у сховище не потрапляє ніколи.
+     * ⛔ Mutation proof: remove `trackFocusedCell` from `gridContainerRef` -
+     * and the formula bar stays forever in the "select a cell" state, because focus
+     * never reaches the store.
      */
     mockServer();
     show();
@@ -253,8 +253,8 @@ describe('DocumentGrid: рядок формули (UI-08)', () => {
 
     await waitFor(() => expect(bar().dataset['formulaBar']).toBe('cell'));
 
-    // ⚠ Індекс 0 — колонка підпису рядків (вона в цій таблиці є), тож
-    // індекс 1 має дати ПЕРШУ колонку зрізу з її одиницею.
+    // ⚠ Index 0 is the row label column (it exists in this table), so
+    // index 1 must give the FIRST slice column with its unit.
     expect(bar().textContent).toContain('Діоксид вуглецю');
     expect(bar().textContent).toContain('Викиди, т');
   });
@@ -272,8 +272,8 @@ describe('DocumentGrid: рядок формули (UI-08)', () => {
       expect(bar().querySelector('[data-formula-bar-calculated]')).not.toBeNull(),
     );
 
-    // ⚠ Вираз сервер зрізом не віддає (`formulaBar.ts`) — і рядок формули
-    // каже це словами, а не мовчить.
+    // ⚠ The server does not return the expression in the slice (`formulaBar.ts`) - and the formula bar
+    // says so in words rather than staying silent.
     expect(bar().querySelector('[data-formula-bar-no-expression]')).not.toBeNull();
   });
 
@@ -292,9 +292,9 @@ describe('DocumentGrid: рядок формули (UI-08)', () => {
       }),
     );
 
-    // ⛔ Клік по самому рядку підсумків не має підміняти адресу в рядку
-    // формули: нумерація закріпленої секції власна, і рядок 0 там — це
-    // підсумок, а не перший рядок таблиці.
+    // ⛔ A click on the totals row itself must not substitute the address in the formula
+    // bar: the pinned section has its own numbering, and row 0 there is the
+    // total, not the first table row.
     expect(bar().dataset['formulaBar']).toBe('empty');
   });
 });

@@ -77,7 +77,7 @@ public sealed class SaveTableDefHandler(
         var userId = currentUser.UserId
             ?? throw new AccessDeniedException(
                 ErrorCodes.Unauthorized,
-                "Сесія не містить користувача.",
+                "The session contains no user.",
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.anonymousWrite" });
 
         // ⛔ Той самий відстежуваний граф, що й у `SaveSheetDefHandler`: порожній
@@ -300,7 +300,7 @@ public sealed class SaveTableRowExclusionHandler(
         var userId = currentUser.UserId
             ?? throw new AccessDeniedException(
                 ErrorCodes.Unauthorized,
-                "Сесія не містить користувача.",
+                "The session contains no user.",
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.anonymousWrite" });
 
         var version = await store.GetWithStructureAsync(templateVersionId, ct).ConfigureAwait(false);
@@ -459,7 +459,7 @@ public sealed class DeleteTableDefHandler(
         var userId = currentUser.UserId
             ?? throw new AccessDeniedException(
                 ErrorCodes.Unauthorized,
-                "Сесія не містить користувача.",
+                "The session contains no user.",
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.anonymousWrite" });
 
         var version = await store.GetWithStructureAsync(templateVersionId, ct).ConfigureAwait(false);

@@ -4,17 +4,17 @@ import { loadCatalog } from '@/shared/i18n';
 import { publishProblemLines } from '../publishError';
 
 /**
- * F-15/B-12 (четвертий раунд UX): перелік проблем публікації доїжджає до
- * людини мовою інтерфейсу, пункт за пунктом, з підстановками.
+ * F-15/B-12 (fourth UX round): the list of publication problems reaches
+ * the person in the interface language, item by item, with substitutions.
  *
- * ⛔ Доти тост казав лише «The version failed pre-publication checks
- * ({count} problems)» — без числа й без жодної назви формули чи константи.
+ * ⛔ Until then the toast said only "The version failed pre-publication checks
+ * ({count} problems)" — without a number and without any formula or constant name.
  */
 
 const Strings: Record<string, string> = {
   'publish.problem.numberReturnsText': 'Formula {formula} is declared numeric but returns only text.',
   'publish.problem.libraryHasRules': 'Methodology {code} is a library but has {count} active rules.',
-  // HSE301 L — тексти дослівно із секції `-- HSE301:L` у 09-seed.sql.
+  // HSE301 L — texts verbatim from the `-- HSE301:L` section in 09-seed.sql.
   'publish.problem.formulaNotFound':
     'Formula {formula}: reference !{name} at position {position} does not match a formula of this version or of any imported methodology, so it would always give #REF.',
   'publish.problem.importCycle':
@@ -23,7 +23,7 @@ const Strings: Record<string, string> = {
     'Imported methodology {library} calculates in {libraryNumeric}/{libraryCalendar} mode, but this version uses {numeric}/{calendar}: its formulas would give different numbers here than in the library itself.',
   'publish.problem.rowScopeReferencesLibrarySubstance':
     'Formula {formula} is calculated once per row, but !{name} of imported methodology {library} has a value only for a substance. Make {formula} a per-substance formula or remove the reference.',
-  // RC5 — текст дослівно із секції `-- COLL:exprbudget` у 09-seed.sql.
+  // RC5 — text verbatim from the `-- COLL:exprbudget` section in 09-seed.sql.
   'publish.problem.formulaTooDeep':
     'Formula {formula} is too complex: nesting depth {depth}, allowed {max}. Split it into several calculated columns.',
 };
@@ -56,7 +56,7 @@ afterEach(() => {
 });
 
 describe('publishProblemLines', () => {
-  /** Мутація: повертати порожній перелік або `messageKey` без `t()` — червоне. */
+  /** Mutation: return an empty list or a `messageKey` without `t()` — red. */
   it('перекладає кожен відомий пункт із підстановками й пропускає невідомий', async () => {
     vi.stubGlobal(
       'fetch',
@@ -90,9 +90,9 @@ describe('publishProblemLines', () => {
   });
 
   /**
-   * HSE301 L: чотири нові пункти замикання бібліотечних формул доїжджають
-   * текстом із підстановками, а не зникають у «N problems».
-   * Мутація: прибрати ключ із `PublishProblemKeys` — його рядок червоний.
+   * HSE301 L: four new library-formula closure items reach
+   * the person as text with substitutions, rather than disappearing into "N problems".
+   * Mutation: remove the key from `PublishProblemKeys` — its row is red.
    */
   it.each([
     [
@@ -116,7 +116,7 @@ describe('publishProblemLines', () => {
       'Formula RowSum is calculated once per row, but !Mass of imported methodology LIB has a value only for a substance. Make RowSum a per-substance formula or remove the reference.',
     ],
     [
-      // RC5: глибина вище межі обчислення — пояснення, а не мовчазне #BUDGET.
+      // RC5: depth above the calculation limit — an explanation, not a silent #BUDGET.
       'publish.problem.formulaTooDeep',
       { formula: 'Deep', depth: '120', max: '96' },
       'Formula Deep is too complex: nesting depth 120, allowed 96. Split it into several calculated columns.',

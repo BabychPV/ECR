@@ -75,11 +75,11 @@ function workspace(rights: { view?: boolean; manage?: boolean }) {
 }
 
 /**
- * ✎ D-603 крок 8: вхід «Прив'язати до PI…» в конструкторі — видно лише з правом, якого просить API прив'язок:
- * перелік (`GET`) — `Integration.View`/`Manage`, дії — лише `Integration.Manage`.
+ * ✎ D-603 step 8: the «Bind to PI…» entry in the builder — visible only with the right the bindings API asks for:
+ * the list (`GET`) — `Integration.View`/`Manage`, actions — only `Integration.Manage`.
  *
- * Мутаційний доказ: `canManage={props.canManagePiBindings === true}` → `true` у `TableWorkspace` (або прибрати
- * `canManage &&` у панелі) валить «без Manage — лише перегляд».
+ * Mutation proof: `canManage={props.canManagePiBindings === true}` → `true` in `TableWorkspace` (or remove
+ * `canManage &&` in the panel) breaks «without Manage — view only».
  */
 describe('features/piBinding — права входу з конструктора таблиці', () => {
   beforeEach(() => {

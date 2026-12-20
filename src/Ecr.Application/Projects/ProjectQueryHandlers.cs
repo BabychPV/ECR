@@ -96,14 +96,14 @@ public sealed class ListProjectsHandler(
 
         var userId = currentUser.UserId
                      ?? throw new AccessDeniedException(
-                         "ECR-AUTH-0401", "Потрібна автентифікація.",
+                         "ECR-AUTH-0401", "Authentication required.",
                          new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.signInRequired" });
 
         var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
         if (!profile.HasInAnyProject(Permission) && !profile.HasInAnyProject(ReportPermission))
         {
             throw new AccessDeniedException(
-                "ECR-AUTH-0403", $"Потрібне право {Permission}.",
+                "ECR-AUTH-0403", $"Permission {Permission} required.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-AUTH-0403.permission",
@@ -118,7 +118,7 @@ public sealed class ListProjectsHandler(
         if (!page.IsValid)
         {
             throw new BusinessRuleException(
-                ErrorCodes.RequestInvalid, $"Розмір сторінки поза межами 1..{CursorRequest.MaxLimit}.",
+                ErrorCodes.RequestInvalid, $"Page size is outside 1..{CursorRequest.MaxLimit}.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-REQ-0422.pageSizeOutOfRange",
@@ -348,7 +348,7 @@ public sealed class UpdatePeriodPolicyHandler(
 
         var userId = currentUser.UserId
                      ?? throw new AccessDeniedException(
-                         "ECR-AUTH-0401", "Анонімний запит не може змінювати політику періодів.",
+                         "ECR-AUTH-0401", "An anonymous request cannot change the period policy.",
                          new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.anonymousWrite" });
 
         PeriodPolicyDto? result = null;
@@ -374,7 +374,7 @@ public sealed class UpdatePeriodPolicyHandler(
                 if (!PermissionCheck.IsGranted(profile, Permission))
                 {
                     throw new AccessDeniedException(
-                        "ECR-AUTH-0403", $"Потрібне право {Permission}.",
+                        "ECR-AUTH-0403", $"Permission {Permission} required.",
                         new Dictionary<string, object?>
                         {
                             ["messageKey"] = "err.ECR-AUTH-0403.permission",
@@ -647,14 +647,14 @@ public sealed class CreateProjectHandler(
             // обрано, це помилка ВВЕДЕННЯ форми створення проєкту, тобто той
             // самий код, що й решта структурних відмов шаблону.
             throw new BusinessRuleException(
-                ErrorCodes.TemplateInvalid, "Проєкт неможливо створити без версії шаблону.",
+                ErrorCodes.TemplateInvalid, "A project cannot be created without a template version.",
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-TMPL-0422.versionRequired" });
         }
 
         if (periodPolicyId <= 0)
         {
             throw new BusinessRuleException(
-                "ECR-PRD-0422", "Проєкт неможливо створити без політики періодів.",
+                "ECR-PRD-0422", "A project cannot be created without a period policy.",
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-PRD-0422.periodPolicyRequired" });
         }
 
@@ -841,7 +841,7 @@ public sealed class CreateProjectHandler(
         {
             var extra = await templateVersions.FindAsync(id, ct).ConfigureAwait(false)
                         ?? throw new NotFoundException(
-                            ErrorCodes.TemplateNotFound, $"Версії шаблону {id} не існує.",
+                            ErrorCodes.TemplateNotFound, $"Template version {id} does not exist.",
                             new Dictionary<string, object?>
                             {
                                 ["messageKey"] = "err.ECR-TMPL-0404.templateVersion",
@@ -851,7 +851,7 @@ public sealed class CreateProjectHandler(
             if (!seen.Add(extra.TemplateId))
             {
                 throw new BusinessRuleException(
-                    ErrorCodes.TemplateInvalid, $"Шаблон версії {id} уже обрано для цього проєкту.",
+                    ErrorCodes.TemplateInvalid, $"Template version {id} is already selected for this project.",
                     new Dictionary<string, object?>
                     {
                         ["messageKey"] = "err.ECR-TMPL-0422.duplicateTemplate",
@@ -986,7 +986,7 @@ public sealed class ActivateProjectHandler(
         if (profile.LevelFor(ResourceKind.Project, projectId) < GrantLevel.Manage)
         {
             throw new AccessDeniedException(
-                "ECR-AUTH-0403", $"Немає гранта Manage на проєкт {projectId}.",
+                "ECR-AUTH-0403", $"No Manage grant on project {projectId}.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-AUTH-0403.noProjectManageGrant",
@@ -1306,7 +1306,7 @@ public sealed class ArchiveProjectHandler(
         if (profile.LevelFor(ResourceKind.Project, projectId) < GrantLevel.Manage)
         {
             throw new AccessDeniedException(
-                "ECR-AUTH-0403", $"Немає гранта Manage на проєкт {projectId}.",
+                "ECR-AUTH-0403", $"No Manage grant on project {projectId}.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-AUTH-0403.noProjectManageGrant",
@@ -1319,7 +1319,7 @@ public sealed class ArchiveProjectHandler(
         if (!profile.SeesDocumentsOf(projectId))
         {
             throw new AccessDeniedException(
-                "ECR-AUTH-0403", $"Архівувати проєкт {projectId} може лише той, хто бачить усі його документи.",
+                "ECR-AUTH-0403", $"Only someone who sees all documents of project {projectId} can archive it.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-AUTH-0403.archiveNeedsViewAll",
@@ -1404,7 +1404,7 @@ public sealed class ChangeProjectTimeZoneHandler(
         if (profile.LevelFor(ResourceKind.Project, projectId) < GrantLevel.Manage)
         {
             throw new AccessDeniedException(
-                "ECR-AUTH-0403", $"Немає гранта Manage на проєкт {projectId}.",
+                "ECR-AUTH-0403", $"No Manage grant on project {projectId}.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-AUTH-0403.noProjectManageGrant",

@@ -1,28 +1,28 @@
 import type { TableSliceDto } from '@/api/types';
 
 /**
- * Чи вважати зріз таблиці порожнім (`ФВ-14.21`, `ФВ-14.22`).
+ * Whether to consider a table slice empty (`FR-14.21`, `FR-14.22`).
  *
- * ⛔ Умова тут РІЗНА для двох різних таблиць, і саме це було дефектом:
- * `DocumentGrid` рахував порожнечу одним `columns.length === 0` на всі види
- * таблиць одразу (директива №09 `W8` п.2, `S-13`). Фіксована таблиця без
- * жодного рядка при цьому малювалася як звичайна сітка — заголовки на місці,
- * вводити нема куди, і жодного слова про те, чому. Склад рядків такої
- * таблиці задає ШАБЛОН, тож «рядків немає» — це стан даних, а не проміжок
- * роботи, і показати його треба словами.
+ * ⛔ The condition is DIFFERENT for two different tables, and that was the defect:
+ * `DocumentGrid` counted emptiness with a single `columns.length === 0` for all table
+ * kinds at once (directive №09 `W8` item 2, `S-13`). A fixed table with
+ * no rows at all was thereby drawn as a regular grid - headers in place,
+ * nowhere to type, and not a word about why. The row set of such a
+ * table is defined by the TEMPLATE, so "no rows" is a data state, not an intermediate
+ * work stage, and it must be shown in words.
  *
- * ⚠ Для динамічної таблиці нуль рядків — НОРМА: саме з нього оператор і
- * починає, натиснувши «Додати рядок». Показати їй порожній стан означало б
- * сховати ту єдину кнопку, якою її наповнюють, — тобто зробити таблицю
- * назавжди порожньою через повідомлення про порожнечу.
+ * ⚠ For a dynamic table zero rows is NORMAL: it is exactly where the operator
+ * starts, by pressing "Add row". Showing it an empty state would mean
+ * hiding the one button that fills it - i.e. making the table
+ * permanently empty through an emptiness message.
  *
- * ⚠ Питання «чи додає рядки оператор» — відповідь ДОМЕНУ (`allowsDynamicRows`
- * приходить із сервера), а не `RowMode`, складений на клієнті: друге
- * визначення того самого правила вже одного разу розійшлося саме з собою
- * всередині сервера (`A7-41`).
+ * ⚠ The question "does the operator add rows" is the DOMAIN's answer (`allowsDynamicRows`
+ * comes from the server), not a client-composed `RowMode`: a second
+ * definition of the same rule has already once diverged from itself
+ * inside the server (`A7-41`).
  *
- * @param slice Завантажений зріз.
- * @param allowsDynamicRows Чи додає рядки оператор.
+ * @param slice Loaded slice.
+ * @param allowsDynamicRows Whether the operator adds rows.
  */
 export function isSliceEmpty(slice: TableSliceDto, allowsDynamicRows: boolean): boolean {
   if (slice.columns.length === 0) {
@@ -33,11 +33,11 @@ export function isSliceEmpty(slice: TableSliceDto, allowsDynamicRows: boolean): 
 }
 
 /**
- * Чи порожнеча зрізу спричинена саме відсутністю колонок.
+ * Whether the slice emptiness is caused precisely by missing columns.
  *
- * ⚠ Від цього залежить ТЕКСТ порожнього стану: «немає колонок» і «немає
- * рядків» лікуються по-різному, і однаковий напис на обидва випадки відсилав
- * би адміністратора шукати не те.
+ * ⚠ The TEXT of the empty state depends on this: "no columns" and "no
+ * rows" are cured differently, and the same message for both would send
+ * the administrator looking for the wrong thing.
  */
 export function isMissingColumns(slice: TableSliceDto | undefined): boolean {
   return slice === undefined || slice.columns.length === 0;

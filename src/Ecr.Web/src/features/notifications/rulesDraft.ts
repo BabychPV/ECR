@@ -1,21 +1,21 @@
 import type { NotificationRule } from '@/features/notifications/api';
 
 /**
- * Чернетка матриці правил сповіщень (`RulesMatrixPanel`) і її порівняння з
- * точкою відліку (аудит U14a).
+ * Draft of the notification rule matrix (`RulesMatrixPanel`) and its comparison with
+ * the baseline (audit U14a).
  *
- * ⚠ Окремий модуль, а не функції всередині панелі: «що вважається зміною» —
- * рішення, яке панель, тест і реєстрація в `UnsavedGuard` мусять читати
- * однаково, і перевіряти його простіше без рендера.
+ * ⚠ A separate module, not functions inside the panel: "what counts as a change" is a
+ * decision that the panel, the test and the `UnsavedGuard` registration must read
+ * identically, and it is simpler to verify without rendering.
  */
 
-/** Подія, про яку сповіщають. */
+/** The event being notified about. */
 export type EventKind = NotificationRule['eventKind'];
 
-/** Межа серйозності правила. */
+/** The severity threshold of a rule. */
 export type Severity = NotificationRule['minSeverity'];
 
-/** Клітинка чернетки: чи діє правило і з якою межею. */
+/** A draft cell: whether the rule is active and with which threshold. */
 export interface Cell {
   readonly isEnabled: boolean;
   readonly minSeverity: Severity;
@@ -23,12 +23,12 @@ export interface Cell {
 
 export type Draft = ReadonlyMap<string, Cell>;
 
-/** Адреса клітинки в чернетці. */
+/** The address of a cell in the draft. */
 export function cellKey(eventKind: EventKind, channelId: number): string {
   return `${eventKind}:${String(channelId)}`;
 }
 
-/** Чернетка з відповіді сервера. */
+/** A draft from the server response. */
 export function draftOf(rules: readonly NotificationRule[]): Draft {
   return new Map(
     rules.map((rule) => [
@@ -39,19 +39,19 @@ export function draftOf(rules: readonly NotificationRule[]): Draft {
 }
 
 /**
- * Що клітинка РЕАЛЬНО означає для сервера: межа, якщо правило діє, інакше
- * «вимкнено».
+ * What a cell REALLY means to the server: the threshold, if the rule is active, otherwise
+ * "disabled".
  *
- * ⛔ Межа вимкненої клітинки в тіло `PUT` не потрапляє (див.
- * `RulesMatrixPanel.enabledRules`), тож і зміною вона не є: зняти прапорець,
- * змінити межу нікуди й поставити прапорець назад — це повернення до вихідного
- * стану, а не правка, про яку треба питати при виході.
+ * ⛔ The threshold of a disabled cell does not get into the `PUT` body (see
+ * `RulesMatrixPanel.enabledRules`), so it is not a change either: unticking the checkbox,
+ * changing the threshold to nowhere and ticking the checkbox back is a return to the
+ * original state, not an edit that needs a prompt on leaving.
  */
 function meaning(cell: Cell | undefined): string {
   return cell?.isEnabled === true ? cell.minSeverity : 'off';
 }
 
-/** Скільки клітинок чернетки означають не те саме, що в точці відліку. */
+/** How many draft cells mean something different from the baseline. */
 export function changedCells(seed: Draft, draft: Draft): number {
   const keys = new Set([...seed.keys(), ...draft.keys()]);
   let changed = 0;

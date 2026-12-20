@@ -6,14 +6,14 @@ import { t } from '@/shared/i18n';
 import { NoApprovalChip } from './NoApprovalChip';
 import { SheetFillSummary } from './SheetFillSummary';
 
-/** Аркуш документа для смужки станів. */
+/** Document sheet for the state strip. */
 export interface ProgressSheet {
   readonly code: string;
   readonly name: string;
   readonly state: string;
 }
 
-/** Зауваження останньої перевірки; `null` — документ ще не перевіряли або прочитати не вдалося. */
+/** Remarks of the last check; `null` — the document was not checked yet or reading failed. */
 export interface ProgressIssues {
   readonly errors: number;
   readonly total: number;
@@ -25,35 +25,35 @@ interface DocumentProgressProps {
   readonly sheets: readonly ProgressSheet[];
   readonly activeCode: string;
   readonly issues: ProgressIssues | null;
-  /** Перейти до панелі зауважень. */
+  /** Go to the remarks panel. */
   readonly onShowIssues: () => void;
   /**
-   * ✎ B143 (B75): версія шаблону «без подання й затвердження» (`DocumentSummary.workflowMode = 'None'`) —
-   * замість стану аркуша показується позначка «No approval».
+   * ✎ B143 (B75): a template version «without submission and approval» (`DocumentSummary.workflowMode = 'None'`) —
+   * instead of the sheet state the «No approval» mark is shown.
    */
   readonly workflowOff?: boolean;
   /**
-   * ✎ b14 documents-board-yearly (людина 25.11: «Sheet: Draft» без місяця — незрозуміло, чий це стан): ЧИЙ стан у чипі —
-   * «September 2026», «September 2026 · Reopened for this document» або «Year 2026» для документа «рік».
+   * ✎ b14 documents-board-yearly (human 25.11: «Sheet: Draft» without a month — unclear whose state it is): WHOSE state is in the chip —
+   * «September 2026», «September 2026 · Reopened for this document» or «Year 2026» for a «year» document.
    */
   readonly stateScope?: string | undefined;
-  /** ✎ doc-head-a2 (макет A″): стан аркуша вже каже чип шапки (`MonthHead`) — «This sheet: …» тут не показувати. */
+  /** ✎ doc-head-a2 (mockup A″): the sheet state is already said by the header chip (`MonthHead`) — do not show «This sheet: …» here. */
   readonly hideState?: boolean | undefined;
-  /** ✎ b14: стан, який показати замість стану вкладки (документ «рік» — зведений за розпочаті місяці). */
+  /** ✎ b14: the state to show instead of the tab state (a «year» document — aggregated over started months). */
   readonly stateOverride?: string | undefined;
 }
 
 /**
- * Прогрес документа одним рядком (UI-15; макет `docs/design/hybrid/screen-document.js`:
- * `renderState` — чип «Sheet: Draft», `E.SegmentBar` аркушів, `renderProgress` —
+ * Document progress in one row (UI-15; mockup `docs/design/hybrid/screen-document.js`:
+ * `renderState` — the «Sheet: Draft» chip, `E.SegmentBar` of sheets, `renderProgress` —
  * «68 of 91 tables filled · 7 issues»).
  *
- * ⛔ Число зауважень — лише коли перевірку запускали й її прочитано
- * (`issues === null` → нічого, не «0»): «не знаємо» і «порушень немає» —
- * різні відповіді (`A7-28`, `summarize().hasErrors === null`).
+ * ⛔ The number of remarks — only when the check was run and read
+ * (`issues === null` → nothing, not «0»): «we do not know» and «no violations» are
+ * different answers (`A7-28`, `summarize().hasErrors === null`).
  *
- * ⚠ Колір — лише у проблеми (KIT §1 п.3): посилання червоне, коли є помилки,
- * жовте — лише попередження; «No issues» — нейтральне.
+ * ⚠ Colour — only for problems (KIT §1 item 3): the link is red when there are errors,
+ * yellow — only warnings; «No issues» — neutral.
  */
 export function DocumentProgress({
   documentId,
@@ -91,9 +91,9 @@ export function DocumentProgress({
         </Group>
       )}
 
-      {/* TODO(UI-15): `SegmentBar` аркушів — зі `shared/ui/SegmentBar` лінії групи 3
-          (UI-19), щойно її коміт буде в `dev/integration`; власної копії тут не
-          робимо (один компонент на дві лінії). */}
+      {/* TODO(UI-15): `SegmentBar` of sheets — from `shared/ui/SegmentBar` of the group 3 line
+          (UI-19), as soon as its commit is in `dev/integration`; we do not make our own copy here
+          (one component for two lines). */}
 
       <SheetFillSummary documentId={documentId} periodKey={periodKey} />
 

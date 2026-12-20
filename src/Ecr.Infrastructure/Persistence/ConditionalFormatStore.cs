@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Persistence;
 
-/// <summary>Реалізація <see cref="IConditionalFormatStore"/> над <see cref="EcrDbContext"/>.</summary>
+/// <summary>Implementation of <see cref="IConditionalFormatStore"/> over <see cref="EcrDbContext"/>.</summary>
 public sealed class ConditionalFormatStore(EcrDbContext db) : IConditionalFormatStore
 {
     /// <inheritdoc />
@@ -22,8 +22,8 @@ public sealed class ConditionalFormatStore(EcrDbContext db) : IConditionalFormat
     public async Task ReplaceAsync(
         int templateVersionId, IReadOnlyList<ConditionalFormatRule> rules, CancellationToken ct)
     {
-        // Один SaveChanges: EF впорядковує DELETE перед INSERT, тож UQ_CondFmt_Order
-        // не заважає заміні (доводить ConditionalFormatStoreTests).
+        // One SaveChanges: EF orders DELETE before INSERT, so UQ_CondFmt_Order
+        // does not interfere with the replacement (proved by ConditionalFormatStoreTests).
         var existing = await db.ConditionalFormatRules
             .Where(r => r.TemplateVersionId == templateVersionId)
             .ToListAsync(ct)

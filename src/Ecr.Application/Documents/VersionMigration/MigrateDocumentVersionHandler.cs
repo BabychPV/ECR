@@ -1475,7 +1475,7 @@ public sealed class MigrateDocumentVersionHandler(
     {
         if (target.Status != TemplateVersionStatus.Published)
         {
-            throw RangeError("err.ECR-SCHM-0422.migrateTargetNotPublished", $"Цільова версія {target.Id} не опублікована.");
+            throw RangeError("err.ECR-SCHM-0422.migrateTargetNotPublished", $"Target version {target.Id} is not published.");
         }
 
         var periodKeys = await store.ListPeriodKeysAsync(projectId, ct).ConfigureAwait(false);
@@ -1500,12 +1500,12 @@ public sealed class MigrateDocumentVersionHandler(
 
         if (FromPeriodKey is not { } requested)
         {
-            throw RangeError("err.ECR-SCHM-0422.migrateFromMonthRequired", "Для переносу «з місяця» потрібен fromPeriodKey.");
+            throw RangeError("err.ECR-SCHM-0422.migrateFromMonthRequired", "A 'from month' migration needs fromPeriodKey.");
         }
 
         if (periodKeys.Count == 0 || !periodKeys.Contains(requested))
         {
-            throw RangeError("err.ECR-SCHM-0422.migrateFromMonthInvalid", $"Період {requested} не належить проєкту {projectId}.", ("periodKey", requested));
+            throw RangeError("err.ECR-SCHM-0422.migrateFromMonthInvalid", $"Period {requested} does not belong to project {projectId}.", ("periodKey", requested));
         }
 
         var hasMonths = from.Sheets.Concat(to.Sheets).SelectMany(s => s.Tables)

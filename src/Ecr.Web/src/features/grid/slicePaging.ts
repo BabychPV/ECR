@@ -2,9 +2,9 @@ import type { TableSliceDto } from '@/api/types';
 import { fetchTableSlice, fetchTableSlicePage, PageRows, type TableSliceHead } from './sliceFetch';
 
 /**
- * ✎ perf-open (all1217): решта зрізу великої таблиці (від `PagedFromRows` рядків) — сторінками по `PageRows` ПОСЛІДОВНО
- * за курсором сервера (`nextCursor`), склеєними в той самий `TableSliceDto`, що й `fetchTableSlice`; не зійшлися — зріз
- * цілком одним запитом. ✎ bundle (all1217): окремий модуль — його вантажить `fetchTableSliceRest` через `import()`.
+ * ✎ perf-open (all1217): the rest of a large table's slice (from `PagedFromRows` rows) — in pages of `PageRows` SEQUENTIALLY
+ * by the server cursor (`nextCursor`), stitched into the same `TableSliceDto` as `fetchTableSlice`; if they do not match — the slice
+ * as a whole in one request. ✎ bundle (all1217): a separate module — loaded by `fetchTableSliceRest` via `import()`.
  */
 export async function readRestPages(
   documentId: number,
@@ -14,7 +14,7 @@ export async function readRestPages(
   const pages: TableSliceHead[] = [first];
   let read = first.slice.rows.length;
   let cursor: string | null | undefined = first.nextCursor;
-  // Межа кроків — від кількості рядків: курсор, що не закінчується, не крутить запити без кінця.
+  // The step limit depends on the row count: a cursor that never ends does not spin requests endlessly.
   const maxPages = Math.ceil(first.totalRows / PageRows) + 2;
   while (cursor != null && pages.length <= maxPages) {
     const page = await fetchTableSlicePage(documentId, tableInstanceId, PageRows, cursor);
@@ -30,12 +30,12 @@ export async function readRestPages(
 type StyleAccess = NonNullable<TableSliceDto['styleAccess']>;
 
 /**
- * ✎ perf-open (all1217): сторінки зрізу (у порядку зсуву) → той самий `TableSliceDto`, що й зріз цілком; `null`, якщо
- * сторінки не узгоджені (різна кількість рядків усього, рядок двічі чи не всі рядки, інший склад колонок).
+ * ✎ perf-open (all1217): slice pages (in offset order) → the same `TableSliceDto` as the whole slice; `null` if the
+ * pages are inconsistent (different total row count, a row twice or not all rows, a different column set).
  *
- * Покоміркові мапи (`"{rowKey}:{code}"`) — об'єднання; рядки й `outOfWindowCells` — підряд; опис таблиці — з першої.
- * `styleAccess` — зведення сторінки (рядок/колонка «заборонені цілком» лише В МЕЖАХ сторінки), тож воно склеюється за
- * значенням, а не полями: комірка заборонена ⇔ заборонена на своїй сторінці (`styleAllowed` у `userCellStyle.ts`).
+ * Per-cell maps (`"{rowKey}:{code}"`) — merged; rows and `outOfWindowCells` — concatenated; the table description — from the first.
+ * `styleAccess` is a page summary (a row/column "denied entirely" only WITHIN the page), so it is stitched by
+ * value, not by fields: a cell is denied ⇔ denied on its own page (`styleAllowed` in `userCellStyle.ts`).
  */
 export function mergeSlicePages(pages: readonly TableSliceHead[]): TableSliceDto | null {
   const [head] = pages;
@@ -92,7 +92,7 @@ export function mergeSlicePages(pages: readonly TableSliceHead[]): TableSliceDto
   } as TableSliceDto;
 }
 
-/** Зведення права фарбування сторінок → одне, з тим самим значенням «комірка заборонена» для кожної комірки. */
+/** Combining the pages' painting-permission summaries into one, with the same "cell denied" value for each cell. */
 function mergeStyleAccess(slices: readonly TableSliceDto[]): StyleAccess | null | undefined {
   const [first] = slices;
   if (first === undefined) return null;
@@ -101,14 +101,14 @@ function mergeStyleAccess(slices: readonly TableSliceDto[]): StyleAccess | null 
   const pageCodes = (slice: TableSliceDto) => slice.columns.map((column) => column.code);
   const allowedPages = slices.filter((slice) => slice.styleAccess?.canStyle === true);
   if (allowedPages.length === 0) {
-    // Фарбувати не можна ніде: причина сторінки з найбільшою кількістю рядків (сервер бере найчастішу по комірках).
+    // Painting is not allowed anywhere: the reason of the page with the most rows (the server takes the most frequent per cell).
     const widest = slices.reduce((best, slice) => (slice.rows.length > best.rows.length ? slice : best), first);
     return widest.styleAccess ?? null;
   }
 
   const deniedRows = new Set<string>();
   const cells: Record<string, string> = {};
-  // Колонка заборонена цілком у таблиці ⇔ у кожній сторінці (сторінка без права — заборонена вся).
+  // A column is denied entirely in the table ⇔ in every page (a page without the permission is denied entirely).
   const everywhere = new Set(pageCodes(first));
   for (const slice of slices) {
     const access = slice.styleAccess;
@@ -128,7 +128,7 @@ function mergeStyleAccess(slices: readonly TableSliceDto[]): StyleAccess | null 
     truncated ||= access.truncated;
     for (const key of access.styleDeniedRowKeys) deniedRows.add(key);
     Object.assign(cells, access.styleDeniedCells);
-    // Колонка, заборонена лише на цій сторінці, — покомірково для рядків сторінки (решта сторінок її дозволяє).
+    // A column denied only on this page — per cell for the page's rows (the other pages allow it).
     for (const code of access.styleDeniedColumnCodes) {
       if (everywhere.has(code)) continue;
       for (const row of slice.rows) {

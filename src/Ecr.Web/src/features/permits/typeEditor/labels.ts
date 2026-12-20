@@ -3,11 +3,11 @@ import type { PermitTypeColumn, PermitTypeTable } from '../api/types';
 import { ListScopes } from './draftModel';
 
 /*
- * Підписи редактора типу (Permits, PM-08b). Назви в контракті — `{ en, ru, kz }`, не `LocalizedText`
- * каталогу, тож `localized()` тут не годиться.
+ * Type editor labels (Permits, PM-08b). Names in the contract are `{ en, ru, kz }`, not the catalog `LocalizedText`,
+ * so `localized()` does not fit here.
  */
 
-/** Текст мовою користувача → мовою за замовчуванням → першим наявним → порожньо. */
+/** Text in the user language → in the default language → the first available → empty. */
 export function textOf(text: Readonly<Record<string, string>> | null | undefined, lang: string = language()): string {
   if (text === null || text === undefined) return '';
   const exact = text[lang];
@@ -17,7 +17,7 @@ export function textOf(text: Readonly<Record<string, string>> | null | undefined
   return Object.values(text).find((value) => value.trim() !== '') ?? '';
 }
 
-/** Другий підпис під заголовком: інша мова, ніж основний (мокап: російська назва під англійською). */
+/** Second label under the header: a language other than the main one (mockup: the Russian name under the English). */
 export function secondaryTextOf(text: Readonly<Record<string, string>>, primary: string): string {
   const order = ['ru', 'en', 'kz'];
   for (const lang of order) {
@@ -27,7 +27,7 @@ export function secondaryTextOf(text: Readonly<Record<string, string>>, primary:
   return '';
 }
 
-/** Підпис типу даних стовпця для таблиці: «Link → Substances», «Choice», «Number». */
+/** Column data type label for the table: "Link → Substances", "Choice", "Number". */
 export function columnTypeLabel(column: PermitTypeColumn, tables: readonly PermitTypeTable[]): string {
   if (column.dataType === 'Lookup') {
     switch (column.listScope) {
@@ -46,7 +46,7 @@ export function columnTypeLabel(column: PermitTypeColumn, tables: readonly Permi
   return dataTypeLabel(column.dataType);
 }
 
-/** Підпис типу даних без області списку. Невідомий тип показується як є. */
+/** Data type label without the list scope. An unknown type is shown as is. */
 export function dataTypeLabel(dataType: string): string {
   switch (dataType) {
     case 'String':
@@ -66,12 +66,12 @@ export function dataTypeLabel(dataType: string): string {
   }
 }
 
-/** Код реєстру таблиці — як його складає сервер (`PRM_<тип>_<таблиця>`). */
+/** Registry code of the table — as the server composes it (`PRM_<type>_<table>`). */
 export function tableRegistryCode(typeCode: string, tableCode: string): string {
   return `PRM_${typeCode}_${tableCode}`;
 }
 
-/** Код реєстру шапки типу. */
+/** Registry code of the type header. */
 export function headerRegistryCode(typeCode: string): string {
   return `PRM_${typeCode}`;
 }

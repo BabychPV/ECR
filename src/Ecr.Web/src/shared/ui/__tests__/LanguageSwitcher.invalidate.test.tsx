@@ -8,9 +8,9 @@ import { useCatalog } from '@/shared/i18n/useCatalog';
 import { language, loadCatalog, setLanguage } from '@/shared/i18n';
 
 /**
- * CL-29: ключі React Query серверних відповідей з локалізованим текстом не містять мови, тож після
- * перемикання лишалися відповіді старою мовою (staleTime 30 с). Перемикач має перезапитати
- * активні запити `health`/`jobs`/`jobs-summary`/`job` — вже з новою мовою — і не чіпати решту.
+ * CL-29: React Query keys of server responses with localized text do not contain the language, so after
+ * switching, responses stayed in the old language (staleTime 30 s). The switcher must refetch
+ * the active `health`/`jobs`/`jobs-summary`/`job` queries - now in the new language - and not touch the rest.
  */
 const LOCALIZED: readonly (readonly unknown[])[] = [
   ['health', 'db'],
@@ -50,7 +50,7 @@ function routes(): void {
 }
 
 function Probe({ queryKey }: { queryKey: readonly unknown[] }): null {
-  // staleTime нескінченний: самі по собі запити не перезапитуються — лише від інвалідації.
+  // staleTime is infinite: queries do not refetch on their own - only on invalidation.
   useQuery({ queryKey, queryFn: async () => record(queryKey), staleTime: Infinity });
   return null;
 }
@@ -91,21 +91,21 @@ describe('Перемикач мови інвалідує локалізован�
       </MantineProvider>,
     );
 
-    // Початкове завантаження — англійською, по одному разу.
+    // Initial load - in English, once each.
     await waitFor(() => expect(seen.size).toBe(LOCALIZED.length + 1));
     for (const [id, langs] of seen) expect({ id, langs }).toEqual({ id, langs: ['en'] });
 
-    // ✎ C-13: мова в меню — SegmentedControl (радіокнопки), а не рідний <select>.
+    // ✎ C-13: the language in the menu is a SegmentedControl (radio buttons), not a native <select>.
     fireEvent.click(within(await screen.findByLabelText('⟦profile.language⟧')).getByRole('radio', { name: 'Қазақша' }));
     expect(language()).toBe('kz');
 
-    // ⛔ Мутація «прибрати цикл invalidateQueries в applyLanguage» — повторних запитів немає: тест червоний.
+    // ⛔ Mutation "remove the invalidateQueries loop in applyLanguage" - no refetches: the test is red.
     for (const key of LOCALIZED) {
       const id = JSON.stringify(key);
       await waitFor(() => expect({ id, langs: seen.get(id) }).toEqual({ id, langs: ['en', 'kz'] }));
     }
 
-    // Чужий ключ не перезапитано.
+    // The foreign key was not refetched.
     expect(seen.get(JSON.stringify(OTHER_KEY))).toEqual(['en']);
   });
 });

@@ -2,65 +2,65 @@ import type { JSX } from 'react';
 import { formatDate, formatDateTime } from '@/shared/format';
 
 /**
- * Момент часу на екрані (`D15-09`).
+ * A point in time on screen (`D15-09`).
  *
- * ⛔ **Чому це компонент, а не виклик `formatDateTime()` на місці.** Модуль
- * `shared/format` існує від початку, протестований — і на 2026-09-19 не мав
- * ЖОДНОГО продуктового споживача: усі сімнадцять місць, де дата з сервера
- * доходить до екрана, друкували сирий рядок ISO (`2026-09-19T18:51:58.275`).
- * Тобто самої лише наявності функції виявилося недосить; те саме вже сталося
- * зі статусами, доки не з'явився `StatusBadge`.
+ * ⛔ **Why this is a component and not an in-place `formatDateTime()` call.** The module
+ * `shared/format` has existed from the start, tested — and as of 2026-09-19 had
+ * NO product consumer: all seventeen places where a date from the server
+ * reaches the screen printed the raw ISO string (`2026-09-19T18:51:58.275`).
+ * So the mere existence of the function turned out to be not enough; the same already happened
+ * with statuses, until `StatusBadge` appeared.
  *
- * ⛔ **Точність не втрачається.** Головний аргумент за сирий ISO записаний у
- * `JobsPage` («той самий сирий ISO, що в журналі аудиту»), і він слушний:
- * журнал аудиту — доказ, а доказ мусить бути однозначним і придатним до
- * копіювання. Тому видимий текст читабельний, а ТОЧНЕ значення лишається в
- * розмітці: `<time dateTime="…">` — машинозчитуване поле стандарту, плюс
- * `title` для наведення. Нічого не зникає, змінюється лише те, що бачить око.
+ * ⛔ **Precision is not lost.** The main argument for raw ISO is recorded in
+ * `JobsPage` («the same raw ISO as in the audit log»), and it is valid:
+ * the audit log is evidence, and evidence must be unambiguous and suitable for
+ * copying. So the visible text is readable, while the EXACT value stays in
+ * the markup: `<time dateTime="…">` — the standard's machine-readable field, plus
+ * `title` for hover. Nothing disappears, only what the eye sees changes.
  *
- * ⚠ `<time>`, а не `<span title>`: атрибут `title` читалки озвучують
- * непослідовно, а `dateTime` — частина семантики елемента, і її видно в DOM
- * без наведення (тобто й у тесті, і при копіюванні розмітки).
+ * ⚠ `<time>`, not `<span title>`: screen readers voice the `title` attribute
+ * inconsistently, while `dateTime` is part of the element's semantics, and it is visible in the DOM
+ * without hovering (i.e. in a test too, and when copying markup).
  */
 interface TimestampProps {
-  /** Момент, як його віддав сервер (ISO-рядок), або `null`. */
+  /** A moment as the server returned it (ISO string), or `null`. */
   readonly value: string | null | undefined;
 
   /**
-   * Показати лише дату, без години.
+   * Show only the date, without the hour.
    *
-   * ⚠ Для полів, які СЕРВЕР віддає календарною датою (`validFrom`,
-   * `effectiveFrom`, `startsAt`): показувати в них годину означало б
-   * приписати їй точність, якої в даних немає.
+   * ⚠ For fields that the SERVER returns as a calendar date (`validFrom`,
+   * `effectiveFrom`, `startsAt`): showing an hour in them would mean
+   * attributing to it a precision that the data does not have.
    */
   readonly dateOnly?: boolean | undefined;
 
   /**
-   * Що показати, коли моменту немає.
+   * What to show when there is no moment.
    *
-   * ⚠ Дефолт — тире, а не порожнеча: порожня комірка таблиці читається
-   * двояко («немає» чи «не завантажилось»), і це вже окремо ловили на
+   * ⚠ The default is a dash, not emptiness: an empty table cell reads
+   * two ways («none» or «did not load»), and this was already caught separately on
    * `DocumentsPage` (UI-walkthrough F6).
    */
   readonly fallback?: string | undefined;
 
   /**
-   * Показати СЕКУНДИ.
+   * Show SECONDS.
    *
-   * ⛔ Заведено не «про всяк випадок». Дефолт — `timeStyle: 'short'`, тобто
-   * без секунд, і для «коли задача почалася» чи «коли застосунок піднявся»
-   * цього досить. Але є колонки, де секунда — це сама суть даних: мітки
-   * телеметрії в перегляді мапінгу (`MappingRows`) відрізняються між собою
-   * саме секундами, і без них два різні виміри виглядають однаково. Показати
-   * їх однаково означало б сховати те, заради чого на цю таблицю й дивляться.
+   * ⛔ Introduced not «just in case». The default is `timeStyle: 'short'`, i.e.
+   * without seconds, and for «when the job started» or «when the application came up»
+   * that is enough. But there are columns where the second is the very essence of the data: telemetry
+   * timestamps in the mapping view (`MappingRows`) differ from each other
+   * precisely by seconds, and without them two different measurements look the same. Show
+   * treating them the same would hide exactly what people look at this table for.
    *
-   * ⚠ Не вмикати там, де секунди нічого не додають: зайва точність на екрані
-   * читається як важливість і змушує вчитуватися в число, яке не має змісту.
+   * ⚠ Do not enable where seconds add nothing: extra precision on screen
+   * reads as importance and forces people to study a number that carries no meaning.
    */
   readonly precise?: boolean | undefined;
 }
 
-/** Момент часу: читабельно на екрані, точно — в розмітці. */
+/** A point in time: readable on screen, exact in the markup. */
 export function Timestamp({
   value,
   dateOnly = false,
@@ -76,10 +76,10 @@ export function Timestamp({
     : formatDateTime(value, precise ? { dateStyle: 'medium', timeStyle: 'medium' } : undefined);
 
   /*
-   * ⛔ Нерозібраний рядок показується ЯК Є, а не тире й не порожнеча.
-   * `formatDate` на такому повертає порожній рядок (`Nothing`), і сховати це
-   * за тире означало б, що зіпсоване значення сервера виглядає точно так
-   * само, як відсутнє. Видно сире — видно й те, що з ним щось не так.
+   * ⛔ An unparsed string is shown AS IS, not as a dash and not as empty.
+   * `formatDate` returns an empty string (`Nothing`) for such input, and hiding that
+   * behind a dash would make a corrupted server value look exactly
+   * like a missing one. If the raw value is visible, it is also visible that something is wrong with it.
    */
   if (shown === '') {
     return <span data-timestamp="unparsed">{value}</span>;

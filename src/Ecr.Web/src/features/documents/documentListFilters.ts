@@ -4,9 +4,9 @@ import type { DocumentStateFilter } from './api';
 import { parseVersionSort, parseVersionsParam, versionsToParam, type VersionSort } from './documentVersion';
 
 /**
- * Значення фільтра стану — у порядку життєвого шляху аркуша.
+ * Value of the state filter — in the order of the sheet life path.
  *
- * ⚠ Той самий перелік, що приймає сервер (`BE-09b`); інше він відхиляє `422`.
+ * ⚠ The same list the server accepts (`BE-09b`); it rejects anything else with `422`.
  */
 export const DocumentStateFilters: readonly DocumentStateFilter[] = [
   'Draft',
@@ -14,97 +14,97 @@ export const DocumentStateFilters: readonly DocumentStateFilter[] = [
   'Submitted',
   'Approved',
   'Rejected',
-  // ✎ B147 (B75): «без погодження» — поза п'ятьма станами погодження, тож останнім.
+  // ✎ B147 (B75): "no approval" — outside the five approval states, so last.
   'NoApproval',
 ];
 
-/** Значення з адреси → фільтр; невідоме — «без фільтра», а не `422`. */
+/** Value from the address → filter; unknown — "no filter", not `422`. */
 export function parseStateFilter(raw: string | null): DocumentStateFilter | null {
   return DocumentStateFilters.find((state) => state === raw) ?? null;
 }
 
-/** ✎ D-450: значення фільтра «Власник»: усі, лише мої або конкретна людина (її `userId`). */
+/** ✎ D-450: value of the "Owner" filter: all, only mine, or a specific person (their `userId`). */
 export type OwnerFilterValue = 'all' | 'mine' | number;
 
-/** Значення з адреси → ідентифікатор людини; не додатне ціле — «без фільтра», а не `422`. */
+/** Value from the address → person identifier; not a positive integer — "no filter", not `422`. */
 export function parseOwnerFilter(raw: string | null): number | null {
   const parsed = raw === null ? Number.NaN : Number(raw);
   return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
 }
 
-/** Фільтри переліку документів, прочитані з адреси. */
+/** Document list filters read from the address. */
 export interface DocumentListFilters {
   /**
-   * Стан, який іде в запит.
+   * State that goes into the request.
    *
-   * ⛔ `null` без періоду й без року, хоч би що стояло в адресі: стан документа поза
-   * періодом не визначений (`D-93`), і сервер відповів би `422`.
+   * ⛔ `null` without a period and without a year, whatever is in the address: the document state outside a
+   * period is undefined (`D-93`), and the server would answer `422`.
    */
   readonly state: DocumentStateFilter | null;
 
   /**
-   * Лише «мої» — створені або подані мною.
+   * Only "mine" — created or submitted by me.
    *
-   * ✎ D-450: `false`, коли обрано конкретну людину (`owner`): сервер обидва разом відхиляє `422`, а старе посилання
-   * з `mine=true` і новим `owner=` показує ту людину, яку видно в полі.
+   * ✎ D-450: `false` when a specific person (`owner`) is chosen: the server rejects both together with `422`, and an old link
+   * with `mine=true` and a new `owner=` shows the person visible in the field.
    */
   readonly mine: boolean;
 
-  /** ✎ D-450: лише документи цієї людини (`owner=<id>` в адресі; власник = автор документа); `null` — будь-чиї. */
+  /** ✎ D-450: only documents of this person (`owner=<id>` in the address; owner = document author); `null` — anyone's. */
   readonly owner: number | null;
 
   /**
-   * Лише документи з пізніми правками (`IsLateEdit`, `D-70`).
+   * Only documents with late edits (`IsLateEdit`, `D-70`).
    *
-   * ⚠ На відміну від `state`, діє БЕЗ періоду — за будь-який період, так
-   * само, як позначка `hasLateEdits` у самому рядку переліку (`BE-09b`).
+   * ⚠ Unlike `state`, it works WITHOUT a period — for any period, the
+   * same as the `hasLateEdits` mark in the list row itself (`BE-09b`).
    */
   readonly hasLateEdits: boolean;
 
   /**
-   * ✎ 10.11 «Reopened months»: лише документи з діючим винятком «закритий місяць відкрито для цього документа»
-   * (`hasReopenedMonths=true` в адресі). Серверний: за рік переліку, за місяць або (без обох) за будь-який.
+   * ✎ 10.11 "Reopened months": only documents with an active exception "closed month reopened for this document"
+   * (`hasReopenedMonths=true` in the address). Server-side: for the list year, for a month, or (with neither) for any.
    */
   readonly hasReopenedMonths: boolean;
 
   /**
-   * Лише документи зі застарілими результатами методологій («Needs recalculation»).
+   * Only documents with stale methodology results ("Needs recalculation").
    *
-   * ⛔ Як і `state`, `false` без періоду й без року, хоч би що стояло в адресі: сервер відповів би `422`.
-   * ✎ g4: за роком — застарілий хоч в одному періоді року.
+   * ⛔ Like `state`, `false` without a period and without a year, whatever is in the address: the server would answer `422`.
+   * ✎ g4: by year — stale in at least one period of the year.
    */
   readonly resultsStale: boolean;
 
   /**
-   * Пошук за ключем чи назвою документа (`q`, `UI-18`). Порожній рядок — без пошуку.
+   * Search by document key or name (`q`, `UI-18`). An empty string — no search.
    *
-   * ⚠ Сире значення з адреси (поле показує його одразу); у запит воно йде через
-   * `useDebouncedFilter` на сторінці, щоб набір не давав запит на кожну літеру.
+   * ⚠ Raw value from the address (the field shows it immediately); it goes into the request through
+   * `useDebouncedFilter` on the page, so that typing does not fire a request per letter.
    */
   readonly q: string;
 
-  /** Лише документи цього проєкту (`projectId`); `null` — усі проєкти. */
+  /** Only documents of this project (`projectId`); `null` — all projects. */
   readonly projectId: number | null;
 
   /**
-   * Колонка «Version»: лише документи з цими версіями шаблону (точний збіг; `versions=1.0,2.3` в адресі).
+   * "Version" column: only documents with these template versions (exact match; `versions=1.0,2.3` in the address).
    *
-   * ✎ СЕРВЕРНИЙ фільтр: іде в запит як `templateVersions` і в ключ кешу; зміна скидає `cursor`.
+   * ✎ SERVER filter: goes into the request as `templateVersions` and into the cache key; a change resets `cursor`.
    */
   readonly versions: readonly string[];
 
   /**
-   * Колонка «Version»: напрямок сортування (`vsort=asc|desc` в адресі → `sort=±templateVersion` у запиті); `null` — за Id.
-   * Не фільтр. ✎ Серверне: порядок рахується по всьому набору, зміна скидає `cursor`.
+   * "Version" column: sort direction (`vsort=asc|desc` in the address → `sort=±templateVersion` in the request); `null` — by Id.
+   * Not a filter. ✎ Server-side: the order is computed over the whole set, a change resets `cursor`.
    */
   readonly versionSort: VersionSort | null;
 
-  /** Чи звужує перелік хоч один фільтр — те, що відрізняє «нічого не знайшлося» від «немає». */
+  /** Whether at least one filter narrows the list — what separates "nothing found" from "none". */
   readonly active: boolean;
 
   readonly setState: (state: DocumentStateFilter | null) => void;
   readonly setMine: (mine: boolean) => void;
-  /** ✎ D-450: «Власник» одним переходом — усі / лише мої / конкретна людина (решта прибирається з адреси). */
+  /** ✎ D-450: "Owner" in one transition — all / only mine / a specific person (the rest is removed from the address). */
   readonly setOwner: (owner: OwnerFilterValue) => void;
   readonly setHasLateEdits: (hasLateEdits: boolean) => void;
   readonly setHasReopenedMonths: (hasReopenedMonths: boolean) => void;
@@ -114,16 +114,16 @@ export interface DocumentListFilters {
   readonly setVersions: (versions: readonly string[]) => void;
   readonly setVersionSort: (sort: VersionSort | null) => void;
 
-  /** Знімає всі фільтри; період лишається — він належить екрану. Сортування — не фільтр, воно лишається. */
+  /** Clears all filters; the period stays — it belongs to the screen. Sorting is not a filter, it stays. */
   readonly reset: () => void;
 }
 
 /**
- * Фільтри переліку — в АДРЕСІ (`ФВ-14.29`), як і період.
+ * List filters — in the ADDRESS (`FR-14.29`), like the period.
  *
- * ⚠ Кожна зміна скидає `cursor` тим самим переходом (`useUrlParamsSetter`):
- * курсор належить попередньому набору, і з ним перша сторінка нового набору
- * почалася б із середини.
+ * ⚠ Every change resets `cursor` in the same transition (`useUrlParamsSetter`):
+ * the cursor belongs to the previous set, and with it the first page of the new set
+ * would start from the middle.
  */
 export function useDocumentListFilters(periodKey: number | null, year: number | null = null): DocumentListFilters {
   const [rawState] = useUrlState('state');
@@ -138,25 +138,25 @@ export function useDocumentListFilters(periodKey: number | null, year: number | 
   const [rawVersionSort] = useUrlState('vsort');
   const setParams = useUrlParamsSetter();
 
-  // ✎ Period clarity (п. e): стан визначений і за РІК (`year`, сервер фільтрує за роком), не лише за місяць.
+  // ✎ Period clarity (item e): the state is defined for a YEAR too (`year`, the server filters by year), not only by month.
   const state = periodKey === null && year === null ? null : parseStateFilter(rawState);
   const owner = parseOwnerFilter(rawOwner);
   const mine = owner === null && rawMine === 'true';
   const hasLateEdits = rawHasLateEdits === 'true';
   const hasReopenedMonths = rawHasReopenedMonths === 'true';
-  // ✎ g4 (координатор 08.11): застарілість визначена і за РІК (сервер: застарілий хоч в одному періоді року).
+  // ✎ g4 (coordinator 08.11): staleness is defined for a YEAR too (server: stale in at least one period of the year).
   const resultsStale = (periodKey !== null || year !== null) && rawResultsStale === 'true';
   const q = rawQ ?? '';
   const parsedProject = rawProjectId === null ? Number.NaN : Number(rawProjectId);
   const projectId = Number.isInteger(parsedProject) && parsedProject > 0 ? parsedProject : null;
 
-  // Новий масив на кожен рендер ламав би залежності; рядок з адреси стабільний, тож розбір - за ним.
+  // A new array on every render would break dependencies; the string from the address is stable, so parse by it.
   const versions = useMemo(() => parseVersionsParam(rawVersions), [rawVersions]);
   const versionSort = parseVersionSort(rawVersionSort);
 
   const setVersions = useCallback(
     (next: readonly string[]) => {
-      // Серверний фільтр: курсор належить попередньому набору.
+      // Server filter: the cursor belongs to the previous set.
       setParams({ versions: versionsToParam(next), cursor: null });
     },
     [setParams],
@@ -164,7 +164,7 @@ export function useDocumentListFilters(periodKey: number | null, year: number | 
 
   const setVersionSort = useCallback(
     (next: VersionSort | null) => {
-      // Серверне сортування: курсор несе позицію в старому порядку.
+      // Server sorting: the cursor carries a position in the old order.
       setParams({ vsort: next, cursor: null });
     },
     [setParams],
@@ -179,7 +179,7 @@ export function useDocumentListFilters(periodKey: number | null, year: number | 
 
   const setMine = useCallback(
     (next: boolean) => {
-      // ✎ D-450: «мої» знімає обрану людину — два «чиї» разом сервер відхиляє `422`.
+      // ✎ D-450: "mine" clears the chosen person — the server rejects two "whose" together with `422`.
       setParams({ mine: next ? 'true' : null, owner: null, cursor: null });
     },
     [setParams],

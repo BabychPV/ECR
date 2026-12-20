@@ -1,24 +1,24 @@
 /*
- * Рівні гранта — окремо від `SheetActions.tsx` (D-132, бюджет маршрутів): перевірка гранта на проєкт
- * (`hasProjectGrant`) потрібна й адміністративним сторінкам, яким увесь рядок дій аркуша не потрібен.
- * `SheetActions.tsx` реекспортує все звідси — наявні імпорти не змінюються.
+ * Grant levels — separate from `SheetActions.tsx` (D-132, route budget): the project grant check
+ * (`hasProjectGrant`) is needed by administrative pages too, which do not need the whole sheet action row.
+ * `SheetActions.tsx` re-exports everything from here — existing imports do not change.
  */
 
 /**
- * Рівні гранта — **дзеркало** `Ecr.Domain.Enums.GrantLevel`, у тому самому
- * порядку зростання (`None`=0 … `Manage`=5).
+ * Grant levels are a **mirror** of `Ecr.Domain.Enums.GrantLevel`, in the same
+ * ascending order (`None`=0 … `Manage`=5).
  *
- * ⛔ Порядок і є правилом: `EditRules.CanSubmit` вимагає `>= Submit` (3), а
- * `EditRules.CanApprove` — `>= Approve` (4). Переставити тут два імені —
- * означає показати кнопку тому, кому сервер відмовить, і сховати в того, хто
- * має право.
+ * ⛔ The order is the rule: `EditRules.CanSubmit` requires `>= Submit` (3), and
+ * `EditRules.CanApprove` — `>= Approve` (4). Swapping two names here
+ * means showing a button to someone the server will refuse, and hiding it from someone who
+ * has the right.
  */
 export const GrantOrder = ['None', 'Read', 'Write', 'Submit', 'Approve', 'Manage'] as const;
 
-/** Назва рівня гранта, як її віддає `/api/v1/me` (`GetCurrentUserHandler`). */
+/** Grant level name as `/api/v1/me` returns it (`GetCurrentUserHandler`). */
 export type GrantLevelName = (typeof GrantOrder)[number];
 
-/** Чи дотягує наявний рівень до потрібного. */
+/** Whether the current level reaches the required one. */
 export function meetsGrant(actual: GrantLevelName, required: GrantLevelName): boolean {
   return GrantOrder.indexOf(actual) >= GrantOrder.indexOf(required);
 }

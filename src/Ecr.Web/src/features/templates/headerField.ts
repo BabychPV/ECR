@@ -3,26 +3,26 @@ import type { LocalizedValue } from '@/shared/ui/LocalizedInput';
 import { type CellDataType } from './column';
 
 /**
- * Чернетка поля шапки документа версії шаблону (той самий draft→publish
- * контракт, що `ColumnDef`/`column.ts`, W5.2) — рівень усього документа, не
- * таблиці: `Template.View` читає, `Template.Edit` пише
+ * The draft of a document header field of a template version (the same draft→publish
+ * contract as `ColumnDef`/`column.ts`, W5.2) — the level of the whole document, not
+ * of a table: `Template.View` reads, `Template.Edit` writes
  * `PUT …/header-fields/{code}`.
  *
- * ⚠ На відміну від колонки (`ColumnDraft`, `Q-012`): `GET …/header-fields`
- * віддає той самий повний `HeaderFieldDefDto`, який приймає і повертає `PUT`
- * — тобто немає різниці «бідна структура проти повного PUT», і чернетці не
- * потрібні ні `hasFullData`, ні кеш сеансу (`savedColumns` у
- * `TemplateVersionPage.tsx`). Немає й розширених полів колонки (стиль,
- * точність/масштаб, формат показу, одиниця, значення за замовчуванням) —
- * шапка документа їх не носить (`HeaderFieldDef.cs`).
+ * ⚠ Unlike the column (`ColumnDraft`, `Q-012`): `GET …/header-fields`
+ * returns the same full `HeaderFieldDefDto` that `PUT` accepts and returns
+ * — i.e. there is no "poor structure versus full PUT" difference, and the draft needs
+ * neither `hasFullData` nor a session cache (`savedColumns` in
+ * `TemplateVersionPage.tsx`). Nor are there the extended column fields (style,
+ * precision/scale, display format, unit, default value) —
+ * a document header does not carry them (`HeaderFieldDef.cs`).
  */
 
 type Schemas = components['schemas'];
 
-/** Поле шапки у відповіді `GET …/header-fields` і `PUT …/header-fields/{code}`. */
+/** The header field in the response of `GET …/header-fields` and `PUT …/header-fields/{code}`. */
 export type HeaderFieldDefDto = Schemas['HeaderFieldDefDto'];
 
-/** Тіло запиту `PUT …/header-fields/{code}`. */
+/** Body of the request `PUT …/header-fields/{code}`. */
 type SaveHeaderFieldDefRequest = Schemas['SaveHeaderFieldDefRequest'];
 
 export interface HeaderFieldDraft {
@@ -33,17 +33,17 @@ export interface HeaderFieldDraft {
   readonly isRequired: boolean;
 
   /**
-   * Довідник для типу `Lookup`; для решти типів завжди `null` —
-   * `headerFieldBody` нижче не надсилає його, навіть якщо форма встигла
-   * зберегти стале значення після перемикання типу (`HeaderFieldDef.SetLookup`
-   * на сервері й так відхилив би це `ECR-TMPL-0422`).
+   * The registry for the `Lookup` type; for other types always `null` —
+   * `headerFieldBody` below does not send it, even if the form managed to
+   * keep a stale value after the type switch (`HeaderFieldDef.SetLookup`
+   * on the server would reject it with `ECR-TMPL-0422` anyway).
    */
   readonly lookupRegistryDefId: number | null;
 
   readonly isNew: boolean;
 }
 
-/** Порожня чернетка нового поля шапки. */
+/** An empty draft of a new header field. */
 export function emptyHeaderFieldDraft(nextOrdinal: number | null): HeaderFieldDraft {
   return {
     code: '',
@@ -56,7 +56,7 @@ export function emptyHeaderFieldDraft(nextOrdinal: number | null): HeaderFieldDr
   };
 }
 
-/** Чернетка з наявного поля шапки — для правки. */
+/** A draft from an existing header field — for editing. */
 export function headerFieldDraftOf(field: HeaderFieldDefDto): HeaderFieldDraft {
   return {
     code: field.code,
@@ -70,17 +70,17 @@ export function headerFieldDraftOf(field: HeaderFieldDefDto): HeaderFieldDraft {
 }
 
 /**
- * Що саме заважає зберегти чернетку.
+ * What exactly prevents saving the draft.
  *
- * ⚠ `LookupRequired`, а не мовчазне надсилання `null`: `HeaderFieldDef`
- * дозволяє поле типу `Lookup` без довідника лише в домені (`SetLookup`
- * викликається окремо), але форма, що показує вибір довідника й нічого не
- * обирає, повертала б це як «зберегла», хоча жодного довідника поле так і не
- * отримало б.
+ * ⚠ `LookupRequired`, not a silent sending of `null`: `HeaderFieldDef`
+ * allows a `Lookup` field without a registry only in the domain (`SetLookup`
+ * is called separately), but a form that shows a registry choice and chooses nothing
+ * would return this as "saved", although the field would never
+ * get any registry.
  */
 export type HeaderFieldBlocker = 'CodeEmpty' | 'CodeInvalid' | 'Label' | 'LookupRequired';
 
-/** Чому чернетку ще не можна зберегти; `null` — можна. */
+/** Why the draft cannot be saved yet; `null` — it can. */
 export function whyCannotSaveHeaderField(draft: HeaderFieldDraft): HeaderFieldBlocker | null {
   if (draft.code.trim().length === 0) return 'CodeEmpty';
   if (!/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(draft.code)) return 'CodeInvalid';
@@ -92,7 +92,7 @@ export function whyCannotSaveHeaderField(draft: HeaderFieldDraft): HeaderFieldBl
   return null;
 }
 
-/** Тіло запиту `PUT …/header-fields/{code}`. */
+/** Body of the request `PUT …/header-fields/{code}`. */
 export function headerFieldBody(draft: HeaderFieldDraft): SaveHeaderFieldDefRequest {
   return {
     labelL10n: draft.labelL10n,
@@ -100,9 +100,9 @@ export function headerFieldBody(draft: HeaderFieldDraft): SaveHeaderFieldDefRequ
     dataType: draft.dataType,
     isRequired: draft.isRequired,
 
-    // ⛔ Лише для Lookup — інакше стале значення з форми (перемкнули тип, не
-    // обнулили вибір довідника) поїхало б у PUT поля, якому довідник узагалі
-    // не належить (мутаційний доказ: прибрати цю умову — тест ловить).
+    // ⛔ Only for Lookup — otherwise a stale value from the form (the type was switched, the
+    // registry choice was not reset) would go into the PUT of a field to which a registry does
+    // not belong at all (mutation proof: remove this condition — the test catches it).
     lookupRegistryDefId: draft.dataType === 'Lookup' ? draft.lookupRegistryDefId : null,
   };
 }

@@ -6,13 +6,13 @@ import { CellColorMenu } from '../CellColorMenu';
 import { StandardColours, ThemeColours, ThemeShades } from '../userCellStyle';
 
 /**
- * CL-23 (B-9): зразки палітри мають людську назву для читалки.
+ * CL-23 (B-9): palette swatches have a human-readable name for the screen reader.
  *
- * ⛔ Ім'я кнопки (`aria-label`) ЛИШАЄТЬСЯ hex: e2e (`cellColor.spec.ts`, `cellColorLive.spec.ts`) шукає
- * зразок за `getByRole('button', { name: '#c00000', exact: true })`. Назва — в `aria-description`.
+ * ⛔ The button name (`aria-label`) STAYS hex: e2e (`cellColor.spec.ts`, `cellColorLive.spec.ts`) looks up
+ * the swatch by `getByRole('button', { name: '#c00000', exact: true })`. The name is in `aria-description`.
  *
- * ⚠ Каталог тут не піднято, тому `t()` віддає позначений ключ: тест доводить, ЯКИЙ ключ стоїть на
- * зразку, а текст назви стереже сід (`SeedTranslationTests`/`SeedCatalogTextTests`).
+ * ⚠ The catalogue is not brought up here, so `t()` returns the marked key: the test proves WHICH key is on
+ * the swatch, and the name text is guarded by the seed (`SeedTranslationTests`/`SeedCatalogTextTests`).
  */
 async function openFill(): Promise<void> {
   render(
@@ -38,7 +38,7 @@ describe('CellColorMenu: назви зразків', () => {
   it('відтінок теми називає і базовий колір, і ступінь', async () => {
     await openFill();
 
-    // Перший відтінок білого: світліший на 80 %; hex не збігається з жодним зразком іншого рядка.
+    // The first shade of white: 80% lighter; the hex matches no swatch of another row.
     const hex = ThemeShades[0]?.[4] ?? '';
     const swatch = screen.getByRole('button', { name: hex });
     const description = swatch.getAttribute('aria-description') ?? '';

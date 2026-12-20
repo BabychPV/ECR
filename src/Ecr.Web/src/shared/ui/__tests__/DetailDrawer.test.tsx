@@ -8,20 +8,20 @@ import { theme } from '@/shared/theme/theme';
 import { DetailDrawer, WideViewportQuery, useDetailPanel } from '@/shared/ui/DetailDrawer';
 
 /**
- * `DetailDrawer` — директива №15 §2, шар 2: «`position="right"`,
- * `withOverlay={false}` на ≥ 1200 px (сторінка лишається живою), з оверлеєм на
- * вузьких; адреса — `?panel=` через чинний `useUrlState`».
+ * `DetailDrawer` — directive #15 §2, layer 2: «`position="right"`,
+ * `withOverlay={false}` at ≥ 1200 px (the page stays alive), with an overlay on
+ * narrow ones; the URL — `?panel=` via the existing `useUrlState`».
  *
- * ⛔ «Сторінка лишається живою» — НЕ синонім «немає затемнення». Шторка з
- * пасткою фокуса й блокуванням прокрутки вбиває сторінку позаду так само
- * надійно, просто непомітно для ока. Тому на широкому екрані тут
- * перевіряється три різні речі: оверлея немає, фокус НЕ викрадено, клік по
- * кнопці позаду доходить до її обробника і шторку не закриває.
+ * ⛔ «The page stays alive» is NOT a synonym of «no dimming». A drawer with
+ * a focus trap and scroll lock kills the page behind it just as
+ * reliably, merely unnoticeably to the eye. So on a wide screen here
+ * three different things are checked: there is no overlay, focus is NOT stolen, a click on a
+ * button behind reaches its handler and does not close the drawer.
  */
 
 const Panel = 'user-7';
 
-/** Показує адресу поруч зі шторкою: стан має жити в `?panel=`, не в `useState`. */
+/** Shows the URL next to the drawer: the state must live in `?panel=`, not in `useState`. */
 function LocationProbe(): JSX.Element {
   const location = useLocation();
 
@@ -41,7 +41,7 @@ function stubViewport(wide: boolean): void {
   }));
 }
 
-/** Дає спрацювати відкладеному переносу фокуса пастки Mantine. */
+/** Lets Mantine's deferred trap focus transfer fire. */
 async function settle(): Promise<void> {
   await new Promise((resolve) => {
     setTimeout(resolve, 0);
@@ -87,11 +87,11 @@ describe('DetailDrawer — адреса керує шторкою (ФВ-14.29)',
     render(scene('/admin/security', () => {}, () => {}));
 
     /*
-     * ⚠ Перевіряється ВМІСТ, а не корінь: Mantine лишає порожній кореневий
-     * вузол шторки в DOM завжди (`ModalBase` малює `Box` незалежно від
-     * `opened`, умовний лише вміст). Заміряно — саме так, і твердження
-     * «вузла `[data-panel]` немає» було б неправдою про бібліотеку, а не про
-     * нашу поведінку.
+     * ⚠ The CONTENT is checked, not the root: Mantine always leaves an empty root
+     * drawer node in the DOM (`ModalBase` draws a `Box` regardless of
+     * `opened`, only the content is conditional). Measured — exactly so, and the assertion
+     * «there is no `[data-panel]` node» would be false about the library, not about
+     * our behaviour.
      */
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.queryByText('Ivanov, P.')).toBeNull();
@@ -183,9 +183,9 @@ describe('DetailDrawer — ≥ 1200 px: сторінка лишається жи
     await settle();
 
     /*
-     * ⛔ Це і є «сторінка лишається живою». Прибрати лише затемнення й
-     * лишити `trapFocus` означало б зробити модальне вікно без затемнення:
-     * око бачить робочу сторінку, клавіатура з неї не виходить.
+     * ⛔ This is the «page stays alive». Removing only the dimming and
+     * leaving `trapFocus` would mean making a modal window without dimming:
+     * the eye sees a working page, the keyboard cannot leave it.
      */
     expect(document.activeElement).toBe(outside);
   });
@@ -200,12 +200,12 @@ describe('DetailDrawer — ≥ 1200 px: сторінка лишається жи
     await user.click(screen.getByTestId('outside'));
 
     /*
-     * ⚠ Межа цього твердження названа чесно: у jsdom немає розкладки, тож
-     * оверлей НЕ перехоплює кліки навіть тоді, коли він є (Mantine закриває
-     * шторку з `onClick` самого оверлея, а не слухачем документа). Мутація
-     * «прибрати всі чотири пропси» цей тест не завалила — завалила два
-     * сусідні. Тобто справжній доказ «сторінка жива» — ВІДСУТНІСТЬ оверлея й
-     * незачеплений фокус вище; цей тест лише не дає обробнику зникнути.
+     * ⚠ The limit of this assertion is named honestly: jsdom has no layout, so
+     * the overlay does NOT intercept clicks even when it is present (Mantine closes the
+     * drawer from the overlay's own `onClick`, not via a document listener). The mutation
+     * «remove all four props» did not fail this test — it failed two
+     * neighbouring ones. That is, the real proof of «the page is alive» is the ABSENCE of the overlay and the
+     * untouched focus above; this test merely keeps the handler from disappearing.
      */
     expect(onOutside).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('dialog')).toBeDefined();
@@ -241,8 +241,8 @@ describe('DetailDrawer — вузький екран: це модальний ш
 
     const drawer = screen.getByRole('dialog');
 
-    // Дзеркало до широкого випадку: там фокус лишався зовні — тут він
-    // мусить бути всередині, інакше «оверлей є» нічого не доводить.
+    // The mirror of the wide case: there focus stayed outside — here it
+    // must be inside, otherwise «overlay is present» proves nothing.
     await waitFor(() => {
       expect(drawer.contains(document.activeElement)).toBe(true);
     });
@@ -304,9 +304,9 @@ describe('DetailDrawer — елемент без даних не малюєть�
 });
 
 /**
- * Сторінка на кшталт `ListPage` (Jobs, Consistency): шторка монтується лише за
- * `?panel=`, тобто ВЖЕ відкритою, і зникає разом із параметром. `returnFocus`
- * Mantine такого переходу не бачить.
+ * A page like `ListPage` (Jobs, Consistency): the drawer is mounted only on
+ * `?panel=`, i.e. ALREADY open, and disappears together with the parameter. Mantine's
+ * `returnFocus` does not see such a transition.
  */
 function MountOnPanel(): JSX.Element {
   const [panel, setPanel] = useDetailPanel();

@@ -19,18 +19,18 @@ import { RawPointsTable } from './RawPointsTable';
 import { SeriesChart } from './SeriesChart';
 
 /**
- * Поле дати (`yyyy-MM-dd`) — за `import()` (`D-132`): `@mantine/dates` важить достатньо, щоб рахуватися в бюджет, а
- * діапазон відкриває лише людина з правом інтеграції. ⛔ Не рідне `type="date"` (`D15-09`).
+ * The date field (`yyyy-MM-dd`) is behind `import()` (`D-132`): `@mantine/dates` weighs enough to count against the budget, and the
+ * range is opened only by a person with the integration right. ⛔ Not native `type="date"` (`D15-09`).
  */
 const DateOnlyInput = lazy(async () => ({ default: (await import('@/shared/dates/DateInputWithStyles')).DateOnlyInput }));
 
 /**
- * Сирі точки, з яких складено значення комірки (`D-463`): згорнутий графік періоду й таблиця точок.
+ * Raw points the cell value was built from (`D-463`): a collapsed period chart and a points table.
  *
- * ⚠ Типово вікно — рівно вікно комірки (для прив'язаної — вікно прив'язки, `D-603`). ✎ D-603: людина з
- * `Integration.View`/`Integration.Manage` може переглянути інший діапазон (до 366 діб) і відкрити тег у «Дані з PI»
- * на тому самому проміжку (`from`/`to` в адресі — хвіст B);
- * без права ні вибору діапазону, ні посилання немає — сервер однаково відповів би `404`.
+ * ⚠ By default the window is exactly the cell window (for a bound one — the binding window, `D-603`). ✎ D-603: a person with
+ * `Integration.View`/`Integration.Manage` can view another range (up to 366 days) and open the tag in «PI data»
+ * on the same span (`from`/`to` in the address — tail B);
+ * without the right there is neither range choice nor the link — the server would answer `404` anyway.
  */
 export function CellSourceModal({
   cell,

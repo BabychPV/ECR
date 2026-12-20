@@ -9,26 +9,26 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Persistence;
 
-/// <summary>Реалізація <see cref="ICampaignDocumentStore"/> (✎ campaign-attention, B1/B2).</summary>
+/// <summary>Implementation of <see cref="ICampaignDocumentStore"/> (✎ campaign-attention, B1/B2).</summary>
 /// <remarks>
-/// ⛔ Межі грантів немає (<c>Q15-07</c>), як і в <see cref="CampaignSummaryStore"/>; правило станів аркушів — ТЕ САМЕ
-/// (чернетка без рядка стану, <c>B144</c> «без погодження» — затверджено, <c>B2 L1</c> склад і стан періоду, §10.2 знято з
-/// очікування). Звернень до бази — стала кількість, незалежно від числа документів і розміру сторінки.
+/// ⛔ There is no grants boundary (<c>Q15-07</c>), as in <see cref="CampaignSummaryStore"/>; the sheet state rule is THE SAME
+/// (a draft without a state row, <c>B144</c> "without approval" - approved, <c>B2 L1</c> composition and state of the period, §10.2 waived from
+/// expectation). The number of database calls is constant, regardless of the number of documents and the page size.
 /// </remarks>
 public sealed class CampaignDocumentStore(EcrDbContext db, IClock clock) : ICampaignDocumentStore
 {
-    /// <summary>Скільки імен на роль на документ віддається найбільше.</summary>
+    /// <summary>The maximum number of names per role per document that is returned.</summary>
     public const int MaxNames = 5;
 
     /// <summary>
-    /// Лічильники аркушів кожного документа проєктів періоду; той самий вираз станів, що в
-    /// <see cref="CampaignSummaryStore"/> (<c>ProjectStagesTemplate</c>), плюс «повернуто» і найдавніше подання.
+    /// Sheet counters of each document of the period's projects; the same state expression as in
+    /// <see cref="CampaignSummaryStore"/> (<c>ProjectStagesTemplate</c>), plus "returned" and the earliest submission.
     /// </summary>
     /// <remarks>
-    /// ⚠ «Повернуто» — чернетка з <c>ReopenedAt</c> (аркуш повернули на доопрацювання після подання; «блокує архів»).
-    /// ⚠ Найдавніше подання — <c>wf.ApprovalState.SubmittedAt</c> поданих (Status = 1) аркушів.
-    /// ⚠ Шаблон документа — власний <c>TemplateId</c> або шаблон версії періоду (<c>doc.fn_VersionOf</c>), як у
-    /// <c>TemplateRuleFacts</c>; назви — у зовнішньому запиті (агрегат за <c>nvarchar(max)</c> не групується).
+    /// ⚠ "Returned" - a draft with <c>ReopenedAt</c> (the sheet was returned for rework after submission; "blocks the archive").
+    /// ⚠ The earliest submission - <c>wf.ApprovalState.SubmittedAt</c> of submitted (Status = 1) sheets.
+    /// ⚠ The document template - its own <c>TemplateId</c> or the period version's template (<c>doc.fn_VersionOf</c>), as in
+    /// <c>TemplateRuleFacts</c>; names are in the outer query (an aggregate over <c>nvarchar(max)</c> cannot be grouped).
     /// </remarks>
     private const string DocumentsTemplate = """
         SELECT x.DocumentId, dd.ProjectId,
@@ -72,7 +72,7 @@ public sealed class CampaignDocumentStore(EcrDbContext db, IClock clock) : ICamp
     /// <inheritdoc />
     public async Task<CampaignPeriodFacts> LoadAsync(int periodKey, CancellationToken ct)
     {
-        // ⛔ Кампанія — проєкти, у яких цей період Є (як в огляді по проєктах).
+        // ⛔ The campaign - the projects in which this period EXISTS (as in the projects overview).
         var projects = await (
                 from pe in db.Periods.AsNoTracking()
                 where pe.PeriodKeyValue == periodKey
@@ -116,7 +116,7 @@ public sealed class CampaignDocumentStore(EcrDbContext db, IClock clock) : ICamp
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        // Назви шаблонів — одним запитом за різними Id (їх одиниці).
+        // Template names - one query by distinct Ids (there are a handful).
         var templateIds = rows.Where(r => r.TemplateId is not null).Select(r => r.TemplateId!.Value).Distinct().ToList();
         var templates = templateIds.Count == 0
             ? new Dictionary<int, LocalizedText>()
@@ -142,22 +142,22 @@ public sealed class CampaignDocumentStore(EcrDbContext db, IClock clock) : ICamp
 
     /// <inheritdoc />
     /// <remarks>
-    /// ✎ B2 (рішення власника 16.12): ПЕРЕДФІЛЬТР картки документа (<see cref="StepApproverStore"/>), але пакетом на
-    /// сторінку:
+    /// ✎ B2 (owner decision 16.12): PRE-FILTER of the document card (<see cref="StepApproverStore"/>), but as a batch per
+    /// page:
     /// <list type="bullet">
-    /// <item>Введення даних — хто подавав відхилені аркуші, і автор документа (відповідальний за документ).</item>
-    /// <item>Погоджувачі — те саме правило, що в <see cref="StepApproverStore"/> (спільні вирази
-    /// <see cref="ApproverCandidateQueries"/>): носії ролі ПОТОЧНОГО кроку маршруту (<see cref="ApprovalRoute.Resolve"/>,
-    /// крок за <c>CurrentStepId</c>; загальний Approver на маршруті шаблону, B155) з грантом не нижче <c>Approve</c> на
-    /// ПРОЄКТ або на один із ПОДАНИХ аркушів документа; без маршруту — будь-яка роль з таким грантом; плюс учасники
-    /// документа з наданням <c>Approve</c> (зріз аркуша, період, строк); режим власника — автор документа і
-    /// суперкористувачі (<c>ApproveAny</c> ∧ <c>ViewAll</c>). Призначення — дійсні сьогодні (доба в поясі проєкту) й з
-    /// областю, що охоплює проєкт.</item>
+    /// <item>Data entry - who submitted the rejected sheets, and the document author (the person responsible for the document).</item>
+    /// <item>Approvers - the same rule as in <see cref="StepApproverStore"/> (shared expressions
+    /// <see cref="ApproverCandidateQueries"/>): holders of the role of the CURRENT route step (<see cref="ApprovalRoute.Resolve"/>,
+    /// the step by <c>CurrentStepId</c>; the general Approver on the template route, B155) with a grant of at least <c>Approve</c> on the
+    /// PROJECT or on one of the SUBMITTED sheets of the document; without a route - any role with such a grant; plus document
+    /// participants with an <c>Approve</c> grant (sheet slice, period, term); the owner mode - the document author and
+    /// superusers (<c>ApproveAny</c> ∧ <c>ViewAll</c>). Assignments are valid today (a day in the project's time zone) and with a
+    /// scope that covers the project.</item>
     /// </list>
-    /// ⚠ ✎ campaign-approvers: раніше рахувалися лише гранти на проєкт — погоджувач з грантом на аркуш чи учасник
-    /// документа випадав з імен. Звернень — стала кількість на СТОРІНКУ (до 9), не на документ; картка документа ще й
-    /// підтверджує кожного кандидата рішенням (<c>CanApproveManyAsync</c>) — тут ні: це лише підказка «кого підганяти»,
-    /// право затвердити не зачіпає.
+    /// ⚠ ✎ campaign-approvers: before, only project grants were counted - an approver with a sheet grant or a document
+    /// participant dropped out of the names. Calls are a constant number per PAGE (up to 9), not per document; the document card also
+    /// confirms each candidate with a decision (<c>CanApproveManyAsync</c>) - not here: this is only a hint "whom to nudge",
+    /// it does not affect the right to approve.
     /// </remarks>
     public async Task<IReadOnlyDictionary<long, CampaignResponsible>> ResponsibleAsync(
         int periodKey, IReadOnlyCollection<long> documentIds, CancellationToken ct)
@@ -170,7 +170,7 @@ public sealed class CampaignDocumentStore(EcrDbContext db, IClock clock) : ICamp
 
         var ids = documentIds.Distinct().ToList();
 
-        // 1) Документи: проєкт, автор, режим проєкту, версія періоду.
+        // 1) Documents: project, author, project mode, period version.
         var docs = await (
                 from d in db.Documents.AsNoTracking()
                 where ids.Contains(d.Id)
@@ -194,7 +194,7 @@ public sealed class CampaignDocumentStore(EcrDbContext db, IClock clock) : ICamp
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        // 2) Подані й відхилені стани аркушів сторінки за період (+ код аркуша — для зрізу надань учасникам).
+        // 2) Submitted and rejected sheet states of the page for the period (+ the sheet code - for the slice of participant grants).
         var states = await (
                 from s in db.ApprovalStates.AsNoTracking().ExceptWorkflowNone(db)
                 where ids.Contains(s.DocumentId) && s.PeriodKey == periodKey
@@ -204,7 +204,7 @@ public sealed class CampaignDocumentStore(EcrDbContext db, IClock clock) : ICamp
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        // 3) Маршрути — лише коли є подані аркуші в проєктах без режиму власника; одним запитом усі активні.
+        // 3) Routes - only when there are submitted sheets in projects without owner mode; all active ones in one query.
         var legacySubmitted = states
             .Where(s => s.Status == DocumentStatus.Submitted && docs.Exists(d => d.Id == s.DocumentId && !d.OwnerScoped))
             .ToList();
@@ -216,8 +216,8 @@ public sealed class CampaignDocumentStore(EcrDbContext db, IClock clock) : ICamp
             ? await GeneralApprover.RoleIdAsync(db, ct).ConfigureAwait(false)
             : null;
 
-        // Крок кожного документа — як у StepApproverStore: роль кроку кожного поданого аркуша (аркуш, чий крок не має ролі,
-        // відпадає), загальний Approver на маршруті шаблону; без маршруту — будь-яка роль з Approve.
+        // The step of each document - as in StepApproverStore: the step role of each submitted sheet (a sheet whose step has no role
+        // drops out), the general Approver on the template route; without a route - any role with Approve.
         var plans = new Dictionary<long, ApproverPlan>();
         foreach (var group in legacySubmitted.GroupBy(s => s.DocumentId))
         {
@@ -247,8 +247,8 @@ public sealed class CampaignDocumentStore(EcrDbContext db, IClock clock) : ICamp
                 [.. group.Select(s => s.SheetCode)]);
         }
 
-        // 4) Носії ролей з грантом Approve на проєкти АБО подані аркуші сторінки — одним запитом (грубий фільтр дат, точний
-        // — нижче); учасники документів з наданням Approve — одним запитом.
+        // 4) Role holders with an Approve grant on the projects OR the submitted sheets of the page - in one query (a coarse date filter, the exact one
+        // is below); document participants with an Approve grant - in one query.
         var now = clock.UtcNow;
         var (lastExpired, firstNotYet) = ApproverCandidateQueries.CoarseToday(now);
         var holders = new List<HolderRow>();
@@ -290,7 +290,7 @@ public sealed class CampaignDocumentStore(EcrDbContext db, IClock clock) : ICamp
                 .ConvertAll(p => new ParticipantRow(p.DocumentId, p.SheetCode, p.DisplayName));
         }
 
-        // Режим власника — суперкористувачі (ApproveAny ∧ ViewAll), лише коли на сторінці є поданий документ такого проєкту.
+        // Owner mode - superusers (ApproveAny ∧ ViewAll), only when the page has a submitted document of such a project.
         var ownerSubmitted = docs
             .Where(d => d.OwnerScoped && states.Exists(s => s.DocumentId == d.Id && s.Status == DocumentStatus.Submitted))
             .Select(d => d.Id)
@@ -311,7 +311,7 @@ public sealed class CampaignDocumentStore(EcrDbContext db, IClock clock) : ICamp
                 .ConvertAll(h => new HolderRow(
                     h.DisplayName, h.RoleId, ResourceKind.Project, 0, h.ScopeJson, h.ValidFrom, h.ValidTo));
 
-        // Точне правило дат (доба в поясі проєкту) і область ролі: роль, звужена іншими проєктами, тут не діє.
+        // The exact date rule (a day in the project's time zone) and the role scope: a role narrowed to other projects does not apply here.
         var calendar = holders.Count == 0 && supervisors.Count == 0
             ? null
             : await Security.RoleValidityZones.LoadAsync(db, now, ct).ConfigureAwait(false);
@@ -322,7 +322,7 @@ public sealed class CampaignDocumentStore(EcrDbContext db, IClock clock) : ICamp
         var byResource = holders.ToLookup(h => (h.ResourceKind, h.ResourceId));
         var participantsByDoc = participants.ToLookup(p => p.DocumentId);
 
-        // 5) Імена авторів і подавачів — одним запитом.
+        // 5) Names of authors and submitters - in one query.
         var userIds = docs.Select(d => d.CreatedByUserId)
             .Concat(states.Where(s => s.Status == DocumentStatus.Rejected && s.SubmittedByUserId is not null)
                 .Select(s => s.SubmittedByUserId!.Value))
@@ -346,7 +346,7 @@ public sealed class CampaignDocumentStore(EcrDbContext db, IClock clock) : ICamp
             IEnumerable<string> approvers = [];
             if (d.OwnerScoped)
             {
-                // ✎ P-1129-ACCESS (3a): у режимі власника погоджує власник документа і суперкористувач.
+                // ✎ P-1129-ACCESS (3a): in owner mode the document owner and a superuser approve.
                 if (ownerSubmitted.Contains(d.Id))
                 {
                     approvers = supervisors.Where(h => EffectiveIn(h, d.ProjectId)).Select(h => h.DisplayName)
@@ -373,30 +373,30 @@ public sealed class CampaignDocumentStore(EcrDbContext db, IClock clock) : ICamp
         return result;
     }
 
-    /// <summary>Без повторів, за іменем (інваріантна культура), не більше <see cref="MaxNames"/>.</summary>
+    /// <summary>Without repeats, by name (invariant culture), at most <see cref="MaxNames"/>.</summary>
     private static (IReadOnlyList<string> Names, bool Truncated) Cap(IEnumerable<string> names)
     {
         var all = names.Distinct(StringComparer.Ordinal).Order(StringComparer.InvariantCulture).ToList();
         return ([.. all.Take(MaxNames)], all.Count > MaxNames);
     }
 
-    /// <summary>Строк із колонки; незаповнена межа — «ще не пораховано» (як у <see cref="CampaignSummaryStore"/>).</summary>
+    /// <summary>A term from the column; an unfilled bound means "not computed yet" (as in <see cref="CampaignSummaryStore"/>).</summary>
     private static DateTime? Deadline(DateTime value)
         => value == default ? null : DateTime.SpecifyKind(value, DateTimeKind.Utc);
 
-    /// <summary>Крок поданого документа: проєкт, ролі кроку (<paramref name="AnyRole"/> — маршруту немає), подані аркуші.</summary>
+    /// <summary>Step of a submitted document: project, step roles (<paramref name="AnyRole"/> - there is no route), submitted sheets.</summary>
     private sealed record ApproverPlan(
         int ProjectId, HashSet<int> Roles, bool AnyRole, HashSet<int> SheetIds, HashSet<string> SheetCodes);
 
-    /// <summary>Носій ролі × грант Approve (проєкт чи аркуш), з датами й областю призначення.</summary>
+    /// <summary>Role holder × Approve grant (project or sheet), with dates and the assignment scope.</summary>
     private sealed record HolderRow(
         string DisplayName, int RoleId, ResourceKind ResourceKind, int ResourceId, string? ScopeJson,
         DateOnly? ValidFrom, DateOnly? ValidTo);
 
-    /// <summary>Учасник документа з наданням Approve; <c>SheetCode</c> <c>null</c> — усі аркуші.</summary>
+    /// <summary>Document participant with an Approve grant; <c>SheetCode</c> <c>null</c> - all sheets.</summary>
     private sealed record ParticipantRow(long DocumentId, string? SheetCode, string DisplayName);
 
-    /// <summary>Рядок агрегату документів; імена колонок — імена властивостей.</summary>
+    /// <summary>Row of the documents aggregate; column names are property names.</summary>
     public sealed record DocumentRow(
         long DocumentId,
         int ProjectId,

@@ -187,7 +187,7 @@ public sealed class SimulationService(
             ct).ConfigureAwait(false);
 
         throw new Application.Errors.NotFoundException(
-            "ECR-SIM-0422", $"Сеанс симуляції {sessionId} завершено: ціль порушила стелю D-210.",
+            "ECR-SIM-0422", $"Simulation session {sessionId} ended: the target violated the D-210 ceiling.",
             new Dictionary<string, object?> { ["messageKey"] = "err.ECR-SIM-0422.noSession" });
     }
 
@@ -205,7 +205,7 @@ public sealed class SimulationService(
         if (!await reader.ReadAsync(ct).ConfigureAwait(false))
         {
             throw new Application.Errors.NotFoundException(
-                "ECR-SIM-0422", $"Активного сеансу симуляції {sessionId} не існує.",
+                "ECR-SIM-0422", $"Active simulation session {sessionId} does not exist.",
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-SIM-0422.noSession" });
         }
 

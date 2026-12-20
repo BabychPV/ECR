@@ -198,7 +198,7 @@ public sealed partial class AssignGroupRoleHandler(
         if (existing.Exists(a => a.RoleId == roleId))
         {
             throw new BusinessRuleException(
-                ErrorCodes.SecurityConflict, $"Роль «{roleCode}» уже призначена групі {sid}.",
+                ErrorCodes.SecurityConflict, $"Role '{roleCode}' is already assigned to group {sid}.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-SEC-0409.groupAssignmentExists",
@@ -223,7 +223,7 @@ public sealed partial class AssignGroupRoleHandler(
         {
             if (!WindowsSidFormat.IsWellFormed(text))
             {
-                throw Invalid("err.ECR-REQ-0422.principalSidMalformed", $"«{text}» не є SID.", text);
+                throw Invalid("err.ECR-REQ-0422.principalSidMalformed", $"'{text}' is not a SID.", text);
             }
 
             var canonical = text.ToUpperInvariant();
@@ -269,7 +269,7 @@ public sealed class RevokeGroupRoleHandler(
 
         var assignment = await users.FindGroupAssignmentAsync(assignmentId, ct).ConfigureAwait(false)
             ?? throw new NotFoundException(
-                ErrorCodes.SecurityPrincipalNotFound, $"Групового призначення {assignmentId} не існує.",
+                ErrorCodes.SecurityPrincipalNotFound, $"Group assignment {assignmentId} does not exist.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-SEC-0404.groupAssignmentNotFound",

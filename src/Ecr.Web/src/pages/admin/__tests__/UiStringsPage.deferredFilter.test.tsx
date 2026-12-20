@@ -8,20 +8,20 @@ import { UiStringsPage } from '../UiStringsPage';
 import { testTheme } from '@/test/render';
 
 /**
- * Живий дефект (2026-09-24, замір на стенді): друк у «Filter by key» на
- * `/admin/ui-strings` — максимум 227 мс на символ (dev). Причина: фільтр
- * застосовувався синхронно, і кожне натискання в ТОМУ САМОМУ рендері, що й
- * оновлення поля, перемальовувало таблицю каталогу (до 100 рядків).
+ * Live defect (2026-09-24, measured on the stand): typing in "Filter by key" on
+ * `/admin/ui-strings` - up to 227 ms per character (dev). Cause: the filter
+ * was applied synchronously, and every keystroke in THE SAME render as
+ * the field update repainted the catalog table (up to 100 rows).
  *
- * ⚠ Два твердження, і кожне падає окремо:
- * 1. є коміт, у якому поле вже несе новий символ, а таблиця ще НЕ
- *    рендерилася — тобто поле не чекає таблиці (`useDeferredValue` + `memo`);
- * 2. після того, як таблиця наздогнала, рядки — рівно ті, що відповідають
- *    фільтру (без урахування регістру), і лічильник з ними згоден.
+ * ⚠ Two assertions, and each fails separately:
+ * 1. there is a commit where the field already carries the new character and the table has NOT
+ *    rendered yet - i.e. the field does not wait for the table (`useDeferredValue` + `memo`);
+ * 2. after the table catches up, the rows are exactly those matching
+ *    the filter (case-insensitive), and the counter agrees with them.
  *
- * ⛔ Мутаційний доказ: фільтр від `filter` замість `deferredFilter` (або без
- * `memo` на `UiStringsTable`) — таблиця рендериться в кожному коміті разом із
- * полем, і (1) червоний.
+ * ⛔ Mutation proof: filter from `filter` instead of `deferredFilter` (or without
+ * `memo` on `UiStringsTable`) - the table renders in every commit together with
+ * the field, and (1) is red.
  */
 
 const renders = vi.hoisted(() => ({ table: 0 }));
@@ -81,7 +81,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** Поле «Filter by key» (мітка — неперекладений ключ: каталог інтерфейсу тут не піднімається). */
+/** The "Filter by key" field (label is an untranslated key: the interface catalog is not brought up here). */
 function filterInput(): HTMLInputElement {
   return screen.getByLabelText(/uiStrings\.filter/) as HTMLInputElement;
 }
@@ -93,8 +93,8 @@ function show(): void {
     <MantineProvider theme={testTheme}>
       <QueryClientProvider client={client}>
         <MemoryRouter initialEntries={['/admin/ui-strings']}>
-          {/* ⚠ `onRender` викликається у фазі коміту, коли DOM уже оновлено:
-              тут видно, що саме побачила людина в цьому кадрі. */}
+          {/* ⚠ `onRender` is called in the commit phase, when the DOM is already updated:
+              here we see what exactly the human saw in this frame. */}
           <Profiler
             id="page"
             onRender={() => {
@@ -132,13 +132,13 @@ describe('UiStringsPage: «Filter by key» не чекає перерендер�
 
       fireEvent.change(filterInput(), { target: { value } });
 
-      // (1) Є коміт, де поле вже несе `value`, а таблиця ще не рендерилася.
+      // (1) There is a commit where the field already carries `value` and the table has not rendered yet.
       const urgent = commits.slice(from).find((commit) => commit.value === value);
       expect(urgent, `коміт із полем «${value}»`).toBeDefined();
       expect(urgent?.tableRenders, `таблиця в терміновому коміті «${value}»`).toBe(before);
     }
 
-    // (2) Таблиця наздогнала — і показує рівно відфільтроване.
+    // (2) The table caught up - and shows exactly the filtered rows.
     expect(filterInput().value).toBe('SECURITY.R');
     expect(shownKeys()).toEqual(['security.role', 'security.roles']);
     expect(screen.getByTestId('ui-strings-count').textContent).toBe('2 / 2');

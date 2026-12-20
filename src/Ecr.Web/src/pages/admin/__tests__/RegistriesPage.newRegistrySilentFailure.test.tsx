@@ -9,16 +9,16 @@ import { RegistriesPage } from '../RegistriesPage';
 import { testTheme } from '@/test/render';
 
 /**
- * UI-аудит, lane 4: «Creating a registry with an invalid code (spaces/
+ * UI audit, lane 4: Â«Creating a registry with an invalid code (spaces/
  * punctuation) fails completely silently — no error shown at all»
  * (`docs/build/audit-drafts/lane4-new-registry-invalid-code-silent-
  * failure.md`, severity High).
  *
- * ✎ Тут довідник-пікер у шапці (`Select`) був заглушений легким `<select>`
- * як «той, що зависає під jsdom» (`Q-299`). Причина зависання знайдена й
- * усунена (рекурсія jsdom ↔ nwsapi на станових псевдокласах — коментар у
- * `src/test/setup.ts`); справжній `Select` рендериться тут без жодної зміни
- * тверджень.
+ * âœŽ Here the registry picker in the header (`Select`) used to be stubbed with a light `<select>`
+ * as "the one that hangs under jsdom" (`Q-299`). The cause of the hang was found and
+ * eliminated (jsdom â†” nwsapi recursion on stateful pseudo-classes â€” see the comment in
+ * `src/test/setup.ts`); the real `Select` is rendered here with no change to the
+ * assertions.
  */
 
 vi.mock('@mantine/notifications', () => ({ notifications: { show: vi.fn() } }));
@@ -127,8 +127,8 @@ describe('RegistriesPage: невдале заведення довідника �
 
     show();
 
-    // ✎ U-18: кнопка сабміту більше НЕ зветься «New registry» (як і кнопка
-    // відкриття) — вона «Save», як у «New project». Сценарій той самий.
+    // âœŽ U-18: the submit button is no longer called "New registry" (like the
+    // open button) â€” it is "Save", as in "New project". Same scenario.
     fireEvent.click(await screen.findByRole('button', { name: 'New registry' }));
 
     const dialog = await screen.findByRole('dialog');
@@ -141,8 +141,8 @@ describe('RegistriesPage: невдале заведення довідника �
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
 
-    // ⛔ Мутаційний доказ (RED на невиправленому коді): до фіксу цей запит
-    // отримував 422 і НІЧОГО не показував — ані тост, ані інлайн-помилку.
+    // â›” Mutation proof (RED on the unfixed code): before the fix this request
+    // got a 422 and showed NOTHING â€” neither a toast nor an inline error.
     await waitFor(() => {
       expect(notifications.show).toHaveBeenCalled();
     });
@@ -150,23 +150,23 @@ describe('RegistriesPage: невдале заведення довідника �
     const call = vi.mocked(notifications.show).mock.calls[0]?.[0] as { message: string };
 
     /*
-     * ✎ 2026-09-20, ЗМІНА ПОВЕДІНКИ — не підгін локатора. Тут стояло
-     * `toContain('LANE4 bad code!')`, тобто перевірялося, що на екран
-     * доходить СИРИЙ `detail` сервера. Відколи діє рішення людини
-     * «українську прибрати — має бути залежно від обраної мови», сирий
-     * `detail` не показується: `ECR-CFG-0422` ще НЕ серед кидків, які сервер
-     * позначає `messageKey`, тож його речення лишається українським.
+     * âœŽ 2026-09-20, BEHAVIOR CHANGE â€” not a locator tweak. Here stood
+     * `toContain('LANE4 bad code!')`, i.e. it checked that the server's RAW `detail`
+     * reaches the screen. Since the human decision
+     * "remove Ukrainian â€” it must depend on the selected language", the raw
+     * `detail` is not shown: `ECR-CFG-0422` is NOT yet among the throws the server
+     * marks with `messageKey`, so its sentence stays Ukrainian.
      *
-     * ⛔ Предмет тесту не змінився й не ослаб: він про те, що відмова не
-     * зникає МОВЧКИ. Тост є, і в ньому є код — тобто звернення в підтримку
-     * лишається однозначним, а користувач не бачить мови, якої в продукті
-     * немає.
+     * â›” The subject of the test has not changed or weakened: it is that the failure does not
+     * vanish SILENTLY. The toast is there and contains the code â€” so a support
+     * request stays unambiguous, and the user does not see a language that
+     * does not exist in the product.
      */
     expect(call.message).toContain('ECR-CFG-0422');
 
     /*
-     * ⛔ Головне НОВЕ твердження, і саме воно червоніє на мутації «повернути
-     * показ `detail`»: української на екрані немає.
+     * â›” The main NEW assertion, and it is the one that goes red on the mutation "restore
+     * showing `detail`": there is no Ukrainian on the screen.
      */
     expect(call.message).not.toContain('LANE4 bad code!');
     expect(call.message).not.toMatch(/[а-яіїєґ]/i);

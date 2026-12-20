@@ -13,10 +13,10 @@ import {
 } from '../windowPresets';
 
 /**
- * ✎ D-603 крок 8: пресети `WindowEditor` → специфікація вікна (`CellWindowDto`) і назад.
+ * ✎ D-603 step 8: `WindowEditor` presets → window specification (`CellWindowDto`) and back.
  *
- * Мутаційний доказ: `endDay: day` → `day - 1` у `shiftWindow` валить «зсув»; прибрати гілку `monthEnd` з `presetOf`
- * валить «туди й назад».
+ * Mutation proof: `endDay: day` → `day - 1` in `shiftWindow` breaks «shift»; removing the `monthEnd` branch from `presetOf`
+ * breaks «round trip».
  */
 describe('features/piBinding/windowPresets', () => {
   it('календарний місяць — вид CalendarMonth', () => {
@@ -51,7 +51,7 @@ describe('features/piBinding/windowPresets', () => {
 
   it('N днів до кінця місяця: межа — день 1 − N, окремо для початку й кінця', () => {
     expect(dayOfDaysBeforeEnd(1)).toBe(0);
-    expect(Object.is(dayOfDaysBeforeEnd(1), 0)).toBe(true); // не −0: сервер і sameWindow бачать той самий 0
+    expect(Object.is(dayOfDaysBeforeEnd(1), 0)).toBe(true); // not −0: the server and sameWindow see the same 0
     expect(dayOfDaysBeforeEnd(3)).toBe(-2);
     expect(dayOfDaysBeforeEnd(MaxDaysBeforeEnd)).toBe(-27);
 
@@ -70,7 +70,7 @@ describe('features/piBinding/windowPresets', () => {
   it('N днів до кінця місяця впізнається з будь-якими N 1..28, інакше — власне вікно', () => {
     expect(presetOf(monthEndWindow({ start: 3, end: 1 }))).toMatchObject({ preset: 'monthEnd', monthEnd: { start: 3, end: 1 } });
     expect(presetOf(monthEndWindow({ start: 28, end: 28 })).monthEnd).toEqual({ start: 28, end: 28 });
-    // День −28 (N = 29) сервер не прийме; кінець у наступному місяці — не цей пресет.
+    // Day −28 (N = 29) is not accepted by the server; an end in the next month is not this preset.
     expect(presetOf({ ...monthEndWindow(), endDay: -28 }).preset).toBe('custom');
     expect(presetOf({ ...monthEndWindow(), endMonthOffset: 1 }).preset).toBe('custom');
     expect(presetOf({ ...monthEndWindow({ start: 2, end: 2 }), startHour: 6 }).preset).toBe('custom');

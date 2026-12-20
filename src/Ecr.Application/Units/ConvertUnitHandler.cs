@@ -64,7 +64,7 @@ public sealed class ConvertUnitHandler(IUnitCatalog catalog)
             // конверсії; різний адресат помилки за різним ключем, той самий
             // прийом, що `.column`/`.columnCode` у шаблонах (2026-09-23).
             : throw new NotFoundException(
-                "ECR-UOM-0404", $"Одиниці «{code}» немає в довіднику.",
+                "ECR-UOM-0404", $"Unit '{code}' is not in the registry.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-UOM-0404.code",

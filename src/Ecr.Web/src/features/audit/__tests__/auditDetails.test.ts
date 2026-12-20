@@ -3,8 +3,8 @@ import { auditDetails, auditDetailsText, humanizeDetailKey } from '@/features/au
 import { jobKindLabel } from '@/features/workflow/jobLabel';
 
 /**
- * ✎ debt-1109 x10: «Details» журналу безпеки — читабельні пари замість сирого JSON.
- * Мутація: повертати `raw` для об'єкта — червоніють перші два тести.
+ * ✎ debt-1109 x10: security journal «Details» — readable pairs instead of raw JSON.
+ * Mutation: return `raw` for an object — the first two tests go red.
  */
 describe('auditDetailsText', () => {
   it('об’єкт — пари «ключ: значення», масив через кому', () => {
@@ -17,8 +17,8 @@ describe('auditDetailsText', () => {
     expect(auditDetailsText('{"user":{"id":3,"name":"ann"},"reason":null}')).toBe('user.id: 3 · user.name: ann · reason: —');
   });
 
-  // ✎ debt-1110: зміна значень запису довідника (`RegistryValueChanged`) — масив об'єктів, і вкладене глибше.
-  // Мутація: повернути `JSON.stringify(item)` для об'єкта в `scalar` — червоне.
+  // ✎ debt-1110: change of reference record values (`RegistryValueChanged`) — an array of objects, with deeper nesting.
+  // Mutation: return `JSON.stringify(item)` for an object in `scalar` — red.
   it('масив об’єктів і вкладене глибше — читабельно, без сирого JSON', () => {
     const text = auditDetailsText(
       '{"registryDefId":5,"entryId":9,"changes":[{"field":"NAME","oldValue":"A","newValue":"B"},{"field":"QTY","oldValue":null,"newValue":"3"}]}',
@@ -30,25 +30,25 @@ describe('auditDetailsText', () => {
     expect(auditDetailsText('{"a":[{"b":{"c":[1,2]},"d":[]}]}')).toBe('a: (b: (c: 1, 2), d: —)');
   });
 
-  // ✎ P-1124-4: живий екран — «jobId: IConsistencyCheckJob-9e3d… · reason: oji». Ідентифікатор задачі — назвою виду
-  // задачі, GUID кореляції — геть із головного тексту; обидва лишаються в `technical`.
-  // Мутація: прибрати гілку `JobIdPattern` — червоне (у тексті знову ім'я класу з GUID).
+  // ✎ P-1124-4: live screen — «jobId: IConsistencyCheckJob-9e3d… · reason: oji». The task identifier — by the task kind
+  // name, the correlation GUID — out of the main text altogether; both stay in `technical`.
+  // Mutation: remove the `JobIdPattern` branch — red (the text again has a class name with a GUID).
   it('jobId задачі — назва виду задачі, GUID — у technical, не в тексті', () => {
     const view = auditDetails(
       '{"jobId":"IConsistencyCheckJob-9e3d9be36c654521a03734c933b50263","reason":"oji","correlationId":"0f8fad5b-d9cb-469f-a165-70867728950e"}',
     );
-    // Підпис виду задачі — з каталогу (`jobs.kind.consistencyCheck`, «Consistency check»); тест каталогу не вантажить.
+    // The task kind label — from the catalog (`jobs.kind.consistencyCheck`, «Consistency check»); the test does not load the catalog.
     expect(view.text).toBe(`job: ${jobKindLabel('IConsistencyCheckJob')} · reason: oji`);
     expect(view.text).not.toMatch(/9e3d|IConsistency|0f8fad5b/u);
     expect(view.technical).toStrictEqual([
       'IConsistencyCheckJob-9e3d9be36c654521a03734c933b50263',
       '0f8fad5b-d9cb-469f-a165-70867728950e',
     ]);
-    // Звичайне число-ідентифікатор лишається в тексті: воно коротке й осмислене (роль №7).
+    // An ordinary numeric identifier stays in the text: it is short and meaningful (role no. 7).
     expect(auditDetails('{"roleId":7}').text).toBe('roleId: 7');
   });
 
-  // ✎ AC-3 (C-10). Мутація: повернути `name: part.name` без `humanizeDetailKey` — червоне (знову `roleId`).
+  // ✎ AC-3 (C-10). Mutation: return `name: part.name` without `humanizeDetailKey` — red (again `roleId`).
   it('pairs — назви словами: camelCase розкладено, вкладене через « · »', () => {
     expect(auditDetails('{"roleId":7,"added":["Doc.Read"],"user":{"displayName":"ann"}}').pairs).toStrictEqual([
       { name: 'Role id', value: '7' },
@@ -56,7 +56,7 @@ describe('auditDetailsText', () => {
       { name: 'User · display name', value: 'ann' },
     ]);
     expect(humanizeDetailKey('failed_login-count')).toBe('Failed login count');
-    // Не JSON-об'єкт — пар немає, лишається `text` як є.
+    // Not a JSON object — no pairs, `text` stays as is.
     expect(auditDetails('plain text').pairs).toStrictEqual([]);
     expect(auditDetails(null).pairs).toStrictEqual([]);
   });

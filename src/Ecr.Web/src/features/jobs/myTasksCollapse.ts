@@ -4,15 +4,15 @@ import type { CurrentUserDto } from '@/api/types';
 import { MeQueryKey } from '@/shared/session/useSession';
 
 /**
- * ✎ UAT my-tasks-collapse (людина: «також в май таск додай колапс»): згорнуті блоки шухляди «My tasks».
+ * ✎ UAT my-tasks-collapse (human: "also add collapse to my tasks"): collapsed blocks of the "My tasks" drawer.
  *
- * ⚠ `localStorage` — лише зручність одного браузера (як щільність у `shared/theme/preferences.ts`): ключ несе id
- * користувача, щоб на спільному комп'ютері згортання одного не ховало блоки іншому. Будь-яке звернення до сховища
- * може кинути (приватне вікно, заборонені дані сайту) — тоді блок просто розгорнутий і згортається до перезавантаження.
+ * ⚠ `localStorage` is only a convenience of one browser (like density in `shared/theme/preferences.ts`): the key carries the
+ * user id, so that on a shared computer one person's collapsing does not hide blocks from another. Any access to the storage
+ * may throw (private window, blocked site data) — then the block is simply expanded and collapses until reload.
  */
 const Prefix = 'ecr.myTasks.collapsed';
 
-/** Ключ сховища для блоку `section` користувача `userId` (`null` — профіль ще не прочитано). */
+/** Storage key for the block `section` of user `userId` (`null` — the profile has not been read yet). */
 export function collapsedStorageKey(userId: number | null, section: string): string {
   return `${Prefix}.${userId === null ? 'anon' : String(userId)}.${section}`;
 }
@@ -30,15 +30,15 @@ function writeCollapsed(key: string, collapsed: boolean): void {
     if (collapsed) globalThis.localStorage?.setItem(key, '1');
     else globalThis.localStorage?.removeItem(key);
   } catch {
-    // Сховище недоступне — стан живе лише в пам'яті компонента.
+    // The storage is unavailable — the state lives only in the component's memory.
   }
 }
 
 /**
- * Стан «згорнуто» блоку шухляди для поточного користувача.
+ * The "collapsed" state of a drawer block for the current user.
  *
- * ⚠ Користувач — з кешу `/me` (його завжди вже прочитала оболонка), а не новим запитом: шухляда не має смикати
- * профіль заради згортання.
+ * ⚠ The user comes from the `/me` cache (the shell has always already read it), not from a new request: the drawer must not pull the
+ * profile just for collapsing.
  */
 export function useSectionCollapsed(section: string): readonly [boolean, () => void] {
   const client = useQueryClient();

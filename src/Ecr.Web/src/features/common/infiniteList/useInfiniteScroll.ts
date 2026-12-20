@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
 
-/** Запас знизу: наступна сторінка проситься, коли до сторожа лишається стільки пікселів. */
+/** Bottom margin: the next page is requested when this many pixels remain to the sentinel. */
 export const InfiniteScrollAheadPx = 400;
 
-/** Скільки сторінок поспіль хук бере САМ, поки сторож не виходив за межі вікна (порожні сторінки, 4K-екран). */
+/** How many pages in a row the hook takes ITSELF while the sentinel has not left the window (empty pages, a 4K screen). */
 export const MaxAutoFillChain = 5;
 
-/** Після стількох рядків автодовантаження зупиняється (W-3: без віртуалізації, `D-332`); далі — кнопка. */
+/** After this many rows auto-fetch stops (W-3: no virtualization, `D-332`); after that — a button. */
 export const MaxAutoRows = 1000;
 
-/** Те, що потрібно від `useInfiniteQuery` (структурно сумісне з `UseInfiniteQueryResult`). */
+/** What is needed from `useInfiniteQuery` (structurally compatible with `UseInfiniteQueryResult`). */
 export interface InfinitePager {
   readonly hasNextPage: boolean;
   readonly isFetching: boolean;
@@ -19,25 +19,25 @@ export interface InfinitePager {
   readonly fetchNextPage: (options?: { cancelRefetch?: boolean }) => Promise<unknown>;
 }
 
-/** Чому автодовантаження не діє: немає IO, вичерпано ланцюг, досягнуто стелі рядків. */
+/** Why auto-fetch does not act: no IO, the chain is exhausted, the row ceiling is reached. */
 export type AutoPause = 'unsupported' | 'chain' | 'rows' | null;
 
 export interface InfiniteScroll {
-  /** Ref-колбек вузла-сторожа під останнім рядком. */
+  /** Ref callback of the sentinel node under the last row. */
   readonly sentinelRef: (node: HTMLElement | null) => void;
   readonly pause: AutoPause;
-  /** Наступна сторінка дією людини (кнопка, «Повторити»); знімає паузу ланцюга. */
+  /** The next page by a person's action (button, "Retry"); lifts the chain pause. */
   readonly loadMore: () => void;
 }
 
 /**
- * W-3 (рішення PO 11.11): нескінченна прокрутка переліку.
+ * W-3 (PO decision 11.11): infinite scroll of a list.
  *
- * ⛔ Спостерігач живе ЛИШЕ коли запиту немає (`!isFetching`) і є що брати: при перетині він від'єднується ДО виклику, а
- * `cancelRefetch: false` повертає проміс запиту, що вже йде, — дубль-запитів немає.
- * ⚠ Після кожної сторінки спостерігач створюється НАНОВО: браузер одразу повідомляє новому про поточний перетин, тож
- * рядки, що не заповнили вікно, самі тягнуть наступну сторінку (прийом `SheetTables.tsx:295-302`).
- * ⚠ Сторож вийшов за межі вікна — ланцюг з нуля: далі сторінки бере прокрутка людини.
+ * ⛔ The observer lives ONLY when there is no request (`!isFetching`) and there is something to fetch: on intersection it disconnects BEFORE the call, and
+ * `cancelRefetch: false` returns the promise of the request already in flight — there are no duplicate requests.
+ * ⚠ After each page the observer is created ANEW: the browser immediately reports the current intersection to the new one, so
+ * rows that did not fill the window pull the next page themselves (the technique of `SheetTables.tsx:295-302`).
+ * ⚠ The sentinel left the window — the chain starts from zero: further pages are taken by the person's scrolling.
  */
 export function useInfiniteScroll(pager: InfinitePager, shown: number): InfiniteScroll {
   const [sentinel, setSentinel] = useState<HTMLElement | null>(null);

@@ -4,9 +4,9 @@ import { MantineProvider } from '@mantine/core';
 import { LazyConfirmModal, LazyReasonModal } from '../lazyDialogs';
 
 /**
- * Ліниві діалоги екрана документа (бюджет `D-132`): код діалогу не входить у
- * чанк сторінки, але після першого відкриття діалог малюється так само, як
- * статичний, і лишається змонтованим після закриття.
+ * Lazy dialogs of the document screen (budget `D-132`): the dialog code is not in the
+ * page chunk, but after the first opening the dialog is drawn the same way as a
+ * static one, and stays mounted after closing.
  */
 
 function renderConfirm(opened: boolean) {

@@ -4,9 +4,9 @@ import { decide } from './permissions';
 import { compactSlice, expandCompactSlice } from './sliceFetch';
 
 /**
- * perf-doc93: компактний зріз розгортається в ТОЙ САМИЙ `TableSliceDto`: явна порожнеча (`null`) лишається, відсутня
- * комірка лишається відсутньою, типові поля рядка відновлюються. Мутація: пропустити `null`-пару, переплутати індекс
- * колонки чи не відновити `ordinal`/`isOrphaned` → червоне.
+ * perf-doc93: the compact slice is expanded into THE SAME `TableSliceDto`: an explicit empty (`null`) stays, an absent
+ * cell stays absent, the typical row fields are restored. Mutation: skip a `null` pair, mix up the column
+ * index or fail to restore `ordinal`/`isOrphaned` → red.
  */
 describe('sliceFetch', () => {
   const slice = {
@@ -44,9 +44,9 @@ describe('sliceFetch', () => {
   });
 
   /**
-   * ✎ D3 (all1217): права й формати комірок приходять групами (колонка × значення → індекси рядків) — розгорнуті, це
-   * ТІ САМІ мапи; комірка з відмовою лишається НЕредаговною (`decide`), порожні права — комірка вводу редаговна.
-   * Мутації: не розгортати групи / мовчки пропустити групу поза межами → червоне.
+   * ✎ D3 (all1217): cell permissions and formats come in groups (column × value → row indices) — expanded, these are
+   * THE SAME maps; a cell with a refusal stays NOT editable (`decide`), empty permissions — an input cell is editable.
+   * Mutations: do not expand groups / silently skip a group out of range → red.
    */
   describe('grouped cell maps (D3)', () => {
     const decimal = { code: 'W', dataType: 'Decimal', isReadOnly: false } as unknown as Parameters<typeof decide>[2];

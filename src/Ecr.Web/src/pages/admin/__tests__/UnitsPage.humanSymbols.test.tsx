@@ -9,12 +9,12 @@ import { testTheme } from '@/test/render';
 import { UnitsPage } from '../UnitsPage';
 
 /**
- * LUX AC-23: довідник одиниць показує людське позначення (`MJ/kg`, `% vol`), а не код; назва, що повторює код, не
- * дублюється; у похідних одиниць колонка «Base unit» заповнена (`kg/s`); множник округлено до 10 значущих цифр, повне
- * значення — у підказці.
+ * LUX AC-23: the units reference shows the human-readable symbol (`MJ/kg`, `% vol`), not the code; a name that repeats the code is not
+ * duplicated; derived units have the "Base unit" column filled (`kg/s`); the factor is rounded to 10 significant digits, the full
+ * value is in the tooltip.
  *
- * ⛔ Мутаційний доказ: у `unitSymbol` повернути `unit.code` — перший випадок червоний; у `derivedBaseSymbol` повернути
- * `null` — третій.
+ * ⛔ Mutation proof: make `unitSymbol` return `unit.code` — the first case is red; make `derivedBaseSymbol` return
+ * `null` — the third.
  */
 
 const Strings: Record<string, string> = {
@@ -51,7 +51,7 @@ const row = (
   factorToBase,
   offsetToBase: '0',
   isBase,
-  // Як у сіді: і позначення, і назва дорівнюють коду.
+  // As in the seed: both the symbol and the name equal the code.
   symbolL10n: { en: code },
   nameL10n: { en: code },
   usedIn: null,
@@ -129,7 +129,7 @@ describe('UnitsPage: людське позначення, база похідн�
     expect(within(rowOf(table, 'pct_vol')).getByText('% vol')).toBeTruthy();
     expect(within(rowOf(table, 'Sm3_per_h')).getByText('Sm³/h')).toBeTruthy();
     expect(within(table).queryByText('MJ_per_kg')).toBeNull();
-    // Назва дорівнює коду — другого рядка немає (раніше: «MJ_per_kg» під «MJ_per_kg»).
+    // The name equals the code — there is no second line (previously: "MJ_per_kg" under "MJ_per_kg").
     expect(rowOf(table, 'MJ_per_kg').textContent).not.toContain('_per_');
   });
 

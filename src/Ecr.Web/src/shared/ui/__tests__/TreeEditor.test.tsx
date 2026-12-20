@@ -5,10 +5,10 @@ import { TreeEditor, TreeNodePanel, type TreeEditorProps, type TreeLevel, type T
 import { renderWithMantine } from '@/test/render';
 
 /**
- * Компонент редактора дерева: ARIA-розмітка, клавіатура, пошук, виведення, перенос, віртуалізація.
+ * The tree editor component: ARIA markup, keyboard, search, derivation, move, virtualization.
  *
- * ⚠ Каталог рядків у компонентному тесті не завантажений, тож `t()` чесно віддає позначений ключ (`⟦ключ⟧`):
- * підписи кнопок і назви діалогів перевіряються за ключами, а не за англійським текстом.
+ * ⚠ The string catalog is not loaded in the component test, so `t()` honestly returns the marked key (`⟦key⟧`):
+ * button labels and dialog titles are checked by keys, not by English text.
  */
 
 const levels: TreeLevel[] = [
@@ -64,7 +64,7 @@ describe('TreeEditor: розмітка', () => {
     setup();
 
     expect(screen.getByRole('tree', { name: 'NAE structure' })).toBeTruthy();
-    // Корені розгорнуті на старті: Atyrau, Offshore, Onshore, Mangistau (Offshore не розгорнуто)
+    // Roots are expanded at start: Atyrau, Offshore, Onshore, Mangistau (Offshore is not expanded)
     const atyrau = itemByName('Atyrau');
     expect(atyrau.getAttribute('aria-level')).toBe('1');
     expect(atyrau.getAttribute('aria-posinset')).toBe('1');
@@ -164,7 +164,7 @@ describe('TreeEditor: клавіатура', () => {
     itemByName('Atyrau').focus();
     await user.keyboard('{Delete}');
 
-    // Фокус у діалозі - на «Скасувати» (правило L6), незворотна дія не виконується Enter'ом.
+    // Focus in the dialog is on «Cancel» (rule L6), the irreversible action is not triggered by Enter.
     expect(await screen.findByTestId('confirm-cancel')).toBeTruthy();
     expect(onRetire).not.toHaveBeenCalled();
     await user.click(screen.getByTestId('confirm-verb'));
@@ -237,7 +237,7 @@ describe('TreeEditor: перенос', () => {
     await user.keyboard('{Alt>}m{/Alt}');
 
     const dialog = await screen.findByTestId('tree-move-dialog');
-    // Barges (site) може стояти під регіоном і зоною, але не під собою, своїми нащадками й сусідньою «Island» (site).
+    // Barges (site) can sit under a region and a zone, but not under itself, its descendants, or the neighboring «Island» (site).
     const radios = within(dialog).getAllByRole('radio').map((radio) => (radio as HTMLInputElement).labels?.[0]?.textContent ?? '');
     expect(radios.some((text) => text.includes('Atyrau › Onshore'))).toBe(true);
     expect(radios.some((text) => text.includes('Island'))).toBe(false);
@@ -316,10 +316,10 @@ describe('TreeEditor: пошук', () => {
     ];
     setup({ nodes: found, query: '108' });
 
-    // Усі предки збігу видно без жодного розгортання, збіг - у <mark>.
+    // All ancestors of a match are visible without any expanding, the match is in <mark>.
     expect(items()).toHaveLength(4);
     const row = itemByName('1085');
-    expect(row.querySelectorAll('mark')).toHaveLength(1); // у назві (код вузла - C4 - не збігається)
+    expect(row.querySelectorAll('mark')).toHaveLength(1); // in the name (the node code - C4 - does not match)
     expect(itemByName('Barges').querySelector('mark')).toBeNull();
     expect(screen.getByTestId('tree-status').textContent).toContain('count=1');
   });

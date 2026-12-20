@@ -6,7 +6,7 @@ import { sourceTitle } from './MappingMatrix';
 
 type RowFilter = NonNullable<DatasetSourceSpec['rowFilter']>[number];
 
-/** Операції відбору — той самий перелік, що приймає сервер (`DatasetRowFilterSpec.Ops`). */
+/** Filter operations — the same list the server accepts (`DatasetRowFilterSpec.Ops`). */
 const Ops = ['eq', 'in', 'notEmpty'] as const;
 type Op = (typeof Ops)[number];
 
@@ -25,18 +25,18 @@ function opOf(filter: RowFilter): Op {
   return Ops.find((op) => op === filter.op) ?? 'eq';
 }
 
-/** Умова з операцією `op`: «не порожньо» значень не має, «дорівнює» лишає одне. */
+/** A condition with operation `op`: «not empty» has no values, «equals» keeps one. */
 function withOp(filter: RowFilter, op: Op): RowFilter {
   const values = filter.values ?? [];
   return op === 'notEmpty' ? { column: filter.column, op } : { column: filter.column, op, values: op === 'eq' ? values.slice(0, 1) : values };
 }
 
 /**
- * Які рядки джерела потрапляють у набір: умови за колонками джерела (усі разом, через «і») та, за потреби, перелік
- * версій шаблону. Порожній відбір — усі рядки в межах періоду джерела.
+ * Which source rows get into the dataset: conditions by source columns (all together, joined by «and») and, if needed, a list of
+ * template versions. An empty filter — all rows within the source period.
  *
- * ⚠ Значення порівнюються як текст — так їх підставляє генератор вʼюхи; перевірка набору назве колонку, якої в
- * джерелі немає, і умову без значень.
+ * ⚠ Values are compared as text — that is how the view generator substitutes them; the dataset check will name a column that is not in
+ * the source and a condition without values.
  */
 export function SourceFilterModal({
   opened,
@@ -49,9 +49,9 @@ export function SourceFilterModal({
 }: {
   readonly opened: boolean;
   readonly spec: DatasetSpec;
-  /** Номер джерела, з 1. */
+  /** Source number, from 1. */
   readonly ordinal: number;
-  /** Колонки вʼюхи джерела; `undefined` — ще не приїхали або вʼюхи немає: колонка вводиться текстом. */
+  /** Source view columns; `undefined` — not arrived yet or the view does not exist: the column is typed as text. */
   readonly sourceColumns: readonly DatasetSourceColumn[] | undefined;
   readonly readOnly: boolean;
   readonly onClose: () => void;

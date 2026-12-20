@@ -10,20 +10,20 @@ import {
 } from './frozenColumns';
 
 /**
- * Вибір «Freeze columns» у панелі сітки: Default / None / «Up to <колонка>» для перших колонок.
+ * The "Freeze columns" choice in the grid panel: Default / None / "Up to <column>" for the first columns.
  *
- * ⚠ Нативний `<select>`: керується клавіатурою зі скриптридером «з коробки», а підпис - справжній
- * `<label for>`, не лише `aria-label`. Значення - кількість закріплених колонок разом з колонкою
- * підпису рядка (`frozenColumns.ts`).
+ * ⚠ A native `<select>`: keyboard-operable with a screen reader out of the box, and the label is a real
+ * `<label for>`, not just `aria-label`. The value is the number of pinned columns together with the row
+ * label column (`frozenColumns.ts`).
  */
 export function FrozenColumnsSelect({
   columnNames,
   override,
   onChange,
 }: {
-  /** Заголовки колонок СІТКИ в порядку відображення (колонка підпису - перша, якщо є). */
+  /** GRID column headers in display order (the label column is first, if there is one). */
   readonly columnNames: readonly string[];
-  /** Вибір користувача; `undefined` - типове правило. */
+  /** The user's choice; `undefined` - the default rule. */
   readonly override: number | undefined;
   readonly onChange: (override: number | undefined) => void;
 }): JSX.Element | null {
@@ -31,7 +31,7 @@ export function FrozenColumnsSelect({
   const choices = frozenChoices(columnNames);
   const current = frozenChoiceValue(override, columnNames.length);
 
-  // Збережене значення поза переліком (колонок стало менше/більше) все одно показується чесно.
+  // A saved value outside the list (columns became fewer/more) is still shown honestly.
   if (!choices.some((choice) => choice.value === current)) {
     choices.push({ value: current, columnName: columnNames[Number(current) - 1] ?? '' });
   }

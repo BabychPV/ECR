@@ -3,20 +3,20 @@ import { apiFetch } from '@/api/client';
 import type { DocumentPurgePreviewDto, PurgeDocumentRequest } from '@/api/types';
 
 /**
- * ✎ 29.11 (document-purge): видалення документа будь-якого стану З ДАНИМИ (лише `Project.DeleteWithData`).
+ * ✎ 29.11 (document-purge): deleting a document of any state WITH data (only `Project.DeleteWithData`).
  *
- * - `GET /api/v1/documents/{id}/deletion-preview` — що зникне (кількості, місяці) і що заважає
- *   (`blocker`: архів B69, мапа подій джерела або документи, що читають цей, B80);
- * - `POST /api/v1/documents/{id}/purge` — набраний ключ документа і обов'язкова причина.
+ * - `GET /api/v1/documents/{id}/deletion-preview` — what will disappear (counts, months) and what blocks
+ *   (`blocker`: archive B69, source event map, or documents that read this one, B80);
+ * - `POST /api/v1/documents/{id}/purge` — the typed document key and a required reason.
  *
- * Споживач — `PurgeDocumentModal` (меню «More» сторінки документа).
+ * Consumer — `PurgeDocumentModal` ("More" menu of the document page).
  */
 export function documentPurgePreviewQuery(documentId: number, enabled: boolean) {
   return {
     queryKey: ['document', documentId, 'deletion-preview'] as const,
     queryFn: () => apiFetch<DocumentPurgePreviewDto>(`/api/v1/documents/${String(documentId)}/deletion-preview`),
     enabled,
-    // ⚠ Кількості мають бути свіжими на момент відкриття діалогу.
+    // ⚠ Counts must be fresh at the moment the dialog opens.
     staleTime: 0,
     gcTime: 0,
   };
@@ -33,7 +33,7 @@ export function purgeDocument(documentId: number, request: PurgeDocumentRequest)
   });
 }
 
-/** Мутація видалення. Відмову показує споживач (`meta.handled`). */
+/** Delete mutation. The refusal is shown by the consumer (`meta.handled`). */
 export function usePurgeDocument(
   documentId: number,
   onDeleted: () => Promise<void> | void,

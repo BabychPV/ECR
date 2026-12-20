@@ -115,7 +115,7 @@ public sealed class ListSourceEventsHandler(
         var userId = currentUser.UserId
                      ?? throw new AccessDeniedException(
                          ErrorCodes.Unauthorized,
-                         "Потрібна автентифікація.",
+                         "Authentication required.",
                          new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.signInRequired" });
         var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
 
@@ -139,7 +139,7 @@ public sealed class ListSourceEventsHandler(
         {
             if (integrationReader)
             {
-                throw NotFound("err.ECR-INT-0404.sourceEntity", $"Сутності джерела {filter.SourceEntityId} немає або вона вимкнена.", "id", filter.SourceEntityId);
+                throw NotFound("err.ECR-INT-0404.sourceEntity", $"Source entity {filter.SourceEntityId} does not exist or is disabled.", "id", filter.SourceEntityId);
             }
 
             return Empty();
@@ -172,7 +172,7 @@ public sealed class ListSourceEventsHandler(
         // Прямий запит за мапінгом, якого немає чи якого не видно, — 404 (однаково в обох випадках).
         if (filter.MapId is not null && visible.Count == 0)
         {
-            throw NotFound("err.ECR-INT-0404.eventMap", $"Мапінгу подій {filter.MapId} немає.", "eventMapId", filter.MapId.Value);
+            throw NotFound("err.ECR-INT-0404.eventMap", $"Event map {filter.MapId} does not exist.", "eventMapId", filter.MapId.Value);
         }
 
         if (visible.Count == 0)

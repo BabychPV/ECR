@@ -5,10 +5,10 @@ import { t } from '@/shared/i18n';
 import { isTruncated, type ReadList } from './truncatedOption';
 
 /**
- * «Показано перші N; є ще» під переліком, який `fetchAllPages` дочитав лише до запобіжника (PSS-19c, рецензія L4).
+ * "Showing first N; there is more" under a list that `fetchAllPages` read only up to the safety limit (PSS-19c, review L4).
  *
- * ⚠ Запобіжник — 10 000 записів, тож на чинних обсягах примітки не видно ніколи; але перелік, що мовчки обрізався,
- * — саме той дефект, який PSS-19c закриває, і повертати його на межі запобіжника не можна. Для випадних списків —
+ * ⚠ The safety limit is 10 000 records, so at current volumes the note is never visible; but a list that silently got truncated
+ * is exactly the defect PSS-19c closes, and it must not come back at the safety-limit boundary. For dropdown lists —
  * `truncatedOption` (`./truncatedOption`).
  */
 export function TruncatedListNote({ list }: { readonly list: ReadList | undefined }): JSX.Element | null {

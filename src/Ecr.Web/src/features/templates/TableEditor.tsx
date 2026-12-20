@@ -13,12 +13,12 @@ import {
 } from './table';
 
 /**
- * Форма таблиці — другий вертикальний зріз авторства структури шаблону
+ * The table form — the second vertical slice of template structure authoring
  * (`W5.1`), той самий патерн, що й `SheetEditor` (`ФВ-2.1`, W5.0).
  *
- * ⚠ Форма нічого не вирішує про стан версії. Чи можна правити — каже сервер
- * (`isEditable` у структурі версії), а відхиляє домен (`ECR-TMPL-0409`); тут
- * лише `disabled`, щоб людина не заповнювала те, що однаково не збережеться.
+ * ⚠ The form decides nothing about the version state. Whether editing is allowed is told by the server
+ * (`isEditable` in the version structure), and rejected by the domain (`ECR-TMPL-0409`); here is
+ * only `disabled`, so the person does not fill in what will not be saved anyway.
  */
 export function TableEditor({
   draft,
@@ -37,10 +37,10 @@ export function TableEditor({
 }): JSX.Element {
   const blocker = whyCannotSave(draft);
 
-  // ⚠ Стеля рядків має сенс лише там, де рядки додає користувач — та сама
-  // перевірка, що й `TableDef.AllowsDynamicRows` на сервері. Форма не блокує
-  // збереження за цим (сервер відхилить сам, `ECR-TMPL-0422`), але ховає
-  // поле там, де воно однаково не застосовне.
+  // ⚠ The row ceiling makes sense only where rows are added by the user — the same
+  // check as `TableDef.AllowsDynamicRows` on the server. The form does not block
+  // saving on it (the server will reject by itself, `ECR-TMPL-0422`), but hides
+  // the field where it is not applicable anyway.
   const allowsDynamicRows = draft.rowMode === 'Dynamic' || draft.rowMode === 'Mixed';
 
   return (
@@ -60,7 +60,7 @@ export function TableEditor({
         onChange={(nameL10n) => onChange({ ...draft, nameL10n })}
       />
 
-      {/* ✎ B-09 (P-1206-FULL-UI-PASS): `Select` Mantine, як `RowEditor`/`ColumnEditor` поруч, а не рідний `<select>`. */}
+      {/* ✎ B-09 (P-1206-FULL-UI-PASS): Mantine `Select`, like `RowEditor`/`ColumnEditor` next to it, not the native `<select>`. */}
       <Select
         allowDeselect={false}
         label={t('tableDef.layoutKind')}
@@ -123,10 +123,10 @@ export function TableEditor({
 }
 
 /**
- * Підпис розкладки.
+ * The layout label.
  *
- * ⛔ `switch` із явними ключами, а не зібраний `t(\`tableDef.layout${kind}\`)`:
- * зібраний ключ невидимий для сторожа каталогу (`D2-172`).
+ * ⛔ A `switch` with explicit keys, not an assembled `t(\`tableDef.layout${kind}\`)`:
+ * an assembled key is invisible to the catalog guard (`D2-172`).
  */
 function layoutKindLabel(kind: TableDto['layoutKind']): string {
   switch (kind) {
@@ -143,7 +143,7 @@ function layoutKindLabel(kind: TableDto['layoutKind']): string {
   }
 }
 
-/** Підпис способу формування рядків; та сама причина виписаного `switch`. */
+/** The row forming method label; the same reason for the written-out `switch`. */
 function rowModeLabel(mode: TableDto['rowMode']): string {
   switch (mode) {
     case 'Fixed':
@@ -157,7 +157,7 @@ function rowModeLabel(mode: TableDto['rowMode']): string {
   }
 }
 
-/** Підпис причини, з якої зберегти ще не можна. */
+/** The label of the reason why saving is not possible yet. */
 function blockerLabel(blocker: TableBlocker): string {
   switch (blocker) {
     case 'CodeEmpty':

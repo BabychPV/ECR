@@ -2,8 +2,8 @@ import { t } from '@/shared/i18n';
 import type { NoPermitReason, WarningKind } from './bindingModel';
 
 /*
- * Тексти причин і попереджень. Ключі каталогу — ЛИТЕРАЛАМИ в `t('…')`: сторож `EndpointCoverageTests` не
- * приймає `t(змінна)` (див. `DynamicKeySites`), тож відображення «випадок → ключ» живе тут, а не в моделі.
+ * Texts of causes and warnings. Catalog keys are LITERALS in `t('…')`: the guard `EndpointCoverageTests` does not
+ * accept `t(variable)` (see `DynamicKeySites`), so the "case → key" mapping lives here, not in the model.
  */
 
 export function reasonText(kind: NoPermitReason): string {

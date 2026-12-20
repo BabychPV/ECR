@@ -18,14 +18,14 @@ import { connectionTabs, ownEntities, resolveConnectionTab, type ConnectionTab }
 import { SourceEntitiesQueryKey } from './sourceEntityApi';
 import { SourceDeleteDialog } from './SourceDeleteDialog';
 
-/** Назва з'єднання — у `dataSourceName.ts` (`D-132`); реекспорт, щоб наявні імпорти й тести не змінювались. */
+/** The connection name is in `dataSourceName.ts` (`D-132`); re-exported so existing imports and tests do not change. */
 export { dataSourceName };
 
 /**
- * `409 dataSourceChanged` → чинна версія рядка з тіла відмови; `null` — відмова
- * не про версію (або сервер версії не назвав).
+ * `409 dataSourceChanged` → the current row version from the refusal body; `null` — the refusal
+ * is not about the version (or the server did not name a version).
  *
- * ⚠ Тут, а не у формі: форма — окремий лінивий чанк і сама імпортує звідси.
+ * ⚠ Here, not in the form: the form is a separate lazy chunk and imports from here itself.
  */
 export function freshVersionOf(error: unknown): string | null {
   if (!(error instanceof EcrApiError) || error.problem.status !== 409) return null;
@@ -37,16 +37,16 @@ export function freshVersionOf(error: unknown): string | null {
 }
 
 /**
- * Пари «підпис → значення» вкладки Connection.
+ * "label → value" pairs of the Connection tab.
  *
- * ⛔ Поля секрету немає й не буде: сервер його не віддає, а сховище секретів
- * прибрано рішенням людини (Q15-06, службовий обліковий запис). `hasSecret`
- * — лише ознака, і лише коли `true`: `false` — це норма для службового
- * запису, а не «бракує налаштування», і рядок «секрету немає» читався б як
- * попередження, якого немає (`D15-06`).
+ * ⛔ There is no secret field and will not be: the server does not return it, and the secret store
+ * was removed by a human decision (Q15-06, service account). `hasSecret`
+ * is only a flag, and only when `true`: `false` is the norm for a service
+ * account, not "a setting is missing", and a "no secret" row would read as
+ * a warning that does not exist (`D15-06`).
  *
- * ⚠ `null` у `secondaryEndpoint`/`catalog` рядка не дає: `KeyValue` сам не
- * малює пару без значення.
+ * ⚠ `null` in `secondaryEndpoint`/`catalog` gives no row: `KeyValue` itself
+ * does not draw a pair without a value.
  */
 function connectionItems(source: DataSource): KeyValueItem[] {
   return [
@@ -54,7 +54,7 @@ function connectionItems(source: DataSource): KeyValueItem[] {
     { label: t('sources.endpoint'), value: source.endpoint, mono: true },
     { label: t('sources.secondaryEndpoint'), value: source.secondaryEndpoint, mono: true },
     { label: t('sources.catalog'), value: source.catalog, mono: true },
-    // Для PiWebApi сервер віддає `Windows` без логіна — рядок «Authentication» мало що каже, тож лише для SQL-транспортів.
+    // For PiWebApi the server returns `Windows` without a login — an "Authentication" row says little, so only for SQL transports.
     ...(source.transport === 'PiWebApi'
       ? []
       : [
@@ -70,7 +70,7 @@ function connectionItems(source: DataSource): KeyValueItem[] {
 }
 
 
-/** Підпис вкладки за її ключем. */
+/** Tab label by its key. */
 function tabLabel(tab: ConnectionTab): string {
   switch (tab) {
     case 'entities':
@@ -85,31 +85,31 @@ function tabLabel(tab: ConnectionTab): string {
 }
 
 /**
- * Сторінка з'єднання (директива №15 §3 `UI-09`; ux-sources-panel, людина 16.12: «це вікно … не зручне»).
+ * The connection page (directive №15 §3 `UI-09`; ux-sources-panel, human 16.12: "this window … is not convenient").
  *
- * ⚠ Була правою шухлядою 520 px поверх затемненої сторінки: таблиця сутностей стискалась, «не прив'язана» займала
- * п'ять рядків у кожному рядку, колонки «State» і «If the element disappears in PI» потребували горизонтальної
- * прокрутки. Тепер — повноширинна сторінка за ТІЄЮ САМОЮ адресою `?panel=<code>` (як сторінка сутності `?entity=`):
- * посилання на з'єднання лишаються чинними, «← Sources» повертає до переліку. Вкладка — у `?tab=`.
+ * ⚠ It used to be a right-hand 520 px drawer over a dimmed page: the entity table was squeezed, "not bound" took
+ * five lines in every row, the "State" and "If the element disappears in PI" columns needed horizontal
+ * scrolling. Now it is a full-width page at the SAME address `?panel=<code>` (like the entity page `?entity=`):
+ * links to the connection stay valid, "← Sources" returns to the list. The tab is in `?tab=`.
  *
- * ⛔ Багатокрокової «Check configuration» із макета тут немає: сервер цих кроків не віддає, а елемент без даних не
- * малюється.
+ * ⛔ The multi-step "Check configuration" of the layout is not here: the server does not return those steps, and an element without data is not
+ * drawn.
  */
 export function DataSourcePage({
   source,
   onBack,
 }: {
   readonly source: DataSource;
-  /** До переліку з'єднань (і після видалення). */
+  /** Back to the connection list (and after deletion). */
   readonly onBack: () => void;
 }): JSX.Element {
   const session = useSession();
-  // ⛔ `Integration.Manage`: сутності й події читаються з цим правом; керування — лише поза симуляцією (L9-18:
-  // сервер відхиляє КОЖЕН не-GET, а `can()` бачить права ЦІЛІ).
+  // ⛔ `Integration.Manage`: entities and events are read with this right; management — only outside simulation (L9-18:
+  // the server rejects EVERY non-GET, and `can()` sees the rights of the TARGET).
   const canView = can(session.data, 'Integration.Manage');
   const simulated = session.data?.isSimulation === true;
   const canManage = canView && !simulated;
-  // ⛔ `Integration.EditSchedule`: сервер вимагає його й на ПЕРЕЛІК розкладів, тож без нього вкладки «Schedule» НЕМАЄ.
+  // ⛔ `Integration.EditSchedule`: the server requires it also for the schedule LIST, so without it there is NO "Schedule" tab.
   const canSchedule = can(session.data, 'Integration.EditSchedule');
   const canEditSchedule = canSchedule && !simulated;
 
@@ -117,7 +117,7 @@ export function DataSourcePage({
   const [tabParam, setTabParam] = useUrlState('tab');
   const tab = resolveConnectionTab(tabParam, tabs);
 
-  // Лічильник у вкладці — з того самого кешу, що й таблиця сутностей (другого звернення немає).
+  // The counter in the tab — from the same cache as the entity table (no second request).
   const entities = useQuery({
     queryKey: SourceEntitiesQueryKey,
     queryFn: () => apiFetch<SourceEntityStatus[]>('/api/v1/sources'),
@@ -125,12 +125,12 @@ export function DataSourcePage({
   });
   const entityCount = entities.data === undefined ? null : ownEntities(entities.data, source.id).length;
 
-  // ⛔ Перевірка — без діалогу (source-test-hang): стан «йде» у модулі `sourceTest`, а не тут, тож закрита сторінка
-  // не губить ні запит, ні сповіщення з результатом. Кнопка в стані loading — лише для ЦЬОГО з'єднання.
+  // ⛔ The check — without a dialog (source-test-hang): the "running" state is in the `sourceTest` module, not here, so a closed page
+  // loses neither the request nor the notification with the result. The button in the loading state — only for THIS connection.
   const testing = useSourceTestRunning(source.code);
   const testLoading = usePendingLoading(testing);
   const [editing, setEditing] = useState(false);
-  // ✎ integ-source-delete-cascade: видалення — діалог наслідків (кошик + блок), а не «заборона, якщо є сутності».
+  // ✎ integ-source-delete-cascade: deletion — a consequences dialog (trash + block), not "forbidden if there are entities".
   const [deleting, setDeleting] = useState(false);
   return (
     <Stack gap="md" data-panel={source.code} data-connection-page={source.code}>
@@ -194,7 +194,7 @@ export function DataSourcePage({
         )}
       </Group>
 
-      {/* L9-18: під симуляцією сервер відхиляє кожну зміну — керування сховане, причина видима (як у переліку з'єднань). */}
+      {/* L9-18: under simulation the server rejects every change — management is hidden, the reason is visible (as in the connection list). */}
       {canView && simulated && (
         <Alert color="statusWarning" data-sources-simulation-read-only="">
           {t('deny.SimulationReadOnly')}
@@ -214,14 +214,14 @@ export function DataSourcePage({
         </Alert>
       )}
 
-      {/* ⚠ `keepMounted={false}`: розклади й події не читаються, доки вкладку не відкрили. */}
+      {/* ⚠ `keepMounted={false}`: schedules and events are not read until the tab is opened. */}
       <Tabs value={tab} onChange={(value) => setTabParam(value === tabs[0] ? null : value)} keepMounted={false}>
         <Tabs.List>
           {tabs.map((value) => (
             <Tabs.Tab key={value} value={value} data-connection-tab={value}>
               {tabLabel(value)}
               {value === 'entities' && entityCount !== null && (
-                // Лічильник — лише візуально: назва вкладки для зчитувача лишається «Entities» (як у тестах і e2e).
+                // The counter is visual only: the tab name for the screen reader stays "Entities" (as in tests and e2e).
                 <Text span size="sm" c="dimmed" aria-hidden data-connection-entity-count="">{` · ${formatNumber(entityCount)}`}</Text>
               )}
             </Tabs.Tab>

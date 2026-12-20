@@ -11,10 +11,10 @@ import { applyPatchLocally } from '../useCellPatch';
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
- * `X2-05` (C1-01): повернення до прихованої сітки перечитувало зріз після КОЖНОГО власного
- * збереження — `applyPatchLocally` лишає зріз `isInvalidated` (позначка без запиту), а сітка
- * дивилась лише на неї. Перечитати треба лише те, що пропустила чужа інвалідація (перерахунок,
- * імпорт — `invalidateSlices`), поки сітка була прихована.
+ * `X2-05` (C1-01): returning to a hidden grid re-read the slice after EVERY own
+ * save — `applyPatchLocally` leaves the slice `isInvalidated` (a mark without a request), and the grid
+ * looked only at that. Only what a foreign invalidation missed should be re-read (recalculation,
+ * import — `invalidateSlices`) while the grid was hidden.
  */
 vi.mock('@revolist/react-datagrid', () => ({
   RevoGrid: () => <div data-testid="revogrid-stub" />,
@@ -62,7 +62,7 @@ function mockServer(): void {
   vi.stubGlobal(
     'fetch',
     vi.fn((input: RequestInfo | URL) => {
-      // Лише GET зрізу таблиці: сітка читає й інше (одиниці, довідники).
+      // Only the table-slice GET: the grid reads other things too (units, references).
       if (String(input).includes(`/tables/${String(Table)}`)) reads += 1;
 
       return Promise.resolve(
@@ -135,7 +135,7 @@ describe('DocumentGrid: показ прихованої сітки (X2-05)', () 
       await new Promise((resolve) => setTimeout(resolve, 100));
     });
 
-    // ⛔ Мутація: повернути перевірку лише за `isInvalidated` — тут буде 2.
+    // ⛔ Mutation: return the check by `isInvalidated` only — here there will be 2.
     expect(reads).toBe(1);
   });
 

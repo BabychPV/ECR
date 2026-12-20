@@ -4,17 +4,17 @@ import { closeNotificationButtonProps } from '@/shared/ui/a11yLabels';
 import { t } from '@/shared/i18n';
 
 /**
- * Нагадування при виході з документа, де результати застаріли, а «Перерахувати» не натиснули (рішення людини:
- * автоперерахунку немає - система пам'ятає й нагадує; сам перелік - блок «Потребують перерахунку» у «My tasks»).
+ * Reminder when leaving a document where results are stale and "Recalculate" was not pressed (decision of the person:
+ * there is no auto-recalculation - the system remembers and reminds; the list itself is the block "Need recalculation" in "My tasks").
  *
- * ⛔ Тост лише тому, хто МОЖЕ перерахувати (`canRecalculate`): інакше нагадування про дію, якої роль не має.
- * ⚠ Спрацьовує на розмонтуванні сторінки/панелі, не на зміні аркуша чи періоду всередині документа. Значення
- * читаються з `ref` на момент виходу, а не з замикання першого рендеру.
+ * ⛔ A toast only to someone who CAN recalculate (`canRecalculate`): otherwise it is a reminder of an action the role does not have.
+ * ⚠ Fires on unmount of the page/panel, not on changing the sheet or period inside the document. Values
+ * are read from a `ref` at the moment of leaving, not from the closure of the first render.
  *
- * ⛔ N3-08: рядок дій (`DocumentActionBar`) стоїть під `AsyncBoundary` сторінки, а той на зміну ПЕРІОДУ
- * (новий ключ запиту `summary`) розмонтовує вміст - і хук у рядку нагадував про «вихід» посеред документа.
- * Тому власник нагадування - сама сторінка (`useStaleResultsReminderHost`, живе, доки відкритий документ), а рядок
- * лише звітує їй стан (`host` четвертим аргументом).
+ * ⛔ N3-08: the action bar (`DocumentActionBar`) sits under the page `AsyncBoundary`, which on a PERIOD change
+ * (new `summary` query key) unmounts its content — and the hook in the bar reminded about "leaving" in the middle of a document.
+ * So the owner of the reminder is the page itself (`useStaleResultsReminderHost`, alive while the document is open), and the bar
+ * only reports the state to it (`host` as the fourth argument).
  */
 export interface StaleReminderState {
   readonly stale: boolean;
@@ -35,8 +35,8 @@ function remind(documentId: number, latest: StaleReminderState): void {
 }
 
 /**
- * Власник нагадування на рівні сторінки: показує тост лише при виході з документа (розмонтування сторінки
- * або інший `documentId`). Повертає сховище, куди рядок дій звітує поточний стан.
+ * Page-level owner of the reminder: shows a toast only on leaving the document (page unmount
+ * or another `documentId`). Returns the store the action bar reports the current state to.
  */
 export function useStaleResultsReminderHost(documentId: number): RefObject<StaleReminderState> {
   const host = useRef<StaleReminderState>(NothingToRemind);
@@ -44,7 +44,7 @@ export function useStaleResultsReminderHost(documentId: number): RefObject<Stale
   useEffect(
     () => () => {
       remind(documentId, host.current);
-      // Стан належить ЦЬОМУ документові: наступний не успадковує чужого «застаріло».
+      // The state belongs to THIS document: the next one does not inherit someone else's "stale".
       host.current = NothingToRemind;
     },
     [documentId],
@@ -54,8 +54,8 @@ export function useStaleResultsReminderHost(documentId: number): RefObject<Stale
 }
 
 /**
- * @param host Сховище власника-сторінки (`useStaleResultsReminderHost`): тоді хук лише звітує стан, а
- *   нагадує власник. Без нього хук нагадує сам - на власному розмонтуванні.
+ * @param host Store of the page owner (`useStaleResultsReminderHost`): then the hook only reports the state, and
+ *   the owner reminds. Without it the hook reminds itself - on its own unmount.
  */
 export function useStaleResultsReminder(
   documentId: number,
@@ -66,8 +66,8 @@ export function useStaleResultsReminder(
   const own = useRef<StaleReminderState>({ stale, canRecalculate });
   const latest = host ?? own;
 
-  // ⚠ Без списку залежностей: власник скидає стан при зміні документа, і рядок мусить звітувати знову навіть
-  // тоді, коли його значення не змінилися.
+  // ⚠ No dependency list: the owner resets the state on a document change, and the bar must report again even
+  // when its values did not change.
   useEffect(() => {
     latest.current = { stale, canRecalculate };
   });

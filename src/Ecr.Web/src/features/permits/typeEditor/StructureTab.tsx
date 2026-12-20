@@ -21,14 +21,14 @@ const ColumnInspector = lazy(() => import('./ColumnInspector').then((module) => 
 
 const MaxProblemsShown = 5;
 
-/** Вкладка «Structure» (мокап, розділ 4): банер, дерево, таблиця стовпців, інспектор. */
+/** The «Structure» tab (mockup, section 4): banner, tree, column table, inspector. */
 export function StructureTab(): JSX.Element {
   const api = useTypeEditorApi();
   const actions = useEditorActions();
   const units = useUnits();
   const [params, setParams] = useSearchParams();
   const [treeOpen, setTreeOpen] = useState(false);
-  // Писати можна лише в чернетці, і лише з правом поза симуляцією (сервер усе одно відмовить, але UI не обіцяє).
+  // Writing is possible only in a draft, and only with the right outside a simulation (the server would refuse anyway, but the UI does not promise).
   const mayEdit = useMayEditPermitTypes();
   const editable = api.editable && mayEdit;
   const { draft, type, problems } = api;

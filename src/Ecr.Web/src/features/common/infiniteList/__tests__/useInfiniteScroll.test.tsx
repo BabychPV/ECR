@@ -11,9 +11,9 @@ import { MaxAutoFillChain } from '../useInfiniteScroll';
 import { installIntersection } from './fakeIntersection';
 
 /**
- * W-3 (рішення PO 11.11): підвал нескінченної прокрутки. Кожен кейс стереже свій запобіжник:
- * 1 — без дублів запитів (від'єднання ДО виклику, `!isFetching`); 3 — ланцюг `MaxAutoFillChain`;
- * 4 — відмова не зациклює автоповтор (`!isFetchNextPageError`); 5 — середовище без IO.
+ * W-3 (PO decision 11.11): the infinite scroll footer. Each case guards its own safeguard:
+ * 1 — no duplicate requests (disconnect BEFORE the call, `!isFetching`); 3 — the `MaxAutoFillChain` chain;
+ * 4 — a failure does not loop auto-retry (`!isFetchNextPageError`); 5 — an environment without IO.
  */
 interface Page {
   readonly items: string[];
@@ -34,7 +34,7 @@ function makeFetcher(pages: number, failOnce?: string): Fetcher {
     requested,
     fetchPage: async (cursor) => {
       requested.push(cursor);
-      // Мережа не відповідає в тому ж такті: інакше `isFetching` не встигає стати видимим між сторінками.
+      // The network does not respond in the same tick: otherwise `isFetching` has no time to become visible between pages.
       await new Promise((resolve) => setTimeout(resolve, 10));
       if (cursor !== null && cursor === failOnce && !failed) {
         failed = true;
@@ -78,7 +78,7 @@ function show(fetcher: Fetcher): { unmount: () => void } {
   );
 }
 
-/** Кілька тактів: дає змогу побачити, чи не виросла довжина `requested`. */
+/** Several ticks: lets us see whether the length of `requested` has grown. */
 async function settle(): Promise<void> {
   for (let i = 0; i < 5; i += 1) {
     await act(async () => {

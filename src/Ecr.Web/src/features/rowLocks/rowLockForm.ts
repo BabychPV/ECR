@@ -4,12 +4,12 @@ import { t } from '@/shared/i18n';
 import type { LockTable } from './rowLockModel';
 
 /*
- * ✎ rowlock-split (бюджет PSS-20): форма діалогу «Заблокувати рядки…» — окремим модулем, який імпортує ЛИШЕ лінивий
- * `RowLockDialog`. Модуль, спільний для сітки й діалогу, Rollup кладе в чанк сітки (він уже завантажений, коли діалог
- * відкривається), і тоді замикання діалогу — весь `SheetWorkspace`. ⛔ Не імпортувати звідси в сітці.
+ * ✎ rowlock-split (PSS-20 budget): the «Lock rows…» dialog form — a separate module imported ONLY by the lazy
+ * `RowLockDialog`. A module shared by the grid and the dialog is put by Rollup into the grid chunk (already loaded when the dialog
+ * opens), and then the dialog closure is the whole `SheetWorkspace`. ⛔ Do not import from here in the grid.
  */
 
-/** Стан форми діалогу. */
+/** Dialog form state. */
 export interface LockForm {
   readonly rowKeys: readonly string[];
   readonly fromDate: string;
@@ -17,31 +17,31 @@ export interface LockForm {
   readonly note: string;
 }
 
-/** Найдовша примітка (`doc.RowLock.Note nvarchar(400)`); довшу сервер однаково відхилить (`lockNoteTooLong`). */
+/** Longest note (`doc.RowLock.Note nvarchar(400)`); the server rejects a longer one anyway (`lockNoteTooLong`). */
 export const MaxNoteLength = 400;
 
 /**
- * Ключ тексту першої помилки форми; `null` — форму можна надсилати.
+ * Key of the first form error text; `null` — the form can be submitted.
  *
- * ⚠ Лише те, що видно без сервера: порожні рядки чи дати й кінець раніше за початок. «У минулому» і «довше
- * 10 років» рахує сервер у часовому поясі ПРОЄКТУ (`lockRangeInvalid`) — клієнт його не знає і не вгадує.
+ * ⚠ Only what is visible without the server: empty strings or dates and an end earlier than the start. «In the past» and «longer than
+ * 10 years» are computed by the server in the PROJECT time zone (`lockRangeInvalid`) — the client does not know it and does not guess.
  */
 export function lockFormError(form: LockForm): LockFormError | null {
   if (form.rowKeys.length === 0) return 'noRows';
   if (parseDateOnly(form.fromDate) === null || parseDateOnly(form.toDate) === null) return 'dates';
-  // `yyyy-MM-dd` порівнюється рядком так само, як датою.
+  // `yyyy-MM-dd` is compared as a string the same way as a date.
   if (form.toDate < form.fromDate) return 'range';
   if (form.note.length > MaxNoteLength) return 'note';
 
   return null;
 }
 
-/** Що не так із формою (перша помилка). */
+/** What is wrong with the form (the first error). */
 export type LockFormError = 'noRows' | 'dates' | 'range' | 'note';
 
 /**
- * Текст помилки форми. ⚠ Ключі — літералами в кожній гілці, а не `t(змінна)`: сторож ключів каталогу рахує місця з
- * динамічним ключем, і літерал дає перевірити, що текст є в сіді.
+ * Form error text. ⚠ Keys are literals in each branch, not `t(variable)`: the catalog key guard counts places with a
+ * dynamic key, and a literal lets it check that the text is in the seed.
  */
 export function lockFormErrorText(error: LockFormError): string {
   switch (error) {
@@ -56,7 +56,7 @@ export function lockFormErrorText(error: LockFormError): string {
   }
 }
 
-/** Тіло `POST …/row-locks` із форми (порожня примітка — `null`). */
+/** Body of `POST …/row-locks` from the form (an empty note — `null`). */
 export function lockRequest(form: LockForm, table: LockTable, periodKey: number): CreateRowLocksRequest {
   const note = form.note.trim();
 
@@ -73,9 +73,9 @@ export function lockRequest(form: LockForm, table: LockTable, periodKey: number)
 }
 
 /**
- * ✎ fx-live-b87-meds AC-3: рядок про чинне блокування в діалозі. ⛔ Свій, а не `lockHint` з `rowLockModel`: той модуль (формат дати,
- * дані сітки) спільний із сіткою, і його імпорт у діалог повертав у чанк діалогу модулі сітки (бюджет PSS-20). Дата — `yyyy-MM-dd`,
- * як і в полях діалогу.
+ * ✎ fx-live-b87-meds AC-3: the line about a current lock in the dialog. ⛔ Its own, not `lockHint` from `rowLockModel`: that module (date format,
+ * grid data) is shared with the grid, and importing it into the dialog brought grid modules back into the dialog chunk (PSS-20 budget). The date is `yyyy-MM-dd`,
+ * as in the dialog fields.
  */
 export function existingLockText(lock: RowLockDto): string {
   const owner = lock.ownerDisplayName !== null && lock.ownerDisplayName.trim().length > 0 ? lock.ownerDisplayName : t('rowLock.ownerUnknown');

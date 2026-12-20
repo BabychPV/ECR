@@ -1,10 +1,10 @@
 import { apiFetch } from '@/api/client';
 import type { components } from '@/api/schema';
 
-/** Ієрархія довідника: рівні (NAE plan N1). */
+/** Registry hierarchy: levels (NAE plan N1). */
 export type RegistryHierarchy = components['schemas']['RegistryHierarchyDto'];
 export type RegistryLevel = components['schemas']['RegistryLevelDto'];
-/** Дерево довідника: плаский список вузлів. */
+/** Registry tree: a flat list of nodes. */
 export type RegistryTree = components['schemas']['RegistryTreeDto'];
 export type RegistryTreeNode = components['schemas']['RegistryTreeNodeDto'];
 type MoveBody = components['schemas']['MoveRegistryEntryRequest'];
@@ -15,19 +15,19 @@ type UnretireBody = components['schemas']['UnretireRegistryEntryRequest'];
 type UnretireResult = components['schemas']['UnretireRegistryEntryResponse'];
 
 /*
- * ⛔ Адреси записані повністю, а не збираються з помічника: сторож
- * `Кожна_дія_сервера_має_споживача_в_інтерфейсі` шукає літерал `/api/v1/…` разом із методом поруч.
+ * ⛔ The addresses are written in full, not assembled from a helper: the guard
+ * `Кожна_дія_сервера_має_споживача_в_інтерфейсі` looks for the literal `/api/v1/…` together with the method next to it.
  */
 
-/** Рівні ієрархічного довідника. */
+/** Levels of a hierarchical registry. */
 export function getRegistryHierarchy(code: string): Promise<RegistryHierarchy> {
   return apiFetch<RegistryHierarchy>(`/api/v1/registries/${encodeURIComponent(code)}/hierarchy`);
 }
 
 /**
- * Дерево пласким списком (клієнт збирає за `parentEntryId`).
+ * The tree as a flat list (the client assembles it by `parentEntryId`).
  *
- * ⚠ `q` порожній - параметр не надсилається: сервер без `q` віддає все дерево, а `q=` порожнім рядком - зайвий шум у журналі.
+ * ⚠ `q` empty - the parameter is not sent: without `q` the server returns the whole tree, while `q=` as an empty string is extra noise in the log.
  */
 export function getRegistryTree(code: string, includeRetired: boolean, q: string): Promise<RegistryTree> {
   const query = new URLSearchParams();
@@ -35,14 +35,14 @@ export function getRegistryTree(code: string, includeRetired: boolean, q: string
   if (q.trim() !== '') query.set('q', q.trim());
   const suffix = query.size > 0 ? `?${query.toString()}` : '';
 
-  // ⚠ Суфікс дописується ПІСЛЯ літерала адреси: сторож шляхів читає шаблон як `…/tree{p}` і не знайшов би дію.
+  // ⚠ The suffix is appended AFTER the address literal: the path guard reads the template as `…/tree{p}` and would not find the action.
   return apiFetch<RegistryTree>(`/api/v1/registries/${encodeURIComponent(code)}/tree` + suffix);
 }
 
 /**
- * Перенесення вузла (новий батько і/або порядок серед сусідів).
+ * Moving a node (a new parent and/or the order among siblings).
  *
- * ⚠ Недозволене місце (порядок рівнів, цикл, глибина) - `422 ECR-REG-0422`.
+ * ⚠ A forbidden place (level order, cycle, depth) - `422 ECR-REG-0422`.
  */
 export function moveRegistryEntry(code: string, id: number, body: MoveBody): Promise<MoveResult> {
   return apiFetch<MoveResult>(`/api/v1/registries/${encodeURIComponent(code)}/entries/${String(id)}/move`, {
@@ -53,9 +53,9 @@ export function moveRegistryEntry(code: string, id: number, body: MoveBody): Pro
 }
 
 /**
- * М'яке виведення вузла: вікно дійсності закривається, вузол не видаляється.
+ * Soft retirement of a node: the validity window is closed, the node is not deleted.
  *
- * ⚠ Вузол із живими дітьми без `cascade` - `409 ECR-REG-0409 nodeHasLiveChildren`.
+ * ⚠ A node with live children without `cascade` - `409 ECR-REG-0409 nodeHasLiveChildren`.
  */
 export function retireRegistryEntry(code: string, id: number, body: RetireBody): Promise<RetireResult> {
   return apiFetch<RetireResult>(`/api/v1/registries/${encodeURIComponent(code)}/entries/${String(id)}/retire`, {
@@ -66,10 +66,10 @@ export function retireRegistryEntry(code: string, id: number, body: RetireBody):
 }
 
 /**
- * Повернення закритого вузла (людина 04.11): вікно дійсності відкривається, діти лишаються закритими.
+ * Returning a closed node (human 04.11): the validity window is opened, the children stay closed.
  *
- * ⚠ Закритий предок без `withAncestors` - `409 ECR-REG-0409 parentRetired` (`ancestorIds`); зайнятий номер НАЕ -
- * `409 ECR-REG-4094 naeCodeTaken`; ключ довідника - `409 ECR-REG-4092`.
+ * ⚠ A closed ancestor without `withAncestors` - `409 ECR-REG-0409 parentRetired` (`ancestorIds`); the taken NAE number -
+ * `409 ECR-REG-4094 naeCodeTaken`; the registry key - `409 ECR-REG-4092`.
  */
 export function unretireRegistryEntry(code: string, id: number, body: UnretireBody): Promise<UnretireResult> {
   return apiFetch<UnretireResult>(`/api/v1/registries/${encodeURIComponent(code)}/entries/${String(id)}/unretire`, {
@@ -80,9 +80,9 @@ export function unretireRegistryEntry(code: string, id: number, body: UnretireBo
 }
 
 /**
- * Остаточне видалення закритого або видаленого запису, якщо він ніде не вживається.
+ * Final deletion of a closed or deleted entry, if it is not used anywhere.
  *
- * ⚠ Діючий запис - `409 ECR-REG-0409 purgeActive` (спершу закрити); вживаний - `409 ECR-REG-0409 entryUsed` з `referenceKinds`.
+ * ⚠ An active entry - `409 ECR-REG-0409 purgeActive` (close it first); a used one - `409 ECR-REG-0409 entryUsed` with `referenceKinds`.
  */
 export function purgeRegistryEntry(code: string, id: number): Promise<void> {
   return apiFetch<void>(`/api/v1/registries/${encodeURIComponent(code)}/entries/${String(id)}/purge`, {

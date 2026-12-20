@@ -8,14 +8,14 @@ import { freshOfSettle, settleQueryOf, type SettleFresh } from '../settleFresh';
 import { compactSlice } from '../sliceFetch';
 
 /**
- * ✎ fx-cell-commit-3-requests (коміт комірки ≤ 3 запити): по кінцю задачі правки зрізи, перелік проблем розрахунку й стан таблиць
- * беруться з відповіді `settle` (прочитані сервером після задачі), а не окремими `GET …/compact`, `calculation-issues`,
- * `tables/status`. Чого відповідь не покриває — перечитується, як доти.
+ * ✎ fx-cell-commit-3-requests (a cell commit ≤ 3 requests): at the end of the edit's job the slices, the calculation issues list and the table states
+ * are taken from the `settle` response (read by the server after the job), not by separate `GET …/compact`, `calculation-issues`,
+ * `tables/status`. What the response does not cover is re-read, as before.
  *
- * ⛔ Мутаційний доказ: у `settleRecalculation` `const fromSettle = false` — «покриває всі видимі» червоний (зріз перечитано
- * запитом); `refreshCalcIssues(…, {})` замість `fresh` — червоний (перелік і стан таблиць перечитано запитом); в
- * `applyFreshSlices` прибрати перевірку `dataUpdateCount` — червоний «запис без задачі між запитом і відповіддю»; прибрати
- * `fetchStatus === 'fetching'` — червоний «зріз у польоті».
+ * ⛔ Mutation proof: `const fromSettle = false` in `settleRecalculation` — "covers all visible" is red (the slice is re-read
+ * by a request); `refreshCalcIssues(…, {})` instead of `fresh` — red (the issues list and table states are re-read by a request); removing the
+ * `dataUpdateCount` check in `applyFreshSlices` — red "a write without a job between the request and the response"; removing
+ * `fetchStatus === 'fetching'` — red "slice in flight".
  */
 const Doc = 7;
 const Period = 202609;
@@ -32,7 +32,7 @@ let seq = 0;
 const jobId = (): string => `IFormulaRecalculationJob-fresh-${String((seq += 1))}`;
 const unsubscribers: (() => void)[] = [];
 
-/** Сторінка: перелік таблиць документа, видимі змонтовані зрізи 11 і 12, перелік проблем і стан таблиць зі спостерігачами. */
+/** Page: the document's table list, visible mounted slices 11 and 12, the issues list and table states with observers. */
 function page(): { qc: QueryClient; fetched: string[] } {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   const fetched: string[] = [];
@@ -135,8 +135,8 @@ describe('settle приносить те, що перечитувалось по
   });
 
   /*
-   * ⛔ Огляд #1166 (MED): запис БЕЗ задачі (текст якоря AN-142, додавання/видалення рядка) закомічено між читанням сервера й
-   * відповіддю `settle` — у кеші він уже є, у відповіді ні. Зріз відповіді стер би його й відкотив rowVersion (далі 409).
+   * ⛔ Review #1166 (MED): a write WITHOUT a job (anchor text AN-142, row add/delete) was committed between the server read and
+   * the `settle` response — it is already in the cache, but not in the response. The response slice would erase it and roll back rowVersion (then 409).
    */
   it('запис у зріз між запитом settle і відповіддю — зріз відповіді НЕ береться, перечитується', async () => {
     const { qc, fetched } = page();

@@ -10,10 +10,10 @@ import { useJobStatus } from './useJobStatus';
 import { JobFailure, attemptText, jobAuthor } from './JobFacts';
 
 /**
- * Похідний стан батька-розкладу (P4): «розкладено N, виконано M з N, помилок K».
+ * Derived state of a schedule parent (P4): "scheduled N, completed M of N, errors K".
  *
- * ⛔ Збережений стан такого батька — `Succeeded`, хоча дочірні ще не пораховані;
- * без цього рядка оператор читав би «виконано» замість «ще не пораховано».
+ * ⛔ The stored state of such a parent is `Succeeded`, although the children are not yet calculated;
+ * without this line the operator would read "completed" instead of "not yet calculated".
  */
 function FanOutSummary({ status }: { readonly status: JobStatus }): JSX.Element | null {
   const fan = status.fanOut;
@@ -44,22 +44,22 @@ function FanOutSummary({ status }: { readonly status: JobStatus }): JSX.Element 
 }
 
 /**
- * Вміст шторки задачі (UI-28; макет `screens-ops.js` `/admin/jobs`, `drawer`).
+ * Contents of the job drawer (UI-28; mockup `screens-ops.js` `/admin/jobs`, `drawer`).
  *
- * ⚠ ЛІНИВИЙ чанк: шторка закрита за замовчуванням (`L2`, бюджет маршруту).
+ * ⚠ A LAZY chunk: the drawer is closed by default (`L2`, route budget).
  *
- * ⚠ Стан — з `GET /jobs/{id}` (`useJobStatus`, опитування поки задача йде), а
- * не з рядка переліку: шторку відкривають і для задачі, якої в переліку
- * останніх немає (`?id=` з чужого повідомлення, «Find a job by id»).
+ * ⚠ The state comes from `GET /jobs/{id}` (`useJobStatus`, polling while the job runs), not
+ * from the list row: the drawer is also opened for a job that is not in the list of
+ * recent ones (`?id=` from someone else's message, "Find a job by id").
  *
- * ⚠ Документ задачі — кнопкою «Open document» у підвалі шторки (макет), а не
- * ще одним посиланням тут: два однакові посилання поруч — шум для читалки.
- * Ідентифікатор задачі — у підзаголовку шторки.
+ * ⚠ The job's document is a button "Open document" in the drawer footer (mockup), not
+ * one more link here: two identical links side by side are noise for a screen reader.
+ * The job identifier is in the drawer subtitle.
  *
- * ⛔ Розділів макета «What to do», «Steps» і «Attempt 1/2/3» з часами тут
- * НЕМАЄ (`UI-ADOPTION-TASKS` §1.2): `JobStatus` не віддає ні кроків, ні поради,
- * ні історії спроб — лише `attempt`/`maxAttempts`. Вигаданий текст гірший за
- * відсутній (`D15-06`); потрібне названо TODO-контрактом.
+ * ⛔ The mockup sections "What to do", "Steps" and "Attempt 1/2/3" with times are
+ * NOT here (`UI-ADOPTION-TASKS` §1.2): `JobStatus` returns neither steps, nor advice,
+ * nor an attempt history - only `attempt`/`maxAttempts`. Invented text is worse than
+ * none (`D15-06`); what is needed is named a TODO contract.
  */
 export default function JobDetailBody({
   jobId,
@@ -71,8 +71,8 @@ export default function JobDetailBody({
   const job = useJobStatus(jobId);
 
   if (job.error !== null) {
-    // ⚠ Невідомий ідентифікатор — `404` з кодом, а не вічний прогрес задачі,
-    // якої не існує.
+        // ⚠ An unknown identifier is a `404` with a code, not an eternal progress of a job
+        // that does not exist.
     return <ErrorAlert error={job.error} onRetry={() => void job.refetch()} />;
   }
 
@@ -105,8 +105,8 @@ export default function JobDetailBody({
         />
       )}
 
-      {/* ⚠ Прогрес — лише поки задача йде: для завершеної 100 % нічого не
-          кажуть, а для проваленої «зупинилась на N %» каже перелік. */}
+            {/* ⚠ Progress only while the job runs: nothing is said about 100 % for a finished one,
+                    and for a failed one the list says "stopped at N %". */}
       {(status.state === 'Running' || status.state === 'Queued') && (
         <Progress
           value={status.percent}
@@ -121,8 +121,8 @@ export default function JobDetailBody({
 
       <KeyValue
         items={[
-          // ⚠ Автор — лише з переліку (`JobSummary.createdByDisplayName`):
-          // `JobStatus` імені не віддає, а «System» для задачі людини збрехав би.
+                    // ⚠ The author comes only from the list (`JobSummary.createdByDisplayName`):
+                    // `JobStatus` does not return the name, and "System" for a human's job would be a lie.
           { label: t('jobs.createdBy'), value: summary === undefined ? null : jobAuthor(summary.createdByDisplayName) },
           { label: t('jobs.createdAt'), value: createdAt === null ? null : <Timestamp value={createdAt} /> },
           {
@@ -130,16 +130,16 @@ export default function JobDetailBody({
             value: summary === undefined ? null : <Timestamp value={summary.startedAt} />,
           },
           { label: t('jobs.attempts'), value: attemptText(status.attempt, status.maxAttempts) },
-          // ⛔ Сирого коду помилки окремим рядком тут немає (макет має «Error
-          // code»): причину людині каже `JobFailure` рядком каталогу, а голий
-          // `ECR-…` поруч читався б як другий, неперекладений текст відмови
-          // (сторож `jobFacts.test.tsx`). Для підтримки — кореляція з копіюванням.
+                    // ⛔ There is no raw error code as a separate line here (the mockup has "Error
+                    // code"): the reason is told to the person by `JobFailure` with a catalog string, and a bare
+                    // `ECR-…` next to it would read as a second, untranslated failure text
+                    // (guard `jobFacts.test.tsx`). For support - correlation by copying.
         ]}
       />
 
-      {/* ⛔ `X-04`: сирий `error` — `ex.Message` сервера, лише згорнутим під
-          локалізованою причиною (`JobFailure`). Без стека (ФВ-6.11). */}
-      {/* ✎ C-02b: без кода текст уже показано причиною (`JobFailure`) — не дублюється згорнутим. */}
+            {/* ⛔ `X-04`: the raw `error` is the server's `ex.Message`, only collapsed under the
+                    localized reason (`JobFailure`). No stack (ФВ-6.11). */}
+            {/* ✎ C-02b: without a code the text is already shown as the reason (`JobFailure`) - not duplicated in the collapsed block. */}
       {status.error !== null && status.error !== '' && status.errorCode !== null && status.errorCode !== undefined && status.errorCode !== '' && (
         <TechnicalDetails label={t('common.technicalDetails')}>{status.error}</TechnicalDetails>
       )}

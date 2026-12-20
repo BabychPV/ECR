@@ -8,10 +8,10 @@ import { structureChangesQuery } from '@/features/audit/api';
 import { testTheme } from '@/test/render';
 
 /**
- * `BE-16`: вкладка структурних змін питає СВІЙ маршрут із вікном сторінки.
+ * `BE-16`: the structure changes tab asks for ITS OWN route with the page window.
  *
- * ⛔ Предмет — адреса запиту, як і в `AuditPage.filters.test.tsx`: вкладка, що
- * намальована й питає не те (або не питає нічого), виглядає як «змін не було».
+ * ⛔ The subject is the request address, as in `AuditPage.filters.test.tsx`: a tab that is
+ * drawn and asks for the wrong thing (or asks for nothing) looks like «there were no changes».
  */
 const page = {
   items: [
@@ -30,7 +30,7 @@ const page = {
   totalCount: null,
 };
 
-/** Усі адреси аудиту, які клієнт справді запитав. */
+/** All audit addresses the client actually requested. */
 function mockFetch(): string[] {
   const seen: string[] = [];
 
@@ -102,17 +102,17 @@ describe('AuditPage: вкладка структурних змін', () => {
 
       await screen.findByText('Save rules', {}, { timeout: SlowEnvTimeout });
 
-      // ⛔ Мутація: прибрати `!structure` з `useCellChangePages(applied, !structure)`
-      // — тут з'явиться другий запит, по партиціях `aud.CellChange`, заради
-      // таблиці, якої на вкладці не видно.
-      // ✎ P-1124-4: варіанти «Entity type» (`/structure/entity-types`) — окремий легкий запит; журналів — рівно один.
+      // ⛔ Mutation: remove `!structure` from `useCellChangePages(applied, !structure)`
+      // - a second request appears here, over the `aud.CellChange` partitions, for the sake of
+      // a table that is not visible on the tab.
+      // ✎ P-1124-4: «Entity type» options (`/structure/entity-types`) - a separate light request; log requests - exactly one.
       const journals = seen.filter((url) => !url.includes('/entity-types') && !url.includes('/audit/authors'));
       expect(journals).toHaveLength(1);
       expect(journals[0]).toContain('/api/v1/audit/structure?');
 
       const query = new URLSearchParams(journals[0]!.split('?')[1]);
       expect(query.get('from')).toBe(new Date(2026, 0, 1).toISOString());
-      // ⚠ `U-20`: кінець вікна — північ НАСТУПНОЇ доби: названий день у вікні.
+      // ⚠ `U-20`: the end of the window is midnight of the NEXT day: the named day is in the window.
       expect(query.get('to')).toBe(new Date(2026, 0, 9).toISOString());
       expect(query.get('entityType')).toBe('cfg.RegistryDef');
       expect(query.get('changedByUserId')).toBe('41');

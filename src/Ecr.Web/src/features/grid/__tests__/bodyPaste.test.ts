@@ -2,9 +2,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ArmTtlMs, installBodyPasteRedirect } from '../bodyPaste';
 
 /**
- * T4-02 (P1), версія 2: після закриття редактора `paste` іде в абзац поза
- * сіткою, а React-`onPaste` обгортки його не бачить. Слухач на `document`
- * живе лише поки сітка «озброєна» й є виділення (див. `bodyPaste.ts`).
+ * T4-02 (P1), version 2: after the editor closes, `paste` goes to a paragraph outside the
+ * grid, and the wrapper's React `onPaste` does not see it. The listener on `document`
+ * lives only while the grid is "armed" and there is a selection (see `bodyPaste.ts`).
  */
 interface Mounted {
   container: HTMLElement;
@@ -64,7 +64,7 @@ describe('installBodyPasteRedirect v2 (T4-02)', () => {
     paste(document.body);
     expect(m.handler).not.toHaveBeenCalled();
 
-    // Предок теж рахується: «single» ховає обгортку таблиці, а не сам контейнер сітки.
+    // An ancestor counts too: "single" hides the table wrapper, not the grid container itself.
     m.container.style.display = '';
     const wrapper = document.createElement('div');
     wrapper.style.display = 'none';
@@ -166,7 +166,7 @@ describe('installBodyPasteRedirect v2 (T4-02)', () => {
     m.focusCell();
 
     button.focus();
-    // Фокус потім пішов з кнопки на `body` - озброєння вже не повертається.
+    // Focus then moved from the button to `body` - the arming does not come back.
     button.blur();
     paste(document.body);
 
@@ -183,7 +183,7 @@ describe('installBodyPasteRedirect v2 (T4-02)', () => {
     paste(document.body);
     expect(m.handler).toHaveBeenCalledTimes(1);
 
-    // активність у сітці подовжує
+    // activity in the grid extends it
     m.holder.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true }));
     vi.advanceTimersByTime(ArmTtlMs - 1);
     paste(document.body);

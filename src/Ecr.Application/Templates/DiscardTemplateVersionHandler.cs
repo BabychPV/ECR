@@ -53,7 +53,7 @@ public sealed class DiscardTemplateVersionHandler(
 
         var userId = currentUser.UserId
                      ?? throw new AccessDeniedException(
-                         ErrorCodes.Unauthorized, "Потрібна автентифікація.",
+                         ErrorCodes.Unauthorized, "Authentication required.",
                          new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.signInRequired" });
 
         await uow.ExecuteInTransactionAsync(async innerCt =>
@@ -205,7 +205,7 @@ public sealed class DiscardTemplateVersionHandler(
     private static NotFoundException VersionNotFound(int templateVersionId)
         => new(
             ErrorCodes.TemplateNotFound,
-            $"Версії шаблону {templateVersionId} не існує.",
+            $"Template version {templateVersionId} does not exist.",
             new Dictionary<string, object?>
             {
                 ["messageKey"] = "err.ECR-TMPL-0404.templateVersion",

@@ -68,7 +68,7 @@ public sealed class GetSheetActivityHandler(
         if (size is < 1 or > MaxLimit)
         {
             throw new BusinessRuleException(
-                Ecr.Domain.Errors.ErrorCodes.RequestInvalid, $"Розмір сторінки поза межами 1..{MaxLimit}.",
+                Ecr.Domain.Errors.ErrorCodes.RequestInvalid, $"Page size is outside 1..{MaxLimit}.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-REQ-0422.pageSizeOutOfRange",
@@ -237,7 +237,7 @@ public sealed class GetSheetActivityHandler(
     private static NotFoundException NotFound(long documentId)
         => new(
             "ECR-DOC-0404",
-            $"Документ {documentId} не знайдено.",
+            $"Document {documentId} not found.",
             new Dictionary<string, object?>(StringComparer.Ordinal)
             {
                 ["messageKey"] = "err.ECR-DOC-0404.document",

@@ -7,24 +7,24 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Ecr.Infrastructure.Caching;
 
 /// <summary>
-/// ✎ integ-job-windows-screen: чинний час фонових задач НАЖИВО — значення з екрана (<c>sys_ecr.SystemSetting</c>) з коротким
-/// кешем на процес; без нього — початкове з конфігурації ЦЬОГО процесу; без нього — вбудоване. Той самий прийом, що
-/// <see cref="ProjectWindowDefaults"/>: строк кешу + скидання після збереження.
+/// ✎ integ-job-windows-screen: the effective background job time LIVE — the value from the screen (<c>sys_ecr.SystemSetting</c>) with a short
+/// per-process cache; without it — the initial one from THIS process's configuration; without it — the built-in one. The same technique as
+/// <see cref="ProjectWindowDefaults"/>: cache lifetime + reset after save.
 /// </summary>
 /// <remarks>
-/// ⚠ Читають задачі (у <c>EcrApi</c> і <c>EcrWorker</c>) і цикл звірки розкладів — не шлях запиту, тож перечитування
-/// синхронне. Зміна з екрана на іншому вузлі діє не пізніше <see cref="CacheLifetime"/>; на вузлі збереження — одразу.
+/// ⚠ Read by jobs (in <c>EcrApi</c> and <c>EcrWorker</c>) and the schedule reconciliation loop — not the request path, so the re-read
+/// is synchronous. A change from the screen on another node takes effect no later than <see cref="CacheLifetime"/>; on the saving node — immediately.
 /// <para>
-/// ⛔ Збій читання бази не ламає задачу: діє останнє відоме значення, а без нього — конфігурація/вбудоване.
+/// ⛔ A database read failure does not break the job: the last known value applies, and without it — configuration/built-in.
 /// </para>
 /// </remarks>
-/// <param name="scopes">Фабрика областей: одиночка не тримає контекст бази.</param>
-/// <param name="configuration">Конфігурація процесу (початкові значення).</param>
-/// <param name="clock">Годинник.</param>
+/// <param name="scopes">Scope factory: the singleton does not hold a database context.</param>
+/// <param name="configuration">Process configuration (initial values).</param>
+/// <param name="clock">Clock.</param>
 public sealed class JobWindowSettings(
     IServiceScopeFactory scopes, IConfiguration configuration, Domain.Abstractions.IClock clock) : IJobWindowSettings
 {
-    /// <summary>Строк кешу.</summary>
+    /// <summary>Cache lifetime.</summary>
     public static readonly TimeSpan CacheLifetime = TimeSpan.FromSeconds(60);
 
     private readonly object _gate = new();
@@ -98,7 +98,7 @@ public sealed class JobWindowSettings(
 
         lock (_gate)
         {
-            // Значення, прочитане ДО скидання кешу, не перекриває скидання.
+            // A value read BEFORE the cache reset does not override the reset.
             if (generation == _generation)
             {
                 _cached = values;

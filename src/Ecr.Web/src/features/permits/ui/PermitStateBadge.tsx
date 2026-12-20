@@ -1,13 +1,13 @@
-// Споживач: PM-07 (сторінки пермітів: рядок-форма, вставка з Excel, широка таблиця).
+// Consumer: PM-07 (permit pages: row form, paste from Excel, wide table).
 import type { CSSProperties, JSX } from 'react';
 import { Badge } from '@mantine/core';
 import { badgeLook } from '@/shared/ui/StatusBadge';
 import { permitStateLabel, permitStateTone } from '../shell/permitStatus';
 
 /**
- * Бейдж стану перміта (Draft / Active / Expired). Вигляд — той самий, що в `StatusBadge`
- * (токени тону через `badgeLook`), підпис — власний (`permitStatus.ts` пояснює, чому не
- * `StatusBadge kind="version"`). Підпис словом, а не лише кольором (`ФВ-14.18`).
+ * Permit state badge (Draft / Active / Expired). The look is the same as in `StatusBadge`
+ * (tone tokens through `badgeLook`), the label is its own (`permitStatus.ts` explains why not
+ * `StatusBadge kind="version"`). The label is a word, not only a color (`FR-14.18`).
  */
 export function PermitStateBadge({ state }: { readonly state: string }): JSX.Element {
   const tone = permitStateTone(state);

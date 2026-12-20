@@ -441,7 +441,7 @@ public sealed class ArchiveReadinessHandlers(
         if (!profile.SeesDocumentsOf(projectId))
         {
             throw new AccessDeniedException(
-                "ECR-AUTH-0403", $"Готовність року проєкту {projectId} бачить лише той, хто бачить усі його документи.",
+                "ECR-AUTH-0403", $"Year readiness of project {projectId} is visible only to someone who sees all its documents.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-AUTH-0403.archiveNeedsViewAll",

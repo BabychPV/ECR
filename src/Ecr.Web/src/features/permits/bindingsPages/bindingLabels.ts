@@ -1,11 +1,11 @@
 import { t } from '@/shared/i18n';
 
 /*
- * ⚠ Ключі - літерали в `t(...)`: сторож каталогу (`EndpointCoverageTests`) читає їх як текст, динамічний ключ він не бачить.
- * Невідоме значення (сервер додав режим чи правило) показується як є: підпис, якого немає, не вигадується.
+ * ⚠ Keys are literals in `t(...)`: the catalog guard (`EndpointCoverageTests`) reads them as text, it does not see a dynamic key.
+ * An unknown value (the server added a mode or rule) is shown as is: a label that does not exist is not invented.
  */
 
-/** Режим прив'язки словами макета. */
+/** Binding mode in the words of the layout. */
 export function modeLabel(mode: string): string {
   if (mode === 'Rows') return t('permits.bindingsList.mode.Rows');
   if (mode === 'Formulas') return t('permits.bindingsList.mode.Formulas');
@@ -13,7 +13,7 @@ export function modeLabel(mode: string): string {
   return mode;
 }
 
-/** Правило вибору дозволу словами макета. */
+/** Permit selection rule in the words of the layout. */
 export function ruleLabel(rule: string): string {
   if (rule === 'ByFacilityPeriodEnd') return t('permits.bindingsList.rule.ByFacilityPeriodEnd');
   if (rule === 'FromHeaderLookup') return t('permits.bindingsList.rule.FromHeaderLookup');
@@ -22,12 +22,12 @@ export function ruleLabel(rule: string): string {
 }
 
 /*
- * ⚠ Ролі колонок прив'язки (RowKey/Limit/Info) - не ролі доступу; пошук у таблиці підписів, а не `role === '…'`:
- * таке порівняння сторож клієнтських бізнес-правил (`PrincipleTests`) читає як власний RBAC клієнта.
- * Таблиця будується з літеральних `t(...)` без умов; невідома роль показується як є.
+ * ⚠ Binding column roles (RowKey/Limit/Info) are not access roles; a lookup in the label table, not `role === '…'`:
+ * such a comparison is read by the client business-rules guard (`PrincipleTests`) as the client's own RBAC.
+ * The table is built from literal `t(...)` without conditions; an unknown role is shown as is.
  */
 
-/** Роль зіставленої колонки. */
+/** Role of the mapped column. */
 export function roleLabel(role: string): string {
   const labels = new Map<string, string>([
     ['RowKey', t('permits.bindingView.role.RowKey')],
@@ -37,7 +37,7 @@ export function roleLabel(role: string): string {
   return labels.get(role) ?? role;
 }
 
-/** Що роль означає для колонки на аркуші. */
+/** What the role means for the column on the sheet. */
 export function roleNote(role: string): string | null {
   const notes = new Map<string, string>([
     ['RowKey', t('permits.bindingView.roleNote.RowKey')],

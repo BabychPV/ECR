@@ -7,14 +7,14 @@ import type { NotificationChannel, NotificationRuleMatrix } from '@/features/not
 import { renderWithQuery } from '@/test/render';
 
 /**
- * Аудит L9-28 (клас L9-03): правка, зроблена ПІД ЧАС збереження, не губиться мовчки.
+ * Audit L9-28 (class L9-03): an edit made WHILE saving is not lost silently.
  *
- * ⛔ Усі три панелі в `onSuccess` знімають чернетку цілком (матриця — ставить відповідь сервера,
- * SMTP і шаблони — `setDraft(null)`). Тож поле, яке лишалося редагованим, поки `PUT` у дорозі,
- * приймало правку, якої немає в тілі запиту, — і відповідь її затирала. Перевіряємо, що на час
- * запиту поля замкнені, а після відповіді — знову редаговані.
+ * ⛔ All three panels clear the draft entirely in `onSuccess` (the matrix — sets the server response,
+ * SMTP and templates — `setDraft(null)`). So a field that stayed editable while `PUT` was in flight
+ * accepted an edit that is not in the request body — and the response wiped it. We check that during
+ * the request the fields are locked, and after the response are editable again.
  *
- * ⚠ `PUT` тримається відкладеним промісом: інакше відповідь прийшла б раніше за перевірку.
+ * ⚠ `PUT` is held as a deferred promise: otherwise the response would arrive before the check.
  */
 
 const Channel: NotificationChannel = {
@@ -56,7 +56,7 @@ function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 }
 
-/** Сервер, у якого кожен `PUT` чекає, доки тест не відпустить його `release()`. */
+/** A server in which every `PUT` waits until the test lets it go with `release()`. */
 function mockServer(): { release: () => void; puts: () => number } {
   const waiting: (() => void)[] = [];
   let puts = 0;

@@ -3,13 +3,13 @@ import type { components } from '@/api/schema';
 import type { SaveTableDefRequest, TableDto } from '@/api/types';
 import type { TableDraft } from './table';
 
-/** ✎ R3 row-active-condition F2 (AC-1): тіло й відповідь `PUT …/tables/{code}/row-exclusion`. */
+/** ✎ R3 row-active-condition F2 (AC-1): the body and response of `PUT …/tables/{code}/row-exclusion`. */
 export type SaveTableRowExclusionRequest = components['schemas']['SaveTableRowExclusionRequest'];
 export type TableRowExclusionStateDto = components['schemas']['TableRowExclusionStateDto'];
 
 /**
- * ✎ R3 F2 (AC-1): правило «Rows excluded when» таблиці чернетки; `statusColumnCode = null` — прибрати правило.
- * Опублікована версія відмовляє `409` (зміна — новою версією).
+ * ✎ R3 F2 (AC-1): the "Rows excluded when" rule of a draft table; `statusColumnCode = null` — remove the rule.
+ * A published version refuses with `409` (a change — by a new version).
  */
 export function saveTableRowExclusion(
   templateVersionId: number,
@@ -28,19 +28,19 @@ export function saveTableRowExclusion(
 }
 
 /**
- * Звернення редактора таблиць (`W5.1`) — другий вертикальний зріз авторства
- * структури шаблону через API, той самий патерн, що й `sheetApi.ts` (W5.0).
+ * Calls of the table editor (`W5.1`) — the second vertical slice of template
+ * structure authoring via the API, the same pattern as `sheetApi.ts` (W5.0).
  *
- * ⚠ Таблиця адресується ДВОМА кодами: аркуша й самої таблиці
- * (`/sheets/{sheetCode}/tables/{code}`) — код таблиці унікальний лише в межах
- * свого аркуша, так само, як на сервері (`SheetDef.AddTable`).
+ * ⚠ A table is addressed by TWO codes: of the sheet and of the table itself
+ * (`/sheets/{sheetCode}/tables/{code}`) — the table code is unique only within
+ * its sheet, the same as on the server (`SheetDef.AddTable`).
  */
 
 /**
- * Записує таблицю; створює її, якщо коду ще немає.
+ * Writes a table; creates it if the code does not exist yet.
  *
- * ⚠ `PUT`, а не `POST`: адресою таблиці є її **код** у межах аркуша, і задає
- * його викликач (`D2-147`), як і аркуш. Створення й зміна — одна дія.
+ * ⚠ `PUT`, not `POST`: the table address is its **code** within a sheet, and the
+ * caller sets it (`D2-147`), like the sheet. Creating and changing are one action.
  */
 export function saveTable(
   templateVersionId: number,
@@ -69,7 +69,7 @@ export function deleteTable(
   );
 }
 
-/** Тіло запиту `PUT …/tables/{code}`. */
+/** Body of the request `PUT …/tables/{code}`. */
 function tableBody(draft: TableDraft): SaveTableDefRequest {
   return {
     nameL10n: draft.nameL10n,

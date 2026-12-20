@@ -8,12 +8,12 @@ import { isEditNoticeSuppressed, resetEditNoticeSuppression, suppressEditNotice 
 import { SheetActions } from '../SheetActions';
 
 /**
- * B80 N5 (D-554): Approve і Reopen над аркушем-джерелом питають вплив на залежні документи. Не потрібен — дія йде як
- * раніше; потрібен — діалог впливу, і дію виконує його підтвердження (відбиток + причина за політикою). Block — без
- * кнопки. Збій запиту впливу дію не блокує: сервер відмовляє 409 — діалог відкривається за відмовою.
+ * B80 N5 (D-554): Approve and Reopen on a source sheet ask about the impact on dependent documents. Not required — the action goes as
+ * before; required — the impact dialog, and the action is performed by its confirmation (fingerprint + reason per policy). Block — no
+ * button. A failure of the impact request does not block the action: the server refuses with 409 — the dialog opens on the refusal.
  *
- * ⛔ Мутація (прогнано локально): у `guardImpact` прибрати гілку `!impact.required → proceed` (завжди діалог) —
- * червоніє a); прибрати `confirmedImpact` з `impactPart` — червоніють b) і c).
+ * ⛔ Mutation (run locally): in `guardImpact` remove the `!impact.required → proceed` branch (always dialog) —
+ * a) goes red; remove `confirmedImpact` from `impactPart` — b) and c) go red.
  */
 
 type Impact = components['schemas']['SourceImpactDto'];
@@ -57,17 +57,17 @@ const impactUrls: string[] = [];
 const posts: { url: string; body: Record<string, unknown> }[] = [];
 
 /**
- * @param impacts відповіді `GET …/source-impact` по черзі (остання повторюється); `'fail'` — запит падає.
- * @param refusals відмови `POST` по черзі (до першого успіху).
+ * @param impacts responses of `GET …/source-impact` in turn (the last one repeats); `'fail'` — the request fails.
+ * @param refusals `POST` refusals in turn (until the first success).
  */
 function show(options: {
   state: 'Submitted' | 'Approved';
   impacts: (Impact | 'fail')[];
-  /** D-5: відповідь залежить від `periodKey` запиту (перекриває `impacts`). */
+  /** D-5: the response depends on the request `periodKey` (overrides `impacts`). */
   impactFor?: (periodKey: number) => Impact;
-  /** D-5: місячні колонки аркуша (`submission-target.monthColumns`) — як їх повертає сервер для річного шаблону. */
+  /** D-5: monthly columns of the sheet (`submission-target.monthColumns`) — as the server returns them for a yearly template. */
   monthColumns?: { columnCode: string; monthNumber: number; periodKey: number; sheetStatus: string; tableDefId: number }[];
-  /** ✎ Річний проєкт HSE400: статусів місяців немає, лише місяць кожної місячної колонки (`monthColumnCodes`). */
+  /** ✎ Yearly project HSE400: no month statuses, only the month of each monthly column (`monthColumnCodes`). */
   monthColumnCodes?: { columnCode: string; monthNumber: number; tableDefId: number }[];
   refusals?: { status: number; errorCode: string; messageKey: string }[];
 }): void {
@@ -151,7 +151,7 @@ const ReopenButton = /workflow\.reopen\W?$/i;
 async function approveViaDialog(): Promise<void> {
   fireEvent.click(await screen.findByRole('button', { name: ApproveButton }));
   const dialog = await screen.findByRole('dialog');
-  // Кнопка підтвердження першого діалогу — остання «workflow.approve» у діалозі.
+  // Confirm button of the first dialog — the last "workflow.approve" in the dialog.
   const verbs = Array.from(dialog.querySelectorAll('button')).filter((b) => /workflow\.approve\W?$/i.test(b.textContent ?? ''));
   fireEvent.click(verbs[verbs.length - 1] as HTMLButtonElement);
 }
@@ -256,7 +256,7 @@ describe('SheetActions: вплив Approve на залежні документ�
     await waitFor(() => expect(posts).toHaveLength(1));
     expect(posts[0]?.body['confirmedImpact']).toEqual({ hash: 'old', reason: null, recalculateApproved: false });
 
-    // Діалог лишився відкритим з новим впливом; друге підтвердження несе новий відбиток.
+    // The dialog stayed open with the new impact; the second confirmation carries the new fingerprint.
     await waitFor(() => expect(screen.getByTestId('source-impact-confirm')).toBeTruthy());
     await waitFor(() => expect(screen.getByText(/sourceImpact\.intro\.approve/).textContent).toContain('2'));
     fireEvent.click(screen.getByTestId('source-impact-confirm'));
@@ -311,7 +311,7 @@ describe('SheetActions: перекриття «й затверджені зал�
     await approveViaDialog();
 
     const confirm = await screen.findByTestId('source-impact-confirm');
-    // Галочка є лише з правом; причини ще не просить, доки її не ввімкнено (політика Warn).
+    // The checkbox is present only with the right; it does not ask for a reason until it is switched on (Warn policy).
     expect(screen.queryByTestId('source-impact-reason')).toBeNull();
     fireEvent.click(screen.getByTestId('source-impact-approved'));
     expect((screen.getByTestId('source-impact-confirm') as HTMLButtonElement).disabled).toBe(true);
@@ -346,7 +346,7 @@ describe('SheetActions: перша правка аркуша-джерела — 
 
     const confirm = await screen.findByTestId('source-impact-confirm');
     expect(screen.getByTestId('source-impact-policy-info')).toBeTruthy();
-    // Правку діалог не блокує: нічого не надсилав, лише відомості.
+    // The dialog does not block the edit: it sent nothing, only information.
     expect(posts).toHaveLength(0);
     fireEvent.click(screen.getByTestId('source-impact-suppress'));
     fireEvent.click(confirm);
@@ -378,10 +378,10 @@ describe('SheetActions: перша правка аркуша-джерела — 
     fireEvent.change(screen.getByLabelText(/sourceImpact\.reason\.label/), { target: { value: 'Акт 12' } });
     fireEvent.click(screen.getByTestId('source-impact-confirm'));
 
-    // Правки ще не збережено — запиту немає.
+    // Edits are not saved yet — no request.
     expect(posts).toHaveLength(0);
 
-    // Збереження завершилось (черга порожня) — іде явний запит.
+    // Saving finished (queue empty) — an explicit request goes out.
     act(() => discardPendingEdit(7, 202601, EditCell));
 
     await waitFor(() => expect(posts).toHaveLength(1));
@@ -398,7 +398,7 @@ describe('SheetActions: перша правка аркуша-джерела — 
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(screen.queryByTestId('source-impact-confirm')).toBeNull();
   });
-  // ✎ D-5: річний шаблон — сторінка якірна (202601), зріз правок теж 202601, а місяць кодується колонкою (M05 -> 202605).
+  // ✎ D-5: yearly template — the page is anchored (202601), the edit slice is also 202601, and the month is encoded by the column (M05 -> 202605).
   const Months = ['M01', 'M05', 'M06'].map((columnCode, i) => ({
     columnCode,
     monthNumber: [1, 5, 6][i] as number,
@@ -458,7 +458,7 @@ describe('SheetActions: перша правка аркуша-джерела — 
     await screen.findByTestId('source-impact-confirm');
     expect(impactUrls.map((u) => /periodKey=(\d+)/.exec(u)?.[1]).sort()).toEqual(['202601', '202605']);
 
-    // Ще одна правка в уже перевіреному місяці нового запиту не дає.
+    // Another edit in an already checked month gives no new request.
     act(() => putPendingEdit(7, 202601, { ...MayCell, rowKey: 'R2' }));
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(impactUrls).toHaveLength(2);

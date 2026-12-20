@@ -1,8 +1,8 @@
 /**
- * Точка входу загального редактора дерева (NAE plan N1/N2).
+ * Entry point of the generic tree editor (NAE plan N1/N2).
  *
- * ⚠ Тека, а не файл: модель (`treeModel`, чисті функції), редактор, діалог переносу й панель вузла - окремі файли
- * поруч. Редактор не знає про мережу; з'єднання з контрактом - `features/registries/tree`.
+ * ⚠ A folder, not a file: the model (`treeModel`, pure functions), the editor, the move dialog and the node panel - separate files
+ * side by side. The editor knows nothing about the network; the connection to the contract is in `features/registries/tree`.
  */
 export { TreeEditor, type TreeEditorProps, type TreeMoveRequest, type TreeNodeActions } from './TreeEditor';
 export { TreeNodePanel, type TreeNodePanelProps } from './TreeNodePanel';

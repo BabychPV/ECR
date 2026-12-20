@@ -18,42 +18,42 @@ import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
 import { useUrlParamsSetter, useUrlState } from '@/shared/ui/useUrlState';
 import { humanizeJobId } from '@/features/workflow/jobLabel';
 
-// ⚠ Бюджет маршруту (D-132, 250 КБ gzip): картки з'єднань тягнуть потоки розрахунків (`calcSubjects`) — окремим чанком.
+// ⚠ Route budget (D-132, 250 KB gzip): connection cards pull in calculation streams (`calcSubjects`) — as a separate chunk.
 const ConnectionCards = lazy(async () => ({ default: (await import('@/features/integration/ConnectionCards')).ConnectionCards }));
 const SourceEntityPage = lazy(async () => ({ default: (await import('@/features/integration/SourceEntityPage')).SourceEntityPage }));
 const DataSourcePage = lazy(async () => ({ default: (await loadDataSourcePage()).DataSourcePage }));
-// ✎ integ-source-delete-cascade: кошик джерел — окремим чанком (бюджет маршруту, D-132).
+// ✎ integ-source-delete-cascade: the sources trash — as a separate chunk (route budget, D-132).
 const DeletedSourcesPanel = lazy(async () => ({ default: (await import('@/features/integration/DeletedSourcesPanel')).DeletedSourcesPanel }));
 
-// ✎ Людський вигляд `jobId` для тосту збору — статично: лінивий варіант (~0.8 КБ виграшу) тримав спінер «Collect»
-// до підвантаження чанка, тобто змінював поведінку. Маршрут і так під ціллю (≈237.4 КБ при межі 250, `D-132`).
+// ✎ Human-readable form of `jobId` for the collection toast — static: the lazy variant (~0.8 KB gain) kept the "Collect" spinner
+// until the chunk loaded, i.e. it changed behavior. The route is under the target anyway (≈237.4 KB at the 250 limit, `D-132`).
 
 /**
- * Конфігуратор джерел і ручний запуск збору.
+ * Source configurator and manual collection run.
  *
- * ⛔ Запису в зовнішнє джерело тут немає і не буде: PI AF — **виключно
- * джерело** (D-44).
+ * ⛔ There is no writing to an external source here and there will not be: PI AF is **exclusively
+ * a source** (D-44).
  *
- * ⚠ Колонка «прогалина» важливіша за колонку «останній прогін». Ознака
- * здоров'я інтеграції — журнал покриття, а не тиша: джерело, яке щоночі
- * успішно віддає нуль точок, і джерело, яке віддає дані, ззовні виглядають
- * однаково (ІНТ-3.3).
+ * ⚠ The "gap" column is more important than the "last run" column. The sign of
+ * integration health is the coverage log, not silence: a source that returns zero points
+ * successfully every night and a source that returns data look
+ * the same from outside (INT-3.3).
  */
 export function SourcesPage(): JSX.Element {
   const session = useSession();
   const navigate = useNavigate();
   const [entityParam, setEntityParam] = useUrlState('entity');
   const [panelParam] = useUrlState('panel');
-  // Назад до переліку — і ?panel=, і вкладка сторінки з'єднання (?tab=) однією зміною адреси.
+  // Back to the list — both ?panel= and the connection page tab (?tab=) with one URL change.
   const setUrl = useUrlParamsSetter();
 
   /*
-   * ⚠ З'єднання (`UI-09`) — СЕКЦІЄЮ під сутностями, а не вкладкою `?tab=`:
-   * обидва переліки потрібні разом (лічильник сутностей у з'єднанні читається
-   * поруч із самими сутностями), а вкладка ховала б один із них.
+   * ⚠ Connections (`UI-09`) — as a SECTION under the entities, not a `?tab=` tab:
+   * both lists are needed together (the entity counter in a connection is read
+   * next to the entities themselves), and a tab would hide one of them.
    *
-   * ⚠ Секція читає `?panel=`, тобто потребує маршрутизатора. У застосунку він
-   * є завжди; тести, що рендерять цю сторінку, обгортають її в
+   * ⚠ The section reads `?panel=`, i.e. it needs a router. In the app it
+   * is always there; tests that render this page wrap it in
    * `MemoryRouter`.
    */
 
@@ -63,40 +63,40 @@ export function SourcesPage(): JSX.Element {
   });
 
   /*
-   * ⛔ `U-09`, те саме правило, що встановлено в `U-08`: на екрані одночасно
-   * видно рівно ОДИН порожній стан — той, що пояснює найближчу перешкоду.
+   * ⛔ `U-09`, the same rule established in `U-08`: exactly ONE empty state
+   * is visible on screen at a time — the one explaining the nearest obstacle.
    *
-   * На чистій базі ця сторінка показувала ТРИ поспіль: «No collection sources
-   * configured», «No connections configured», «No collection runs». Причинний
-   * порядок між ними жорсткий і зворотний до візуального: сутність збору
-   * належить З'ЄДНАННЮ, прогін належить сутності. Отже найближча перешкода —
-   * «з'єднань немає», і саме її розділ (єдиний, що має власну дію «New
-   * connection») лишається на екрані сам; два підпорядковані мовчать.
+   * On a clean database this page showed THREE in a row: "No collection sources
+   * configured", "No connections configured", "No collection runs". The causal
+   * order between them is strict and reverse to the visual one: a collection entity
+   * belongs to a CONNECTION, a run belongs to an entity. So the nearest obstacle is
+   * "no connections", and its section (the only one with its own action "New
+   * connection") stays on screen alone; the two subordinate ones are silent.
    *
-   * ⚠ Той самий ключ запиту, що й у `DataSourcesTable` — react-query віддає
-   * один і той самий кеш, другого звернення до сервера тут немає.
+   * ⚠ The same query key as in `DataSourcesTable` — react-query returns
+   * the same cache, there is no second server call here.
    *
-   * ⚠ «Дані приїхали І не порожні»: поки перелік з'єднань у дорозі або
-   * відмовив, стан показує сам розділ з'єднань, а не три заглушки поспіль.
+   * ⚠ "Data arrived AND not empty": while the connection list is in flight or
+   * failed, the state is shown by the connections section itself, not three placeholders in a row.
    */
   const connections = useQuery({ queryKey: DataSourcesQueryKey, queryFn: listDataSources });
 
   const hasConnections = connections.data !== undefined && connections.data.length > 0;
 
   /*
-   * ⛔ Підпорядкований розділ мовчить лише тоді, коли йому СВОГО показати
-   * нічого. Перша редакція цього правила ховала сутності за самою лише
-   * відсутністю з'єднань — і разом із заглушкою ховала РЕАЛЬНІ рядки, коли
-   * сервер віддав сутності при порожньому переліку з'єднань (так будують
-   * світ `SourcesPage.perRowCollect/inactiveA11y/runStatusTone`). Перешкода
-   * «з'єднань немає» найближча лише для ПОРОЖНЬОГО розділу; розділ із даними
-   * показує дані, хай би що казав сусід.
+   * ⛔ A subordinate section is silent only when it has NOTHING of its OWN to
+   * show. The first edition of this rule hid entities behind the mere
+   * absence of connections — and together with the placeholder it hid REAL rows when
+   * the server returned entities with an empty connection list (that is how
+   * the world of `SourcesPage.perRowCollect/inactiveA11y/runStatusTone` is built). The obstacle
+   * "no connections" is nearest only for an EMPTY section; a section with data
+   * shows the data, whatever the neighbor says.
    */
   const hasEntities = sources.data !== undefined && sources.data.length > 0;
 
   const showSubordinate = hasConnections || hasEntities;
 
-  // L9-18: під симуляцією збір (POST) сервер однаково відхилить — кнопок «Collect» тоді немає.
+  // L9-18: under simulation the server will reject collection (POST) anyway — so there are no "Collect" buttons then.
   const mayCollect = can(session.data, 'Integration.Manage') && session.data?.isSimulation !== true;
 
   const collect = useMutation({
@@ -110,14 +110,14 @@ export function SourcesPage(): JSX.Element {
       } satisfies CollectRequest);
     },
     onSuccess: (job) => {
-      // ⚠ 202 з jobId: збір ходить по мережі до чужої системи, і його
-      // тривалість визначає не наш код.
-      // ⛔ Аудит-пас 8, lane6, п.8: людський вигляд у тості, сам `jobId` — не.
+      // ⚠ 202 with jobId: collection goes over the network to someone else's system, and its
+      // duration is determined not by our code.
+      // ⛔ Audit pass 8, lane6, item 8: human-readable form in the toast, not the `jobId` itself.
       const message = t('sources.queued', { job: humanizeJobId(job.jobId) });
 
-      // P3 живого проходу: тост без шляху до задачі — людина не бачила, чим збір скінчився.
-      // ⚠ Тости живуть ПОЗА `RouterProvider` (`App.tsx`), тож `Link` там без контексту —
-      // перехід через `navigate` цієї сторінки. Без `System.ViewHealth` посилання — шлях у 403.
+      // P3 of the live pass: a toast without a path to the task — the person did not see how the collection ended.
+      // ⚠ Toasts live OUTSIDE `RouterProvider` (`App.tsx`), so `Link` there has no context —
+      // navigation goes through this page's `navigate`. Without `System.ViewHealth` the link is a path to a 403.
       if (!can(session.data, 'System.ViewHealth')) {
         showDone(message);
         return;
@@ -145,13 +145,13 @@ export function SourcesPage(): JSX.Element {
         ),
       });
     },
-    // ⛔ `X-08`: тут стояв `error.message` — сирий `detail` сервера
-    // (українською без `messageKey`). Той самий розбір, що й скрізь.
+    // ⛔ `X-08`: here stood `error.message` — the server's raw `detail`
+    // (in Ukrainian without `messageKey`). The same handling as everywhere.
     onError: showApiError,
   });
 
-  // ✎ integ-pi-wizard-6 (макет 11.12, екран 6): сторінка сутності — `?entity=<id>` цього маршруту (посилання можна
-  // надіслати колезі); окремим чанком, бо потрібна лише після кліку.
+  // ✎ integ-pi-wizard-6 (mockup 11.12, screen 6): entity page — `?entity=<id>` of this route (the link can be
+  // sent to a colleague); as a separate chunk, since it is needed only after a click.
   if (entityParam !== null && Number.isInteger(Number(entityParam))) {
     return (
       <Suspense fallback={<Skeleton h={240} />}>
@@ -169,9 +169,9 @@ export function SourcesPage(): JSX.Element {
   }
 
   /*
-   * ✎ ux-sources-panel (людина 16.12: «це вікно … не зручне»): з'єднання — повноширинна сторінка за тією самою адресою
-   * `?panel=<code>`, а не шухляда 520 px. ⛔ Лише для з'єднання, яке справді є в переліку: застарілий `?panel=` дає
-   * перелік, а не порожню сторінку з назвою-кодом.
+   * ✎ ux-sources-panel (human 16.12: "this window ... is inconvenient"): a connection is a full-width page at the same address
+   * `?panel=<code>`, not a 520 px drawer. ⛔ Only for a connection that is really in the list: a stale `?panel=` gives
+   * the list, not an empty page with a code as its title.
    */
   if (panelParam !== null) {
     if (connections.isPending) return <Skeleton h={240} />;
@@ -179,7 +179,7 @@ export function SourcesPage(): JSX.Element {
     if (opened !== undefined) {
       return (
         <Suspense fallback={<Skeleton h={240} />}>
-          {/* AN-40 / L9-27: інше з'єднання — інша сторінка (стан вкладок і форм не переїжджає). */}
+          {/* AN-40 / L9-27: another connection — another page (tab and form state do not carry over). */}
           <DataSourcePage key={opened.code} source={opened} onBack={() => setUrl({ panel: null, tab: null })} />
         </Suspense>
       );
@@ -192,22 +192,22 @@ export function SourcesPage(): JSX.Element {
       table={
         !showSubordinate ? null : (
         <Stack gap="sm" data-source-entities="">
-        {/* ⛔ `U-09`: у розділу не було ні власного заголовка, ні дії — на
-            відміну від «Connections» поруч, тож три таблиці поспіль читалися
-            як одна зламана. Заголовок того ж рівня, що й у сусідніх розділів
+        {/* ⛔ `U-09`: the section had neither its own heading nor an action — unlike
+            "Connections" next to it, so three tables in a row read
+            as one broken one. A heading of the same level as in the neighboring sections
             (`DataSourcesTable`, `CollectionRunsPanel`): `order={2}`
             `size="h4"`.
 
-            ⚠ Рядок каталогу той самий, яким уже підписаний лічильник
-            сутностей у переліку з'єднань (`sources.entities`) — один термін
-            на одну річ; новий ключ під те саме слово завів би другий. */}
+            ⚠ The same catalog string that already labels the entity
+            counter in the connection list (`sources.entities`) — one term
+            for one thing; a new key for the same word would introduce a second. */}
         <Title order={2} size="h4">
           {t('sources.entities')}
         </Title>
 
-        {/* ✎ integ-pi-wizard-6 (макет 11.12, екран 1): з'єднання — картки, під кожним його сутності з колонкою «Writes to»
-            (куди пишуться дані); «+ Add PI data» — майстер, назва сутності — її сторінка (`?entity=`). Стан розділу — той
-            самий `data-table-state`, що мала таблиця сутностей (відмова в праві, помилка, «No entities to collect yet»). */}
+        {/* ✎ integ-pi-wizard-6 (mockup 11.12, screen 1): connections — cards, under each its entities with a "Writes to" column
+            (where data is written); "+ Add PI data" — a wizard, the entity name — its page (`?entity=`). The section state is the
+            same `data-table-state` that the entities table had (right denied, error, "No entities to collect yet"). */}
         <div data-table-state={sources.isPending ? 'loading' : (sources.data?.length ?? 0) > 0 ? 'data' : 'empty'}>
           <AsyncBoundary<readonly SourceEntityStatus[]>
             isPending={sources.isPending}
@@ -246,24 +246,24 @@ export function SourcesPage(): JSX.Element {
       )}
 
       {/*
-       * ⚠ Журнал прогонів (ФВ-5.23) — секцією тут, а не власним маршрутом:
-       * право те саме, що вже відкриває цю сторінку (`Integration.View` АБО
-       * `Integration.Manage`), і власний маршрут ввів би новий `labelKey` у
-       * `routes.ts`, якого нема куди дописати в сторожа
-       * `EndpointCoverageTests.RouteLabelKeys` (деталь — `CollectionRunsPanel.tsx`).
+       * ⚠ The run log (FR-5.23) — as a section here, not its own route:
+       * the right is the same that already opens this page (`Integration.View` OR
+       * `Integration.Manage`), and a separate route would introduce a new `labelKey` in
+       * `routes.ts`, which has nowhere to be added in the guard
+       * `EndpointCoverageTests.RouteLabelKeys` (detail — `CollectionRunsPanel.tsx`).
        */}
-      {/* ⛔ `U-09`: журнал прогонів підпорядкований з'єднанням двічі —
-          прогін не існує без сутності, сутність не існує без з'єднання. Доки
-          з'єднань немає, свого порожнього стану він не показує. */}
-      {/* ✎ fx-admin-polish-2 AC-2 (B-17): таблиця з'єднань не впритул до заголовка журналу - відступ над секцією. */}
+      {/* ⛔ `U-09`: the run log is subordinate to connections twice —
+          a run does not exist without an entity, an entity does not exist without a connection. While
+          there are no connections, it shows no empty state of its own. */}
+      {/* ✎ fx-admin-polish-2 AC-2 (B-17): the connections table is not flush against the run log heading - spacing above the section. */}
       {showSubordinate && (
         <Box mt="lg" data-collection-runs-section="">
           <CollectionRunsPanel />
         </Box>
       )}
 
-      {/* ІНТ-3.3, D-118: зібране, що не лягло в комірки. Підпорядковане тим
-          самим умовам, що й журнал прогонів: події без сутності не буває. */}
+      {/* INT-3.3, D-118: collected data that did not land in cells. Subject to the same
+          conditions as the run log: there is no event without an entity. */}
       {showSubordinate && <CoverageEventsPanel />}
     </ListPage>
   );

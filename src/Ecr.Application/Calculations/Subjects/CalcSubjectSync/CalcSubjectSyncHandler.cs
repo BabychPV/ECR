@@ -151,7 +151,7 @@ public sealed partial class CalcSubjectSyncHandler(
         {
             throw new BusinessRuleException(
                 ErrorCodes.MethodologyConflict,
-                $"Розрахунок {subject.Code} вимкнено.",
+                $"Calculation {subject.Code} is disabled.",
                 new Dictionary<string, object?> { ["messageKey"] = RunCalcSubjectHandler.InactiveKey, ["code"] = subject.Code });
         }
 
@@ -231,6 +231,7 @@ public sealed partial class CalcSubjectSyncHandler(
         var setup = await SyncSignature.ForAsync(config, tables, eventIds, ct).ConfigureAwait(false);
         var mode = setup.Mode;
         var driverZone = setup.DriverZone;
+        var legacyZone = setup.LegacyZone ?? driverZone;
         var signature = setup.Signature(intervals);
         var state = await store.FindSyncStateAsync(subject.Id, ct).ConfigureAwait(false);
         var watermark = state is not null && string.Equals(state.RangeSignature, signature, StringComparison.Ordinal)
@@ -516,7 +517,7 @@ public sealed partial class CalcSubjectSyncHandler(
                         });
                 }
 
-                var unpacked = skipMonth ? new List<CalcSubjectRowWrite>() : Unpack(config, rangeColumn, driverZone, result, ref dropped, ref withoutId, ref duplicates);
+                var unpacked = skipMonth ? new List<CalcSubjectRowWrite>() : Unpack(config, rangeColumn, driverZone, legacyZone, result, ref dropped, ref withoutId, ref duplicates);
 
                 // ✎ integ-pi-sync-own-query: інтервали проєктів перекриваються хвостами — рядок, уже прочитаний попереднім
                 // інтервалом, береться один раз; різні версії — пізніша за часом зміни.
@@ -1177,7 +1178,8 @@ public sealed partial class CalcSubjectSyncHandler(
 
     /// <summary>Розпаковує результат шматка в рядки до запису (місцевий час проєкту, хеші колишніх форм).</summary>
     private static List<CalcSubjectRowWrite> Unpack(
-        CalcSubjectStreamConfig config, string rangeColumn, TimeZoneInfo? driverZone, ExternalTable result, ref int dropped, ref int withoutId,
+        CalcSubjectStreamConfig config, string rangeColumn, TimeZoneInfo? driverZone, TimeZoneInfo? legacyZone, ExternalTable result,
+        ref int dropped, ref int withoutId,
         ref int duplicates)
     {
         var subject = config.Subject;
@@ -1240,7 +1242,8 @@ public sealed partial class CalcSubjectSyncHandler(
             {
                 LocalDate = day.Date,
                 PreviousFormHash = utcFormHash,
-                LegacyFormHashes = utcSource && driverZone is not null ? LegacyHashes(row.Values, driverZone, zone) : [],
+                // fx-pisql-timezone-utc: old forms are in the client zone (legacyZone) even when the driver session is UTC.
+                LegacyFormHashes = utcSource && legacyZone is not null ? LegacyHashes(row.Values, legacyZone, zone) : [],
             });
         }
 

@@ -46,7 +46,7 @@ public sealed partial class CreateTemplateVersionHandler(
         // `ArgumentException`), і давав його будь-кому — ще до перевірки права.
         var userId = currentUser.UserId
                      ?? throw new AccessDeniedException(
-                         "ECR-AUTH-0401", "Анонімний запит не може створювати версії шаблону.",
+                         "ECR-AUTH-0401", "An anonymous request cannot create template versions.",
                          new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.signInRequired" });
 
         // ⛔ Q-238: право перевірялося лише коментарем (`Permission` — константа,

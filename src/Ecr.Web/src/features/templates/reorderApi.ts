@@ -22,10 +22,10 @@ async function reorderEntities(
 
 /**
  * Переставляє колонку таблиці (`ФВ-2.6`) — одним `PATCH …/presentation`
- * (див. `reorder.ts`, чому саме він).
+ * (see `reorder.ts` for why exactly it).
  *
- * @returns Нова ревізія презентаційного шару; `null` — змінювати нічого
- * (порожній патч сервер відхиляє `ECR-TMPL-0422.emptyPatch`, тож його не шлемо).
+ * @returns The new presentation layer revision; `null` — nothing to change
+ * (the server rejects an empty patch with `ECR-TMPL-0422.emptyPatch`, so we do not send it).
  */
 export function reorderColumns(
   templateVersionId: number,
@@ -36,7 +36,7 @@ export function reorderColumns(
   return reorderEntities('ColumnDef', templateVersionId, columns, from, to);
 }
 
-/** Переставляє рядок фіксованої таблиці (AN-15) — тим самим `PATCH …/presentation`, `RowDef.Ordinal`. */
+/** Reorders a fixed table row (AN-15) — by the same `PATCH …/presentation`, `RowDef.Ordinal`. */
 export function reorderRows(
   templateVersionId: number,
   rows: readonly Ordered[],

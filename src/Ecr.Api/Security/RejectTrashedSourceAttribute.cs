@@ -152,7 +152,7 @@ public sealed class RejectTrashedSourceAttribute(SourceDeletionKind kind) : Attr
         if (await store.IsTrashedAsync(Kind, id, ct).ConfigureAwait(false))
         {
             throw new NotFoundException(
-                ErrorCodes.SourceEntityNotFound, $"Об'єкт {Kind} {id} у кошику — спершу відновіть його.",
+                ErrorCodes.SourceEntityNotFound, $"Object {Kind} {id} is in the trash - restore it first.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = SourceDeleteKeys.AlreadyDeleted,

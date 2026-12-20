@@ -8,17 +8,17 @@ import { describe as describeViolations, findViolations } from '@/test/a11y';
 import { Wizard, type WizardStep } from '@/shared/ui/Wizard';
 
 /**
- * Доступність `Wizard` в обох темах (`ФВ-14.16`, `D-127`).
+ * Accessibility of `Wizard` in both themes (`FR-14.16`, `D-127`).
  *
- * ⛔ Окремий файл саме тут, а не рядок у `accessibility.part*.a11y.test.tsx`:
- * ті скануть МАРШРУТИ, а майстер поки не стоїть на жодному — його підключає
- * інтегратор (`KitchenSinkPage`, крок `UI-06`). Без цього файлу гейти
- * `a11y (dark)`/`a11y (light)` лишалися б зеленими, НЕ побачивши нового
- * компонента взагалі, — тобто «зелено» означало б «не перевіряли».
+ * ⛔ A separate file precisely here, not a row in `accessibility.part*.a11y.test.tsx`:
+ * those scan ROUTES, while the wizard does not yet sit on any - the integrator
+ * wires it in (`KitchenSinkPage`, step `UI-06`). Without this file the gates
+ * `a11y (dark)`/`a11y (light)` would stay green WITHOUT seeing the new
+ * component at all - i.e. "green" would mean "not checked".
  *
- * ⚠ Скануються ДВА стани, не один: крок із банером помилки (там з'являється
- * жива область `role="alert"` і фокус їде на поле) і крок `Review`. Стан
- * «щойно відкрили» найдешевший і найменш показовий.
+ * ⚠ TWO states are scanned, not one: a step with an error banner (a live
+ * region `role="alert"` appears there and focus goes to the field) and the `Review` step. The state
+ * "just opened" is the cheapest and the least telling.
  */
 
 interface Draft {

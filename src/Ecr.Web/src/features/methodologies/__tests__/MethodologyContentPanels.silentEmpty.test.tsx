@@ -7,20 +7,20 @@ import { loadCatalog } from '@/shared/i18n';
 import { testTheme } from '@/test/render';
 
 /**
- * Відмова допоміжного довідника робила перелік у `Select` ПОРОЖНІМ — і мовчала
- * (директива №15, §0, `L10`: «немає прав» ≠ «порожньо» ≠ «сервер відмовив»).
+ * A failure of the auxiliary reference made the `Select` list EMPTY — and stayed silent
+ * (directive No. 15, §0, `L10`: "no permission" ≠ "empty" ≠ "server refused").
  *
- * ⛔ Джерела збиралися через `?? []` — переліки, з яких людина
- * ЧИТАЄ ФАКТ ПРО СВІТ:
+ * ⛔ The sources were assembled through `?? []` — lists from which a person
+ * READS A FACT ABOUT THE WORLD:
  *
- * 1. `GET /api/v1/column-defs/search` живить вибір колонки у ДВОХ діалогах —
- *    обов'язкових входів і прив'язок. Порожній перелік читається як «такої
- *    колонки в шаблонах немає»; пошук за назвою при цьому відповідає «нічого
- *    не знайдено» на будь-який запит. Конфігуратор іде перевіряти, чи
- *    опублікована версія шаблону, — замість повторити запит.
+ * 1. `GET /api/v1/column-defs/search` feeds the column choice in TWO dialogs —
+ *    required inputs and bindings. An empty list reads as "there is no such
+ *    column in the templates"; a search by name then answers "nothing
+ *    found" to any query. The configurator goes to check whether the
+ *    template version is published — instead of repeating the request.
  *
- * ⚠ Кожен випадок має ДЗЕРКАЛО «усе приїхало»: інакше «полагодити» можна було
- * б назавжди схованим `Select`, і перший випадок лишався б зеленим.
+ * ⚠ Every case has a MIRROR "everything arrived": otherwise it could be "fixed"
+ * forever with a hidden `Select`, and the first case would stay green.
  */
 
 const Strings: Record<string, string> = {
@@ -45,9 +45,9 @@ const Strings: Record<string, string> = {
 };
 
 /**
- * ⚠ Подробиця показується лише з `messageKey` (рішення людини про мову,
- * `problemText.ts`). Без нього твердження про текст відмови було б зеленим на
- * будь-якому коді — банер просто не мав би що показати.
+ * ⚠ The detail is shown only with `messageKey` (human decision about language,
+ * `problemText.ts`). Without it the assertion about the refusal text would be green on
+ * any code — the banner would simply have nothing to show.
  */
 function refusal(detail: string, correlationId: string): Record<string, unknown> {
   return {
@@ -85,7 +85,7 @@ function json(body: unknown, status = 200): Response {
   });
 }
 
-/** Сервер, у якому падає рівно один довідник — або жоден. */
+/** A server where exactly one reference fails — or none. */
 function mockApi(fails: 'columns' | 'nothing'): void {
   vi.stubGlobal(
     'fetch',
@@ -100,8 +100,8 @@ function mockApi(fails: 'columns' | 'nothing'): void {
         return fails === 'columns' ? json(ColumnsRefusal, 500) : json(columnResults);
       }
 
-      // Власний перелік панелі приїжджає ЗАВЖДИ: перевіряється відмова
-      // допоміжного довідника, а не порожня панель.
+      // The panel's own list ALWAYS arrives: what is verified is the failure
+      // of the auxiliary reference, not an empty panel.
       if (url.includes('/api/v1/methodologies/1/')) {
         return json([]);
       }
@@ -137,27 +137,27 @@ async function show(panel: Panel): Promise<void> {
 }
 
 /**
- * ⚠ Стеля 30 с, а не «скільки не шкода»: перевірка, яка падає шість хвилин,
- * коштує дорожче, ніж допомагає. Панель у jsdom піднімається за секунди.
+ * ⚠ A 30 s ceiling, not "as much as you can spare": a check that fails for six minutes
+ * costs more than it helps. The panel in jsdom comes up in seconds.
  */
 const SlowEnvTimeout = 30_000;
 
 /**
- * Стеля очікування САМОГО твердження — навмисно нижча за стелю тесту.
+ * Wait ceiling of the ASSERTION ITSELF — deliberately lower than the test ceiling.
  *
- * ⛔ Коли вони рівні, `waitFor` не встигає скласти свою відмову: тест падає
- * раніше, з «Test timed out in 30000ms», і причина зникає. Перевірка, яка на
- * зламаному коді каже лише «довго», не називає, ЩО саме зламане.
+ * ⛔ When they are equal, `waitFor` does not manage to compose its own failure: the test fails
+ * earlier, with "Test timed out in 30000ms", and the cause disappears. A check that on
+ * broken code says only "slow" does not name WHAT exactly is broken.
  */
 const AssertTimeout = 10_000;
 
 /**
- * Відкриває діалог панелі й повертає САМ діалог.
+ * Opens the panel dialog and returns the dialog ITSELF.
  *
- * ⚠ Усе шукається `within(dialog)`: `role="alert"` у документі може бути два —
- * банер діалогу й банер самої панелі, — і `screen.getByRole('alert')` упав би
- * з «Found multiple elements». Людина при відкритій модалці бачить лише її
- * вміст, тож і тест дивиться туди ж.
+ * ⚠ Everything is searched `within(dialog)`: there may be two `role="alert"` in the document —
+ * the dialog banner and the panel's own banner — and `screen.getByRole('alert')` would fail
+ * with "Found multiple elements". With a modal open the person sees only its
+ * content, so the test looks at the same place.
  */
 async function openDialog(addButton: string): Promise<HTMLElement> {
   fireEvent.click(await screen.findByRole('button', { name: addButton }, { timeout: SlowEnvTimeout }));
@@ -185,8 +185,8 @@ describe('MethodologyContentPanels: відмова довідника ≠ «ні
       expect(alert.textContent ?? '').toContain('ECR-SYS-0500');
       expect(alert.textContent ?? '').toContain('cid-columns-1');
 
-      // ⛔ Головне: порожнього переліку, який читається як «колонок немає»,
-      // на екрані бути не повинно ЗОВСІМ.
+      // ⛔ Main point: an empty list that reads as "no columns"
+      // must NOT be on screen AT ALL.
       expect(within(dialog).queryByLabelText('Column')).toBeNull();
     },
     SlowEnvTimeout,
@@ -200,8 +200,8 @@ describe('MethodologyContentPanels: відмова довідника ≠ «ні
 
       const dialog = await openDialog('Add required input');
 
-      // ⚠ Саме `disabled === false`: присутність поля ще не означає, що дані
-      // приїхали — доки запит у дорозі, поле є, але недоступне.
+      // ⚠ Exactly `disabled === false`: the presence of a field does not yet mean the data
+      // arrived — while the request is in flight the field exists but is unavailable.
       await waitFor(
         () => {
           expect(within(dialog).getByLabelText('Column')).toHaveProperty('disabled', false);

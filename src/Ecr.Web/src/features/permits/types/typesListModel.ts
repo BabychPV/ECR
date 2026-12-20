@@ -3,16 +3,16 @@ import { localized } from '@/shared/i18n/localized';
 import type { PermitTypeListItem, PermitTypeTableSummary } from '../api/types';
 
 /**
- * Чиста модель переліку типів дозволів (PM-08a): назви, підзаголовок, стан, показники смуги,
- * фільтрація. Нічого з React і мережі — усе перевіряється без рендера.
+ * Pure model of the permit type list (PM-08a): names, subtitle, state, strip indicators,
+ * filtering. Nothing from React or the network — everything is verified without a render.
  */
 
-/** Категорії типів, які пропонує майстер і фільтр макета (`Other` у фільтрі — лише коли такі типи є). */
+/** /** Type categories offered by the wizard and the mockup filter (`Other` in the filter — only when such types exist). */
 export const PermitCategories = ['Air', 'Water', 'Waste', 'Other'] as const;
 
 /**
- * Категорія словом каталогу; чужа категорія з сервера показується як є.
- * ⚠ Ключі — літерали в `t(...)`: сторож каталогу читає їх як текст.
+ * Category as a catalog word; a foreign category from the server is shown as is.
+ * ⚠ Keys are literals in `t(...)`: the catalog guard reads them as text.
  */
 export function categoryLabel(category: string): string {
   switch (category) {
@@ -29,33 +29,33 @@ export function categoryLabel(category: string): string {
   }
 }
 
-/** Показники, які фільтрують перелік (`?stat=`). */
+/** /** Indicators that filter the list (`?stat=`). */
 export type TypesStat = 'draft';
 
 export interface TypesStats {
-  /** Типів усього. */
+  /** Total types. */
   readonly types: number;
-  /** Таблиць у всіх типах. */
+  /** Tables across all types. */
   readonly tables: number;
-  /** Типів зі змінами, яких немає в опублікованому. */
+  /** Types with changes absent from the published one. */
   readonly draft: number;
 }
 
 export interface TypesFilter {
-  /** Пошуковий рядок (будь-який регістр). */
+  /** Search string (any case). */
   readonly needle: string;
-  /** Категорія або порожньо. */
+  /** Category or empty. */
   readonly category: string;
-  /** Обраний показник смуги або `null`. */
+  /** Selected strip indicator or `null`. */
   readonly stat: string | null;
 }
 
-/** Мовний словник сервера (`{ en, ru, kz }`) у форму, яку розуміє `localized`. */
+/** /** The server's language dictionary (`{ en, ru, kz }`) into the shape that `localized` understands. */
 function text(map: Readonly<Record<string, string>> | null | undefined, lang?: string): string {
   return localized({ values: map ?? null }, lang);
 }
 
-/** Назва типу мовою користувача (запасні мови — як у `localized`); порожню замінює код. */
+/** /** Type name in the user's language (fallback languages — as in `localized`); an empty one is replaced by the code. */
 export function typeName(item: PermitTypeListItem, lang?: string): string {
   const name = text(item.nameL10n, lang);
 
@@ -63,8 +63,8 @@ export function typeName(item: PermitTypeListItem, lang?: string): string {
 }
 
 /**
- * Підзаголовок назви (макет: російська назва під англійською). Показується назва іншою мовою — `ru`,
- * а коли інтерфейс і так російський, `en`; якщо її немає або вона збігається з основною — код.
+ * Name subtitle (mockup: the Russian name under the English one). The name in the other language is shown — `ru`,
+ * and when the interface is already Russian, `en`; if it is absent or equals the main one — the code.
  */
 export function typeSubtitle(item: PermitTypeListItem, lang?: string): string {
   const main = typeName(item, lang);
@@ -73,12 +73,12 @@ export function typeSubtitle(item: PermitTypeListItem, lang?: string): string {
   return other.length > 0 && other !== main ? other : item.code;
 }
 
-/** Тип має зміни, яких немає в опублікованій версії (чернетка нового типу теж). */
+/** /** The type has changes absent from the published version (a draft of a new type too). */
 export function hasDraftChanges(item: PermitTypeListItem): boolean {
   return item.hasUnpublishedChanges || item.status === 'Draft';
 }
 
-/** Показники смуги над переліком. */
+/** /** Strip indicators above the list. */
 export function listStats(items: readonly PermitTypeListItem[]): TypesStats {
   return {
     types: items.length,
@@ -93,12 +93,12 @@ function tableName(table: PermitTypeTableSummary, lang?: string): string {
   return name.length > 0 ? name : table.code;
 }
 
-/** «Emission limits (6) · Discharge volumes (12)» — таблиці типу з кількістю стовпців. */
+/** /** "Emission limits (6) · Discharge volumes (12)" — the type's tables with the column count. */
 export function tablesText(item: PermitTypeListItem, lang?: string): string {
   return item.tables.map((table) => `${tableName(table, lang)} (${String(table.columnCount)})`).join(' · ');
 }
 
-/** Пошук за назвою будь-якою мовою й кодом. */
+/** /** Search by name in any language and by code. */
 export function matchesNeedle(item: PermitTypeListItem, needle: string): boolean {
   const query = needle.trim().toLocaleLowerCase();
   if (query.length === 0) return true;
@@ -108,7 +108,7 @@ export function matchesNeedle(item: PermitTypeListItem, needle: string): boolean
   return haystack.includes(query);
 }
 
-/** Перелік після пошуку, категорії й показника. Невідомий показник нічого не відсіює. */
+/** /** The list after search, category and indicator. An unknown indicator filters nothing out. */
 export function filterTypes(items: readonly PermitTypeListItem[], filter: TypesFilter): PermitTypeListItem[] {
   return items.filter(
     (item) =>
@@ -118,7 +118,7 @@ export function filterTypes(items: readonly PermitTypeListItem[], filter: TypesF
   );
 }
 
-/** Категорії для фільтра: три з макета, `Other` — коли хоч один тип у ній; чужі з сервера не губляться. */
+/** /** Categories for the filter: three from the mockup, `Other` — when at least one type is in it; foreign ones from the server are not lost. */
 export function categoryOptions(items: readonly PermitTypeListItem[]): string[] {
   const present = new Set(items.map((item) => item.category));
   const base = PermitCategories.filter((category) => category !== 'Other' || present.has('Other'));

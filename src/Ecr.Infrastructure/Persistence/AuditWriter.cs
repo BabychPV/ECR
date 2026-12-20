@@ -9,57 +9,57 @@ using Microsoft.EntityFrameworkCore.Storage;
 namespace Ecr.Infrastructure.Persistence;
 
 /// <summary>
-/// Запис аудиту в схему <c>aud</c>.
+/// Audit writing to the <c>aud</c> schema.
 /// </summary>
 /// <remarks>
-/// ⚠ Пакетно **навмисно**: окремий <c>INSERT</c> на кожну комірку не
-/// вкладається в бюджет збереження діапазону (300 мс на 100 комірок). Один
-/// багаторядковий <c>INSERT</c> на весь батч — це один похід до сервера
-/// замість ста.
+/// ⚠ Batched **deliberately**: a separate <c>INSERT</c> per cell does not
+/// fit into the range-save budget (300 ms per 100 cells). One
+/// multi-row <c>INSERT</c> for the whole batch is one trip to the server
+/// instead of a hundred.
 ///
-/// Аудит пишеться в **тій самій транзакції**, що й дані: журнал, який може
-/// розійтися з тим, що він описує, доказом не є.
+/// The audit is written in **the same transaction** as the data: a log that can
+/// diverge from what it describes is not evidence.
 ///
-/// ⚠ Файла немає в дереві `05-skeleton.md` §1 (`Q-050`); таблиці `aud.*`
-/// створює `11-audit-tables.sql` (`Q-049`).
+/// ⚠ The file is absent from the `05-skeleton.md` §1 tree (`Q-050`); the <c>aud.*</c> tables
+/// are created by `11-audit-tables.sql` (`Q-049`).
 /// </remarks>
 public sealed class AuditWriter(EcrDbContext db, StaleCountsEpoch? staleEpoch = null) : IAuditWriter
 {
-    /// <summary>Масштаб усіх стовпців <c>ChangedAt</c> — <c>datetime2(3)</c>.</summary>
+    /// <summary>The scale of all <c>ChangedAt</c> columns — <c>datetime2(3)</c>.</summary>
     /// <remarks>
-    /// ⛔ <c>WR-01</c>. <c>AddWithValue</c> із <c>DateTime</c> дає
-    /// <c>SqlDbType.DateTime</c> — СТАРИЙ тип із роздільністю 1/300 секунди,
-    /// тоді як стовпці <c>aud.*</c> оголошені <c>datetime2(3)</c>
-    /// (<c>11-audit-tables.sql:44</c>). Тобто момент зміни їхав на сервер
-    /// округленим до ~3.3 мс і лише там переводився в <c>datetime2</c>. Для
-    /// таблиці, розділеної ПО ЦЬОМУ СТОВПЦЮ, це ще й зайва неявна конверсія в
-    /// кожному запиті.
+    /// ⛔ <c>WR-01</c>. <c>AddWithValue</c> with <c>DateTime</c> gives
+    /// <c>SqlDbType.DateTime</c> — the OLD type with 1/300-second resolution,
+    /// while the <c>aud.*</c> columns are declared <c>datetime2(3)</c>
+    /// (<c>11-audit-tables.sql:44</c>). So the change moment went to the server
+    /// rounded to ~3.3 ms and was converted to <c>datetime2</c> only there. For a
+    /// table partitioned BY THIS COLUMN, this is also an extra implicit conversion in
+    /// every query.
     /// </remarks>
     private const byte TimestampScale = 3;
 
-    /// <summary>Довжини рядкових стовпців <c>aud.*</c> (<c>11-audit-tables.sql</c>).</summary>
+    /// <summary>Lengths of the <c>aud.*</c> string columns (<c>11-audit-tables.sql</c>).</summary>
     /// <remarks>
-    /// ⛔ <c>WR-01</c>, головна причина рядка плану на стороні аудиту.
-    /// <c>AddWithValue</c> для <c>string</c> оголошує параметр завдовжки як
-    /// САМЕ ЗНАЧЕННЯ: <c>@k0 nvarchar(4)</c> для <c>"R123"</c> і
-    /// <c>@k0 nvarchar(5)</c> для <c>"R1234"</c>. На батчі зі 150 рядків це
-    /// добуток довжин трьох стовпців — тобто практично унікальна сигнатура на
-    /// кожен <c>PATCH</c>, і окремий план на кожну.
+    /// ⛔ <c>WR-01</c>, the main cause of the plan row on the audit side.
+    /// <c>AddWithValue</c> for <c>string</c> declares the parameter with a length equal to
+    /// THE VALUE ITSELF: <c>@k0 nvarchar(4)</c> for <c>"R123"</c> and
+    /// <c>@k0 nvarchar(5)</c> for <c>"R1234"</c>. On a batch of 150 rows this is
+    /// the product of the lengths of three columns — i.e. a practically unique signature for
+    /// each <c>PATCH</c>, and a separate plan for each.
     ///
-    /// ⚠ Числа — зі скрипта, який створює таблиці, а не з голови: <c>aud.*</c>
-    /// не мають доменних сутностей і міграція EF їх не створює
-    /// (<c>Q-049</c>), тож «подивитися в конфігурацію EF» тут неможливо в
-    /// принципі.
+    /// ⚠ The numbers are from the script that creates the tables, not from memory: <c>aud.*</c>
+    /// have no domain entities and the EF migration does not create them
+    /// (<c>Q-049</c>), so "look in the EF configuration" is impossible here
+    /// in principle.
     /// </remarks>
     private const int RowKeyLength = 100;
 
     /// <summary><c>aud.CellChange.Origin</c> — <c>nvarchar(32)</c>.</summary>
     private const int OriginLength = 32;
 
-    /// <summary><c>CorrelationId</c> в усіх таблицях <c>aud.*</c> — <c>nvarchar(64)</c>.</summary>
+    /// <summary><c>CorrelationId</c> in all <c>aud.*</c> tables is <c>nvarchar(64)</c>.</summary>
     private const int CorrelationIdLength = 64;
 
-    /// <summary>✎ D-461: довжина <c>aud.CellChange.Reason</c> — причина ручного значення замість формули.</summary>
+    /// <summary>✎ D-461: the length of <c>aud.CellChange.Reason</c> — the reason for a manual value in place of a formula.</summary>
     private const int ReasonLength = Domain.Entities.Documents.CellFormulaOverride.MaxReasonLength;
 
     /// <summary><c>EntityType</c>/<c>EventType</c> — <c>nvarchar(64)</c>.</summary>
@@ -69,48 +69,48 @@ public sealed class AuditWriter(EcrDbContext db, StaleCountsEpoch? staleEpoch = 
     private const int OperationLength = 32;
 
     /// <summary>
-    /// Рядкові значення без власної стелі — <c>nvarchar(max)</c> у параметрі.
+    /// String values without their own ceiling — <c>nvarchar(max)</c> in the parameter.
     /// </summary>
     /// <remarks>
-    /// ⛔ Сюди йдуть <c>OldValue</c>/<c>NewValue</c> (стовпці
-    /// <c>nvarchar(1000)</c>), <c>ChangeReason</c>, <c>*Json</c>. Стелю
-    /// стовпця в параметрі тут ставити НЕ МОЖНА: <c>SqlParameter</c> із
-    /// заданим <c>Size</c> ріже довше значення на клієнті, і журнал аудиту
-    /// тихо зберігав би огризок замість того, що насправді записали. Це
-    /// дослівно <c>DAT-03</c> (<c>NormalizedCellStore</c>, коментар до
-    /// <c>AddNullable(string)</c>), і ціна помилки в журналі вища: комірку
-    /// можна перечитати, а неправдивий рядок аудиту нічим не спростуєш.
+    /// ⛔ These are <c>OldValue</c>/<c>NewValue</c> (the columns are
+    /// <c>nvarchar(1000)</c>), <c>ChangeReason</c>, <c>*Json</c>. The column
+    /// ceiling must NOT be set in the parameter here: a <c>SqlParameter</c> with
+    /// a given <c>Size</c> truncates a longer value on the client, and the audit log
+    /// would silently store a stub instead of what was actually written. This is
+    /// literally <c>DAT-03</c> (<c>NormalizedCellStore</c>, the comment on
+    /// <c>AddNullable(string)</c>), and the cost of the mistake in the log is higher: a cell
+    /// can be re-read, but a false audit row cannot be refuted by anything.
     ///
-    /// ⚠ Для <c>WR-01</c> цього досить: <c>-1</c> — сигнатура СТАЛА
-    /// (<c>nvarchar(max)</c>) на будь-якому значенні, а саме сталості план і
-    /// потребує.
+    /// ⚠ For <c>WR-01</c> this is enough: <c>-1</c> is a CONSTANT signature
+    /// (<c>nvarchar(max)</c>) for any value, and constancy is exactly what the plan
+    /// needs.
     /// </remarks>
     private const int UnboundedLength = -1;
 
-    /// <summary>Ім'я табличного типу журналу комірок.</summary>
+    /// <summary>The name of the cell log table type.</summary>
     private const string CellChangeTvpTypeName = "aud.CellChangeTvp";
 
     /// <summary>
-    /// Форма <c>aud.CellChangeTvp</c> — колонка в колонку зі скриптом
+    /// The shape of <c>aud.CellChangeTvp</c> — column for column with the script
     /// <c>15-cell-tvp.sql</c>.
     /// </summary>
     /// <remarks>
-    /// ⛔ <c>WR-02</c>/<c>WR-08</c>. Типи збігаються зі стовпцями
-    /// <c>aud.CellChange</c> (<c>11-audit-tables.sql</c>) точно — інакше
-    /// SQL Server додав би неявну конверсію на КОЖЕН рядок журналу, а для
-    /// <c>ChangedAt</c> це ще й партиційний стовпець.
+    /// ⛔ <c>WR-02</c>/<c>WR-08</c>. The types match the <c>aud.CellChange</c>
+    /// columns (<c>11-audit-tables.sql</c>) exactly — otherwise
+    /// SQL Server would add an implicit conversion on EVERY log row, and for
+    /// <c>ChangedAt</c> it is also the partitioning column.
     ///
-    /// ⛔ Два винятки: <c>OldValue</c>/<c>NewValue</c> оголошені
-    /// <c>nvarchar(max)</c>, хоча стовпці — <c>nvarchar(1000)</c>. Причина та
-    /// сама, що вела до <see cref="UnboundedLength"/>: описувач із оголошеною
-    /// довжиною ОБРІЗАЄ довше значення на клієнті (<c>SqlMetaData.Adjust</c>),
-    /// і журнал тихо зберігав би огризок замість того, що насправді записали.
-    /// Стовпець лишається <c>nvarchar(1000)</c> — задовге значення валить батч
-    /// на сервері (2628), тобто гучно.
+    /// ⛔ Two exceptions: <c>OldValue</c>/<c>NewValue</c> are declared
+    /// <c>nvarchar(max)</c>, although the columns are <c>nvarchar(1000)</c>. The reason is the
+    /// same that led to <see cref="UnboundedLength"/>: a descriptor with a declared
+    /// length TRUNCATES a longer value on the client (<c>SqlMetaData.Adjust</c>),
+    /// and the log would silently store a stub instead of what was actually written.
+    /// The column stays <c>nvarchar(1000)</c> — an overlong value fails the batch
+    /// on the server (2628), i.e. loudly.
     ///
-    /// ⚠ <c>RowKey</c>/<c>Origin</c>/<c>CorrelationId</c>, навпаки, оголошені
-    /// ТОЧНО: їхню межу стереже <see cref="EnsureFits"/> ще до того, як
-    /// значення дійде до <see cref="SqlDataRecord"/>.
+    /// ⚠ <c>RowKey</c>/<c>Origin</c>/<c>CorrelationId</c>, on the contrary, are declared
+    /// EXACTLY: their bound is guarded by <see cref="EnsureFits"/> before the
+    /// value reaches <see cref="SqlDataRecord"/>.
     /// </remarks>
     private static readonly SqlMetaData[] CellChangeTvpShape =
     [
@@ -133,22 +133,22 @@ public sealed class AuditWriter(EcrDbContext db, StaleCountsEpoch? staleEpoch = 
 
     /// <inheritdoc />
     /// <remarks>
-    /// ⛔ <c>WR-02</c> (і та частина <c>WR-08</c>, що каже «запис через TVP у
-    /// тій самій транзакції»). Було: чанк 150 рядків, 12 параметрів на рядок,
-    /// тобто вставка 500×60 = 30 000 комірок давала <b>200 послідовних</b>
-    /// <c>INSERT</c> — і кожен розмір чанка компілював власний план, бо список
-    /// <c>VALUES</c> входить у ТЕКСТ запиту. Стало: одна команда, один
-    /// параметр, один план на будь-який розмір батчу.
+    /// ⛔ <c>WR-02</c> (and that part of <c>WR-08</c> which says "write via TVP in
+    /// the same transaction"). It was: a chunk of 150 rows, 12 parameters per row,
+    /// i.e. inserting 500×60 = 30,000 cells produced <b>200 sequential</b>
+    /// <c>INSERT</c>s — and every chunk size compiled its own plan, because the
+    /// <c>VALUES</c> list is part of the query TEXT. Now: one command, one
+    /// parameter, one plan for any batch size.
     ///
-    /// ⚠ Транзакція не змінилася ні на крок: команда, як і раніше, бере
-    /// поточну транзакцію контексту (<see cref="CreateCommand"/>), тож журнал
-    /// і дані комітяться разом. Це не оптимізація «заразом», а умова
+    /// ⚠ The transaction did not change one bit: the command, as before, takes
+    /// the context's current transaction (<see cref="CreateCommand"/>), so the log
+    /// and the data are committed together. This is not an optimization "along the way" but a condition of
     /// <c>WR-08</c>.
     ///
-    /// ⚠ <c>OPTIMIZE_FOR_SEQUENTIAL_KEY</c> на <c>PK_CellChange</c> —
-    /// СВІДОМО не тут: це друга половина <c>WR-08</c>, окрема зміна схеми,
-    /// і міряється вона після <c>DAT-02</c>, коли обсяг аудиту перерахунку
-    /// впаде сам.
+    /// ⚠ <c>OPTIMIZE_FOR_SEQUENTIAL_KEY</c> on <c>PK_CellChange</c> —
+    /// DELIBERATELY not here: this is the second half of <c>WR-08</c>, a separate schema change,
+    /// and it is measured after <c>DAT-02</c>, when the recalculation audit volume
+    /// drops by itself.
     /// </remarks>
     public async Task WriteCellChangesAsync(IReadOnlyList<CellChangeRecord> changes, CancellationToken ct)
     {
@@ -158,10 +158,10 @@ public sealed class AuditWriter(EcrDbContext db, StaleCountsEpoch? staleEpoch = 
             return;
         }
 
-        // ⛔ Перевірка довжин — ДО відправки, а не всередині послідовності.
-        // SqlClient перебирає рядки вже під час передавання команди: виняток
-        // звідти застав би її напіввідправленою, і замість зрозумілого
-        // ArgumentException викликач дістав би зламане з'єднання.
+        // ⛔ The length check is BEFORE sending, not inside the sequence.
+        // SqlClient enumerates rows already during transmission of the command: an exception
+        // from there would catch it half-sent, and instead of a clear
+        // ArgumentException the caller would get a broken connection.
         foreach (var change in changes)
         {
             EnsureFits(nameof(CellChangeRecord.RowKey), change.RowKey, RowKeyLength);
@@ -170,9 +170,9 @@ public sealed class AuditWriter(EcrDbContext db, StaleCountsEpoch? staleEpoch = 
             EnsureFits(nameof(CellChangeRecord.Reason), change.Reason, ReasonLength);
         }
 
-        // ⛔ PSS-05: чанки ≤ NormalizedCellStore.CellWriteChunkSize в ТІЙ САМІЙ транзакції контексту
-        // (CreateCommand бере її щоразу): журнал комітиться чи відкочується разом з комірками, але жоден
-        // оператор INSERT не тримає тисяч замків, достатніх для ескалації до таблиці.
+        // ⛔ PSS-05: chunks ≤ NormalizedCellStore.CellWriteChunkSize in the SAME context transaction
+        // (CreateCommand takes it each time): the log is committed or rolled back together with the cells, but no single
+        // INSERT statement holds thousands of locks, enough for escalation to the table.
         foreach (var chunk in changes.Chunk(NormalizedCellStore.CellWriteChunkSize))
         {
             await using var command = CreateCommand();
@@ -193,31 +193,31 @@ public sealed class AuditWriter(EcrDbContext db, StaleCountsEpoch? staleEpoch = 
             await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         }
 
-        // Правка комірки змінює "застарілість результатів": кеш лічильників скидається ПІСЛЯ коміту транзакції
-        // (поза транзакцією - одразу), O(1), без звернень до БД.
-        // ⛔ AN-108 / P2-01: лише періоди цих правок — правка в 202608 не скидає лічильник 202609.
-        // ⛔ D-432: пакет лише з `Origin = Recalculation` нічого не позначає - предикат StaleResultsQuery ці рядки
-        // ігнорує, тож карта від них не змінюється (раніше кожен перерахунок формул піднімав епоху вдруге).
-        // ⛔ D-432: правка комірки НЕ піднімає повну епоху, а позначає документ «брудним»: карту лікує вузький запит.
+        // A cell edit changes "result staleness": the counter cache is reset AFTER the transaction commit
+        // (outside a transaction — immediately), O(1), without database round trips.
+        // ⛔ AN-108 / P2-01: only the periods of these edits — an edit in 202608 does not reset the 202609 counter.
+        // ⛔ D-432: a batch with only `Origin = Recalculation` marks nothing — the StaleResultsQuery predicate ignores these rows,
+        // so the map does not change because of them (previously each formula recalculation raised the epoch a second time).
+        // ⛔ D-432: a cell edit does NOT raise the full epoch but marks the document "dirty": a narrow query heals the map.
         staleEpoch?.MarkDirty(
             db,
             changes
-                // ✎ C-1: подія помилки розрахунку значення не змінює — документ «брудним» не робить.
+                // ✎ C-1: a value calculation error event does not change the value — it does not make the document "dirty".
                 .Where(c => !CellChangeOrigins.IsNotInput(c.Origin))
                 .Select(c => (c.Address.PeriodKey.Value, c.DocumentId)));
     }
 
-    /// <summary>Перекладає журнал у рядки табличного параметра.</summary>
-    /// <param name="changes">Записи журналу; порожнім не буває.</param>
-    /// <returns>Лінива послідовність рядків <c>aud.CellChangeTvp</c>.</returns>
+    /// <summary>Translates the log into table parameter rows.</summary>
+    /// <param name="changes">Log records; never empty.</param>
+    /// <returns>A lazy sequence of <c>aud.CellChangeTvp</c> rows.</returns>
     /// <remarks>
-    /// ⚠ Один <see cref="SqlDataRecord"/> на всю послідовність — документована
-    /// форма: провайдер читає рядок повністю, перш ніж попросити наступний.
+    /// ⚠ One <see cref="SqlDataRecord"/> for the whole sequence — the documented
+    /// form: the provider reads a row completely before asking for the next one.
     ///
-    /// ⛔ Кожна колонка присвоюється на КОЖНОМУ рядку, навіть порожня. Інакше в
-    /// буфері лишилося б значення ПОПЕРЕДНЬОГО запису, і в журналі з'явився б
-    /// рядок, який стверджує чужу зміну — найдорожчий різновид неправди, бо
-    /// журнал нічим не спростуєш.
+    /// ⛔ Every column is assigned on EVERY row, even an empty one. Otherwise the
+    /// buffer would keep the value of the PREVIOUS record, and the log would contain a
+    /// row asserting someone else's change — the costliest kind of falsehood, since the
+    /// log cannot be refuted by anything.
     /// </remarks>
     private static IEnumerable<SqlDataRecord> ToRecords(IReadOnlyList<CellChangeRecord> changes)
     {
@@ -245,10 +245,10 @@ public sealed class AuditWriter(EcrDbContext db, StaleCountsEpoch? staleEpoch = 
         }
     }
 
-    /// <summary>Рядкове поле табличного параметра або <c>NULL</c>.</summary>
-    /// <param name="row">Рядок табличного параметра.</param>
-    /// <param name="ordinal">Номер колонки.</param>
-    /// <param name="value">Значення або <c>null</c>.</param>
+    /// <summary>A string field of the table parameter or <c>NULL</c>.</summary>
+    /// <param name="row">The table parameter row.</param>
+    /// <param name="ordinal">The column number.</param>
+    /// <param name="value">The value or <c>null</c>.</param>
     private static void SetText(SqlDataRecord row, int ordinal, string? value)
     {
         if (value is null)
@@ -261,21 +261,21 @@ public sealed class AuditWriter(EcrDbContext db, StaleCountsEpoch? staleEpoch = 
         }
     }
 
-    /// <summary>Кидає, якщо значення довше за стовпець.</summary>
-    /// <param name="name">Ім'я поля — для тексту відмови.</param>
-    /// <param name="value">Значення.</param>
-    /// <param name="max">Довжина стовпця.</param>
-    /// <exception cref="ArgumentException">Значення довше за стовпець.</exception>
+    /// <summary>Throws if the value is longer than the column.</summary>
+    /// <param name="name">The field name — for the failure text.</param>
+    /// <param name="value">The value.</param>
+    /// <param name="max">The column length.</param>
+    /// <exception cref="ArgumentException">The value is longer than the column.</exception>
     /// <remarks>
-    /// ⛔ Та сама перевірка, що стояла в <see cref="AddText"/>, і причина її та
-    /// сама — лише механізм обрізання змінився з <c>SqlParameter.Size</c> на
-    /// <see cref="SqlMetaData"/>. <c>RowKey</c> на 101 символ ліг би в журнал
-    /// огризком на 100, і рядок аудиту показував би на комірку, якої немає.
+    /// ⛔ The same check that stood in <see cref="AddText"/>, and the reason is the
+    /// same — only the truncation mechanism changed from <c>SqlParameter.Size</c> to
+    /// <see cref="SqlMetaData"/>. A 101-character <c>RowKey</c> would land in the log
+    /// as a 100-character stub, and the audit row would point to a cell that does not exist.
     ///
-    /// ⚠ Сьогодні жоден викликач до межі не доходить (<c>RowKey</c> береться з
-    /// <c>doc.TableRow.RowKey</c>, теж <c>nvarchar(100)</c>; <c>Origin</c> — із
-    /// замкненого переліку). Перевірка стереже ЗАВТРАШНЬОГО викликача, який
-    /// про цю відповідність не знатиме.
+    /// ⚠ Today no caller reaches the bound (<c>RowKey</c> is taken from
+    /// <c>doc.TableRow.RowKey</c>, also <c>nvarchar(100)</c>; <c>Origin</c> — from a
+    /// closed list). The check guards TOMORROW's caller, who
+    /// will not know about this correspondence.
     /// </remarks>
     private static void EnsureFits(string name, string? value, int max)
     {
@@ -314,7 +314,7 @@ public sealed class AuditWriter(EcrDbContext db, StaleCountsEpoch? staleEpoch = 
         await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
-    /// <summary>Рядків структурних змін за один <c>INSERT</c>: 11 параметрів на рядок, ліміт SQL Server — 2100.</summary>
+    /// <summary>Structure change rows per one <c>INSERT</c>: 11 parameters per row, the SQL Server limit is 2100.</summary>
     private const int MaxStructureChangesPerBatch = 150;
 
     /// <inheritdoc />
@@ -368,16 +368,16 @@ public sealed class AuditWriter(EcrDbContext db, StaleCountsEpoch? staleEpoch = 
 
     /// <inheritdoc />
     /// <remarks>
-    /// ⛔ C4. Без відкритої транзакції — той самий шлях, що й
-    /// <see cref="WriteSecurityEventAsync"/>: <c>INSERT</c> на з'єднанні
-    /// контексту автокомітиться, тобто вже незалежний. З відкритою — ОКРЕМЕ
-    /// з'єднання за тим самим рядком підключення: команда на з'єднанні
-    /// контексту мусить узяти його транзакцію (SqlClient інакше відмовляє), і
-    /// відкат забрав би подію-спробу з собою.
+    /// ⛔ C4. Without an open transaction — the same path as
+    /// <see cref="WriteSecurityEventAsync"/>: an <c>INSERT</c> on the context
+    /// connection autocommits, i.e. is already independent. With an open one — a SEPARATE
+    /// connection with the same connection string: a command on the context
+    /// connection must take its transaction (SqlClient refuses otherwise), and
+    /// a rollback would take the attempt event with it.
     ///
-    /// ⚠ Окреме з'єднання — це окрема сесія СУБД: вона не бачить незакоміченого
-    /// транзакції навколо і не чекає на нього, бо лише вставляє в
-    /// <c>aud.SecurityEvent</c>, де ключі двох вставок не перетинаються.
+    /// ⚠ A separate connection is a separate DBMS session: it does not see the uncommitted
+    /// surrounding transaction and does not wait for it, because it only inserts into
+    /// <c>aud.SecurityEvent</c>, where the keys of the two inserts do not intersect.
     /// </remarks>
     public async Task WriteIndependentSecurityEventAsync(SecurityEventRecord evt, CancellationToken ct)
     {
@@ -402,7 +402,7 @@ public sealed class AuditWriter(EcrDbContext db, StaleCountsEpoch? staleEpoch = 
         await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
-    /// <summary>Текст і параметри одиночного <c>INSERT</c> події безпеки.</summary>
+    /// <summary>The text and parameters of a single security event <c>INSERT</c>.</summary>
     private static void FillSecurityEvent(SqlCommand command, SecurityEventRecord evt)
     {
         command.CommandText = """
@@ -420,19 +420,19 @@ public sealed class AuditWriter(EcrDbContext db, StaleCountsEpoch? staleEpoch = 
     }
 
     /// <summary>
-    /// Максимум рядків за один <c>INSERT</c> подій безпеки.
+    /// The maximum number of rows per one security event <c>INSERT</c>.
     /// </summary>
     /// <remarks>
-    /// ⚠ На відміну від <see cref="WriteCellChangesAsync"/>, тут немає TVP
-    /// (<c>aud.SecurityEventTvp</c>): це вимагало б нового типу в схемі, а
-    /// пакетний запис для цього завдання — форма виклику, не нова сутність
-    /// схеми. Замість табличного параметра — один багаторядковий <c>INSERT</c>
-    /// із текстом запиту, що росте з розміром батчу (сигнатура НЕ стала, на
-    /// відміну від TVP-шляху) — прийнятно, бо на відміну від комірок (сотні за
-    /// збереження діапазону) подій безпеки за один імпорт довідника — одиниці
-    /// й десятки, не сотні. Ліміт SQL Server на параметри команди — 2100; при
-    /// 7 параметрах на рядок це ~300 рядків, тож межа взята з запасом і батч
-    /// рубається на кілька послідовних команд, якщо рядків більше.
+    /// ⚠ Unlike <see cref="WriteCellChangesAsync"/>, there is no TVP here
+    /// (<c>aud.SecurityEventTvp</c>): that would require a new type in the schema, and
+    /// batched writing for this task is a call shape, not a new schema
+    /// entity. Instead of a table parameter — one multi-row <c>INSERT</c>
+    /// with a query text that grows with the batch size (the signature is NOT constant, unlike
+    /// the TVP path) — acceptable, because unlike cells (hundreds per
+    /// range save) security events per one registry import are a handful
+    /// to dozens, not hundreds. The SQL Server limit on command parameters is 2100; at
+    /// 7 parameters per row that is ~300 rows, so the bound is taken with a margin and the batch
+    /// is split into several sequential commands if there are more rows.
     /// </remarks>
     private const int MaxSecurityEventsPerBatch = 250;
 
@@ -452,7 +452,7 @@ public sealed class AuditWriter(EcrDbContext db, StaleCountsEpoch? staleEpoch = 
         }
     }
 
-    /// <summary>Один похід до сервера для до <see cref="MaxSecurityEventsPerBatch"/> подій.</summary>
+    /// <summary>One trip to the server for up to <see cref="MaxSecurityEventsPerBatch"/> events.</summary>
     private async Task WriteSecurityEventsChunkAsync(
         IReadOnlyList<SecurityEventRecord> events, int offset, int count, CancellationToken ct)
     {
@@ -511,7 +511,7 @@ public sealed class AuditWriter(EcrDbContext db, StaleCountsEpoch? staleEpoch = 
         await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
     }
 
-    /// <summary>Команда на з'єднанні контексту, у поточній транзакції.</summary>
+    /// <summary>A command on the context connection, in the current transaction.</summary>
     private SqlCommand CreateCommand()
     {
         var connection = (SqlConnection)db.Database.GetDbConnection();
@@ -529,31 +529,31 @@ public sealed class AuditWriter(EcrDbContext db, StaleCountsEpoch? staleEpoch = 
         return command;
     }
 
-    /// <summary>Рядковий параметр сталої сигнатури.</summary>
-    /// <param name="command">Команда.</param>
-    /// <param name="name">Ім'я параметра.</param>
-    /// <param name="value">Значення; <c>null</c> → <c>DBNull</c>.</param>
+    /// <summary>A string parameter of a constant signature.</summary>
+    /// <param name="command">The command.</param>
+    /// <param name="name">The parameter name.</param>
+    /// <param name="value">The value; <c>null</c> → <c>DBNull</c>.</param>
     /// <param name="size">
-    /// Довжина стовпця або <see cref="UnboundedLength"/> для значень без стелі.
+    /// The column length or <see cref="UnboundedLength"/> for values without a ceiling.
     /// </param>
     /// <exception cref="ArgumentException">
-    /// Значення довше за оголошений стовпець.
+    /// A value longer than the declared column.
     /// </exception>
     /// <remarks>
-    /// ⛔ Перевірка довжини тут ОБОВ'ЯЗКОВА, і без неї заміна
-    /// <c>AddWithValue</c> на типізований параметр була б не оптимізацією, а
-    /// новим дефектом: <c>SqlParameter</c> із заданим <c>Size</c> ріже довше
-    /// значення НА КЛІЄНТІ, тобто <c>RowKey</c> на 101 символ ліг би в журнал
-    /// огризком на 100 — і рядок аудиту показував би на комірку, якої немає.
-    /// <c>AddWithValue</c> цього не робив (довжина параметра дорівнювала
-    /// довжині значення, і задовге падало на сервері помилкою 2628), тож без
-    /// цієї перевірки зміна ПОГІРШИЛА б поведінку. Той самий урок, що
-    /// <c>DAT-03</c>, і саме тому він тут повторений, а не мається на увазі.
+    /// ⛔ The length check here is MANDATORY, and without it replacing
+    /// <c>AddWithValue</c> with a typed parameter would be not an optimization but a
+    /// new defect: a <c>SqlParameter</c> with a given <c>Size</c> truncates a longer
+    /// value ON THE CLIENT, i.e. a 101-character <c>RowKey</c> would land in the log
+    /// as a 100-character stub — and the audit row would point to a cell that does not exist.
+    /// <c>AddWithValue</c> did not do this (the parameter length equalled
+    /// the value length, and an overlong one failed on the server with error 2628), so without
+    /// this check the change would have WORSENED the behaviour. The same lesson as
+    /// <c>DAT-03</c>, which is why it is repeated here rather than implied.
     ///
-    /// ⚠ Сьогодні жоден викликач до межі не доходить (<c>RowKey</c> береться з
-    /// <c>doc.TableRow.RowKey</c>, теж <c>nvarchar(100)</c>; <c>Origin</c> —
-    /// із замкненого переліку). Перевірка на це й не розрахована: вона
-    /// стереже ЗАВТРАШНЬОГО викликача, який про цю відповідність не знатиме.
+    /// ⚠ Today no caller reaches the bound (<c>RowKey</c> is taken from
+    /// <c>doc.TableRow.RowKey</c>, also <c>nvarchar(100)</c>; <c>Origin</c> —
+    /// from a closed list). The check is not designed for that: it
+    /// guards TOMORROW's caller, who will not know about this correspondence.
     /// </remarks>
     private static void AddText(SqlCommand command, string name, string? value, int size)
     {
@@ -567,10 +567,10 @@ public sealed class AuditWriter(EcrDbContext db, StaleCountsEpoch? staleEpoch = 
         command.Parameters.Add(name, SqlDbType.NVarChar, size).Value = (object?)value ?? DBNull.Value;
     }
 
-    /// <summary><c>datetime2(3)</c> — тип і масштаб стовпців <c>ChangedAt</c>.</summary>
-    /// <param name="command">Команда.</param>
-    /// <param name="name">Ім'я параметра.</param>
-    /// <param name="value">Момент зміни.</param>
+    /// <summary><c>datetime2(3)</c> — the type and scale of the <c>ChangedAt</c> columns.</summary>
+    /// <param name="command">The command.</param>
+    /// <param name="name">The parameter name.</param>
+    /// <param name="value">The change moment.</param>
     private static void AddTimestamp(SqlCommand command, string name, DateTime value)
     {
         var parameter = command.Parameters.Add(name, SqlDbType.DateTime2);
@@ -578,17 +578,17 @@ public sealed class AuditWriter(EcrDbContext db, StaleCountsEpoch? staleEpoch = 
         parameter.Value = value;
     }
 
-    /// <summary><c>int</c> зі сталою сигнатурою.</summary>
-    /// <param name="command">Команда.</param>
-    /// <param name="name">Ім'я параметра.</param>
-    /// <param name="value">Значення.</param>
+    /// <summary><c>int</c> with a constant signature.</summary>
+    /// <param name="command">The command.</param>
+    /// <param name="name">The parameter name.</param>
+    /// <param name="value">The value.</param>
     private static void AddInt32(SqlCommand command, string name, int value)
         => command.Parameters.Add(name, SqlDbType.Int).Value = value;
 
-    /// <summary><c>int NULL</c> зі сталою сигнатурою.</summary>
-    /// <param name="command">Команда.</param>
-    /// <param name="name">Ім'я параметра.</param>
-    /// <param name="value">Значення або <c>null</c>.</param>
+    /// <summary><c>int NULL</c> with a constant signature.</summary>
+    /// <param name="command">The command.</param>
+    /// <param name="name">The parameter name.</param>
+    /// <param name="value">The value or <c>null</c>.</param>
     private static void AddNullableInt32(SqlCommand command, string name, int? value)
         => command.Parameters.Add(name, SqlDbType.Int).Value = value.HasValue ? value.Value : DBNull.Value;
 

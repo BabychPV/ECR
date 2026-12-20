@@ -7,20 +7,20 @@ import { theme } from '@/shared/theme/theme';
 import { AppLayout } from '@/app/AppLayout';
 
 /**
- * «My tasks» у шапці — УСІМ РОЛЯМ (директива №15, бекенд, §BE-08).
+ * "My tasks" in the header — FOR ALL ROLES (directive №15, backend, §BE-08).
  *
- * ⛔ Профіль нижче не має ЖОДНОГО права — навіть `System.ViewHealth`, під яким
- * закритий увесь екран `#/admin/jobs` (`routes.ts`). Саме такий користувач і є
- * предметом `UX-09`: він ставить експорт, закриває вкладку й досі не має як
- * дізнатися, чи файл готовий (`W-09`). Кнопка мусить бути йому видима.
+ * ⛔ The profile below has NO right at all — not even `System.ViewHealth`, under which
+ * the whole `#/admin/jobs` screen (`routes.ts`) is closed. Exactly such a user is
+ * the subject of `UX-09`: they start an export, close the tab and still have no way to
+ * learn whether the file is ready (`W-09`). The button must be visible to them.
  *
- * ⛔ Мутаційний доказ вимоги «усі ролі»: обгорніть `<MyTasksLauncher/>` в
- * `AppLayout.tsx` умовою `can(me, 'System.ViewHealth')` (або будь-яким іншим
- * правом) — і цей тест почервоніє, бо в профілі прав немає. Дзеркало навмисне:
- * перевірка права тут була б регресом, а не посиленням.
+ * ⛔ Mutation proof of the "all roles" requirement: wrap `<MyTasksLauncher/>` in
+ * `AppLayout.tsx` with the condition `can(me, 'System.ViewHealth')` (or any other
+ * right) — and this test turns red, because the profile has no rights. The mirror is deliberate:
+ * a right check here would be a regression, not a hardening.
  *
- * ⚠ Тест лежить у `features/jobs/__tests__`, а не поруч із рештою тестів
- * `AppLayout`: він перевіряє вимогу до ЦІЄЇ функції, і жити має разом із нею.
+ * ⚠ The test lives in `features/jobs/__tests__`, not next to the rest of the `AppLayout`
+ * tests: it checks a requirement of THIS feature, and should live together with it.
  */
 const MeWithoutPermissions = {
   userId: 7,
@@ -38,7 +38,7 @@ function jsonResponse(body: unknown): Response {
   });
 }
 
-/** Скільки разів шапка сходила по ВЛАСНІ задачі. */
+/** How many times the header went for the user's OWN tasks. */
 const jobRequests: string[] = [];
 
 beforeEach(() => {
@@ -105,9 +105,9 @@ describe('шапка застосунку: «My tasks»', () => {
     await screen.findByRole('button', { name: '⟦jobs.myTasks⟧' });
 
     /*
-     * ⛔ Без `mine=true` сервер відповів би `403` користувачеві без
-     * `System.ViewHealth` — тобто шапка показувала б стан відмови на кожній
-     * сторінці. Мутація «прибрати mine» червонить обидва твердження.
+     * ⛔ Without `mine=true` the server would answer `403` to a user without
+     * `System.ViewHealth` — i.e. the header would show a failure state on every
+     * page. The mutation "remove mine" turns both assertions red.
      */
     expect(jobRequests.length).toBeGreaterThan(0);
     expect(jobRequests.every((url) => url.includes('mine=true'))).toBe(true);

@@ -8,8 +8,8 @@ import { PeriodsPage } from '@/pages/admin/PeriodsPage';
 import { testTheme } from '@/test/render';
 
 /**
- * Periods dedup (людина 27.11): місяці — плитками (огляд), а таблиця «Month / State / Locks on» — у згорнутому «Details»
- * (за замовчуванням закрито, вибір пам'ятається на людину). Плитки видно завжди.
+ * Periods dedup (human 27.11): months as tiles (overview), and the "Month / State / Locks on" table is in a collapsed "Details"
+ * (closed by default, the choice is remembered per person). Tiles are always visible.
  */
 
 const calendar = {
@@ -88,7 +88,7 @@ describe('PeriodsPage: таблиця місяців у «Details»', () => {
       expect(screen.getAllByRole('columnheader').length).toBeGreaterThan(0);
       expect(document.querySelector('[data-period-tile="202603"]')).toBeTruthy();
 
-      // Вибір людини пам'ятається: після повторного показу таблиця вже відкрита.
+      // The person's choice is remembered: after showing again the table is already open.
       await waitFor(() => expect(window.localStorage.getItem('ecr.note.periods-details.1')).toBe('0'));
     },
     Slow,

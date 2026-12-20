@@ -9,23 +9,23 @@ import { loadCatalog } from '@/shared/i18n';
 import { testTheme } from '@/test/render';
 
 /**
- * Публікація версії з екрана конфігуратора (аудит, Критична: «на
- * `MethodologyVersionsPage` немає жодного елемента керування публікацією»).
+ * Publishing a version from the configurator screen (audit, Critical: «on
+ * `MethodologyVersionsPage` there is no publish control element at all»).
  *
- * ⛔ До фіксу цей екран — той самий, на якому доводять версію до готовності
- * (формули, константи, виходи, правила, обов'язкові колонки, золотий набір,
- * прив'язки) — не мав кнопки «Publish» НІДЕ: ні в рядку таблиці версій, ні в
- * розгорнутій панелі. Єдиний робочий шлях був на іншому екрані
- * (`MethodologiesPage.tsx`, перелік методологій), про який людина, що щойно
- * заповнила всі панелі версії, знати не зобов'язана.
+ * ⛔ Before the fix this screen — the very one where a version is brought to readiness
+ * (formulas, constants, outputs, rules, required columns, golden set,
+ * bindings) — had no «Publish» button ANYWHERE: neither in the versions table row, nor in the
+ * expanded panel. The only working path was on another screen
+ * (`MethodologiesPage.tsx`, the methodology list), which a person who has just
+ * filled in all the version panels is not obliged to know about.
  *
- * Мутаційна перевірка: перший тест ловить СТАРУ поведінку (кнопки «Publish»
- * немає взагалі на цьому екрані) — до фіксу він падав, бо `findByRole` не
- * знаходив кнопку в жодному з двох місць. Другий тест — гейт за правом і
- * статусом: кнопка не з'являється без `Calculation.Publish` і не з'являється
- * для вже опублікованої версії. Третій — наскрізний: заповнення причини й
- * дати та клік «Publish» справді шле `POST …/publish` з тим тілом, якого
- * чекає сервер (`PublishMethodologyHandler`), і показує «зелений» diff.
+ * Mutation check: the first test catches the OLD behaviour (no «Publish» button
+ * at all on this screen) — before the fix it failed because `findByRole` did not
+ * find the button in either of the two places. The second test is a gate by right and
+ * status: the button does not appear without `Calculation.Publish` and does not appear
+ * for an already published version. The third is end-to-end: filling in the reason and
+ * date and clicking «Publish» really sends `POST …/publish` with the body the server
+ * expects (`PublishMethodologyHandler`), and shows a «green» diff.
  */
 
 vi.mock('@/features/methodologies/MethodologyContentPanels', () => ({
@@ -58,7 +58,7 @@ const DraftVersion: {
   traceLevel: 'Off',
   createdByUserId: 1,
   level: 'Configuration',
-  // ✎ 24.11: робочі версії — лише скрипти; формульна версія публікації з екрана не має.
+  // ✎ 24.11: working versions are scripts only; a formula version has no publish from the screen.
   engine: 'Script',
 };
 
@@ -94,7 +94,7 @@ const Strings = {
   'common.cancel': 'Cancel',
 };
 
-/** Фейковий `fetch` з керованим переліком версій і правом виклику. */
+/** Fake `fetch` with a controllable list of versions and the call permission. */
 function mockApi(options: {
   versions: (typeof DraftVersion)[];
   permissions: string[];
@@ -118,8 +118,8 @@ function mockApi(options: {
         return json({ languageCode: 'en', revision: 1, strings: Strings });
       }
 
-      // ⚠ `endsWith`, не `includes`: `/api/v1/methodologies/...` містить
-      // підрядок `/api/v1/me` (перші літери «me»thodologies!).
+      // ⚠ `endsWith`, not `includes`: `/api/v1/methodologies/...` contains
+      // the substring `/api/v1/me` (the first letters of "me"thodologies!).
       if (url.endsWith('/api/v1/me')) {
         return json({
           userId: 1,
@@ -206,8 +206,8 @@ describe('MethodologyVersionsPage: публікація версії', () => {
 
       await screen.findByTestId('script-versions');
 
-      // ⛔ ГОЛОВНЕ твердження регресії: до фіксу цей запит не знаходив
-      // жодної кнопки «Publish» на цьому екрані взагалі.
+      // ⛔ MAIN regression assertion: before the fix this query found
+      // no "Publish" button on this screen at all.
       const publishButtons = await screen.findAllByRole('button', { name: 'Publish' });
       expect(publishButtons.length).toBeGreaterThan(0);
     },
@@ -262,19 +262,19 @@ describe('MethodologyVersionsPage: публікація версії', () => {
 
       const dialog = await screen.findByRole('dialog', { name: 'Publish methodology version' });
 
-      // ⛔ Порожня форма НЕ шле запит: обидва поля обов'язкові на сервері
-      // (`ECR-CALC-0422`), і кнопка підтвердження вимкнена, доки вони порожні.
+      // ⛔ An empty form does NOT send a request: both fields are required on the server
+      // (`ECR-CALC-0422`), and the confirm button is disabled while they are empty.
       expect(publishCalls).toHaveLength(0);
 
       const reason = within(dialog).getByLabelText('Reason for the change');
       await user.type(reason, 'Оновлено коефіцієнт викидів на 2026 рік');
 
-      // A1-02: поле дати — `DateOnlyField` (лінивий, строгий розбір), а не рідне `type="date"`.
+      // A1-02: the date field is `DateOnlyField` (lazy, strict parsing), not the native `type="date"`.
       const effectiveFrom = await within(dialog).findByLabelText('Effective from', {}, { timeout: 10_000 });
       await user.type(effectiveFrom, '2026-01-01');
 
-      // Кнопка підтвердження — та, що ВСЕРЕДИНІ діалогу: рядкова й
-      // заголовкова кнопки з тим самим підписом лишаються поза ним.
+      // The confirm button is the one INSIDE the dialog: the row and
+      // header buttons with the same label stay outside it.
       await user.click(within(dialog).getByRole('button', { name: 'Publish' }));
 
       await waitFor(() => {
@@ -287,10 +287,10 @@ describe('MethodologyVersionsPage: публікація версії', () => {
         effectiveFrom: '2026-01-01',
       });
 
-      // Diff показується ПІСЛЯ публікації — заголовок модалки diff-у видно.
+      // The diff is shown AFTER publishing: the diff modal title is visible.
       await screen.findByRole('dialog', { name: 'What the publication changed in the numbers' });
 
-      // Версія перечитана як опублікована: рядкової кнопки «Publish» вже немає.
+      // The version is re-read as published: the row "Publish" button is gone.
       await waitFor(() => {
         expect(screen.queryByRole('button', { name: 'Publish' })).toBeNull();
       });

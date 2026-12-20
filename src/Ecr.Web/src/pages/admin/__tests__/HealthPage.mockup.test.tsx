@@ -7,9 +7,9 @@ import { HealthPage, diagnostics } from '@/pages/admin/HealthPage';
 import { PageDescriptionContext } from '@/shared/ui/pageDescription';
 
 /**
- * `UI-39`: сторінка Health за макетом (`docs/design/hybrid/screens-ops.js`,
- * `/admin/health`) — банер з першою причиною, секції з одним реченням,
- * «Check now», «Copy diagnostics» лише з несекретними фактами.
+ * `UI-39`: the Health page per the mockup (`docs/design/hybrid/screens-ops.js`,
+ * `/admin/health`) — a banner with the first cause, sections with one sentence,
+ * "Check now", "Copy diagnostics" with non-secret facts only.
  */
 
 const shown = vi.hoisted(() => ({ done: vi.fn(), error: vi.fn() }));
@@ -41,14 +41,14 @@ function reportOf(status: string, checks: Check[]): unknown {
   return { status, totalDurationMs: 3, checks };
 }
 
-/** Секрет, якого «Copy diagnostics» не сміє покласти в буфер. */
+/** A secret that "Copy diagnostics" must not put on the clipboard. */
 const Thumbprint = 'AB12CD34EF56AB12CD34EF56AB12CD34EF56AB12';
 
 const DbReport = reportOf('Healthy', [
   {
     name: 'db',
     status: 'Healthy',
-    // `/health/db` — повний опис (там бувають RCSI-скрипт, відбитки); у буфер не йде.
+    // `/health/db` — the full description (it may contain an RCSI script, fingerprints); does not go to the clipboard.
     description: `Key certificate ${Thumbprint} is readable.`,
     durationMs: 3,
     data: { edition: 'Enterprise', partitionsAhead: 15, unreadableKeyCertificates: [Thumbprint] },

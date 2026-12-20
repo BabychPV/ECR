@@ -6,16 +6,16 @@ import { theme } from '@/shared/theme/theme';
 import { withTestDefaults } from '@/test/render';
 
 /**
- * Дефолти діалогів і полів у ТЕМІ (`dialogDefaults.ts`; тестер 06.12, G1/G2; AC-1, AC-4 картки
- * `integ-fx-ui-dialogs-fields`). Правило — одне для ~170 діалогів і всіх полів, тож і перевірка — на голих
- * компонентах Mantine під темою застосунку, без жодної обгортки.
+ * Dialog and field defaults in the THEME (`dialogDefaults.ts`; tester 06.12, G1/G2; AC-1, AC-4 of card
+ * `integ-fx-ui-dialogs-fields`). The rule is one for ~170 dialogs and all fields, so the check is on bare
+ * Mantine components under the app theme, without any wrapper.
  */
 
 function mount(node: ReactNode): JSX.Element {
   return <MantineProvider theme={withTestDefaults(theme)}>{node}</MantineProvider>;
 }
 
-/** Порядок частин обгортки поля в DOM: label / input / description / error. */
+/** Order of the field wrapper parts in the DOM: label / input / description / error. */
 function order(field: HTMLElement): string[] {
   const root = field.closest('.mantine-InputWrapper-root');
   if (root === null) throw new Error('поле без обгортки');
@@ -56,7 +56,7 @@ describe('G2 — підказка й помилка поля не зсувают
       ),
     );
 
-    // Між підписом і полем нічого немає в ОБОХ: висота «над рамкою» однакова, рамки — на одній лінії.
+    // Between the label and the field there is nothing in BOTH: the height "above the frame" is the same, the frames are on one line.
     expect(order(screen.getByLabelText('Valid from')).slice(0, 2)).toEqual(['label', 'input']);
     expect(order(screen.getByLabelText('Valid to')).slice(0, 2)).toEqual(['label', 'input']);
   });

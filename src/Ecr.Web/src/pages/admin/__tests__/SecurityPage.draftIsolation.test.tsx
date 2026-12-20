@@ -10,26 +10,26 @@ import { SecurityPage } from '@/pages/admin/SecurityPage';
 import { withTestDefaults } from '@/test/render';
 
 /**
- * Живий дефект (2026-09-24, замір на стенді): друк у діалозі «New role» —
- * медіана 97–120 мс на символ (dev) проти 28–52 мс у решті діалогів. Причина:
- * чернетка діалогу (код, назва, права) була станом `SecurityPage`, і кожен
- * символ перерендерював матрицю ролей × 41 право.
+ * A live defect (2026-09-24, measured on a stand): typing in the "New role" dialog â€”
+ * median 97â€“120 ms per character (dev) versus 28â€“52 ms in the other dialogs. Cause:
+ * the dialog draft (code, name, permissions) was `SecurityPage` state, and every
+ * character re-rendered the roles Ã— 41 permissions matrix.
  *
- * ⛔ Шпигун — на `Table` Mantine: на вкладці «Ролі» це рівно матриця (у
- * діалогах таблиць немає), тож твердження саме про те, що друк не чіпає
- * матриці.
+ * â›” The spy is on Mantine's `Table`: on the "Roles" tab it is exactly the matrix (there are no tables in
+ * dialogs), so the assertion is precisely that typing does not touch the
+ * matrix.
  *
- * ⛔ Мутаційний доказ: повернення чернетки на сторінку (попередня версія
- * `SecurityPage.tsx`, де `roleCode`/`roleName` — `useState` сторінки) дає
- * тут червоний тест — лічильник рендерів матриці росте на кожен символ.
+ * â›” Mutation proof: returning the draft to the page (the previous version of
+ * `SecurityPage.tsx`, where `roleCode`/`roleName` are page `useState`) gives
+ * a red test here â€” the matrix render counter grows with every character.
  */
 
 const renders = vi.hoisted(() => ({ table: 0, roles: 0 }));
 
 /*
- * ✎ UI-37: вкладка «Ролі» більше не таблиця — це список ролей і права
- * обраної (`RoleBrowser`). Шпигун на ньому — те саме твердження: друк у
- * діалозі не перерендерює вміст вкладки.
+ * âœŽ UI-37: the "Roles" tab is no longer a table â€” it is a list of roles and the permissions of the
+ * selected one (`RoleBrowser`). The spy on it is the same assertion: typing in the
+ * dialog does not re-render the tab content.
  */
 vi.mock('@/features/security/RoleBrowser', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/features/security/RoleBrowser')>();
@@ -146,7 +146,7 @@ function show(tab: string): void {
   );
 }
 
-/** Набирає текст посимвольно — кожен символ окремою подією, як людина. */
+/** Types text character by character â€” each character as a separate event, like a person. */
 function typeInto(input: HTMLElement, text: string): void {
   let value = '';
   for (const ch of text) {
@@ -156,8 +156,8 @@ function typeInto(input: HTMLElement, text: string): void {
 }
 
 /**
- * Чекає, доки дозавантаження (ліниві панелі, запити) перестануть рендерити
- * таблиці: інакше рендер від прибулої відповіді зарахувався б друку.
+ * Waits until the late loading (lazy panels, requests) stops rendering
+ * tables: otherwise a render from an arriving response would be counted as typing.
  */
 async function settle(): Promise<void> {
   let last = -1;
@@ -187,14 +187,14 @@ describe('SecurityPage — друк у діалогах не переренде�
 
     await settle();
     const before = renders.roles;
-    // Шпигун справді стоїть на вкладці (інакше «0 рендерів» було б правдою завжди).
+    // The spy really sits on the tab (otherwise "0 renders" would always be true).
     expect(before).toBeGreaterThan(0);
     typeInto(code, 'AUDITOR');
     typeInto(name, 'Auditor');
     fireEvent.click(within(dialog).getByRole('checkbox', { name: /Template\.Edit/ }));
 
-    // Форма справді оновлюється від кожного символу — інакше «нуль рендерів
-    // матриці» було б правдою й для зламаного поля.
+    // The form really updates on every character â€” otherwise "zero renders of the
+    // matrix" would also be true for a broken field.
     expect((code as HTMLInputElement).value).toBe('AUDITOR');
     expect((name as HTMLInputElement).value).toBe('Auditor');
     expect(renders.roles - before).toBe(0);

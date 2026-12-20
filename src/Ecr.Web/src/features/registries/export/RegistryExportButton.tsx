@@ -3,16 +3,16 @@ import { Button } from '@mantine/core';
 import { t } from '@/shared/i18n';
 import type { RegistryExportMenuProps } from './RegistryExportMenu';
 
-/** Меню експорту — окремим чанком: у сторінку потрапляє лише ця обгортка. */
+/** The export menu — as a separate chunk: only this wrapper gets into the page. */
 const RegistryExportMenu = lazy(() => import('./RegistryExportMenu'));
 
 /**
- * Кнопка «Експорт» довідника (RT-16) для переліку довідників і редактора записів.
+ * The registry "Export" button (RT-16) for the registry list and the entry editor.
  *
- * ⚠ Поки чанк вантажиться — та сама кнопка, вимкнена: місце в рядку дій не стрибає.
+ * ⚠ While the chunk loads — the same button, disabled: the place in the action row does not jump.
  */
 export function RegistryExportButton(props: RegistryExportMenuProps): JSX.Element | null {
-  // Керований режим (REG-UI 3/3): пункт меню «Ще» відкриває діалог; чанк вантажиться лише тоді.
+  // Managed mode (REG-UI 3/3): the "More" menu item opens the dialog; the chunk loads only then.
   if (props.opened !== undefined) {
     return props.opened ? (
       <Suspense fallback={null}>

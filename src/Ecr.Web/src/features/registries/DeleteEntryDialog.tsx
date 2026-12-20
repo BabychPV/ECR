@@ -7,16 +7,16 @@ import { ConfirmModal } from '@/shared/ui/ConfirmModal';
 import { problemText } from '@/shared/ui/problemText';
 
 /**
- * Підтвердження видалення запису довідника і — на відмову `ECR-REG-0409` — той самий діалог у
- * стані «заблоковано» (винесено з `RegistriesPage`, щоб іти лінивим чанком, D-132).
+ * Confirmation of registry entry deletion and — on a `ECR-REG-0409` refusal — the same dialog in
+ * the "blocked" state (extracted from `RegistriesPage` to go in a lazy chunk, D-132).
  *
- * ⛔ Двох діалогів тут немає навмисно: «підтвердьте» і «не можна, бо на запис посилаються N
- * комірок» — це два стани однієї розмови, і людина не має шукати причину в плашці, що з'їхала
- * кудись у куток.
+ * ⛔ There are deliberately no two dialogs here: "confirm" and "cannot, because N
+ * cells reference the entry" are two states of one conversation, and the person must not look for the reason in a banner that drifted
+ * into some corner.
  *
- * ⛔ X-23: тут стояв голий `<Modal>` із заголовком «Remove» без назви запису й фокусом на
- * хрестику. Тепер — `ConfirmModal`: назва запису в заголовку, фокус на «Cancel». Стан
- * «заблоковано» — той самий діалог із недоступним підтвердженням і дією, яка справді можлива.
+ * ⛔ X-23: here stood a bare `<Modal>` with the heading "Remove" without the entry name and focus on
+ * the cross. Now — `ConfirmModal`: the entry name in the heading, focus on "Cancel". The
+ * "blocked" state is the same dialog with an unavailable confirm and an action that is really possible.
  */
 export function DeleteEntryDialog({
   entry,
@@ -27,22 +27,22 @@ export function DeleteEntryDialog({
   onClose,
   onValidity,
 }: {
-  /** Запис, видалення якого підтверджуємо (`ФВ-8.6`); `null` — діалог закритий. */
+  /** The entry whose deletion is confirmed (`FR-8.6`); `null` — the dialog is closed. */
   entry: RegistryEntryDto | null;
-  /** Помилка видалення (`useDeleteRegistryEntry().error`). */
+  /** Deletion error (`useDeleteRegistryEntry().error`). */
   error: unknown;
   isPending: boolean;
   isTemporal: boolean;
   onConfirm: (entry: RegistryEntryDto) => void;
   onClose: () => void;
-  /** «Вікно чинності» замість повтору — запис виводять з обігу датою (`ФВ-8.5`). */
+  /** "Validity window" instead of a retry — the entry is retired by a date (`FR-8.5`). */
   onValidity: (entry: RegistryEntryDto | null) => void;
 }): JSX.Element {
-  // ⛔ Не `null` означає «відмовлено, бо на запис посилаються N комірок». Саме
-  // це число, а не текст відмови, вирішує, ЩО показати замість «повторити».
+  // ⛔ Non-`null` means "refused because N cells reference the entry". It is
+  // this number, not the refusal text, that decides WHAT to show instead of "retry".
   const blocked = entryReferences(error);
 
-  // ⛔ V-08: ХТО посилається — комірки, інші записи, константи методологій.
+  // ⛔ V-08: WHO references — cells, other entries, methodology constants.
   const blockedBy = entryReferenceKinds(error);
 
   return (
@@ -60,15 +60,15 @@ export function DeleteEntryDialog({
     >
       {blocked !== null && (
         <Stack gap="sm">
-          {/* ⚠ Текст відмови — СЕРВЕРНИЙ, якщо сервер його локалізував
-              (`messageKey`), інакше назва з каталогу (`ФВ-14.9a`). Поруч — саме число посилань, бо
-              воно і є мірою наслідку. */}
+          {/* ⚠ The refusal text is the SERVER's, if the server localized it
+              (`messageKey`), otherwise the catalog name (`ФВ-14.9a`). Next to it — the number of references itself, because
+              it is the measure of the consequence. */}
           <Group gap="xs">
             <Badge color="statusWarning">{blocked}</Badge>
             <Text size="sm">{problemText(error).detail ?? problemText(error).title}</Text>
           </Group>
 
-          {/* ⛔ V-08: розклад посилань за видами — куди йти виправляти. */}
+          {/* ⛔ V-08: the breakdown of references by kind — where to go to fix it. */}
           {blockedBy.length > 0 && (
             <List size="sm" aria-label={t('registries.referencedBy')}>
               {blockedBy.map(({ kind, count }) => (
@@ -79,9 +79,9 @@ export function DeleteEntryDialog({
             </List>
           )}
 
-          {/* ⛔ Замість «повторити». Повтор дасть ту саму відмову: змінити
-              треба не запит, а намір — запис виводять з обігу датою
-              (`ФВ-8.5`), і тоді історичні документи лишаються читабельними. */}
+          {/* ⛔ Instead of "retry". A retry will give the same refusal: what must change
+              is not the request but the intent — the entry is retired by a date
+              (`ФВ-8.5`), and then historical documents stay readable. */}
           {isTemporal && (
             <Group justify="flex-start">
               <Button variant="light" onClick={() => onValidity(entry)}>

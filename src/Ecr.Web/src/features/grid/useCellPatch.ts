@@ -4,9 +4,9 @@ import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-quer
 import { EcrApiError, apiFetch } from '@/api/client';
 import type { CellConflictDto, JobSettleResponse, JobStatus, PatchCellsRequest, PatchCellsResponse } from '@/api/types';
 import { MoreConflictsExtension } from '@/api/types';
-// ⚠ Правило «доки опитувати» береться з наявного модуля, а не пишеться вдруге:
-// `jobFollow.ts` уже знає, які стани кінцеві, і саме він виник із двох копій
-// цього правила, що розійшлися (`Q-234`). Тут інший лише ІНТЕРВАЛ — див.
+// ⚠ The "keep polling until" rule is taken from an existing module, not written a second time:
+// `jobFollow.ts` already knows which states are terminal, and it arose from two copies
+// of this rule that diverged (`Q-234`). Only the INTERVAL differs here — see
 // `RecalculationPollMs`.
 import { jobRefetchInterval, outcomeOf, pollInterval, type JobOutcome } from '@/features/workflow/jobFollow';
 import { formatTime } from '@/shared/format';
@@ -19,7 +19,7 @@ import { refreshCalcIssues } from '@/features/calculationIssues/refreshIssues';
 import { calcStatusKey, followedAutoRuns, markRecalcSeenAfterSave, setCalcStatusIfNotNewer } from '@/features/documents/calcStatus/useDocumentCalcStatus';
 import { lastSavedAtOf } from '@/features/documents/issues/savedEdits';
 
-// Запит патча й застосування до кешу — у `cellPatchRequest.ts` (`D-132`); реекспорт для сітки й тестів.
+// The patch request and its application to the cache are in `cellPatchRequest.ts` (`D-132`); re-exported for the grid and tests.
 export {
   applyPatchLocally,
   buildRequest,
@@ -30,43 +30,43 @@ export {
 } from './cellPatchRequest';
 
 /**
- * Задачі перерахунку, вже враховані в зрізах (N-1): одна задача - одна інвалідація. `'skipped'` - задача нічого
- * не записала (AN-108 / P2-02) і зрізів не чіпала; пізніше «невідомо що записано» по ній ще перечитає зрізи.
+ * Recalculation jobs already accounted for in slices (N-1): one job - one invalidation. `'skipped'` - the job wrote nothing
+ * (AN-108 / P2-02) and did not touch slices; later, "unknown what was written" for it will still re-read the slices.
  */
 const settledJobs = new Map<string, 'refetched' | 'skipped'>();
 
 /**
- * Скільки задач пам'ятаємо як враховані (P2-07). ⛔ Карта росла на кожну задачу перерахунку весь вік вкладки
- * (оператор тримає її відкритою днями, правка = задача). Повтор рішення потрібен лише для недавніх задач
- * (сітка і слідкувач доганяють одну й ту саму), тож старіші забуваємо — за порядком вставлення.
+ * How many jobs we remember as accounted for (P2-07). ⛔ The map grew with every recalculation job for the whole life of the tab
+ * (an operator keeps it open for days, an edit = a job). Repeating a decision is needed only for recent jobs
+ * (the grid and the follower catch up with the same one), so older ones are forgotten — in insertion order.
  */
 const SettledJobsLimit = 256;
 
 /**
- * Задачі перерахунку документа за період, поставлені правками і ще не враховані в зрізах (AN-108 / P2-02),
- * з порядковим номером постановки. Слідкувач переходить на новішу задачу, не дочекавшись старішої, тож
- * «остання нічого не записала» ще не означає «нічого не записано»: записане старішою знає лише вона.
+ * Document recalculation jobs for a period, queued by edits and not yet accounted for in slices (AN-108 / P2-02),
+ * with a queueing sequence number. The follower moves to a newer job without waiting for the older one, so
+ * "the last one wrote nothing" does not yet mean "nothing was written": only the older job knows what it wrote.
  */
 const pendingRecalculations = new Map<string, Map<string, number>>();
 let recalculationSeq = 0;
 
-/** Коли задачу правки поставлено (`Date.now()`), за її id — для `runEndAlreadyRead` (AC-2); знімається при `settle`. */
+/** When the edit's job was queued (`Date.now()`), by its id — for `runEndAlreadyRead` (AC-2); cleared on `settle`. */
 const jobRegisteredAt = new Map<string, number>();
 
 /**
- * PERF-16: стеля очікуваних задач. Запис знімається лише коли задача завершилась, а слідкувач, що здався
- * (довга черга, обрив), лишав його назавжди — у вкладці, відкритій днями, мапа росла б із кожною правкою.
+ * PERF-16: ceiling of expected jobs. An entry is removed only when the job completes, and a follower that gave up
+ * (long queue, disconnect) left it forever — in a tab open for days the map would grow with every edit.
  */
 const PendingJobsPerKeyLimit = 64;
 const PendingKeysLimit = 256;
 
 /**
- * Позначка «стару задачу вилучено через стелю»: має порядковий номер 0, тобто старіша за будь-яку, тож завершення
- * наступної задачі бачить «є невраховане старіше» й перечитує зрізи (гірше не буде — лише зайвий перезапит).
+ * Mark "an old job was evicted due to the ceiling": it has sequence number 0, i.e. older than any, so the completion of
+ * the next job sees "there is an unaccounted older one" and re-reads the slices (it will not get worse — only an extra re-request).
  */
 const OverflowJobId = '#overflow';
 
-/** Запам'ятовує задачу перерахунку, поставлену правкою (AN-108 / P2-02). */
+/** Remembers a recalculation job queued by an edit (AN-108 / P2-02). */
 function registerRecalculation(jobId: string, documentId: number, periodKey: number): void {
   const key = `${documentId}:${periodKey}`;
   const jobs = pendingRecalculations.get(key) ?? new Map<string, number>();
@@ -88,7 +88,7 @@ function registerRecalculation(jobId: string, documentId: number, periodKey: num
   }
 }
 
-/** Лишає найновіші `PendingJobsPerKeyLimit` задач; про вилучені пам'ятає позначка `OverflowJobId`. */
+/** Keeps the newest `PendingJobsPerKeyLimit` jobs; the evicted ones are remembered by the `OverflowJobId` mark. */
 function pruneJobs(jobs: Map<string, number>): void {
   if (jobs.size <= PendingJobsPerKeyLimit) return;
   const ordered = [...jobs].filter(([id]) => id !== OverflowJobId).sort((a, b) => a[1] - b[1]);
@@ -96,14 +96,14 @@ function pruneJobs(jobs: Map<string, number>): void {
   jobs.set(OverflowJobId, 0);
 }
 
-/** Тест: скільки задач чекає по ключу `документ:період` (для перевірки стелі). */
+/** Test: how many jobs wait per `document:period` key (for checking the ceiling). */
 export function pendingRecalculationCount(documentId: number, periodKey: number): number {
   return pendingRecalculations.get(`${documentId}:${periodKey}`)?.size ?? 0;
 }
 
 /**
- * Прибирає задачу і всі СТАРІШІ за неї з очікуваних; повертає, чи серед старіших була хоч одна - тобто
- * чи лишився невідомий запис, який мусить перекрити інвалідація цієї.
+ * Removes the job and all OLDER ones from the expected set; returns whether there was at least one among the older ones - i.e.
+ * whether an unknown entry remained that this invalidation must cover.
  */
 function takeRecalculation(jobId: string, documentId: number, periodKey: number): boolean {
   const key = `${documentId}:${periodKey}`;
@@ -122,24 +122,24 @@ function takeRecalculation(jobId: string, documentId: number, periodKey: number)
 }
 
 /**
- * N-1 (RC15): скидає зрізи документа за період ПІСЛЯ завершення перерахунку - один раз на задачу.
- * Повертає `false`, якщо цю задачу вже оброблено (сітка і фоновий слідкувач не дублюють запити).
+ * N-1 (RC15): resets the document's slices for the period AFTER the recalculation completes - once per job.
+ * Returns `false` if this job has already been handled (the grid and the background follower do not duplicate requests).
  *
- * ⛔ AN-108 / P2-02: `writtenCount === 0` (сервер: перерахунок нічого не записав) - зрізи не чіпаються: власна
- * правка вже в кеші (`applyPatchLocally`), а перезапит усіх змонтованих зрізів (до 91) на кожне
- * автозбереження - найдорожчий наслідок PATCH. `null`/`undefined` (невідомо, старий сервер) - як раніше.
- * Невраховані старіші задачі того самого документа (слідкувач перейшов з них на цю) теж змушують перечитати.
+ * ⛔ AN-108 / P2-02: `writtenCount === 0` (server: the recalculation wrote nothing) - slices are not touched: the
+ * own edit is already in the cache (`applyPatchLocally`), and re-requesting all mounted slices (up to 91) on each
+ * autosave is the most expensive consequence of PATCH. `null`/`undefined` (unknown, old server) - as before.
+ * Unaccounted older jobs of the same document (the follower moved from them to this one) also force a re-read.
  *
- * ⛔ L3: задача формул одна на ДОКУМЕНТ і пише в кілька періодів. `writtenPeriods` (непорожній) - зрізи САМЕ цих
- * періодів застарівають (а не лише періоду правки); період правки, куди нічого не записано, не перечитується.
- * Відсутній/порожній (старий сервер, старий конверт) - невідомо: перечитується період правки, як раніше.
+ * ⛔ L3: the formulas job is one per DOCUMENT and writes into several periods. `writtenPeriods` (non-empty) - the slices of EXACTLY these
+ * periods go stale (not only the edit's period); the edit's period, where nothing was written, is not re-read.
+ * Missing/empty (old server, old envelope) - unknown: the edit's period is re-read, as before.
  *
- * @param writtenCount `JobStatus.writtenCount` завершеної задачі.
- * @param writtenPeriods `JobStatus.writtenPeriods` завершеної задачі (`yyyyMM`).
- * @param calcStatusFresh ✎ perf phase 2: `calc-status` уже покладено в кеш відповіддю `…/settle`, прочитаною ПІСЛЯ кінця задачі —
- *   повторний запит не потрібен.
- * @param fresh ✎ fx-cell-commit-3-requests: зрізи, проблеми розрахунку й стан таблиць, які `…/settle` прочитав ПІСЛЯ кінця задачі, —
- *   стають у кеш замість перезапиту (коміт комірки ≤ 3 запити); чого відповідь не покриває — перечитується, як доти.
+ * @param writtenCount `JobStatus.writtenCount` of the completed job.
+ * @param writtenPeriods `JobStatus.writtenPeriods` of the completed job (`yyyyMM`).
+ * @param calcStatusFresh ✎ perf phase 2: `calc-status` has already been put into the cache by the `…/settle` response, read AFTER the job ended —
+ *   no repeat request needed.
+ * @param fresh ✎ fx-cell-commit-3-requests: slices, calculation problems and the table state that `…/settle` read AFTER the job ended —
+ *   go into the cache instead of a re-request (cell commit ≤ 3 requests); whatever the response does not cover is re-read, as before.
  */
 export function settleRecalculation(
   queryClient: QueryClient,
@@ -155,9 +155,9 @@ export function settleRecalculation(
   if (previous === 'refetched') return false;
   const olderPending = takeRecalculation(jobId, documentId, periodKey);
   const nothingWritten = writtenCount === 0 && !olderPending;
-  // Уже враховано як «нічого не записала», і знову нічого нового - повтор ігнорується.
+  // Already accounted for as "wrote nothing", and again nothing new - the repeat is ignored.
   if (previous === 'skipped' && nothingWritten) return false;
-  // ⚠ Видалення перед записом — щоб оновлена задача стала найсвіжішою в порядку вставлення.
+  // ⚠ Delete before write — so that an updated job becomes the freshest in insertion order.
   settledJobs.delete(jobId);
   settledJobs.set(jobId, nothingWritten ? 'skipped' : 'refetched');
   while (settledJobs.size > SettledJobsLimit) {
@@ -167,38 +167,38 @@ export function settleRecalculation(
   }
   if (!nothingWritten) {
     const known = writtenPeriods !== undefined && writtenPeriods !== null && writtenPeriods.length > 0;
-    // Невраховані старіші задачі (olderPending) знають про період правки лише те, що він міг змінитися.
+    // Unaccounted older jobs (olderPending) know about the edit's period only that it might have changed.
     const periods = known ? (olderPending ? [...writtenPeriods, periodKey] : writtenPeriods) : [periodKey];
     const runAhead = methodologyRunAhead(queryClient, documentId, periodKey);
     const registeredAt = jobRegisteredAt.get(jobId) ?? null;
-    // ✎ integ-fx-grid-requests AC-2: прогін методологій, що стартував ПІСЛЯ постановки цієї задачі, вже закінчився і перечитав зрізи
-    // того самого періоду (`useDocumentIssues`) — другий раз ті самі запити не потрібні (ні зрізи, ні переліки).
+    // ✎ integ-fx-grid-requests AC-2: a methodology run that started AFTER this job was queued has already finished and re-read the slices
+    // of the same period (`useDocumentIssues`) — the same requests are not needed a second time (neither slices nor lists).
     const alreadyRead = !runAhead && periods.every((period) => period === periodKey) && runEndAlreadyRead(documentId, periodKey, registeredAt);
     if (!alreadyRead) {
-      // ✎ fx-cell-commit-3-requests: зрізи, прочитані `settle` після кінця задачі, — у кеш без окремого `GET …/compact`.
+      // ✎ fx-cell-commit-3-requests: slices read by `settle` after the job ended — into the cache without a separate `GET …/compact`.
       const fromSettle = fresh?.slices != null && applyFreshSlices(queryClient, documentId, periods, fresh.slices, fresh.sliceUpdates);
       if (!fromSettle) void invalidateSlicesForPeriods(queryClient, documentId, periods);
       noteSettleRead(documentId, periodKey, runAhead);
-      // ✎ DOCUX L1 (BUG-6): перерахунок записав нові значення — переліки проблем розрахунку документа теж застаріли.
-      // ✎ integ-fx-grid-freshness AC-1: … якщо прогону методологій, що їх перепише, не видно в `calc-status`: його кінець сам
-      // перечитує переліки і зрізи (`useDocumentIssues`) — тут вони ще проміжні (запит на правку менше, а не більше).
+      // ✎ DOCUX L1 (BUG-6): the recalculation wrote new values — the document's calculation-problem lists are stale too.
+      // ✎ integ-fx-grid-freshness AC-1: … if the methodology run that will overwrite them is not visible in `calc-status`: its end itself
+      // re-reads the lists and slices (`useDocumentIssues`) — here they are still intermediate (one request fewer per edit, not more).
       if (!runAhead) refreshCalcIssues(queryClient, documentId, fresh ?? {});
     }
   }
-  // ✎ integ-issues-stale-header-2 (тестер b57c, новий документ): задача формул ПРАВКИ ставить автоперерахунок методологій
-  // усередині себе (`EditAutoRecalculation`, вікно злиття 3 с) — її кінець і є мить, коли він уже в черзі. Чип опитує
-  // `calc-status` лише поки бачить задачу, а в документі, що ще не рахувався, вікна очікування після збереження немає
-  // (`calcStatusPollMs`): єдиний запит після PATCH ішов ДО постановки, прогін проходив непомітно, і проблема з'являлась лише
-  // після наступної правки. Один запит на задачу правки — і далі чип веде задачу сам (навіть якщо нічого не записала: правка
-  // `KIND` формул не змінює, а правило методології — так).
+  // ✎ integ-issues-stale-header-2 (tester b57c, new document): the formulas job of an EDIT queues a methodology auto-recalculation
+  // inside itself (`EditAutoRecalculation`, 3 s merge window) — its end is the moment it is already in the queue. The chip polls
+  // `calc-status` only while it sees a job, and in a document that has not been calculated yet there is no post-save wait window
+  // (`calcStatusPollMs`): the only request after PATCH went BEFORE queueing, the run passed unnoticed, and the problem appeared only
+  // after the next edit. One request per edit job — and then the chip drives the job itself (even if it wrote nothing: an edit
+  // does not change the formulas `KIND`, but a methodology rule does).
   if (!calcStatusFresh) void queryClient.invalidateQueries({ queryKey: calcStatusKey(documentId, periodKey), exact: true });
   jobRegisteredAt.delete(jobId);
   return true;
 }
 
 /**
- * ✎ integ-fx-grid-freshness AC-1: чи стежить сторінка за прогоном розрахунку документа, що ще попереду (`calc-status` у кеші
- * має задачі, і запит хтось спостерігає — чип опитує його, доки задачі є, а `useDocumentIssues` ловить кінець).
+ * ✎ integ-fx-grid-freshness AC-1: whether the page follows a document calculation run that is still ahead (`calc-status` in the cache
+ * has jobs, and someone is observing the request — the chip polls it while jobs exist, and `useDocumentIssues` catches the end).
  */
 export function methodologyRunAhead(queryClient: QueryClient, documentId: number, periodKey: number): boolean {
   const query = queryClient.getQueryCache().find({ queryKey: ['document', documentId, periodKey, 'calc-status'], exact: true });
@@ -207,30 +207,30 @@ export function methodologyRunAhead(queryClient: QueryClient, documentId: number
   return query !== undefined && query.isActive() && Array.isArray(jobs) && jobs.length > 0;
 }
 
-/** Скільки разів фоновий слідкувач питає про задачу (2 с * 60 = 2 хв). */
+/** How many times the background follower asks about a job (2 s * 60 = 2 min). */
 const FollowMaxPolls = 60;
 
 /**
- * Загальна стеля життя слідкувача від першої задачі (AN-108 / P2-03): `attempt` скидається на кожну нову задачу,
- * тож за безперервного введення стеля спроб сама по собі не спрацьовувала ніколи.
+ * Overall ceiling of the follower's life from the first job (AN-108 / P2-03): `attempt` resets on every new job,
+ * so with continuous input the attempt ceiling alone never fired.
  */
 const FollowMaxMs = 10 * 60_000;
 
 /**
- * PERF-08: пока остання відповідь — `Queued`, слідкувач не здається за 10 хв: довга черга (годину) не повинна
- * мовчки губити оновлення. Ціна — один запит на документ×період раз на ~15 с (з розкидом), а не раз на 2 с.
+ * PERF-08: while the last response is `Queued`, the follower does not give up after 10 min: a long queue (an hour) must not
+ * silently lose the update. The cost — one request per document×period about every 15 s (with spread), not every 2 s.
  */
 const FollowMaxQueuedMs = 60 * 60_000;
 
-/** Активні слідкувачі: ключ `документ:період` -> остання задача, за якою він стежить (`settle` — чекає сервер). */
+/** Active followers: key `document:period` -> the latest job it follows (`settle` — the server waits). */
 const activeFollowers = new Map<string, { jobId: string; settle: boolean; savedAt: number | null }>();
 
-/** ✎ perf phase 2: скільки сервер тримає `…/settle`, чекаючи кінця задачі (мс; стеля сервера — 20 000). */
+/** ✎ perf phase 2: how long the server holds `…/settle`, waiting for the job to end (ms; server ceiling — 20 000). */
 export const SettleWaitMs = 15_000;
 
 /**
- * ✎ perf phase 2 (комірка ≤ 3 запити): стан задачі правки, дочеканий на сервері (`GET …/jobs/{id}/settle`), — замість опитування
- * `GET /jobs/{id}` кожні 2 с і окремого `calc-status` після кінця: той, прочитаний сервером ПІСЛЯ задачі, кладеться в кеш одразу.
+ * ✎ perf phase 2 (cell ≤ 3 requests): the state of the edit's job, awaited on the server (`GET …/jobs/{id}/settle`), — instead of polling
+ * `GET /jobs/{id}` every 2 s and a separate `calc-status` after the end: the one read by the server AFTER the job is put into the cache immediately.
  */
 async function settleJob(
   queryClient: QueryClient,
@@ -240,15 +240,15 @@ async function settleJob(
   savedAt: number | null,
 ): Promise<{ job: JobStatus; fresh: SettleFresh }> {
   const askedAt = Date.now();
-  // ✎ fx-cell-commit-3-requests: і що сторінка перечитала б по кінцю задачі (видимі зрізи, перелік проблем, стан таблиць).
+  // ✎ fx-cell-commit-3-requests: and what the page would re-read at the end of the job (visible slices, problem list, table state).
   const asked = settleQueryOf(queryClient, documentId, periodKey);
   const settled = await apiFetch<JobSettleResponse>(
     `/api/v1/documents/${String(documentId)}/jobs/${encodeURIComponent(jobId)}/settle?periodKey=${String(periodKey)}&waitMs=${String(SettleWaitMs)}${asked.query}`,
   );
-  // Задачу правки вже бачено (сервер дочекався її): вікно «чекаємо задачу після збереження» закрито — без 3-секундних calc-status.
+  // The edit's job has already been seen (the server waited for it): the "waiting for the job after save" window is closed — without 3-second calc-status calls.
   if (settled.job.state !== 'Queued' && settled.job.state !== 'Running') markRecalcSeenAfterSave(documentId, savedAt);
-  // ✎ fx-ux-b48-meds AC-1: автоперерахунок методологій, який поставила ця задача правки, слідкувач веде тим самим `…/settle` (довгий запит, а
-  // не `calc-status` щосекунди: ≈ 3-4 фонові запити на правку). Реєструється ДО запису стану в кеш — інтервал чипа вже бачить задачу веденою.
+  // ✎ fx-ux-b48-meds AC-1: the methodology auto-recalculation queued by this edit's job is followed by the follower with the same `…/settle` (a long request, not
+  // `calc-status` every second: ≈ 3-4 background requests per edit). Registered BEFORE writing the state to the cache — the chip's interval already sees the job as followed.
   const runs = (settled.calcStatus?.activeJobs ?? []).filter((run) => run.own && run.kind === 'auto' && run.jobId !== jobId);
   for (const run of runs) followedAutoRuns.add(run.jobId);
   setCalcStatusIfNotNewer(queryClient, documentId, periodKey, settled.calcStatus, askedAt);
@@ -257,8 +257,8 @@ async function settleJob(
 }
 
 /**
- * Чи стежить за задачею фоновий слідкувач (AN-108 / P2-03). Тоді сітка лише ЧИТАЄ кеш `['job', id]`, який
- * наповнює слідкувач, а не опитує той самий стан другим незалежним таймером.
+ * Whether the background follower follows the job (AN-108 / P2-03). Then the grid only READS the `['job', id]` cache, which
+ * the follower fills, and does not poll the same state with a second independent timer.
  */
 export function isFollowedJob(jobId: string): boolean {
   for (const follower of activeFollowers.values()) {
@@ -267,12 +267,12 @@ export function isFollowedJob(jobId: string): boolean {
   return false;
 }
 
-/** Чи прихована вкладка. */
+/** Whether the tab is hidden. */
 function isHidden(): boolean {
   return typeof document !== 'undefined' && document.visibilityState === 'hidden';
 }
 
-/** Чекає, доки вкладка знову стане видимою (AN-108 / P2-03): прихована вкладка не опитує сервер. */
+/** Waits until the tab becomes visible again (AN-108 / P2-03): a hidden tab does not poll the server. */
 function untilVisible(): Promise<void> {
   return new Promise((resolve) => {
     const onChange = (): void => {
@@ -285,16 +285,16 @@ function untilVisible(): Promise<void> {
 }
 
 /**
- * Фонове стеження за перерахунком, поставленим правкою (N-1).
+ * Background following of a recalculation queued by an edit (N-1).
  *
- * ⛔ Сітка, що поставила задачу, може розмонтуватися (перехід на іншу вкладку - «Contract»), і тоді її
- * власне стеження зникає разом з нею, а `staleTime` зрізів 5 хв лишає в кеші інших аркушів значення
- * ДО перерахунку (U3=200 замість 180). Слідкувач живе поза компонентом і по завершенні задачі
- * скидає зрізи всього документа за період.
+ * ⛔ The grid that queued the job may unmount (switching to another tab - "Contract"), and then its
+ * own following disappears with it, while the slices' `staleTime` of 5 min leaves in the cache of other sheets the values
+ * BEFORE the recalculation (U3=200 instead of 180). The follower lives outside the component and on job completion
+ * resets the slices of the whole document for the period.
  *
- * ⚠ Один слідкувач на документ і період: швидкі підряд правки не плодять цикли опитування, а лише
- * переводять наявного на НОВУ задачу (старіші перерахунки поглинаються останнім). Інвалідація - одна,
- * після завершення останньої задачі.
+ * ⚠ One follower per document and period: quick successive edits do not breed polling loops, but only
+ * switch the existing one to the NEW job (older recalculations are absorbed by the last). Invalidation is one,
+ * after the last job completes.
  */
 export function followRecalculation(
   queryClient: QueryClient,
@@ -306,7 +306,7 @@ export function followRecalculation(
   const key = `${documentId}:${periodKey}`;
   registerRecalculation(jobId, documentId, periodKey);
   const existing = activeFollowers.get(key);
-  // ✎ огляд #1078 (4): збереження, що поставило цю задачу (`noteSavedCells` іде ДО цього виклику) — його й позначає `settle`.
+  // ✎ review #1078 (4): the save that queued this job (`noteSavedCells` goes BEFORE this call) — it is the one `settle` marks.
   const savedAt = lastSavedAtOf(documentId);
   if (existing) {
     existing.jobId = jobId;
@@ -319,24 +319,24 @@ export function followRecalculation(
   void (async () => {
     let polledJob = follower.jobId;
     let settled = false;
-    /** ✎ fx-cell-commit-3-requests: що приніс останній `settle` (для задачі `jobId`). */
+    /** ✎ fx-cell-commit-3-requests: what the last `settle` brought (for job `jobId`). */
     const lastFresh: { current: { jobId: string; fresh: SettleFresh } | null } = { current: null };
     try {
       const startedAt = Date.now();
       let attempt = 0;
-      /** Скільки відповідей поспіль було `Queued` (для відкладання наступного запиту). */
+      /** How many responses in a row were `Queued` (for delaying the next request). */
       let queuedStreak = 0;
       let lastQueued = false;
       while (attempt < FollowMaxPolls && Date.now() - startedAt < (lastQueued ? FollowMaxQueuedMs : FollowMaxMs)) {
-        // ⚠ Лише коли прихована: інакше перший запит іде синхронно зі стартом слідкувача, як і раніше.
+        // ⚠ Only when hidden: otherwise the first request goes synchronously with the follower's start, as before.
         if (isHidden()) await untilVisible();
         if (follower.jobId !== polledJob) {
           polledJob = follower.jobId;
           attempt = 0;
           queuedStreak = 0;
         }
-        // ⚠ Черга не з'їдає бюджет спроб: він міряє лише «Running»-опитування (≈ 2 хв), а чекання в черзі
-        // обмежене часом (`FollowMaxQueuedMs`).
+        // ⚠ The queue does not eat the attempt budget: it measures only "Running" polls (≈ 2 min), and waiting in the queue
+        // is limited by time (`FollowMaxQueuedMs`).
         if (!lastQueued) attempt += 1;
         const current = polledJob;
         const settle = follower.settle;
@@ -354,7 +354,7 @@ export function followRecalculation(
           staleTime: 0,
           retry: false,
         });
-        // Поки опитували, з'явилась новіша задача: чекаємо на неї, а не скидаємо зрізи передчасно.
+        // While we were polling, a newer job appeared: we wait for it and do not reset the slices prematurely.
         if (follower.jobId !== current) continue;
         if (pollInterval(job.state) === false) {
           settled = true;
@@ -364,26 +364,26 @@ export function followRecalculation(
         }
         lastQueued = job.state === 'Queued';
         queuedStreak = lastQueued ? queuedStreak + 1 : 0;
-        // ✎ perf phase 2: сервер уже чекав (`…/settle`) на задачу, що РАХУЄТЬСЯ, — питати знову одразу; відповів швидше за
-        // секунду (не чекав) — як раніше. ⛔ Огляд #1078 (1): задача в ЧЕРЗІ — завжди відкладання 2→4→8→15 с, інакше
-        // сторінка тримала б запит до сервера без перерви до 60 хв черги.
+        // ✎ perf phase 2: the server has already waited (`…/settle`) for the job that is RUNNING — ask again immediately; if it answered faster than
+        // a second (did not wait) — as before. ⛔ Review #1078 (1): a job in the QUEUE — always a delay of 2→4→8→15 s, otherwise the
+        // page would hold a request to the server without a break for up to 60 min of queue.
         if (settle && !lastQueued && Date.now() - askedAt >= 1_000) continue;
-        // PERF-08: у черзі — 2→4→8→15 с, «Running» — ~2 с; розкид ±20 %, щоб клієнти не йшли в ногу.
+        // PERF-08: in the queue — 2→4→8→15 s, "Running" — ~2 s; ±20% spread so that clients do not go in lockstep.
         const delay = lastQueued ? stepOf(QueuedPollSteps, queuedStreak) : RecalculationPollMs;
         await new Promise((resolve) => setTimeout(resolve, randomJittered(delay)));
       }
     } catch {
-      // Помилка опитування: слідкувач завершується, сітка (якщо змонтована) підхоплює стеження — див. `finally`.
+      // Polling error: the follower ends, the grid (if mounted) takes over following — see `finally`.
     } finally {
       if (activeFollowers.get(key) === follower) activeFollowers.delete(key);
       followedAutoRuns.delete(polledJob);
-      // ⚠ AN-108 / P2-03: поки слідкувач жив, змонтована сітка свого таймера не тримала (`isFollowedJob`). Пішов,
-      // не дочекавшись кінця, — один перезапит змусить спостерігача сітки перерахувати інтервал і стежити самому.
+      // ⚠ AN-108 / P2-03: while the follower lived, the mounted grid did not hold its own timer (`isFollowedJob`). It left
+      // without waiting for the end — one re-request will make the grid's observer recompute the interval and follow by itself.
       if (!settled) {
         void queryClient.invalidateQueries({ queryKey: ['job', polledJob], exact: true });
-        // ⛔ PERF-08: сітки може не бути (відкрито інший аркуш) — тоді ніхто не дочекається задачі, і зрізи
-        // лишились би «свіжими» ще 5 хв з числами ДО перерахунку. Позначаємо їх застарілими БЕЗ перезапиту:
-        // перечитаються при наступному показі; змонтована сітка підхопить задачу сама (рядок вище).
+        // ⛔ PERF-08: the grid may be absent (another sheet is open) — then nobody will wait for the job, and the slices
+        // would stay "fresh" for another 5 min with numbers from BEFORE the recalculation. We mark them stale WITHOUT a re-request:
+        // they are re-read on next show; a mounted grid will pick up the job itself (line above).
         void markDocumentPeriodStale(queryClient, documentId, periodKey);
       }
     }
@@ -391,57 +391,57 @@ export function followRecalculation(
 }
 
 /**
- * Видимий стан збереження (`B-35`, `#38`).
+ * Visible save state (`B-35`, `#38`).
  *
- * ⛔ Оператор має бачити, чи дійшла його правка до сервера, а не здогадуватися
- * з відсутності помилки. Мовчазне автозбереження — небезпека, а не зручність:
- * саме так сформульований ризик у розборі `B-35`.
+ * ⛔ The operator must see whether their edit reached the server, not guess
+ * from the absence of an error. Silent autosave is a danger, not a convenience:
+ * that is exactly how the risk is formulated in the `B-35` analysis.
  */
 export type SaveStatus = 'idle' | 'saving' | 'saved' | 'error';
 
 /**
- * Хук пакетного збереження комірок.
+ * Batch cell save hook.
  *
- * ⚠ Дебаунс ~500 мс і збереження перед закриттям вкладки — це `autosave.ts`
- * (`scheduleAutosave`, `useDocumentPending`), не цей хук: обидва механізми
- * працюють над `pending`-мапою ВСЬОГО документа (`pendingStore.ts`,
- * `D14-12`), а не над мапою однієї сітки, тож і живуть рівнем вище. Хук
- * натомість відповідає за ВИДИМИЙ підсумок: чи зберігається зараз, чи
- * збереглося, чи впало.
+ * ⚠ The ~500 ms debounce and saving before the tab closes are `autosave.ts`
+ * (`scheduleAutosave`, `useDocumentPending`), not this hook: both mechanisms
+ * work over the `pending` map of the WHOLE document (`pendingStore.ts`,
+ * `D14-12`), not over one grid's map, so they live a level higher. The hook
+ * is instead responsible for the VISIBLE summary: whether it is saving now, whether
+ * it was saved, whether it failed.
  */
 export function useCellPatch(documentId: number): {
   patch: (request: PatchCellsRequest) => Promise<PatchCellsResponse>;
-  /** Версії рядків після останнього успішного збереження. */
+  /** Row versions after the last successful save. */
   rowVersions: Record<string, string>;
   isPending: boolean;
 
   /**
-   * Розбіжності останньої відмови `ECR-CELL-0409` (`BE-06`).
+   * Discrepancies of the last `ECR-CELL-0409` failure (`BE-06`).
    *
-   * ⛔ Було `unknown[]` — і саме тому інтерфейс показував лише ЛІЧИЛЬНИК
-   * («змінено комірок: 3»). Тип, який нічого не обіцяє, не дає чого показати:
-   * щоб намалювати «їхнє значення 12.40 · A. Serikbayev · 14:02», треба знати,
-   * що ці поля існують.
+   * ⛔ It used to be `unknown[]` — and that is why the interface showed only a COUNTER
+   * ("cells changed: 3"). A type that promises nothing gives nothing to show:
+   * to draw "their value 12.40 · A. Serikbayev · 14:02" you need to know
+   * that these fields exist.
    */
   conflicts: CellConflictDto[];
 
   /**
-   * Скільки розбіжних комірок сервер НЕ вмістив у перелік (стеля — 100).
+   * How many conflicting cells the server did NOT fit into the list (ceiling — 100).
    *
-   * ⚠ `0` — усе вмістилося. Мовчати про решту не можна: людина, яка бачить сто
-   * рядків із трьохсот, вважає, що бачить усі.
+   * ⚠ `0` — everything fit. Staying silent about the rest is not acceptable: a person who sees a hundred
+   * rows out of three hundred assumes they see all.
    */
   moreConflicts: number;
-  /** Видимий індикатор для оператора — не лише лічильник незбереженого. */
+  /** A visible indicator for the operator — not only the unsaved counter. */
   status: SaveStatus;
 
   /**
-   * Задача перерахунку, поставлена ОСТАННІМ успішним патчем; `null` — стежити
-   * нема за чим (`BE-05`).
+   * The recalculation job queued by the LAST successful patch; `null` — there is nothing
+   * to follow (`BE-05`).
    *
-   * ⚠ Останній, а не перший: кожен наступний патч того самого зрізу ставить
-   * СВІЙ перерахунок, і показувати стан уже витісненої задачі означало б
-   * повідомити «перераховано» про числа, які відтоді змінилися ще раз.
+   * ⚠ The last, not the first: every subsequent patch of the same slice queues
+   * ITS OWN recalculation, and showing the state of an already superseded job would mean
+   * reporting "recalculated" about numbers that have changed once more since.
    */
   recalculationJobId: string | null;
 } {
@@ -465,36 +465,36 @@ export function useCellPatch(documentId: number): {
       try {
         const response = await patchCells(documentId, request);
 
-        // ⚠ Версії оновлюються З ВІДПОВІДІ. Без цього наступний патч піде зі
-        // старим `baseVersion` і отримає 409 на власних змінах — конфлікт із
-        // самим собою, який неможливо пояснити користувачеві.
+        // ⚠ Versions are updated FROM THE RESPONSE. Without this the next patch would go with
+        // a stale `baseVersion` and get 409 on its own changes — a conflict with
+        // itself that cannot be explained to the user.
         versions.current = { ...versions.current, ...response.rowVersions };
 
         applyPatchLocally(queryClient, request, response);
         refreshStaleness(queryClient, documentId, request.periodKey, request.rows.map((row) => row.rowKey), request, Boolean(response.recalculationJobId));
       refreshRequiredInputsAfterSave(queryClient, documentId, request.tableInstanceId, request.rows.map((row) => row.rowKey), request.rows.flatMap((row) => row.cells.map((cell) => cell.columnCode)));
 
-        // ⚠ `BE-05`: `null` у відповіді означає «перерахунку не поставлено»
-        // (гілка відкладання `DAT-05`) — і тоді стеження ЗНІМАЄТЬСЯ, а не
-        // лишається на попередній задачі: її результат уже не описує те, що
-        // зараз у зрізі. `?? null` навмисно: поле необов'язкове в контракті,
-        // тож `undefined` зі старішого сервера має читатися так само.
+        // ⚠ `BE-05`: `null` in the response means "no recalculation was queued"
+        // (the `DAT-05` deferral branch) — and then following is CLEARED, not
+        // left on the previous job: its result no longer describes what
+        // is in the slice now. `?? null` deliberately: the field is optional in the contract,
+        // so `undefined` from an older server must read the same way.
         setRecalculationJobId(response.recalculationJobId ?? null);
         if (response.recalculationJobId) {
           followRecalculation(queryClient, response.recalculationJobId, documentId, request.periodKey, { settle: true });
         }
 
-        // ⚠ «Збережено» показується ТИМЧАСОВО, а не назавжди: індикатор, який
-        // ніколи не гасне, оператор перестає читати за перший же день, і він
-        // перестає відповідати на питання «чи зберігся мій щойновведений
-        // рядок». Дві секунди — досить, щоб побачити, і мало, щоб набриднути.
+        // ⚠ "Saved" is shown TEMPORARILY, not forever: an indicator that
+        // never goes out is something the operator stops reading by the first day, and it
+        // stops answering the question "was my just-entered row saved".
+        // Two seconds is enough to see it and little enough not to annoy.
         setStatus('saved');
         savedTimer.current = setTimeout(() => setStatus('idle'), 2000);
 
         return response;
       } catch (error) {
-        // ⛔ Конфлікт не «вирішується» мовчазним перезаписом: перелік
-        // розбіжностей іде в діалог порівняння, і рішення ухвалює людина.
+        // ⛔ A conflict is not "resolved" by a silent overwrite: the list of
+        // discrepancies goes into the comparison dialog, and the decision is made by the person.
         if (error instanceof EcrApiError && error.isConflict) {
           setConflicts(error.conflicts as CellConflictDto[]);
           setMoreConflicts(moreConflictsOf(error));
@@ -510,10 +510,10 @@ export function useCellPatch(documentId: number): {
     [documentId, queryClient],
   );
 
-  // ⚠ Таймер живе в `ref`, а не лише всередині `patch`: компонент може
-  // розмонтуватися між «збережено» і спливанням двох секунд (перехід на іншу
-  // таблицю), і виклик `setStatus` на розмонтованому хуку — попередження
-  // React, яке нічого корисного не робить, лише шумить у консолі.
+  // ⚠ The timer lives in a `ref`, not only inside `patch`: the component may
+  // unmount between "saved" and the two seconds expiring (switching to another
+  // table), and a `setStatus` call on an unmounted hook is a React
+  // warning that does nothing useful and only makes noise in the console.
   useEffect(() => () => {
     if (savedTimer.current !== null) clearTimeout(savedTimer.current);
   }, []);
@@ -530,16 +530,16 @@ export function useCellPatch(documentId: number): {
 }
 
 /**
- * Скільки розбіжних комірок сервер не вмістив у перелік (`BE-06`).
+ * How many conflicting cells the server did not fit into the list (`BE-06`).
  *
- * ⛔ Число приходить РЯДКОМ — така конвенція розширень `ProblemDetails` на
- * сервері (у шаблон каталогу підставляються лише поля типу `string`). Тому
- * `Number(...)`, а не приведення типу: `'37' as number` скомпілювалося б і дало
- * б рядок там, де далі стоїть арифметика.
+ * ⛔ The number arrives as a STRING — this is the convention of `ProblemDetails` extensions on
+ * the server (only `string`-typed fields are substituted into the catalog template). Hence
+ * `Number(...)`, not a type cast: `'37' as number` would compile and give
+ * a string where arithmetic follows.
  *
- * ⚠ Усе, що не розбирається в скінченне число (поля немає, старіший сервер,
- * чужий формат), — це `0`, тобто «про решту нічого не відомо». Показати `NaN`
- * у реченні «і ще N комірок» було б гірше за мовчання.
+ * ⚠ Everything that does not parse into a finite number (no field, older server,
+ * foreign format) is `0`, i.e. "nothing is known about the rest". Showing `NaN`
+ * in the sentence "and N more cells" would be worse than silence.
  */
 export function moreConflictsOf(error: EcrApiError): number {
   const raw = error.problem.extensions2?.[MoreConflictsExtension];
@@ -549,89 +549,89 @@ export function moreConflictsOf(error: EcrApiError): number {
 }
 
 /**
- * Як часто питати стан перерахунку, поставленого правкою комірки.
+ * How often to ask for the state of the recalculation queued by a cell edit.
  *
- * ⛔ Не `PollMs` із `jobFollow.ts` (1.5 с), і це свідоме розходження, а не
- * недогляд. Ті задачі оператор запускає РУКАМИ і дивиться на кнопку, доки вони
- * йдуть; ця ж ставиться сама на кожне автозбереження — тобто в найгарячішому
- * циклі роботи, де відкрита вкладка опитує фон постійно. Директива називає
- * стелю прямо: інтервал ≥ 2 с.
+ * ⛔ Not `PollMs` from `jobFollow.ts` (1.5 s), and this is a deliberate divergence, not
+ * an oversight. Those jobs the operator starts BY HAND and watches the button while they
+ * run; this one is queued by itself on every autosave — i.e. in the hottest
+ * work loop, where an open tab polls the background constantly. The directive names
+ * the ceiling directly: interval ≥ 2 s.
  *
- * ⚠ Що вважати кінцевим станом — вирішує `pollInterval` із того ж
- * `jobFollow.ts`, а не власна копія переліку станів: саме розходження двох
- * копій цього правила й коштувало `Q-234`.
+ * ⚠ What counts as a terminal state is decided by `pollInterval` from the same
+ * `jobFollow.ts`, not by a separate copy of the state list: the divergence of two
+ * copies of this rule is exactly what cost `Q-234`.
  */
 export const RecalculationPollMs = 2000;
 
-/** Видимий підсумок перерахунку для статус-рядка сітки. */
+/** Visible recalculation summary for the grid status line. */
 interface RecalculationStatus {
-  /** Стан задачі; `undefined` — відповіді ще немає. */
+  /** Job state; `undefined` — no response yet. */
   state: string | undefined;
 
-  /** Що показати оператору; `null` — стежити нема за чим. */
+  /** What to show the operator; `null` — there is nothing to follow. */
   outcome: JobOutcome | null;
 
   /**
-   * Коли перерахунок завершився, `ГГ:ХХ`; `null` — ще йде або нема за чим
-   * стежити.
+   * When the recalculation finished, `HH:MM`; `null` — still running or nothing
+   * to follow.
    */
   finishedAt: string | null;
 
   /**
-   * Скільки комірок записав завершений перерахунок (`JobStatus.writtenCount`, AN-108 / P2-02);
-   * `null` — ще йде або невідомо.
+   * How many cells the finished recalculation wrote (`JobStatus.writtenCount`, AN-108 / P2-02);
+   * `null` — still running or unknown.
    */
   writtenCount: number | null;
 
-  /** Періоди (`yyyyMM`), де перерахунок записав комірки (`JobStatus.writtenPeriods`, L3); `null` - невідомо. */
+  /** Periods (`yyyyMM`) where the recalculation wrote cells (`JobStatus.writtenPeriods`, L3); `null` - unknown. */
   writtenPeriods: number[] | null;
 }
 
 /**
- * Стежить за задачею перерахунку, поставленою правкою комірки (`BE-05`).
+ * Follows the recalculation job queued by a cell edit (`BE-05`).
  *
- * ⛔ Головне, чого тут НЕМАЄ: жодного `invalidateQueries` зрізу. Це прямий
- * припис директиви, і він захищає вже виконану роботу — `CL-01…03` прибрали
- * перезапит найважчого `GET` системи з кожного успішного збереження. Повернути
- * його «лише на час перерахунку» означало б повернути його на кожне
- * автозбереження, бо перерахунок ставиться саме ним.
+ * ⛔ The main thing NOT here: no `invalidateQueries` of a slice. This is a direct
+ * directive requirement, and it protects work already done — `CL-01…03` removed
+ * the re-request of the system's heaviest `GET` from every successful save. Bringing
+ * it back "only for the duration of a recalculation" would mean bringing it back for every
+ * autosave, because the recalculation is queued by it.
  *
- * ⚠ Опитування зупиняється на кінцевому стані (`pollInterval` → `false`):
- * нескінченне опитування готової задачі — це запит раз на дві секунди від
- * КОЖНОЇ відкритої вкладки документа, назавжди.
+ * ⚠ Polling stops at a terminal state (`pollInterval` → `false`):
+ * endless polling of a finished job is a request every two seconds from
+ * EVERY open document tab, forever.
  *
- * ⚠ `retry: false` і `outcomeOf(..., isError)`: відмова читання — це НЕ «ще
- * виконується». Без цього розрізнення статус-рядок показував би
- * «перераховується» вічно на задачі, стан якої просто не віддали (`Q-156`,
- * той самий дефект, від якого `outcomeOf` рятує кнопку експорту).
+ * ⚠ `retry: false` and `outcomeOf(..., isError)`: a read failure is NOT "still
+ * running". Without this distinction the status line would show
+ * "recalculating" forever on a job whose state was simply not returned (`Q-156`,
+ * the same defect `outcomeOf` saves the export button from).
  */
 export function useRecalculationStatus(jobId: string | null): RecalculationStatus {
   /*
-   * ⛔ Порожній рядок прирівняний до `null`, і це не перестраховка. Сервер
-   * каже «перерахунку не поставлено» саме `null`-ом (`BE-05`), але рядок
-   * нульової довжини, який колись міг би приїхати замість нього, зібрав би
-   * адресу `/api/v1/jobs/` — тобто ПЕРЕЛІК задач замість стану однієї, під
-   * правом `System.ViewHealth`, якого в редактора немає. Замість мовчазного
-   * стеження ні за чим оператор побачив би 403 на кожне збереження.
+   * ⛔ An empty string is treated as `null`, and this is not overcaution. The server
+   * says "no recalculation was queued" exactly with `null` (`BE-05`), but a zero-length
+   * string that might one day arrive instead would build the address
+   * `/api/v1/jobs/` — i.e. the LIST of jobs instead of the state of one, under the
+   * `System.ViewHealth` right, which the editor does not have. Instead of silently
+   * following nothing the operator would see a 403 on every save.
    */
   const active = jobId !== null && jobId.length > 0 ? jobId : null;
 
   const job = useQuery({
-    // ⚠ Ключ той самий за формою, що в решті екранів, які стежать за задачами
-    // (`ExportButton`, `SnapshotsPage`): один `jobId` — один запис у кеші,
-    // навіть якщо на нього дивляться з двох місць одночасно.
+    // ⚠ The key is the same in form as in the other screens that follow jobs
+    // (`ExportButton`, `SnapshotsPage`): one `jobId` — one cache entry,
+    // even if it is viewed from two places at once.
     queryKey: ['job', active],
 
-    // ⚠ `encodeURIComponent` обов'язковий: `jobId` має вигляд
-    // `IFormulaRecalculationJob#42`, а `#` в URL ПОЧИНАЄ ФРАГМЕНТ —
-    // незакодований він обрізає шлях до `/api/v1/jobs/IFormulaRecalculationJob`,
-    // і сервер чесно відповідає 404. Саме на цьому падав крок 17 `smoke.ps1`.
+    // ⚠ `encodeURIComponent` is mandatory: `jobId` looks like
+    // `IFormulaRecalculationJob#42`, and `#` in a URL STARTS A FRAGMENT —
+    // unencoded it truncates the path to `/api/v1/jobs/IFormulaRecalculationJob`,
+    // and the server honestly answers 404. This is exactly what step 17 of `smoke.ps1` failed on.
     queryFn: () => apiFetch<JobStatus>(`/api/v1/jobs/${encodeURIComponent(active ?? '')}`),
     enabled: active !== null,
-    // ⛔ AN-108 / P2-03: за задачею, яку веде фоновий слідкувач (`followRecalculation`), сітка НЕ тримає
-    // другого таймера на той самий ключ — лише читає кеш, який той наповнює. Інтервал перераховується на
-    // кожне оновлення запиту, тож коли слідкувач піде без кінцевого стану, сітка підхопить опитування сама.
-    // PERF-08: ≥ 2 с на «Running»; поки задача в черзі — 2→4→8→15 с, усе з розкидом ±20 %.
+    // ⛔ AN-108 / P2-03: for a job led by the background follower (`followRecalculation`), the grid does NOT hold
+    // a second timer on the same key — it only reads the cache that the follower fills. The interval is recomputed on
+    // every query update, so when the follower leaves without a terminal state, the grid picks up polling by itself.
+    // PERF-08: ≥ 2 s on "Running"; while the job is queued — 2→4→8→15 s, all with ±20% spread.
     refetchInterval: (query) =>
       active !== null && isFollowedJob(active) ? false : jobRefetchInterval(query, RecalculationPollMs),
     retry: false,
@@ -640,17 +640,17 @@ export function useRecalculationStatus(jobId: string | null): RecalculationStatu
   const outcome = active === null ? null : outcomeOf(job.data?.state, job.isError);
 
   /*
-   * ⚠ Час завершення — КЛІЄНТСЬКИЙ, і це названо вголос: `JobStatus` несе
-   * `state`/`percent`/`message`/`error` і не несе жодної позначки часу
-   * (`IBackgroundJobScheduler.cs`). Тому «14:02» означає «коли це побачив цей
-   * екран», а не «коли воркер закрив прогін». Різниця — один інтервал
-   * опитування, і для рядка «перераховано о…» вона не має ціни; вигадувати
-   * точніше з наявних даних ніяк.
+   * ⚠ The completion time is the CLIENT's, and this is said out loud: `JobStatus` carries
+   * `state`/`percent`/`message`/`error` and carries no timestamp
+   * (`IBackgroundJobScheduler.cs`). So "14:02" means "when this screen
+   * saw it", not "when the worker closed the run". The difference is one polling
+   * interval, and for the line "recalculated at…" it costs nothing; inventing
+   * anything more precise from the available data is not possible.
    */
   /*
-   * ⚠ У стані лежить МОМЕНТ, а не готовий рядок. Напис складається при
-   * рендері, бо `formatTime` бере мову з каталогу: збережений рядок пережив
-   * би перемикання мови і лишився б у записі попередньої.
+   * ⚠ The state holds a MOMENT, not a ready string. The label is composed at
+   * render time because `formatTime` takes the language from the catalog: a stored string would survive
+   * a language switch and stay in the previous language's record.
    */
   const [finishedAt, setFinishedAt] = useState<Date | null>(null);
   const markedFor = useRef<string | null>(null);
@@ -670,8 +670,8 @@ export function useRecalculationStatus(jobId: string | null): RecalculationStatu
     setFinishedAt(new Date());
   }, [active, outcome]);
 
-  // ⚠ Нова задача гасить час попередньої НЕГАЙНО, ще до її першої відповіді:
-  // інакше «перераховано о 14:02» висіло б поруч із правкою, зробленою о 14:05.
+  // ⚠ A new job clears the previous one's time IMMEDIATELY, before its first response:
+  // otherwise "recalculated at 14:02" would hang next to an edit made at 14:05.
   const shown = markedFor.current === active ? finishedAt : null;
 
   return {
@@ -684,30 +684,30 @@ export function useRecalculationStatus(jobId: string | null): RecalculationStatu
 }
 
 /**
- * Момент чужої правки, часом інтерфейсу (`BE-06`).
+ * The moment of someone else's edit, in interface time (`BE-06`).
  *
- * ⛔ `null` на вході — це `null` на виході, а не поточний час і не порожній
- * рядок. Сервер каже `null` рівно тоді, коли автора й моменту встановити не
- * вдалося, і підставити тут «зараз» означало б повернути той самий дефект,
- * який `BE-06` і прибирає, — лише на клієнті.
+ * ⛔ `null` in is `null` out, not the current time and not an empty
+ * string. The server says `null` exactly when the author and moment could not be established,
+ * and substituting "now" here would bring back the very defect
+ * `BE-06` removes — only on the client.
  *
- * ✎ 2026-09-19. Тут і в статус-рядку перерахунку стояв власний `clockLabel`,
- * що складав `ГГ:ХХ` вручну, і його коментар пояснював це так: «`D15-09`
- * забороняє `toLocale*()` без явної локалі, а явної локалі тут узяти ніде:
- * `kz` не є тегом BCP-47, і `Intl` на ньому кидає `RangeError`».
+ * ✎ 2026-09-19. Here and in the recalculation status line there was its own `clockLabel`
+ * that composed `HH:MM` by hand, and its comment explained it like this: "`D15-09`
+ * forbids `toLocale*()` without an explicit locale, and there is nowhere to take an explicit locale from here:
+ * `kz` is not a BCP-47 tag, and `Intl` throws `RangeError` on it".
  *
- * ⛔ Перша половина правдива, друга — ні. Місце, де локаль береться, існує і
- * називається `shared/format`: `formatLocale()` зводить мову продукту до
- * чинного тегу (`kz` → `kk`), а `formatTime()` через нього й іде. Що воно НЕ
- * кидає саме на `kz`, доводить `shared/format/__tests__/locale.test.ts`
- * (`не кидає на мові, якої немає в BCP-47`).
+ * ⛔ The first half is true, the second is not. A place where the locale is taken exists and
+ * is called `shared/format`: `formatLocale()` reduces the product language to a
+ * valid tag (`kz` → `kk`), and `formatTime()` goes through it. That it does NOT
+ * throw on `kz` is proven by `shared/format/__tests__/locale.test.ts`
+ * (`does not throw on a language that is not in BCP-47`).
  *
- * ⚠ Ціна тієї неправди була видима: `formatTime` під `en` дає `2:05 PM`
- * (`datetime.test.ts`), а `clockLabel` — завжди `14:05`. Тобто на одному
- * екрані англійського інтерфейсу момент чужої правки й момент перерахунку
- * писалися 24-годинним записом, а кожна інша позначка часу — 12-годинним.
- * Рівно те, чого цей самий коментар і застерігався уникати: «два різні
- * написи часу на одному екрані читалися б як два різні поняття».
+ * ⚠ The price of that untruth was visible: `formatTime` under `en` gives `2:05 PM`
+ * (`datetime.test.ts`), while `clockLabel` always gave `14:05`. So on one
+ * screen of the English interface the moment of someone else's edit and the moment of recalculation
+ * were written in 24-hour notation, while every other timestamp was 12-hour.
+ * Exactly what this very comment warned against: "two different
+ * time notations on one screen would read as two different concepts".
  */
 export function conflictTimeLabel(iso: string | null): string | null {
   if (iso === null) return null;

@@ -8,20 +8,20 @@ import type {
 } from './rowWindowApi';
 
 /**
- * Модель форми прив'язки вікна рядка (HSE301 A1, FEATURE-HSE301-VIEW §4.4) — чиста логіка без інтерфейсу: стан
- * форми, перевірки до надсилання і збирання тіла `POST`/`PUT`.
+ * Row-window binding form model (HSE301 A1, FEATURE-HSE301-VIEW §4.4): pure logic without UI: form
+ * state, pre-submit checks and building the `POST`/`PUT` body.
  *
- * ⛔ Перевірки тут — підказка ДО надсилання, а не заміна серверних: сервер лишається остаточним
- * (`err.ECR-INT-0422.windowColumnsNotDate`, `.targetNotDecimal`, `.rowWindowPolicyOutOfRange` …), форма лише не дає
- * натиснути «Зберегти», коли відмова відома наперед.
+ * ⛔ The checks here are a hint BEFORE submit, not a replacement for the server's: the server stays final
+ * (`err.ECR-INT-0422.windowColumnsNotDate`, `.targetNotDecimal`, `.rowWindowPolicyOutOfRange` …), the form only prevents
+ * pressing "Save" when the refusal is known in advance.
  */
 
 export const SummaryKinds = ['Total', 'Average', 'Minimum', 'Maximum', 'Count'] as const satisfies readonly RowWindowSummary[];
 
-/** Верхня межа діб повтору — як `RowWindowMap.MaxRefetchWithinDays`. */
+/** Upper bound of retry days: like `RowWindowMap.MaxRefetchWithinDays`. */
 const MaxRefetchDays = 366;
 
-/** Рядок переліку джерел. `key` — лише для React, на сервер не йде. */
+/** Source list row. `key` is for React only and does not go to the server. */
 export interface SourceRow {
   readonly key: string;
   readonly selectorValue: string;
@@ -31,7 +31,7 @@ export interface SourceRow {
 }
 
 export interface RowWindowFormState {
-  /** Документ потрібен лише щоб прочитати колонки таблиці; на сервер не йде. */
+  /** The document is needed only to read table columns; it does not go to the server. */
   readonly documentId: number | null;
   readonly tableDefId: number | null;
   readonly targetColumnDefId: number | null;
@@ -41,11 +41,11 @@ export interface RowWindowFormState {
   readonly summary: RowWindowSummary;
   readonly isStep: boolean;
   readonly targetUnitId: number | null;
-  /** Порожньо — типове значення сервера (95). */
+  /** Empty means the server default (95). */
   readonly minPercentGood: string;
-  /** Порожньо — типове значення сервера (7). */
+  /** Empty means the server default (7). */
   readonly refetchWithinDays: string;
-  /** Порожньо — порога немає. */
+  /** Empty means no threshold. */
   readonly maxGapSeconds: string;
   readonly isActive: boolean;
   readonly sources: readonly SourceRow[];
@@ -66,7 +66,7 @@ export type RowWindowProblem =
 
 let rowSeed = 0;
 
-/** Новий порожній рядок джерела. */
+/** New empty source row. */
 export function newSourceRow(patch: Partial<Omit<SourceRow, 'key'>> = {}): SourceRow {
   rowSeed += 1;
 
@@ -92,7 +92,7 @@ export function emptyForm(): RowWindowFormState {
   };
 }
 
-/** Форма наявної прив'язки; документ обирають знову — прив'язка його не зберігає. */
+/** Form of an existing binding; the document is chosen again because the binding does not store it. */
 export function formFromMap(map: RowWindowMap): RowWindowFormState {
   return {
     documentId: null,
@@ -135,7 +135,7 @@ function policyValid(state: RowWindowFormState): boolean {
   return percentOk && daysOk && gapOk;
 }
 
-/** Що не дає зберегти форму; порожньо — можна. */
+/** What prevents saving the form; empty means it can be saved. */
 export function validateForm(state: RowWindowFormState, columns: readonly MapColumn[]): RowWindowProblem[] {
   const problems: RowWindowProblem[] = [];
   const byId = new Map(columns.map((column) => [column.id, column]));
@@ -204,7 +204,7 @@ function policyOf(state: RowWindowFormState): {
   };
 }
 
-/** Тіло `POST`; викликати лише коли `validateForm` порожній. */
+/** `POST` body; call only when `validateForm` is empty. */
 export function toCreateRequest(state: RowWindowFormState): CreateRowWindowMapRequest {
   return {
     tableDefId: need(state.tableDefId),
@@ -220,7 +220,7 @@ export function toCreateRequest(state: RowWindowFormState): CreateRowWindowMapRe
   };
 }
 
-/** Тіло `PUT` (повна заміна); `rowVersion` — версія, яку бачив клієнт. */
+/** `PUT` body (full replacement); `rowVersion` is the version the client saw. */
 export function toUpdateRequest(state: RowWindowFormState, map: RowWindowMap): UpdateRowWindowMapRequest {
   return {
     startColumnDefId: need(state.startColumnDefId),
@@ -236,7 +236,7 @@ export function toUpdateRequest(state: RowWindowFormState, map: RowWindowMap): U
   };
 }
 
-/** Пауза чи відновлення: усе, як є, лише `isActive` навпаки. */
+/** Pause or resume: everything as is, only `isActive` reversed. */
 export function toggleActiveRequest(map: RowWindowMap): UpdateRowWindowMapRequest {
   return {
     startColumnDefId: map.startColumnDefId,

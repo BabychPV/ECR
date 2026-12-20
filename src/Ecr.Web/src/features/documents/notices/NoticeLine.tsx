@@ -5,12 +5,12 @@ import { useUrlState } from '@/shared/ui/useUrlState';
 import { useNotices, useRegisterNoticeLine } from './noticeStore';
 import './notices.css';
 
-/** Параметр адреси інспектора (`DocumentInspector`: `?panel=issues|history|info|status`). */
+/** Inspector address parameter (`DocumentInspector`: `?panel=issues|history|info|status`). */
 const PanelParam = 'panel';
 
 /**
- * ✎ DOCUX L7 (§3.3 плану): над сіткою — ЩОНАЙБІЛЬШЕ один рядок: найважливіше повідомлення і «+N more», що відкриває
- * вкладку Status інспектора з повним переліком (кожен пункт — зі своєю дією). Повідомлень немає — рядка немає.
+ * ✎ DOCUX L7 (§3.3 of the plan): above the grid — AT MOST one line: the most important message and "+N more", which opens
+ * the inspector Status tab with the full list (each item — with its own action). No messages — no line.
  */
 export function NoticeLine(): JSX.Element | null {
   useRegisterNoticeLine();
@@ -18,7 +18,7 @@ export function NoticeLine(): JSX.Element | null {
   const [, setPanel] = useUrlState(PanelParam);
   const top = notices[0];
   if (top === undefined) return null;
-  // ⛔ Те, що зупиняє наступну дію (збій збереження, конфлікт), — завжди власним рядком, не за «+N more».
+  // ⛔ What stops the next action (save failure, conflict) is always its own line, not behind "+N more".
   const blocking = notices.filter((notice) => notice.blocking === true);
   const shown = blocking.length > 0 ? blocking : [top];
   const more = notices.length - shown.length;
@@ -41,7 +41,7 @@ export function NoticeLine(): JSX.Element | null {
   );
 }
 
-/** ✎ DOCUX L7: вкладка Status інспектора — усі повідомлення за пріоритетом; порожньо — пояснення. */
+/** ✎ DOCUX L7: the inspector Status tab — all messages by priority; empty — an explanation. */
 export function NoticeList(): JSX.Element {
   const notices = useNotices();
   if (notices.length === 0) {
@@ -63,7 +63,7 @@ export function NoticeList(): JSX.Element {
   );
 }
 
-/** Скільки повідомлень (лічильник на вкладці Status). */
+/** How many messages (the counter on the Status tab). */
 export function useNoticeCount(): number {
   return useNotices().length;
 }

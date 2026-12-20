@@ -3,11 +3,11 @@ import type { ColumnDto, TableSliceDto } from '@/api/types';
 import { gridReadOnlyFor } from '../cellState';
 
 /*
- * AN-142 (Q-17): поданий аркуш не замикається цілком, коли СЕРВЕР віддав у зрізі бодай одну редаговну комірку
- * (текст якоря року). Клієнт не вгадує права: лише `cellPermissions`.
+ * AN-142 (Q-17): a submitted sheet is not entirely locked when the SERVER returned at least one editable cell in the slice
+ * (the year anchor text). The client does not guess permissions: only `cellPermissions`.
  *
- * ⛔ Мутація: прибрати перевірку `sheetState !== 'Submitted'` - червоніє «затверджений лишається замкненим»;
- * замінити `return false` на `return true` - червоніє «текст якоря відкриває сітку».
+ * ⛔ Mutation: removing the `sheetState !== 'Submitted'` check - "an approved one stays locked" goes red;
+ * replacing `return false` with `return true` - "the anchor text opens the grid" goes red.
  */
 
 function column(code: string): ColumnDto {

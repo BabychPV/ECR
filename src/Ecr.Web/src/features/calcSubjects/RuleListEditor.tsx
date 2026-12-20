@@ -3,7 +3,7 @@ import { Autocomplete, Button, Group, NumberInput, Paper, Select, Stack, Switch,
 import { t } from '@/shared/i18n';
 import { OPS } from './streamModel';
 
-/** Опис поля рядка правила. Усі списки правил потоку (методології, дозвіл, фільтр проєкту) — один компонент. */
+/** Description of a rule row field. All stream rule lists (methodologies, permit, project filter) are one component. */
 export type RuleField =
   | { readonly kind: 'column'; readonly key: string; readonly label: string }
   | { readonly kind: 'op'; readonly key: string; readonly label: string }
@@ -20,7 +20,7 @@ export type RuleField =
 
 type Row = Record<string, unknown>;
 
-/** Підпис операції правила — ключі літералами. */
+/** Label of a rule operation — keys as literals. */
 export function opText(op: string): string {
   switch (op) {
     case 'Equals':
@@ -43,15 +43,15 @@ interface RuleListEditorProps<T extends Row> {
   readonly newRow: () => T;
   readonly addLabel: string;
   readonly emptyLabel: string;
-  /** Підказки колонок (з preview вʼюхи); вводити можна й іншу — наприклад слот розпакування. */
+  /** Column hints (from the view preview); another one can be typed too — for example an unpack slot. */
   readonly columnHints: readonly string[];
   readonly testId: string;
   readonly disabled?: boolean;
-  /** Вкладений вміст під полями рядка (наприклад, фільтр проєкту); `update` замінює рядок цілком. */
+  /** Nested content under the row fields (for example, a project filter); `update` replaces the whole row. */
   readonly renderExtra?: ((row: T, update: (next: T) => void) => JSX.Element) | undefined;
 }
 
-/** Впорядкований перелік правил: перше, що збіглось, виграє. Порядок — порядок рядків. */
+/** Ordered list of rules: the first match wins. Order is the row order. */
 export function RuleListEditor<T extends Row>({
   rows,
   onChange,

@@ -11,20 +11,20 @@ export interface TreeNodePanelProps {
   readonly path: readonly TreeNode[];
   readonly levels: readonly TreeLevel[];
   readonly actions: TreeNodeActions;
-  /** Початок дії вузла: перший день, коли він дійсний. */
+  /** Start of node validity: the first day it is valid. */
   readonly validFrom?: string | null | undefined;
-  /** Перший день, коли вузол уже НЕ дійсний. */
+  /** The first day the node is no longer valid. */
   readonly validTo?: string | null | undefined;
-  /** Додаткові пари сторінки («де використано», атрибути). */
+  /** Extra page pairs ("where used", attributes). */
   readonly extra?: readonly KeyValueItem[] | undefined;
   readonly children?: ReactNode;
 }
 
 /**
- * Панель вибраного вузла (макет: «NAE» + назва, шлях, кнопки). Показує лише те, що знає дерево: код, рівень, шлях,
- * дійсність, кількість дітей. Атрибути конкретного довідника сторінка додає через `extra` і `children`.
+ * Panel of the selected node (mockup: "NAE" + name, path, buttons). Shows only what the tree knows: code, level, path,
+ * validity, number of children. Attributes of a specific reference the page adds via `extra` and `children`.
  *
- * ⚠ Кнопка, якої немає права чи сенсу (виведений вузол, нема колбека), не малюється - а не стоїть сірою без пояснення.
+ * ⚠ A button that is not permitted or meaningless (retired node, no callback) is not drawn - rather than sitting greyed out without explanation.
  */
 export function TreeNodePanel({ node, path, levels, actions, validFrom, validTo, extra, children }: TreeNodePanelProps): JSX.Element {
   if (node === null) {

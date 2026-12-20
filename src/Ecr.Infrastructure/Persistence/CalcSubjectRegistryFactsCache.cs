@@ -5,14 +5,14 @@ using Ecr.Application.Calculations.Subjects;
 namespace Ecr.Infrastructure.Persistence;
 
 /// <summary>
-/// ✎ огляд #1111 №2: записи довідників для штампів входів розрахунків-суб'єктів — один раз на зміну довідника, спільно для
-/// всіх суб'єктів, проходу, прогону й сторінки періодів (одиничний екземпляр на процес).
+/// ✎ review #1111 no. 2: registry entries for the input stamps of calculation subjects - once per registry change, shared across
+/// all subjects, the sweep, the run and the periods page (one instance per process).
 /// </summary>
 /// <remarks>
-/// Ключ — токен довідника (<see cref="CalcSubjectStore"/>): кількість і сума моментів системної історії ЗНАЧЕНЬ довідника та
-/// ВСІХ записів довідників (батьки й записи ключа можуть лежати в іншому довіднику). Сума, а не максимум: момент — початок
-/// транзакції, і пізніший коміт ранішої транзакції максимум не зрушив би; сума міняється з кожною правкою, вставкою чи
-/// видаленням. Перевірка токена — два агреговані запити без вікон і без <c>OUTER APPLY</c> на запис.
+/// The key is the registry token (<see cref="CalcSubjectStore"/>): the count and the sum of system-history moments of the registry VALUES and
+/// ALL registry entries (parents and key entries may lie in another registry). A sum, not a maximum: the moment is the start of the
+/// transaction, and a later commit of an earlier transaction would not move a maximum; the sum changes with every edit, insert or
+/// delete. The token check is two aggregated queries without windows and without <c>OUTER APPLY</c> per entry.
 /// </remarks>
 public sealed class CalcSubjectRegistryFactsCache
 {
@@ -20,7 +20,7 @@ public sealed class CalcSubjectRegistryFactsCache
 
     private long _loads;
 
-    /// <summary>Скільки разів записи довідника читались з бази (тести: другий прохід без змін — 0).</summary>
+    /// <summary>How many times the registry entries were read from the database (tests: a second pass without changes - 0).</summary>
     public long Loads => Interlocked.Read(ref _loads);
 
     internal bool TryGet(int registryId, string token, out IReadOnlyList<CalcSubjectRegistryEntryFact> facts)

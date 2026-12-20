@@ -3,12 +3,12 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 /**
- * Сторож розміру тексту A / A+ / A++: жодного «голого» px у font-size / line-height / font
- * у `src/**.css` — інакше текст не росте для людини зі слабким зором.
- * Дозволено: `calc(Npx * var(--ecr-fs, 1))` і запасне значення всередині `var(--x, 13px)`.
+ * Guard for the A / A+ / A++ text size: no "bare" px in font-size / line-height / font
+ * in `src/**.css` — otherwise the text does not grow for a person with low vision.
+ * Allowed: `calc(Npx * var(--ecr-fs, 1))` and a fallback value inside `var(--x, 13px)`.
  */
-// ⚠ Через fs, а не `import.meta.glob(?raw)`: vitest віддає порожній рядок замість CSS (css: false) —
-// сторож був би сліпим (мутація «голий px» його не червонила).
+// ⚠ Via fs, not `import.meta.glob(?raw)`: vitest returns an empty string instead of CSS (css: false) —
+// the guard would be blind (the "bare px" mutation did not turn it red).
 const srcRoot = join(process.cwd(), 'src');
 
 function listCss(dir: string): string[] {
@@ -22,7 +22,7 @@ function listCss(dir: string): string[] {
 const files: Record<string, string> = Object.fromEntries(
   listCss(srcRoot).map((path) => [path, readFileSync(path, 'utf8')]),
 );
-/** Виняток з обґрунтуванням: висота рядка від висоти елемента керування (вона сама масштабується токеном). */
+/** An exception with a justification: row height derived from the control height (it is itself scaled by a token). */
 const Allowed = [/line-height:\s*calc\(var\(--ecr-ctl-height\)\s*-\s*4px\)/];
 
 function offenders(css: string): string[] {

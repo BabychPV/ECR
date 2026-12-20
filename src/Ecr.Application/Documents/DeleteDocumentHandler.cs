@@ -70,7 +70,7 @@ public sealed class DeleteDocumentHandler(
     {
         var userId = currentUser.UserId
                      ?? throw new AccessDeniedException(
-                         "ECR-AUTH-0401", "Потрібна автентифікація.",
+                         "ECR-AUTH-0401", "Authentication required.",
                          new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.signInRequired" });
 
         // ✎ P-1129-ACCESS (3b, AC-6, дизайн §4): у режимі власника власник видаляє ВЛАСНУ чернетку з правом
@@ -89,7 +89,7 @@ public sealed class DeleteDocumentHandler(
         if (document is null || profile.ProjectLevelForDocument(document.ProjectId, document.OwnerUserId) < GrantLevel.Read)
         {
             throw new NotFoundException(
-                "ECR-DOC-0404", $"Документ {documentId} не знайдено.",
+                "ECR-DOC-0404", $"Document {documentId} not found.",
                 new Dictionary<string, object?>(StringComparer.Ordinal)
                 {
                     ["messageKey"] = "err.ECR-DOC-0404.document",
@@ -109,7 +109,7 @@ public sealed class DeleteDocumentHandler(
         if (profile.ProjectLevelForDocument(document.ProjectId, document.OwnerUserId) < GrantLevel.Write)
         {
             throw new AccessDeniedException(
-                "ECR-AUTH-0403", $"Немає гранта на запис у проєкт {document.ProjectId}.",
+                "ECR-AUTH-0403", $"No write grant on project {document.ProjectId}.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-AUTH-0403.noProjectWriteGrant",
@@ -139,7 +139,7 @@ public sealed class DeleteDocumentHandler(
             {
                 // Паралельне видалення того самого документа вже зафіксувалося.
                 throw new NotFoundException(
-                    "ECR-DOC-0404", $"Документ {documentId} не знайдено.",
+                    "ECR-DOC-0404", $"Document {documentId} not found.",
                     new Dictionary<string, object?>(StringComparer.Ordinal)
                     {
                         ["messageKey"] = "err.ECR-DOC-0404.document",

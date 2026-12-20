@@ -82,7 +82,7 @@ describe('F13: перегляд — результат не переживає �
     fireEvent.change(screen.getByTestId('period'), { target: { value: '202602' } });
     expect(screen.queryByTestId('script-preview')).toBeNull();
 
-    // запит у польоті, період змінили до відповіді
+    // request in flight, the period changed before the response
     let resolve: (value: typeof result) => void = () => undefined;
     preview.mockReturnValue(
       new Promise<typeof result>((done) => {
@@ -135,7 +135,7 @@ describe('PSS-21: межі перегляду пояснено окремо ві
     fireEvent.click(screen.getByRole('button', { name: /preview\.run/ }));
     expect(await screen.findByTestId('script-preview')).toBeTruthy();
 
-    // Мутація: прибрати блок `budgetExhausted` з панелі — #BUDGET рядка 2 виглядає як помилка скрипта без пояснення.
+    // Mutation: remove the `budgetExhausted` block from the panel: #BUDGET of row 2 looks like a script error without explanation.
     expect(screen.getByTestId('script-preview-budget-exhausted').textContent).toMatch(/preview\.budgetExhausted/);
     expect(screen.getByTestId('script-preview-values-truncated').textContent).toMatch(/preview\.valuesTruncated/);
     expect(screen.getAllByTestId('script-preview-row-truncated')).toHaveLength(1);

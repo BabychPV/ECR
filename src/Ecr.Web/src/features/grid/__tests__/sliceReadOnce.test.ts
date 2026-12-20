@@ -5,8 +5,8 @@ import { followRecalculation, methodologyRunAhead, settleRecalculation } from '.
 import { noteRunEndRead, noteRunStarted, noteSettleRead, resetSliceReadMarks, settleAlreadyRead } from '../sliceReadMarks';
 
 /**
- * ✎ integ-fx-grid-requests AC-2/AC-5: одна правка — одне перечитування зрізів; «хтось опитує» не рахує вимкнений спостерігач.
- * ⛔ Мутаційний доказ: прибери `!alreadyRead` у `settleRecalculation` — перший тест почервоніє.
+ * ✎ integ-fx-grid-requests AC-2/AC-5: one edit means one slice re-read; "someone is polling" does not count a disabled observer.
+ * ⛔ Mutation proof: remove `!alreadyRead` in `settleRecalculation` and the first test goes red.
  */
 const slice = queryKeys.slices.one(900, 202609);
 const stale = (client: QueryClient): boolean => client.getQueryState(slice)?.isInvalidated === true;
@@ -126,9 +126,9 @@ describe('methodologyRunAhead — «хтось опитує»', () => {
 });
 
 /*
- * ✎ integ-issues-stale-header-2 (тестер b57c: новий документ, правка Kind — проблема лише після НАСТУПНОЇ правки): автоперерахунок
- * методологій ставить сама задача формул правки, тож її кінець перечитує `calc-status` — один раз на задачу, і навіть коли
- * вона нічого не записала. ⛔ Мутаційний доказ: прибери `invalidateQueries(calcStatusKey…)` у `settleRecalculation` — червоні обидва.
+ * ✎ integ-issues-stale-header-2 (tester b57c: new document, edit Kind: the problem appears only after the NEXT edit): the methodology
+ * auto-recalculation is queued by the edit's formula task itself, so its end re-reads `calc-status` once per task, even when
+ * it wrote nothing. ⛔ Mutation proof: remove `invalidateQueries(calcStatusKey…)` in `settleRecalculation` and both go red.
  */
 describe('settleRecalculation перечитує calc-status', () => {
   const calcKey = (id: number) => ['document', id, 202609, 'calc-status'] as const;

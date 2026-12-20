@@ -20,16 +20,16 @@ import {
 } from './ops';
 
 /**
- * Майстер «Add a table» у три кроки (мокап `add-table`; Permits, PM-08c): «Table» — назви й
- * спосіб почати, «Columns» — стовпці, «Review» (додає `Wizard`) — підсумок.
+ * The «Add a table» wizard in three steps (mockup `add-table`; Permits, PM-08c): «Table» — names and
+ * the way to start, «Columns» — columns, «Review» (added by `Wizard`) — the summary.
  *
- * Самодостатній: нічого не читає з мережі; тип і одиниці приходять пропами, результат — готова
- * таблиця запиту (`onApply`), яку хост кладе в тип (`draftModel.addTable`).
+ * Self-contained: reads nothing from the network; the type and units come as props, the result is a ready
+ * request table (`onApply`) that the host puts into the type (`draftModel.addTable`).
  *
- * ⚠ Початок з файлу — лише CSV (у репозиторії немає читача `.xlsx`, а залежність додавати не можна):
- * Excel зберігають як CSV, підпис пункту це каже.
- * ⛔ Вихід із введеним — через підтвердження «Discard», а не мовчки (`onExitUnsaved` — обов'язковий
- * проп `Wizard`).
+ * ⚠ Starting from a file — CSV only (the repository has no `.xlsx` reader, and a dependency cannot be added):
+ * Excel is saved as CSV, the item label says so.
+ * ⛔ Exit with entered data — via the «Discard» confirmation, not silently (`onExitUnsaved` is a required
+ * `Wizard` prop).
  */
 export interface AddTableWizardProps {
   readonly opened: boolean;

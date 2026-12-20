@@ -2,12 +2,12 @@ import type { JSX } from 'react';
 import { useDocumentPending } from './autosave';
 
 /**
- * Незбережені правки документа (`D14-12`) як окремий лінивий чанк.
+ * Unsaved edits of the document (`D14-12`) as a separate lazy chunk.
  *
- * ⛔ Навіщо окремо. `useDocumentPending` тягне весь `autosave.ts` (збереження зрізів, розбір відмов, правила
- * дозволів, ручні значення замість формул, ≈4 КБ gzip), а сторінка документа стояла на межі бюджету `D-132`.
- * Правки з'являються лише разом із сіткою, тож сторінка завантажує цей модуль У ТОМУ САМОМУ `Promise.all`, що й
- * `SheetWorkspace`, і монтує хост РАНІШЕ за сітку: сховище відкрите на документ до першої правки.
+ * ⛔ Why separate. `useDocumentPending` pulls in all of `autosave.ts` (slice saving, rejection parsing, permission
+ * rules, manual values instead of formulas, ≈4 KB gzip), while the document page stood at the edge of the `D-132` budget.
+ * Edits appear only together with the grid, so the page loads this module in THE SAME `Promise.all` as
+ * `SheetWorkspace` and mounts the host EARLIER than the grid: the store is open on the document before the first edit.
  */
 export function DocumentPendingHost({
   documentId,

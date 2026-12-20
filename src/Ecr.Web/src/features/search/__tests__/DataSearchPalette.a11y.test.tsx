@@ -6,16 +6,16 @@ import { Shell, Themes } from '@/test/__tests__/a11yFixtures';
 import { SearchLauncher } from '@/features/search/SearchLauncher';
 
 /**
- * Відкрита палітра пошуку даних (BE-19) під `axe` в обох темах.
+ * The open data search palette (BE-19) under `axe` in both themes.
  *
- * ⚠ Перевіряється `document.body`, а не контейнер: `Modal` живе в порталі.
- * ⚠ Сценарій — відкритий перелік зі збігами: саме там ролі
- * `combobox`/`listbox`/`group`/`option` і `aria-activedescendant` мають
- * зійтися між собою.
+ * ⚠ `document.body` is checked, not the container: `Modal` lives in a portal.
+ * ⚠ The scenario is an open list with matches: that is where the roles
+ * `combobox`/`listbox`/`group`/`option` and `aria-activedescendant` must
+ * agree with each other.
  *
- * ⛔ Модуль палітри прогрівається в `beforeAll`: холодний `import()` під
- * навантаженням (1.6 с, заміряно) не вміщався в 1 с `findByRole('combobox')`
- * першого тесту. Розбір — у `DataSearchPalette.test.tsx`.
+ * ⛔ The palette module is warmed up in `beforeAll`: a cold `import()` under
+ * load (1.6 s, measured) did not fit in the 1 s `findByRole('combobox')`
+ * of the first test. Analysis — in `DataSearchPalette.test.tsx`.
  */
 
 beforeAll(async () => {

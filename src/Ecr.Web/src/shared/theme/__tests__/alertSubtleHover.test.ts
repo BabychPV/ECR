@@ -7,12 +7,12 @@ import { cssVariablesResolver } from '../cssVariables';
 import { surfaces, theme } from '../theme';
 
 /**
- * ✎ debt-1109 b+ (F13 p212, P3): у темній темі `subtle`-кнопка «Hide rows» у `light`-банері мала на наведенні
- * 4.42:1 — тло `brand-light-hover` кнопки лягало поверх тла банера `brand-light`. Тепер наведення в банері —
- * підкреслення без тла (`controls.css`), і текст лишається на тлі банера.
+ * ✎ debt-1109 b+ (F13 p212, P3): in the dark theme the `subtle` button "Hide rows" in a `light` banner had on hover
+ * 4.42:1 — the button's `brand-light-hover` background lay over the banner's `brand-light` background. Now hover in a banner is
+ * an underline without a background (`controls.css`), and the text stays on the banner background.
  *
- * ⚠ jsdom зовнішніх стилів не застосовує, тому правило читається з файлу (як `inspectorSurfaces.test.ts`), а
- * контраст рахується з тих самих змінних, що їх віддає `cssVariablesResolver`.
+ * ⚠ jsdom does not apply external styles, so the rule is read from the file (like `inspectorSurfaces.test.ts`), and
+ * the contrast is computed from the same variables that `cssVariablesResolver` supplies.
  */
 const css = readFileSync(path.resolve(process.cwd(), 'src/shared/theme/controls.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 
@@ -58,7 +58,7 @@ describe('b+: наведення subtle-кнопки в light-банері те�
       stackedWorst = Math.min(stackedWorst, contrast(text, flatten(deref(vars, '--mantine-color-brand-light-hover'), banner)));
     }
 
-    // Саме цей композит і давав 4.42 — тому тло наведення в банері прибрано.
+    // This very composite gave 4.42 — which is why the hover background in the banner was removed.
     expect(stackedWorst).toBeLessThan(AA.text);
   });
 });

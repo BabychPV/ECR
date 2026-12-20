@@ -3,51 +3,51 @@ import type { TableStatus } from '@/features/documents/api';
 import { parseChatKey } from '@/features/tableChat/chatKey';
 
 /**
- * Модель дерева таблиць аркуша (`UI-22`): стан кожної таблиці, фільтр, ключ в адресі.
+ * Sheet table tree model (`UI-22`): the state of each table, the filter, the address key.
  *
- * ⚠ Чисті функції без React: дерево (`TableNavigator`) і робоче місце (`SheetWorkspace`)
- * лише малюють те, що тут пораховано, а правила стану перевіряються без DOM.
+ * ⚠ Pure functions without React: the tree (`TableNavigator`) and the workspace (`SheetWorkspace`)
+ * only draw what is computed here, and the state rules are checked without the DOM.
  */
 
 /**
- * Стан таблиці в дереві — рівно ті крапки, що в макеті (`docs/design/hybrid/index.html`,
- * `.dot.empty|partial|filled|error`), плюс `none`.
+ * Table state in the tree — exactly the dots from the mockup (`docs/design/hybrid/index.html`,
+ * `.dot.empty|partial|filled|error`), plus `none`.
  *
- * ⚠ `none` — людині в цій таблиці заповнювати нічого (`inputCells === 0`: усе формульне,
- * закрите правилом періоду або динамічна без рядків). Це правило `R-13` із `summarize`:
- * така таблиця не «заповнена» і не «порожня».
+ * ⚠ `none` — there is nothing for a person to fill in this table (`inputCells === 0`: everything is formula,
+ * closed by the period rule, or dynamic with no rows). This is rule `R-13` from `summarize`:
+ * such a table is neither "filled" nor "empty".
  *
- * ⛔ `unknown` — статусу ще немає (запит летить або відмовив). Сірий «порожній» тут збрехав
- * би так само, як зелений стан неперевіреного документа (`A7-28`).
+ * ⛔ `unknown` — there is no status yet (the request is in flight or failed). A grey "empty" here would lie
+ * just like a green state of an unchecked document (`A7-28`).
  */
 export type TableFillState = 'unknown' | 'none' | 'empty' | 'partial' | 'filled' | 'error';
 
-/** Рядок дерева: таблиця аркуша з її станом. */
+/** Tree row: a sheet table with its state. */
 export interface TableTreeItem {
   readonly table: DocumentTableDto;
   readonly state: TableFillState;
-  /** Помилки перевірки; `null` — документ не перевіряли. */
+  /** Validation errors; `null` — the document was not checked. */
   readonly errors: number | null;
-  /** Попередження перевірки; `null` — документ не перевіряли. */
+  /** Validation warnings; `null` — the document was not checked. */
   readonly warnings: number | null;
   readonly filledCells: number | null;
   readonly inputCells: number | null;
 }
 
 /**
- * Зводить таблиці аркуша зі статусами (`GET …/tables/status`).
+ * Combines sheet tables with statuses (`GET …/tables/status`).
  *
- * ⚠ Статус адресований ОПИСОМ таблиці (`tableDefId`), а не екземпляром — так само, як
- * зауваження (`SheetTables`, перехід до комірки). Порядок — `tableOrdinal`, як у шаблоні:
- * груп у `DocumentTableDto` немає, тому дерево пласке (D15-06, картка UI-22).
+ * ⚠ The status is addressed by the table DESCRIPTOR (`tableDefId`), not by the instance — the same as
+ * findings (`SheetTables`, jump to a cell). Order — `tableOrdinal`, as in the template:
+ * there are no groups in `DocumentTableDto`, so the tree is flat (D15-06, card UI-22).
  */
 export function buildTableTree(
   tables: readonly DocumentTableDto[],
   statuses: readonly TableStatus[] | undefined,
 ): TableTreeItem[] {
-  // ⛔ Ключ — аркуш І опис таблиці. Статус чужого аркуша (зокрема прихованого від цієї ролі)
-  // не потрапляє в дерево, навіть якщо прийшов у відповіді: дерево знає лише таблиці, які
-  // сервер віддав у `GET …/tables` для активного аркуша (вимога «прихований аркуш», P1).
+  // ⛔ The key is the sheet AND the table descriptor. A status of another sheet (including one hidden from this role)
+  // does not get into the tree even if it arrived in the response: the tree knows only the tables that the
+  // server returned in `GET …/tables` for the active sheet (the "hidden sheet" requirement, P1).
   const byDef = new Map<string, TableStatus>();
   for (const status of statuses ?? []) byDef.set(statusKey(status.sheetCode, status.tableDefId), status);
 
@@ -71,11 +71,11 @@ function statusKey(sheetCode: string, tableDefId: number): string {
   return `${sheetCode}\u0000${String(tableDefId)}`;
 }
 
-/** Стан однієї таблиці за її статусом. */
+/** State of one table by its status. */
 export function fillStateOf(status: TableStatus | undefined): TableFillState {
   if (status === undefined) return 'unknown';
 
-  // ⚠ Помилка важить більше за заповненість: заповнена таблиця з помилкою — не готова.
+  // ⚠ An error weighs more than fullness: a filled table with an error is not ready.
   if (status.errorCount !== null && status.errorCount > 0) return 'error';
   if (status.inputCells <= 0) return 'none';
   if (status.filledCells <= 0) return 'empty';
@@ -84,17 +84,17 @@ export function fillStateOf(status: TableStatus | undefined): TableFillState {
   return 'partial';
 }
 
-/** Фільтр дерева: текст і «лише з помилками» (макет: `Filter tables` + кнопка-трикутник). */
+/** Tree filter: text and "errors only" (mockup: `Filter tables` + the triangle button). */
 export interface TableTreeFilter {
   readonly query: string;
   readonly errorsOnly: boolean;
 }
 
 /**
- * Відбирає рядки дерева за фільтром.
+ * Selects tree rows by the filter.
  *
- * ⚠ Текст шукається в назві (мовою інтерфейсу), коді й номері таблиці без урахування
- * регістру: людина пам'ятає таблицю або назвою, або номером із паперової форми.
+ * ⚠ Text is searched in the name (in the interface language), the code and the table number, case-
+ * insensitively: a person remembers a table either by name or by the number from the paper form.
  */
 export function filterTableTree(
   items: readonly TableTreeItem[],
@@ -106,7 +106,7 @@ export function filterTableTree(
   const all = items.map((item) => item.table);
 
   return items.filter((item) => {
-    // Позначка в дереві - помилка перевірки АБО проблема розрахунку (issueCounts, AN-69): фільтр ⚠ бачить обидві.
+    // The tree mark is a validation error OR a calculation issue (issueCounts, AN-69): the ⚠ filter sees both.
     if (filter.errorsOnly && item.state !== 'error' && (issueCounts?.get(item.table.tableCode) ?? 0) <= 0) return false;
     if (query.length === 0) return true;
 
@@ -116,11 +116,11 @@ export function filterTableTree(
 }
 
 /**
- * Скільки таблиць аркуша заповнено повністю — за тим самим правилом, що `summarize` (`R-13`).
+ * How many sheet tables are fully filled — by the same rule as `summarize` (`R-13`).
  *
- * ⚠ Лише по рядках ДЕРЕВА, тобто по таблицях активного аркуша з відповіді сервера, — не по всіх
- * аркушах документа. Помилки/попередження — `null`, якщо жодна таблиця аркуша не має числа
- * (не перевіряли або роль не бачить лічильників): «невідомо» — не «0».
+ * ⚠ Only over TREE rows, i.e. the tables of the active sheet from the server response, not over all
+ * sheets of the document. Errors/warnings are `null` if no sheet table has a number
+ * (not checked or the role does not see counters): "unknown" is not "0".
  */
 export function sheetProgress(items: readonly TableTreeItem[]): {
   readonly filled: number;
@@ -146,18 +146,18 @@ export function sheetProgress(items: readonly TableTreeItem[]): {
   return { filled, total, errors, warnings };
 }
 
-/** Число лічильника для показу: `null` (невідомо) — «—», ніколи не «0». */
+/** Counter number for display: `null` (unknown) — "—", never "0". */
 export function countText(count: number | null): string {
   return count === null ? '—' : String(count);
 }
 
 /**
- * Ключ таблиці в адресі (`?table=`).
+ * Table key in the address (`?table=`).
  *
- * ⚠ Код таблиці, а не `tableInstanceId`: екземпляр свій на кожен період (`R-A6`), і
- * посилання «той самий документ, та сама таблиця, інший місяць» з ідентифікатором
- * екземпляра вело б у нікуди. Якщо ж код на аркуші не унікальний (кілька екземплярів
- * одного опису), — `#<tableInstanceId>`, щоб другий екземпляр не був недосяжним.
+ * ⚠ The table code, not `tableInstanceId`: an instance is its own per period (`R-A6`), and
+ * a link "same document, same table, another month" with an instance
+ * identifier would lead nowhere. If the code is not unique on the sheet (several instances
+ * of one descriptor), — `#<tableInstanceId>`, so the second instance is not unreachable.
  */
 export function tableUrlKey(table: DocumentTableDto, tables: readonly DocumentTableDto[]): string {
   const sameCode = tables.filter((other) => other.tableCode === table.tableCode).length;
@@ -166,21 +166,21 @@ export function tableUrlKey(table: DocumentTableDto, tables: readonly DocumentTa
 }
 
 /**
- * ✎ integ-sheet-open-table AC-2: з чого обрати таблицю, коли адреса її не називає.
+ * ✎ integ-sheet-open-table AC-2: what to choose the table from when the address does not name it.
  */
 export interface TableChoiceHints {
-  /** Остання таблиця, яку людина дивилась на цьому аркуші (ключ адреси, `tableUrlKey`); `null` — немає. */
+  /** The last table the person viewed on this sheet (address key, `tableUrlKey`); `null` — none. */
   readonly remembered?: string | null;
-  /** Проблеми розрахунку, які бачить людина, за кодом таблиці (`countByTable`). */
+  /** Calculation issues the person sees, by table code (`countByTable`). */
   readonly issueCounts?: ReadonlyMap<string, number>;
-  /** Заповненість і помилки таблиць (`GET …/tables/status`); немає — ще не відомо. */
+  /** Table fullness and errors (`GET …/tables/status`); none — not yet known. */
   readonly statuses?: readonly TableStatus[] | undefined;
 }
 
-/** Таблиця за ключем адреси (`?table=`, «Go to», посилання з чату TC02); немає такої на аркуші — `undefined`. */
+/** Table by address key (`?table=`, "Go to", links from TC02 chat); no such one on the sheet — `undefined`. */
 export function findByKey(key: string | null | undefined, ordered: readonly DocumentTableDto[]): DocumentTableDto | undefined {
   if (key === null || key === undefined || key.length === 0) return undefined;
-  // TC02: `КОД#sheetCopyId` names the table of that COPY of the sheet (a mention link); a bare code - any sheet.
+  // TC02: `CODE#sheetCopyId` names the table of that COPY of the sheet (a mention link); a bare code - any sheet.
   const parsed = parseChatKey(key);
 
   return key.startsWith('#')
@@ -193,12 +193,12 @@ export function findByKey(key: string | null | undefined, ordered: readonly Docu
 }
 
 /**
- * Таблиця аркуша для показу.
+ * Sheet table for display.
  *
- * ✎ integ-sheet-open-table (людина 29.11, doc 96 Dust: аркуш відкривався на порожній 6.01, а рядки з проблемами — у 6.12,
- * видно лише через Issues → Go to): без адреси бралась перша за порядком шаблону. Тепер порядок (AC-2):
- * явна адреса > остання переглянута таблиця цього аркуша > перша з проблемами (розрахунку чи перевірки) > перша з даними >
- * перша за порядком шаблону. Застаріла адреса чи пам'ять (таблиці на аркуші немає) — наступний крок.
+ * ✎ integ-sheet-open-table (person 29.11, doc 96 Dust: the sheet opened on empty 6.01, while rows with issues were in 6.12,
+ * visible only via Issues → Go to): without an address the first in template order was taken. Now the order (AC-2):
+ * explicit address > last viewed table of this sheet > first with issues (calculation or validation) > first with data >
+ * first in template order. A stale address or memory (no such table on the sheet) — the next step.
  */
 export function resolveTable(
   key: string | null,
@@ -222,21 +222,21 @@ export function resolveTable(
   return ordered.find((table) => (statusOf(table)?.filledCells ?? 0) > 0) ?? ordered[0];
 }
 
-/** Ключ пам'яті «остання переглянута таблиця аркуша»: документ, аркуш і копія аркуша. */
+/** Memory key for "last viewed sheet table": document, sheet and sheet copy. */
 export function lastTableStorageKey(documentId: number, table: Pick<DocumentTableDto, 'sheetCode' | 'sheetCopyId'>): string {
   return `ecr.sheet.lastTable:${String(documentId)}:${table.sheetCode}:${String(table.sheetCopyId ?? '')}`;
 }
 
 /**
- * Номер таблиці для людини: 1, 2, 3… у порядку шаблону на аркуші.
+ * Table number for a person: 1, 2, 3… in the template order on the sheet.
  *
- * ⚠ Не `tableOrdinal`: сервер нумерує порядок з нуля (`TableDefHandlers`, нова таблиця —
- * `Max + 1` від 0) і допускає пропуски після перестановок, тож сирий порядок давав «0 Facility
- * details». Макет (`screen-document.js`, `tb.no`) рахує з одиниці; груп у `DocumentTableDto`
- * немає (D15-06), тому номер плаский, без «1.1».
+ * ⚠ Not `tableOrdinal`: the server numbers order from zero (`TableDefHandlers`, a new table —
+ * `Max + 1` from 0) and allows gaps after reordering, so the raw order gave "0 Facility
+ * details". The mockup (`screen-document.js`, `tb.no`) counts from one; there are no groups in `DocumentTableDto`
+ * (D15-06), so the number is flat, without "1.1".
  *
- * ⛔ Позиція — серед УСІХ таблиць аркуша, а не відфільтрованих деревом: інакше номер таблиці
- * змінювався б від пошуку.
+ * ⛔ The position is among ALL sheet tables, not those filtered by the tree: otherwise the table number
+ * would change with the search.
  */
 export function tableNumber(table: DocumentTableDto, tables: readonly DocumentTableDto[]): number {
   const ordered = [...tables].sort((a, b) => a.tableOrdinal - b.tableOrdinal);

@@ -6,14 +6,14 @@ import { notificationCloseButtonProps, showDone } from '@/shared/ui/notify';
 type NotificationTestResult = components['schemas']['NotificationTestResult'];
 
 /**
- * Підсумок проби каналу чи SMTP (`D-263`): успіх — підтвердження, відмова — категорія з каталогу.
+ * Summary of a channel or SMTP probe (`D-263`): success - a confirmation, refusal - a category from the catalog.
  *
- * ⛔ Не `showApiError(new Error(...))`: той показує лише `EcrApiError`, а будь-який інший виняток
- * зводить до голого «Помилка» — категорія відмови транспорту (`notifications.test.smtp.dns` …)
- * губилася рівно там, де людина її чекала.
+ * ⛔ Not `showApiError(new Error(...))`: it shows only `EcrApiError`, and reduces any other exception
+ * to a bare "Error" - the transport refusal category (`notifications.test.smtp.dns` …)
+ * was lost exactly where the person expected it.
  *
- * ⚠ Сирий `error` сервера (текст винятку транспорту, не перекладений) на екран не йде: категорія
- * невідома — загальне «канал відхилив».
+ * ⚠ The server's raw `error` (the transport exception text, untranslated) does not go to the screen: the category
+ * is unknown - a generic "the channel rejected it".
  */
 export function showProbeResult(result: NotificationTestResult): void {
   if (result.ok) {

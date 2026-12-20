@@ -6,8 +6,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SheetActions } from '../SheetActions';
 
 /**
- * RS: копія аркуша подається, повертається й відкликається САМЕ копією — тіло запиту несе `sheetCopyId`
- * (контракт: необов'язкове поле; без нього сервер працює з оригіналом). Оригінал поля не шле.
+ * RS: a sheet copy is submitted, returned and recalled AS a copy — the request body carries `sheetCopyId`
+ * (contract: an optional field; without it the server works with the original). The original does not send the field.
  */
 
 const CurrentUser = {

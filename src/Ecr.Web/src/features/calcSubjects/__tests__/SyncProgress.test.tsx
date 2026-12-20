@@ -12,16 +12,16 @@ import { ExternalCalculationsPage } from '@/pages/admin/ExternalCalculationsPage
 import { elapsedText } from '../SyncProgress';
 
 /**
- * ✎ all1217-pi-data-flow — дефект людини 17.12 (live, потік FLERT_CONT_SG_PI, calc subject 19): після «Synchronise» тост
- * «Synchronisation is queued.» крутився без кінця, у панелі — «running now» і «NO DATA REACHES IT», задача жива з
- * Percent=0 / Message=NULL понад 5 хв.
+ * ✎ all1217-pi-data-flow — human defect 17.12 (live, stream FLERT_CONT_SG_PI, calc subject 19): after «Synchronise» the toast
+ * «Synchronisation is queued.» spun endlessly, the panel showed «running now» and «NO DATA REACHES IT», the job was alive with
+ * Percent=0 / Message=NULL for over 5 min.
  *
- * AC-0 (випадок людини на копії): короткий тост «запущено» без спінера; у панелі — смуга, «місяць 3 з 12 … 420 рядків», час,
- * «Скасувати»; жодного «No data reaches it», поки синк іде. AC-U (те саме правило — будь-який потік): збій показує текст
- * помилки, скасування — «скасовано».
+ * AC-0 (the human's case on the copy): a short «started» toast without a spinner; in the panel — a bar, «month 3 of 12 … 420 rows», time,
+ * «Cancel»; no «No data reaches it» while the sync runs. AC-U (the same rule — any stream): a failure shows the error
+ * text, cancellation — «cancelled».
  *
- * ⛔ Доказ: повернути `loading: true, autoClose: false` у `jobTracker.track` — «тост не крутиться» червоний; у `chainOf` не
- * замінювати idle на syncing — «No data reaches it» червоний; не рендерити `SyncProgress` — смуги немає.
+ * ⛔ Proof: put back `loading: true, autoClose: false` in `jobTracker.track` — «the toast does not spin» goes red; in `chainOf` do not
+ * replace idle with syncing — «No data reaches it» goes red; do not render `SyncProgress` — no bar.
  */
 configure({ asyncUtilTimeout: 10_000 });
 
@@ -42,7 +42,7 @@ function show(): void {
   );
 }
 
-/** Стенд: перший синк потоку (нічого не збережено), задача — у стані `job`; решта — фікстури сторінки. */
+/** Stand: the first sync of a stream (nothing stored), the job is in state `job`; the rest are page fixtures. */
 function stand(job: Record<string, unknown>): ReturnType<typeof vi.fn> {
   const base = serve({ pipeline: { subjectId: 7, steps: [{ step: 'source', count: 0, label: 'Never', message: null }, { step: 'stored', count: 0, label: null, message: null }, { step: 'results', count: 0, label: null, message: null }] } });
   const inner = base.getMockImplementation() as (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
@@ -76,10 +76,10 @@ describe('all1217: хід синку потоку замість нескінч�
     await loadCatalog('en', 'private');
     show();
 
-    // Перший рендер файлу тягне лінивий чанк сторінки — довший запас лише тут.
+    // The first render of the file pulls the lazy page chunk — a longer margin only here.
     fireEvent.click(await screen.findByTestId('extcalc-sync', {}, { timeout: 30_000 }));
 
-    // Тост короткий: текст «запущено», без індикатора завантаження.
+    // The toast is short: the «started» text, without a loading indicator.
     const toast = await screen.findByText(Catalog['extcalc.syncStarted']!);
     const root = toast.closest('.mantine-Notification-root');
     expect(root).not.toBeNull();
@@ -93,7 +93,7 @@ describe('all1217: хід синку потоку замість нескінч�
     expect(screen.getByTestId('extcalc-sync-elapsed').textContent).toMatch(/00:01:0\d/);
     expect(panel.textContent).toContain(Catalog['extcalc.syncProgress.title']);
 
-    // Перший синк іде: жоден крок не каже «дані не доходять».
+    // The first sync is running: no step says «data is not arriving».
     expect(document.querySelector('[data-step-state="idle"]')).toBeNull();
     expect(document.querySelectorAll('[data-step-state="syncing"]').length).toBeGreaterThan(0);
     expect(document.body.textContent).not.toContain(Catalog['pipeline.state.idle']);
@@ -125,9 +125,9 @@ describe('all1217: хід синку потоку замість нескінч�
     expect(cancelled.textContent).toContain(Catalog['extcalc.syncResult.Cancelled']);
   });
 
-  // ✎ огляд L #1312 MED-1: стан задачі не читається (404 — задачу прибрано / перезапуск; мережа впала) — не «в черзі» з
-  // анімованою смугою і живою «Скасувати» назавжди, а підсумок «стан невідомий» без «Скасувати»; ключ трекера знято.
-  // ⛔ Доказ: повернути `state = job.data?.state ?? 'Queued'` без isError — червоне.
+  // ✎ review L #1312 MED-1: the job state cannot be read (404 — job removed / restart; network down) — not «queued» with an
+  // animated bar and a live «Cancel» forever, but a «state unknown» summary without «Cancel»; the tracker key is removed.
+  // ⛔ Proof: put back `state = job.data?.state ?? 'Queued'` without isError — red.
   it.each([
     ['404', (): Promise<Response> => Promise.resolve(new Response(JSON.stringify({ code: 'ECR-NF-0404' }), { status: 404, headers: { 'Content-Type': 'application/problem+json' } }))],
     ['мережа', (): Promise<Response> => Promise.reject(new TypeError('Failed to fetch'))],

@@ -3,11 +3,11 @@ import { localizedScriptMessage } from './scriptMarkers';
 import type { ScriptDiagnosticDto } from './types';
 
 /**
- * Рядок стану під редактором скрипта.
+ * Status line under the script editor.
  *
- * ✎ 24.11 (UI-прохід, знімок людини): нова чернетка з заготовки показує одну проблему — «немає жодного `rows from`»
- * (заготовка навмисно закоментована: вона нічого не рахує). Голе «1 problem» з червоним лічильником читалося як
- * зламана заготовка; тепер ОДНА проблема називається прямо в рядку стану — це й підказка, з чого почати.
+ * ✎ 24.11 (UI pass, person's screenshot): a new draft from the template shows one problem: "no `rows from` at all"
+ * (the template is deliberately commented out: it computes nothing). A bare "1 problem" with a red counter read as
+ * a broken template; now the ONE problem is named right in the status line, which is also a hint about where to start.
  */
 export function scriptStatusText(args: {
   readonly pausedSeconds: number | null;

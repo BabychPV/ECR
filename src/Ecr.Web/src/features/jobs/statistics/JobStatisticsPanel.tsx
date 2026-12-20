@@ -38,23 +38,23 @@ import {
 import { useJobStatistics } from './useJobStatistics';
 import './jobStatistics.css';
 
-/** Зміна p95, від якої тренд групи фарбується: гірше — червоним, краще — зеленим; між ними — нейтрально. */
+/** Change of p95 from which a group's trend is colored: worse — red, better — green; in between — neutral. */
 const TrendWorsePercent = 25;
 const TrendBetterPercent = -10;
 
 /**
- * Вкладка «Statistics» екрана задач: продуктивність фонових задач за день, тиждень або місяць.
+ * "Statistics" tab of the jobs screen: background job performance for a day, week or month.
  *
- * Читається згори вниз як чотири відповіді: що погіршилось (висновки), наскільки (показники з порівнянням до
- * попереднього періоду), коли (карта «день × година» з годинами, коли задачі чекали в черзі) і через кого (таблиця
- * груп за типом, проєктом, документом чи автором та перелік найдовших запусків).
+ * Read top to bottom as four answers: what got worse (conclusions), by how much (indicators compared with the
+ * previous period), when (a "day × hour" map with the hours when jobs waited in the queue) and through whom (a table
+ * of groups by type, project, document or author, and a list of the longest runs).
  *
- * ⚠ Період, групування й «лише мої» — в адресі (`?period=`, `?at=`, `?group=`, `?mine=`): посилання на «тиждень, коли
- * все гальмувало» можна надіслати колезі, а «Назад» повертає ціле подання.
+ * ⚠ Period, grouping and "mine only" are in the address (`?period=`, `?at=`, `?group=`, `?mine=`): a link to "the week when
+ * everything was slow" can be sent to a colleague, and "Back" returns the whole view.
  *
- * ⚠ Джерело — історія ЗАВЕРШЕНИХ запусків, а не журнал: задача, що ще виконується, з'явиться тут після завершення.
+ * ⚠ The source is the history of COMPLETED runs, not the journal: a job that is still running will appear here after it finishes.
  *
- * @param now Поточний момент; параметр — щоб тест не залежав від годинника.
+ * @param now The current moment; a parameter so the test does not depend on the clock.
  */
 export default function JobStatisticsPanel({ now = new Date() }: { readonly now?: Date | undefined }): JSX.Element {
   const setParams = useUrlParamsSetter();
@@ -77,7 +77,7 @@ export default function JobStatisticsPanel({ now = new Date() }: { readonly now?
     const next = shiftAnchor(period, anchor, steps);
     const current = periodWindow(period, now);
 
-    // Поточний період — без `?at=`: посилання «цей тиждень» лишається правдивим і наступного тижня.
+    // The current period — without `?at=`: the "this week" link stays true next week too.
     setParams({ at: next.getTime() === current.from.getTime() ? null : anchorParam(next) });
   };
 
@@ -103,7 +103,7 @@ export default function JobStatisticsPanel({ now = new Date() }: { readonly now?
           <Text size="sm" fw={500} aria-live="polite" data-job-stats-range="">
             {label}
           </Text>
-          {/* Майбутній період порожній за визначенням — кнопки туди немає. */}
+          {/* A future period is empty by definition — there is no button to it. */}
           <ActionIcon variant="default" aria-label={t('period.next')} disabled={isCurrent || window.to > now} onClick={() => go(1)} data-job-stats-next="">
             <span aria-hidden="true">›</span>
           </ActionIcon>
@@ -152,7 +152,7 @@ function Loaded({
   readonly onGroupBy: (next: GroupBy) => void;
 }): JSX.Element {
   const findings = findingsOf(stats);
-  // Відповідь попереднього запиту (`keepPreviousData`) могла бути з іншим групуванням: назви рядків — за ТИМ, що прийшло.
+  // The response of the previous request (`keepPreviousData`) could have a different grouping: row names are by WHAT arrived.
   const shownGroupBy = groupByOf(stats.groupBy);
 
   return (
@@ -311,7 +311,7 @@ function Heat({ stats, period, window }: { readonly stats: JobStatistics; readon
     period === 'month' ? formatDate(day, { day: 'numeric', month: 'short' }) : formatDate(day, { weekday: 'short', day: 'numeric' });
 
   return (
-    // Сітка — картинка для ока; читалці — один підсумок, а точні числа кожної години є в `title` клітинки.
+    // The grid is a picture for the eye; for a screen reader — one summary, and the exact numbers of every hour are in the cell's `title`.
     <div className="ecr-jobstats-heat" role="img" aria-label={heatSummary(stats)} data-job-stats-heat="">
       <span />
       {Array.from({ length: 24 }, (_, hour) => (
@@ -387,7 +387,7 @@ function Groups({ stats, groupBy }: { readonly stats: JobStatistics; readonly gr
               search === null ? (
                 name.primary
               ) : (
-                // Рядок веде в журнал задач цієї групи: «хто це» — одним клацом, і з клавіатури теж.
+                // The row leads to the job journal of this group: "who is this" in one click, and from the keyboard too.
                 <Anchor component={Link} to={{ search }} size="sm" fw={500} data-job-stats-open={group.key}>
                   {name.primary}
                 </Anchor>
@@ -403,7 +403,7 @@ function Groups({ stats, groupBy }: { readonly stats: JobStatistics; readonly gr
       label: t('jobStats.colRuns'),
       num: true,
       sortValue: (group) => group.runs,
-      // Провали — другим рядком тієї ж клітинки: окрема колонка не вміщується в межу семи (`KIT.md` §1.7).
+      // Failures — the second line of the same cell: a separate column does not fit into the limit of seven (`KIT.md` §1.7).
       render: (group) => (
         <div>
           {String(group.runs)}
@@ -440,7 +440,7 @@ function Groups({ stats, groupBy }: { readonly stats: JobStatistics; readonly gr
       label: t('jobStats.colTrend'),
       title: t('jobStats.colTrendTitle'),
       num: true,
-      // Групи без попереднього періоду — в кінці за будь-якого напряму було б неможливо; ставимо їх як «без змін».
+      // Groups without a previous period — at the end in either direction would be impossible; we place them as "unchanged".
       sortValue: (group) => trendOf(group) ?? 0,
       render: (group) => {
         const trend = trendOf(group);
@@ -510,7 +510,7 @@ function Slowest({ runs }: { readonly runs: readonly JobStatisticsSlowRun[] }): 
             return (
               <Table.Tr key={`${run.jobId}@${run.startedAt}`}>
                 <Table.Td>
-                  {/* Задача журналу могла вже зникнути чи бути перезаписана наступним запуском: шторка скаже це сама. */}
+                  {/* The journal job may have already disappeared or been overwritten by the next run: the drawer will say so itself. */}
                   <Anchor component={Link} to={{ search: `?panel=${encodeURIComponent(run.jobId)}` }} size="sm" fw={500} data-job-stats-run={run.jobId}>
                     {kindLabel(run.jobCode, run.kind)}
                   </Anchor>

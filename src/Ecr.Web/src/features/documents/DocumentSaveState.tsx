@@ -16,48 +16,48 @@ const SilentStyle = {
   whiteSpace: 'nowrap',
 } as const;
 
-/** Що відомо про документ для рядка стану збереження. */
+/** What is known about the document for the save-state row. */
 interface DocumentSaveStateProps {
-  /** Аркуш не редагується (стан, період, архів): «Read-only» замість «Saved». */
+  /** The sheet is not editable (state, period, archive): «Read-only» instead of «Saved». */
   readonly readOnly: boolean;
   /**
-   * ✎ UAT 08.11 (d6): період сторінки — щоб поруч зі «Збережено» сказати про рядки, що потребують уваги
-   * (`features/grid/rowAttention.ts`). Не задано — рядок стану лише про збереження, як доти.
+   * ✎ UAT 08.11 (d6): the page period — so that next to «Saved» we can speak about rows that need attention
+   * (`features/grid/rowAttention.ts`). Unset — the state row is only about saving, as before.
    */
   readonly periodKey?: number | undefined;
   /**
-   * ✎ doc-head-a2 (макет A″, вада «нормальне кричить»): шапка документа показує стан збереження лише коли є що сказати —
-   * незбережені чи утримані правки, рядки, що потребують уваги; «All changes saved» і «Read-only» — нічого.
+   * ✎ doc-head-a2 (mockup A″, defect «the normal screams»): the document header shows the save state only when there is something to say —
+   * unsaved or held edits, rows that need attention; «All changes saved» and «Read-only» — nothing.
    */
   readonly quiet?: boolean;
 }
 
 /**
- * Стан збереження документа СЛОВАМИ поруч із діями (UI-14; макет
+ * Document save state IN WORDS next to the actions (UI-14; mockup
  * `docs/design/hybrid/screen-document.js`, `renderSave`: «Saved 14:03»,
  * «3 unsaved changes», «Read-only»).
  *
- * ⚠ Джерело — сховище незбережених правок ДОКУМЕНТА (`pendingStore.ts`), а не
- * індикатор окремої сітки: правки живуть до збереження незалежно від того,
- * яка сітка змонтована (`D14-12`), і лічильник має бути той самий на будь-якому
- * аркуші.
+ * ⚠ The source is the store of unsaved edits of the DOCUMENT (`pendingStore.ts`), not the
+ * indicator of a single grid: edits live until saved regardless of
+ * which grid is mounted (`D14-12`), and the counter must be the same on any
+ * sheet.
  *
- * ⛔ Що тут НЕ вигадано:
- * - час «Saved HH:MM» — лише той, коли незбережене справді спорожніло в цій
- *   вкладці; до першого збереження — «All changes saved» без часу (часу
- *   останнього збереження до відкриття сторінки клієнт не знає);
- * - «не збережено» — лише коли правки тримає відмова сервера
- *   (`hasSendablePending() === false`): дебаунс автозбереження — це не збій.
- *   Повтор лишається кнопкою «Retry save» біля таблиці (`DocumentGrid.tsx`),
- *   тут — посилання «Show», що веде до першої відхиленої комірки.
+ * ⛔ What is NOT invented here:
+ * - the time «Saved HH:MM» — only the one when the unsaved really became empty in this
+ *   tab; before the first save — «All changes saved» without a time (the client does not know the time of the
+ *   last save before the page was opened);
+ * - «not saved» — only when the edits are held by a server refusal
+ *   (`hasSendablePending() === false`): autosave debounce is not a failure.
+ *   The retry stays as the «Retry save» button next to the table (`DocumentGrid.tsx`),
+ *   here — the «Show» link that leads to the first rejected cell.
  *
- * ⚠ `role="status"` + `aria-live="polite"`: читалка скаже зміну в паузі, не
- * перебиваючи введення.
+ * ⚠ `role="status"` + `aria-live="polite"`: the reader will announce the change in a pause, without
+ * interrupting input.
  */
 export function DocumentSaveState({ readOnly, periodKey, quiet = false }: DocumentSaveStateProps): JSX.Element | null {
   const count = usePendingCount();
-  // ✎ UAT 08.11 (d6): «All changes saved» правдиве (незбережених правок немає), але стояло поруч із червоним
-  // рядком без жодного слова — і читалося як суперечність. Рядок стану тепер каже і про рядки, що потребують уваги.
+  // ✎ UAT 08.11 (d6): «All changes saved» is true (there are no unsaved edits), but it stood next to a red
+  // row without a single word — and read as a contradiction. The state row now also speaks about rows that need attention.
   const allAttention = useTableAttention();
   const attentionRows = periodKey === undefined ? 0 : attentionRowCount(allAttention, periodKey);
   const sendable = useSyncExternalStore(subscribePending, hasSendablePending, () => false);
@@ -85,7 +85,7 @@ export function DocumentSaveState({ readOnly, periodKey, quiet = false }: Docume
     state = 'saved';
   }
 
-  // ⚠ Порожній `role="status"` лишається на місці (читалка чує появу «2 unsaved»), але без тексту й без місця.
+  // ⚠ An empty `role="status"` stays in place (the reader hears the appearance of «2 unsaved»), but without text and without space.
   const silent = quiet && (state === 'saved' || state === 'readOnly') && attentionRows === 0;
 
   return (
@@ -98,7 +98,7 @@ export function DocumentSaveState({ readOnly, periodKey, quiet = false }: Docume
       data-save-state={state}
       data-row-attention={attentionRows}
       data-silent={silent || undefined}
-      // Тихий — поза потоком і без місця (як `VisuallyHidden`), але живий регіон лишається в дереві доступності.
+      // Quiet — out of flow and without space (like `VisuallyHidden`), but the live region stays in the accessibility tree.
       style={silent ? SilentStyle : undefined}
     >
       {!silent && (

@@ -1,35 +1,35 @@
 import type { CellStyleDto, TableSliceDto } from '@/api/types';
 
 /**
- * Умовне форматування на живій сітці документа (`ФВ-2.7`).
+ * Conditional formatting on the live document grid (`FR-2.7`).
  *
- * Сервер рахує правила версії сам (`ConditionalFormatEvaluator`, та сама
- * функція, що в Excel-експорті) і віддає ГОТОВИЙ результат у зрізі:
- * `TableSliceDto.cellFormats`, ключ `"{rowKey}:{columnCode}"` (`02-contracts.md`,
- * ✎ 2026-09-30). Клієнт правил не обчислює — лише фарбує комірки з ключем.
- * ⚠ Результат — зі ЗБЕРЕЖЕНОГО стану: ще не збережена правка перефарбується
- * після повторного читання зрізу.
+ * The server computes the version's rules itself (`ConditionalFormatEvaluator`, the same
+ * function as in the Excel export) and returns the READY result in the slice:
+ * `TableSliceDto.cellFormats`, key `"{rowKey}:{columnCode}"` (`02-contracts.md`,
+ * ✎ 2026-09-30). The client does not evaluate rules — it only paints cells with a key.
+ * ⚠ The result is from the SAVED state: a not-yet-saved edit is repainted
+ * after the slice is re-read.
  *
- * ⛔ Формат — ШАР ПОВЕРХ стилю автора (`cellAppearance.ts`), а не третій
- * механізм поруч: він підміняє у `CellStyleDto` колонки лише те, що задає
- * (заливку, колір тексту, жирність), і далі все йде тим самим шляхом —
- * контраст під обидві теми, заливка лише на комірці без стану (`X-10`). Тому
- * незбережена чи заблокована комірка лишається впізнаваною і з правилом.
+ * ⛔ The format is a LAYER on top of the author's style (`cellAppearance.ts`), not a third
+ * mechanism alongside: it overrides in the column's `CellStyleDto` only what it
+ * sets (fill, text colour, bold), and everything then goes the same way —
+ * contrast for both themes, fill only on a cell without a state (`X-10`). So
+ * an unsaved or locked cell stays recognizable even with a rule.
  *
- * ⚠ Модуль живе в лінивому чанку сітки: статично його бере лише
- * `DocumentGrid`, тож вхідний чанк `DocumentPage` (`D-132`) він не розширює.
+ * ⚠ The module lives in the grid's lazy chunk: it is statically taken only by
+ * `DocumentGrid`, so it does not widen the `DocumentPage` entry chunk (`D-132`).
  */
 
 export type CellFormat = NonNullable<TableSliceDto['cellFormats']>[string];
 
-/** Результат правил для комірки; `null` — жодне правило не спрацювало. */
+/** Rule result for a cell; `null` — no rule fired. */
 export function cellFormatOf(slice: Pick<TableSliceDto, 'cellFormats'>, key: string): CellFormat | null {
   return slice.cellFormats?.[key] ?? null;
 }
 
 /**
- * Стиль автора з накладеним результатом правила. Правило задає лише те, що
- * задає: порожній колір лишає колір автора, жирність додається.
+ * The author's style with the rule result applied. A rule sets only what it
+ * sets: an empty colour keeps the author's colour, bold is added.
  */
 export function withCellFormat(style: CellStyleDto | null | undefined, format: CellFormat): CellStyleDto {
   const base: CellStyleDto = style ?? {
@@ -51,9 +51,9 @@ export function withCellFormat(style: CellStyleDto | null | undefined, format: C
 }
 
 /**
- * `#rrggbb` → ARGB зі знаком .NET `int` (непрозорий), дзеркало `hexOfArgb` у
- * `cellAppearance.ts`: `| 0` дає те саме від'ємне число, що й `StyleDef`.
- * Порожньо або не `#rrggbb` — `null` (колір теми).
+ * `#rrggbb` → ARGB with the .NET `int` sign (opaque), a mirror of `hexOfArgb` in
+ * `cellAppearance.ts`: `| 0` gives the same negative number as `StyleDef`.
+ * Empty or not `#rrggbb` — `null` (theme colour).
  */
 function argbOfHex(hex: string | null | undefined): number | null {
   if (hex === null || hex === undefined || !/^#[0-9a-fA-F]{6}$/.test(hex)) return null;

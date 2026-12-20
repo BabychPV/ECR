@@ -7,13 +7,13 @@ import { calcStatusKey } from '@/features/documents/calcStatus/useDocumentCalcSt
 import { SheetActions } from '../SheetActions';
 
 /**
- * ✎ debts-1216-perf: явний перерахунок аркуша на крихітному документі — 12–14 с від кліку до «Calculated» (POST 0,3 с).
- * Стан задачі опитувався з відкладанням PERF-08 (у черзі 2→4→8→15 с): задача, що постояла в черзі й завершилась, лишалась
- * «Recalculating…» до наступного кроку відкладання. `calc-status` (чип опитує його щосекунди) уже знає, що задачі немає, —
- * тепер це одразу перепитує задачу.
+ * ✎ debts-1216-perf: an explicit sheet recalculation on a tiny document - 12-14 s from the click to "Calculated" (POST 0.3 s).
+ * The job state was polled with the PERF-08 back-off (in the queue 2→4→8→15 s): a job that stood in the queue and finished stayed
+ * "Recalculating…" until the next back-off step. `calc-status` (the chip polls it every second) already knows there is no job -
+ * now this immediately re-asks the job.
  *
- * Мутація: прибрати підписку на `calc-status` у `SheetActions.tsx` — перший тест червоний (наступне опитування задачі — не
- * раніше 1,6 с, кроку відкладання 2 с з розкидом −20 %).
+ * Mutation: remove the `calc-status` subscription in `SheetActions.tsx` - the first test is red (the next job poll is no
+ * earlier than 1.6 s, the back-off step 2 s with a −20 % spread).
  */
 const CurrentUser = {
   denies: [],
@@ -97,7 +97,7 @@ describe('SheetActions: кінець явного перерахунку вид�
     await waitFor(() => expect(screen.getByRole('button', { name: /recalcRunning/i })).toBeTruthy());
     await waitFor(() => expect(jobReads).toBe(1));
 
-    // Задача завершилась на сервері; чип отримав calc-status уже без неї.
+    // The job finished on the server; the chip received calc-status already without it.
     jobState = 'Succeeded';
     client.setQueryData(calcStatusKey(1, 202401), calcStatus([]));
 

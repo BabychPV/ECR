@@ -7,17 +7,17 @@ import { holdWrites, renderKeepMounted, settle } from '@/test/closedDialogProbe'
 import { gateReads, probeThreeWindows } from '@/test/stillOpenProbe';
 
 /**
- * B149: діалоги екрана версій методології, що закрилися (ще в DOM) або ще чекають перечитування, не шлють
- * запит удруге. Зонд на СПРАВЖНІЙ сторінці (власник діалогів), запис тримає тест, перечитування — ворота.
+ * B149: the methodology versions screen dialogs that have closed (still in the DOM) or are still waiting for a re-read do not send
+ * the request a second time. Probe on the REAL page (the dialog owner), the write is held by the test, the re-read is a gate.
  *
- * - «New version» (група «скидання після успіху») — вікно 2: `await invalidateQueries(versionsOf)`,
- *   `if (create.isPending) return`; вікно 3: номер версії скинуто → `disabled`. ЗАКРИТО, один `POST …/versions`.
- * - «Publish» (та сама група) — вікно 2: `if (publish.isPending) return`; вікно 3: причину й дату скинуто →
- *   `disabled` (ціль `publishing?.versionId ?? 0` уже не досяжна). ЗАКРИТО, один `POST …/versions/10/publish`.
+ * - «New version» (the «reset after success» group) — window 2: `await invalidateQueries(versionsOf)`,
+ *   `if (create.isPending) return`; window 3: the version number was reset → `disabled`. CLOSED, one `POST …/versions`.
+ * - «Publish» (the same group) — window 2: `if (publish.isPending) return`; window 3: the reason and date were reset →
+ *   `disabled` (target `publishing?.versionId ?? 0` is no longer reachable). CLOSED, one `POST …/versions/10/publish`.
  *
- * F13 (база 0c1ec8ad9): «New version» і «Publish», закриті БЕЗ запису, були ВІДКРИТІ — діалоги змонтовані завжди,
- * «Cancel» поля не скидає, кнопка закритого `Modal` слала `POST …/versions` / `POST …/publish`. Захист в обробниках
- * (`!creating ||`, `publishing === null ||`); без нього — червоний відповідний тест «закрито без запису».
+ * F13 (base 0c1ec8ad9): «New version» and «Publish», closed WITHOUT a write, were OPEN — the dialogs are always mounted,
+ * «Cancel» does not reset the fields, the closed `Modal`'s button sent `POST …/versions` / `POST …/publish`. Guard in the handlers
+ * (`!creating ||`, `publishing === null ||`); without it the corresponding «closed without write» test is red.
  */
 
 vi.mock('@/features/methodologies/MethodologyContentPanels', () => ({
@@ -71,9 +71,9 @@ function show(): void {
 const dialogOpen = (name: string) => (): boolean => screen.queryByRole('dialog', { name }) !== null;
 
 /*
- * ⛔ Правило 386 / F13: зонд плавав під навантаженням. Причина — холодні ліниві чанки сторінки (поле дати діалогу
- * «Publish», панелі публікацій і трасування): перше `import()` під навантаженням
- * з'їдало бюджет `findBy` і межу тесту. Прогрів — до тестів; сторінка далі бере їх тим самим `lazy()`.
+ * ⛔ Rule 386 / F13: the probe was flaky under load. The cause — cold lazy chunks of the page (the dialog date field
+ * «Publish», the publications and trace panels): the first `import()` under load
+ * ate the `findBy` budget and the test limit. Warm-up — before the tests; the page then takes them through the same `lazy()`.
  */
 beforeAll(async () => {
   await Promise.all([
@@ -87,15 +87,15 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-// ⚠ Бюджет 30 с (як `AppLayout.navbarCollapse`): три вікна зонда з паузою 300 мс перед вікном 3 на сторінці з
-// кількома лінивими панелями. Під повним vitest паралельно зі збіркою .NET «Remove formula» перевищив 15 с (F13).
-// ✎ B145: межа 30 → 90 с. Очікування — рендер діалогів у jsdom (CPU), без фіксованих пауз: вікна відкриваються
-// керованими воротами (holdWrites/gateReads). Окремо «Remove formula» 3.0–3.5 с; у повному прогоні Windows під
-// навантаженням >30 с (18.11). 90 с ≈ 26× окремого заміру.
+// ⚠ Budget 30 s (as `AppLayout.navbarCollapse`): three probe windows with a 300 ms pause before window 3 on a page with
+// several lazy panels. Under a full vitest in parallel with a .NET build «Remove formula» exceeded 15 s (F13).
+// ✎ B145: limit 30 → 90 s. The wait is dialog rendering in jsdom (CPU), without fixed pauses: windows are opened by
+// controlled gates (holdWrites/gateReads). Separately «Remove formula» takes 3.0–3.5 s; in a full Windows run under
+// load >30 s (18.11). 90 s ≈ 26× the isolated measurement.
 describe('B149: MethodologyVersionsPage — один запит на відкриття діалогу', { timeout: 90_000 }, () => {
   it('«New version»: один POST …/versions у всіх трьох вікнах', async () => {
-    // ⚠ Відповідь — версія з рушієм `Formulas`: версія-скрипт веде на інший екран (редактор скрипта), і діалог зникав би з
-    // дерева разом зі сторінкою — зонд «закрито, кнопка ще в DOM» цього не пережив би.
+    // ⚠ The response is a version with the `Formulas` engine: a script version leads to another screen (the script editor), and the dialog would vanish from
+    // the tree together with the page — the «closed, button still in DOM» probe would not survive that.
     const server = holdWrites({
       read,
       write: () => ({ body: { ...Version, id: 11, versionNumber: '2.0', engine: 'Formulas' } }),
@@ -173,7 +173,7 @@ describe('B149: MethodologyVersionsPage — один запит на відкр�
 
     fireEvent.keyDown(dialog, { key: 'Escape' });
 
-    // ✎ G1 (тестер 06.12): Esc із введеним питає «Discard unsaved changes?» — тут відповідь «Discard».
+    // ✎ G1 (tester 06.12): Esc with input asks «Discard unsaved changes?» — here the answer is «Discard».
 
     discardIfAsked();
     await waitFor(() => {
@@ -202,7 +202,7 @@ describe('B149: MethodologyVersionsPage — один запит на відкр�
 
     fireEvent.keyDown(dialog, { key: 'Escape' });
 
-    // ✎ G1 (тестер 06.12): Esc із введеним питає «Discard unsaved changes?» — тут відповідь «Discard».
+    // ✎ G1 (tester 06.12): Esc with input asks «Discard unsaved changes?» — here the answer is «Discard».
 
     discardIfAsked();
     await waitFor(() => {
@@ -215,7 +215,7 @@ describe('B149: MethodologyVersionsPage — один запит на відкр�
   });
 });
 
-/** Оболонка діалогу (`dialogGuard.tsx`): після Esc із введеним — питання; «Discard» закриває вікно. */
+/** Dialog shell (`dialogGuard.tsx`): after Esc with input — a question; «Discard» closes the window. */
 function discardIfAsked(): void {
   const discard = screen.queryByTestId('dialog-discard-confirm');
   if (discard !== null) fireEvent.click(discard);

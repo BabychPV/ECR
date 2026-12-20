@@ -15,19 +15,19 @@ export interface ScriptOutlinePanelProps {
   readonly outline: ScriptOutlineDto | null;
 }
 
-/** «Що читає / що пише»: входи, виходи (з позначкою «немає колонки»), таблиці, імпорти. */
+/** "What it reads / what it writes": inputs, outputs (marked "no column"), tables, imports. */
 export function ScriptOutlinePanel({
   methodologyId,
   versionId,
   outline,
 }: ScriptOutlinePanelProps): JSX.Element {
-  // ⚠ Ключ покриття версії «виходи → колонки» (`scriptKeys.coverage`): збереження скрипта його інвалідує.
+  // ⚠ Version coverage key "outputs → columns" (`scriptKeys.coverage`): saving the script invalidates it.
   const coverage = useQuery({
     queryKey: scriptKeys.coverage(methodologyId, versionId),
     queryFn: () => methodologyCoverage(methodologyId, versionId),
   });
 
-  // Назви входів — з переліку «Read by the script» (код лишається дрібно); колонки без назви — лише код.
+  // Input names come from the "Read by the script" list (the code stays small); columns without a name show only the code.
   const inputNames = useInputColumnNames(methodologyId, versionId);
 
   const missing = useMemo(

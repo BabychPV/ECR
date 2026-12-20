@@ -3,11 +3,11 @@ import { Badge, Group, Stack, Text, UnstyledButton } from '@mantine/core';
 import { useSectionCollapsed } from './myTasksCollapse';
 
 /**
- * ✎ UAT my-tasks-collapse: блок шухляди «My tasks», що згортається.
+ * ✎ UAT my-tasks-collapse: a collapsible block of the "My tasks" drawer.
  *
- * Заголовок — справжня кнопка (`aria-expanded`, `aria-controls`): Enter і Space працюють нативно, фокус лишається на
- * ній. Тіло не демонтується, а ховається (`hidden`) — стан рядків (розгорнута причина, група місяців) не губиться.
- * Назва регіону — лише текст заголовка (`aria-labelledby` на ньому, без лічильника).
+ * The header is a real button (`aria-expanded`, `aria-controls`): Enter and Space work natively, focus stays on
+ * it. The body is not unmounted but hidden (`hidden`) — row state (an expanded reason, a month group) is not lost.
+ * The region name is just the header text (`aria-labelledby` on it, without the counter).
  */
 export function MyTasksSection({
   id,
@@ -15,10 +15,10 @@ export function MyTasksSection({
   count,
   children,
 }: {
-  /** Ідентифікатор блоку: `data-testid`, основа id заголовка й тіла, ключ сховища. */
+  /** Block identifier: `data-testid`, the base of the header and body ids, the storage key. */
   readonly id: string;
   readonly title: string;
-  /** Видиме число елементів («50+», коли є ще сторінки). */
+  /** Visible item count ("50+" when there are more pages). */
   readonly count: number | string;
   readonly children: ReactNode;
 }): JSX.Element {

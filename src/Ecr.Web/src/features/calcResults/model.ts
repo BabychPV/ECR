@@ -10,15 +10,15 @@ import type {
 } from './api';
 
 /**
- * Модель екрана «Calculation results» (CALC-RESULTS.md): плаский перелік рядків для віртуалізованої сітки — смуги
- * «аркуш → таблиця → обладнання · методологія», рядки виходів і рядок «ще» таблиці, сторінки якої завантажено не всі.
- * Без React і без i18n: тестується чистими функціями.
+ * Model of the "Calculation results" screen (CALC-RESULTS.md): a flat row list for the virtualized grid — bands
+ * "sheet → table → equipment · methodology", output rows and the table's "more" row when not all its pages are loaded.
+ * No React and no i18n: tested with pure functions.
  *
- * ⚠ Таблиці приходять зі зведення (лічильники), їхні рядки — сторінками лише для розгорнутих таблиць; фільтри застосовує
- * сервер (одне правило для зведення, сторінок і експорту).
+ * ⚠ Tables come from the summary (counters), their rows — as pages, only for expanded tables; filters are applied by
+ * the server (one rule for the summary, pages and export).
  */
 
-/** Вихід сторінки з розв'язаними посиланнями на довідники СВОЄЇ сторінки. */
+/** An output with resolved references to the lookups of ITS OWN page. */
 export interface ResultRow {
   readonly id: string;
   readonly table: CalculationYearTable;
@@ -34,7 +34,7 @@ export interface ResultRow {
   readonly monthsIncluded: number;
 }
 
-/** Рядок плаского переліку. */
+/** A flat list row. */
 export type GridItem =
   | { readonly kind: 'sheet'; readonly key: string; readonly table: CalculationYearTable }
   | { readonly kind: 'table'; readonly key: string; readonly table: CalculationYearTable }
@@ -46,7 +46,7 @@ function at<T>(list: readonly T[], index: number | null | undefined): T | null {
   return index === null || index === undefined ? null : (list[index] ?? null);
 }
 
-/** Рядки сторінки з розв'язаними індексами. */
+/** Page rows with resolved indexes. */
 export function resolvePage(table: CalculationYearTable, page: CalculationYearRows): ResultRow[] {
   return page.rows.flatMap((row) => {
     const equipment = page.equipment[row.equipment];
@@ -71,9 +71,9 @@ export function resolvePage(table: CalculationYearTable, page: CalculationYearRo
 }
 
 /**
- * Курсори сторінок таблиці підряд від початку: перша — `null`, кожна наступна — `nextCursor` попередньої. Сторінка
- * `i` запитується, лише коли сторінку `i − 1` прочитано і вона не остання (курсор знає лише сервер; зсуву немає —
- * він пропускав би рядки на змінному наборі). `want` — скільки сторінок хоче екран, `loaded(i)` — прочитана сторінка.
+ * Table page cursors consecutively from the start: the first is `null`, each next is the previous `nextCursor`. Page
+ * `i` is requested only when page `i − 1` has been read and is not the last (only the server knows the cursor; there is no offset —
+ * it would skip rows on a changing set). `want` — how many pages the screen wants, `loaded(i)` — the page that has been read.
  */
 export function pageCursors(
   want: number,
@@ -90,25 +90,25 @@ export function pageCursors(
   return cursors;
 }
 
-/** Ключ смуги аркуша. */
+/** Sheet band key. */
 export function sheetKey(table: CalculationYearTable): string {
   return `s${String(table.sheetDefId)}~${String(table.sheetCopyId ?? '')}`;
 }
 
-/** Ключ смуги «обладнання · методологія» (у межах таблиці). */
+/** Key of the "equipment · methodology" band (within a table). */
 export function groupKey(row: ResultRow): string {
   return `${row.table.key}/e${row.equipment.rowKey ?? ''}:${row.methodology === null ? 'f' : String(row.methodology.methodologyId)}`;
 }
 
-/** Що вже завантажено для таблиці: рядки підряд від початку і скільки їх усього (з фільтрами). */
+/** What is already loaded for a table: rows consecutively from the start and how many there are in total (with filters). */
 export interface LoadedTable {
   readonly rows: readonly ResultRow[];
   readonly total: number;
 }
 
 /**
- * Плаский перелік: аркуш → таблиця (згорнута, доки її не розгорнули) → обладнання · методологія → виходи → «ще».
- * `collapsed` — згорнуті аркуші й групи обладнання; `open` — розгорнуті таблиці (лише їхні рядки читаються).
+ * Flat list: sheet → table (collapsed until expanded) → equipment · methodology → outputs → "more".
+ * `collapsed` — collapsed sheets and equipment groups; `open` — expanded tables (only their rows are read).
  */
 export function gridItems(
   tables: readonly CalculationYearTable[],
@@ -148,7 +148,7 @@ export function gridItems(
   return items;
 }
 
-/** Лічильники місяців для підвалу. */
+/** Month counters for the footer. */
 export function runCounts(months: readonly CalculationYearMonth[]): { current: number; outOfDate: number; none: number } {
   const states = months.map((m) => m.runState);
   return {
@@ -158,7 +158,7 @@ export function runCounts(months: readonly CalculationYearMonth[]): { current: n
   };
 }
 
-/** Місяць за замовчуванням для «місяця результатів» річної розкладки: останній із прогоном, інакше січень. */
+/** Default for the annual layout's "result month": the latest with a run, otherwise January. */
 export function latestRunMonth(months: readonly CalculationYearMonth[]): number {
   let found = 1;
   for (const month of months) {
@@ -168,8 +168,8 @@ export function latestRunMonth(months: readonly CalculationYearMonth[]): number 
 }
 
 /**
- * Адреса документа на аркуші/таблиці/місяці виходу (кнопка «Open source cell» і заголовок місяця). Параметри —
- * ті, що читає `DocumentPage` (`periodKey`, `sheet` = код аркуша або `код~копія`, `table` = код таблиці).
+ * URL of the document at the output's sheet/table/month (the "Open source cell" button and the month header). Parameters —
+ * those read by `DocumentPage` (`periodKey`, `sheet` = sheet code or `code~copy`, `table` = table code).
  */
 export function documentHref(documentId: number, periodKey: number, row?: ResultRow | undefined): string {
   const params = new URLSearchParams({ periodKey: String(periodKey) });

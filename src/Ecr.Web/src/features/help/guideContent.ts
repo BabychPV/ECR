@@ -2,16 +2,16 @@ import { isAdminAudience } from './markdown';
 import type { HelpLanguage } from './helpLanguage';
 
 /**
- * Вміст довідки користувача — `docs/user/guide/{ru,en,kz}/*.md` і знімки `img/**\/*.webp`.
+ * User help content — `docs/user/guide/{ru,en,kz}/*.md` and the screenshots `img/**\/*.webp`.
  *
- * ⚠ Береться прямо з `docs/` при збірці (`import.meta.glob`), а не копією в
- * `public/`: одне джерело правди, яке супроводжують за `docs/user/guide/README.md`.
- * Кожен розділ — окремий лінивий чанк (текст `?raw`), знімки — файли в
- * `dist/assets` з хешем у назві; `tools/build-msi.ps1` кладе `dist` у `wwwroot`,
- * тож довідка потрапляє в інсталяцію без окремого кроку.
+ * ⚠ Taken straight from `docs/` at build time (`import.meta.glob`), not as a copy in
+ * `public/`: one source of truth, maintained per `docs/user/guide/README.md`.
+ * Each section is a separate lazy chunk (`?raw` text), screenshots — files in
+ * `dist/assets` with a hash in the name; `tools/build-msi.ps1` puts `dist` into `wwwroot`,
+ * so the help gets into the installation without a separate step.
  *
- * ⛔ Знімки НЕ eager-рядками base64: 294 файли (~19 МБ) роздули б чанк сторінки.
- * `?url` дає лише адресу; сам файл браузер бере, коли розділ показує знімок.
+ * ⛔ Screenshots are NOT eager base64 strings: 294 files (~19 MB) would bloat the page chunk.
+ * `?url` gives only the address; the browser fetches the file itself when a section shows the screenshot.
  */
 const sources = import.meta.glob<string>('../../../../../docs/user/guide/*/*.md', {
   query: '?raw',
@@ -33,7 +33,7 @@ function keyOf(path: string): { lang: string; rest: string } | undefined {
   return slash < 0 ? undefined : { lang: rest.slice(0, slash), rest: rest.slice(slash + 1) };
 }
 
-/** Розділи мови в порядку імен файлів (`index` першим, далі `01…09`, `a01…a08`). */
+/** Sections of a language in file-name order (`index` first, then `01…09`, `a01…a08`). */
 export function helpSectionIds(lang: HelpLanguage): string[] {
   return Object.keys(sources)
     .map(keyOf)
@@ -48,7 +48,7 @@ export interface HelpSection {
   adminOnly: boolean;
 }
 
-/** Усі розділи мови (кожен — свій лінивий чанк, вантажаться паралельно). */
+/** All sections of a language (each its own lazy chunk, loaded in parallel). */
 export async function loadHelpSections(lang: HelpLanguage): Promise<HelpSection[]> {
   const ids = helpSectionIds(lang);
   return Promise.all(
@@ -60,7 +60,7 @@ export async function loadHelpSections(lang: HelpLanguage): Promise<HelpSection[
   );
 }
 
-/** Адреса знімка за відносним шляхом із Markdown (`img/user/document.webp`). */
+/** A screenshot URL by the relative path from Markdown (`img/user/document.webp`). */
 export function helpImageUrl(lang: HelpLanguage, src: string): string | undefined {
   return images[`${Prefix}${lang}/${src.replace(/^\.\//u, '')}`];
 }

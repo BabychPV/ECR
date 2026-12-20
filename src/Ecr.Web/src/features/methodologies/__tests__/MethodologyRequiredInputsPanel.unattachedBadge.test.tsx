@@ -7,18 +7,18 @@ import { loadCatalog } from '@/shared/i18n';
 import { testTheme } from '@/test/render';
 
 /**
- * UI-аудит, lane 5 (`Q-337`): коли прив'язку (`CalculationBinding`)
- * деактивують, панель Required Input Columns і далі показувала
- * `Column: X, Severity: Block` БЕЗ жодного попередження, що ця колонка
- * більше не має активної прив'язки для цієї методології — вимога
- * лишалась «завислою» конфігурацією, що й далі блокувала б збереження
- * даних для колонки, яку методологія вже не пише.
+ * UI audit, lane 5 (`Q-337`): when a binding (`CalculationBinding`)
+ * is deactivated, the Required Input Columns panel still showed
+ * `Column: X, Severity: Block` WITHOUT any warning that this column
+ * no longer has an active binding for this methodology: the requirement
+ * stayed a "hanging" configuration that would keep blocking the saving of
+ * data for a column the methodology no longer writes.
  *
- * ⛔ Мутаційний доказ: сервер тепер повертає `hasActiveBinding` для кожної
- * вимоги (`ListMethodologyRequiredInputsHandler`), і панель показує бейдж
- * «unattached» лише коли це `false`. Без обчислення бейджа за цим полем
- * (напр. якщо хтось поверне його на статичне `false` чи `true`) один з двох
- * тестів нижче впаде.
+ * ⛔ Mutation proof: the server now returns `hasActiveBinding` for each
+ * requirement (`ListMethodologyRequiredInputsHandler`), and the panel shows the
+ * "unattached" badge only when it is `false`. Without computing the badge from this field
+ * (e.g. if someone puts it back to a static `false` or `true`) one of the two
+ * tests below will fail.
  */
 const Strings: Record<string, string> = {
   'methodologies.requiredInputs': 'Required input columns',
@@ -113,12 +113,12 @@ describe('MethodologyRequiredInputsPanel: позначка "завислої" в
   });
 
   /**
-   * Пояснення бейджа було в Mantine `Tooltip` — лише під мишею. Бейдж не
-   * фокусований, тож з клавіатури пояснення не було видно НІКОЛИ, а читач не
-   * отримував опису.
+   * The badge explanation was in a Mantine `Tooltip`, only under the mouse. The badge is not
+   * focusable, so from the keyboard the explanation was NEVER visible, and the reader
+   * got no description.
    *
-   * ⛔ Мутаційний доказ: повернути `Tooltip` у `MethodologyContentPanels.tsx`
-   * — тест червоний (Tab не доходить до бейджа, немає опису, фокус не дає
+   * ⛔ Mutation proof: put `Tooltip` back in `MethodologyContentPanels.tsx`
+   * and the test is red (Tab does not reach the badge, there is no description, focus does not give
    * `role="tooltip"`).
    */
   it('підказка бейджа "unattached" доступна з фокуса: Tab, опис, role="tooltip"', async () => {
@@ -133,7 +133,7 @@ describe('MethodologyRequiredInputsPanel: позначка "завислої" в
     expect(badge).not.toBeNull();
     expect(screen.getAllByRole('generic', { description: hint })).toContain(badge);
 
-    // З клавіатури: Tab доводить до бейджа, а не лише програмний `focus()`.
+    // From the keyboard: Tab leads to the badge, not just a programmatic `focus()`.
     const user = userEvent.setup();
     for (let step = 0; step < 20 && document.activeElement !== badge; step += 1) {
       await user.tab();

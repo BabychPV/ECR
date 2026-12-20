@@ -9,16 +9,16 @@ import type { SaveState, TypeEditorApi } from './editorContext';
 import { typeEditorKeys } from './typeEditorKeys';
 
 /*
- * Робоча копія типу + збереження (Permits, PM-08b).
+ * Type working copy + saving (Permits, PM-08b).
  *
- * Стратегія: явне відкладене збереження — через `AutosaveDelayMs` після останньої правки. Копія, яка
- * не проходить клієнтські перевірки (`validateDraft`, ті самі `messageKey`, що й `422` сервера), НЕ
- * відправляється: інакше кожна проміжна правка (нова таблиця ще без ключа, список без значень) давала
- * б червону відмову. Такі правки лишаються в копії, шапка каже «N unsaved changes», а смуга над
- * структурою — що саме виправити.
+ * Strategy: explicit deferred saving — `AutosaveDelayMs` after the last edit. A copy that
+ * does not pass the client checks (`validateDraft`, the same `messageKey` as the server's `422`) is NOT
+ * sent: otherwise every intermediate edit (a new table still without a key, a list without values) would give
+ * a red refusal. Such edits stay in the copy, the header says "N unsaved changes", and the strip above the
+ * structure says what exactly to fix.
  *
- * Паралельне редагування: `PUT` несе `rowVersion`; `409 ECR-PRM-4093` — інша людина змінила чи
- * опублікувала тип. Копію не затираємо мовчки: стан `conflict`, і лише явне «Reload» відкидає її.
+ * Concurrent editing: `PUT` carries `rowVersion`; `409 ECR-PRM-4093` — another person changed or
+ * published the type. We do not silently overwrite the copy: state `conflict`, and only an explicit "Reload" discards it.
  */
 
 export const AutosaveDelayMs = 1500;
@@ -33,13 +33,13 @@ interface Core {
 
 export interface TypeEditorHook {
   readonly query: UseQueryResult<PermitType>;
-  /** `null`, доки тип не завантажено. */
+  /** `null` until the type is loaded. */
   readonly api: TypeEditorApi | null;
-  /** Чого бракує копії, щоб її прийняв сервер. */
+  /** What the copy lacks for the server to accept it. */
   readonly problems: readonly DraftProblem[];
-  /** Остання помилка збереження, що не є конфліктом; `null` — немає. */
+  /** Last save error that is not a conflict; `null` — none. */
   readonly saveError: unknown;
-  /** Повторити збереження після помилки. */
+  /** Retry saving after an error. */
   retry(): void;
 }
 
@@ -59,7 +59,7 @@ export function useTypeEditor(code: string): TypeEditorHook {
   const query = useQuery({
     queryKey: key,
     queryFn: () => getPermitType(code),
-    // Перечитування у фоні затерло б правки, що ще не доїхали на сервер.
+    // A background re-read would overwrite edits that have not yet reached the server.
     staleTime: Infinity,
     refetchOnWindowFocus: false,
     retry: false,
@@ -125,7 +125,7 @@ export function useTypeEditor(code: string): TypeEditorHook {
         if (live !== null) {
           live.base = saved;
           live.rowVersion = result.rowVersion;
-          // Правки, зроблені під час запиту, не губимо: копією лишається нова, основою — збережена.
+          // Edits made during the request are not lost: the copy stays the new one, the base — the saved one.
           if (live.draft === sent) live.draft = saved;
           setDraft(live.draft);
           setBase(saved);
@@ -159,7 +159,7 @@ export function useTypeEditor(code: string): TypeEditorHook {
       timer.current = null;
       void runSave().then((ok) => {
         const live = core.current;
-        // Правки, що з'явилися під час запиту, чекають свого збереження.
+        // Edits that appeared during the request wait for their own save.
         if (ok && live !== null && !sameDraft(live.draft, live.base)) schedule();
       });
     }, AutosaveDelayMs);
@@ -177,7 +177,7 @@ export function useTypeEditor(code: string): TypeEditorHook {
       setDraft(next);
       failed.current = false;
       if (sameDraft(next, live.base)) {
-        // Вернули як було: зберігати нічого.
+        // Returned to how it was: nothing to save.
         clearTimer();
         setSave({ kind: 'idle' });
         return;

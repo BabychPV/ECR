@@ -22,7 +22,7 @@ import { createRowWindowMap, updateRowWindowMap, type RowWindowMap, type RowWind
 import type { MapColumn } from './sourceEventMapForm';
 import { fetchDynamicTables, fetchTableColumns, fetchUnits, SourceEventsKeys } from './sourceEventsData';
 
-/** Назва способу згортки — літералами, щоб сторож каталогу бачив кожен ключ. */
+/** Name of the folding method as literals, so the catalog guard sees every key. */
 export function summaryLabel(summary: RowWindowSummary): string {
   switch (summary) {
     case 'Total':
@@ -38,7 +38,7 @@ export function summaryLabel(summary: RowWindowSummary): string {
   }
 }
 
-/** Текст проблеми форми — літералами, щоб сторож каталогу бачив кожен ключ. */
+/** Form problem text as literals, so the catalog guard sees every key. */
 export function problemLabel(problem: RowWindowProblem): string {
   switch (problem) {
     case 'documentRequired':
@@ -76,13 +76,13 @@ const toId = (value: string | null): number | null => (value === null ? null : N
 const fromId = (value: number | null): string | null => (value === null ? null : String(value));
 
 /**
- * Форма прив'язки вікна рядка (HSE301 A1, FEATURE-HSE301-VIEW §4.4): динамічна таблиця документа, колонки цілі
- * (`Decimal`), початку й кінця вікна (`Date`) та необов'язковий селектор, згортка, одиниця, пороги підтягування й
- * перелік джерел «значення селектора → атрибут».
+ * Row-window binding form (HSE301 A1, FEATURE-HSE301-VIEW §4.4): a dynamic document table, target
+ * columns (`Decimal`), window start and end (`Date`) and an optional selector, folding, unit, pull thresholds and
+ * a list of sources "selector value → attribute".
  *
- * ⚠ Документ потрібен лише щоб прочитати колонки таблиці (прив'язка належить шаблону, а не документу), тому його
- * обирають і при зміні. Таблицю й колонку-ціль у наявній прив'язці змінити не можна (`PUT` їх не приймає) —
- * поля вимкнені.
+ * ⚠ The document is needed only to read the table columns (the binding belongs to the template, not the document), so it is
+ * chosen and also on change. The table and target column of an existing binding cannot be changed (`PUT` does not accept them):
+ * the fields are disabled.
  */
 export function RowWindowMapModal({
   map,
@@ -91,9 +91,9 @@ export function RowWindowMapModal({
   documents,
   onClose,
 }: {
-  /** `null` — нова прив'язка. */
+  /** `null` means a new binding. */
   readonly map: RowWindowMap | null;
-  /** Сутності цього з'єднання: з них обираються джерела. */
+  /** Entities of this connection: sources are chosen from them. */
   readonly entities: readonly SourceEntityStatus[];
   readonly defaultEntityId: number;
   readonly documents: readonly DocumentSummary[];
@@ -130,7 +130,7 @@ export function RowWindowMapModal({
   const problems = validateForm(state, columnList);
 
   const save = useMutation({
-    // ⚠ Відмову показує `ErrorAlert` у рендері — без `handled` сітка додала б тост (L9-01).
+    // ⚠ The refusal is shown by `ErrorAlert` in the render: without `handled` the grid would add a toast (L9-01).
     meta: { handled: true },
     mutationFn: () => (map === null ? createRowWindowMap(toCreateRequest(state)) : updateRowWindowMap(map.id, toUpdateRequest(state, map))),
     onSuccess: () => {

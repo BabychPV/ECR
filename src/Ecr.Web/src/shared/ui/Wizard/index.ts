@@ -1,10 +1,10 @@
 /**
- * Точка входу набору `Wizard` (директива №15 §2, шар 3).
+ * Entry point of the `Wizard` set (directive No. 15 §2, layer 3).
  *
- * ⚠ Тека, а не один файл: майстер ще обросте кроками загального призначення
- * (вибір файлу для імпорту, вибір періоду), і кожен такий крок — новий файл
- * ПОРУЧ, а не ще сотня рядків у `Wizard.tsx` (CLAUDE.md §2: «нова
- * функціональність — у нових файлах, не в наявних великих»).
+ * ⚠ A folder, not a single file: the wizard will grow general-purpose steps
+ * (file choice for import, period choice), and each such step is a new file
+ * NEXT TO it, not another hundred lines in `Wizard.tsx` (CLAUDE.md §2: "new
+ * functionality goes in new files, not in existing large ones").
  */
 export {
   Wizard,

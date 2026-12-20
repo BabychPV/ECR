@@ -5,13 +5,13 @@ import { columnTotals } from '@/features/grid/gridTotals';
 import { effectiveDefault } from '@/features/grid/rowDefaults';
 
 /**
- * ✎ B175: дефолти комірок РЯДКА шаблону (`RowDto.defaults`) на клієнті — у тих самих трьох місцях, що дефолт
- * колонки: показ (`gridRows` через `effectiveDefault`), підсумок (`gridTotals`) і «клік повз редактор не пише
- * показаний default» (`edits.captureEdit`). Пріоритет — як на сервері: записане > рядок > колонка; `''` рядка
- * прибирає дефолт колонки.
+ * ✎ B175: defaults of a template ROW's cells (`RowDto.defaults`) on the client — in the same three places as the column
+ * default: display (`gridRows` via `effectiveDefault`), totals (`gridTotals`) and "a click past the editor does not write
+ * the displayed default" (`edits.captureEdit`). Priority is as on the server: stored > row > column; a row's `''`
+ * removes the column default.
  *
- * Мутація: `effectiveDefault` повертає лише `column.defaultValue` (клієнт ігнорує `row.defaults`) — червоніють усі
- * три блоки.
+ * Mutation: `effectiveDefault` returns only `column.defaultValue` (the client ignores `row.defaults`) — all
+ * three blocks go red.
  */
 function column(overrides: Partial<ColumnDto> = {}): ColumnDto {
   return {
@@ -64,7 +64,7 @@ describe('B175: дефолт рядка', () => {
       slice([row('r1', {}, { C1: '7' }), row('r2', {}, { C1: '' }), row('r3', {}), row('r4', { C1: '1' }, { C1: '7' })]),
     );
 
-    // r1 = 7 (рядок), r2 — порожньо (прибрано), r3 = 5 (колонка), r4 = 1 (записане перемагає).
+    // r1 = 7 (row), r2 — empty (removed), r3 = 5 (column), r4 = 1 (stored wins).
     expect(totals.get('C1')).toEqual({ sum: '13', count: 3 });
   });
 
@@ -73,7 +73,7 @@ describe('B175: дефолт рядка', () => {
 
     expect(captureEdit(data, { columnCode: 'C1', rowKey: 'R1', raw: '7', untouched: true })).toBeNull();
 
-    // `5` — дефолт колонки, якого в цьому рядку не видно: це вже введення, не відлуння.
+    // `5` is the column default, which is not visible in this row: this is already input, not an echo.
     expect(captureEdit(data, { columnCode: 'C1', rowKey: 'R1', raw: '5', untouched: true })?.pending.value).toBe('5');
   });
 });

@@ -7,11 +7,11 @@ import { ConfirmModal } from '../ConfirmModal';
 import { ReasonModal } from '../ReasonModal';
 
 /**
- * P3-F2: фокус після закриття модалки повертає ЛИШЕ `useRestoreFocus`; власний `returnFocus` Mantine вимкнено
- * (`returnFocus={false}`), бо він пізніше фокусував би кнопку меню, що вже зникла / ще згасає (гонка).
+ * P3-F2: focus after closing a modal is returned ONLY by `useRestoreFocus`; Mantine's own `returnFocus` is disabled
+ * (`returnFocus={false}`), because it would later focus the menu button that has already disappeared / is still fading (a race).
  *
- * Мутаційний доказ (вручну, відновлено): прибрати `returnFocus={false}` з `ConfirmModal` або `ReasonModal` - відповідний тест
- * червоний (кнопку-виклик фокусують двічі: хук і Mantine).
+ * Mutation proof (manual, restored): remove `returnFocus={false}` from `ConfirmModal` or `ReasonModal` - the corresponding test
+ * is red (the invoking button is focused twice: the hook and Mantine).
  */
 function Host({ kind }: { readonly kind: 'confirm' | 'reason' }): JSX.Element {
   const [open, setOpen] = useState(false);
@@ -63,7 +63,7 @@ describe('модалки: фокус після закриття поверта�
       fireEvent.keyDown(dialog, { key: 'Escape' });
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
       await waitFor(() => expect(document.activeElement).toBe(trigger));
-      // Дати Mantine час на власне повернення (воно іде після завершення переходу).
+      // Give Mantine time for its own return (it runs after the transition finishes).
       await new Promise((resolve) => setTimeout(resolve, 300));
 
       expect(document.activeElement).toBe(trigger);

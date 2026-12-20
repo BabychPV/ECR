@@ -5,15 +5,15 @@ import { CreateMappingModal } from '@/features/mapping/CreateMappingModal';
 import { holdWrites, renderKeepMounted, settle } from '@/test/closedDialogProbe';
 
 /**
- * B145b: діалог «Create mapping», що вже закрився, не створює мапінг удруге.
+ * B145b: the "Create mapping" dialog that has already closed does not create the mapping a second time.
  *
- * ⛔ Діра (зонд на базі d618ea1f6, справжній діалог): після відповіді сервера власник закриває діалог,
- * власний `Modal` ще ~200 мс у DOM, поля — з тими самими значеннями, кнопка активна. Другий клік
- * подвійного кліку слав другий `POST` створення з тим самим тілом — дубль мапінгу.
+ * ⛔ The hole (probe on base d618ea1f6, the real dialog): after the server's response the owner closes the dialog,
+ * its own `Modal` stays ~200 ms in the DOM, the fields have the same values, the button is active. The second click
+ * of a double click sent a second creation `POST` with the same body — a duplicate mapping.
  *
- * Захист — у самому діалозі: кнопка діє лише у відкритому діалозі й не під час запиту.
+ * The protection is in the dialog itself: the button acts only in an open dialog and not during a request.
  *
- * Мутаційний доказ: прибрати `!opened ||` у `CreateMappingModal.tsx` → червоний
+ * Mutation proof: remove `!opened ||` in `CreateMappingModal.tsx` → red
  * (`expected 2 to be 1`).
  */
 
@@ -51,7 +51,7 @@ describe('B145b: Create mapping, що закрився (ще в DOM), не ст�
       expect(submit).toHaveProperty('disabled', false);
     });
 
-    // Клік по кнопці діалогу, що закрився: вона ще в DOM і не вимкнена.
+    // A click on the button of the dialog that has closed: it is still in the DOM and not disabled.
     expect(submit.isConnected).toBe(true);
     fireEvent.click(submit);
     await settle();

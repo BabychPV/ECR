@@ -9,12 +9,12 @@ import { useSheetActions } from '../SheetActions';
 import { testTheme } from '@/test/render';
 
 /**
- * b29 (P-1202-RECALC-FULL-DOC, AC-2): «Recalculate whole document» — пункт моделі дій лише з правом
- * `Calculation.Recalculate`; шле `sheetDefId: null` (увесь документ, одна задача в порядку залежностей), а затверджені
- * аркуші, які сервер пропустив, показує переліком із посиланнями.
+ * b29 (P-1202-RECALC-FULL-DOC, AC-2): "Recalculate whole document" — an action model item only with the right
+ * `Calculation.Recalculate`; sends `sheetDefId: null` (the whole document, one task in dependency order), and the approved
+ * sheets that the server skipped are shown as a list with links.
  *
- * Мутаційні докази (локально): (1) слати `sheetDefId: at.sheetDefId` — червоний «шле null»; (2) прибрати умову права —
- * червоний «без права пункту немає»; (3) не показувати `RecalcSkippedList` — червоний «перелік пропущених».
+ * Mutation proofs (local): (1) send `sheetDefId: at.sheetDefId` — red "sends null"; (2) remove the right condition —
+ * red "no item without the right"; (3) do not show `RecalcSkippedList` — red "skipped list".
  */
 const posted: unknown[] = [];
 
@@ -121,7 +121,7 @@ describe('SheetActions: Recalculate whole document', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: 'whole-document' }));
 
-    // ⚠ Перелік — нативний `<details>` (згорнутий): посилання є в документі, але поза деревом доступності до розгортання.
+    // ⚠ The list is a native `<details>` (collapsed): the links are in the document, but outside the accessibility tree until expanded.
     const links = await screen.findAllByRole('link', { name: /DOC-1 · (Land|LAND) · 202401/, hidden: true }, { timeout: 5000 });
     expect(links[0]?.getAttribute('href')).toBe('/documents/1?periodKey=202401&sheet=LAND');
   });

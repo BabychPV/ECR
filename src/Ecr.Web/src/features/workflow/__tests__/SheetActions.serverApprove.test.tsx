@@ -6,15 +6,15 @@ import { MeQueryKey } from '@/shared/session/useSession';
 import { SheetActions } from '../SheetActions';
 
 /**
- * PB2-P2-2 (D-444 пп. 2–3): «Approve»/«Reject» на ПОДАНОМУ аркуші показує відповідь сервера
- * (`GET …/approver-edit` → `canApproverEdit`, те саме правило, що й `POST …/approve`), а не грант із `/me`.
+ * PB2-P2-2 (D-444 items 2–3): "Approve"/"Reject" on a SUBMITTED sheet shows the server's answer
+ * (`GET …/approver-edit` → `canApproverEdit`, the same rule as `POST …/approve`), not the grant from `/me`.
  *
- * Дефект: учасник документа БЕЗ маршруту з правом Approve (гранта Approve у `/me` немає) не мав кнопок, хоча
- * сервер його пропускає (approve → 204); погоджувач ІНШОГО кроку маршруту (грант Approve є) бачив кнопки й
- * отримував 403. Поки відповіді немає — кнопок немає (відмова закрита); у симуляції — теж немає.
+ * Defect: a document participant WITHOUT a route with the Approve right (no Approve grant in `/me`) had no buttons, although
+ * the server lets them through (approve → 204); an approver of ANOTHER route step (the Approve grant is present) saw the buttons and
+ * got 403. While there is no answer — there are no buttons (fail closed); in simulation — there are none either.
  *
- * ⛔ Мутація (прогнано локально): у `SheetActions.tsx` замінити `approverCheck.data?.canApproverEdit === true` у
- * `mayDecide` на старе `mayWorkflow('approve')` — червоніють a) (кнопок немає) і b) (кнопки є).
+ * ⛔ Mutation (run locally): in `SheetActions.tsx` replace `approverCheck.data?.canApproverEdit === true` in
+ * `mayDecide` with the old `mayWorkflow('approve')` — a) (no buttons) and b) (buttons present) turn red.
  */
 
 const DocumentId = 1;
@@ -41,7 +41,7 @@ let approverEditAsked = 0;
 let client: QueryClient;
 
 /**
- * @param server `true`/`false` — відповідь `canApproverEdit`; `'pending'` — відповідь не приходить.
+ * @param server `true`/`false` — the `canApproverEdit` answer; `'pending'` — the answer never arrives.
  */
 function show(options: {
   grants: Record<string, string>;
@@ -54,7 +54,7 @@ function show(options: {
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
-      // ⚠ Раніше за ширші збіги: `/approver-edit` іде під шляхом документа.
+      // ⚠ Earlier than the wider matches: `/approver-edit` goes under the document path.
       if (url.includes('/approver-edit')) {
         approverEditAsked += 1;
         if (options.server === 'pending') return new Promise<Response>(() => undefined);
@@ -73,7 +73,7 @@ function show(options: {
           userName: 'participant',
         });
       }
-      // Якір: «Recall» не залежить ні від гранта, ні від симуляції — компонент відрендерився.
+      // Anchor: "Recall" depends on neither the grant nor the simulation — the component has rendered.
       if (url.includes('/recall?')) return json({ canRecall: true });
       throw new Error(`неочікуваний запит у тесті: ${url}`);
     }),
@@ -97,12 +97,12 @@ function show(options: {
   );
 }
 
-// ⚠ Каталогу немає: назви кнопок — ключі в маркерах (`⟦workflow.approve⟧`).
+// ⚠ There is no catalog: button names are keys in markers (`⟦workflow.approve⟧`).
 const ApproveButton = /workflow\.approve\W?$/i;
 const RejectButton = /workflow\.reject\W?$/i;
 const RecallButton = /workflow\.recall\W?$/i;
 
-/** Профіль доїхав, сервер спитано (і, якщо не `pending`, відповів), панель перемальована. */
+/** The profile arrived, the server was asked (and, if not `pending`, answered), the panel was repainted. */
 async function settled(expectAnswer: boolean): Promise<void> {
   expect(await screen.findByRole('button', { name: RecallButton })).toBeTruthy();
   await waitFor(() => {
@@ -110,7 +110,7 @@ async function settled(expectAnswer: boolean): Promise<void> {
     expect(approverEditAsked).toBeGreaterThan(0);
     if (expectAnswer) expect(client.getQueryState(ApproverEditKey)?.status).toBe('success');
   });
-  // Один цикл подій — щоб рендер після відповіді встиг відбутися.
+  // One event loop turn — so that the render after the answer has time to happen.
   await new Promise((resolve) => setTimeout(resolve, 50));
 }
 
@@ -153,9 +153,9 @@ describe('SheetActions: Approve/Reject на поданому аркуші — з
 });
 
 /**
- * AU-13: «Return for edits» на ПОДАНОМУ аркуші. Сервер (`CanReopenCoreAsync`, P2-4) вимагає ролі поточного кроку
- * маршруту, як для Approve (D-444 п. 2), тож видимість — та сама відповідь `approver-edit` плюс право `Document.Reopen`.
- * ⛔ Мутація (прогнано локально): повернути `mayWorkflow('approve')` замість `mayDecide` для Submitted — червоніє e).
+ * AU-13: "Return for edits" on a SUBMITTED sheet. The server (`CanReopenCoreAsync`, P2-4) requires the role of the current route
+ * step, as for Approve (D-444 item 2), so visibility is the same `approver-edit` answer plus the `Document.Reopen` right.
+ * ⛔ Mutation (run locally): restore `mayWorkflow('approve')` instead of `mayDecide` for Submitted — e) turns red.
  */
 describe('SheetActions: Return for edits on a submitted sheet follows the approval step', () => {
   const ReopenButton = /workflow\.reopen\W?$/i;

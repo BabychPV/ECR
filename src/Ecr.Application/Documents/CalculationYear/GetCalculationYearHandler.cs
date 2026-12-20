@@ -60,19 +60,19 @@ public sealed class GetCalculationYearHandler(
         var take = limit ?? CalculationYearPages.DefaultLimit;
         if (!CalculationYearPages.TryParseKey(table, out var slice) || take < 1 || take > CalculationYearPages.MaxLimit)
         {
-            throw PageInvalid(table, $"таблиця «{table}» або розмір {take} не підходять", reason: null);
+            throw PageInvalid(table, $"table '{table}' or page size {take} is not acceptable", reason: null);
         }
 
         if (!CalculationYearCursor.TryDecode(cursor, out var after))
         {
-            throw PageInvalid(table, "курсор зіпсований", "cursorInvalid");
+            throw PageInvalid(table, "cursor is malformed", "cursorInvalid");
         }
 
         var view = await builder
             .BuildAsync(profile, documentId, year, CalculationYearScope.Page(slice), ct)
             .ConfigureAwait(false);
         return CalculationYearPages.Page(view, CalculationYearPages.KeyOf(slice), filter, after, take)
-               ?? throw PageInvalid(table, "курсор видано з іншого набору рядків", "cursorStale");
+               ?? throw PageInvalid(table, "cursor was issued for a different row set", "cursorStale");
     }
 
     private static Errors.BusinessRuleException PageInvalid(string? table, string what, string? reason)
@@ -89,7 +89,7 @@ public sealed class GetCalculationYearHandler(
         }
 
         return new Errors.BusinessRuleException(
-            Ecr.Domain.Errors.ErrorCodes.RequestInvalid, $"Сторінка огляду року: {what}.", details);
+            Ecr.Domain.Errors.ErrorCodes.RequestInvalid, $"Year overview page: {what}.", details);
     }
 
     /// <summary>Рік у межах <see cref="MinYear"/>…<see cref="MaxYear"/>; інакше <c>ECR-REQ-0422</c>.</summary>

@@ -9,11 +9,11 @@ import { RegistriesPage } from '@/pages/admin/RegistriesPage';
 import { testTheme } from '@/test/render';
 
 /**
- * Рядок дій сторінки записів довідника (KIT.md): одна головна дія, не більше двох другорядних,
- * решта — в меню «More». До цього в шапці стояло дев'ять кнопок поспіль.
+ * The action row of the registry entries page (KIT.md): one main action, at most two secondary ones,
+ * the rest in the "More" menu. Before this the header had nine buttons in a row.
  *
- * Мутаційні докази: повернути «Export» у `secondary` — перший тест червоніє (три видимі кнопки
- * збирають усі в меню); прибрати `onClick` пункту «Switch master source» — п'ятий.
+ * Mutation proofs: return "Export" to `secondary` — the first test goes red (three visible buttons
+ * gather everything into the menu); remove the `onClick` of the "Switch master source" item — the fifth.
  */
 
 const Strings: Record<string, string> = {
@@ -102,7 +102,7 @@ async function show(permissions: string[]): Promise<void> {
     </MantineProvider>,
   );
 
-  // Профіль і довідник мають ПРИЇХАТИ: до них кнопок немає, і «немає кнопок» було б зеленим на будь-якому коді.
+  // The profile and the registry must ARRIVE: before them there are no buttons, and "no buttons" would be green on any code.
   await screen.findByRole('button', { name: 'New entry' });
 }
 
@@ -128,8 +128,8 @@ describe('RegistriesPage: рядок дій', () => {
     }
   });
 
-  // ✎ B-14 (P-1206-FULL-UI-PASS): заголовок відкритого довідника — його назва. Мутація (локально): `title` знову
-  // `t('registries.title')` — заголовок «Registries», тест червоний.
+  // ✎ B-14 (P-1206-FULL-UI-PASS): the heading of an open registry is its name. Mutation (local): `title` again
+  // `t('registries.title')` — the heading "Registries", the test is red.
   it('B-14: заголовок сторінки довідника — його назва', async () => {
     await show(AllRights);
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Units');

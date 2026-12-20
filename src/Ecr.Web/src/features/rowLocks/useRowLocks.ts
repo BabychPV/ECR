@@ -9,27 +9,27 @@ import { invalidateSlices } from '@/features/grid/sliceCache';
 import { showApiError } from '@/shared/ui/notify';
 
 /**
- * ✎ B139: блокування рядків документа за період — ОДИН запит на документ і період (той самий ключ у кожної сітки
- * аркуша, TanStack зводить їх в один).
+ * ✎ B139: document row locks for a period — ONE request per document and period (the same key in every grid
+ * of the sheet, TanStack merges them into one).
  */
 export function useRowLocks(documentId: number, periodKey: number, enabled = true): UseQueryResult<RowLockDto[]> {
   return useQuery({
     queryKey: rowLocksKey(documentId, periodKey),
     queryFn: () => getRowLocks(documentId, periodKey),
-    // Сітка поза сторінкою документа (без кодів аркуша й таблиці) блокувань не питає.
+    // A grid outside the document page (without sheet and table codes) does not ask for locks.
     enabled,
-    // ⛔ Блокування — другорядні дані сторінки: відповідь не тієї форми (проксі, старий сервер) не має валити
-    // сітку документа (`….filter is not a function` у рендері = помилка всього маршруту). Не масив — «блокувань
-    // немає»; правку однаково вирішує сервер (`cellPermissions`).
+    // ⛔ Locks are secondary page data: a response of the wrong shape (proxy, old server) must not crash
+    // the document grid (`….filter is not a function` in render = an error of the whole route). Not an array — «there are
+    // no locks»; the edit is decided by the server anyway (`cellPermissions`).
     select: (data: RowLockDto[]) => (Array.isArray(data) ? data : []),
-    // Блокування міняються рідко; свіжість тримає інвалідація після власних дій і перезапит при фокусі вікна.
+    // Locks change rarely; freshness is kept by invalidation after own actions and a refetch on window focus.
     staleTime: 30_000,
   });
 }
 
 /**
- * Після створення чи зняття блокування: перелік і зрізи документа за період — `cellPermissions` (причина
- * `RowLocked`) рахує сервер, тож комірки змінюють стан лише з новим зрізом.
+ * After creating or releasing a lock: the list and document slices for the period — `cellPermissions` (reason
+ * `RowLocked`) is computed by the server, so cells change state only with a new slice.
  */
 async function refreshAfterChange(
   client: ReturnType<typeof useQueryClient>,
@@ -43,8 +43,8 @@ async function refreshAfterChange(
 }
 
 /**
- * ✎ rowlock-split: оновлення після створення блокувань — для лінивого діалогу (пропом від `RowLockControl`): ключ
- * переліку (`rowLocksKey`) і зрізи лишаються тут, у модулі сітки, а діалог не імпортує її модулів (бюджет PSS-20).
+ * ✎ rowlock-split: refresh after creating locks — for the lazy dialog (a prop from `RowLockControl`): the list key
+ * (`rowLocksKey`) and slices stay here, in the grid module, and the dialog does not import its modules (PSS-20 budget).
  */
 export function useRowLocksRefresh(documentId: number, periodKey: number): () => Promise<void> {
   const client = useQueryClient();
@@ -52,7 +52,7 @@ export function useRowLocksRefresh(documentId: number, periodKey: number): () =>
   return () => refreshAfterChange(client, documentId, periodKey);
 }
 
-/** `DELETE …/row-locks/{lockId}`; відмова — `showApiError`. */
+/** `DELETE …/row-locks/{lockId}`; refusal — `showApiError`. */
 export function useReleaseRowLock(documentId: number, periodKey: number, onReleased: () => void) {
   const client = useQueryClient();
 

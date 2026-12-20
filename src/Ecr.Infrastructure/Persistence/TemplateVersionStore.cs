@@ -171,7 +171,7 @@ public sealed partial class TemplateVersionStore(EcrDbContext db, IMetadataCache
         if (!await db.Templates.AnyAsync(t => t.Id == templateId, ct).ConfigureAwait(false))
         {
             throw new NotFoundException(
-                "ECR-TMPL-0404", $"Шаблон {templateId} не знайдено.",
+                "ECR-TMPL-0404", $"Template {templateId} not found.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-TMPL-0404.template",
@@ -315,7 +315,7 @@ public sealed partial class TemplateVersionStore(EcrDbContext db, IMetadataCache
                 .ConfigureAwait(false))
         {
             throw new Application.Errors.BusinessRuleException(
-                "ECR-TMPL-0409", $"Версія {versionNumber} у цьому шаблоні вже існує.",
+                "ECR-TMPL-0409", $"Version {versionNumber} already exists in this template.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-TMPL-0409.versionNumberTaken",

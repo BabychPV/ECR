@@ -7,26 +7,26 @@ import { representedFormulaCells, type UnmatchedRows } from './useUnmatchedRows'
 import { groupRowCount, groupUnmatchedRows } from './unmatchedRowsModel';
 
 /**
- * ✎ B78 (людина 13.11: «не юзер френдлі, багато тексту»): ПРИЧИНА проблеми розрахунку — один рядок панелі замість
- * переліку комірок.
+ * ✎ B78 (human 13.11: "not user friendly, too much text"): the CAUSE of a calculation issue — one panel row instead of
+ * a list of cells.
  *
- * - `sourceDocument` — формула читає документ шаблону-джерела (сервер назвав `sourceTemplateCode`), а значення немає: дія
- *   «Відкрити HSE400» веде до документа САМЕ цього шаблону (✎ no-hardcode PR11, огляд L #1286);
- * - `formula` — інша власна помилка формули, згрупована за кодом і довідником формули (або колонкою);
- * - `blocked` — «не оновлено» через помилку, корінь якої в переліку не показано (інший період, закрите джерело);
- * - `unmatched` / `rejected` / `missingInputs` — рядки, не взяті в розрахунок (колишній банер «Some rows…»);
- * - B66: `stepError` — крок методики рядка впав (`#VALUE`, `#ARG`…); `inactive` — рядки, відсіяні фільтром активності
- *   (D-425), лише кількістю.
- * - ✎ B80 N4: `sourceNotApproved` / `sourceChanged` / `sourceOther` — місяці джерела HSE400 (`sourceIssues`): не
- *   затверджено, змінено після затвердження цього місяця, інший (невідомий клієнту) вид.
- * - ✎ hse400-direct-ref AC-4 (P-1130-HSE400-NOSRC): `sourceProjectMissing` — Land читає HSE400 напряму (`DOCVALUE`), а в
- *   його проєкті HSE400 за рік немає (`SourceProjectMissing`): даних немає,
- *   подання заблоковано.
- * - ✎ land-gas-silent-zero: `sourceEmptyMonth` — у HSE400 за місяць введено самі нулі (складу газу немає), а рядки
- *   пораховано на ньому (`SourceMonthEmpty`); подання не блокує, рядки — у `cells`.
- * - ✎ fx-source-stream-ambiguous-text: `sourceAmbiguous` — місяць джерела без складу, а формула рядка обирає таблицю
- *   джерела умовою, з якої потік однозначно не виводиться (`SourceStreamAmbiguous`): причина — у формулі/методології, не в
- *   документі-джерелі; подання не блокує, рядки — у `cells`.
+ * - `sourceDocument` — the formula reads the source template's document (the server named `sourceTemplateCode`), but there is no value:
+ *   the action "Open HSE400" leads to the document of EXACTLY this template (✎ no-hardcode PR11, review L #1286);
+ * - `formula` — another own formula error, grouped by code and the formula's reference list (or column);
+ * - `blocked` — "not updated" because of an error whose root is not shown in the list (another period, closed source);
+ * - `unmatched` / `rejected` / `missingInputs` — rows not included in the calculation (the former "Some rows…" banner);
+ * - B66: `stepError` — a row's methodology step failed (`#VALUE`, `#ARG`…); `inactive` — rows filtered out by the activity filter
+ *   (D-425), count only.
+ * - ✎ B80 N4: `sourceNotApproved` / `sourceChanged` / `sourceOther` — months of the HSE400 source (`sourceIssues`): not
+ *   approved, changed after this month was approved, another kind (unknown to the client).
+ * - ✎ hse400-direct-ref AC-4 (P-1130-HSE400-NOSRC): `sourceProjectMissing` — Land reads HSE400 directly (`DOCVALUE`), and
+ *   its project has no HSE400 for the year (`SourceProjectMissing`): there is no data,
+ *   submission is blocked.
+ * - ✎ land-gas-silent-zero: `sourceEmptyMonth` — HSE400 has only zeros entered for the month (no gas composition), and the rows
+ *   were calculated on it (`SourceMonthEmpty`); does not block submission, the rows are in `cells`.
+ * - ✎ fx-source-stream-ambiguous-text: `sourceAmbiguous` — the source month has no composition, and the row formula picks the source
+ *   table by a condition from which the stream cannot be derived unambiguously (`SourceStreamAmbiguous`): the cause is in the formula/methodology, not in
+ *   the source document; does not block submission, the rows are in `cells`.
  */
 export type IssueCauseKind =
   | 'sourceProjectMissing'
@@ -44,7 +44,7 @@ export type IssueCauseKind =
   | 'stepError'
   | 'inactive';
 
-/** Куди веде «Показати клітинки/рядки»: перша комірка причини в сітці. */
+/** Where "Show cells/rows" leads: the first cell of the cause in the grid. */
 export interface IssueTarget {
   readonly tableInstanceId: number;
   readonly rowKey: string;
@@ -52,28 +52,28 @@ export interface IssueTarget {
 }
 
 /**
- * ✎ B80 N4: документ-джерело причини `source*`. Читач не може відкрити джерело — `documentId`, `label` і
- * `sourceApprovedAt` порожні (сервер їх не віддає): ні назви, ні посилання, ні дати джерела.
+ * ✎ B80 N4: the source document of a `source*` cause. The reader cannot open the source — `documentId`, `label` and
+ * `sourceApprovedAt` are empty (the server does not return them): no name, no link, no source date.
  */
 export interface IssueSource {
   readonly documentId: number | null;
-  /** Перший (найраніший) місяць джерела `yyyyMM` — куди веде «Відкрити HSE400». */
+  /** The first (earliest) month of the source `yyyyMM` — where "Open HSE400" leads. */
   readonly periodKey: number;
-  /** «<код проєкту> · <ключ документа>». */
+  /** "<project code> · <document key>". */
   readonly label: string | null;
-  /** Дати першого місяця: коли затверджено джерело і коли — місяць споживача (UTC). */
+  /** Dates of the first month: when the source was approved and when — the consumer month (UTC). */
   readonly sourceApprovedAt: string | null;
   readonly approvedAt: string | null;
   /**
-   * ✎ F5-R (D-570): зв'язка `Any` — коли (найпізніше в групі) змінено дані місяця джерела після затвердження цього місяця;
-   * `null` — причина `ApprovedOnly` (затвердження джерела) чи не `sourceChanged`.
+   * ✎ F5-R (D-570): the `Any` link — when (latest in the group) the source month's data was changed after this month was approved;
+   * `null` — the cause is `ApprovedOnly` (source approval) or not `sourceChanged`.
    */
   readonly sourceChangedAt: string | null;
 }
 
 /**
- * ✎ D-584 (людина 28.11): комірка/рядок причини — для розгортання пункту Issues до рядків («56 rows» → перелік) і переходу
- * саме туди. `columnCode` `null` — рядок цілком.
+ * ✎ D-584 (human 28.11): a cell/row of the cause — for expanding an Issues item into rows ("56 rows" → list) and jumping
+ * right there. `columnCode` `null` — the whole row.
  */
 export interface IssueCauseCell {
   readonly tableInstanceId: number;
@@ -82,51 +82,51 @@ export interface IssueCauseCell {
   readonly columnCode: string | null;
 }
 
-/** Рядок панелі — одна причина. */
+/** A panel row — one cause. */
 export interface IssueCause {
   readonly key: string;
   readonly kind: IssueCauseKind;
   /**
-   * Бейдж: комірки (помилки формул, з не оновленими залежними), рядки (не взяті в розрахунок) або місяці (B80:
-   * різні місяці споживача з проблемою джерела).
+   * Badge: cells (formula errors, with not-updated dependents), rows (not included in the calculation) or months (B80:
+   * different consumer months with a source problem).
    */
   readonly count: number;
   /**
-   * ✎ P-1204-ISSUES-FINAL (issues-dedup-gates AC-3): скільки з `count` — НЕ оновлені ЗАЛЕЖНІ комірки (не власні помилки):
-   * `count − dependent` — власні комірки причини, їх і показує «Show N places». Немає — залежних немає.
+   * ✎ P-1204-ISSUES-FINAL (issues-dedup-gates AC-3): how many of `count` are NOT-updated DEPENDENT cells (not own errors):
+   * `count − dependent` — the cause's own cells, which "Show N places" shows. None — there are no dependents.
    */
   readonly dependent?: number;
   readonly unit: 'cells' | 'rows' | 'months';
-  /** Код помилки (`formula`) — для людської причини (`calcErrorCause`). */
+  /** Error code (`formula`) — for the human-readable cause (`calcErrorCause`). */
   readonly errorCode: string | null;
-  /** Значення входів людськими назвами (паливо: «Diesel», не «37») — без повторів, у порядку появи. */
+  /** Input values by human names (fuel: "Diesel", not "37") — without repeats, in order of appearance. */
   readonly subjects: readonly string[];
-  /** Показники — заголовки колонок з помилкою. */
+  /** Indicators — headers of the columns with an error. */
   readonly indicators: readonly string[];
-  /** Таблиці («Аркуш · Таблиця»). */
+  /** Tables ("Sheet · Table"). */
   readonly tables: readonly string[];
   readonly target: IssueTarget | null;
-  /** ✎ B80 N4: лише для `source*`. */
+  /** ✎ B80 N4: only for `source*`. */
   readonly source?: IssueSource;
-  /** ✎ D-584: комірки/рядки причини (без повторів, у порядку появи); `source*` — порожньо, крім `sourceEmptyMonth`. */
+  /** ✎ D-584: cells/rows of the cause (without repeats, in order of appearance); `source*` — empty, except `sourceEmptyMonth`. */
   readonly cells?: readonly IssueCauseCell[];
   /**
-   * ✎ no-hardcode PR11 (огляд L #1286): `sourceDocument` — код шаблону-джерела, який назвав сервер (`sourceTemplateCode`
-   * помилки); «Відкрити джерело» шукає документ САМЕ цього шаблону. Інші причини — `null`/немає.
+   * ✎ no-hardcode PR11 (review L #1286): `sourceDocument` — the source template code named by the server (`sourceTemplateCode`
+   * of the error); "Open source" looks for the document of EXACTLY this template. Other causes — `null`/absent.
    */
   readonly sourceTemplateCode?: string | null;
 }
 
 /**
- * Формула читає документ шаблону-джерела (склад газу тощо). ✎ no-hardcode-templates PR9d (людина 14.12: «надалі ми не
- * маємо мати хардкоду»): ознаку дає сервер — `sourceTemplateCode` з ребер `DOCVALUE` формули, а не пошук коду шаблону в
- * тексті формули.
+ * The formula reads a source template's document (gas composition, etc.). ✎ no-hardcode-templates PR9d (human 14.12: "going forward we
+ * must not have hardcode"): the server provides the flag — `sourceTemplateCode` from the formula's `DOCVALUE` edges, not a search for the template code in
+ * the formula text.
  */
 export function readsSourceDocument(error: { readonly sourceTemplateCode?: string | null }): boolean {
   return error.sourceTemplateCode !== null && error.sourceTemplateCode !== undefined && error.sourceTemplateCode !== '';
 }
 
-/** Перший довідник, з якого формула шукає запис (`REGFIND('КОД', …)`); `null` — немає. */
+/** The first reference list the formula looks up a record in (`REGFIND('CODE', …)`); `null` — none. */
 export function registryOf(formula: string | null | undefined): string | null {
   if (formula === null || formula === undefined) return null;
   const match = /REGFIND\(\s*'([^']+)'/i.exec(formula);
@@ -135,9 +135,9 @@ export function registryOf(formula: string | null | undefined): string | null {
 }
 
 /**
- * ✎ B78 F13 P2: колонки-довідники, з яких формула бере ПОЛЕ запису (`REGFIELD([Land_TypeFuel], 'NAME')`): лише їхні
- * значення сервер підставляє назвою запису («Diesel»). Текстові колонки-ключі пошуку (`REGFIND('…', [TypeOfStreams])`,
- * «Makat Gas - Макатский газ») — не довідникові, у перелік палива не йдуть.
+ * ✎ B78 F13 P2: reference-list columns from which the formula takes a record FIELD (`REGFIELD([Land_TypeFuel], 'NAME')`): only their
+ * values the server substitutes with the record name ("Diesel"). Text lookup-key columns (`REGFIND('…', [TypeOfStreams])`,
+ * "Makat Gas - Макатский газ") are not reference-list columns, they do not go into the fuel list.
  */
 export function lookupColumnsOf(formula: string | null | undefined): ReadonlySet<string> {
   const columns = new Set<string>();
@@ -149,7 +149,7 @@ export function lookupColumnsOf(formula: string | null | undefined): ReadonlySet
   return columns;
 }
 
-/** Значення входу — назва запису довідника (не Id, який сервер не зміг назвати). */
+/** Input value — the reference-list record name (not the Id, which the server could not name). */
 function isLookupName(value: string | null | undefined): value is string {
   return value !== null && value !== undefined && value.trim() !== '' && !/^\d+$/.test(value.trim());
 }
@@ -211,10 +211,10 @@ function freeze(cause: Building): IssueCause {
 }
 
 /**
- * Причини панелі: спершу помилки формул (блокують подання), далі рядки поза розрахунком.
+ * Panel causes: first formula errors (block submission), then rows outside the calculation.
  *
- * ⚠ Лічильник помилок — КОМІРКИ: власна помилка (1) + її не оновлені залежні (`dependentCount`); запис «не оновлено»
- * з прихованим коренем — `dependentCount` комірок. Лічильник рядків — рядки груп `groupUnmatchedRows`.
+ * ⚠ The error counter counts CELLS: own error (1) + its not-updated dependents (`dependentCount`); a "not updated" entry
+ * with a hidden root — `dependentCount` cells. The row counter counts rows of the `groupUnmatchedRows` groups.
  */
 export function buildIssueCauses(rows: UnmatchedRows, tables: readonly DocumentTableDto[]): IssueCause[] {
   const index = tableIndex(tables);
@@ -251,7 +251,7 @@ export function buildIssueCauses(rows: UnmatchedRows, tables: readonly DocumentT
       cause.count += Math.max(1, error.dependentCount);
       cause.dependent += Math.max(1, error.dependentCount) - 1;
     } else if (readsSourceDocument(error)) {
-      // ✎ огляд L #1286: причина на кожен шаблон-джерело (код — з сервера), а не одна «hse400» на всі.
+      // ✎ review L #1286: a cause per source template (code — from the server), not one "hse400" for all.
       const sourceTemplateCode = error.sourceTemplateCode ?? '';
       cause = causeOf(`sourceDocument:${sourceTemplateCode}`, 'sourceDocument', 'cells', error.errorCode);
       cause.sourceTemplateCode = sourceTemplateCode;
@@ -265,8 +265,8 @@ export function buildIssueCauses(rows: UnmatchedRows, tables: readonly DocumentT
     }
 
     if (error.kind === 'Error') {
-      // ✎ B78 F13 P2: «паливо» — лише входи з довідникових колонок формули, назвою запису; текстові входи пошуку
-      // (Stream / TypeOfFuel / TypeOfStreams) не рахуються й не показуються.
+      // ✎ B78 F13 P2: "fuel" — only inputs from the formula's reference-list columns, by record name; text lookup inputs
+      // (Stream / TypeOfFuel / TypeOfStreams) are neither counted nor shown.
       const lookups = lookupColumnsOf(error.formula);
       for (const input of error.inputs ?? []) {
         if (lookups.has(input.columnCode.toLowerCase()) && isLookupName(input.value)) cause.subjects.add(input.value);
@@ -298,7 +298,7 @@ export function buildIssueCauses(rows: UnmatchedRows, tables: readonly DocumentT
     const first = group.rows[0];
     if (group.tableInstanceId !== null && !group.inactive) {
       for (const row of group.rows) {
-        // ✎ D-584: що саме заповнити — назви колонок, яких бракує (для «чому» пункту Issues).
+        // ✎ D-584: what exactly to fill in — names of the missing columns (for the "why" of the Issues item).
         for (const column of row.missingColumns) if (column.column) cause.indicators.add(column.name);
         addCell(cause, {
           tableInstanceId: group.tableInstanceId,
@@ -317,7 +317,7 @@ export function buildIssueCauses(rows: UnmatchedRows, tables: readonly DocumentT
     }
   }
 
-  // ✎ B80 N4: причини джерела — ПЕРШИМИ: вони пояснюють причину `sourceDocument` (складу газу немає, бо місяць не затверджено).
+  // ✎ B80 N4: source causes go FIRST: they explain the `sourceDocument` cause (no gas composition because the month is not approved).
   const order: Record<IssueCauseKind, number> = {
     sourceProjectMissing: -1,
     sourceNotApproved: 0,
@@ -340,7 +340,7 @@ export function buildIssueCauses(rows: UnmatchedRows, tables: readonly DocumentT
   );
 }
 
-/** Вид причини за `SourceIssueDto.kind`; невідомий вид — загальна причина джерела (новий вид сервера не ламає панель). */
+/** Cause kind by `SourceIssueDto.kind`; an unknown kind — a generic source cause (a new server kind does not break the panel). */
 export function sourceKindOf(kind: string): IssueCauseKind {
   if (kind === 'SourceProjectMissing') return 'sourceProjectMissing';
   if (kind === 'SourceMonthNotApproved') return 'sourceNotApproved';
@@ -352,14 +352,14 @@ export function sourceKindOf(kind: string): IssueCauseKind {
 }
 
 /**
- * ✎ B80 N4: причини джерела — одна на (вид, документ-джерело); лічильник — РІЗНІ місяці споживача (`monthNumber`),
- * назви — місяці джерела за зростанням. Недоступне читачеві джерело (усі поля джерела `null`) — окрема причина без
- * назви, посилання й дати джерела.
+ * ✎ B80 N4: source causes — one per (kind, source document); the counter — DIFFERENT consumer months (`monthNumber`),
+ * names — source months in ascending order. A source unavailable to the reader (all source fields `null`) — a separate cause without
+ * name, link and source date.
  */
 function sourceCauses(issues: readonly SourceIssue[], index: ReadonlyMap<string, DocumentTableDto>): IssueCause[] {
   const groups = new Map<string, SourceIssue[]>();
   for (const issue of issues) {
-    // ✎ F5-R: «дані джерела змінено» (Any, `sourceChangedAt`) — окрема причина від «затвердження джерела змінилось».
+    // ✎ F5-R: "source data changed" (Any, `sourceChangedAt`) — a cause separate from "source approval changed".
     const variant = (issue.sourceChangedAt ?? null) === null ? '' : ':data';
     const key = `source:${sourceKindOf(issue.kind)}${variant}:${String(issue.sourceDocumentId ?? 'hidden')}`;
     groups.set(key, [...(groups.get(key) ?? []), issue]);
@@ -398,7 +398,7 @@ function sourceCauses(issues: readonly SourceIssue[], index: ReadonlyMap<string,
   });
 }
 
-/** ✎ land-gas-silent-zero: рядки `SourceMonthEmpty` у таблицях сторінки — без повторів (рядок кількох місяців — один). */
+/** ✎ land-gas-silent-zero: `SourceMonthEmpty` rows in the page's tables — without repeats (a row of several months counts once). */
 function sourceRowCells(
   issues: readonly SourceIssue[],
   index: ReadonlyMap<string, DocumentTableDto>,
@@ -414,7 +414,7 @@ function sourceRowCells(
   return [...cells.values()];
 }
 
-/** ✎ F5-R (D-570): найпізніша зміна даних джерела серед рядків групи (ISO UTC однакової форми — порівняння рядків). */
+/** ✎ F5-R (D-570): the latest source data change among the group's rows (ISO UTC of the same shape — string comparison). */
 function latestChange(group: readonly SourceIssue[]): string | null {
   let latest: string | null = null;
   for (const issue of group) {
@@ -426,19 +426,19 @@ function latestChange(group: readonly SourceIssue[]): string | null {
 }
 
 /**
- * ✎ B78 F13 P3-3: сервер віддає не більше `CalculationIssuesDto.MaxFormulaErrors` записів, а `formulaErrorTotal` —
- * УСІ видимі комірки. Записи покривають комірки так: власна помилка — 1 + її не оновлені залежні, «не оновлено» з
- * прихованим коренем — `dependentCount`. Без стелі сума дорівнює `formulaErrorTotal`; менша — частину записів відкинуто,
- * і лічильники причин — нижня межа («N+»).
+ * ✎ B78 F13 P3-3: the server returns no more than `CalculationIssuesDto.MaxFormulaErrors` entries, and `formulaErrorTotal` —
+ * ALL visible cells. Entries cover cells like this: own error — 1 + its not-updated dependents, "not updated" with a
+ * hidden root — `dependentCount`. Without a ceiling the sum equals `formulaErrorTotal`; a smaller one — some entries were dropped,
+ * and the cause counters are a lower bound ("N+").
  */
 export function formulaErrorsTruncated(rows: UnmatchedRows): boolean {
-  // ✎ Огляд M4 (2): документ «рік» — обрізання визначено за відповіддю року (`splitIssuesByMonth`), не за місяцем.
+  // ✎ Review M4 (2): the "year" document — truncation is determined by the year's response (`splitIssuesByMonth`), not by month.
   if (rows.truncatedFormulaErrors === true) return true;
 
   return (rows.formulaErrorTotal ?? 0) > representedFormulaCells(rows.formulaErrors);
 }
 
-/** Перші `limit` назв через кому і «…», якщо є ще. */
+/** The first `limit` names, comma-separated, and "…" if there are more. */
 export function namesOf(names: readonly string[], limit = 3): string {
   const shown = names.slice(0, limit).join(', ');
 

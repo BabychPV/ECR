@@ -23,7 +23,7 @@ import { dataTypeLabel, rowKindLabel } from './enumLabels';
 import { previewHeaderRows } from './headerGroupTree';
 import { buildTablePreview, cellLook, previewCellLook, type PreviewColumn } from './tablePreviewModel';
 
-/** Коротко про правило. ⚠ Ключі — літерали (сторож каталогу бачить їх у коді). */
+/** A short note on the rule. ⚠ The keys are literals (the catalog guard sees them in the code). */
 function ruleSummary(rule: ConditionalRule): string {
   switch (rule.operator) {
     case 'gt':
@@ -70,13 +70,13 @@ function ColumnRules({ column, surface }: { column: PreviewColumn; surface: stri
 /**
  * Попередній перегляд таблиці шаблону (`ФВ-2.6`): порядок колонок і рядків,
  * типи, одиниці та умовне форматування (`ФВ-2.7`) — так, як їх покаже
- * документ. ⛔ Лише читання: нічого не зберігає.
+ * document. ⛔ Read-only: saves nothing.
  *
- * Значення-приклад підставляється в кожну комірку, і кожна колонка фарбує його
- * першим своїм правилом, що спрацювало, — так видно, як правила ляжуть на
- * реальні дані, без документа.
+ * A sample value is put into every cell, and each column colours it
+ * with its first rule that fired — this shows how the rules will lie on
+ * real data, without a document.
  *
- * ⚠ Лінивий чанк: сторінка версії вантажить його лише при відкритті діалогу.
+ * ⚠ A lazy chunk: the version page loads it only when the dialog is opened.
  */
 export function TablePreview({
   templateVersionId,
@@ -90,7 +90,7 @@ export function TablePreview({
   const surface = themeSurface[scheme].body;
 
   const rules = useQuery({
-    // Той самий ключ і виклик, що в редакторі правил: один кеш, одне джерело.
+    // The same key and call as in the rule editor: one cache, one source.
     queryKey: conditionalFormatsKey(templateVersionId),
     queryFn: () => getConditionalFormats(templateVersionId),
   });
@@ -105,7 +105,7 @@ export function TablePreview({
 
   const model = buildTablePreview(table, rules.data.rules, localized);
   const value = sample.trim().length === 0 ? null : sample;
-  // Групові заголовки: рядки над рядком колонок; без груп — порожньо, шапка як була.
+  // Group headings: rows above the column row; without groups — empty, the header as it was.
   const groupRows = previewHeaderRows(
     table.headerGroups,
     model.columns.map((column) => table.columns.find((item) => item.code === column.code)?.headerGroupId),

@@ -5,9 +5,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SheetActions } from '../SheetActions';
 
 /**
- * `BE-31`: кнопку «Recall» показує ВІДПОВІДЬ СЕРВЕРА (`GET …/recall`), а не
- * здогад клієнта: «автор подання» і «жоден крок не підписано» з `/api/v1/me`
- * не виводяться.
+ * `BE-31`: the "Recall" button is shown by the SERVER'S RESPONSE (`GET …/recall`), not by
+ * a client guess: "the submission author" and "no step signed" cannot be derived from `/api/v1/me`.
+ * 
  */
 
 const CurrentUser = {
@@ -54,8 +54,8 @@ function mockFetch(canRecall: boolean): void {
   );
 }
 
-// ⚠ Каталогу в тестах немає: `t()` віддає ключ у дужках-маркерах, тож назва
-// кнопки — `workflow.recall` плюс, можливо, один символ маркера. НЕ `recalculate`.
+// ⚠ There is no catalog in tests: `t()` returns the key in marker brackets, so the button
+// name is `workflow.recall` plus, possibly, one marker character. NOT `recalculate`.
 const RecallButton = /recall\W?$/i;
 
 function show(state: string): void {

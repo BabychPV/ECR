@@ -9,42 +9,42 @@ import type { components } from '@/api/schema';
 import { nextCursorOf } from '@/features/common/infiniteList/mergePages';
 
 /*
- * ✎ campaign-attention (макет ★ `docs/design/hybrid/campaign`): кампанія ПО ДОКУМЕНТАХ — `GET /api/v1/campaign/documents`.
+ * ✎ campaign-attention (mockup ★ `docs/design/hybrid/campaign`): the campaign BY DOCUMENTS — `GET /api/v1/campaign/documents`.
  *
- * ⛔ Перелік НЕ звужується проєктами, на які в користувача є грант (`Q15-07`): доступ дає окреме право
- * `Report.ViewCampaign`. `projectId` тут — лише вибір людини в шапці екрана, а не звуження до «своїх».
+ * ⛔ The list is NOT narrowed by the projects on which the user has a grant (`Q15-07`): access is given by the separate right
+ * `Report.ViewCampaign`. `projectId` here is only the person's choice in the screen header, not a narrowing to "own".
  *
- * ⚠ Типи — зі ЗГЕНЕРОВАНОЇ схеми, не рукописні (`A7-34`/`A7-35`/`A7-36`). Старе зведення по проєктах
- * (`GET /api/v1/campaign/summary`) прибрано разом із сервером, щойно екран перейшов на цю адресу.
+ * ⚠ Types come from the GENERATED schema, not handwritten (`A7-34`/`A7-35`/`A7-36`). The old per-project summary
+ * (`GET /api/v1/campaign/summary`) was removed together with the server as soon as the screen moved to this URL.
  *
- * ⛔ Підсумки (`totals`), класи (`attention`, `progress`), строки й «хто має діяти» рахує сервер.
+ * ⛔ Totals (`totals`), classes (`attention`, `progress`), deadlines and "who must act" are computed by the server.
  */
 
-/** Відповідь: підсумки по документах обсягу (період ∩ проєкт ∩ пошук, F-6), усі проєкти періоду, сторінка рядків. */
+/** Response: totals over the scope's documents (period ∩ project ∩ search, F-6), all projects of the period, a page of rows. */
 export type CampaignDocuments = components['schemas']['CampaignDocumentsResponse'];
 
 /**
- * Підсумки по документах ОБСЯГУ — період ∩ вибраний проєкт ∩ пошук (F-6); фільтр класу (чип) обсяг не звужує, тож
- * лічильник чипа — те, що покаже клік по ньому. `null` у станозалежних — R-1.
+ * Totals over the SCOPE's documents — period ∩ selected project ∩ search (F-6); the class filter (chip) does not narrow the scope, so
+ * the chip counter is what a click on it will show. `null` in state-dependent ones — R-1.
  */
 export type CampaignDocumentTotals = components['schemas']['CampaignDocumentTotals'];
 
-/** Рядок: один документ. */
+/** A row: one document. */
 export type CampaignDocumentRow = components['schemas']['CampaignDocumentRow'];
 
-/** Проєкт кампанії (заголовок секції). */
+/** A campaign project (section header). */
 export type CampaignProjectRow = components['schemas']['CampaignProjectRow'];
 
-/** Клас уваги документа (сервер). */
+/** Document attention class (server). */
 export type CampaignAttention = NonNullable<components['schemas']['CampaignAttention']>;
 
-/** Чип / етап смуги — серверний фільтр. */
+/** A chip / flow band stage — a server filter. */
 export type CampaignDocumentFilter = NonNullable<components['schemas']['CampaignDocumentFilter']>;
 
-/** Хто має діяти далі. */
+/** Who must act next. */
 export type CampaignActor = components['schemas']['CampaignActor'];
 
-/** Що застосовано до переліку (без курсору). */
+/** What is applied to the list (without the cursor). */
 export interface CampaignDocumentsFilter {
   readonly periodKey: number;
   readonly filter: CampaignDocumentFilter;
@@ -52,7 +52,7 @@ export interface CampaignDocumentsFilter {
   readonly search: string;
 }
 
-/** Рядок запиту; порожні частини не передаються. */
+/** Query string; empty parts are not passed. */
 export function campaignDocumentsQuery(filter: CampaignDocumentsFilter, cursor: string | null = null): string {
   const params = new URLSearchParams();
   params.set('periodKey', String(filter.periodKey));
@@ -66,19 +66,19 @@ export function campaignDocumentsQuery(filter: CampaignDocumentsFilter, cursor: 
 }
 
 /**
- * Одна сторінка кампанії.
+ * One campaign page.
  *
- * ⛔ Адреса — літералом поруч із `apiFetch` (сторож `Кожна_дія_сервера_має_споживача_в_інтерфейсі`).
+ * ⛔ The URL is a literal next to `apiFetch` (guard `Кожна_дія_сервера_має_споживача_в_інтерфейсі`).
  */
 export function campaignDocuments(filter: CampaignDocumentsFilter, cursor: string | null = null): Promise<CampaignDocuments> {
   return apiFetch<CampaignDocuments>(`/api/v1/campaign/documents?${campaignDocumentsQuery(filter, cursor)}`);
 }
 
 /**
- * Сторінки кампанії («Load more» — наступний курсор).
+ * Campaign pages ("Load more" — the next cursor).
  *
- * ⚠ Без періоду запит не йде (`D-93`: стан документа поза періодом не визначений).
- * ⚠ `keepPreviousData`: зміна чипа не скидає екран у скелет — шапка з вердиктом лишається на місці.
+ * ⚠ Without a period the request does not go (`D-93`: the document state outside a period is undefined).
+ * ⚠ `keepPreviousData`: a chip change does not reset the screen to a skeleton — the verdict header stays in place.
  */
 export function useCampaignDocuments(
   filter: CampaignDocumentsFilter | null,
@@ -97,9 +97,9 @@ export function useCampaignDocuments(
 const EmptyFilter: CampaignDocumentsFilter = { periodKey: 0, filter: 'Attention', projectId: null, search: '' };
 
 /**
- * Сторінки → одна відповідь: шапка (підсумки, проєкти) — з ПЕРШОЇ сторінки, рядки — усіх, курсор — останньої.
+ * Pages → one response: the header (totals, projects) — from the FIRST page, rows — of all, the cursor — of the last.
  *
- * ⚠ Рядок, що вже прийшов, не дублюється (ключ — документ), навіть якщо між сторінками його клас змінився.
+ * ⚠ A row that has already arrived is not duplicated (the key is the document), even if its class changed between pages.
  */
 export function mergeCampaignPages(pages: readonly CampaignDocuments[] | undefined): CampaignDocuments | undefined {
   const first = pages?.[0];

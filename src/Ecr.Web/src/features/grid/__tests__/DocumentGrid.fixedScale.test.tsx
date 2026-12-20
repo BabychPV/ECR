@@ -10,12 +10,12 @@ import { resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
- * Формат комірки за `scale` колонки: `1.5` при `scale = 4` ПОКАЗУЄТЬСЯ як
- * `1.5000` (як формат комірки в Excel), але редактор і тіло PATCH бачать `1.5`.
+ * Cell format by the column's `scale`: `1.5` at `scale = 4` is DISPLAYED as
+ * `1.5000` (like a cell format in Excel), but the editor and the PATCH body see `1.5`.
  *
- * ⚠ Заглушка RevoGrid малює показ через продуктовий `cellTemplate`, а поруч —
- * сире значення моделі (`data-model`): саме його RevoGrid віддає редактору
- * комірки. Тож «на екрані» і «в редакторі» — два різні джерела, як у бібліотеці.
+ * ⚠ The RevoGrid stub draws the display via the product `cellTemplate`, and next to it
+ * the raw model value (`data-model`): that is what RevoGrid gives to the cell
+ * editor. So "on screen" and "in the editor" are two different sources, as in the library.
  */
 vi.mock('@revolist/react-datagrid', () => ({
   RevoGrid: (props: {
@@ -85,8 +85,8 @@ function sliceFixture(): TableSliceDto {
     cellPermissions: {},
     periodKey: 202609,
     tableInstanceId: 1,
-    // C1 — масштаб 4; C2 — без масштабу (дзеркало: доповнення немає).
-    // C3 — `Formula` зі scale 2: показ округлюється, модель — ні.
+    // C1 — scale 4; C2 — no scale (mirror: no padding).
+    // C3 — `Formula` with scale 2: the display is rounded, the model is not.
     columns: [
       column('C1', 0, 4),
       column('C2', 1, null),
@@ -189,11 +189,11 @@ describe('формат комірки: scale = 4', () => {
 
     await waitFor(() => expect(screen.getByTestId('cell-r1-C1').textContent).toBe('1.5000'));
 
-    // Редактор RevoGrid відкривається із сирого значення моделі — без нулів.
+    // The RevoGrid editor opens from the raw model value — without zeros.
     expect(screen.getByTestId('cell-r1-C1').getAttribute('data-model')).toBe('1.5');
 
     await waitFor(() => expect(patched).toHaveLength(1), { timeout: 5000 });
-    // ⛔ Нулі показу на дріт не йдуть.
+    // ⛔ Display zeros do not go on the wire.
     expect(patched[0]?.cells[0]?.value).toBe('1.5');
   });
 
@@ -213,11 +213,11 @@ describe('формат комірки: scale = 4', () => {
 
   it('Formula, scale 2: «1.005» показано повністю, а не обрізано до «1.01»', async () => {
     /*
-     * ✒ 2026-09-23 (`U-05`): `scale` — НИЖНЯ межа подачі
-     * (доповнення нулями), а не верхня. Сервер звіряє масштаб
-     * лише для `Decimal` (`ColumnDef.Validate` п. 7), тож вихід
-     * `Formula`/`Calculated` законно несе довший дріб — і це значущі
-     * знаки даних про викиди, а не шум.
+     * ✒ 2026-09-23 (`U-05`): `scale` is the LOWER bound of presentation
+     * (zero padding), not the upper one. The server checks the scale
+     * only for `Decimal` (`ColumnDef.Validate` item 7), so the output of
+     * `Formula`/`Calculated` legitimately carries a longer fraction — and these are significant
+     * digits of emissions data, not noise.
      */
     mockServer();
     show();
@@ -225,9 +225,9 @@ describe('формат комірки: scale = 4', () => {
     const cell = await screen.findByTestId('cell-r1-C3');
 
     expect(cell.textContent).toBe('1.005');
-    // ✎ `U-24`: модель (а з нею й поле редактора) — канонічний запис без
-    // хвостових нулів сховища, а не `1.0050000000`. Значущий третій знак
-    // лишається: канон зрізає нулі, а не цифри.
+    // ✎ `U-24`: the model (and with it the editor field) is the canonical form without
+    // the store's trailing zeros, not `1.0050000000`. The significant third digit
+    // stays: the canon trims zeros, not digits.
     expect(cell.getAttribute('data-model')).toBe('1.005');
   });
 

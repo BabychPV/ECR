@@ -8,7 +8,7 @@ import { pendingSlice, resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
 import { planPaste } from '../clipboard';
 
-// Лічильник вставок: «одна вставка = один розбір буфера» (без подвійної від gate + bodyPaste).
+// Paste counter: "one paste = one clipboard parse" (no double one from gate + bodyPaste).
 vi.mock('@/features/grid/clipboard', async (importOriginal) => {
   const original = await importOriginal<typeof import('@/features/grid/clipboard')>();
 
@@ -16,11 +16,11 @@ vi.mock('@/features/grid/clipboard', async (importOriginal) => {
 });
 
 /**
- * AN-39 / L8-16: Ctrl+V за 70-250 мс після Enter (макрос, сканер) вставляв у ПОПЕРЕДНЮ
- * комірку - фокус ще не перейшов, а нативний `paste` не ставиться в чергу keyCommitGate.
- * Тепер вставка відкладається до кінця вікна коміту.
+ * AN-39 / L8-16: Ctrl+V 70-250 ms after Enter (a macro, a scanner) pasted into the PREVIOUS
+ * cell - focus had not moved yet, and the native `paste` is not queued in keyCommitGate.
+ * Now the paste is deferred until the end of the commit window.
  *
- * Заглушка сітки несе обгортку редактора: Enter у ній відкриває вікно затримки (250 мс).
+ * The grid stub carries the editor wrapper: Enter in it opens the delay window (250 ms).
  */
 vi.mock('@revolist/react-datagrid', () => ({
   RevoGrid: () => (
@@ -114,13 +114,13 @@ describe('L8-16: Ctrl+V одразу після Enter', () => {
     fireEvent.keyDown(screen.getByTestId('editor-input'), { key: 'Enter' });
     paste(stub);
 
-    // ⛔ Фокус ще не перейшов: застосувати зараз = записати в попередню комірку.
+    // ⛔ Focus has not moved yet: applying now = writing into the previous cell.
     expect(pendingSlice(4, 202609).size).toBe(0);
 
     await wait(500);
 
     expect(pendingSlice(4, 202609).size).toBe(1);
-    // Одна вставка = один розбір (не подвійна від gate + нативного шляху).
+    // One paste = one parse (not a double one from gate + the native path).
     expect(vi.mocked(planPaste)).toHaveBeenCalledTimes(1);
   });
 });

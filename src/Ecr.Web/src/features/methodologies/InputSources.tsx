@@ -7,17 +7,17 @@ import { sourceEntityLabel } from '@/features/mapping/piafCatalogApi';
 import { t } from '@/shared/i18n';
 
 /*
- * ✎ all1217-pi-data-flow (PI-FLOW v2, Q3 людини «де видно, звідки методика бере дані»): для кожного поля скрипту — яка
- * сутність джерела (PI тощо) його заповнює; і потоки розрахунку методології з їхньою сутністю. Лише читання.
+ * ✎ all1217-pi-data-flow (PI-FLOW v2, human's Q3 "where to see where the methodology takes its data"): for each script field - which
+ * source entity (PI etc.) fills it; and the methodology calculation flows with their entity. Read only.
  */
 
 export type MethodologyInputSources = components['schemas']['MethodologyInputSourcesDto'];
 type Collector = components['schemas']['ColumnChainCollectorDto'];
 
-/** Ключ кешу — окремий від `derivedInputs`: інший запит, інша свіжість (мапінги змінюються на екрані джерел). */
+/** Cache key - separate from `derivedInputs`: a different request, different freshness (mappings change on the sources screen). */
 export const inputSourcesKey = (versionId: number) => ['methodologies', 'inputSources', versionId] as const;
 
-/** ⛔ Адреса — одним літералом (сторож `Кожна_дія_сервера_має_споживача_в_інтерфейсі`). */
+/** ⛔ The URL is a single literal (guard `Кожна_дія_сервера_має_споживача_в_інтерфейсі`). */
 export function fetchMethodologyInputSources(methodologyId: number, versionId: number): Promise<MethodologyInputSources> {
   return apiFetch<MethodologyInputSources>(
     `/api/v1/methodologies/${String(methodologyId)}/versions/${String(versionId)}/input-sources`,
@@ -29,7 +29,7 @@ export function useMethodologyInputSources(methodologyId: number, versionId: num
     queryKey: inputSourcesKey(versionId),
     queryFn: () => fetchMethodologyInputSources(methodologyId, versionId),
     staleTime: 60_000,
-    // Відповідь без переліків (старий сервер, чужа підміна) — як «нічого не відомо», без падіння таблиці входів.
+        // A response without lists (an old server, someone else's substitution) - as "nothing is known", without breaking the inputs table.
     select: wellFormed,
   });
 }
@@ -39,7 +39,7 @@ function wellFormed(data: MethodologyInputSources): MethodologyInputSources | un
   return raw !== null && Array.isArray(raw.fields) && Array.isArray(raw.streams) ? data : undefined;
 }
 
-/** Підпис збирача: «Flert_real · Атрибут шаблону · FlareValve_EDV › CalculatedFlow ← CalculatedFlow». */
+/** Collector label: "Flert_real · Template attribute · FlareValve_EDV › CalculatedFlow ← CalculatedFlow". */
 export function collectorText(collector: Collector): string {
   const entity = sourceEntityLabel(collector.entityKind, collector.ownerCode, collector.entityCode);
   const field = collector.sourceField.length > 0 && collector.sourceField !== collector.entityCode ? ` ← ${collector.sourceField}` : '';
@@ -47,7 +47,7 @@ export function collectorText(collector: Collector): string {
   return `${collector.sourceCode} · ${entity}${field}`;
 }
 
-/** Комірка «Звідки дані» для поля скрипту. */
+/** The "Where the data comes from" cell for a script field. */
 export function InputSourceCell({
   fieldCode,
   sources,
@@ -83,7 +83,7 @@ export function InputSourceCell({
   );
 }
 
-/** Потоки розрахунку методології: «потік ← джерело · сутність» (без сутності — власний запит потоку). */
+/** Methodology calculation flows: "flow ← source · entity" (without an entity - the flow's own request). */
 export function InputStreams({ sources }: { readonly sources: MethodologyInputSources | undefined }): JSX.Element | null {
   if (sources === undefined || sources.streams.length === 0) return null;
   const streams = sources.streams;

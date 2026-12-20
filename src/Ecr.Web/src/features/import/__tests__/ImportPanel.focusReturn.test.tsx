@@ -8,9 +8,9 @@ import { ImportPanel } from '../ImportPanel';
 import { testTheme } from '@/test/render';
 
 /**
- * T3-05: після Esc у діалозі «Review the import» фокус падав на `BODY` (кнопка «Import from Excel»
- * його не отримувала). Системне вікно вибору файлу забирає фокус, тож у мить відкриття діалогу
- * Mantine запам'ятовував уже `body`.
+ * T3-05: after Esc in the «Review the import» dialog focus fell on `BODY` (the «Import from Excel» button
+ * did not get it). The system file picker takes focus, so at the moment the dialog opens
+ * Mantine remembered `body` already.
  */
 const Preview: ImportPreview = { previewToken: 'tok', changes: [], rejected: [], conflicts: [], overwritable: [] };
 
@@ -37,7 +37,7 @@ describe('ImportPanel: повернення фокуса після закрит
     const button = screen.getByRole('button', { name: '⟦import.pick⟧' });
     await user.click(button);
 
-    // Системне вікно вибору файлу: фокус пішов із кнопки.
+    // The system file picker: focus left the button.
     (document.activeElement as HTMLElement | null)?.blur();
     expect(document.activeElement).toBe(document.body);
 
@@ -48,7 +48,7 @@ describe('ImportPanel: повернення фокуса після закрит
     await screen.findByRole('dialog');
     await user.keyboard('{Escape}');
 
-    // ⛔ Мутація «прибрати remember()/restore()» лишає фокус на body — тест червоний.
+    // ⛔ The mutation «remove remember()/restore()» leaves focus on body — the test is red.
     await waitFor(() => expect(document.activeElement).toBe(button));
   });
 });

@@ -4,12 +4,12 @@ import { PeriodPicker } from '@/shared/ui/PeriodPicker';
 import { renderWithMantine } from '@/test/render';
 
 /**
- * Живий стенд, вікно ~600 px: випадайка вибору періоду виходила за правий край вікна —
- * третій стовпець (березень/червень/вересень/грудень) обрізався. `PeriodMonthGrid`
- * тепер зсуває випадайку вліво так, щоб правий край був ≤ вікно − 8 px, але не лівіше 8 px.
+ * Live stand, window ~600 px: the period picker dropdown went past the right edge of the window —
+ * the third column (March/June/September/December) was cut off. `PeriodMonthGrid`
+ * now shifts the dropdown left so that the right edge is ≤ window − 8 px, but not further left than 8 px.
  *
- * jsdom розкладки не має — розміри підставляються `getBoundingClientRect`; справжній
- * браузер перевіряє `e2e/periodPickerFit.spec.ts`.
+ * jsdom has no layout — sizes are substituted via `getBoundingClientRect`; a real
+ * browser is checked by `e2e/periodPickerFit.spec.ts`.
  */
 beforeAll(async () => {
   await import('@/shared/ui/PeriodMonthGrid');
@@ -44,7 +44,7 @@ describe('Period picker fit: випадайка в межах вікна', () =>
     stubLayout(600, 400);
     const pop = await openGrid();
 
-    // 400 + 300 = 700 > 592 → зсув −108.
+    // 400 + 300 = 700 > 592 → shift −108.
     expect(pop.style.left).toBe('-108px');
   });
 
@@ -59,7 +59,7 @@ describe('Period picker fit: випадайка в межах вікна', () =>
     stubLayout(250, 100);
     const pop = await openGrid();
 
-    // Зсув до 8 − 100 = −92 (правий край і так не влізе — ширину обмежує CSS).
+    // Shift to 8 − 100 = −92 (the right edge will not fit anyway — width is limited by CSS).
     expect(pop.style.left).toBe('-92px');
   });
 });

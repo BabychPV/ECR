@@ -4,10 +4,10 @@ import { describe, expect, it } from 'vitest';
 import { readSeedSql } from '@/test/seedSql';
 
 /**
- * P-1208-DEPGRAPH-A: кожен ключ `dependencyGraph.*`, який просить екран «Граф залежностей» (сторінка, схема), є в сіді
- * трьома мовами з однаковими підстановками; англійський текст — без кирилиці.
+ * P-1208-DEPGRAPH-A: every `dependencyGraph.*` key the "Dependency graph" screen (page, diagram) requests is in the seed
+ * in three languages with identical substitutions; the English text has no Cyrillic.
  *
- * ⚠ Мутація: прибрати рядок `dependencyGraph.onlyLinked` (будь-якої мови) з `UI-dependency-graph-a.sql` — тест червоний.
+ * ⚠ Mutation: remove the `dependencyGraph.onlyLinked` row (any language) from `UI-dependency-graph-a.sql` — the test is red.
  */
 const webRoot = process.cwd();
 const files = [
@@ -24,7 +24,7 @@ for (const file of files) {
 
 const seed = readSeedSql();
 
-/** Останнє значення ключа мовою (сід виконується по порядку; пізніший рядок — чинний для перевірки підстановок). */
+/** The last value of a key by language (the seed runs in order; a later row is the one in effect for checking substitutions). */
 function valueOf(key: string, lang: 'en' | 'ru' | 'kz'): string | undefined {
   const escaped = key.replace(/\./g, '\\.');
   const pattern = new RegExp(`\\(N'${escaped}', N'${lang}', N'((?:[^']|'')*)'`, 'g');

@@ -9,7 +9,7 @@ type TemplateVersionStatus = TemplateVersionSummary['status'];
 
 const Stages: readonly TemplateVersionStatus[] = ['Draft', 'Published', 'Deprecated'];
 
-// ⚠ Ключі літералами: сторож каталогу (`EndpointCoverageTests`) бачить лише їх.
+// ⚠ Keys as literals: the catalog guard (`EndpointCoverageTests`) sees only them.
 const stageLabel = (status: TemplateVersionStatus): string =>
   status === 'Draft'
     ? t('status.version.Draft')
@@ -18,13 +18,13 @@ const stageLabel = (status: TemplateVersionStatus): string =>
       : t('status.version.Deprecated');
 
 /**
- * Контекстний рядок шапки конструктора (`UI-36`, макет `editor-head` → `eh-ctx`):
- * стан версії, `Stepper` Draft → Published → Deprecated і стан збереження словами.
+ * The context line of the constructor header (`UI-36`, mockup `editor-head` → `eh-ctx`):
+ * the version state, a `Stepper` Draft → Published → Deprecated and the save state in words.
  *
- * ⚠ «Saved HH:MM» — час останнього УСПІШНОГО запису в цьому сеансі, а не
- * вигаданий: автозбереження в конструкторі немає (кожна форма пишеться своєю
- * кнопкою), а часу останньої зміни версії сервер у переліку не віддає. До
- * першого запису рядка немає зовсім.
+ * ⚠ "Saved HH:MM" is the time of the last SUCCESSFUL write in this session, not
+ * an invented one: there is no autosave in the constructor (every form is written by its own
+ * button), and the server does not return the version's last change time in the list. Until the
+ * first write there is no line at all.
  */
 export function VersionStateLine({
   status,

@@ -9,20 +9,20 @@ import { formatMonthName } from '@/shared/format/period';
 import { formatPeriodKey } from '@/shared/format/periodKey';
 import { language, t } from '@/shared/i18n';
 
-/** Діалог відкриття місяця для документа — окремим чанком, як у банері закритого періоду (`D-132`). */
+/** Dialog for opening a month for the document — a separate chunk, as in the closed-period banner (`D-132`). */
 const DocumentPeriodReopenDialog = lazy(async () => ({
   default: (await import('@/features/documents/periodReopen/DocumentPeriodReopenDialog')).DocumentPeriodReopenDialog,
 }));
 
 /**
- * ✎ B51 (1): мови, у яких назва місяця в тексті — з малої літери («закрытые месяцы (январь, …)», «Открыть январь
- * 2026 …»). Каталог (`periods.month.N`) тримає її з великої, бо вона ж — підпис періоду («Январь 2026»), тож каталог
- * не змінюємо, а знижуємо регістр там, де назву вставлено в речення. `Intl` — ні: у браузері немає ICU `kk` (див.
+ * ✎ B51 (1): languages in which the month name in text is lowercase («закрытые месяцы (январь, …)», «Открыть январь
+ * 2026 …»). The catalog (`periods.month.N`) keeps it capitalized, because it is also the period label («Январь 2026»), so the catalog
+ * is not changed, and the case is lowered where the name is inserted into a sentence. Not `Intl`: the browser has no ICU `kk` (see
  * `formatMonthYear`).
  */
 const LowercaseMonthLanguages: ReadonlySet<string> = new Set(['ru', 'kz', 'kk', 'uk']);
 
-/** Назва місяця (або «Январь 2026») всередині речення: мала перша літера там, де так пишуть. */
+/** Month name (or «Январь 2026») inside a sentence: a lowercase first letter where that is the way it is written. */
 function inSentence(name: string): string {
   const lang = language();
   if (!LowercaseMonthLanguages.has(lang) || name === '') return name;
@@ -30,7 +30,7 @@ function inSentence(name: string): string {
   return name.charAt(0).toLocaleLowerCase(lang === 'kz' ? 'kk' : lang) + name.slice(1);
 }
 
-/** «January», «January and April», «January, April and July» — назви з каталогу місяців, сполучник — з каталогу. */
+/** «January», «January and April», «January, April and July» — names from the month catalog, the conjunction — from the catalog. */
 export function monthsText(months: readonly number[]): string {
   const names = months.map(formatMonthName).filter((name) => name !== '').map(inSentence);
   const last = names[names.length - 1];
@@ -41,8 +41,8 @@ export function monthsText(months: readonly number[]): string {
 }
 
 /**
- * «LTD-A01 (Gasoline blow torch)»; без назви — код. Службовий GUID-ключ (рядок, доданий людиною) у текст не йде:
- * «3 (B12 diesel generator DG-1)» після слова «Row» шаблону, без назви — «3».
+ * «LTD-A01 (Gasoline blow torch)»; without a name — the code. The service GUID key (a row added by a person) does not go into the text:
+ * «3 (B12 diesel generator DG-1)» after the template word «Row», without a name — «3».
  */
 export function rowTitle(item: Pick<LockedRowItem, 'rowKey' | 'rowName' | 'rowOrdinal'>): string {
   if (!isOpaqueRowKey(item.rowKey)) return item.rowName === null ? item.rowKey : `${item.rowKey} (${item.rowName})`;
@@ -54,9 +54,9 @@ export function rowTitle(item: Pick<LockedRowItem, 'rowKey' | 'rowName' | 'rowOr
 }
 
 /**
- * ✎ 12.11 (людина, doc 96 T3_00): одне коротке речення на рядок — рядок (код і назва) і місяці назвами, без сирих
- * заголовків колонок («Row LTD-A01 (Gasoline blow torch): the January, April and July columns are in closed months
- * and can't be edited here.»). Колонки — лише в розгортанні.
+ * ✎ 12.11 (human, doc 96 T3_00): one short sentence per row — the row (code and name) and months by names, without raw
+ * column headers («Row LTD-A01 (Gasoline blow torch): the January, April and July columns are in closed months
+ * and can't be edited here.»). Columns — only in the expansion.
  */
 export function lockedRowSentence(item: LockedRowItem): string {
   const months = monthsText(item.months);
@@ -68,8 +68,8 @@ export function lockedRowSentence(item: LockedRowItem): string {
 }
 
 /**
- * «Reopen January 2026 for this document…» / «Открыть январь 2026 для этого документа…». Місяць, що ПОЧИНАЄ речення
- * (kz «{period} осы құжат үшін ашу…»), лишає велику літеру.
+ * «Reopen January 2026 for this document…» / «Открыть январь 2026 для этого документа…». A month that STARTS the sentence
+ * (kz «{period} осы құжат үшін ашу…») keeps the capital letter.
  */
 export function reopenLabel(periodKey: number): string {
   const Probe = '\u0000';
@@ -83,14 +83,14 @@ export interface LockedRowsProps {
   readonly documentId: number;
   readonly tableDefId: number | undefined;
   readonly rows: readonly LockedRowItem[];
-  /** Перехід у рядок — той самий шлях, що й пункт перевірки (`onSelectFinding` сторінки). */
+  /** Jump to the row — the same path as the check item (`onSelectFinding` of the page). */
   readonly onSelect: (finding: ValidationFindingDto) => void;
 }
 
 /**
- * Пункти «закритий місяць» по рядках однієї таблиці і, під ними, дія «Reopen <місяць> for this document…» —
- * ЛИШЕ тому, кому сервер її дозволяє (`GET …/period-reopen` → `canOpen`, той самий запит і кеш, що й у банері
- * закритого періоду). Без права — речення, хто може (`document.reopen.noPermission`).
+ * «closed month» items by the rows of one table and, under them, the action «Reopen <month> for this document…» —
+ * ONLY for the one the server allows it (`GET …/period-reopen` → `canOpen`, the same request and cache as in the closed-period
+ * banner). Without the right — a sentence about who can (`document.reopen.noPermission`).
  */
 export function LockedRows({ documentId, tableDefId, rows, onSelect }: LockedRowsProps): JSX.Element | null {
   const [reopening, setReopening] = useState<{ periodKey: number; defaultOpenUntil: string } | null>(null);

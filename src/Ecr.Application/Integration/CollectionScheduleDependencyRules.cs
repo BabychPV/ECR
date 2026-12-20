@@ -39,14 +39,14 @@ internal static class CollectionScheduleDependencyRules
 
         var target = await store.FindAsync(dependsOnId, ct).ConfigureAwait(false)
                      ?? throw Invalid(
-                         $"Розкладу-залежності {dependsOnId} не існує.",
+                         $"Dependency schedule {dependsOnId} does not exist.",
                          "err.ECR-REQ-0422.collectionScheduleDependencyNotFound",
                          dependsOnId);
 
         if (target.DataSourceId != dataSourceId)
         {
             throw Invalid(
-                $"Розклад {dependsOnId} належить іншому джерелу: залежність можлива лише в межах одного.",
+                $"Schedule {dependsOnId} belongs to another source: a dependency is possible only within one source.",
                 "err.ECR-REQ-0422.collectionScheduleDependencyOtherSource",
                 dependsOnId);
         }

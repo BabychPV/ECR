@@ -5,7 +5,7 @@ using Microsoft.Extensions.Configuration;
 
 namespace Ecr.Infrastructure.Integration;
 
-/// <summary><see cref="IEndpointNetwork"/>: <c>PiWebApi:AllowedHosts</c> з конфігурації й системний DNS.</summary>
+/// <summary><see cref="IEndpointNetwork"/>: <c>PiWebApi:AllowedHosts</c> from configuration and the system DNS.</summary>
 public sealed class EndpointNetwork(IConfiguration configuration) : IEndpointNetwork
 {
     /// <inheritdoc />
@@ -21,7 +21,7 @@ public sealed class EndpointNetwork(IConfiguration configuration) : IEndpointNet
             .Where(p => p is >= 1 and <= 65535)
             .ToList();
 
-    /// <summary>Ключ конфігурації PT-5; за замовчуванням <c>false</c>.</summary>
+    /// <summary>PT-5 configuration key; <c>false</c> by default.</summary>
     public const string AllowInsecureHttpKey = "PiWebApi:AllowInsecureHttp";
 
     /// <inheritdoc />
@@ -36,8 +36,8 @@ public sealed class EndpointNetwork(IConfiguration configuration) : IEndpointNet
         => List(configuration, Application.Integration.DataSourceEndpointPolicy.PiSqlClientAllowedDsnsKey);
 
     /// <summary>
-    /// Непорожні рядки масиву конфігурації. ⚠ Той самий розбір бере й адаптер (<c>Program.cs</c> → <c>PiSqlClientOptions</c>),
-    /// щоб збереження і з'єднання бачили один білий список.
+    /// Non-empty lines of the configuration array. ⚠ The same parsing is used by the adapter (<c>Program.cs</c> → <c>PiSqlClientOptions</c>),
+    /// so that saving and connecting see the same allow list.
     /// </summary>
     public static IReadOnlyList<string> List(IConfiguration configuration, string key)
     {
@@ -57,7 +57,7 @@ public sealed class EndpointNetwork(IConfiguration configuration) : IEndpointNet
         }
         catch (SocketException)
         {
-            // Не розв'язалось зараз — не привід відмовляти: перевірка повторюється при з'єднанні.
+            // Did not resolve right now — not a reason to refuse: the check is repeated on connection.
             return [];
         }
     }

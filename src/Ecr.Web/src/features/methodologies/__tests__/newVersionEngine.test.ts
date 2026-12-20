@@ -9,9 +9,9 @@ import {
 } from '../newVersionEngine';
 
 /**
- * ✎ 24.11 «має бути тільки наш новий редактор»: робочі версії — лише скрипти; формульних в інтерфейсі немає.
+ * ✎ 24.11 "there must be only our new editor": working versions are only scripts; there are no formula ones in the interface.
  *
- * Набір як на live (ECW_C05_01): V1 формули з 2024-01-01, V2 скрипт з 2024-01-02, чернетка формул «test».
+ * The set as on live (ECW_C05_01): V1 formulas from 2024-01-01, V2 script from 2024-01-02, a formula draft "test".
  */
 type V = {
   id: number;
@@ -29,7 +29,7 @@ describe('newVersionEngine', () => {
     expect(NewVersionEngine).toBe('Script');
     expect(opensScriptEditor(v2)).toBe(true);
     expect(opensScriptEditor(v1)).toBe(false);
-    // Версія без поля `engine` — з часів до MS, тобто формули.
+    // A version without the `engine` field — from the times before MS, i.e. formulas.
     expect(opensScriptEditor({})).toBe(false);
   });
 

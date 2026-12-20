@@ -128,7 +128,7 @@ export function monthOf(month: string): { year: number; month: number } {
   return { year: Number(month.slice(0, 4)), month: Number(month.slice(5, 7)) };
 }
 
-/** ✎ C-10: підпис одиниці поділу — місяць або «квітень 2026 – червень 2026» для кварталу/року (`monthTo`). */
+/** ✎ C-10: label of the split unit — a month or "April 2026 – June 2026" for a quarter/year (`monthTo`). */
 export function splitUnitLabel(month: Pick<SplitMonth, 'month' | 'monthTo'>): string {
   const from = monthOf(month.month);
   const fromLabel = formatMonthYear(from.year, from.month);

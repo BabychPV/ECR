@@ -1,47 +1,47 @@
 import type { PermitTypeColumn, PermitTypeTable } from '@/features/permits/api/types';
 
 /*
- * Чисті операції діалогів конструктора типу дозволу (Permits, PM-08c): коди, чернетки
- * стовпців, збирання таблиці й серії «12 місяців». Тут немає React і мережі — це те, що
- * тести доводять мутаціями (ключ, унікальність коду, склад серії).
+ * Pure operations of the permit-type designer dialogs (Permits, PM-08c): codes, column
+ * drafts, table assembly and the "12 months" series. No React and no network here — this is what the
+ * tests prove by mutations (key, code uniqueness, series composition).
  *
- * ⛔ Правила кодів дзеркалять сервер (`EcrCode.Pattern`, `PermitHeaderFields`): латиниця,
- * цифри, підкреслення, перший символ — літера, до 64; порівняння без урахування регістру
- * (`StringComparer.OrdinalIgnoreCase` у `PermitTypeDefinitionValidator`). Клієнт не
- * виправляє серверну перевірку, а лише не дає людині набрати те, що сервер відхилить.
+ * ⛔ The code rules mirror the server (`EcrCode.Pattern`, `PermitHeaderFields`): Latin letters,
+ * digits, underscore, first character a letter, up to 64; comparison is case-insensitive
+ * (`StringComparer.OrdinalIgnoreCase` in `PermitTypeDefinitionValidator`). The client does not
+ * replace server validation, it only keeps the person from typing what the server would reject.
  */
 
-/** Довжина коду сутності конфігурації (`EcrCode.Pattern`). */
+/** Length of a configuration entity code (`EcrCode.Pattern`). */
 export const MaxCodeLength = 64;
 
-/** Код, зарезервований за посиланням на дозвіл у кожній таблиці (`PermitHeaderFields.PermitFieldCode`). */
+/** Code reserved for the permit reference in every table (`PermitHeaderFields.PermitFieldCode`). */
 export const ReservedColumnCode = 'PERMIT';
 
-/** Типи стовпців, які можна завести з діалогів; `Lookup` налаштовується в інспекторі стовпця. */
+/** Column types that can be created from the dialogs; `Lookup` is configured in the column inspector. */
 export const SimpleColumnKinds = ['String', 'Decimal', 'Int', 'Date', 'Bool'] as const;
 
-/** Тип стовпця, який діалог уміє створити. */
+/** Column type the dialog can create. */
 export type SimpleColumnKind = (typeof SimpleColumnKinds)[number];
 
-/** Чи несе тип одиницю виміру. */
+/** Whether the type carries a unit of measure. */
 export function isNumericKind(dataType: string): boolean {
   return dataType === 'Decimal' || dataType === 'Int';
 }
 
-/** Стиль складання коду з назви. */
+/** Style of composing a code from a name. */
 export type CodeStyle = 'snake' | 'pascal';
 
-/** Слова назви: лише латиниця й цифри, решта — роздільник. */
+/** Words of a name: only Latin letters and digits, the rest is a separator. */
 function wordsOf(name: string): string[] {
   return name.split(/[^A-Za-z0-9]+/).filter((word) => word.length > 0);
 }
 
 /**
- * Код із назви: «Water body» → `Water_body` (стовпець) або `WaterBody` (таблиця).
+ * Code from a name: "Water body" → `Water_body` (column) or `WaterBody` (table).
  *
- * ⚠ Назва без жодної латинської літери чи цифри (лише кирилиця) дає `fallback`: код мусить
- * існувати, а вигадувати транслітерацію тут означало б зашити мовну таблицю в діалог.
- * ⚠ Перший символ — літера: код із цифри отримує префікс `fallback_`.
+ * ⚠ A name without a single Latin letter or digit (Cyrillic only) yields `fallback`: the code must
+ * exist, and inventing a transliteration here would bake a language table into the dialog.
+ * ⚠ The first character is a letter: a code starting with a digit gets the prefix `fallback_`.
  */
 export function codeFromName(
   name: string,
@@ -62,9 +62,9 @@ export function codeFromName(
 }
 
 /**
- * Код, якого ще немає серед `existing` (без урахування регістру); колізія додає `_2`, `_3` …
+ * A code not yet among `existing` (case-insensitive); a collision appends `_2`, `_3` …
  *
- * ⛔ Порівняння без регістру — як на сервері: `January` і `JANUARY` для нього один стовпець.
+ * ⛔ Case-insensitive comparison — as on the server: `January` and `JANUARY` are one column to it.
  */
 export function uniqueCode(
   base: string,
@@ -84,45 +84,45 @@ export function uniqueCode(
   }
 }
 
-/** Код реєстру таблиці: `PRM_<тип>_<таблиця>` (`PermitHeaderFields.TableRegistryCode`). */
+/** Table registry code: `PRM_<type>_<table>` (`PermitHeaderFields.TableRegistryCode`). */
 export function tableRegistryCode(typeCode: string, tableCode: string): string {
   return `PRM_${typeCode}_${tableCode}`;
 }
 
-/** Скільки знаків лишається на код таблиці, щоб код її реєстру вмістився в 64. */
+/** How many characters remain for the table code so that its registry code fits in 64. */
 export function maxTableCodeLength(typeCode: string): number {
   return Math.max(1, MaxCodeLength - tableRegistryCode(typeCode, '').length);
 }
 
-/** Чернетка стовпця у формі діалогу. */
+/** Column draft in the dialog form. */
 export interface DraftColumn {
-  /** Стабільний ключ рядка форми (не код: код ще не відомий). */
+  /** Stable key of the form row (not the code: the code is not known yet). */
   readonly id: string;
 
-  /** Назва, яку бачить і править людина (англійська або перша наявна). */
+  /** Name the person sees and edits (English or the first available). */
   readonly name: string;
 
-  /** Вихідні назви мовами; `null` — стовпець новий. */
+  /** Source names per language; `null` — the column is new. */
   readonly nameL10n: Readonly<Record<string, string>> | null;
   readonly dataType: string;
   readonly unitId: number | null;
   readonly required: boolean;
   readonly key: boolean;
 
-  /** Стовпець, з якого скопійовано чернетку: тримає код, групу, точність і налаштування списку. */
+  /** Column the draft was copied from: keeps the code, group, precision and list settings. */
   readonly base: PermitTypeColumn | null;
 }
 
 let draftSequence = 0;
 
-/** Новий ключ рядка форми. */
+/** New form row key. */
 export function newDraftId(): string {
   draftSequence += 1;
 
   return `draft-${String(draftSequence)}`;
 }
 
-/** Порожній текстовий стовпець. */
+/** Empty text column. */
 export function emptyDraftColumn(overrides: Partial<DraftColumn> = {}): DraftColumn {
   return {
     id: newDraftId(),
@@ -137,7 +137,7 @@ export function emptyDraftColumn(overrides: Partial<DraftColumn> = {}): DraftCol
   };
 }
 
-/** Назва стовпця для показу: англійська, інакше перша непорожня. */
+/** Column name for display: English, otherwise the first non-empty. */
 export function displayName(names: Readonly<Record<string, string>>): string {
   const en = names['en'];
   if (en !== undefined && en.length > 0) return en;
@@ -145,7 +145,7 @@ export function displayName(names: Readonly<Record<string, string>>): string {
   return Object.values(names).find((value) => value.length > 0) ?? '';
 }
 
-/** Чернетка зі стовпця наявної таблиці («копія іншої таблиці»). */
+/** Draft from a column of an existing table ("copy of another table"). */
 export function draftFromColumn(column: PermitTypeColumn): DraftColumn {
   return {
     id: newDraftId(),
@@ -159,16 +159,16 @@ export function draftFromColumn(column: PermitTypeColumn): DraftColumn {
   };
 }
 
-/** Результат перевірки стовпців майстра. */
+/** Result of validating the wizard columns. */
 export type ColumnsProblem =
   | { readonly kind: 'unnamed'; readonly index: number }
   | { readonly kind: 'noKey' };
 
 /**
- * Перевірка кроку «Columns»: кожен стовпець має назву, хоча б один — ключ.
+ * Validation of the "Columns" step: every column has a name, at least one is a key.
  *
- * ⛔ Без ключа рядок не мав би адреси: сервер відмовляє `tableWithoutKey`, а майстер не
- * чекає відмови (мокап: «Mark at least one column as Key»).
+ * ⛔ Without a key a row would have no address: the server refuses with `tableWithoutKey`, and the wizard does not
+ * wait for the refusal (mockup: "Mark at least one column as Key").
  */
 export function validateColumns(columns: readonly DraftColumn[]): ColumnsProblem | null {
   const unnamed = columns.findIndex((column) => column.name.trim().length === 0);
@@ -178,12 +178,12 @@ export function validateColumns(columns: readonly DraftColumn[]): ColumnsProblem
   return null;
 }
 
-/** Назви ключових стовпців для рядка «Unique row: Permit + …». */
+/** Names of key columns for the "Unique row: Permit + …" line. */
 export function keyColumnNames(columns: readonly DraftColumn[]): string[] {
   return columns.filter((column) => column.key).map((column) => column.name.trim());
 }
 
-/** Підписи нового стовпця: старі мови лишаються, лише якщо назву не міняли. */
+/** Labels of a new column: old languages stay only if the name was not changed. */
 function namesOf(draft: DraftColumn): Record<string, string> {
   const name = draft.name.trim();
   if (draft.nameL10n !== null && displayName(draft.nameL10n) === name) return { ...draft.nameL10n };
@@ -192,11 +192,11 @@ function namesOf(draft: DraftColumn): Record<string, string> {
 }
 
 /**
- * Стовпець запиту зі чернетки.
+ * Request column from a draft.
  *
- * ⚠ Ключовий стовпець завжди обов'язковий (контракт `PermitTypeColumnDto.Required`).
- * ⚠ Точність і масштаб лишаються лише в `Decimal` і лише разом; налаштування списку
- * переходять лише у `Lookup`, а прихований реєстр `TypeOnly` сервер виводить сам.
+ * ⚠ A key column is always required (contract `PermitTypeColumnDto.Required`).
+ * ⚠ Precision and scale remain only in `Decimal` and only together; list settings
+ * pass only into `Lookup`, and the server derives the hidden `TypeOnly` registry itself.
  */
 export function buildColumn(
   draft: DraftColumn,
@@ -232,18 +232,18 @@ export function buildColumn(
   };
 }
 
-/** Що збирається у таблицю. */
+/** What is assembled into a table. */
 export interface NewTableInput {
   readonly typeCode: string;
   readonly nameEn: string;
   readonly nameRu: string;
   readonly columns: readonly DraftColumn[];
 
-  /** Коди таблиць, які тип уже має. */
+  /** Codes of tables the type already has. */
   readonly existingTableCodes: readonly string[];
 }
 
-/** Код нової таблиці: PascalCase з назви, унікальний, із запасом під код реєстру. */
+/** Code of a new table: PascalCase from the name, unique, with headroom for the registry code. */
 export function newTableCode(
   typeCode: string,
   nameEn: string,
@@ -255,10 +255,10 @@ export function newTableCode(
 }
 
 /**
- * Нова таблиця типу зі стовпців майстра.
+ * New type table from the wizard columns.
  *
- * ⚠ Коди стовпців, що не скопійовані, видаються послідовно й унікально в межах таблиці (разом
- * із зарезервованим `PERMIT`); скопійовані зберігають свої.
+ * ⚠ Codes of non-copied columns are issued sequentially and uniquely within the table (together
+ * with the reserved `PERMIT`); copied ones keep their own.
  */
 export function buildNewTable(input: NewTableInput): PermitTypeTable {
   const used = new Set<string>([ReservedColumnCode.toLowerCase()]);
@@ -278,7 +278,7 @@ export function buildNewTable(input: NewTableInput): PermitTypeTable {
   };
 }
 
-/** Група серії місяців (код групи; показується як є). */
+/** Month-series group (group code; shown as is). */
 export const MonthGroupCode = 'Estimated_volume_by_month';
 
 const MonthNames: readonly (readonly [string, string, string])[] = [
@@ -297,11 +297,11 @@ const MonthNames: readonly (readonly [string, string, string])[] = [
 ];
 
 /**
- * Дванадцять стовпців-місяців однієї групи.
+ * Twelve month columns of one group.
  *
- * ⛔ Рівно 12, у календарному порядку, `Decimal`, необов'язкові, не ключові, з однією одиницею
- * й групою — на цьому тримається широка таблиця (31 стовпець) і перевірка «місяці = рік».
- * ⚠ Коди унікалізуються проти наявних у таблиці: другий виклик дає `January_2`.
+ * ⛔ Exactly 12, in calendar order, `Decimal`, optional, non-key, with one unit
+ * and group — the wide table (31 columns) and the "months = year" check rest on this.
+ * ⚠ Codes are made unique against those already in the table: the second call gives `January_2`.
  */
 export function buildMonthColumns(input: {
   readonly unitId: number | null;

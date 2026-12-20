@@ -20,16 +20,16 @@ import { MeQueryKey } from '@/shared/session/useSession';
 import { testTheme } from '@/test/render';
 
 /**
- * Огляд звітної кампанії по документах — макет ★ (`/admin/campaign`, `GET /api/v1/campaign/documents`).
+ * Overview of the by-document reporting campaign — mockup ★ (`/admin/campaign`, `GET /api/v1/campaign/documents`).
  *
- * ⛔ Твердження, заради яких цей файл існує:
- *   1. вердикт — числа сервера (`totals`): «Behind» = прострочені + під ризиком, червоне лише > 0 (`L3`);
- *   2. чипи й етапи смуги потоку — СЕРВЕРНИЙ фільтр (запит із `filter=`), а не фільтр сторінки на клієнті;
- *   3. групування розкладає вже впорядковані сервером рядки по секціях (проєкт / тип звіту / хто має діяти);
- *   4. R-1: `null` → «—» (ніколи 0), чипів і смуги немає, пояснення є;
- *   5. L10: відмова — помилка, а не «нічого не потребує уваги»; порожній період — пояснення;
- *   6. B4: документ без права відкрити — вимкнене «No access» з причиною, а не посилання на 403;
- *   7. «Load more» бере наступний курсор; без права `Report.ViewCampaign` запит не йде.
+ * ⛔ Assertions this file exists for:
+ *   1. the verdict — server numbers (`totals`): "Behind" = overdue + at risk, red only > 0 (`L3`);
+ *   2. chips and flow band stages — a SERVER filter (a request with `filter=`), not a client-side page filter;
+ *   3. grouping lays the server-ordered rows into sections (project / report type / who must act);
+ *   4. R-1: `null` → "—" (never 0), no chips and no band, the explanation is present;
+ *   5. L10: a refusal — an error, not "nothing needs attention"; an empty period — an explanation;
+ *   6. B4: a document without the right to open — a disabled "No access" with a reason, not a link to a 403;
+ *   7. "Load more" takes the next cursor; without the right `Report.ViewCampaign` the request does not go.
  */
 
 const Period = 202601;
@@ -117,8 +117,8 @@ function totals(extra: Partial<CampaignDocumentTotals> = {}): CampaignDocumentTo
 }
 
 /**
- * Відповідь сервера. Рядки вже в серверному порядку: 1 (P10, прострочений), 2 (P11, під ризиком, без права
- * відкрити), 3 (P10, відхилений). Групування за проєктом показує їх секціями: P10 → 1, 3; P11 → 2.
+ * Server response. Rows are already in server order: 1 (P10, overdue), 2 (P11, at risk, without the right to
+ * open), 3 (P10, rejected). Grouping by project shows them in sections: P10 → 1, 3; P11 → 2.
  */
 function response(extra: Partial<CampaignDocuments> = {}): CampaignDocuments {
   return {
@@ -152,7 +152,7 @@ function json(body: unknown, status = 200): Response {
   });
 }
 
-/** Заглушка сервера; запам'ятовує адреси запитів кампанії. */
+/** Server stub; remembers the campaign request URLs. */
 function mockServer(
   answer: CampaignDocuments | 'refuse' | ((url: URL) => CampaignDocuments),
   profile: CurrentUserDto | null = null,
@@ -200,7 +200,7 @@ function show(ui: JSX.Element, client = newClient()): void {
   );
 }
 
-/** Факт вердикту; чекає, доки вердикт з'явиться. */
+/** A verdict fact; waits until the verdict appears. */
 async function fact(id: string): Promise<Element> {
   return waitFor(() => {
     const node = document.querySelector(`[data-fact="${id}"]`);
@@ -209,12 +209,12 @@ async function fact(id: string): Promise<Element> {
   });
 }
 
-/** Номери документів у порядку показу. */
+/** Document numbers in display order. */
 function shownDocuments(): string[] {
   return [...document.querySelectorAll('tbody tr[data-row-key]')].map((tr) => tr.getAttribute('data-row-key') ?? '');
 }
 
-/** Ключі секцій у порядку показу. */
+/** Section keys in display order. */
 function sectionKeys(): string[] {
   return [...document.querySelectorAll('section[data-group]')].map((s) => s.getAttribute('data-group') ?? '');
 }
@@ -234,7 +234,7 @@ describe('кампанія ★: вердикт', () => {
     expect(behind.querySelector('[data-fact-value]')?.textContent).toContain('documents=10');
     expect(behind.getAttribute('data-fact-bad')).toBe('true');
     expect((await fact('approved')).textContent).toContain('count=4');
-    // Подано потрібних: 5 поданих + 15 затверджених із 30 − 2 «не подається».
+    // Submitted required: 5 submitted + 15 approved of 30 − 2 "not submitted".
     expect((await fact('approved')).textContent).toContain('submitted=20');
     expect((await fact('approved')).textContent).toContain('required=28');
     expect((await fact('next')).textContent).toContain('P10');
@@ -299,7 +299,7 @@ describe('кампанія ★: фільтри на сервері', () => {
 
     expect(rejected().className).toContain('bad');
     expect(rejected().querySelector('[data-stage-count]')?.textContent).toContain('2');
-    // Затверджені — не кнопка: це чип «Approved».
+    // Approved is not a button: it is the "Approved" chip.
     expect(flow.querySelector('[data-stage="Approved"]')?.tagName).toBe('DIV');
 
     fireEvent.click(rejected());
@@ -357,7 +357,7 @@ describe('кампанія ★: фільтри на сервері', () => {
     expect(scope()?.getAttribute('data-campaign-scope')).toBe('filtered');
     expect(scope()?.textContent).toContain('campaign.att.scopeProject');
     expect(scope()?.textContent).toContain('project=P11');
-    // Вибір проєкту лишається: перелік проєктів сервер віддає повним.
+    // The project choice stays: the server returns the list of projects in full.
     expect(screen.getByRole('textbox', { name: '⟦campaign.att.project⟧' })).toBeTruthy();
   });
 
@@ -421,7 +421,7 @@ describe('кампанія ★: групування', () => {
 
     await waitFor(() => expect(sectionKeys()).toEqual(['a:DataEntry|Alice', 'a:Approver|Bob']));
     expect(document.querySelector('section[data-group="a:Approver|Bob"] [data-group-names]')?.textContent).toBe('Bob');
-    // Обрізаний перелік імен названий обрізаним.
+    // A truncated list of names is labelled as truncated.
     expect(document.querySelector('[data-next-step="Approver"]')?.textContent).toContain('campaign.att.namesMore');
   });
 
@@ -483,7 +483,7 @@ describe('кампанія ★: R-1', () => {
     const tr = document.querySelector('tbody tr[data-row-key="1"]') as Element;
     const cells = [...tr.querySelectorAll('td')].map((td) => td.textContent);
 
-    // Статус, «чому», наступний крок — «—», і жодного нуля.
+    // Status, "why", next step — "—", and not a single zero.
     expect(cells.slice(1, 4)).toEqual(['—', '—', '—']);
     expect(tr.textContent).not.toMatch(/\b0\b/);
   });

@@ -10,56 +10,56 @@ import { CredentialsStateKeys } from './credentialsStates';
 import type { DataSourceTestResult } from './dataSourceApi';
 
 /**
- * Перевірка з'єднання без діалогу (defect-2026-12-09-source-test-hang, «Доповнення» і п. 4 виправлення).
+ * Connection check without a dialog (defect-2026-12-09-source-test-hang, "Addendum" and item 4 of the fix).
  *
- * ⛔ Вікна з причиною більше немає: кнопка одразу шле ОДИН запит, а хід і результат — у штатному сповіщенні
- * (`@mantine/notifications`) з id `source-test-<code>`. Сповіщення живе в кореневому `<Notifications/>` застосунку,
- * а стан «йде перевірка» — у цьому модулі, а не в компоненті: закрита картка чи перехід на інший екран не губить ні
- * запит, ні результат.
+ * ⛔ There is no reason window any more: the button sends exactly ONE request at once, and the progress and result are in a standard notification
+ * (`@mantine/notifications`) with id `source-test-<code>`. The notification lives in the app's root `<Notifications/>`,
+ * and the "check in progress" state is in this module, not in the component: a closed card or navigating to another screen loses neither
+ * the request nor the result.
  *
- * ⚠ Роль. Mantine 7.15 `Notification` ставить `role: "alert"` ПІСЛЯ `...others` (`Notification.mjs`), тож свою роль
- * (`status`) через пропи сповіщення не передати — і для сповіщення ходу, і для результату лишається `alert`. Фокус
- * сповіщення не забирає (жодного `autoFocus`/`data-autofocus` у контейнері), кнопка «Отменить» досяжна Tab-ом.
+ * ⚠ Role. Mantine 7.15 `Notification` sets `role: "alert"` AFTER `...others` (`Notification.mjs`), so our own role
+ * (`status`) cannot be passed via notification props — and both the progress notification and the result keep `alert`. The notification
+ * does not take focus (no `autoFocus`/`data-autofocus` in the container), the "Cancel" button is reachable with Tab.
  */
 
-/** Серверний дедлайн перевірки: `Sources:TestTimeoutSeconds` (типово 90 с) валідація конфігурації обмежує 90 с. */
+/** Server check deadline: `Sources:TestTimeoutSeconds` (default 90 s), configuration validation limits it to 90 s. */
 export const SourceTestServerCapSeconds = 90;
 
 /**
- * Клієнтський тайм-аут запиту: серверна межа + 15 с на мережу й чергу. Сервер, що завис попри власний дедлайн,
- * не тримає кнопку вічно.
+ * Client request timeout: the server limit + 15 s for network and queue. A server that hung despite its own deadline
+ * does not hold the button forever.
  */
 export const SourceTestClientTimeoutSeconds = SourceTestServerCapSeconds + 15;
 
-/** Id сповіщення перевірки з'єднання: одне на з'єднання, хід і результат — оновленням того самого. */
+/** Id of the connection check notification: one per connection, progress and result — by updating the same one. */
 export function sourceTestNotificationId(code: string): string {
   return `source-test-${code}`;
 }
 
 /**
- * Чим закінчилася проба з'єднання.
+ * How the connection probe ended.
  *
- * ⛔ `failed` — це `200` із `ok: false`: канал відповів, і відповідь — відмова джерела, а не збій запиту в нас.
+ * ⛔ `failed` is a `200` with `ok: false`: the channel answered, and the answer is a refusal of the source, not a failure of our request.
  */
 export type TestOutcome =
   | { readonly kind: 'ok'; readonly entities: number; readonly note: string | null }
   | { readonly kind: 'failed'; readonly reason: string | null; readonly key: string | null };
 
-/** Причина, коли сервер не назвав ключа: та сама, що в категорії `other`. */
+/** Reason when the server did not name a key: the same as in the `other` category. */
 const FallbackFailureKey = 'integration.test.failed.other';
 
-/** Ключ відмови за серверним дедлайном перевірки; текст має параметр `{seconds}`. */
+/** Key of the refusal by the server check deadline; the text has the parameter `{seconds}`. */
 const TimeoutKey = 'integration.test.timeout';
 
 /**
- * Відповідь сервера → те, що показати.
+ * Server response → what to show.
  *
- * ⛔ Причина відмови — ЛИШЕ з каталогу за `messageKey`. Поле `error` несе категорію (`auth`, `unreachable`, `tls`,
- * `timeout`, …), а не текст винятку (S3 аудиту безпеки), і людині його сирим не показуємо. Ключа немає — загальна
- * причина «other».
+ * ⛔ The refusal reason — ONLY from the catalog by `messageKey`. The `error` field carries a category (`auth`, `unreachable`, `tls`,
+ * `timeout`, …), not the exception text (security audit S3), and we do not show it raw to the person. No key — the general
+ * reason "other".
  */
 export function outcomeOf(result: DataSourceTestResult, sourceName?: string): TestOutcome {
-  // ⚠ b14 source-test-flert (AC-2): успіх із ключем — з'єднання ціле, а каталогу сутностей у джерела немає.
+  // ⚠ b14 source-test-flert (AC-2): success with a key — the connection is intact, but the source has no entity catalog.
   const named = result.messageKey ?? '';
   const fallback = result.ok ? null : FallbackFailureKey;
   const key = named.length > 0 ? named : fallback;
@@ -69,7 +69,7 @@ export function outcomeOf(result: DataSourceTestResult, sourceName?: string): Te
     : { kind: 'failed', reason: key === null ? null : textOf(key, result, sourceName), key: named.length > 0 ? named : null };
 }
 
-/** Текст за ключем: `{seconds}` — лише для тайм-ауту, `{dataSource}` (текст `connectFailedNoRetry`) — для решти. */
+/** Text by key: `{seconds}` — only for the timeout, `{dataSource}` (the `connectFailedNoRetry` text) — for the rest. */
 function textOf(key: string, result: DataSourceTestResult, sourceName: string | undefined): string {
   if (key === TimeoutKey) {
     return t('integration.test.timeout', { seconds: formatNumber(result.timeoutSeconds ?? SourceTestServerCapSeconds) });
@@ -78,13 +78,13 @@ function textOf(key: string, result: DataSourceTestResult, sourceName: string | 
   return t(key, sourceName === undefined ? undefined : { dataSource: sourceName });
 }
 
-/** Код «стан не дозволяє дію» (`ErrorCodes.JobStateConflict`): на цьому виклику — проба вже йде на сервері. */
+/** Code "state does not allow the action" (`ErrorCodes.JobStateConflict`): on this call — a probe is already running on the server. */
 const TestRunningCode = 'ECR-JOB-0409';
 
-/** Ключ 429 паузи цілі після відмов входу поспіль; у `t(...)` — літералами (сторож каталогу). */
+/** Key of the 429 target pause after consecutive sign-in failures; in `t(...)` — literals (catalog guard). */
 const TargetPausedKey = 'err.ECR-REQ-0429.sourceTestTargetPaused';
 
-/** `429` → текст з каталогу (ключ із відмови, інакше ліміт проб); `null` — відмова не про ліміт. */
+/** `429` → catalog text (the key from the refusal, otherwise the probe limit); `null` — the refusal is not about the limit. */
 export function throttledText(error: unknown): string | null {
   if (!(error instanceof EcrApiError) || error.problem.status !== 429) return null;
   const key = error.problem.extensions2?.['messageKey'];
@@ -94,7 +94,7 @@ export function throttledText(error: unknown): string | null {
 
 /* ------------------------------------------------------------------------------------------------------------ */
 
-/** Перевірки, що йдуть зараз: код з'єднання → контролер скасування. */
+/** Checks running now: connection code → cancellation controller. */
 const running = new Map<string, AbortController>();
 const listeners = new Set<() => void>();
 
@@ -110,7 +110,7 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
-/** Чи йде перевірка саме цього з'єднання (кнопка в стані loading — лише для нього). */
+/** Whether a check of exactly this connection is running (the button in the loading state — only for it). */
 export function useSourceTestRunning(code: string): boolean {
   return useSyncExternalStore(
     subscribe,
@@ -120,17 +120,17 @@ export function useSourceTestRunning(code: string): boolean {
 }
 
 export interface SourceTestRun {
-  /** Код з'єднання: ключ «вже йде» і частина id сповіщення. */
+  /** Connection code: the "already running" key and part of the notification id. */
   readonly code: string;
-  /** Назва з'єднання для заголовка й тексту `connectFailedNoRetry`. */
+  /** Connection name for the heading and the `connectFailedNoRetry` text. */
   readonly name: string;
-  /** Сам запит; `signal` скасовується кнопкою «Отменить» і клієнтським тайм-аутом. */
+  /** The request itself; `signal` is cancelled by the "Cancel" button and the client timeout. */
   readonly request: (signal: AbortSignal) => Promise<DataSourceTestResult>;
-  /** Для «пароль не читається / відхилено»: відкрити правку з'єднання, щоб ввести пароль заново. */
+  /** For "password is not read / rejected": open the connection edit to enter the password again. */
   readonly onEnterPassword?: (() => void) | undefined;
 }
 
-/** Чим скінчилася перевірка — для `data-source-test-result` (e2e і знімки не залежать від мови). */
+/** How the check ended — for `data-source-test-result` (e2e and screenshots do not depend on the language). */
 type ResultKind = 'ok' | 'failed' | 'timeout' | 'aborted' | 'running' | 'throttled' | 'error';
 
 interface Shown {
@@ -142,13 +142,13 @@ interface Shown {
 }
 
 /**
- * Запускає перевірку з'єднання й веде її сповіщення.
+ * Starts a connection check and drives its notification.
  *
- * ⛔ Поки перевірка цього з'єднання йде, повторний виклик нового запиту НЕ шле (сервер однаково відповів би 409),
- * а сповіщення ходу вже на екрані.
+ * ⛔ While a check of this connection is running, a repeated call does NOT send a new request (the server would answer 409 anyway),
+ * and the progress notification is already on screen.
  *
- * ⚠ Тайм-аут — власним `setTimeout`, а не `AbortSignal.timeout`: той живе на внутрішньому таймері середовища, і
- * перевірити його без справжніх 105 с неможливо. Після скасування чи тайм-ауту пізня відповідь ігнорується.
+ * ⚠ The timeout is a custom `setTimeout`, not `AbortSignal.timeout`: the latter lives on the environment's internal timer, and
+ * it cannot be tested without a real 105 s. After cancellation or timeout a late response is ignored.
  */
 export function runSourceTest({ code, name, request, onEnterPassword }: SourceTestRun): Promise<void> {
   if (running.has(code)) return Promise.resolve();
@@ -196,8 +196,8 @@ export function runSourceTest({ code, name, request, onEnterPassword }: SourceTe
     finish(failedShown('timeout', t('integration.test.timeout', { seconds: formatNumber(SourceTestClientTimeoutSeconds) })));
   }, SourceTestClientTimeoutSeconds * 1000);
 
-  // ⚠ Спершу прибрати результат минулої перевірки з тим самим id: `notifications.show` з наявним id нічого не робить
-  // (`notifications.store.mjs`), і новий хід лишився б під старим «Источник ответил».
+  // ⚠ First remove the result of the previous check with the same id: `notifications.show` with an existing id does nothing
+  // (`notifications.store.mjs`), and the new progress would stay under the old "Source responded".
   notifications.hide(id);
   notifications.show({
     id,
@@ -245,7 +245,7 @@ function resultShown(outcome: TestOutcome, onEnterPassword: (() => void) | undef
   }
 
   const reason = outcome.reason ?? '';
-  // Єдина дія при «не читається / відхилено» — ввести пароль заново.
+  // The only action on "not read / rejected" — enter the password again.
   const withPassword = onEnterPassword !== undefined && outcome.key !== null && outcome.key in CredentialsStateKeys;
 
   return failedShown(
@@ -266,11 +266,11 @@ function resultShown(outcome: TestOutcome, onEnterPassword: (() => void) | undef
 }
 
 /**
- * Відмова запиту.
+ * Request refusal.
  *
- * ⚠ `ECR-JOB-0409` — проба цього з'єднання вже йде на сервері (за КОДОМ, не статусом: `409` проксі — збій).
- * `429` — ліміт проб / пауза цілі. Решта — як `showApiError`: подробиця, лише локалізована сервером, інакше назва з
- * кодом сервера.
+ * ⚠ `ECR-JOB-0409` — a probe of this connection is already running on the server (by CODE, not status: a proxy `409` is a failure).
+ * `429` — probe limit / target pause. The rest — as `showApiError`: a detail, only if localized by the server, otherwise the name with
+ * the server code.
  */
 function errorShown(error: unknown): Shown {
   if (error instanceof EcrApiError && error.problem.errorCode === TestRunningCode) {

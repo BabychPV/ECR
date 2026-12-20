@@ -1,30 +1,30 @@
 /*
- * Групові заголовки колонок (до 3 рівнів). Логіка — `headerGroups.ts`.
+ * Column group headers (up to 3 levels). Logic - `headerGroups.ts`.
  *
- * Рядок колонок — 45 px (див. `cell-states.css`, UI-24: назва й одиниця). Групові рядки — КОМПАКТНІ,
- * 32 px (висота рядка даних; у них лише однорядковий підпис). Колонка без групи (або з меншою
- * глибиною) не має rowspan у RevoGrid, тому її клітинка підіймається на N групових рядків і
- * перекриває порожні групові клітинки над собою: `top: -N*32px; height: N*32px + 45px`.
+ * The column row is 45 px (see `cell-states.css`, UI-24: name and unit). Group rows are COMPACT,
+ * 32 px (data row height; they hold only a single-line label). A column without a group (or with less
+ * depth) has no rowspan in RevoGrid, so its cell is lifted by N group rows and
+ * covers the empty group cells above it: `top: -N*32px; height: N*32px + 45px`.
  *
- * Жодних літералів кольору: ті самі токени, що й шапка (`--ecr-sunken`, `--ecr-border-strong`).
- * Специфічність `:root revo-grid[theme] …` — як у `cell-states.css`, щоб правила пакета не
- * перемагали за порядком вставки.
+ * No color literals: the same tokens as the header (`--ecr-sunken`, `--ecr-border-strong`).
+ * Specificity `:root revo-grid[theme] …` - as in `cell-states.css`, so the package rules do not
+ * win by insertion order.
  */
 :root revo-grid[theme] {
   --ecr-hg-row: 45px;
   --ecr-hg-group-row: 32px;
 }
 
-/* Групові рядки компактні: пакет ставить їм висоту рядка колонок (45 px). */
+/* Group rows are compact: the package gives them the column row height (45 px). */
 :root revo-grid[theme] revogr-header .header-rgRow.group {
   height: var(--ecr-hg-group-row);
 }
 
-/* Клітинка групи: підпис по центру, межі з усіх боків рядка. */
+/* Group cell: label centered, borders on all sides of the row. */
 :root revo-grid[theme] revogr-header .rgHeaderCell.ecr-hg-grp {
   justify-content: center;
   align-items: center;
-  /* Пакет ставить клітинці групи висоту всього блоку груп (N×рядок) — підпис опинявся під сусіднім рівнем. */
+  /* The package gives a group cell the height of the whole group block (N×row) - the label ended up under the neighboring level. */
   height: var(--ecr-hg-group-row);
   border-right: 1px solid var(--ecr-border-strong);
   border-bottom: 1px solid var(--ecr-border-strong);
@@ -35,7 +35,7 @@
   text-align: center;
 }
 
-/* Підпис по центру клітинки; `translateX` від `attachStickyGroupLabels` зсуває його над видимою частиною. */
+/* Label centered in the cell; `translateX` from `attachStickyGroupLabels` shifts it over the visible part. */
 :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-hg-label {
   display: block;
   width: fit-content;
@@ -47,13 +47,13 @@
   will-change: transform;
 }
 
-/* Групи не змінюють ширину мишею: розмір задає рядок колонок. */
+/* Groups do not change width by mouse: the size is set by the column row. */
 :root revo-grid[theme] revogr-header .rgHeaderCell.ecr-hg-grp .rgHeaderCell-resizer,
 :root revo-grid[theme] revogr-header .rgHeaderCell.ecr-hg-grp .resizable {
   display: none;
 }
 
-/* Колонка без групи / з меншою глибиною: перекриває порожні групові клітинки над собою. */
+/* A column without a group / with less depth: covers the empty group cells above it. */
 :root revo-grid[theme] revogr-header .rgHeaderCell.ecr-hg-span {
   z-index: 3;
   align-items: center;
@@ -79,7 +79,7 @@
   height: calc(3 * var(--ecr-hg-group-row) + var(--ecr-hg-row));
 }
 
-/* Вертикальна межа між колонками рядка колонок — лише в сітці з групами (`ecr-hg-col` ставить мапер). */
+/* Vertical border between columns of the column row - only in a grid with groups (`ecr-hg-col` is set by the mapper). */
 :root revo-grid[theme] revogr-header .rgHeaderCell.ecr-hg-col {
   border-right: 1px solid var(--ecr-border-strong);
 }

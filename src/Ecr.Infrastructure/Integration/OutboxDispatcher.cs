@@ -11,76 +11,76 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Ecr.Infrastructure.Integration;
 
 /// <summary>
-/// Відправляє чергу <c>itg.NotificationOutbox</c> — і зі зведення, і поза ним.
+/// Sends the <c>itg.NotificationOutbox</c> queue — both from the digest and outside it.
 /// </summary>
 /// <remarks>
-/// ⛔ Виділено з <c>NotificationJob</c> тому, що відправників стало двоє.
-/// Зведення збоїв іде за розкладом (щогодини), а відмова джерела в
-/// автентифікації мусить піти НЕГАЙНО (<c>H-20</c>, <c>D-125</c>): чекати
-/// годину на алерт про те, що збір не працює взагалі, — це втратити нічний
-/// прогін. Двох копій «як саме розсилається пошта» бути не може: вони
-/// розійшлися б у тому, що найважче помітити, — у тому, кому лист НЕ пішов.
+/// ⛔ Extracted from <c>NotificationJob</c> because there became two senders.
+/// The failure digest runs on a schedule (hourly), while a source's refusal of
+/// authentication must go out IMMEDIATELY (<c>H-20</c>, <c>D-125</c>): waiting
+/// an hour for an alert that collection does not work at all would lose the overnight
+/// run. There cannot be two copies of "how exactly mail is sent": they
+/// would diverge in what is hardest to notice — who did NOT get the email.
 ///
-/// ⚠ «Не налаштовано» і «не доставлено» — <b>різні стани</b>. Без відправника
-/// події не позначаються невдалими: вони чекають, і саме тому налаштування
-/// транспорту не потребує повторного створення подій.
+/// ⚠ "Not configured" and "not delivered" are <b>different states</b>. Without a sender
+/// events are not marked as failed: they wait, which is why configuring
+/// the transport does not require recreating the events.
 ///
-/// ⛔ Q-241: саме через те, що відправників ДВА і вони НЕ серіалізовані між
-/// собою (`NotificationJob` за розкладом і `CollectionJob.AlertAuthenticationAsync`
-/// негайно, кожне джерело — окремий Quartz `JobKey`, тож `[DisallowConcurrentExecution]`
-/// і `SqlDistributedLock` — обидва прив'язані до job'и, а не до відправки
-/// — не серіалізують РІЗНІ джерела між собою), одна протермінована облікова
-/// пара для PI AF валить автентифікацію на N сутностях джерела ОДНИМ тиком
-/// — і N викликів `FlushAsync` раніше читали ту саму партію `Pending`-рядків
-/// у пам'ять і надсилали той самий лист N разів. Захоплення нижче (`Pending`
-/// → `Sending` ОДНИМ атомарним `UPDATE` з предикатом `State == "Pending"`)
-/// розв'язує це на рівні самого запиту: рядок, який устиг забрати інший
-/// виклик, просто не потрапляє під оновлення. Обраний свідомо ЗАМІСТЬ
-/// серіалізації через спільний `SqlDistributedLock` (ресурс на кшталт
-/// `Ecr.Outbox.Flush`) — той нині НЕ блокує (`@LockTimeout = 0`), і пропуск
-/// пропустив би НЕГАЙНИЙ алерт `H-20` аж до наступного щогодинного тика,
-/// перетворюючи «негайно» на «за годину»; зробити лок блокуючим означало б
-/// або новий параметр очікування в `SqlDistributedLock` (зміна, що зачіпає
-/// й `StartupSequence`, і `QuartzJobAdapter`), або мовчазне «пропущено» в
-/// ТОЧНО тому місці, де ФВ-11.3 вимагає протилежного. Атомарний `UPDATE`
-/// не має жодного з цих компромісів: жодного очікування, жодної зміни
-/// існуючого механізму локів.
+/// ⛔ Q-241: precisely because there are TWO senders and they are NOT serialized among
+/// themselves (`NotificationJob` on a schedule and `CollectionJob.AlertAuthenticationAsync`
+/// immediately, each source is a separate Quartz `JobKey`, so `[DisallowConcurrentExecution]`
+/// and `SqlDistributedLock` — both tied to the job, not to the sending
+/// — do not serialize DIFFERENT sources among themselves), one expired credential
+/// pair for PI AF fails authentication on N source entities in ONE tick
+/// — and N `FlushAsync` calls previously read the same batch of `Pending` rows
+/// into memory and sent the same email N times. The claim below (`Pending`
+/// → `Sending` in ONE atomic `UPDATE` with the predicate `State == "Pending"`)
+/// solves this at the level of the query itself: a row another
+/// call managed to take simply does not fall under the update. Chosen deliberately INSTEAD of
+/// serializing through a shared `SqlDistributedLock` (a resource such as
+/// `Ecr.Outbox.Flush`) — that one currently does NOT block (`@LockTimeout = 0`), and a skip
+/// would skip the IMMEDIATE `H-20` alert until the next hourly tick,
+/// turning "immediately" into "in an hour"; making the lock blocking would mean
+/// either a new wait parameter in `SqlDistributedLock` (a change affecting
+/// `StartupSequence` and `QuartzJobAdapter` too), or a silent "skipped" in
+/// EXACTLY the place where FR-11.3 requires the opposite. An atomic `UPDATE`
+/// has neither of these compromises: no waiting, no change to the
+/// existing lock mechanism.
 ///
-/// ⛔ Q-241 (продовження): саме захоплення було правильним, а от ПОРЯДОК
-/// «відправити → позначити» — ні, і атомарне захоплення його не рятувало.
-/// Три помилки, кожна з яких сама по собі давала ДРУГИЙ лист на ту саму
-/// подію:
+/// ⛔ Q-241 (continued): the claim itself was right, but the ORDER
+/// "send → mark" was not, and the atomic claim did not save it.
+/// Three mistakes, each of which on its own gave a SECOND email for the same
+/// event:
 /// <list type="number">
-/// <item><b>Одна фіксація на всю партію.</b> <c>MarkSent</c> міняв сутність
-/// лише в пам'яті, а <c>SaveChangesAsync</c> стояв ОДИН — після циклу по 200
-/// подіях. Процес, зупинений посеред партії (а <see cref="OperationCanceledException"/>
-/// тут навмисно йде нагору), лишав усі вже доставлені листи в стані
-/// <c>Sending</c>: жодного запису про них не було ніде, і наступний прогін
-/// після спливання оренди чесно надсилав їх заново. Тепер результат кожної
-/// події фіксується ОДРАЗУ після її відправки.</item>
-/// <item><b>Оренда коротша за партію.</b> <see cref="ClaimTimeout"/> — 10
-/// хвилин, а найгірша тривалість партії це <see cref="MaxPerRun"/> × таймаут
-/// SMTP (30 с у <see cref="SmtpNotificationSender"/>) ≈ 100 хвилин. Тобто
-/// відправник ШТАТНО продовжував слати листи вже після того, як його
-/// захоплення протухло і будь-хто інший мав право забрати ті самі рядки.
-/// Обрано обмежити ПАРТІЮ (<see cref="BatchBudget"/>), а не подовжити оренду:
-/// довга оренда рівно настільки ж довго ховала б події вбитого процесу, а
-/// «партія триває не довше за оренду» лишається правдою й тоді, коли
-/// зміниться <see cref="MaxPerRun"/> або таймаут транспорту.</item>
-/// <item><b>Запис нічим не звірявся з захопленням.</b> Протермінований
-/// відправник затирав своїм <c>SaveChangesAsync</c> свіже захоплення того,
-/// хто вже законно забрав рядок. Тепер КОЖЕН запис результату йде
-/// <c>UPDATE … WHERE ClaimToken = @token</c>: токен захоплення працює як
-/// маркер паралельності, і нуль оновлених рядків означає «захоплення вже не
-/// моє» — відправник зупиняє партію, а не продовжує слати чуже.</item>
+/// <item><b>One commit for the whole batch.</b> <c>MarkSent</c> changed the entity
+/// only in memory, and <c>SaveChangesAsync</c> stood ONCE — after the loop over 200
+/// events. A process stopped in the middle of a batch (and <see cref="OperationCanceledException"/>
+/// here deliberately goes up) left all already delivered emails in the
+/// <c>Sending</c> state: there was no record of them anywhere, and the next run
+/// after the lease expired honestly sent them again. Now the result of each
+/// event is committed IMMEDIATELY after its send.</item>
+/// <item><b>A lease shorter than the batch.</b> <see cref="ClaimTimeout"/> is 10
+/// minutes, while the worst-case batch duration is <see cref="MaxPerRun"/> × the SMTP
+/// timeout (30 s in <see cref="SmtpNotificationSender"/>) ≈ 100 minutes. So the
+/// sender ROUTINELY kept sending emails after its claim had expired
+/// and anyone else had the right to take the same rows.
+/// We chose to bound the BATCH (<see cref="BatchBudget"/>) rather than lengthen the lease:
+/// a long lease would hide the events of a killed process for just as long, and
+/// "a batch lasts no longer than the lease" stays true even when
+/// <see cref="MaxPerRun"/> or the transport timeout changes.</item>
+/// <item><b>The write was not checked against the claim.</b> An expired
+/// sender overwrote with its own <c>SaveChangesAsync</c> the fresh claim of
+/// someone who had legitimately taken the row. Now EVERY result write goes
+/// <c>UPDATE … WHERE ClaimToken = @token</c>: the claim token works as
+/// a concurrency marker, and zero updated rows means "the claim is no longer
+/// mine" — the sender stops the batch rather than continuing to send someone else's.</item>
 /// </list>
 ///
-/// ⚠ Межа чесності: «рівно один раз» ця черга НЕ дає і дати не може. Якщо
-/// процес обірвано (або захоплення протухло) між «SMTP прийняв лист» і
-/// записом <c>Sent</c>, подія повернеться в чергу й піде ВДРУГЕ: відкликати
-/// прийнятий поштовим сервером лист неможливо в принципі. Гарантія —
-/// <b>at-least-once</b>, а вікно дубля звужене до однієї події, що саме в
-/// дорозі, замість цілої партії.
+/// ⚠ The honesty boundary: this queue does NOT give "exactly once" and cannot. If the
+/// process is interrupted (or the claim expired) between "SMTP accepted the email" and
+/// writing <c>Sent</c>, the event returns to the queue and goes out A SECOND time: recalling an
+/// email accepted by the mail server is impossible in principle. The guarantee is
+/// <b>at-least-once</b>, and the duplicate window is narrowed to the single event that is
+/// in flight, instead of a whole batch.
 /// </remarks>
 public sealed partial class OutboxDispatcher(
     EcrDbContext db, IClock clock, INotificationSender sender, ILogger<OutboxDispatcher>? logger = null,
@@ -91,99 +91,99 @@ public sealed partial class OutboxDispatcher(
         Message = "OutboxDispatcher: відправка події {EventId} не вдалася; кореляція {CorrelationId}.")]
     private static partial void LogSendFailed(ILogger logger, long eventId, string correlationId, Exception exception);
 
-    /// <summary>fx-notify-outbox-retry: скільки лист може чекати в <c>Pending</c>, перш ніж стати <c>Failed</c> (типово 7 діб).</summary>
+    /// <summary>fx-notify-outbox-retry: how long an email may wait in <c>Pending</c> before becoming <c>Failed</c> (7 days by default).</summary>
     public static readonly TimeSpan DefaultPendingExpiry = TimeSpan.FromDays(7);
 
-    /// <summary>Скільки лист може чекати в <c>Pending</c> (з налаштувань; типово <see cref="DefaultPendingExpiry"/>).</summary>
+    /// <summary>How long an email may wait in <c>Pending</c> (from settings; by default <see cref="DefaultPendingExpiry"/>).</summary>
     public TimeSpan PendingExpiry { get; } = pendingExpiry ?? DefaultPendingExpiry;
 
-    /// <summary>Скільки подій відправляти за один прогін.</summary>
+    /// <summary>How many events to send per run.</summary>
     /// <remarks>
-    /// Задача працює щогодини. Дві сотні листів за раз — це межа, за якою
-    /// поштовий сервер починає вважати нас розсилкою.
+    /// The job runs hourly. Two hundred emails at a time is the limit beyond which
+    /// the mail server starts to consider us a mass mailer.
     /// </remarks>
     public const int MaxPerRun = 200;
 
-    /// <summary>Після скількох спроб перестати пробувати.</summary>
+    /// <summary>After how many attempts to stop trying.</summary>
     /// <remarks>
-    /// П'ять спроб — це п'ять годин. Довше означало б, що недоступна пошта
-    /// щогодини стукає в мертвий сервер тижнями.
+    /// Five attempts is five hours. Longer would mean that unavailable mail
+    /// knocks on a dead server hourly for weeks.
     /// </remarks>
     public const int MaxAttempts = 5;
 
     /// <summary>
-    /// D-9: мінімальна пауза між невдалими спробами. Трохи менше за годину між прогонами зведення (NotificationJob),
-    /// щоб щогодинний тик її не пропускав; «відправити зараз» (OutboxFlushJob) рядок у паузі не бере.
+    /// D-9: minimum pause between failed attempts. A bit less than an hour between digest runs (NotificationJob),
+    /// so that the hourly tick does not skip it; "send now" (OutboxFlushJob) does not pick up a row in the pause.
     /// </summary>
     public static readonly TimeSpan RetryDelay = TimeSpan.FromMinutes(50);
 
     /// <summary>
-    /// Скільки часу захоплення (<c>Sending</c>) лишається чинним, перш ніж
-    /// вважати його завислим і повернути подію в чергу.
+    /// How long a claim (<c>Sending</c>) stays valid before
+    /// it is considered stuck and the event is returned to the queue.
     /// </summary>
     /// <remarks>
-    /// ⛔ Q-241: без цієї межі захоплення без відповідного повернення
-    /// перетворило б один обірваний прогін (процес убито посеред SMTP-виклику)
-    /// на подію, що зникла в стані <c>Sending</c> НАЗАВЖДИ — рівно та вада,
-    /// заради якої черга взагалі існує (`P-13`). Десять хвилин — це з великим
-    /// запасом більше за час одного SMTP-виклику (секунди) і набагато менше
-    /// за годину між прогонами зведення: захоплення, що зависло, повертається
-    /// в чергу задовго до наступного тика, а не після нього.
+    /// ⛔ Q-241: without this bound, a claim without a matching return
+    /// would turn one interrupted run (a process killed in the middle of an SMTP call)
+    /// into an event that vanished in the <c>Sending</c> state FOREVER — exactly the defect
+    /// for which the queue exists at all (`P-13`). Ten minutes is with a large
+    /// margin more than the time of one SMTP call (seconds) and much less
+    /// than the hour between digest runs: a stuck claim is returned
+    /// to the queue well before the next tick, not after it.
     /// </remarks>
     public static readonly TimeSpan ClaimTimeout = TimeSpan.FromMinutes(10);
 
     /// <summary>
-    /// Скільки часу партії дозволено відправляти, перш ніж повернути залишок
-    /// у чергу.
+    /// How long a batch is allowed to send before returning the remainder
+    /// to the queue.
     /// </summary>
     /// <remarks>
-    /// ⛔ Без цієї межі партія тривала до <see cref="MaxPerRun"/> × таймаут
-    /// SMTP (200 × 30 с ≈ 100 хв) — у десять разів довше за
-    /// <see cref="ClaimTimeout"/>. Відправник продовжував слати листи під
-    /// захопленням, яке ВЖЕ протухло, тобто під рядками, які інший відправник
-    /// у цей момент мав повне право забрати й надіслати ще раз.
+    /// ⛔ Without this bound a batch lasted up to <see cref="MaxPerRun"/> × the SMTP
+    /// timeout (200 × 30 s ≈ 100 min) — ten times longer than
+    /// <see cref="ClaimTimeout"/>. The sender kept sending emails under a
+    /// claim that had ALREADY expired, i.e. under rows that another sender
+    /// at that moment had every right to take and send again.
     ///
-    /// ⚠ Сім хвилин, а не десять: між перевіркою бюджету і кінцем відправки
-    /// вміщується ще один виклик транспорту. Запас у три хвилини з великим
-    /// лишком покриває 30-секундний таймаут SMTP, тож остання відправка партії
-    /// завершується ВСЕРЕДИНІ оренди, а не на її межі.
+    /// ⚠ Seven minutes, not ten: between the budget check and the end of sending
+    /// one more transport call fits. A three-minute margin comfortably
+    /// covers the 30-second SMTP timeout, so the last send of a batch
+    /// finishes INSIDE the lease, not at its edge.
     ///
-    /// ⚠ Обмежено ПАРТІЮ, а не подовжено оренду: довша оренда рівно настільки
-    /// ж довго ховала б події процесу, який упав, — а саме заради них оренда
-    /// й існує.
+    /// ⚠ The BATCH is bounded, rather than the lease lengthened: a longer lease would hide the events of a crashed process
+    /// for just as long — and the lease exists
+    /// precisely for them.
     /// </remarks>
     public static readonly TimeSpan BatchBudget = TimeSpan.FromMinutes(7);
 
     /// <summary>
-    /// Відправляє чергу сповіщень.
+    /// Sends the notification queue.
     /// </summary>
-    /// <param name="ct">Токен скасування.</param>
-    /// <returns>Скільки надіслано і скільки лишилося в очікуванні (`Pending`) у всій черзі.</returns>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>How many were sent and how many remain pending (`Pending`) in the whole queue.</returns>
     public Task<(int Sent, int Pending)> FlushAsync(CancellationToken ct)
         => FlushAsync(onlyEventCode: null, ct);
 
     /// <summary>
-    /// Відправляє чергу сповіщень — за потреби лише події одного виду.
+    /// Sends the notification queue — optionally only events of one kind.
     /// </summary>
     /// <param name="onlyEventCode">
-    /// Код події, яку відправляти; <c>null</c> — уся черга. Негайний алерт
-    /// (<c>CollectionJob</c>) передає свій код: його виклик не має витрачати спроби
-    /// чужих подій (J1-01) — при недоступній пошті кожен повний прогін робив
-    /// <c>Attempts++</c> усім <c>Pending</c>, і зведення ставали <c>Failed</c> за хвилини.
+    /// The code of the event to send; <c>null</c> — the whole queue. The immediate alert
+    /// (<c>CollectionJob</c>) passes its own code: its call must not burn the attempts
+    /// of other events (J1-01) — with mail unavailable, every full run did
+    /// <c>Attempts++</c> on all <c>Pending</c>, and digests became <c>Failed</c> within minutes.
     /// </param>
-    /// <param name="ct">Токен скасування.</param>
-    /// <returns>Скільки надіслано і скільки лишилося в очікуванні (`Pending`) у всій черзі.</returns>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>How many were sent and how many remain pending (`Pending`) in the whole queue.</returns>
     public async Task<(int Sent, int Pending)> FlushAsync(string? onlyEventCode, CancellationToken ct)
     {
         var now = clock.UtcNow;
 
-        // ⛔ Захоплення, зависле довше межі, — процес, що впав посеред
-        // відправки. Повертаємо в чергу ДО спроби взяти нову партію: інакше
-        // зависла подія лишається невидимою до наступного виклику.
+        // ⛔ A claim stuck longer than the bound — a process that crashed in the middle of
+        // sending. We return it to the queue BEFORE trying to take a new batch: otherwise
+        // the stuck event stays invisible until the next call.
         await ReclaimStaleAsync(now, ct).ConfigureAwait(false);
 
-        // fx-notify-outbox-retry: лист, що не доставлений за PendingExpiry (транспорт не налаштовано, адресатів нема),
-        // стає Failed з кодом причини, а не висить Pending вічно; видно в Health/журналі як Failed.
+        // fx-notify-outbox-retry: an email not delivered within PendingExpiry (transport not configured, no recipients),
+        // becomes Failed with a reason code rather than hanging Pending forever; visible in Health/the log as Failed.
         await ExpireStaleAsync(now, ct).ConfigureAwait(false);
 
         if (!sender.IsConfigured)
@@ -198,9 +198,9 @@ public sealed partial class OutboxDispatcher(
             return (0, await PendingCountAsync(ct).ConfigureAwait(false));
         }
 
-        // ⚠ Адресати — ДАНІ, а не конфігурація (`D-125`): прапорець на
-        // користувачі з заповненою поштою. Список у змінних оточення довелося б
-        // міняти розгортанням щоразу, коли хтось іде у відпустку.
+        // ⚠ Recipients are DATA, not configuration (`D-125`): a flag on
+        // users with a filled-in email. A list in environment variables would have to be
+        // changed by a deployment every time someone goes on vacation.
         var subscribers = await db.Users
             .AsNoTracking()
             .Where(u => u.ReceivesAlerts && u.IsActive && u.Email != null)
@@ -210,24 +210,24 @@ public sealed partial class OutboxDispatcher(
 
         var sent = 0;
 
-        // ⛔ Партія мусить завершитися ВСЕРЕДИНІ власного захоплення: усе, що
-        // відправлене після цієї межі, відправлене під рядком, який інший
-        // відправник уже має право забрати (див. `BatchBudget`).
+        // ⛔ The batch must finish INSIDE its own claim: anything
+        // sent after this bound is sent under a row that another
+        // sender already has the right to take (see `BatchBudget`).
         var deadline = now + BatchBudget;
 
         foreach (var item in claim.Items)
         {
             if (clock.UtcNow >= deadline)
             {
-                // ⛔ Залишок повертається в чергу НЕГАЙНО, а не висить у
-                // `Sending` до спливання оренди: інакше межа партії просто
-                // замінила б дубль на затримку в десять хвилин.
+                // ⛔ The remainder returns to the queue IMMEDIATELY, rather than hanging in
+                // `Sending` until the lease expires: otherwise the batch bound would simply
+                // have replaced a duplicate with a ten-minute delay.
                 await ReleaseUnsentAsync(claim.Token, ct).ConfigureAwait(false);
                 break;
             }
 
-            // ⚠ Адресати події перекривають загальних: подія може бути
-            // адресною (наприклад, автору), і тоді розсилати її всім — шум.
+            // ⚠ The event's recipients override the general ones: an event may be
+            // targeted (for example, to the author), and then sending it to everyone is noise.
             var explicitTo = (item.Recipients ?? string.Empty)
                 .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
@@ -235,9 +235,9 @@ public sealed partial class OutboxDispatcher(
 
             if (recipients.Length == 0)
             {
-                // ⛔ Подія без адресата не «надсилається нікуди»: вона
-                // позначається невдалою з причиною. Інакше вона зникла б, і
-                // ніхто не дізнався б, що адресатів не задано.
+                // ⛔ An event without a recipient is not "sent nowhere": it is
+                // marked failed with a reason. Otherwise it would vanish and
+                // nobody would learn that no recipients were set.
                 item.MarkFailed(
                     StoredMessage.Encode("notify.delivery.noRecipients"),
                     MaxAttempts,
@@ -263,8 +263,8 @@ public sealed partial class OutboxDispatcher(
             }
             catch (Application.Notifications.NotificationPartiallyDeliveredException partial)
             {
-                // ⛔ J1-03: лист уже пішов решті адресатів — повтор розіслав би його їм удруге
-                // (до MaxAttempts копій). Подія `Sent`, відхилені адреси — у тексті помилки.
+                // ⛔ J1-03: the email already went to the remaining recipients — a retry would send it to them a second time
+                // (up to MaxAttempts copies). The event is `Sent`, the rejected addresses are in the error text.
                 item.MarkPartiallySent(
                     clock.UtcNow,
                     "Доставлено частково: поштовий сервер відхилив адреси — "
@@ -273,11 +273,11 @@ public sealed partial class OutboxDispatcher(
             }
             catch (Exception error)
             {
-                // ⛔ Текст без стека (ФВ-6.11): він видимий в інтерфейсі
-                // обслуговування.
-                // ⛔ SEC (TIER2): без сирого `error.Message` (SMTP: ім'я/адреса сервера,
-                // логін, хост із помилки з'єднання) — власний виняток продукту як є, решта —
-                // код каталогу + кореляція; повний виняток — у журналі сервера.
+                // ⛔ Text without a stack trace (FR-6.11): it is visible in the maintenance
+                // interface.
+                // ⛔ SEC (TIER2): without raw `error.Message` (SMTP: server name/address,
+                // login, host from a connection error) — the product's own exception as is, the rest —
+                // catalog code + correlation; the full exception is in the server log.
                 var correlationId = SafeErrorText.NewCorrelationId();
                 if (!SafeErrorText.IsOwn(error))
                 {
@@ -288,21 +288,21 @@ public sealed partial class OutboxDispatcher(
                     SafeErrorText.For(error, correlationId, "the delivery"), MaxAttempts, clock.UtcNow + RetryDelay);
             }
 
-            // ⛔ Фіксація ОДРАЗУ, ще до наступної відправки. Раніше тут не було
-            // нічого, а єдиний `SaveChangesAsync` стояв після циклу: партію з
-            // двохсот подій обривало вбиття процесу — і всі вже ДОСТАВЛЕНІ
-            // листи лишалися в базі як `Sending`, тобто наступний прогін
-            // надсилав їх удруге.
-            // ⛔ D-13: результат уже прийнятого SMTP листа фіксується НЕскасовуваним токеном. Зі
-            // скасовуваним штатна зупинка служби одразу після відправки кидала OperationCanceledException
-            // ще до UPDATE: рядок лишався `Sending`, ReclaimStaleAsync повертав його в чергу — і лист ішов
-            // удруге. UPDATE — один рядок, мілісекунди; перевірка `deadline`/`ct` на наступній ітерації лишається.
+            // ⛔ Commit IMMEDIATELY, before the next send. Previously there was
+            // nothing here, and the single `SaveChangesAsync` stood after the loop: a batch of
+            // two hundred events was interrupted by a process kill — and all already DELIVERED
+            // emails stayed in the database as `Sending`, i.e. the next run
+            // sent them a second time.
+            // ⛔ D-13: the result of an email already accepted by SMTP is committed with a NON-cancellable token. With a
+            // cancellable one, a normal service stop right after sending threw OperationCanceledException
+            // before the UPDATE: the row stayed `Sending`, ReclaimStaleAsync returned it to the queue — and the email went
+            // a second time. The UPDATE is one row, milliseconds; the `deadline`/`ct` check on the next iteration remains.
             if (!await PersistAsync(item, claim.Token, CancellationToken.None).ConfigureAwait(false))
             {
-                // ⛔ Нуль оновлених рядків = захоплення вже не наше (інший
-                // відправник забрав протухлий рядок). Решта партії теж більше
-                // не наша, і продовжувати означало б надсилати те, що вже
-                // надсилає він.
+                // ⛔ Zero updated rows = the claim is no longer ours (another
+                // sender took the expired row). The rest of the batch is no longer
+                // ours either, and continuing would mean sending what he is already
+                // sending.
                 break;
             }
         }
@@ -311,28 +311,28 @@ public sealed partial class OutboxDispatcher(
     }
 
     /// <summary>
-    /// Захоплює партію: атомарно переводить <c>Pending</c> → <c>Sending</c>
-    /// рівно тих рядків, які ДІЙСНО були <c>Pending</c> у момент виконання
-    /// <c>UPDATE</c> — інакше два одночасні відправники читають ту саму
-    /// партію <c>Pending</c>-рядків у пам'ять і надсилають той самий лист
-    /// двічі (Q-241).
+    /// Claims a batch: atomically moves <c>Pending</c> → <c>Sending</c>
+    /// exactly the rows that were REALLY <c>Pending</c> at the moment the
+    /// <c>UPDATE</c> executed — otherwise two simultaneous senders read the same
+    /// batch of <c>Pending</c> rows into memory and send the same email
+    /// twice (Q-241).
     /// </summary>
     /// <remarks>
-    /// ⛔ Захоплення в ДВА кроки навмисно. Перший — звичайний <c>SELECT</c>,
-    /// що визначає КАНДИДАТІВ (за <c>CreatedAt</c>, до <see cref="MaxPerRun"/>
-    /// штук). Другий — <c>ExecuteUpdateAsync</c>, що виконується ОДНИМ
-    /// SQL-запитом із предикатом <c>State == "Pending"</c> у самому
-    /// <c>WHERE</c>: рядок, який конкурентний виклик устиг забрати першим
-    /// (і вже змінив на <c>Sending</c>), просто не підпадає під оновлення —
-    /// саме звідси атомарність, а не з того, що виклики якось координуються
-    /// між собою.
+    /// ⛔ The claim is in TWO steps deliberately. The first is an ordinary <c>SELECT</c>
+    /// that determines the CANDIDATES (by <c>CreatedAt</c>, up to <see cref="MaxPerRun"/>
+    /// rows). The second is <c>ExecuteUpdateAsync</c>, executed as ONE
+    /// SQL statement with the predicate <c>State == "Pending"</c> in the
+    /// <c>WHERE</c> itself: a row that a concurrent call managed to take first
+    /// (and already changed to <c>Sending</c>) simply does not fall under the update —
+    /// atomicity comes from this, not from the calls somehow coordinating
+    /// among themselves.
     ///
-    /// ⚠ Токен захоплення (<see cref="NotificationOutboxItem.ClaimToken"/>,
-    /// унікальний на кожен виклик) — щоб після <c>UPDATE</c> однозначно
-    /// дістати САМЕ ТІ рядки, які забрав цей виклик. Звірка за часовою
-    /// позначкою була б крихкою: <c>datetime2(3)</c> округлює значення при
-    /// збереженні, і те, що лишилося в змінній .NET, може не збігтися
-    /// побітово з тим, що повернеться з бази.
+    /// ⚠ The claim token (<see cref="NotificationOutboxItem.ClaimToken"/>,
+    /// unique per call) — so that after the <c>UPDATE</c> we can unambiguously
+    /// fetch EXACTLY the rows that this call took. Matching by a timestamp
+    /// would be fragile: <c>datetime2(3)</c> rounds the value on
+    /// save, and what stayed in a .NET variable may not match
+    /// bit for bit what comes back from the database.
     /// </remarks>
     private async Task<(Guid Token, List<NotificationOutboxItem> Items)> ClaimBatchAsync(
         DateTime now, string? onlyEventCode, CancellationToken ct)
@@ -365,17 +365,17 @@ public sealed partial class OutboxDispatcher(
 
         if (claimedCount == 0)
         {
-            // Уся партія-кандидат уже забрана кимось іншим між першим SELECT
-            // і цим UPDATE — не помилка, просто нема чого відправляти цим
-            // викликом.
+            // The whole candidate batch has already been taken by someone else between the first SELECT
+            // and this UPDATE — not an error, there is simply nothing for this
+            // call to send.
             return (token, []);
         }
 
-        // ⚠ `AsNoTracking` навмисно: результат кожної події пише
-        // `PersistAsync` — окремим `UPDATE` із перевіркою токена захоплення.
-        // Відстежувані сутності означали б другий, НЕперевірений шлях запису
-        // (`SaveChangesAsync`), рівно той, яким протермінований відправник
-        // затирав чуже свіже захоплення.
+        // ⚠ `AsNoTracking` deliberately: the result of each event is written by
+        // `PersistAsync` — a separate `UPDATE` with a claim token check.
+        // Tracked entities would mean a second, UNchecked write path
+        // (`SaveChangesAsync`), exactly the one by which an expired sender
+        // overwrote someone else's fresh claim.
         var items = await db.NotificationOutbox
             .AsNoTracking()
             .Where(n => n.ClaimToken == token)
@@ -387,23 +387,23 @@ public sealed partial class OutboxDispatcher(
     }
 
     /// <summary>
-    /// Фіксує результат ОДНІЄЇ події — і лише доти, доки захоплення належить
-    /// цьому виклику.
+    /// Commits the result of ONE event — and only while the claim belongs
+    /// to this call.
     /// </summary>
-    /// <param name="item">Подія з уже застосованим доменним переходом.</param>
-    /// <param name="token">Токен захоплення цього виклику.</param>
-    /// <param name="ct">Токен скасування.</param>
-    /// <returns><c>false</c>, якщо захоплення вже перехопив інший відправник.</returns>
+    /// <param name="item">The event with the domain transition already applied.</param>
+    /// <param name="token">The claim token of this call.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns><c>false</c> if the claim has already been taken over by another sender.</returns>
     /// <remarks>
-    /// ⛔ <c>WHERE ClaimToken = @token</c> — це і є маркер паралельності, якого
-    /// раніше не було: <c>ReclaimStaleAsync</c> у чужому виклику обнуляє токен
-    /// протермінованого рядка, тож цей <c>UPDATE</c> не знайде його й
-    /// поверне 0. Без такої перевірки запис ішов беззастережно і стирав стан,
-    /// який у цей момент уже вів інший відправник.
+    /// ⛔ <c>WHERE ClaimToken = @token</c> is precisely the concurrency marker that
+    /// did not exist before: <c>ReclaimStaleAsync</c> in another call nulls the token
+    /// of an expired row, so this <c>UPDATE</c> will not find it and
+    /// will return 0. Without this check the write went through unconditionally and erased state
+    /// that another sender was handling at that moment.
     ///
-    /// ⚠ Стан рахує доменна сутність (<c>MarkSent</c>/<c>MarkFailed</c>), а не
-    /// цей метод: правила «скільки спроб до Failed» і «повернути в Pending,
-    /// якщо спроби ще лишились» мають бути в одному місці.
+    /// ⚠ The state is computed by the domain entity (<c>MarkSent</c>/<c>MarkFailed</c>), not by
+    /// this method: the rules "how many attempts until Failed" and "return to Pending
+    /// if attempts remain" must live in one place.
     /// </remarks>
     private async Task<bool> PersistAsync(
         NotificationOutboxItem item, Guid token, CancellationToken ct)
@@ -426,12 +426,12 @@ public sealed partial class OutboxDispatcher(
     }
 
     /// <summary>
-    /// Повертає в чергу ще не відправлений залишок ЦЬОГО захоплення.
+    /// Returns to the queue the not-yet-sent remainder of THIS claim.
     /// </summary>
     /// <remarks>
-    /// ⚠ Фільтр за токеном, а не за часом: рядки, які цей виклик уже встиг
-    /// зафіксувати, токена не мають, тож під повернення потрапляє рівно те,
-    /// що не пішло.
+    /// ⚠ Filter by token, not by time: rows this call has already managed
+    /// to commit have no token, so exactly what was not sent
+    /// falls under the return.
     /// </remarks>
     private Task<int> ReleaseUnsentAsync(Guid token, CancellationToken ct)
         => db.NotificationOutbox
@@ -443,7 +443,7 @@ public sealed partial class OutboxDispatcher(
                     .SetProperty(n => n.ClaimToken, (Guid?)null),
                 ct);
 
-    /// <summary>Повертає в чергу захоплення, старіші за <see cref="ClaimTimeout"/>.</summary>
+    /// <summary>Returns to the queue claims older than <see cref="ClaimTimeout"/>.</summary>
     private async Task ReclaimStaleAsync(DateTime now, CancellationToken ct)
     {
         var threshold = now - ClaimTimeout;

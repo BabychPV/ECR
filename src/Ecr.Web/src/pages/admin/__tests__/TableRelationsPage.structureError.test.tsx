@@ -7,15 +7,15 @@ import { TableRelationsPage } from '@/pages/admin/TableRelationsPage';
 import { testTheme } from '@/test/render';
 
 /**
- * Директива D15 §0, правило L10.
+ * Directive D15 §0, rule L10.
  *
- * ⛔ Переліки «таблиця-джерело» і «таблиця-ціль» збиралися як
- * `tableOptions(structure.data)`, тож відмова `GET …/structure` робила обидва
- * ПОРОЖНІМИ. Читається це однозначно й хибно — «у цій версії таблиць немає» —
- * і адміністратор іде перевіряти структуру версії замість повторити запит.
+ * ⛔ The «source table» and «target table» lists were assembled as
+ * `tableOptions(structure.data)`, so a failure of `GET …/structure` made both
+ * EMPTY. This reads unambiguously and wrongly — «this version has no tables» —
+ * and the administrator goes to check the version structure instead of retrying the request.
  *
- * ⚠ Межа `AsyncBoundary` на цій сторінці стосується ЗВ'ЯЗКІВ (`relations`), а
- * не структури: відмову структури не показувало ніде.
+ * ⚠ The `AsyncBoundary` boundary on this page concerns the LINKS (`relations`), not
+ * the structure: a structure failure was shown nowhere.
  */
 
 const Refusal = {
@@ -25,7 +25,7 @@ const Refusal = {
   detail: 'структуру версії прочитати не вдалося',
   errorCode: 'ECR-SYS-0500',
   correlationId: 'cid-structure-1',
-  // ⚠ Без ознаки подробиця до екрана не доходить (рішення про мову).
+  // ⚠ Without the flag the detail does not reach the screen (decision about the language).
   messageKey: 'err.ECR-SYS-0500.unexpected',
 };
 
@@ -44,7 +44,7 @@ function mockServer(structureFails: boolean): void {
     vi.fn(async (input: RequestInfo | URL) => {
       const path = String(input).split('?')[0] ?? '';
 
-      // ⚠ `/api/v1/me` — ТОЧНО: `includes` збігся б і з іншими маршрутами.
+      // ⚠ `/api/v1/me` — EXACTLY: `includes` would match other routes too.
       if (path.endsWith('/api/v1/me')) {
         return json({
           denies: [],
@@ -115,7 +115,7 @@ function show(): void {
   );
 }
 
-/** Відкриває форму зв'язку — саме в ній живуть обидва переліки таблиць. */
+/** Opens the link form — it is where both table lists live. */
 async function openForm(): Promise<void> {
   fireEvent.click(await screen.findByText(/tables\.newRelation/));
 }
@@ -131,9 +131,9 @@ describe('TableRelationsPage: відмова структури ≠ «табли
     await openForm();
 
     /*
-     * ⚠ Банер шукаємо за КОДОМ відмови, а не за роллю: на цій сторінці вже
-     * стоять два постійні `Alert` (підказка про необов'язковість механізму і,
-     * за станом, «лише читання»), а Mantine `Alert` теж має `role="alert"`.
+     * ⚠ We look for the banner by the failure CODE, not by role: this page already has
+     * two permanent `Alert`s (a hint about the mechanism being optional and,
+     * depending on state, «read-only»), and the Mantine `Alert` also has `role="alert"`.
      */
     const alert = await waitFor(
       () => {
@@ -150,8 +150,8 @@ describe('TableRelationsPage: відмова структури ≠ «табли
 
     expect(alert.textContent ?? '').toContain('структуру версії прочитати не вдалося');
 
-    // ⛔ Головне: форма з порожніми переліками не показується взагалі — вона
-    // обіцяла б вибір, якого немає.
+    // ⛔ Main point: a form with empty lists is not shown at all — it
+    // would promise a choice that does not exist.
     expect(screen.queryByLabelText(/tables\.sourceTable/)).toBeNull();
   }, 30_000);
 
@@ -160,8 +160,8 @@ describe('TableRelationsPage: відмова структури ≠ «табли
     show();
     await openForm();
 
-    // ⚠ Дзеркало: спершу дочекатися ДОСТУПНОГО поля — доки структура в дорозі,
-    // воно навмисно заблоковане, і твердження нижче було б зеленим на будь-якому коді.
+    // ⚠ Mirror: first wait for the ACCESSIBLE field — while the structure is in flight,
+    // it is deliberately blocked, and the claim below would be green on any code.
     await waitFor(
       () => {
         const select = screen.getByLabelText(/tables\.sourceTable/);

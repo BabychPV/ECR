@@ -7,15 +7,15 @@ import type {
 } from '@/api/types';
 
 /**
- * Ширина вікна перегляду за замовчуванням, у днях.
+ * Default width of the view window, in days.
  *
- * ⚠ Те саме число, що й на сервері. Дублювання свідоме і безпечне: сервер
- * лишається джерелом істини (він підставить своє, якщо межі не надіслані), а
- * тут воно потрібне, щоб показати людині, ЯКИЙ проміжок вона дивиться.
+ * ⚠ The same number as on the server. The duplication is deliberate and safe: the server
+ * remains the source of truth (it will substitute its own if the bounds are not sent), and
+ * here it is needed to show the person WHICH interval they are looking at.
  */
 export const WindowDays = 7;
 
-/** Межі вікна перегляду від заданого моменту назад. */
+/** Bounds of the view window going back from the given moment. */
 export function windowFrom(now: Date): { fromUtc: string; toUtc: string } {
   const from = new Date(now.getTime() - WindowDays * 24 * 60 * 60 * 1000);
 
@@ -23,11 +23,11 @@ export function windowFrom(now: Date): { fromUtc: string; toUtc: string } {
 }
 
 /**
- * Читає перегляд мапінгу.
+ * Reads the mapping view.
  *
- * ⚠ Межі вікна передаються ЯВНО, хоча сервер має свої за замовчуванням: без
- * них два послідовні запити дали б різні вікна, і людина бачила б, як число
- * «саме змінилося» між оновленнями сторінки.
+ * ⚠ The window bounds are passed EXPLICITLY although the server has its own defaults: without
+ * them two consecutive requests would give different windows, and the person would see a number
+ * "change by itself" between page refreshes.
  */
 export function fetchMappingPreview(
   sourceEntityId: number,
@@ -41,12 +41,12 @@ export function fetchMappingPreview(
 }
 
 /**
- * Мапінги, які нічого не покладуть у документ.
+ * Mappings that will put nothing into the document.
  *
- * ⛔ Функція чиста і винесена з подання навмисно: це і є визначення розриву з
- * боку мапінгу, і воно має перевірятися тестом, а не оглядом екрана.
- * `RawOnly` сюди НЕ входить — «точки лишаються сирими для звірки» це свідомий
- * вибір людини (`D-118`), а не дефект.
+ * ⛔ The function is pure and extracted from the view deliberately: this is the definition of a gap from
+ * the mapping side, and it must be verified by a test, not by looking at the screen.
+ * `RawOnly` is NOT included here — "points stay raw for reconciliation" is a deliberate
+ * choice of the person (`D-118`), not a defect.
  */
 export function brokenMaps(fields: readonly MappedFieldPreview[]): MappedFieldPreview[] {
   return fields.filter(
@@ -54,7 +54,7 @@ export function brokenMaps(fields: readonly MappedFieldPreview[]): MappedFieldPr
   );
 }
 
-/** Чи перегляд не знайшов жодного розриву. */
+/** Whether the view found no gaps at all. */
 export function hasNoGaps(preview: MappingPreview): boolean {
   return (
     brokenMaps(preview.fields).length === 0 &&
@@ -64,12 +64,12 @@ export function hasNoGaps(preview: MappingPreview): boolean {
 }
 
 /**
- * Заводить мапінг поля джерела (Прогалина 1 директиви паритету зі старою
- * системою).
+ * Creates a mapping of a source field (Gap 1 of the parity directive with the old
+ * system).
  *
- * ⛔ До цієї функції жоден екран не мав способу завести мапінг для
- * щойно доданої колонки чи щойно побаченого в переліку розривів поля
- * джерела — єдиним шляхом лишався ручний SQL.
+ * ⛔ Before this function no screen had a way to create a mapping for
+ * a just-added column or a source field just seen in the
+ * gaps list — the only way left was manual SQL.
  */
 export function createEntityFieldMap(body: CreateEntityFieldMapRequest): Promise<EntityFieldMapDto> {
   return apiFetch<EntityFieldMapDto>('/api/v1/entity-field-maps', {
@@ -80,11 +80,11 @@ export function createEntityFieldMap(body: CreateEntityFieldMapRequest): Promise
 }
 
 /**
- * Призупиняє мапінг: збір за ним більше не пише значень (`BE-27`).
+ * Pauses a mapping: collection under it no longer writes values (`BE-27`).
  *
- * ⛔ Не видалення. Мапінг лишається разом з одиницями й адресою рядка — саме
- * тому пауза і є виходом для мапінгу, за яким уже зібрано дані: він пояснює
- * ці дані, а видалення лишило б їх без пояснення.
+ * ⛔ Not a deletion. The mapping remains together with units and row address — that is
+ * why a pause is the way out for a mapping under which data has already been collected: it explains
+ * that data, while deletion would leave it unexplained.
  */
 export function pauseEntityFieldMap(fieldMapId: number): Promise<EntityFieldMapDto> {
   return apiFetch<EntityFieldMapDto>(`/api/v1/entity-field-maps/${fieldMapId}/pause`, {
@@ -92,7 +92,7 @@ export function pauseEntityFieldMap(fieldMapId: number): Promise<EntityFieldMapD
   });
 }
 
-/** Повертає призупинений мапінг у збір (`BE-27`). */
+/** Returns a paused mapping to collection (`BE-27`). */
 export function resumeEntityFieldMap(fieldMapId: number): Promise<EntityFieldMapDto> {
   return apiFetch<EntityFieldMapDto>(`/api/v1/entity-field-maps/${fieldMapId}/resume`, {
     method: 'POST',
@@ -100,19 +100,19 @@ export function resumeEntityFieldMap(fieldMapId: number): Promise<EntityFieldMap
 }
 
 /**
- * Приймає одиницю, яку позначив збір, замість оголошеної (`ФВ-16.9`).
+ * Accepts the unit that collection flagged instead of the declared one (`FR-16.9`).
  *
- * ⛔ Зміна одиниці в джерелі ЗУПИНЯЄ збір (`ECR-INT-0422`) і не приймається
- * кодом: мовчазна конверсія дає правдоподібні числа, помилку в яких знаходять
- * на звірці через місяць. Це рішення людини, і сервер пише його в журнал
- * безпеки разом з обома одиницями.
+ * ⛔ A unit change in the source STOPS collection (`ECR-INT-0422`) and is not accepted
+ * by code: a silent conversion gives plausible numbers whose error is found
+ * at reconciliation a month later. This is a human decision, and the server writes it to the security
+ * log together with both units.
  *
- * ⛔ Тіло — ЗАВЖДИ `{}`, без `sourceUnitId`: одиницю сервер бере з власної
- * позначки (`EntityFieldMap.PendingSourceUnitId`), а не з того, що надішле
- * клієнт. Раніша сигнатура приймала `sourceUnitId` параметром — контракт
- * (`AcceptSourceUnitChangeRequest.sourceUnitId: null | number`) лишає поле
- * саме для скасування вручну задекларованої одиниці, а не для рядка
- * перегляду мапінгу: тут рішення завжди «прийняти те, що побачив збір».
+ * ⛔ The body is ALWAYS `{}`, without `sourceUnitId`: the server takes the unit from its own
+ * flag (`EntityFieldMap.PendingSourceUnitId`), not from what the
+ * client sends. The earlier signature accepted `sourceUnitId` as a parameter — the contract
+ * (`AcceptSourceUnitChangeRequest.sourceUnitId: null | number`) leaves the field
+ * for cancelling a manually declared unit, not for a mapping view
+ * row: here the decision is always "accept what collection saw".
  */
 export function acceptSourceUnitChange(fieldMapId: number): Promise<EntityFieldMapDto> {
   return apiFetch<EntityFieldMapDto>(`/api/v1/entity-field-maps/${fieldMapId}/accept-unit-change`, {
@@ -123,43 +123,43 @@ export function acceptSourceUnitChange(fieldMapId: number): Promise<EntityFieldM
 }
 
 /**
- * Видаляє мапінг (`BE-27`).
+ * Deletes a mapping (`BE-27`).
  *
- * ⚠ Сервер відмовляє з `409 ECR-INT-0409`, якщо за мапінгом уже зібрано дані,
- * і кладе у відмову `collectedPoints`. Правильна відповідь на неї — пауза, а
- * не повтор запиту; `isMappingInUse` відрізняє цей випадок від решти відмов.
+ * ⚠ The server refuses with `409 ECR-INT-0409` if data has already been collected under the mapping,
+ * and puts `collectedPoints` in the refusal. The right response to it is a pause, not
+ * a retry of the request; `isMappingInUse` distinguishes this case from the other refusals.
  */
 export function deleteEntityFieldMap(fieldMapId: number): Promise<void> {
   return apiFetch<void>(`/api/v1/entity-field-maps/${fieldMapId}`, { method: 'DELETE' });
 }
 
-/** Код відмови «мапінг не в тому стані» — той самий, що в `ErrorCodes.cs`. */
+/** Refusal code "mapping is not in that state" — the same as in `ErrorCodes.cs`. */
 export const MappingStateConflictCode = 'ECR-INT-0409';
 
-/** Ключ каталогу, яким сервер позначає саме «за мапінгом уже зібрано дані». */
+/** Catalogue key the server uses to mark exactly "data has already been collected under the mapping". */
 export const MappingHasCollectedDataKey = 'err.ECR-INT-0409.mappingHasCollectedData';
 
 /**
- * Ключ каталогу «позначки зміни одиниці вже немає» (`ФВ-16.9`).
+ * Catalogue key "the unit-change flag is already gone" (`FR-16.9`).
  *
- * ⛔ Той самий код `ECR-INT-0409`, що й «за мапінгом уже зібрано дані» —
- * розрізняється лише `messageKey`, тому саме він перевіряється, а не сам код.
+ * ⛔ The same code `ECR-INT-0409` as "data has already been collected under the mapping" —
+ * only the `messageKey` differs, so that is what is checked, not the code itself.
  */
 const MappingUnitChangeNotPendingKey = 'err.ECR-INT-0409.mappingUnitChangeNotPending';
 
-/** Код відмови «одиниці, яку побачив збір, немає в довіднику» (`ФВ-16.9`). */
+/** Refusal code "the unit that collection saw is not in the reference list" (`FR-16.9`). */
 const PendingUnitNotInCatalogCode = 'ECR-INT-0422';
 
-/** Ключ каталогу для тієї самої відмови. */
+/** Catalogue key for the same refusal. */
 const PendingUnitNotInCatalogKey = 'err.ECR-INT-0422.pendingUnitNotInCatalog';
 
 /**
- * Чи це відмова «позначки зміни одиниці вже немає» — хтось інший вирішив
- * (прийняв чи призупинив) до цього кліка.
+ * Whether this is the refusal "the unit-change flag is already gone" — someone else has decided
+ * (accepted or paused) before this click.
  *
- * ⚠ Рядок перегляду на цю відмову закриває банер САМ, без діалогу: людина
- * щойно бачила застарілий стан, і перечитаний перелік — єдине, що варто
- * показати.
+ * ⚠ On this refusal the view row closes the banner ITSELF, without a dialog: the person
+ * has just seen a stale state, and the re-read list is the only thing worth
+ * showing.
  */
 export function isMappingUnitChangeNotPending(error: unknown): boolean {
   return (
@@ -170,11 +170,11 @@ export function isMappingUnitChangeNotPending(error: unknown): boolean {
 }
 
 /**
- * Чи це відмова «одиниці, яку побачив збір, немає в довіднику» — людині
- * спершу треба завести її на `/admin/units`.
+ * Whether this is the refusal "the unit that collection saw is not in the reference list" — the person
+ * first has to create it at `/admin/units`.
  *
- * ⚠ Мапінг лишається на паузі й кнопки прийняття лишаються показаними: людина
- * могла завести одиницю в іншій вкладці й повернутись повторити клік.
+ * ⚠ The mapping stays paused and the accept buttons stay shown: the person
+ * could have created the unit in another tab and come back to repeat the click.
  */
 export function isPendingUnitNotInCatalog(error: unknown): boolean {
   return (
@@ -185,16 +185,16 @@ export function isPendingUnitNotInCatalog(error: unknown): boolean {
 }
 
 /**
- * Скільки точок уже зібрано, якщо відмова саме про це; інакше `null`.
+ * How many points have already been collected, if the refusal is exactly about that; otherwise `null`.
  *
- * ⛔ Перевіряється `messageKey`, а не сам код: `ECR-INT-0409` покриває чотири
- * стани (повторна пауза, відновлення непризупиненого, та сама одиниця, зібрані
- * дані), і пропонувати паузу у відповідь на «уже призупинено» — це порада
- * зробити те, що вже зроблено.
+ * ⛔ `messageKey` is checked, not the code itself: `ECR-INT-0409` covers four
+ * states (repeated pause, resuming a non-paused one, the same unit, collected
+ * data), and offering a pause in reply to "already paused" is advice
+ * to do what has already been done.
  *
- * ⚠ Повертається саме ЧИСЛО, а не `true`: діалог мусить сказати «зібрано 4 812
- * точок», інакше людина обирає між паузою й видаленням наосліп — той самий
- * випадок, що й «на запис посилаються N комірок» у довіднику.
+ * ⚠ A NUMBER is returned, not `true`: the dialog must say "4,812 points
+ * collected", otherwise the person chooses between pause and deletion blindly — the same
+ * case as "N cells reference this record" in the reference list.
  */
 export function collectedPointsBlockingDelete(error: unknown): number | null {
   if (!(error instanceof EcrApiError) || error.problem.errorCode !== MappingStateConflictCode) {

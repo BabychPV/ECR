@@ -2,19 +2,19 @@ import { apiFetch, apiFetchResponse } from '@/api/client';
 import type { components } from '@/api/schema';
 import { fileNameOf } from '@/shared/download/fileName';
 
-/** Завантажений пакет шаблону: тіло й ім'я, яке запропонував сервер (або `null`). */
+/** A downloaded template package: the body and the name the server suggested (or `null`). */
 export interface TemplatePackageFile {
   readonly blob: Blob;
   readonly fileName: string | null;
 }
 
 /**
- * Пакет шаблону `ecr-template-package` v1 (версія з залежностями, без Id бази). Право `Template.View`.
+ * The `ecr-template-package` v1 template package (a version with dependencies, without database Ids). The `Template.View` right.
  *
- * ⛔ `fetch` → blob, а не посилання: відмову (`403`, `404`, `429`) браузер за посиланням показав би сирим JSON;
- * тут вона стає `EcrApiError`. Відповідь — файл, схеми тіла в контракті немає навмисно.
+ * ⛔ `fetch` → blob, not a link: a refusal (`403`, `404`, `429`) would be shown by the browser as raw JSON for a link;
+ * here it becomes `EcrApiError`. The response is a file, the body schema is deliberately absent from the contract.
  *
- * ⚠ `method: 'GET'` названо явно: сторож `EndpointCoverageTests` виводить метод із налаштувань виклику.
+ * ⚠ `method: 'GET'` is named explicitly: the guard `EndpointCoverageTests` derives the method from the call settings.
  */
 export async function fetchTemplatePackage(templateVersionId: number): Promise<TemplatePackageFile> {
   const response = await apiFetchResponse(
@@ -28,15 +28,15 @@ export async function fetchTemplatePackage(templateVersionId: number): Promise<T
   };
 }
 
-/** Запит імпорту пакета шаблону (пакет, згоди на залежності, хеш плану). */
+/** A template package import request (the package, dependency consents, the plan hash). */
 export type TemplateImportRequest = components['schemas']['TemplateImportRequest'];
 
-/** Звіт-план імпорту пакета шаблону. */
+/** The template package import plan report. */
 export type TemplateImportReport = components['schemas']['TemplateImportReportDto'];
 
 /**
- * Імпорт пакета шаблону: план (`dryRun=true` — шаблон, кожна залежність, блокери, вплив на SSRS, `planHash`) або запис
- * чернетки (`dryRun=false` з `planHash` плану). Право `Template.Import`.
+ * Template package import: a plan (`dryRun=true` — the template, each dependency, blockers, SSRS impact, `planHash`) or writing
+ * a draft (`dryRun=false` with the plan's `planHash`). The `Template.Import` right.
  */
 export function planTemplateImport(request: TemplateImportRequest, dryRun = true): Promise<TemplateImportReport> {
   return apiFetch<TemplateImportReport>(

@@ -8,17 +8,17 @@ import { useCatalog } from '@/shared/i18n/useCatalog';
 import { loadCatalog, setLanguage, t } from '@/shared/i18n';
 
 /**
- * Перемикач мови (T9 директиви №11, `ФВ-14.9`).
+ * Language switcher (T9 of directive №11, `FR-14.9`).
  *
- * ⛔ Мов у розкривному списку РІВНО ТРИ — `en`/`ru`/`kz`. Реєстр
- * (`sys_ecr.Language`) уже давно має саме ці три (`09-seed.sql`), і `uk` тут
- * НЕ додається: це попереднє, вже узгоджене рішення проєкту, а не пропуск.
+ * ⛔ The dropdown has EXACTLY THREE languages - `en`/`ru`/`kz`. The registry
+ * (`sys_ecr.Language`) has long had exactly these three (`09-seed.sql`), and `uk` is
+ * NOT added here: this is a prior, already agreed project decision, not an omission.
  *
- * ⚠ Переклади `ru`/`kz` для ~450 рядків — робота термінолога (`C-7`), не
- * цього перемикача. Фікстури нижче симулюють гіпотетичний перекладений
- * рядок, щоб довести, що перемикання ФАКТИЧНО тягне і показує чужий каталог,
- * а не лише запам'ятовує код мови, — це фікстура відповіді сервера для
- * тесту, не вигадана клієнтом локалізація продукту.
+ * ⚠ The `ru`/`kz` translations for ~450 strings are the terminologist's job (`C-7`), not
+ * this switcher's. The fixtures below simulate a hypothetical translated
+ * string, to prove that switching ACTUALLY fetches and shows the other catalog,
+ * and does not merely remember the language code - this is a server response fixture for the
+ * test, not a product localization invented by the client.
  */
 function routes(map: Record<string, unknown>): void {
   vi.stubGlobal(
@@ -46,12 +46,12 @@ const Languages = [
   { code: 'kz', nameNative: 'Қазақша', isDefault: false },
 ];
 
-/** Сторінка, що підписана на каталог так само, як `AppLayout`/`LoginPage`. */
+/** A page subscribed to the catalog the same way as `AppLayout`/`LoginPage`. */
 function Page(): JSX.Element {
   useCatalog();
 
   useEffect(() => {
-    // Так само, як `AppLayout` тягне приватний каталог одразу після входу.
+    // The same way `AppLayout` pulls the private catalog right after login.
     void loadCatalog('en', 'private');
   }, []);
 
@@ -59,9 +59,9 @@ function Page(): JSX.Element {
     <>
       <LanguageSwitcher />
       <p>{t('nav.documents')}</p>
-      {/* Маркер, а не сам напис: дає тесту дочекатися завершення
-          мережевого `loadCatalog`, навіть коли видимий напис не міняється
-          (наприклад, тому що переклад підмінено англійським). */}
+      {/* A marker, not the label itself: lets the test wait for the network
+          `loadCatalog` to finish, even when the visible label does not change
+          (for example because the translation is replaced with English). */}
       <p>{t('test.marker')}</p>
     </>
   );
@@ -80,7 +80,7 @@ function show(): void {
 }
 
 
-/** ✎ C-13: мова в меню — `SegmentedControl`, як тема й щільність поруч, а не рідний `<select>`; мови — підписи радіокнопок. */
+/** ✎ C-13: the language in the menu is a `SegmentedControl`, like the theme and density next to it, not a native `<select>`; languages are the radio button labels. */
 async function offeredLanguages(): Promise<string[]> {
   const group = await screen.findByLabelText('⟦profile.language⟧');
   return within(group)
@@ -96,14 +96,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
   resetLanguageCoverage();
   localStorage.clear();
-  // ⚠ Каталог живе в модулі й переживає тест (як у `catalog.test.tsx`):
-  // повертаємо мову за замовчуванням, щоб один тест не впливав на інший.
+  // ⚠ The catalog lives in the module and outlives the test (as in `catalog.test.tsx`):
+  // we restore the default language so one test does not affect another.
   setLanguage('en');
 });
 
 describe('Перемикач мови інтерфейсу', () => {
-  // AN-40 / L9-13: ознака перекладу — з реєстру мов; повні каталоги інших мов не тягнуться.
-  // Мутація (лише локально): `flagged` завжди `false` — `routes` кидає на неочікуваний `/ui-strings/ru`, червоніє.
+  // AN-40 / L9-13: the translation flag comes from the language registry; full catalogs of other languages are not fetched.
+  // Mutation (local only): `flagged` always `false` - `routes` throws on an unexpected `/ui-strings/ru`, goes red.
   it('L9-13: hasTranslations із реєстру — меню не тягне каталоги мов, неперекладена мова схована', async () => {
     routes({
       '/api/v1/languages': [
@@ -111,7 +111,7 @@ describe('Перемикач мови інтерфейсу', () => {
         { code: 'ru', nameNative: 'Русский', isDefault: false, hasTranslations: true },
         { code: 'kz', nameNative: 'Қазақша', isDefault: false, hasTranslations: false },
       ],
-      // Лише каталог поточної мови, який тягне сама сторінка (`loadCatalog`).
+      // Only the current language catalog, which the page itself fetches (`loadCatalog`).
       '/api/v1/ui-strings/en': { languageCode: 'en', revision: 1, strings: {} },
     });
 
@@ -123,7 +123,7 @@ describe('Перемикач мови інтерфейсу', () => {
     expect(fetched.filter((url) => url.includes('/api/v1/ui-strings/') && !url.includes('/ui-strings/en'))).toEqual([]);
   });
 
-  // ✎ C-13: мова — перемикач, як тема й щільність поруч, і для п'яти мов теж; рідного `<select>` у меню немає.
+  // ✎ C-13: the language is a switcher, like the theme and density next to it, also for five languages; there is no native `<select>` in the menu.
   it('C-13: п\'ять перекладених мов — перемикач із п\'ятьма сегментами, рідного select немає', async () => {
     routes({
       '/api/v1/languages': ['en', 'ru', 'kz', 'de', 'fr'].map((code, index) => ({
@@ -169,8 +169,8 @@ describe('Перемикач мови інтерфейсу', () => {
         revision: 1,
         strings: { 'nav.documents': 'Documents', 'test.marker': 'en-loaded' },
       },
-      // ⚠ `ru` — рівно те, що віддає сервер без перекладів: англійський текст
-      // під чужою мовою (`UiStringResolver.Compose`).
+      // ⚠ `ru` is exactly what the server returns without translations: English text
+      // under a foreign language (`UiStringResolver.Compose`).
       '/api/v1/ui-strings/ru': {
         languageCode: 'ru',
         revision: 1,
@@ -185,8 +185,8 @@ describe('Перемикач мови інтерфейсу', () => {
 
     show();
 
-    // ⛔ Мутація «повернути `languages.data` без фільтра» лишає «Русский» — і
-    // перелік тут червоніє.
+    // ⛔ The mutation "return `languages.data` without the filter" leaves "Russian" - and
+    // the list here goes red.
     await waitFor(async () => {
       expect(await offeredLanguages()).toEqual(['English', 'Қазақша']);
     });
@@ -205,7 +205,7 @@ describe('Перемикач мови інтерфейсу', () => {
     show();
 
     expect(await screen.findByText('en-loaded')).toBeDefined();
-    // Дати зрізам мов доїхати, перш ніж стверджувати відсутність.
+    // Let the language slices arrive before asserting absence.
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(screen.queryByLabelText('⟦profile.language⟧')).toBeNull();
   });
@@ -222,9 +222,9 @@ describe('Перемикач мови інтерфейсу', () => {
         languageCode: 'ru',
         revision: 1,
 
-        // ⚠ Фікстура тесту, не переклад продукту (`C-7`): доводить лише, що
-        // перемикач ФАКТИЧНО тягне чужий каталог, а не просто запам'ятовує
-        // код мови.
+        // ⚠ A test fixture, not a product translation (`C-7`): it only proves that
+        // the switcher ACTUALLY fetches the other catalog, and does not just remember
+        // the language code.
         strings: { 'nav.documents': 'Документы (тест)', 'test.marker': 'ru-loaded' },
       },
     });
@@ -236,13 +236,13 @@ describe('Перемикач мови інтерфейсу', () => {
 
     await chooseLanguage('Русский');
 
-    // Маркер підтверджує, що `ru`-каталог доїхав, перш ніж перевіряти напис.
+    // The marker confirms that the `ru` catalog arrived before the label is checked.
     expect(await screen.findByText('ru-loaded')).toBeDefined();
 
-    // ⛔ D-134: якби перемикач лише кликав `setLanguage` і НЕ тягнув каталог
-    // обраної мови (`loadCatalog`), `t()` і далі читав би єдиний завантажений
-    // каталог (`en`) — напис лишався б «Documents» назавжди, хоч би скільки
-    // мов з'явилося в реєстрі з реальними перекладами.
+    // ⛔ D-134: if the switcher only called `setLanguage` and did NOT fetch the catalog
+    // of the selected language (`loadCatalog`), `t()` would keep reading the only loaded
+    // catalog (`en`) - the label would stay "Documents" forever, no matter how many
+    // languages with real translations appeared in the registry.
     expect(screen.getByText('Документы (тест)')).toBeDefined();
     expect(screen.queryByText('Documents')).toBeNull();
   });
@@ -268,13 +268,13 @@ describe('Перемикач мови інтерфейсу', () => {
 
     await chooseLanguage('Қазақша');
 
-    // Дає мережевому `loadCatalog` усередині обробника завершитися.
+    // Lets the network `loadCatalog` inside the handler finish.
     expect(await screen.findByText('kz-loaded')).toBeDefined();
 
-    // ⛔ D-134: якби перемикач НЕ кликав `setLanguage` (лише `loadCatalog`),
-    // вибір ніколи не потрапляв би в `localStorage`, і `preferredLanguage()`
-    // на сторінці входу після виходу знову показував би англійську, скільки
-    // разів людина не перемикала б мову в застосунку.
+    // ⛔ D-134: if the switcher did NOT call `setLanguage` (only `loadCatalog`),
+    // the choice would never reach `localStorage`, and `preferredLanguage()`
+    // on the login page after logout would show English again, no matter how many
+    // times the person switched the language in the application.
     expect(localStorage.getItem('uiLanguage')).toBe('kz');
   });
 
@@ -287,10 +287,10 @@ describe('Перемикач мови інтерфейсу', () => {
         strings: { 'nav.documents': 'Documents', 'test.marker': 'en-loaded' },
       },
 
-      // ⚠ Композиція «оригінал + переклад» — на СЕРВЕРІ
-      // (`UiStringResolver.Compose`): відповідь на запит `ru`-каталогу вже
-      // містить англійське значення там, де перекладу немає. Це і є та
-      // поведінка, яку мав перевірити T9, а не вигадати.
+      // ⚠ The "original + translation" composition happens on the SERVER
+      // (`UiStringResolver.Compose`): the response to a `ru` catalog request already
+      // contains the English value where there is no translation. This is the
+      // behaviour T9 was supposed to verify, not invent.
       '/api/v1/ui-strings/ru': {
         languageCode: 'ru',
         revision: 1,
@@ -306,7 +306,7 @@ describe('Перемикач мови інтерфейсу', () => {
 
     expect(await screen.findByText('ru-loaded')).toBeDefined();
 
-    // Той самий напис — англійською, під мовою `ru` — а не `⟦nav.documents⟧`.
+    // The same label - in English, under the `ru` language - and not `⟦nav.documents⟧`.
     expect(screen.getByText('Documents')).toBeDefined();
     expect(screen.queryByText('⟦nav.documents⟧')).toBeNull();
   });

@@ -5,12 +5,12 @@ import { MethodologyVersionsPage } from '@/pages/admin/MethodologyVersionsPage';
 import { holdWrites, renderKeepMounted } from '@/test/closedDialogProbe';
 
 /**
- * ✎ 24.11, рішення людини: «має бути тільки наш новий редактор». Сторінка методології відкривається на ПОТОЧНІЙ
- * версії-скрипті (не на першій у переліку формульній V1), формульного редактора й панелей формульного рушія немає,
- * формульних версій в інтерфейсі немає зовсім (лише в базі), «New version» створює лише скрипт.
+ * ✎ 24.11, human decision: "there must be only our new editor". The methodology page opens on the CURRENT
+ * script version (not on the first formula V1 in the list), there is no formula editor or formula engine panels,
+ * there are no formula versions in the UI at all (only in the database), "New version" creates only a script.
  *
- * Набір як на live (ECW_C05_01): V1 формули з 2024-01-01, V2 скрипт з 2024-01-02, чернетка формул «test»,
- * плюс чернетка-скрипт 3.0.
+ * Dataset as on live (ECW_C05_01): V1 formulas from 2024-01-01, V2 script from 2024-01-02, formula draft "test",
+ * plus the script draft 3.0.
  */
 
 vi.mock('@/features/methodologies/MethodologyContentPanels', () => ({
@@ -82,14 +82,14 @@ describe('MethodologyVersionsPage: лише редактор скрипта', { 
 
     const card = await screen.findByTestId('current-script-version');
     expect(within(card).getByText('V2')).toBeTruthy();
-    // Опублікована чинна — «розрахунки використовують цю версію».
+    // The published current one: "calculations use this version".
     expect(within(card).getByTestId('current-script-hint').textContent).toBe('⟦methodologies.currentScript.hint⟧');
     expect(within(card).getByRole('link', { name: '⟦methodologyScript.versions.openEditor⟧' }).getAttribute('href')).toBe(
       '/admin/methodologies/1/versions/12/script',
     );
 
 
-    // Робоча таблиця — лише скрипти, «Open» кожного — посилання в редактор скрипта.
+    // The working table has scripts only, "Open" on each is a link to the script editor.
     const table = screen.getByTestId('script-versions');
     const opens = within(table).getAllByRole('link', { name: '⟦methodologies.openVersion⟧' });
     expect(opens.map((link) => link.getAttribute('href'))).toEqual([
@@ -99,13 +99,13 @@ describe('MethodologyVersionsPage: лише редактор скрипта', { 
     expect(within(table).queryByText('V1')).toBeNull();
     expect(within(table).queryByText('test')).toBeNull();
 
-    // Жодного формульного редактора: ні секції формул, ні кнопок формул/констант/правил, ні редактора виразу.
+    // No formula editor at all: no formulas section, no formula/constant/rule buttons, no expression editor.
     expect(screen.queryByText('⟦methodologies.formulas⟧')).toBeNull();
     expect(screen.queryByText('⟦methodologies.addFormula⟧')).toBeNull();
     expect(screen.queryByRole('button', { name: '⟦methodologies.openVersion⟧' })).toBeNull();
     expect(document.querySelector('.monaco-editor')).toBeNull();
 
-    // Методологічні панелі на місці.
+    // Methodology panels are in place.
     expect(screen.getByTestId('bindings-panel')).toBeTruthy();
     expect(screen.getByTestId('publications-panel')).toBeTruthy();
     expect(screen.getByTestId('trace-panel')).toBeTruthy();
@@ -119,7 +119,7 @@ describe('MethodologyVersionsPage: лише редактор скрипта', { 
     expect(screen.queryByTestId('formula-history')).toBeNull();
     expect(screen.queryByText('V1')).toBeNull();
     expect(screen.queryByText('test')).toBeNull();
-    // Режими — чернетки-скрипта 3.0 (її можна правити), а не опублікованої V2.
+    // Modes belong to the draft script 3.0 (it can be edited), not to the published V2.
     const modes = await screen.findByTestId('modes-form');
     expect(modes.getAttribute('data-version')).toBe('13');
     expect(modes.getAttribute('data-editable')).toBe('true');

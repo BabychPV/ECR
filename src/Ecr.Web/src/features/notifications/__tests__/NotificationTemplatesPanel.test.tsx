@@ -6,17 +6,17 @@ import { placeholdersOf, TemplatedEvents, templateProblem } from '@/features/not
 import { renderWithQuery } from '@/test/render';
 
 /**
- * Шаблони повідомлень і адресати події (`CL-6`).
+ * Message templates and event recipients (`CL-6`).
  *
- * ⛔ Заради чого файл:
- *   1. стани відмова / очікування / порожньо (ключа немає в каталозі) / немає права — різні, і жоден
- *      не малює форму, яка записала б не той рядок;
- *   2. переклад, якого немає, — ПОРОЖНЄ поле з поясненням, а не англійський текст під виглядом
- *      перекладу;
- *   3. плейсхолдер, якого сервер не заповнить, або загублений `{period}` у перекладі не доходять до
- *      `PUT` (сервер відповів би `422`, а лист — фігурними дужками);
- *   4. запис іде рівно в ключ шаблону вибраної події й мови, і лише змінене поле;
- *   5. «хто отримає» виводиться з матриці: вимкнене правило — «ніхто», межа вище `Info` — сказано.
+ * ⛔ What the file is for:
+ *   1. the states failure / waiting / empty (key not in the catalog) / no permission are different, and none of them
+ *      draws a form that would write the wrong string;
+ *   2. a translation that does not exist is an EMPTY field with an explanation, not English text posing as
+ *      a translation;
+ *   3. a placeholder the server will not fill, or a lost `{period}` in a translation, does not reach
+ *      `PUT` (the server would answer `422`, and the email would show curly braces);
+ *   4. the write goes exactly to the template key of the selected event and language, and only the changed field;
+ *   5. "who receives" is derived from the matrix: a disabled rule means "nobody", a threshold above `Info` is stated.
  */
 
 const Refusal = {
@@ -289,7 +289,7 @@ describe('NotificationTemplatesPanel: редагування', () => {
 
     expect(await screen.findByText('⟦notificationTemplates.untranslated⟧')).toBeDefined();
     const subject = screen.getByLabelText(/notificationTemplates\.subject⟧/) as HTMLInputElement;
-    // ⛔ Не англійський еталон під виглядом перекладу.
+    // ⛔ Not the English reference posing as a translation.
     expect(subject.value).toBe('');
 
     fireEvent.change(subject, { target: { value: 'ECR: {project} жобасы' } });
@@ -331,8 +331,8 @@ describe('notificationTemplates: правила сервера', () => {
 });
 
 /**
- * ✎ D-451: листи «Аркуш подано/повернуто» — адресні. Кому — каже текст події, канал правила лише вмикає пошту
- * (його ролі й адреси не беруться), а канал Teams не шле зовсім. Підстановки — свої в кожної події.
+ * ✎ D-451: the "Sheet submitted/returned" emails are addressed. Who gets them is stated by the event text, the rule's channel only enables email
+ * (its roles and addresses are not used), and the Teams channel does not send at all. Substitutions are specific to each event.
  */
 describe('NotificationTemplatesPanel: листи аркуша (D-451)', () => {
   const SheetMatrix: NotificationRuleMatrix = {
@@ -354,7 +354,7 @@ describe('NotificationTemplatesPanel: листи аркуша (D-451)', () => {
     expect(await screen.findByText('⟦notificationTemplates.recipientsSheetSubmitted⟧')).toBeDefined();
     const mail = screen.getByText(/Ops mailbox/);
     expect(mail.textContent).toContain('⟦notificationTemplates.recipientsTransportOnly⟧');
-    // ⛔ Ролі каналу листа аркуша не отримують — показати їх означало б пообіцяти лист, якого не буде.
+    // ⛔ Sheet emails do not get the channel roles — showing them would promise an email that will not be sent.
     expect(mail.textContent).not.toContain('ECOLOGIST');
     expect(screen.getByText(/Teams ops/).textContent).toContain('⟦notificationTemplates.recipientsTeamsIgnored⟧');
 

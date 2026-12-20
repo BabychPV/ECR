@@ -94,7 +94,7 @@ public sealed class GetDocumentTemplateHandler(
         if (project is null || profile.LevelFor(ResourceKind.Project, projectId) < GrantLevel.Read)
         {
             throw new NotFoundException(
-                ErrorCodes.ProjectNotFound, $"Проєкту {projectId} не існує.",
+                ErrorCodes.ProjectNotFound, $"Project {projectId} does not exist.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-PRJ-0404.project",
@@ -105,7 +105,7 @@ public sealed class GetDocumentTemplateHandler(
         if (profile.LevelFor(ResourceKind.Project, projectId) < GrantLevel.Write)
         {
             throw new AccessDeniedException(
-                "ECR-AUTH-0403", $"Немає гранта на запис у проєкт {projectId}.",
+                "ECR-AUTH-0403", $"No write grant on project {projectId}.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-AUTH-0403.noProjectWriteGrant",
@@ -125,7 +125,7 @@ public sealed class GetDocumentTemplateHandler(
 
         var version = await versions.FindAsync(templateVersionId, ct).ConfigureAwait(false)
             ?? throw new NotFoundException(
-                ErrorCodes.TemplateNotFound, $"Версії шаблону {templateVersionId} не існує.",
+                ErrorCodes.TemplateNotFound, $"Template version {templateVersionId} does not exist.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-TMPL-0404.templateVersion",
@@ -134,7 +134,7 @@ public sealed class GetDocumentTemplateHandler(
 
         var template = await templates.FindTemplateOfVersionAsync(templateVersionId, ct).ConfigureAwait(false)
             ?? throw new NotFoundException(
-                ErrorCodes.TemplateNotFound, $"Версії шаблону {templateVersionId} не існує.",
+                ErrorCodes.TemplateNotFound, $"Template version {templateVersionId} does not exist.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-TMPL-0404.templateVersion",

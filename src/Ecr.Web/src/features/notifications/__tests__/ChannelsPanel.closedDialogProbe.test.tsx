@@ -5,13 +5,13 @@ import { holdWrites, renderKeepMounted } from '@/test/closedDialogProbe';
 import { gateReads, probeThreeWindows } from '@/test/stillOpenProbe';
 
 /**
- * B149, група «null-захист в обробнику»: форма каналу (`draft`) і заміна адреси вебхука (`secretFor`), що
- * закрилися (ще в DOM) або ще чекають перечитування переліку каналів, не шлють запис удруге.
+ * B149, group "null protection in the handler": the channel form (`draft`) and the webhook URL replacement (`secretFor`) that
+ * have closed (still in the DOM) or are still waiting for the channel list to be re-read do not send the write a second time.
  *
- * Зонд (справжня панель, `keepMountedModalsTheme`, запис тримає тест, перечитування — ворота):
- * - New channel — вікна 1–2: `if (save.isPending) return` (спінер `usePendingLoading` ще вимкнений); вікно 3:
- *   тіло діалогу живе лише при `draft !== null` — кнопка від'єднана. ЗАКРИТО, один `POST …/channels`.
- * - Set webhook — те саме з `saveSecret.isPending` і `secretFor !== null`. ЗАКРИТО, один `PUT …/channels/2/secret`.
+ * Probe (real panel, `keepMountedModalsTheme`, the write held by the test, the re-read - a gate):
+ * - New channel - windows 1-2: `if (save.isPending) return` (the `usePendingLoading` spinner is still off); window 3:
+ *   the dialog body lives only while `draft !== null` - the button is detached. CLOSED, one `POST …/channels`.
+ * - Set webhook - the same with `saveSecret.isPending` and `secretFor !== null`. CLOSED, one `PUT …/channels/2/secret`.
  */
 
 const channels = [

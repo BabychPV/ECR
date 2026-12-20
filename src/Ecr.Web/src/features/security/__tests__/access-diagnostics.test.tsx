@@ -5,12 +5,12 @@ import type { AccessDiagnosticsView } from '@/api/types';
 import { AccessDiagnosticsPanel } from '@/features/security/AccessDiagnosticsPanel';
 
 /**
- * Панель «Мої групи» (`H-21`).
+ * The "My groups" panel (`H-21`).
  *
- * ⛔ Перевіряється не оформлення, а рівно те, чим панель відрізняється від
- * тиші, яку вона лікує: SID, що НІЧОГО не дав, мусить бути на екрані. Панель,
- * яка показує самі лише збіги, у людини без прав порожня — тобто той самий
- * порожній екран, тільки під іншою назвою.
+ * ⛔ What is checked is not the presentation but exactly what distinguishes the panel from
+ * the silence it cures: a SID that gave NOTHING must be on screen. A panel
+ * that shows only matches is empty for a person without rights — i.e. the same
+ * empty screen, just under another name.
  */
 const Empty: AccessDiagnosticsView = {
   userId: 4,
@@ -46,8 +46,8 @@ describe('Діагностика доступу', () => {
       effectiveRoleCodes: ['DataEntry'],
     });
 
-    // ⛔ Головне твердження кроку: саме промах і є відповіддю на «чому в мене
-    // немає доступу» — з ним ідуть до відділу AD.
+    // ⛔ The main assertion of the step: the miss itself is the answer to "why do I
+    // have no access" — it is taken to the AD department.
     expect(screen.getByText('S-1-5-21-1002')).toBeDefined();
     expect(screen.getByText('S-1-5-21-1001')).toBeDefined();
 
@@ -67,17 +67,17 @@ describe('Діагностика доступу', () => {
       effectiveRoleCodes: ['DataEntry'],
     });
 
-    // ⛔ Плейсхолдер `{count}` є лише в шаблоні ЗАГОЛОВКА (en/ru/kz). Без каталогу
-    // `t()` малює параметри поруч із ключем — тож видно, КУДИ передано число.
+    // ⛔ The `{count}` placeholder exists only in the HEADING template (en/ru/kz). Without a catalogue
+    // `t()` draws the parameters next to the key — so it is visible WHERE the number was passed.
     const text = screen.getAllByRole('alert').map((a) => a.textContent).join(' ');
     expect(text).toContain('myGroups.unmatchedTitle (count=2)');
     expect(text).not.toContain('myGroups.unmatchedHint (count=');
   });
 
   it('порожній перелік груп чужого запису ПОЯСНЮЄТЬСЯ, а не мовчить', () => {
-    // ⛔ Квитка чужої сесії в нас немає (`P-02`). Без пояснення порожнеча
-    // читалася б як «людина ні в яких групах не перебуває» — неправда, якої
-    // екран проти тиші допускати не має права.
+    // ⛔ We do not have the ticket of another's session (`P-02`). Without an explanation the emptiness
+    // would read as "the person is in no groups" — an untruth that a screen
+    // against silence has no right to allow.
     show({ ...Empty, groupsFromTicket: false });
 
     const alerts = screen.getAllByRole('alert');
@@ -99,8 +99,8 @@ describe('Діагностика доступу', () => {
       expiredRoleCodes: ['Approver'],
     });
 
-    // «Роль була, вчора скінчилася» лікується продовженням призначення;
-    // «ролі не було ніколи» — заведенням нового.
+    // "The role existed, expired yesterday" is cured by extending the assignment;
+    // "there was never a role" — by creating a new one.
     expect(screen.getByText(/myGroups\.expired/)).toBeDefined();
   });
 
@@ -114,8 +114,8 @@ describe('Діагностика доступу', () => {
     expect(screen.getByText('S-1-5-21-7777')).toBeDefined();
   });
 
-  // fx-admin-polish AC-5 (LOW): 20 кодів ролей групи не повторюються в таблиці SID і в «Effective roles».
-  // Мутація: повернути `group.roleCodes.join(', ')` без ліміту — червоне.
+  // fx-admin-polish AC-5 (LOW): 20 role codes of a group are not repeated in the SID table and in "Effective roles".
+  // Mutation: return `group.roleCodes.join(', ')` without a limit — red.
   it('довгий перелік ролей групи — числом, а не повтором усіх кодів; короткий — кодами', () => {
     const many = Array.from({ length: 20 }, (_, index) => `Role${String(index + 1)}`);
     show({
@@ -132,7 +132,7 @@ describe('Діагностика доступу', () => {
     expect(longRow?.textContent).toContain('myGroups.rolesCount');
     expect(longRow?.textContent).not.toContain('Role1, Role2');
     expect(rows.find((row) => row.textContent?.includes('S-1-5-21-1002'))?.textContent).toContain('A, B');
-    // Повний перелік — один раз, у «Effective roles».
+    // The full list — once, in "Effective roles".
     expect(screen.getByText(many.join(', '))).toBeDefined();
   });
 });

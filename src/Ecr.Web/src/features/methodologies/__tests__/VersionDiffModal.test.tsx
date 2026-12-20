@@ -12,11 +12,11 @@ import {
 import { testTheme } from '@/test/render';
 
 /**
- * Порівняння двох версій методології (`BE-25`).
+ * Comparison of two methodology versions (`BE-25`).
  *
- * ⚠ Адреса перевіряється по-справжньому (`fetch`-стаб): без `baseVersionId`
- * сервер відповів би `400`, а серверні тести ходять у маршрут самі й цього не
- * побачили б.
+ * ⚠ The address is checked for real (`fetch` stub): without `baseVersionId`
+ * the server would answer `400`, while server tests call the route themselves and would not
+ * have seen this.
  */
 
 function version(id: number, status: 'Draft' | 'Published' | 'Deprecated', number: string): MethodologyDraftVersionDto {
@@ -151,18 +151,18 @@ describe('VersionDiffModal', () => {
 
     expect(sent).toEqual(['/api/v1/methodologies/5/versions/13/diff?baseVersionId=11']);
 
-    // Змінена формула: бейдж, змінене поле, «до → після» моноширинним.
+    // Changed formula: a badge, the changed field, "before → after" in monospace.
     const changed = within(formulas).getByText('E_NOX').closest('tr');
     expect(changed?.getAttribute('data-change')).toBe('Changed');
     expect(within(changed as HTMLElement).getByText('⟦methodologies.changeChanged⟧')).toBeDefined();
-    // Поле — назвою з каталогу, а не сирим ключем дроту.
+    // The field by its catalogue name, not the raw wire key.
     expect(within(changed as HTMLElement).getByText('⟦methodologyDiffField.expression⟧')).toBeDefined();
     expect(within(changed as HTMLElement).queryByText('expression')).toBeNull();
     const values = within(changed as HTMLElement).getAllByTestId('diff-formula');
     expect(values.map((v) => v.textContent)).toEqual(['M * K1', 'M * K2']);
     expect(values[0]?.getAttribute('style') ?? '').toContain('monospace');
 
-    // ⛔ Прибрана — «прибрано», а не «додано».
+    // ⛔ Removed — "removed", not "added".
     const removed = within(formulas).getByText('E_OLD').closest('tr') as HTMLElement;
     expect(within(removed).getByText('⟦methodologies.changeRemoved⟧')).toBeDefined();
     expect(within(removed).queryByText('⟦methodologies.changeAdded⟧')).toBeNull();
@@ -177,7 +177,7 @@ describe('VersionDiffModal', () => {
     expect(tests.textContent).toContain('GOLD-1');
     expect(screen.queryByTestId('version-diff-same')).toBeNull();
 
-    // ⛔ Невідоме клієнтові поле — сирим значенням у `Code`, а не порожньо.
+    // ⛔ A field unknown to the client — as a raw value in `Code`, not blank.
     const unknown = within(tests).getByText('expected');
     expect(unknown.tagName).toBe('CODE');
     expect(tests.textContent).not.toContain('⟦methodologyDiffField.');

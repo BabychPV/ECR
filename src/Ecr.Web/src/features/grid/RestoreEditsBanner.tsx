@@ -23,54 +23,54 @@ import {
 } from './restoreEdits';
 
 /**
- * Пропозиція повернути правки, які загинули разом із сесією (`ФВ-3.6`,
- * `D14-12` крок 3; макет `docs/design/hybrid/screen-document.js:342`).
+ * A proposal to restore edits that died together with the session (`FR-3.6`,
+ * `D14-12` step 3; mockup `docs/design/hybrid/screen-document.js:342`).
  *
- * ⛔ Чому це стоїть на ДОКУМЕНТІ, а не на сторінці входу. Правку не можна
- * покласти в сховище незбереженого, доки документа немає на екрані: сховище
- * прив'язане до одного документа (`pendingStore.openDocument`), і запис до
- * нього з чужої сторінки або нікуди не подівся б, або поїхав би не в той
- * документ. Сторінка входу лише КАЖЕ, що є що відновлювати, і веде туди, де
- * це можливо.
+ * ⛔ Why this lives on the DOCUMENT, not on the login page. An edit cannot be
+ * put into the unsaved store until the document is on screen: the store
+ * is bound to one document (`pendingStore.openDocument`), and a write to
+ * it from another page would either vanish or go to the wrong
+ * document. The login page only SAYS that there is something to restore, and leads to where
+ * that is possible.
  *
- * ⚠ Скільки ключів заведено в каталозі — жодного: рядки `document.restoreEdits.*`
- * заводить інтегратор у `09-seed.sql`, доти видно позначені ключі (`⟦…⟧`). Це
- * усвідомлений борг, названий в описі PR, а не недогляд.
+ * ⚠ How many keys are registered in the catalog - none: the `document.restoreEdits.*` rows
+ * are added by the integrator in `09-seed.sql`; until then marked keys (`⟦…⟧`) are visible. This is a
+ * conscious debt, named in the PR description, not an oversight.
  */
 interface RestoreEditsBannerProps {
   readonly documentId: number;
 
   /**
-   * Власник сесії; `undefined` — профіль ще не доїхав.
+   * Session owner; `undefined` - the profile has not arrived yet.
    *
-   * ⛔ Без нього банер не малюється взагалі. Слід лежить під ключем із
-   * `userId`, і «показати, доки не знаємо чий» тут означало б показати перше,
-   * що трапилося, — тобто, на спільному комп'ютері, чужі числа звітності.
+   * ⛔ Without it the banner is not drawn at all. The trace lies under a key with
+   * `userId`, and "show until we know whose" here would mean showing the first thing
+   * that turns up - i.e., on a shared computer, someone else's reporting numbers.
    */
   readonly userId?: number | undefined;
 }
 
-/** Чим скінчилося відновлення. */
+/** How the restore ended. */
 interface RestoreOutcome {
   readonly applied: number;
   readonly conflicts: readonly RestoreConflict[];
 }
 
-/** Скільки конфліктів перелічити поіменно, перш ніж згорнути в число. */
+/** How many conflicts to list by name before collapsing into a number. */
 const ShownConflicts = 20;
 
 /**
- * Свіжі версії рядків зрізу; `null` — прочитати не вдалося.
+ * Fresh versions of the slice rows; `null` - could not be read.
  *
- * ⛔ `fetchQuery` зі `staleTime: 0`, а не `getQueryData`. Зріз у кеші живе
- * п'ять хвилин (`SliceStaleTime`), і саме на ньому перевірка версій стала б
- * фікцією: ми звіряли б `baseVersion` правки з тим, що лежало в кеші ДО
- * обриву сесії, тобто з самим собою. Ціна — один `GET` на зріз, і платиться
- * він рівно тоді, коли людина натиснула «Відновити».
+ * ⛔ `fetchQuery` with `staleTime: 0`, not `getQueryData`. The slice in the cache lives
+ * five minutes (`SliceStaleTime`), and on it the version check would become
+ * a fiction: we would compare the edit's `baseVersion` with what was in the cache BEFORE
+ * the session broke, i.e. with itself. The price is one `GET` per slice, and it is paid
+ * exactly when the person pressed "Restore".
  *
- * ⚠ Адреса — та сама, що в `DocumentGrid` (`tableInstanceId` уже визначає
- * період, `?periodKey=` сервер не читає), і ключ кеша той самий: прочитане тут
- * не пропаде даремно, а дістанеться сітці, коли вона змонтується.
+ * ⚠ The address is the same as in `DocumentGrid` (`tableInstanceId` already determines
+ * the period, the server does not read `?periodKey=`), and the cache key is the same: what is read here
+ * is not wasted, but goes to the grid when it mounts.
  */
 async function loadVersions(
   queryClient: QueryClient,
@@ -86,9 +86,9 @@ async function loadVersions(
 
     return new Map(data.rows.map((row) => [row.rowKey, row.rowVersion]));
   } catch {
-    // ⛔ Саме `null`, а не порожня мапа: «не знаємо» і «рядків немає» —
-    // різні твердження, і друге дозволило б застосувати правки створення
-    // рядків, яких ми не бачили.
+    // Specifically `null`, not an empty map: "we do not know" and "there are no rows" are
+    // different statements, and the second would allow applying edits that create
+    // rows we have not seen.
     return null;
   }
 }
@@ -100,10 +100,10 @@ export function RestoreEditsBanner({ documentId, userId }: RestoreEditsBannerPro
   const [busy, setBusy] = useState(false);
 
   /*
-   * ⚠ Слід читається ЩОРАЗУ, коли стає відомим власник або змінюється
-   * документ, і лише СВІЙ: чужий не дістати навіть теоретично — ключ несе
-   * `userId`. Слід іншого документа не показується: повертати правки
-   * документа #7 на екрані документа #9 нікуди.
+   * ⚠ The trace is read EVERY time the owner becomes known or the
+   * document changes, and only the person's OWN: someone else's cannot be reached even theoretically - the key carries
+   * `userId`. A trace of another document is not shown: returning edits of
+   * document #7 on the screen of document #9 is pointless.
    */
   useEffect(() => {
     if (userId === undefined) {
@@ -135,10 +135,10 @@ export function RestoreEditsBanner({ documentId, userId }: RestoreEditsBannerPro
 
       const applied = applyRestorePlan(plan);
 
-      // ⛔ Слід стирається ПІСЛЯ застосування і в будь-якому разі: правки вже
-      // або в сховищі незбереженого, або названі конфліктом на екрані.
-      // Лишити його означало б запропонувати те саме вдруге — і другий раз
-      // уже поверх власних, щойно відновлених значень.
+      // ⛔ The trace is erased AFTER applying and in any case: the edits are already
+      // either in the unsaved store or named a conflict on screen.
+      // Leaving it would mean offering the same thing a second time - and the second time
+      // on top of one's own, just restored values.
       clearLostEdits(owner);
       setLost(null);
       setOutcome({ applied, conflicts: plan.conflicts });
@@ -147,7 +147,7 @@ export function RestoreEditsBanner({ documentId, userId }: RestoreEditsBannerPro
     }
   }
 
-  // ✎ DOCUX L7: підсумок відновлення — у рядку повідомлень (перелік конфліктів — у Status).
+  // ✎ DOCUX L7: restore summary - in the messages row (the list of conflicts - in Status).
   if (lost === null) {
     if (outcome === null) return <></>;
     return (
@@ -174,7 +174,7 @@ export function RestoreEditsBanner({ documentId, userId }: RestoreEditsBannerPro
     void apply(lost, userId);
   };
 
-  // ✎ DOCUX L7 (пріоритет 1): правки, що загинули з сесією, — рішення людини потрібне до роботи (`blocking`).
+  // ✎ DOCUX L7 (priority 1): edits that died with the session - a human decision is needed before work (`blocking`).
   return (
     <NoticeSlot
       id="restore-edits"
@@ -196,9 +196,9 @@ export function RestoreEditsBanner({ documentId, userId }: RestoreEditsBannerPro
         <Stack gap="xs">
           <Text size="sm">{t('document.restoreEdits.text', { count: stored })}</Text>
 
-          {/* ⚠ Різниця між «було незбережено» і «вміщено у слід» називається
-              вголос. Мовчазне «відновити 500» там, де правок було 640, — та
-              сама тиха втрата, від якої весь цей механізм. */}
+          {/* ⚠ The difference between "was unsaved" and "fit into the trace" is stated
+              aloud. A silent "restore 500" where there were 640 edits is the
+              same silent loss this whole mechanism exists against. */}
           {lost.count > stored && (
             <Text size="sm">
               {t('document.restoreEdits.partial', { count: stored, total: lost.count })}
@@ -215,10 +215,10 @@ export function RestoreEditsBanner({ documentId, userId }: RestoreEditsBannerPro
           },
         },
         {
-          // ⚠ Підпис НЕ змінюється на час читання зрізів: окремий рядок
-          // каталогу заради секунди очікування — ще один ключ, який хтось має
-          // завести й перекласти трьома мовами. Повторне натискання відсікає
-          // `busy` нижче.
+          // ⚠ The label does NOT change while the slices are read: a separate catalog
+          // row for a second of waiting is one more key that someone has to
+          // add and translate into three languages. A repeated press is cut off by
+          // `busy` below.
           label: t('document.restoreEdits.apply'),
           variant: 'filled',
           onClick: () => {
@@ -233,8 +233,8 @@ export function RestoreEditsBanner({ documentId, userId }: RestoreEditsBannerPro
 }
 
 /**
- * ✎ integ-row-label-messages: рядок конфлікту для речення «Row {rowKey}, column …»: короткий код — як є; службовий
- * GUID — номер рядка зі свіжого зрізу (його щойно прочитала перевірка версій), немає — «…», не 32 символи.
+ * ✎ integ-row-label-messages: conflict row for the sentence "Row {rowKey}, column …": a short code - as is; the technical
+ * GUID - the row number from the fresh slice (just read by the version check), none - "…", not 32 characters.
  */
 function conflictRowText(queryClient: QueryClient, conflict: RestoreConflict): string {
   const rowKey = conflict.edit.rowKey;
@@ -247,11 +247,11 @@ function conflictRowText(queryClient: QueryClient, conflict: RestoreConflict): s
 }
 
 /**
- * Підсумок відновлення: скільки повернуто і що пропущено.
+ * Restore summary: how many were returned and what was skipped.
  *
- * ⛔ Конфлікти показуються ОКРЕМО й поіменно. «Відновлено 2 з 3» без переліку
- * не веде до жодної дії: людина не знає, яку саме комірку вводити заново, і
- * шукати її доведеться очима по всьому аркушу.
+ * ⛔ Conflicts are shown SEPARATELY and by name. "Restored 2 of 3" without a list
+ * leads to no action: the person does not know which cell to enter again, and
+ * would have to search for it by eye across the whole sheet.
  */
 function outcomeBanner(outcome: RestoreOutcome | null, dismiss: () => void, queryClient: QueryClient): JSX.Element {
   if (outcome === null) return <></>;
@@ -280,10 +280,10 @@ function outcomeBanner(outcome: RestoreOutcome | null, dismiss: () => void, quer
                   {
                     rowKey: conflictRowText(queryClient, conflict),
                     columnCode: conflict.edit.columnCode,
-                    // ⚠ Версії — рядки оптимістичного блокування, не дати; людині
-                    // вони нічого не кажуть, і тому в тексті їх немає. Те, що
-                    // вона може зробити, — ввести значення заново, і саме воно
-                    // названо в рядку каталогу.
+                    // ⚠ Versions are optimistic-locking rows, not dates; they tell the person
+                    // nothing, and that is why they are not in the text. What
+                    // the person can do is enter the value again, and that is what is
+                    // named in the catalog row.
                   },
                 )}
               </Text>

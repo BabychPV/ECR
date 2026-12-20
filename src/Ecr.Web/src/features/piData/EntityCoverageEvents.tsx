@@ -10,17 +10,17 @@ import { t } from '@/shared/i18n';
 import { fetchEntityCoverageEvents } from './api';
 
 /**
- * Чому зібране не лягло в документи — події журналу покриття ОДНІЄЇ сутності (`D-463`), новіші першими.
+ * Why collected data did not land in documents — coverage journal events of ONE entity (`D-463`), newest first.
  *
- * ⚠ Той самий серверний журнал і ті самі бейджі й розгортання конверта, що в секції `/admin/sources`
- * (`CoverageEventsPanel`), лише відфільтровані сутністю, яку людина зараз розглядає.
+ * ⚠ The same server journal and the same badges and envelope expansion as in the `/admin/sources` section
+ * (`CoverageEventsPanel`), only filtered by the entity the person is currently viewing.
  */
 export function EntityCoverageEvents({
   entityId,
   periodKey = null,
 }: {
   readonly entityId: number;
-  /** D-465: лише події цього періоду (вкладка «Події» — журнал синку за період вікна); `null` — усі. */
+  /** D-465: only events of this period (the «Events» tab — the sync journal for the window period); `null` — all. */
   readonly periodKey?: number | null;
 }): JSX.Element {
   const events = useInfiniteQuery({

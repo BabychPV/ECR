@@ -14,12 +14,12 @@ import {
 } from '../requiredInputsAlert';
 
 /**
- * ✎ 25.11, живі проходи (таблиця 3.00, документ 100 LAND_UI): над сіткою ріс розгорнутий банер «N required column(s)
- * missing» з десятками рядків-повторів (на кожну методологію й кожне збереження), кодами колонок, українською в
- * англійському інтерфейсі, без номерів рядків, і штовхав сітку вниз під час введення.
+ * ✎ 25.11, live passes (table 3.00, document 100 LAND_UI): above the grid grew an expanded "N required column(s)
+ * missing" banner with dozens of repeated rows (per methodology and per save), column codes, Ukrainian in
+ * an English interface, without row numbers, and it pushed the grid down while typing.
  *
- * Тексти — СПРАВЖНІЙ каталог із сіду (`REQIN-required-inputs-banner.sql`) мовою, яку вибрав тест: `⟦key⟧` означав би
- * ключ без рядка в сіді.
+ * Texts are the REAL catalog from the seed (`REQIN-required-inputs-banner.sql`) in the language the test chose: `⟦key⟧` would mean a
+ * key without a seed row.
  */
 
 type Lang = 'en' | 'ru' | 'kz';
@@ -60,7 +60,7 @@ const Rows = [
 const ukrainian = (column: string, methodology: string): string =>
   `Колонка «${column}» обов'язкова для методології «${methodology}».`;
 
-/** Те, що сітка накопичувала з відповідей ДО фіксу: по повідомленню на (рядок, колонка, методологія), з повторами. */
+/** What the grid accumulated from responses BEFORE the fix: one message per (row, column, methodology), with repeats. */
 function legacyMessages(rowKey: string): RequiredInputCell[] {
   return ['ECW_C05_01', 'ECW_C05_02', 'ECW_C05_03', 'ECW_C05_04'].flatMap((methodology) =>
     ['Land_TypeEquipment', 'Land_TypeFuel'].map((columnCode) => ({

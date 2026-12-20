@@ -2,15 +2,15 @@ import { hasText, t } from '@/shared/i18n';
 import type { DatasetDiagnostic } from './api';
 
 /**
- * Текст зауваження перевірки мовою інтерфейсу: сервер дає ключ каталогу (`rds.check.*`, `rds.coverage.*`) і
- * підстановки, клієнт читає рядок тим самим `t()`. Ключа в каталозі немає (старий каталог у кеші) — запасний
- * англійський текст сервера, а не `⟦…⟧`.
+ * The check remark text in the interface language: the server gives a catalog key (`rds.check.*`, `rds.coverage.*`) and
+ * substitutions, the client reads the string with the same `t()`. If the key is not in the catalog (an old catalog in the cache) — the server's
+ * fallback English text, not `⟦…⟧`.
  */
 export function diagnosticText(diagnostic: DatasetDiagnostic): string {
   return hasText(diagnostic.messageKey) ? t(diagnostic.messageKey, diagnostic.messageParams ?? undefined) : diagnostic.message;
 }
 
-/** Де зауваження: «Джерело 2 · Volume», «Джерело 2», «Volume» або порожньо для зауважень про набір загалом. */
+/** Where the remark is: «Source 2 · Volume», «Source 2», «Volume» or empty for remarks about the dataset as a whole. */
 export function diagnosticPlace(diagnostic: DatasetDiagnostic): string {
   const parts: string[] = [];
   if (diagnostic.sourceOrdinal !== null && diagnostic.sourceOrdinal !== undefined) {

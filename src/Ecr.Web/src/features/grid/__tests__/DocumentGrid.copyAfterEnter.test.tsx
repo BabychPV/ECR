@@ -8,11 +8,11 @@ import { resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
- * T4-08 (копія L8-16 для Ctrl+C): Ctrl+C одразу після Enter копіював ПОПЕРЕДНЄ
- * виділення - фокус ще не перейшов. Тепер у вікні коміту копіювання чекає його кінця
- * і пише текст нового виділення через `navigator.clipboard`.
+ * T4-08 (copy of L8-16 for Ctrl+C): Ctrl+C right after Enter copied the PREVIOUS
+ * selection - focus had not moved yet. Now in the commit window the copy waits for its end
+ * and writes the text of the new selection via `navigator.clipboard`.
  *
- * Заглушка сітки несе обгортку редактора: Enter у ній відкриває вікно затримки.
+ * The grid stub carries the editor wrapper: Enter in it opens the hold window.
  */
 vi.mock('@revolist/react-datagrid', () => ({
   RevoGrid: () => (
@@ -77,7 +77,7 @@ async function show(): Promise<HTMLElement> {
   return screen.findByTestId('revogrid-stub');
 }
 
-/** RevoGrid повідомляє фокус подією `focuscell` на контейнері (`selection.ts`). */
+/** RevoGrid reports focus with a `focuscell` event on the container (`selection.ts`). */
 function focusRow(stub: HTMLElement, y: number): void {
   stub.dispatchEvent(new CustomEvent('focuscell', { bubbles: true, detail: { focus: { x: 0, y } } }));
 }
@@ -118,10 +118,10 @@ describe('T4-08: Ctrl+C одразу після Enter', () => {
     fireEvent.keyDown(screen.getByTestId('editor-input'), { key: 'Enter' });
     const setData = copy(stub);
 
-    // ⛔ Фокус ще на попередній комірці: копіювати зараз = віддати старе значення.
+    // ⛔ Focus is still on the previous cell: copying now = handing out the old value.
     expect(setData).not.toHaveBeenCalled();
 
-    // Сітка переводить фокус на наступний рядок - уже після Ctrl+C.
+    // The grid moves focus to the next row - already after Ctrl+C.
     focusRow(stub, 1);
     await wait(500);
 

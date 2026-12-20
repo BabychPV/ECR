@@ -4,7 +4,7 @@ import { Button, MantineProvider } from '@mantine/core';
 import type { JSX, ReactNode } from 'react';
 import { dialogPrimary, isSubmitEnter } from '@/shared/ui/dialogEnter';
 
-/** Яку кнопку натискає `Enter` у діалозі (`dialogEnter.ts`, G1 тестера 06.12). */
+/** Which button `Enter` presses in a dialog (`dialogEnter.ts`, tester G1 06.12). */
 
 function mount(node: ReactNode): JSX.Element {
   return (

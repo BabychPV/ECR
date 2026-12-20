@@ -9,42 +9,42 @@ import { withKnownVersions } from './knownVersions';
 import { cellKey, currentDocumentId, pendingSlice, subscribePending, wasSent } from './pendingStore';
 
 /*
- * ⛔ PSS-17 (рішення людини №12, 20.11): пакет правок, більший за стелю сервера, ДІЛИТЬСЯ на частини, а не
- * відхиляється. Доти вставка (заливка, Undo великої вставки, накопичене автозбереження) їхала ОДНИМ `PATCH`, і
- * сервер відповідав `422 ECR-REQ-0422 patchTooLarge` на весь пакет — без жодного шляху зберегти таке взагалі.
+ * ⛔ PSS-17 (human decision #12, 20.11): a batch of edits larger than the server ceiling is SPLIT into parts instead of being
+ * rejected. Until then a paste (fill, Undo of a large paste, accumulated autosave) went as ONE `PATCH`, and
+ * the server answered `422 ECR-REQ-0422 patchTooLarge` for the whole batch — with no way at all to save such a batch.
  *
- * ⚠ Окремим модулем, а не в `DocumentGrid.tsx`: ділять ОБИДВА зберігачі зрізу — сітка (`save`) і документ за
- * розмонтовану сітку (`autosave.ts`, `saveOrphanSlice`); розійдись вони, і «понад стелю» зберігалося б лише з
- * екрана. Модуль — статичний граф сторінки документа (як `autosave.ts`), тож тягне лише дешеве.
+ * ⚠ A separate module, not in `DocumentGrid.tsx`: BOTH slice savers split — the grid (`save`) and the document
+ * on behalf of an unmounted grid (`autosave.ts`, `saveOrphanSlice`); if they diverged, "over the ceiling" would be saved only
+ * from the screen. The module is in the document page's static graph (like `autosave.ts`), so it pulls in only cheap things.
  *
- * ⚠ Що НЕ тут. Перевірка всієї вставки — до першої частини, як і раніше, і не цим модулем: `planPaste` (права,
- * «рахує система», неоднозначні числа — весь буфер або нічого), діалоги причини ручного значення й
- * підтвердження (один на пакет), `computedEditsOf` у зберігачі (обчислювані комірки — до поділу). Сюди
- * доходить уже перевірений пакет; частини лише везуть його.
+ * ⚠ What is NOT here. Validation of the whole paste happens before the first part, as before, and not in this module: `planPaste` (rights,
+ * "the system calculates", ambiguous numbers — the whole buffer or nothing), the manual-value reason dialogs and
+ * confirmation (one per batch), `computedEditsOf` in the saver (computed cells — before the split). The batch
+ * arrives here already validated; the parts only carry it.
  */
 
 /**
- * Стеля комірок на один `PATCH …/cells` — дзеркало `PatchCellsRequest.MaxCells` (`WR-11`).
+ * Ceiling of cells per `PATCH …/cells` — a mirror of `PatchCellsRequest.MaxCells` (`WR-11`).
  *
- * ⚠ У контракт (OpenAPI) стеля не винесена — лише в текст відмови (`err.ECR-REQ-0422.patchTooLarge`, `max`).
- * Тому — одна константа тут, і саме її бере і поділ, і сторож у тестах (`patchParts.test.ts`, читає `.cs`).
+ * ⚠ The ceiling is not exposed in the contract (OpenAPI) — only in the failure text (`err.ECR-REQ-0422.patchTooLarge`, `max`).
+ * So — one constant here, and both the split and the guard in tests take it (`patchParts.test.ts`, reads the `.cs`).
  */
 export const PatchCellsMaxCells = 50_000;
 
 /**
- * Ділить правки зрізу на частини ≤ `max` комірок.
+ * Splits the slice's edits into parts of ≤ `max` cells.
  *
- * ⚠ Рядок не розривається, доки вміщується: версія рядка (`baseVersion`) одна на рядок запиту, і рядок, розірваний
- * між частинами, вимагав би версію з відповіді попередньої частини. Лише рядок, БІЛЬШИЙ за стелю (теоретичний
- * випадок — колонок десятки), ріжеться — його наступна частина бере версію з кешу (`saveInParts`).
+ * ⚠ A row is not broken up while it fits: the row version (`baseVersion`) is one per request row, and a row torn
+ * between parts would require the version from the previous part's response. Only a row LARGER than the ceiling (a theoretical
+ * case — tens of columns) is cut — its next part takes the version from the cache (`saveInParts`).
  *
- * ⚠ Такий рядок, якщо він НОВИЙ (`baseVersion: null` — створення, R-B2), у другій частині теж поїде з `null`, якщо
- * відповідь першої ще не поклала його в кеш зрізу (`withKnownVersions` лишає версію правки, коли рядка в кеші
- * немає). Сервер тоді відповість конфліктом на «створення» вже створеного рядка — і це чесна зупинка, а не тихий
- * запис: решта лишається незбереженою з Retry. За ~60 колонок на рядок до цього випадку — три порядки.
+ * ⚠ Such a row, if it is NEW (`baseVersion: null` — creation, R-B2), will go in the second part with `null` too, if
+ * the first one's response has not yet put it into the slice cache (`withKnownVersions` keeps the edit's version when the row is not
+ * in the cache). The server then answers with a conflict on "creating" an already created row — and this is an honest stop, not a silent
+ * write: the rest stays unsaved with Retry. At ~60 columns per row this case is three orders of magnitude away.
  *
- * ⚠ Пакет у межах стелі повертається ОДНІЄЮ частиною і тим самим масивом — запит не відрізняється від того, що
- * йшов до поділу.
+ * ⚠ A batch within the ceiling is returned as ONE part and the same array — the request does not differ from what
+ * went before the split.
  */
 export function splitIntoParts(edits: readonly PendingEdit[], max: number = PatchCellsMaxCells): PendingEdit[][] {
   if (edits.length <= max) return edits.length === 0 ? [] : [[...edits]];
@@ -65,7 +65,7 @@ export function splitIntoParts(edits: readonly PendingEdit[], max: number = Patc
       current = [];
     }
 
-    // Рядок, більший за стелю, — порціями: заповнюємо поточну частину до стелі й переходимо на наступну.
+    // A row larger than the ceiling — in portions: we fill the current part up to the ceiling and move to the next.
     let rest = row;
     while (current.length + rest.length > max) {
       const room = max - current.length;
@@ -83,84 +83,84 @@ export function splitIntoParts(edits: readonly PendingEdit[], max: number = Patc
 }
 
 /**
- * Що сталося з однією частиною.
+ * What happened to one part.
  *
- * - `saved` — сервер прийняв;
- * - `refused` — відмова (причину вже показав зберігач: банер сітки чи тост);
- * - `waiting` — «дані зайняті», повтор уже заплановано (`scheduleBusyRetry`): помилки людина не бачить, лише стан
- *   «чекає» — і текст про решту мусить казати саме це, а не «див. помилку».
+ * - `saved` — the server accepted;
+ * - `refused` — rejection (the reason has already been shown by the saver: grid banner or toast);
+ * - `waiting` — "data busy", the retry is already scheduled (`scheduleBusyRetry`): the person does not see an error, only the
+ *   "waiting" state — and the text about the rest must say exactly that, not "see the error".
  */
 export type PartResult = 'saved' | 'refused' | 'waiting';
 
-/** Підсумок збереження частинами. */
+/** Summary of saving in parts. */
 export interface PartsOutcome {
-  /** Комірок у пакеті. */
+  /** Cells in the batch. */
   readonly total: number;
-  /** Комірок, які сервер ПРИЙНЯВ (сума успішних частин). */
+  /** Cells the server ACCEPTED (sum of successful parts). */
   readonly saved: number;
   /**
-   * Комірок, які НЕ поїхали, бо людина вже змінила чи скасувала їх, доки йшли попередні частини: їхнє нове значення
-   * повезе звичайне автозбереження, щойно звільняться рядки.
+   * Cells that did NOT go because the person has already changed or cancelled them while the previous parts were running: their new value
+   * will be carried by regular autosave as soon as the rows free up.
    */
   readonly superseded: number;
-  /** Частин у пакеті. */
+  /** Parts in the batch. */
   readonly parts: number;
-  /** Номер (з нуля) частини, на якій зупинилися; `null` — пройшли всі. */
+  /** Number (from zero) of the part where we stopped; `null` — all passed. */
   readonly failedPart: number | null;
-  /** Чому зупинилися; `null` — не зупинялися. `left` — документ закрито посеред пакета. */
+  /** Why we stopped; `null` — did not stop. `left` — the document was closed in the middle of the batch. */
   readonly stoppedBy: 'refused' | 'waiting' | 'left' | null;
 }
 
 interface SaveInPartsOptions {
-  /** Зріз — для звірки ненадісланих частин зі сховищем і для одного тосту на зріз. */
+  /** The slice — for reconciling unsent parts with the store and for one toast per slice. */
   readonly tableInstanceId: number;
   readonly periodKey: number;
   /**
-   * Кеш зрізу в мить надсилання ЧАСТИНИ: відповідь попередньої частини вже підняла в ньому версії рядків
-   * (`applyPatchLocally`), і наступна бере їх звідти (`B-09`, `withKnownVersions`).
+   * The slice cache at the moment of sending a PART: the previous part's response has already raised the row versions in it
+   * (`applyPatchLocally`), and the next takes them from there (`B-09`, `withKnownVersions`).
    */
   readonly slice: () => TableSliceDto | undefined;
-  /** Версії, які людина обрала явно («Keep mine»), — як у зберігача. */
+  /** Versions the person chose explicitly ("Keep mine") — as in the saver. */
   readonly versionOverrides?: ReadonlyMap<string, string> | undefined;
-  /** Стеля частини (тести); за замовчуванням — `PatchCellsMaxCells`. */
+  /** Part ceiling (tests); by default — `PatchCellsMaxCells`. */
   readonly max?: number;
 }
 
-/** Скільки пакетів частинами зараз іде (для `flushAutosaveAndSettle`: вихід чекає, доки пакет іде). */
+/** How many batches in parts are currently running (for `flushAutosaveAndSettle`: exit waits while a batch is running). */
 let running = 0;
 
-/** Чи йде зараз бодай один пакет частинами. */
+/** Whether at least one batch in parts is currently running. */
 export function isSavingInParts(): boolean {
   return running > 0;
 }
 
 /**
- * Надсилає пакет частинами ПОСЛІДОВНО: наступна — лише після відповіді попередньої.
+ * Sends a batch in parts SEQUENTIALLY: the next one only after the previous one's response.
  *
- * ⛔ Не паралельно: кожна частина — окрема транзакція запису на сервері (до ~6 с на 50 000 комірок), і пачка
- * одночасних таких транзакцій — рівно та ціна, від якої стеля сервера захищає.
+ * ⛔ Not in parallel: each part is a separate write transaction on the server (up to ~6 s per 50 000 cells), and a bunch
+ * of simultaneous such transactions is exactly the price the server ceiling protects against.
  *
- * ⛔ Наступна частина звіряється зі СХОВИЩЕМ перед надсиланням (рецензія L10, M2): їде лише комірка, що досі
- * незбережена з ТИМ САМИМ значенням. Скасована (Ctrl+Z) чи перебита новим введенням, доки йшли попередні
- * частини, — не їде: інакше сервер на мить отримав би вже скасоване значення (зайвий запис аудиту й перерахунок),
- * а нове значення однаково поїхало б слідом. Нове значення везе звичайне автозбереження, щойно звільняться рядки.
+ * ⛔ The next part is reconciled with the STORE before sending (review L10, M2): only a cell that is still
+ * unsaved with the SAME value goes. One cancelled (Ctrl+Z) or overridden by new input while the previous
+ * parts were running does not go: otherwise the server would for a moment receive an already cancelled value (an extra audit record and recalculation),
+ * and the new value would go right after anyway. The new value is carried by regular autosave as soon as the rows free up.
  *
- * ⛔ Перша відмова ЗУПИНЯЄ надсилання. Прийняте раніше лишається прийнятим (частина — окремий атомарний запит;
- * відкотити її означало б іще один запис поверх, і він міг би впасти так само), а решта — НЕ губиться: усі правки
- * пакета вже лежать у сховищі (`pendingStore`), успіх частини знімає зі сховища лише її правки
- * (`discardPendingRows` у `send`), тож ненадіслане лишається на екрані незбереженим, із тим самим шляхом
- * довезення, що й у будь-якої відмови (`V-01`: «Retry save», діалог конфлікту, автозбереження). Скільки
- * збережено і скільки ні — людині кажуть прямо (`reportParts`), і цей лік гасне, щойно решту довезено.
+ * ⛔ The first failure STOPS sending. What was accepted earlier stays accepted (a part is a separate atomic request;
+ * rolling it back would mean one more write on top, and it could fail the same way), and the rest is NOT lost: all edits
+ * of the batch already lie in the store (`pendingStore`), a part's success removes from the store only its edits
+ * (`discardPendingRows` in `send`), so the unsent remainder stays on screen as unsaved, with the same path
+ * of delivery as any failure (`V-01`: "Retry save", conflict dialog, autosave). How much was
+ * saved and how much not is told to the person directly (`reportParts`), and this count goes out as soon as the rest is delivered.
  *
- * ⛔ Документ закрито посеред пакета (сховище скинуто — людина в діалозі виходу обрала «піти» з незбереженим) —
- * решта НЕ їде: без сховища немає ні позначки підтвердження, ні причини ручного значення, тож наступна частина
- * пішла б не тим запитом, яким людина її бачила. Сказано прямо, скільки збережено.
+ * ⛔ The document was closed in the middle of the batch (the store was reset — the person chose "leave" with unsaved changes in the exit dialog) —
+ * the rest does NOT go: without the store there is neither a confirmation mark nor a manual-value reason, so the next part
+ * would go as a different request than the one the person saw. It is stated directly how much was saved.
  *
- * ⚠ Історія Undo від цього не розходиться з екраном: крок вставки один на весь пакет, а екран показує ВСІ
- * вставлені значення — збережені й незбережені. Ctrl+Z повертає обидві групи (збережене — новим записом,
- * незбережене — заміною в сховищі), тобто рівно те, що людина бачить.
+ * ⚠ Undo history does not diverge from the screen because of this: the paste step is one for the whole batch, and the screen shows ALL
+ * pasted values — saved and unsaved. Ctrl+Z reverts both groups (the saved one — with a new write,
+ * the unsaved one — by replacement in the store), i.e. exactly what the person sees.
  *
- * @param send Надсилає ОДНУ частину і повертає, що з нею сталося (відмову показує сам — банер сітки чи тост).
+ * @param send Sends ONE part and returns what happened to it (it shows a failure itself — grid banner or toast).
  */
 export async function saveInParts(
   edits: readonly PendingEdit[],
@@ -178,14 +178,14 @@ export async function saveInParts(
     return { total, saved, superseded: 0, parts: parts.length, failedPart: result === 'saved' ? null : 0, stoppedBy: stopOf(result) };
   }
 
-  // Новий пакет частинами в тому самому зрізі — старий лік «не збережено» вже не про те.
+  // A new batch in parts in the same slice — the old "not saved" count is no longer about that.
   clearPartialNotice(id);
   const report = reportParts(total);
   const document = currentDocumentId();
   running += 1;
 
   try {
-    // Рядки, уже надіслані попередніми частинами: «Keep mine» для них застарів — версію підняла відповідь.
+    // Rows already sent by previous parts: "Keep mine" for them is stale — the response raised the version.
     const sentRows = new Set<string>();
     let saved = 0;
     let superseded = 0;
@@ -249,7 +249,7 @@ function stopOf(result: PartResult): PartsOutcome['stoppedBy'] {
   return result === 'saved' ? null : result;
 }
 
-/** Правки частини, що досі лежать у сховищі з тим самим значенням (див. M2 у коментарі `saveInParts`). */
+/** Edits of the part that still lie in the store with the same value (see M2 in the `saveInParts` comment). */
 function stillPending(part: readonly PendingEdit[], tableInstanceId: number, periodKey: number): PendingEdit[] {
   const pending = pendingSlice(tableInstanceId, periodKey);
 
@@ -272,25 +272,25 @@ function sliceIdOf(tableInstanceId: number, periodKey: number): string {
   return `${String(tableInstanceId)}:${String(periodKey)}`;
 }
 
-/** Номер тоста ходу: два пакети частинами (дві сітки) не мають оновлювати один тост. */
+/** Progress toast number: two batches in parts (two grids) must not update one toast. */
 let reportSequence = 0;
 
 /**
- * Текст ходу — у ВВІЧЛИВІЙ живій області (`role="status"`).
+ * Progress text — in a POLITE live region (`role="status"`).
  *
- * ⚠ Mantine 7 ставить кореню тоста `role="alert"` безумовно (після `...others` — проп не перебиває). Вкладена
- * область `status` робить ОНОВЛЕННЯ ліку ввічливими: найближча жива область визначає, як читалка оголошує зміну
- * в ній, — «збережено 50 000 з 120 000» не перериває людину на кожній частині.
+ * ⚠ Mantine 7 sets `role="alert"` on the toast root unconditionally (after `...others` — a prop does not override it). The nested
+ * `status` region makes UPDATES of the count polite: the nearest live region determines how the reader announces a change
+ * in it — "saved 50 000 of 120 000" does not interrupt the person on every part.
  */
 function politely(text: string): ReturnType<typeof createElement> {
   return createElement('span', { role: 'status', 'aria-live': 'polite', 'data-save-parts': '' }, text);
 }
 
 /**
- * Видимий хід збереження частинами — лише для пакета з кількох частин.
+ * Visible progress of saving in parts — only for a batch of several parts.
  *
- * ⚠ Тост, а не банер сітки: частинами зберігає й документ за розмонтовану сітку (`saveOrphanSlice`), де банера
- * немає. Причину відмови показує зберігач, як і для одного запиту; тут — лише лік.
+ * ⚠ A toast, not a grid banner: the document also saves in parts on behalf of an unmounted grid (`saveOrphanSlice`), where there is
+ * no banner. The failure reason is shown by the saver, as for a single request; here — only the count.
  */
 function reportParts(total: number): {
   progress(saved: number, of: number): void;
@@ -309,8 +309,8 @@ function reportParts(total: number): {
       notifications.update({ id, loading: true, autoClose: false, withCloseButton: false, message: progressText(saved, of) });
     },
     stopped(outcome) {
-      // Лік ходу гасне завжди: що збережено і що ні, далі каже окремий тост зрізу (або зберігач, якщо не збережено
-      // нічого — лік «0 з N» нічого не додав би до причини).
+      // The progress count always goes out: what was saved and what not is then told by the separate slice toast (or the saver, if nothing
+      // was saved — a "0 of N" count would add nothing to the reason).
       notifications.hide(id);
 
       if (outcome.stoppedBy === 'left') {
@@ -341,12 +341,12 @@ function reportParts(total: number): {
 }
 
 /**
- * Тост «збережено X з Y, решта — ні» — ОДИН на зріз (рецензія L10, M1).
+ * Toast "saved X of Y, the rest not" — ONE per slice (review L10, M1).
  *
- * ⛔ Доти він висів без автозакриття з новим id щоразу: Retry чи автозбереження довозили решту, а тост і далі
- * казав «не збережено», а наступна часткова відмова додавала поруч другий із іншими числами. Тепер тост живе,
- * доки в сховищі лишається бодай одна комірка з ненадісланої решти (з тим самим значенням), лік оновлюється на
- * кожну зміну сховища, і тост гасне, щойно решти не лишилось (довезено, скасовано чи відкинуто людиною).
+ * ⛔ Until then it hung without auto-close with a new id each time: Retry or autosave delivered the rest, while the toast still
+ * said "not saved", and the next partial failure added a second one next to it with different numbers. Now the toast lives
+ * while the store still holds at least one cell of the unsent remainder (with the same value), the count is updated on
+ * every store change, and the toast goes out as soon as no remainder is left (delivered, cancelled or discarded by the person).
  */
 const partialNotices = new Map<string, () => void>();
 

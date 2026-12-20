@@ -7,10 +7,10 @@ import { testTheme } from '@/test/render';
 
 /**
  * ✎ debt-1109:
- * - x4: при 375 px дії банера (Open in Jobs / Open documents / Dismiss / ▾) стояли в рядку `nowrap` поруч із текстом
- *   і вилазили за край. Тепер і рядок, і група дій переносяться (`--group-wrap: wrap`).
- * - x5: перезавантаження ДО розкладу губило N — банер писав «Queued recalculation of X…». N, запам'ятане при
- *   постановці, тепер переживає перезавантаження вкладки (`sessionStorage`).
+ * - x4: at 375 px the banner actions (Open in Jobs / Open documents / Dismiss / ▾) stood in a `nowrap` row next to the text
+ *   and stuck out past the edge. Now both the row and the actions group wrap (`--group-wrap: wrap`).
+ * - x5: a reload BEFORE fan-out lost N — the banner wrote "Queued recalculation of X…". The N remembered at
+ *   queuing now survives a tab reload (`sessionStorage`).
  */
 function serve(state: 'Queued' | 'Succeeded'): void {
   vi.stubGlobal(
@@ -59,7 +59,7 @@ afterEach(() => {
   globalThis.localStorage?.clear();
 });
 
-/** Перелік задач (рядок у черзі, без розкладу) і перелік проєктів із `documentCount`. */
+/** Job list (a queued row, no fan-out) and the project list with `documentCount`. */
 function serveWithProjects(): void {
   vi.stubGlobal(
     'fetch',
@@ -110,7 +110,7 @@ describe('ProjectRecalcBanner: вузький екран і раннє пере�
     expect(actions?.getAttribute('style') ?? '').toContain('--group-wrap: wrap');
   });
 
-  // ✎ debt-1109 F13 (P3 C). Мутація: повернути `className="ecr-ellipsis"` безумовно — червоне.
+  // ✎ debt-1109 F13 (P3 C). Mutation: return `className="ecr-ellipsis"` unconditionally — red.
   it('C: розгорнутий банер переносить текст, а не обрізає «…»; згорнутий — один рядок з обрізанням', async () => {
     serve('Succeeded');
     await show();
@@ -130,7 +130,7 @@ describe('ProjectRecalcBanner: вузький екран і раннє пере�
     const before = await import('@/features/recalc/useProjectRecalcProgress');
     before.rememberRecalcTotal('P9', 3);
 
-    // «Перезавантаження»: свіжі модулі — карта в пам'яті порожня, лишається лише сховище вкладки.
+    // "Reload": fresh modules — the in-memory map is empty, only the tab storage remains.
     vi.resetModules();
     serve('Queued');
     await show();

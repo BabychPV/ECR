@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { GridHeight, GridHeightVar, gridHeightFor, useGridFitHeight } from '../gridFitHeight';
 import { TableSlotMinHeight } from '../SheetTables';
 
-/** ✎ doc-head-a2: сітка вміщується у вікно під шапкою — «Go to» не рухає сторінку, а ціль видно (issuesGoToNoPageScroll + R40). */
+/** ✎ doc-head-a2: the grid fits in the window under the header — "Go to" does not move the page, and the target is visible (issuesGoToNoPageScroll + R40). */
 describe('gridFitHeight', () => {
   it('висота — з місця під верхом слота мінус обвʼязка слота, не вище 70vh і не нижче 12rem', () => {
     expect(gridHeightFor(300)).toBe('max(12rem, min(70vh, calc(100dvh - 468px)))');

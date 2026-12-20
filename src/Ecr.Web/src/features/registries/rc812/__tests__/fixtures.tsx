@@ -9,10 +9,10 @@ import { testTheme } from '@/test/render';
 import { RegistryDataPage } from '../RegistryDataPage';
 
 /**
- * Спільний стенд тестів редактора даних довідника (`ФВ-8.12`).
+ * The shared stand of the registry data editor tests (`FR-8.12`).
  *
- * ⚠ Рядки каталогу — САМ `09-seed.sql` (`Catalog` набору доступності), а не копія тут: тест бачить
- * ті самі тексти, що й користувач, і ключ, забутий у сіді, дає на екрані `⟦…⟧`.
+ * ⚠ The catalog strings are `09-seed.sql` ITSELF (`Catalog` of the availability set), not a copy here: the test sees
+ * the same texts as the user, and a key forgotten in the seed gives `⟦…⟧` on screen.
  */
 export const SeededStrings: Record<string, string> = Catalog;
 
@@ -84,7 +84,7 @@ export const storedRows: RegistryRow[] = [
   },
 ];
 
-/** Надісланий пакет: `dryRun` і рядки. */
+/** The sent batch: `dryRun` and rows. */
 export interface SentBatch {
   readonly dryRun: boolean;
   readonly items: RegistryBatchItem[];
@@ -92,16 +92,16 @@ export interface SentBatch {
 
 export interface ServerOptions {
   readonly permissions?: string[];
-  /** Відповідь на пакет; за замовчуванням — усе пройшло. */
+  /** The batch response; by default — everything passed. */
   readonly batch?: (sent: SentBatch) => RegistryBatchResult;
   readonly rows?: RegistryRow[];
-  /** Збереження (не `dryRun`) відповідає лише після цього проміса — «запит у дорозі». */
+  /** A save (not `dryRun`) answers only after this promise — "request in flight". */
   readonly holdCommit?: Promise<unknown>;
-  /** Перелік рядків ПІСЛЯ збереження відповідає лише після цього проміса — «перезапит після збереження в дорозі» (L9-03). */
+  /** The row list AFTER a save answers only after this promise — "re-request after save in flight" (L9-03). */
   readonly holdRowsAfterCommit?: Promise<unknown>;
-  /** Статус відповіді на рядки довідника-цілі `STREAM` (зіставлення `Lookup`); за замовчуванням 200. */
+  /** The response status for rows of the `STREAM` target registry (`Lookup` matching); 200 by default. */
   readonly lookupStatus?: number;
-  /** Сеанс симуляції «очима користувача» (`/me.isSimulation`). */
+  /** A "through the user's eyes" simulation session (`/me.isSimulation`). */
   readonly simulation?: boolean;
 }
 
@@ -120,7 +120,7 @@ export function passed(sent: SentBatch): RegistryBatchResult {
   };
 }
 
-/** Підміняє мережу; повертає журнал надісланих пакетів. */
+/** Replaces the network; returns the log of sent batches. */
 export function mockServer(options: ServerOptions = {}): SentBatch[] {
   const sent: SentBatch[] = [];
   let committed = false;

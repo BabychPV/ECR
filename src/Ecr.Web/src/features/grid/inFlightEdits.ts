@@ -1,21 +1,21 @@
 import type { PendingEdit } from './useCellPatch';
 
 /**
- * Правки, чий `PATCH` зараз У ДОРОЗІ, — на рівні ДОКУМЕНТА (`AN-104`: `D1-01`, `D1-03`).
+ * Edits whose `PATCH` is currently IN FLIGHT - at the DOCUMENT level (`AN-104`: `D1-01`, `D1-03`).
  *
- * ⛔ Доти реєстр «у дорозі» був лише в сітці (`useRef` у `DocumentGrid`), і бачила
- * його тільки вона. Звідси два дефекти:
- * - `D1-01`: другий запит у той самий рядок, поки перший летить, брав версію з кешу,
- *   яку підніме лише відповідь першого, — і діставав `409` на власних правках
- *   (а безхазяйний зріз, `saveOrphanSlice`, не мав навіть дедуплікації);
- * - `D1-03`: маячок закриття вкладки віз комірки, що вже летять, зі старою версією —
- *   `409` відкидав увесь пакет разом із новішими правками, мовчки.
+ * ⛔ Until now the "in flight" registry lived only in the grid (`useRef` in `DocumentGrid`), and only
+ * it could see it. This caused two defects:
+ * - `D1-01`: a second request into the same row while the first was flying took the version from the cache,
+ *   which only the first's response would bump - and got a `409` on its own edits
+ *   (and the ownerless slice, `saveOrphanSlice`, had no deduplication at all);
+ * - `D1-03`: the tab-close beacon carried cells already in flight with the old version -
+ *   a `409` rejected the whole batch together with newer edits, silently.
  *
- * ⚠ Модульний, а не React-стан — з тієї ж причини, що й `pendingStore.ts`: запит
- * переживає розмонтування сітки, яка його відправила.
+ * ⚠ Module-level, not React state - for the same reason as `pendingStore.ts`: a request
+ * outlives the unmounting of the grid that sent it.
  */
 
-/** Ключ комірки — той самий, що `cellKey` у `pendingStore.ts` (`rowKey:columnCode`). */
+/** Cell key - the same as `cellKey` in `pendingStore.ts` (`rowKey:columnCode`). */
 type CellKey = string;
 
 function cellKey(edit: Pick<PendingEdit, 'rowKey' | 'columnCode'>): CellKey {
@@ -24,7 +24,7 @@ function cellKey(edit: Pick<PendingEdit, 'rowKey' | 'columnCode'>): CellKey {
 
 const bySlice = new Map<string, Map<CellKey, PendingEdit>>();
 
-/** Хто чекає, доки звільняться рядки (відкладені правки, `deferUntilInFlightSettles`). */
+/** Who waits until rows are freed (deferred edits, `deferUntilInFlightSettles`). */
 const waiting = new Set<() => void>();
 
 function keyOfSlice(tableInstanceId: number, periodKey: number): string {
@@ -32,10 +32,10 @@ function keyOfSlice(tableInstanceId: number, periodKey: number): string {
 }
 
 /**
- * Позначає правки як надіслані.
+ * Marks edits as sent.
  *
- * @returns Зняття позначки — ЛИШЕ своїх записів: та сама комірка могла тим часом
- * полетіти новішим запитом, і його запис чужий цьому виклику.
+ * @returns Mark removal - ONLY of its own entries: the same cell may have meanwhile
+ * been sent by a newer request, and its entry is foreign to this call.
  */
 export function beginInFlight(
   tableInstanceId: number,
@@ -56,8 +56,8 @@ export function beginInFlight(
 
     if (cells.size === 0 && bySlice.get(key) === cells) bySlice.delete(key);
 
-    // ⚠ Будь-яке звільнення будить тих, хто чекав: повтор сам перевірить, чи його
-    // рядки вже вільні, і за потреби відкладеться знову.
+    // ⚠ Any release wakes those who were waiting: the retry itself checks whether its
+    // rows are already free, and defers again if needed.
     const callbacks = [...waiting];
     waiting.clear();
     for (const callback of callbacks) callback();
@@ -65,10 +65,10 @@ export function beginInFlight(
 }
 
 /**
- * Правка комірки, чий `PATCH` зараз у дорозі; `undefined` — нічого не летить.
+ * Edit of a cell whose `PATCH` is in flight; `undefined` - nothing in flight.
  *
- * ⛔ `G1-02`: «повернення до збереженого», поки летить інше значення тієї самої
- * комірки, — не скасування, а НОВА правка: сервер от-от прийме те, що летить.
+ * ⛔ `G1-02`: "returning to the saved value" while another value of the same
+ * cell is in flight is not a cancellation but a NEW edit: the server is about to accept what is in flight.
  */
 export function inFlightEdit(
   tableInstanceId: number,
@@ -78,14 +78,14 @@ export function inFlightEdit(
   return bySlice.get(keyOfSlice(tableInstanceId, periodKey))?.get(cellKey(cell));
 }
 
-/** Рядки зрізу, для яких зараз летить запит. */
+/** Slice rows for which a request is currently in flight. */
 export function inFlightRowKeys(tableInstanceId: number, periodKey: number): ReadonlySet<string> {
   const cells = bySlice.get(keyOfSlice(tableInstanceId, periodKey));
 
   return new Set(cells === undefined ? [] : [...cells.values()].map((edit) => edit.rowKey));
 }
 
-/** Чи летить зараз бодай один запит документа. */
+/** Whether at least one document request is currently in flight. */
 export function hasInFlight(): boolean {
   for (const cells of bySlice.values()) if (cells.size > 0) return true;
 
@@ -93,10 +93,10 @@ export function hasInFlight(): boolean {
 }
 
 /**
- * LIVE-REFRESH B3: проміс, що справджується, коли в документа не лишилось жодного запиту в дорозі.
+ * LIVE-REFRESH B3: a promise that resolves when the document has no request left in flight.
  *
- * ⛔ Перечитування зрізу, поки летить власний `PATCH`, могло б прочитати знімок ДО нього, а відповідь
- * `PATCH` (яка вже зняла правку зі сховища) — прийти раніше: збережене значення зникло б з екрана.
+ * ⛔ Re-reading the slice while our own `PATCH` is in flight could read a snapshot BEFORE it, while the `PATCH`
+ * response (which has already removed the edit from the store) arrives earlier: the saved value would vanish from the screen.
  */
 export function whenInFlightSettles(): Promise<void> {
   return new Promise((resolve) => {
@@ -108,20 +108,20 @@ export function whenInFlightSettles(): Promise<void> {
   });
 }
 
-/** Повторити відкладене, щойно звільниться будь-який запит у дорозі. */
+/** Retry the deferred once any request in flight is freed. */
 export function deferUntilInFlightSettles(retry: () => void): void {
   waiting.add(retry);
 }
 
 /**
- * Ділить правки на ті, що можна слати зараз, і ті, чий рядок уже летить.
+ * Splits edits into those that can be sent now and those whose row is already in flight.
  *
- * ⛔ `D1-01`: рядок, чий `PATCH` у дорозі, вдруге не шлеться — версія в кеші ще
- * стара, її оновить лише відповідь першого запиту. Правки решти рядків ідуть як і
- * раніше (§10.2: два одночасні запити РІЗНИХ рядків — навмисна поведінка).
+ * ⛔ `D1-01`: a row whose `PATCH` is in flight is not sent a second time - the cached version is
+ * still old, and only the first request's response will update it. Edits of the other rows go as
+ * before (§10.2: two simultaneous requests for DIFFERENT rows are intended behaviour).
  *
- * @param exempt Рядки, версію яких викликач назвав сам («Keep mine»): для них кеш
- * не джерело версії, і відкладати їх нема причини.
+ * @param exempt Rows whose version the caller named itself ("Keep mine"): for them the cache
+ * is not the version source, and there is no reason to defer them.
  */
 export function splitByInFlight(
   tableInstanceId: number,
@@ -142,10 +142,10 @@ export function splitByInFlight(
 }
 
 /**
- * Скидання разом зі сховищем правок (`resetPending`: вихід із документа, тести).
+ * Reset together with the edit store (`resetPending`: leaving the document, tests).
  *
- * ⚠ Запити, що ще летять, після цього знімають свої позначки вхолосту: їхня мапа
- * вже відʼєднана від реєстру.
+ * ⚠ Requests still in flight then remove their marks as a no-op: their map
+ * is already detached from the registry.
  */
 export function resetInFlight(): void {
   bySlice.clear();

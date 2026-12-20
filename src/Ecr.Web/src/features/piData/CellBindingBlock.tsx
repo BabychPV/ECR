@@ -8,10 +8,10 @@ import { exactDecimal } from './RawPointsTable';
 import { windowText } from './cellSourceRange';
 
 /**
- * ✎ D-603 крок 9: прив'язка комірки до PI у «Звідки це значення» — проміжок вікна в поясі проєкту, згортка, значення PI
- * поруч зі значенням комірки і позначка «ручне значення замість PI» з причиною, автором і часом.
+ * ✎ D-603 step 9: cell binding to PI in «Where this value comes from» — the window span in the project time zone, aggregation, the PI value
+ * next to the cell value and a «manual value instead of PI» mark with reason, author and time.
  *
- * ⚠ Нічого не рахує сам: межі вікна (`localFrom`/`localTo`) дав сервер тим самим правилом, що й синк (`CellWindowRule`).
+ * ⚠ Computes nothing itself: the window bounds (`localFrom`/`localTo`) come from the server by the same rule as the sync (`CellWindowRule`).
  */
 export function CellBindingBlock({
   binding,

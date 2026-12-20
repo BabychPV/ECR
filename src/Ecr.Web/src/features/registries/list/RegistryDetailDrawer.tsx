@@ -12,23 +12,23 @@ import { isSynced, registryName, sourceKindLabel, type RegistryListItem } from '
 interface RegistryDetailDrawerProps {
   readonly registry: RegistryListItem;
 
-  /** «Де використано» — лише з `Registry.EditDefinition` (право `GET …/usage`, `BE-24`). */
+  /** "Where used" — only with `Registry.EditDefinition` (the right of `GET …/usage`, `BE-24`). */
   readonly canSeeUsage: boolean;
 
-  /** Повернути фокус на рядок, з якого шторку відкрили. */
+  /** Return focus to the row the drawer was opened from. */
   readonly onClose: () => void;
 }
 
 /**
- * Шторка довідника (`UI-35`; макет `screens-data.js`, `drawer` переліку `/admin/registries`).
+ * The registry drawer (`UI-35`; mockup `screens-data.js`, the `drawer` of the `/admin/registries` list).
  *
- * ⚠ Окремий модуль навмисно: його вантажить `RegistriesList` лінивим чанком, тож
- * `Drawer` і «де використано» не потрапляють у чанк маршруту, доки шторку не
- * відкрили.
+ * ⚠ A separate module deliberately: `RegistriesList` loads it as a lazy chunk, so
+ * `Drawer` and "where used" do not get into the route chunk until the drawer
+ * is opened.
  *
- * ⛔ Рядки макета — лише ті, що мають дані: Entries, Fields, Used in (колонки й
- * шаблони + перелік `GET {code}/usage`), Definition vN, дата зміни записів,
- * ознаки, master (D-211). «Updated by» і «cells» сервер не віддає (`D15-06`).
+ * ⛔ The mockup rows are only those that have data: Entries, Fields, Used in (columns and
+ * templates + the `GET {code}/usage` list), Definition vN, the date of entry changes,
+ * flags, master (D-211). "Updated by" and "cells" are not returned by the server (`D15-06`).
  */
 export function RegistryDetailDrawer({
   registry,
@@ -42,7 +42,7 @@ export function RegistryDetailDrawer({
     registry.isHierarchical ? t('registries.hierarchical') : null,
   ].filter((trait): trait is string => trait !== null);
 
-  // «N колонок у M шаблонах»; нуль — «ніде» (дані), `null` — рядка немає (без права).
+  // "N columns in M templates"; zero — "nowhere" (data), `null` — no row (no right).
   const usedIn =
     registry.usedInColumns === null || registry.usedInColumns === undefined
       ? null
@@ -85,7 +85,7 @@ export function RegistryDetailDrawer({
         items={[
           {
             label: t('registries.list.entries'),
-            // ⚠ `null`/відсутнє поле — рядка немає (`KeyValue` не малює порожнє значення).
+            // ⚠ `null`/a missing field — no row (`KeyValue` does not draw an empty value).
             value: registry.entryCount === null || registry.entryCount === undefined ? null : String(registry.entryCount),
             hint: t('registries.list.entriesHint'),
           },
@@ -123,7 +123,7 @@ export function RegistryDetailDrawer({
           {
             label: t('registries.list.source'),
             value: sourceKindLabel(registry.sourceKind),
-            // D-211: правити записи не можна лише в External; Hybrid правиться й тут.
+            // D-211: entries cannot be edited only in External; Hybrid is edited here too.
             hint: registry.sourceKind === 'External' ? t('registries.externalReadOnly') : undefined,
           },
         ]}
@@ -138,7 +138,7 @@ export function RegistryDetailDrawer({
       )}
 
       {canSeeUsage && (
-        // ⚠ Без власного заголовка: підпис «Used in» уже стоїть рядком вище в `KeyValue`.
+        // ⚠ Without its own heading: the "Used in" label is already in the row above in `KeyValue`.
         <Stack gap="xs" data-registry-drawer-usage="">
           <RegistryUsagePanel code={registry.code} />
         </Stack>

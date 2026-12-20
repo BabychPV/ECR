@@ -9,9 +9,9 @@ import { testTheme } from '@/test/render';
 configure({ asyncUtilTimeout: 20_000 });
 
 /**
- * `R-18`/`X-35`: журнал змін показував «By user 3 · Document 1 · R1 · 2» і
- * значення «Was 53.1771000000000000» — номери й формат сховища замість того,
- * що людина набирала й шукає.
+ * `R-18`/`X-35`: the change log showed «By user 3 · Document 1 · R1 · 2» and
+ * the value «Was 53.1771000000000000» - numbers and storage format instead of
+ * what the person typed and is looking for.
  */
 
 const Change = {
@@ -70,11 +70,11 @@ describe('AuditPage: журнал називає, а не нумерує', { tim
     const cell = await screen.findByText('D. Nurlanova');
     const row = cell.closest('tr') as HTMLElement;
 
-    // ⛔ Мутація «повернути `{change.changedByUserId}`» дає «3».
+    // ⛔ The mutation «bring back `{change.changedByUserId}`» gives «3».
     expect(within(row).getByText('AKT-001')).toBeTruthy();
     expect(within(row).getByText('R1 · CO2 emissions (CO2)')).toBeTruthy();
 
-    // ⛔ Мутація «повернути `{change.oldValue}`» дає «53.1771000000000000».
+    // ⛔ The mutation «bring back `{change.oldValue}`» gives «53.1771000000000000».
     expect(within(row).getByText('53.1771')).toBeTruthy();
     expect(within(row).getByText('54.2')).toBeTruthy();
     expect(within(row).queryByText('53.1771000000000000')).toBeNull();
@@ -95,7 +95,7 @@ describe('AuditPage: журнал називає, а не нумерує', { tim
 
     const author = screen.getByRole('textbox', { name: '⟦audit.author⟧' });
 
-    // ⛔ Мутація «повернути `NumberInput`» — у полі немає переліку (`aria-haspopup`).
+    // ⛔ The mutation «bring back `NumberInput`» - the field has no list (`aria-haspopup`).
     expect(author.getAttribute('aria-haspopup')).toBe('listbox');
   });
 });

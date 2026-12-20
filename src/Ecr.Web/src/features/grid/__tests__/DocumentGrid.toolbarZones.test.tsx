@@ -8,10 +8,10 @@ import { resetPending } from '../pendingStore';
 import { DocumentGrid, NarrowToolbarQuery } from '../DocumentGrid';
 
 /**
- * ✎ integ-ux-inspector-textsize-required AC-5 (людина 29.11, панель 9.07: «кнопки бігають по горизонталі»): статуси
- * («Saved», «Recalculating…», «N required cells empty») — НЕ між кнопками, а окремим рядком стану; кнопки — у двох зонах
- * постійного порядку (редагування ліворуч, дії з рядками праворуч). Без фіксу червоний: усе було в одній `Group`.
- * Положення кнопок у 4 станах × 3 ширини вимірює e2e `gridToolbarStable.spec.ts` (CI).
+ * ✎ integ-ux-inspector-textsize-required AC-5 (human 29.11, panel 9.07: "buttons jump around horizontally"): statuses
+ * ("Saved", "Recalculating…", "N required cells empty") - NOT between the buttons, but in a separate status line; the buttons are in two zones
+ * of constant order (editing on the left, row actions on the right). Red without the fix: everything was in one `Group`.
+ * Button positions in 4 states × 3 widths are measured by e2e `gridToolbarStable.spec.ts` (CI).
  */
 vi.mock('@revolist/react-datagrid', () => ({
   RevoGrid: () => <div data-testid="revogrid-stub" />,
@@ -86,19 +86,19 @@ describe('DocumentGrid · стабільна панель таблиці (AC-5)'
     const rows = toolbar.querySelector('[data-grid-toolbar-zone="rows"]') as HTMLElement;
     expect(edit.contains(screen.getByText('⟦grid.undo⟧'))).toBe(true);
     expect(rows.contains(addRow)).toBe(true);
-    // Порядок зон: редагування, потім рядки.
+    // Zone order: editing, then rows.
     expect(toolbar.firstElementChild).toBe(edit);
     expect(edit.nextElementSibling).toBe(rows);
 
-    // Лічильник обов'язкових (статус) — у рядку стану, а не серед кнопок.
+    // The required counter (status) - in the status line, not among the buttons.
     const counter = await screen.findByText(/grid\.needsInput/);
     expect(statusLine.contains(counter)).toBe(true);
     expect(toolbar.querySelector('[data-save-status], [data-recalc-status]')).toBeNull();
   });
 
   /*
-   * ✎ AC-5 п.3–4 (рішення координатора 29.11 — без боргів): рідкісні дії й фільтри — у меню «View ▾» (закріплення колонок
-   * НЕ в панелі кнопок); на вузькому вікні «Delete row» / «Lock rows» — у «⋯», «Add row» лишається на місці.
+   * ✎ AC-5 items 3–4 (coordinator's decision 29.11 - no debts): rare actions and filters - in the "View ▾" menu (column pinning
+   * NOT in the button panel); in a narrow window "Delete row" / "Lock rows" - in "⋯", "Add row" stays in place.
    */
   it('«View ▾»: закріплення колонок — у спливаючому меню, не в панелі; відкривається кліком', async () => {
     show();
@@ -106,7 +106,7 @@ describe('DocumentGrid · стабільна панель таблиці (AC-5)'
     const toolbar = document.querySelector('[data-grid-toolbar]') as HTMLElement;
     expect(toolbar.querySelector('[data-grid-toolbar-zone="edit"]')?.contains(view)).toBe(true);
 
-    // Закрите меню — у DOM немає прихованого `role=dialog` (вставка поза сіткою, Esc повного екрана).
+    // A closed menu - there is no hidden `role=dialog` in the DOM (paste outside the grid, full-screen Esc).
     expect(document.querySelector('[data-grid-view-dropdown]')).toBeNull();
     expect(toolbar.textContent).not.toContain('grid.frozenColumns');
 
@@ -139,7 +139,7 @@ describe('DocumentGrid · стабільна панель таблиці (AC-5)'
     expect(more).not.toBeNull();
     expect(more.getAttribute('aria-label')).toBe('⟦grid.toolbar.more⟧');
     expect(rows.contains(addRow)).toBe(true);
-    // «Add row» — перед «⋯» (порядок не змінюється).
+    // "Add row" - before "⋯" (the order does not change).
     expect(addRow.compareDocumentPosition(more) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(document.querySelector('[data-grid-more-dropdown]')).toBeNull();
     fireEvent.click(more);

@@ -17,14 +17,14 @@ import {
 } from './externalKeysApi';
 
 /**
- * Зовнішні ідентифікатори запису довідника (`ФВ-8.10`, FEATURE-REGISTRY-SYNC S2):
- * за ними синк (`RegistrySyncJob`) знаходить запис для елемента джерела.
+ * External identifiers of a registry entry (`FR-8.10`, FEATURE-REGISTRY-SYNC S2):
+ * the sync (`RegistrySyncJob`) finds the entry for a source element by them.
  *
- * ⛔ До S2 зв'язок не заводився нічим, крім SQL: синк читав зв'язки, яких ніхто
- * не міг створити, і кожен елемент джерела ставав подією «неприв'язаний».
+ * ⛔ Before S2 the link was created by nothing except SQL: the sync read links that nobody
+ * could create, and every source element became an "unbound" event.
  *
- * ⚠ Мінімальна панель: перелік, прив'язка, відв'язка. Події синку й пропозиції
- * зіставлення — S10.
+ * ⚠ A minimal panel: list, bind, unbind. Sync events and match
+ * suggestions — S10.
  */
 export function RegistryExternalKeysPanel({
   registryCode,
@@ -101,7 +101,7 @@ export function RegistryExternalKeysPanel({
                 <Table.Td>{link.externalId}</Table.Td>
                 <Table.Td>{link.externalPath ?? ''}</Table.Td>
                 <Table.Td>
-                  {/* D-212: синк не знайшов елемент у повному знімку джерела — відтоді й досі. */}
+                  {/* D-212: the sync did not find the element in the full source snapshot — since then and still. */}
                   {link.missingInSourceSince != null && (
                     <Badge color="statusWarning" variant="light" data-external-key-missing={link.id}>
                       {t('registries.externalKeyMissingSince', {

@@ -18,10 +18,10 @@ import {
   type CalcSubjectSourceYears,
 } from './api';
 
-/** Найдовша причина, яку приймає сервер (`err.ECR-REQ-0422.calcSubjectSourceYearReasonRequired`). */
+/** Longest reason the server accepts (`err.ECR-REQ-0422.calcSubjectSourceYearReasonRequired`). */
 const ReasonMaxLength = 400;
 
-/** Що редагує діалог: новий рік (`year === null`) або проєкт наявного запису. */
+/** What the dialog edits: a new year (`year === null`) or the project of an existing entry. */
 interface Editing {
   readonly year: number | null;
   readonly projectId: number | null;
@@ -31,24 +31,24 @@ function projectText(row: CalcSubjectSourceYear): string {
   return row.projectCode ?? t('extcalc.srcYears.hiddenProject');
 }
 
-/** Рік для нового запису: наступний після останнього, а без записів — поточний. */
+/** Year for a new entry: the one after the last, or the current one when there are no entries. */
 function suggestedYear(data: CalcSubjectSourceYears): number {
   const last = data.items.reduce((max, row) => Math.max(max, row.year), 0);
   return last === 0 ? new Date().getFullYear() : Math.min(last + 1, data.maxYear);
 }
 
 /**
- * ✎ project-window (після етапу 4f): блок «рік → проєкт-джерело документів» у налаштуваннях розрахунку. Запуск періоду
- * бере документи `DOCVALUE` з проєкту року періоду (`calc.CalcSubjectSourceProject`); року без запису — відмова
- * `ECR-CALC-4091`. Тут записи видно (`Calculation.View`) і, з правами зміни потоку (`canManage` з відповіді), їх додають,
- * заміняють і видаляють. Кожна дія зберігається одразу — окремо від кнопки «Зберегти» форми потоку.
+ * ✎ project-window (after stage 4f): the «year → document source project» block in the calculation settings. A period run
+ * takes `DOCVALUE` documents from the project of the period's year (`calc.CalcSubjectSourceProject`); a year without an entry is refused with
+ * `ECR-CALC-4091`. Entries are visible here (`Calculation.View`) and, with stream-change rights (`canManage` from the response), are added,
+ * replaced and removed. Each action is saved immediately — separately from the stream form's «Save» button.
  *
- * ⛔ Причина ОБОВ'ЯЗКОВА для додавання, заміни й видалення (те саме поле, що в поверненні місяця в роботу): іде в журнал,
- * без неї кнопка вимкнена (у діалозі проєкту — з поясненням; у підтвердженні видалення — без підказки), а сервер
- * відмовляє `422`.
+ * ⛔ The reason is REQUIRED for adding, replacing and removing (the same field as in returning a month to work): it goes to the journal,
+ * without it the button is disabled (in the project dialog — with an explanation; in the delete confirmation — without a hint), and the server
+ * refuses with `422`.
  *
- * ⛔ Рік із погодженими місяцями незмінний: кнопки вимкнені з поясненням, а сервер відмовляє `409` — його текст показує
- * діалог. У виборі проєкту — лише ті, які сервер прийме (`…/source-projects/{year}/candidates`): видимі, не в архіві, цього року.
+ * ⛔ A year with approved months is immutable: buttons are disabled with an explanation, and the server refuses with `409` — its text is shown by the
+ * dialog. Project choice offers only those the server will accept (`…/source-projects/{year}/candidates`): visible, not archived, of this year.
  */
 export function SourceProjectYears({ subjectId, subjectName }: { readonly subjectId: number; readonly subjectName: string }): JSX.Element {
   const queryClient = useQueryClient();
@@ -58,7 +58,7 @@ export function SourceProjectYears({ subjectId, subjectName }: { readonly subjec
   });
   const [editing, setEditing] = useState<Editing | null>(null);
   const [removing, setRemoving] = useState<CalcSubjectSourceYear | null>(null);
-  // Рядок лишається в заголовку підтвердження, поки діалог закривається.
+  // The row stays in the confirmation title while the dialog is closing.
   const [shownRemoving, setShownRemoving] = useState<CalcSubjectSourceYear | null>(null);
   const [removeReason, setRemoveReason] = useState('');
 
@@ -67,7 +67,7 @@ export function SourceProjectYears({ subjectId, subjectName }: { readonly subjec
   };
 
   const remove = useMutation({
-    // Відмову показує діалог підтвердження — глобальний тост її не дублює.
+    // The confirmation dialog shows the refusal — the global toast does not duplicate it.
     meta: { handled: true },
     mutationFn: (target: { readonly year: number; readonly reason: string }) =>
       removeCalcSubjectSourceYear(subjectId, target.year, target.reason),
@@ -177,7 +177,7 @@ export function SourceProjectYears({ subjectId, subjectName }: { readonly subjec
                                   aria-label={t('extcalc.srcYears.removeOf', { year: String(row.year) })}
                                   onClick={() => {
                                     remove.reset();
-                                    // Причина — чиста при КОЖНОМУ відкритті.
+                                    // The reason is clean on EVERY open.
                                     setRemoveReason('');
                                     setShownRemoving(row);
                                     setRemoving(row);
@@ -229,13 +229,13 @@ export function SourceProjectYears({ subjectId, subjectName }: { readonly subjec
         confirmDisabled={!removeReasonGiven}
         onClose={() => setRemoving(null)}
         onConfirm={() => {
-          // ⛔ B149 (KIT §6.9): кнопка закритого діалогу нічого не повертає; і один запит за раз.
+          // ⛔ B149 (KIT §6.9): the button of a closed dialog returns nothing; and one request at a time.
           if (removing === null || remove.isPending || !removeReasonGiven) return;
           remove.mutate({ year: removing.year, reason: removeReason.trim() });
         }}
       >
         <Stack gap="sm">
-          {/* ✎ 15.12: після видалення запуск року відмовляє (ECR-CALC-4091), доки не додано новий запис. */}
+          {/* ✎ 15.12: after removal a year run is refused (ECR-CALC-4091) until a new entry is added. */}
           <Alert color="statusWarning" variant="light" data-testid="extcalc-src-year-remove-refused">
             {t('extcalc.srcYears.removeRefused', { year: shownRemoving === null ? '' : String(shownRemoving.year) })}
           </Alert>
@@ -268,13 +268,13 @@ function SourceYearDialog({
   readonly subjectId: number;
   readonly subjectName: string;
   readonly years: CalcSubjectSourceYears;
-  /** `null` — діалог закритий. */
+  /** `null` — the dialog is closed. */
   readonly editing: Editing | null;
   readonly onClose: () => void;
   readonly onSaved: (data: CalcSubjectSourceYears) => void;
 }): JSX.Element {
   const opened = editing !== null;
-  // Режим і рік лишаються в заголовку, поки діалог закривається.
+  // Mode and year stay in the title while the dialog is closing.
   const [fixedYear, setFixedYear] = useState<number | null>(null);
   const [initialProject, setInitialProject] = useState<number | null>(null);
   const [year, setYear] = useState<number | null>(null);
@@ -282,7 +282,7 @@ function SourceYearDialog({
   const [reason, setReason] = useState('');
 
   const save = useMutation({
-    // Відмову показує банер діалогу — глобальний тост її не дублює.
+    // The dialog banner shows the refusal — the global toast does not duplicate it.
     meta: { handled: true },
     mutationFn: (target: { readonly year: number; readonly projectId: number; readonly reason: string }) =>
       setCalcSubjectSourceYear(subjectId, target.year, target.projectId, target.reason),
@@ -295,7 +295,7 @@ function SourceYearDialog({
   });
   const saving = usePendingLoading(save.isPending);
 
-  // Поля й попередня відмова — чисті при КОЖНОМУ відкритті.
+  // Fields and the previous refusal are clean on EVERY open.
   useEffect(() => {
     if (editing === null) return;
     setFixedYear(editing.year);
@@ -304,7 +304,7 @@ function SourceYearDialog({
     setProjectId(editing.projectId);
     setReason('');
     save.reset();
-    // Лише відкриття скидає поля.
+    // Only opening resets the fields.
   }, [editing]);
 
   const adding = fixedYear === null;
@@ -408,7 +408,7 @@ function SourceYearDialog({
               data-dialog-primary
               data-testid="extcalc-src-year-save"
               onClick={() => {
-                // ⛔ B149 (KIT §6.9): кнопка закритого `Modal` нічого не повертає; і один запит за раз.
+                // ⛔ B149 (KIT §6.9): the button of a closed `Modal` returns nothing; and one request at a time.
                 if (!opened || save.isPending || disabledReason !== null || year === null || chosen === null) return;
                 save.mutate({ year, projectId: Number(chosen), reason: reason.trim() });
               }}

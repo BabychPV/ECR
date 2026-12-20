@@ -46,7 +46,7 @@ public sealed class DeleteMethodologyVersionHandler(
 
         var userId = currentUser.UserId
                      ?? throw new AccessDeniedException(
-                         ErrorCodes.Unauthorized, "Потрібна автентифікація.",
+                         ErrorCodes.Unauthorized, "Authentication required.",
                          new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.signInRequired" });
 
         var version = string.Empty;

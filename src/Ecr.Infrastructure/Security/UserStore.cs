@@ -166,7 +166,7 @@ public sealed class UserStore(EcrDbContext db, SelfStampRotation? selfRotation =
         {
             // Таймаут (-1) і взаємоблокування (-2/-3) — конфлікт, а не збій: клієнт повторює запит.
             throw new Application.Errors.BusinessRuleException(
-                "ECR-SEC-0409", "Зміну адміністраторів зараз виконує інший запит; повторіть.",
+                "ECR-SEC-0409", "Another request is changing administrators right now; retry.",
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-SEC-0409" });
         }
     }
@@ -271,7 +271,7 @@ public sealed class UserStore(EcrDbContext db, SelfStampRotation? selfRotation =
 
         var user = await db.Users.FirstOrDefaultAsync(u => u.Id == userId, ct).ConfigureAwait(false)
                    ?? throw new Application.Errors.NotFoundException(
-                       "ECR-SEC-0404", $"Користувача {userId} не знайдено.",
+                       "ECR-SEC-0404", $"User {userId} not found.",
                        new Dictionary<string, object?>
                        {
                            ["messageKey"] = "err.ECR-SEC-0404.userNotFound",
@@ -296,7 +296,7 @@ public sealed class UserStore(EcrDbContext db, SelfStampRotation? selfRotation =
         if (unknown.Count > 0)
         {
             throw new Application.Errors.NotFoundException(
-                "ECR-SEC-0404", $"Ролей не існує або вони вимкнені: {string.Join(", ", unknown)}.",
+                "ECR-SEC-0404", $"Roles do not exist or are disabled: {string.Join(", ", unknown)}.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-SEC-0404.rolesUnknown",
@@ -577,11 +577,11 @@ public sealed class UserStore(EcrDbContext db, SelfStampRotation? selfRotation =
         catch (DbUpdateException ex) when (SqlConflict.IsUniqueConstraintViolation(ex))
         {
             throw new BusinessRuleException(
-                ErrorCodes.SecurityConflict, $"Роль із кодом «{role.Code}» уже існує.",
+                ErrorCodes.SecurityConflict, $"A role with code '{role.Code}' already exists.",
                 // ⛔ Q-30x: без цього словника подробиця доїжджала клієнту
-                // сирим українським реченням незалежно від мови інтерфейсу —
-                // узагальнений шлях ExceptionHandlingMiddleware, не точковий
-                // арм на цей один код.
+                // as a raw Ukrainian sentence regardless of the UI language -
+                // the generalized ExceptionHandlingMiddleware path, not a point
+                // arm for this one code.
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-SEC-0409.roleCodeTaken", ["code"] = role.Code });
         }
 

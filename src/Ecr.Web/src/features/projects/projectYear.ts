@@ -2,28 +2,28 @@ import type { PagedProjects, PeriodCalendarDto } from '@/api/types';
 import { formatMonthName } from '@/shared/format';
 
 /**
- * ✎ Projects (макет `projects-documents-1108.html`): чисті правила «проєкт = звітний рік» для переліку проєктів,
- * вкладки Lifecycle і переліку документів. Стан місяців — ЛИШЕ з календаря сервера (`GET /projects/{id}/periods`),
- * клієнт його не вираховує з дат: збережений сервером стан і є правдою (див. `PeriodsPage`).
+ * ✎ Projects (layout `projects-documents-1108.html`): pure rules "project = reporting year" for the project list,
+ * the Lifecycle tab and the document list. Month state comes ONLY from the server calendar (`GET /projects/{id}/periods`),
+ * the client does not derive it from dates: the state stored by the server is the truth (see `PeriodsPage`).
  */
 
 type Period = PeriodCalendarDto['periods'][number];
 export type ProjectSummary = PagedProjects['items'][number];
 
-/** Місяць приймає дані: `Open` або `Grace` (пізні правки позначаються, `D-70`). */
+/** The month accepts data: `Open` or `Grace` (late edits are marked, `D-70`). */
 export function acceptsData(period: Pick<Period, 'state'>): boolean {
   return period.state === 'Open' || period.state === 'Grace';
 }
 
-/** Роки, які покриває календар проєкту (за зростанням). */
+/** Years covered by the project calendar (ascending). */
 export function calendarYears(calendar: Pick<PeriodCalendarDto, 'periods'> | undefined): number[] {
   return [...new Set((calendar?.periods ?? []).map((period) => period.year))].sort((a, b) => a - b);
 }
 
 /**
- * Роки для фільтра «Year» переліку документів: ЛИШЕ роки, у яких є проєкт (рядок g1), від новішого.
- * `selected` (рік з адреси) лишається у варіантах, навіть якщо проєкту в ньому вже немає, — інакше поле показувало б
- * не той рік, за який зроблено запит.
+ * Years for the "Year" filter of the document list: ONLY years in which a project exists (row g1), newest first.
+ * `selected` (the year from the address) stays in the options even if there is no project in it any more — otherwise the field would show
+ * not the year the request was made for.
  */
 export function yearsWithProjects(
   calendars: readonly (Pick<PeriodCalendarDto, 'periods'> | undefined)[],
@@ -35,14 +35,14 @@ export function yearsWithProjects(
   return [...years].sort((a, b) => b - a);
 }
 
-/** Короткий підпис місяця («Oct») — для переліків місяців у рядку. */
+/** Short month label ("Oct") — for month lists in a row. */
 export function shortMonth(sequence: number): string {
   return formatMonthName(sequence).slice(0, 3);
 }
 
 /**
- * «Oct, Nov 2026» — місяці одного року; порожньо — `''`.
- * ✎ AC-4: у річному проєкті (`kind = 'Yearly'`) період — рік, а не місяць: «2026» (одиниця `sequence = 1` — не січень).
+ * "Oct, Nov 2026" — months of one year; empty — `''`.
+ * ✎ AC-4: in a yearly project (`kind = 'Yearly'`) the period is a year, not a month: "2026" (unit `sequence = 1` is not January).
  */
 export function monthList(periods: readonly Pick<Period, 'sequence' | 'year'>[], kind?: string): string {
   if (periods.length === 0) return '';
@@ -52,14 +52,14 @@ export function monthList(periods: readonly Pick<Period, 'sequence' | 'year'>[],
   return `${periods.map((period) => shortMonth(period.sequence)).join(', ')} ${String(year)}`;
 }
 
-/** Мить, з якої місяць блокується: перевідкритий — за строком перевідкриття (`D-68`), решта — `endsAt`. */
+/** The moment from which a month is locked: reopened — by the reopen deadline (`D-68`), the rest — `endsAt`. */
 export function lockMoment(period: Pick<Period, 'state' | 'endsAt' | 'reopenedUntil'>): string {
   const reopened = period.reopenedUntil ?? null;
 
   return reopened !== null && period.state !== 'Closed' ? reopened : period.endsAt;
 }
 
-/** Підсумок стану місяців проєкту для рядка переліку (колонка «State»). */
+/** Summary of the project's month states for a list row ("State" column). */
 export type ProjectMonthsState =
   | { readonly kind: 'open'; readonly months: readonly Period[] }
   | { readonly kind: 'allLocked' }
@@ -83,7 +83,7 @@ export function projectMonthsState(
       : { kind: 'allLocked' };
 }
 
-/** Наступна мить блокування відкритого місяця (колонка «Closes»): найраніша серед місяців, що приймають дані. */
+/** The next locking moment of an open month ("Closes" column): the earliest among months that accept data. */
 export function nextLock(calendar: Pick<PeriodCalendarDto, 'periods'> | undefined): Period | null {
   const open = (calendar?.periods ?? []).filter(acceptsData);
   if (open.length === 0) return null;
@@ -92,8 +92,8 @@ export function nextLock(calendar: Pick<PeriodCalendarDto, 'periods'> | undefine
 }
 
 /**
- * Причина, чому архівувати не можна (рядок c3), або `null` — можна. Порядок перевірок — як у сервера
- * (`D-123`: лише активний, лише коли всі періоди закриті); невідомий календар — заборона, а не дозвіл.
+ * The reason archiving is not possible (row c3), or `null` — possible. The check order is as on the server
+ * (`D-123`: only active, only when all periods are closed); an unknown calendar — a ban, not permission.
  */
 export type ArchiveBlock =
   | { readonly kind: 'archived' }
@@ -116,7 +116,7 @@ export function archiveBlock(
   return { kind: 'openMonths', months: open.length > 0 ? open : notLocked };
 }
 
-/** Видалити можна лише чернетку без документів (рядки c1/c2); `documents` невідомо — заборона. */
+/** Only a draft without documents can be deleted (rows c1/c2); `documents` unknown — a ban. */
 export function deleteAllowed(project: Pick<ProjectSummary, 'status'>, documents: number | null): boolean {
   return project.status === 'Draft' && documents === 0;
 }

@@ -7,7 +7,7 @@ import type {
   ScriptPreviewValueDto,
 } from '../types';
 
-/** Побудовники DTO для тестів: сервер віддає всі поля, тож тест не повинен їх пропускати. */
+/** DTO builders for tests: the server returns all fields, so a test must not skip them. */
 
 export function diagnostic(
   patch: Partial<ScriptDiagnosticDto> & Pick<ScriptDiagnosticDto, 'code'>,

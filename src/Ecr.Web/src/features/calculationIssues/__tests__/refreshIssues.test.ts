@@ -7,9 +7,9 @@ import { calcStatusKey } from '@/features/documents/calcStatus/useDocumentCalcSt
 import { refreshAfterValidation } from '../refreshIssues';
 
 /**
- * ✎ DOCUX L1 (BUG-6, AC L1-4): виправили комірку рядка з переліку проблем розрахунку — перелік (смуга над сіткою)
- * перечитується одразу, без фокусу вікна; перерахунок формул документа теж скидає переліки. Без фіксу червоні:
- * `refreshStaleness` інвалідував лише картку й результати, `settleRecalculation` — лише зрізи.
+ * ✎ DOCUX L1 (BUG-6, AC L1-4): a cell of a row from the calculation issues list was fixed — the list (the band above the grid)
+ * is refetched at once, without window focus; a recalculation of the document's formulas resets the lists too. Red without the fix:
+ * `refreshStaleness` invalidated only the card and results, `settleRecalculation` — only the slices.
  */
 const listed = { items: [{ rowKey: 'R-1' }], formulaErrors: [{ rowKey: 'R-9' }], tables: [] };
 
@@ -58,8 +58,8 @@ describe('переліки проблем розрахунку після збе
   });
 
   /*
-   * ✎ integ-issues-freshness (в): червоний лічильник помилок і крапки дерева таблиць (`tables/status`) інвалідувала лише
-   * смуга копій аркуша. Без фіксу червоний: після перерахунку ключ лишався свіжим.
+   * ✎ integ-issues-freshness (c): the red error counter and the dots of the table tree (`tables/status`) were invalidated only by
+   * the sheet copies band. Red without the fix: after a recalculation the key stayed fresh.
    */
   it('перерахунок завершився — заповненість/помилки таблиць документа теж інвалідуються (усі періоди), чужий документ — ні', () => {
     const qc = client();
@@ -82,8 +82,8 @@ describe('переліки проблем розрахунку після збе
   });
 
   /*
-   * ✎ integ-issues-stale-header AC-2 (тестер b48: «Validate не допомагає 35+ с»): «Validate» перечитувала лише таблиці; проблеми
-   * розрахунку («Fill in: Quantity», шапка «Calculated with issues») і стан розрахунку лишались старими.
+   * ✎ integ-issues-stale-header AC-2 (tester b48: "Validate does not help for 35+ s"): "Validate" refetched only the tables; the calculation
+   * issues ("Fill in: Quantity", the "Calculated with issues" header) and the calculation state stayed old.
    */
   it('refreshAfterValidation (ручна «Validate») — проблеми розрахунку, таблиці й calc-status документа; чужий документ — ні', () => {
     const qc = client();
@@ -101,9 +101,9 @@ describe('переліки проблем розрахунку після збе
   });
 
   /*
-   * ✎ integ-fx-grid-freshness AC-1 (запитів на правку не більше): задача формул правки закінчилась, а прогін методологій ще
-   * попереду (`calc-status` спостерігається і має задачі) — переліки проблем тут ще проміжні; їх (і зрізи) перечитує кінець
-   * прогону (`useDocumentIssues`). Прогону не видно — як доти.
+   * ✎ integ-fx-grid-freshness AC-1 (no more requests per edit): the edit's formula job finished, while the methodology run is still
+   * ahead (`calc-status` is observed and has jobs) — the issue lists are still intermediate here; they (and the slices) are refetched at the end of
+   * the run (`useDocumentIssues`). The run is not visible — as before.
    */
   it.each([
     ['прогін попереду (calc-status спостерігається, задачі є) — переліки не перечитуються', 1, true, false],
@@ -112,7 +112,7 @@ describe('переліки проблем розрахунку після збе
   ])('%s', (_name, jobs, observed, expected) => {
     const qc = client();
     qc.setQueryData(calcStatusKey(7, 202609), { resultsStale: false, activeJobs: Array.from({ length: jobs }, () => ({ state: 'Queued' })), staleMonths: [] });
-    // Як чип розрахунку: ДІЮЧИЙ спостерігач (вимкнений, як у `useDocumentIssues`, ніхто не опитує — `isActive()`, AC-5 integ-fx-grid-requests).
+    // Like the calculation chip: an ACTIVE observer (disabled, as in `useDocumentIssues`, nobody polls — `isActive()`, AC-5 integ-fx-grid-requests).
     const stop = observed
       ? new QueryObserver(qc, { queryKey: calcStatusKey(7, 202609), queryFn: () => new Promise(() => undefined), staleTime: Infinity }).subscribe(() => undefined)
       : () => undefined;

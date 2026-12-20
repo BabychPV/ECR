@@ -170,16 +170,16 @@ public static class HeaderValueReader
     private sealed record ExpectedType(string Code, string MessageKey, string Fallback)
     {
         public static readonly ExpectedType Number =
-            new("Number", "err.ECR-HDR-0422.expectsNumber", "число");
+            new("Number", "err.ECR-HDR-0422.expectsNumber", "a number");
 
         public static readonly ExpectedType Boolean =
-            new("Boolean", "err.ECR-HDR-0422.expectsBoolean", "булеве значення");
+            new("Boolean", "err.ECR-HDR-0422.expectsBoolean", "a boolean value");
 
         public static readonly ExpectedType Date =
-            new("Date", "err.ECR-HDR-0422.expectsDate", "дата");
+            new("Date", "err.ECR-HDR-0422.expectsDate", "a date");
 
         public static readonly ExpectedType Identifier =
-            new("Identifier", "err.ECR-HDR-0422.expectsIdentifier", "ідентифікатор");
+            new("Identifier", "err.ECR-HDR-0422.expectsIdentifier", "an identifier");
     }
 
     /// <summary>
@@ -196,7 +196,7 @@ public static class HeaderValueReader
         => !CellValueReader.IntegerPartFits(number)
             ? throw new BusinessRuleException(
                 ErrorCodes.HeaderValueInvalid,
-                $"Поле шапки «{field.Code}» зберігає не більше {CellValueReader.StorageIntegerDigits} розрядів до коми.",
+                $"Header field '{field.Code}' stores at most {CellValueReader.StorageIntegerDigits} digits before the decimal point.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-HDR-0422.tooManyIntegerDigits",
@@ -207,7 +207,7 @@ public static class HeaderValueReader
             ? number
             : throw new BusinessRuleException(
                 ErrorCodes.HeaderValueInvalid,
-                $"Поле шапки «{field.Code}» зберігає не більше {CellValueReader.StorageScale} знаків після коми.",
+                $"Header field '{field.Code}' stores at most {CellValueReader.StorageScale} decimal places.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-HDR-0422.tooManyDecimals",
@@ -232,6 +232,6 @@ public static class HeaderValueReader
         }
 
         return new BusinessRuleException(
-            ErrorCodes.HeaderValueInvalid, $"Поле шапки «{field.Code}» очікує {expected.Fallback}.", details);
+            ErrorCodes.HeaderValueInvalid, $"Header field '{field.Code}' expects {expected.Fallback}.", details);
     }
 }

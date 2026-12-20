@@ -9,22 +9,22 @@ import { discardPendingEdit, openDocument, putPendingEdit, resetPending } from '
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
- * Q-264 (High): індикатор автозбереження grid — ЄДИНИЙ статусний елемент
- * застосунку, що змінював текст без `aria-live`/`role`, на відміну від
+ * Q-264 (High): the grid autosave indicator is the ONLY status element
+ * of the app that changed text without `aria-live`/`role`, unlike
  * `RouteAnnouncer` (`role="status" aria-live="polite"`), `AsyncBoundary`
- * (`role="status" aria-busy="true"`) чи Mantine `Alert` (`role="alert"`
- * вбудовано).
+ * (`role="status" aria-busy="true"`) or Mantine `Alert` (`role="alert"`
+ * is built in).
  *
- * ⛔ Grid — клавіатурна, Excel-подібна навігація: оператор одразу тікає з
- * клітинки табуляцією, не дивлячись на панель інструментів. Без `aria-live`
- * читалка НІКОЛИ не озвучує ні «зберігається», ні «збережено», ні (найгірше)
- * «не вдалося зберегти» — відмова читається як тиша, а дані комплаєнс-звіту
- * тихо губляться з точки зору користувача, що покладається на читалку.
+ * ⛔ The grid is keyboard-driven, with Excel-like navigation: the operator immediately tabs out of
+ * the cell without looking at the toolbar. Without `aria-live`, a screen reader NEVER announces "saving", "saved" or (worst)
+ * "save failed" — a failure reads as silence, and compliance report data
+ * is silently lost from the point of view of a user
+ * who relies on the screen reader.
  *
- * RevoGrid підмінено заглушкою: сама сітка (клавіатурна навігація, вставка,
- * undo) уже вкрита `clipboard.test.ts`/`undo.test.ts`/`permissions.test.ts` —
- * тут перевіряється ЛИШЕ доступність індикатора статусу в панелі
- * інструментів, і реальний веб-компонент RevoGrid у jsdom тільки заважав би.
+ * RevoGrid is replaced with a stub: the grid itself (keyboard navigation, paste,
+ * undo) is already covered by `clipboard.test.ts`/`undo.test.ts`/`permissions.test.ts` —
+ * here ONLY the accessibility of the status indicator in the toolbar is checked,
+ * and the real RevoGrid web component in jsdom would only get in the way.
  */
 
 vi.mock('@revolist/react-datagrid', () => ({
@@ -44,11 +44,11 @@ vi.mock('@/features/grid/useCellPatch', async () => {
       conflicts: [],
       status: mockStatus,
 
-      // ⚠ `BE-05`: стежити нема за чим — предмет ЦЬОГО файлу лише індикатор
-      // автозбереження. З непорожнім ідентифікатором поруч зʼявився б другий
-      // `role="status"` (рядок перерахунку), і `getByRole('status')` нижче
-      // упав би на «знайдено кілька елементів» — на факті, до якого Q-264
-      // не має стосунку.
+      // ⚠ `BE-05`: there is nothing to follow — the subject of THIS file is only the autosave
+      // indicator. With a non-empty identifier a second
+      // `role="status"` (the recalculation row) would appear alongside, and `getByRole('status')` below
+      // would fail on "multiple elements found" — over a fact Q-264
+      // has nothing to do with.
       recalculationJobId: null,
     }),
   };
@@ -126,8 +126,8 @@ function show(): void {
 }
 
 afterEach(() => {
-  // ⛔ `D14-12`: сховище правок модульне — воно переживає кінець тесту, як і
-  // запланований дебаунсом пакет.
+  // ⛔ `D14-12`: the edit store is module-level — it outlives the end of the test, as does the
+  // batch scheduled by the debounce.
   cancelAutosave();
   resetPending();
   vi.unstubAllGlobals();
@@ -140,9 +140,9 @@ describe('DocumentGrid: доступність індикатора автозб
     mockSliceFetch();
     show();
 
-    // ⚠ Чекаємо, поки зникне лоадер `AsyncBoundary` (той теж малює
-    // `role="status"` для стану завантаження, `#146` у AsyncBoundary.tsx) —
-    // інакше `findByRole('status')` зловить його, а не наш індикатор.
+    // ⚠ Wait until the `AsyncBoundary` loader disappears (it also draws
+    // `role="status"` for the loading state, `#146` in AsyncBoundary.tsx) —
+    // otherwise `findByRole('status')` would catch it, not our indicator.
     await screen.findByTestId('revogrid-stub');
 
     const indicator = screen.getByRole('status');
@@ -164,7 +164,7 @@ describe('DocumentGrid: доступність індикатора автозб
 
   it('помилка збереження — role="alert" (читалка перериває читання, як і будь-яка інша помилка застосунку)', async () => {
     mockStatus = 'error';
-    // fx-discard-chip: реальна відмова завжди лишає комірку незбереженою — чип без неї не показується.
+    // fx-discard-chip: a real failure always leaves the cell unsaved — the chip is not shown without it.
     openDocument(1);
     putPendingEdit(1, 202601, { rowKey: 'R1', columnCode: 'C1', value: 1, isEmpty: false, baseVersion: 'v1' });
     mockSliceFetch();

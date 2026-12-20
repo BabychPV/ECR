@@ -427,7 +427,7 @@ public sealed class Project : Entity<int>
         if (_periods.All(p => p.Id != periodId))
         {
             throw new DomainException(
-                "ECR-PRD-0422", $"Період {periodId} не належить проєкту {Code}.",
+                "ECR-PRD-0422", $"Period {periodId} does not belong to project {Code}.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-PRD-0422.periodNotInProject",
@@ -439,7 +439,7 @@ public sealed class Project : Entity<int>
         if (string.IsNullOrWhiteSpace(reason))
         {
             throw new DomainException(
-                "ECR-PRD-0422", "Причина фіксації поточного періоду обов'язкова.",
+                "ECR-PRD-0422", "The current period pin reason is required.",
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-PRD-0422.pinReasonRequired" });
         }
 
@@ -448,7 +448,7 @@ public sealed class Project : Entity<int>
         if (reason.Length > MaxPinReasonLength)
         {
             throw new DomainException(
-                "ECR-PRD-0422", $"Причина фіксації поточного періоду довша за {MaxPinReasonLength} символів.",
+                "ECR-PRD-0422", $"The current period pin reason is longer than {MaxPinReasonLength} characters.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-PRD-0422.pinReasonTooLong",

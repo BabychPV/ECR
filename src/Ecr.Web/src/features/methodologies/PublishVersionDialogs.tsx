@@ -4,14 +4,14 @@ import type { MethodologyPublicationDiff } from '@/api/types';
 import { t } from '@/shared/i18n';
 import { ResizableModal } from '@/shared/ui/ResizableModal';
 
-/** A1-02: поле дати — за `import()` (`D-132`), той самий прийом, що `DocumentHeaderPanel`. */
+/** A1-02: the date field — behind `import()` (`D-132`), the same technique as `DocumentHeaderPanel`. */
 const DateOnlyInput = lazy(async () => ({
   default: (await import('@/shared/dates/DateInputWithStyles')).DateOnlyInput,
 }));
 
 /**
- * Діалоги публікації версії (причина й дата) і diff результатів — окремий лінивий чанк (`D-132`): сторінка скрипта
- * методології стояла на межі 250 КБ, а діалоги потрібні лише після натискання «Publish».
+ * Version publication dialogs (reason and date) and the results diff — a separate lazy chunk (`D-132`): the methodology script
+ * page stood at the 250 KB limit, while the dialogs are needed only after pressing "Publish".
  */
 export function PublishVersionDialogs({
   publishing,
@@ -70,8 +70,8 @@ export function PublishVersionDialogs({
             disabled={publishReason.trim().length === 0 || publishEffectiveFrom.length === 0}
             loading={publishLoading}
             onClick={() => {
-              // ⛔ B149 (KIT §6.9): діалог змонтований завжди, «Cancel» причину й дату не скидає — кнопка закритого `Modal`
-              // (~200 мс у DOM) публікувала версію вже після відмови.
+              // ⛔ B149 (KIT §6.9): the dialog is always mounted, "Cancel" does not reset the reason and date — the button of a closed `Modal`
+              // (~200 ms in the DOM) published the version after the refusal.
               if (publishing === null || isPending) return;
               onPublish();
             }}

@@ -4,7 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { MeQueryKey, type MeDto } from '@/shared/session/useSession';
 import { readSectionChoices, writeSectionChoice } from './methodologySections';
 
-/** Шеврон контуром — той самий, що в `CalculationResultsPanel` (без бібліотеки іконок у чанку). */
+/** Outline chevron — the same as in `CalculationResultsPanel` (no icon library in the chunk). */
 function Chevron({ expanded }: { readonly expanded: boolean }): JSX.Element {
   return (
     <svg
@@ -25,30 +25,30 @@ function Chevron({ expanded }: { readonly expanded: boolean }): JSX.Element {
 }
 
 interface MethodologySectionProps {
-  /** Стабільний ідентифікатор секції — ключ запам'ятованого вибору й `data-section`. */
+  /** Stable section identifier — the key of the remembered choice and `data-section`. */
   readonly sectionId: string;
-  /** Заголовок секції (вже перекладений). */
+  /** Section heading (already translated). */
   readonly title: string;
-  /** Дії праворуч від заголовка (кнопка «Add …»); видимі й у згорнутому стані. */
+  /** Actions to the right of the heading (the "Add …" button); visible in the collapsed state too. */
   readonly actions?: ReactNode;
-  /** Стан без запам'ятованого вибору. */
+  /** State without a remembered choice. */
   readonly defaultExpanded?: boolean;
   readonly children: ReactNode;
 }
 
 /**
- * Згортувана секція сторінки версії методології (`KIT.md` §4 «Прогресивне
- * розкриття», `kit.js` `Collapsible`).
+ * Collapsible section of the methodology version page (`KIT.md` §4 "Progressive
+ * disclosure", `kit.js` `Collapsible`).
  *
- * ⚠ Кнопка ВСЕРЕДИНІ заголовка (шаблон «акордеон», як `DocumentHeaderPanel`):
- * читалка чує рівень заголовка і стан `aria-expanded`, а `aria-controls`
- * указує на тіло. Тіло ховається атрибутом `hidden`, а не розмонтовується:
- * запити панелі й чернетки діалогів переживають згортання, а повернення не
- * перезапитує дані.
+ * ⚠ The button is INSIDE the heading (the "accordion" pattern, like `DocumentHeaderPanel`):
+ * a screen reader hears the heading level and the `aria-expanded` state, and `aria-controls`
+ * points at the body. The body is hidden with the `hidden` attribute and not unmounted:
+ * panel requests and dialog drafts survive collapsing, and coming back does not
+ * re-request the data.
  *
- * ⛔ За замовчуванням РОЗГОРНУТО: панелі методології стоять на одному екрані, і згорнуті з першого відкриття вони
- * виглядали б необов'язковими (журнал публікацій згортається явно, `defaultExpanded={false}`). Згортає людина сама,
- * і її вибір пам'ятається.
+ * ⛔ EXPANDED by default: the methodology panels are on one screen, and collapsed from the first opening they
+ * would look optional (the publication log is collapsed explicitly, `defaultExpanded={false}`). The person collapses it themselves,
+ * and their choice is remembered.
  */
 export function MethodologySection({
   sectionId,
@@ -58,8 +58,8 @@ export function MethodologySection({
   children,
 }: MethodologySectionProps): JSX.Element {
   const queryClient = useQueryClient();
-  // ⚠ Користувач — з кешу сесії, без власного запиту: секцій на сторінці дев'ять,
-  // і жодна не має права ходити мережею лише заради ключа сховища.
+  // ⚠ The user comes from the session cache, with no request of its own: there are nine sections on the page,
+  // and none has the right to hit the network just for a storage key.
   const userId = queryClient.getQueryData<MeDto>(MeQueryKey)?.userId;
   const [expanded, setExpanded] = useState<boolean>(
     () => readSectionChoices(userId)[sectionId] ?? defaultExpanded,

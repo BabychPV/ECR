@@ -3,8 +3,8 @@ import { formatMonthYear } from '@/shared/format';
 import type { components } from '@/api/schema';
 
 /**
- * Склад газу (D-NEW, людина 24.11): потоки → кейси → версії складу, власник — ECR. Сервер —
- * `GasCompositionController` (`/api/v1/gas-composition/*`); правила шкали версій, Σ і замкнених періодів — там.
+ * Gas composition (D-NEW, human 24.11): streams → cases → composition versions, the owner is ECR. The server —
+ * `GasCompositionController` (`/api/v1/gas-composition/*`); the rules of the version scale, Σ and closed periods are there.
  */
 export type GasStreamList = components['schemas']['GasStreamListDto'];
 export type GasStreamListItem = components['schemas']['GasStreamListItemDto'];
@@ -20,8 +20,8 @@ export type GasVersionUpdateRequest = components['schemas']['GasVersionUpdateReq
 export type GasImportRun = components['schemas']['FlertSyncRunDto'];
 
 /*
- * ⛔ Адреса і метод — літералами поруч (`{ method: 'PUT', … }`): сторож `Кожна_дія_сервера_має_споживача_в_інтерфейсі`
- * шукає в коді клієнта літерал `/api/v1/…` разом із методом одразу після нього.
+ * ⛔ URL and method as literals side by side (`{ method: 'PUT', … }`): the guard `Кожна_дія_сервера_має_споживача_в_інтерфейсі`
+ * looks in client code for a literal `/api/v1/…` with the method right after it.
  */
 const JsonHeaders = { 'Content-Type': 'application/json' };
 
@@ -53,16 +53,16 @@ export const updateVersion = (versionId: number, request: GasVersionUpdateReques
 export const deleteVersion = (versionId: number): Promise<GasChangeResult> =>
   apiFetch<GasChangeResult>(`/api/v1/gas-composition/versions/${String(versionId)}`, { method: 'DELETE' });
 
-/** Разовий імпорт із FLERT (лише в порожню базу): 202 з `jobId`. */
+/** One-time import from FLERT (only into an empty database): 202 with `jobId`. */
 export const startImport = (): Promise<{ jobId: string }> => apiEnqueue('/api/v1/gas-composition/import');
 
 /**
- * Σ мол.% для показу (індикатор, «Σ = 99.98 %»), з точністю до 1e-9. ⚠ Самі значення на дроті — рядки `decimal`
- * повної точності (`DecimalAsStringJsonConverter`); їх клієнт шле назад як є, а Σ, що вирішує, рахує сервер.
+ * Σ mol.% for display (indicator, "Σ = 99.98 %"), accurate to 1e-9. ⚠ The values themselves on the wire are full-precision `decimal`
+ * strings (`DecimalAsStringJsonConverter`); the client sends them back as is, and the Σ that decides is computed by the server.
  */
 /**
- * Номер потоку для показу: літерал «NULL» (так його лишив імпорт із FLERT) і порожній текст — це «номера немає».
- * ⚠ Захист на показі; джерело виправлено в імпортері (`FlertCompositionMapping.NullIfBlankOrNullLiteral`).
+ * Stream number for display: the literal "NULL" (as the FLERT import left it) and empty text mean "no number".
+ * ⚠ A display-side protection; the source is fixed in the importer (`FlertCompositionMapping.NullIfBlankOrNullLiteral`).
  */
 export function streamNumber(value: string | null | undefined): string | null {
   const trimmed = value?.trim();
@@ -73,23 +73,23 @@ export function sumOf(values: readonly { molPct: string | number }[]): number {
   return Math.round(values.reduce((total, value) => total + Number(value.molPct), 0) * 1e9) / 1e9;
 }
 
-/** Допуск Σ навколо 100 (той самий, що на сервері — `GasCompositionRules.SumTolerance`). */
+/** Σ tolerance around 100 (the same as on the server — `GasCompositionRules.SumTolerance`). */
 export const SumTolerance = 0.5;
 
-/** Чи Σ поза 100 ± 0.5 (порожній склад — теж). */
+/** Whether Σ is outside 100 ± 0.5 (an empty composition too). */
 export function deviates(sum: number): boolean {
   return sum === 0 || Math.abs(sum - 100) > SumTolerance + 1e-12;
 }
 
-/** Місяць дії версії мовою інтерфейсу: `2026-03-01` → «March 2026». */
+/** Version effective month in the interface language: `2026-03-01` → "March 2026". */
 export function monthOf(date: string): string {
   const [year, month] = date.split('-').map(Number);
   return formatMonthYear(year ?? 0, month ?? 0);
 }
 
 /**
- * Останній місяць, коли версія ще діє: кінець вікна виключний (`validTo` — перший день наступної версії), тож показуємо
- * місяць ДО нього: `2026-03-01` → «February 2026».
+ * The last month the version still applies: the end of the window is exclusive (`validTo` — the first day of the next version), so we show
+ * the month BEFORE it: `2026-03-01` → "February 2026".
  */
 export function lastMonthOf(validTo: string): string {
   const [year, month] = validTo.split('-').map(Number);

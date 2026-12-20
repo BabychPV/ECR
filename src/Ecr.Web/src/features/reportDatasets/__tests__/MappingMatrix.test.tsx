@@ -24,8 +24,8 @@ import { MappingMatrix } from '../MappingMatrix';
 import { liveCells } from '../matrixSelection';
 
 /**
- * Матриця відповідностей і редактор клітинки. Тексти — справжні, із сіду `RDS-report-datasets-ui.sql`: ключ, якого
- * в сіді немає, показався б як `⟦ключ⟧` і тест не знайшов би напису.
+ * The mapping matrix and the cell editor. The texts are real, from the seed `RDS-report-datasets-ui.sql`: a key that
+ * is not in the seed would show as `⟦key⟧` and the test would not find the label.
  */
 vi.mock('@/shared/i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/i18n')>()),
@@ -228,7 +228,7 @@ describe('MappingMatrix', () => {
     await user.keyboard('{Shift>}{ArrowDown}{/Shift}');
     expect(document.querySelectorAll('[aria-pressed="true"]')).toHaveLength(2);
 
-    // ⚠ `user.copy()` без виділеного тексту події не шле зовсім, тож буфер — власний, подія — напряму.
+    // ⚠ `user.copy()` without selected text sends no event at all, so the buffer is our own, the event is direct.
     const buffer = new Map<string, string>();
     const clipboardData = {
       setData: (type: string, value: string) => buffer.set(type, value),

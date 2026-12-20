@@ -15,11 +15,11 @@ export interface SheetStripProps {
   readonly sheets: readonly SheetStripItem[];
   readonly activeCode: string | undefined;
   readonly onSelect: (code: string) => void;
-  /** ✎ ui-sheet-bottom: праворуч у тому ж рядку — горизонтальна прокрутка таблиці (макет A). */
+  /** ✎ ui-sheet-bottom: on the right in the same row — the table's horizontal scroll (layout A). */
   readonly children?: ReactNode;
 }
 
-/** Сусідній аркуш у заданому напрямку; `null` — на краю (кнопка вимкнена). */
+/** Neighbouring sheet in the given direction; `null` — at the edge (the button is disabled). */
 export function neighbourSheet(
   sheets: readonly { readonly code: string }[],
   activeCode: string | undefined,
@@ -37,11 +37,11 @@ const Chevron = ({ path }: { readonly path: string }): JSX.Element => (
 );
 
 /**
- * Смуга аркушів (✎ ui-sheet-focus, C): «‹ ›» ліворуч, вкладки з тінню на обрізаному краї і прокруткою
- * колесом, «…» — список усіх аркушів зі станами. Вкладки лишаються `role="tablist"` Mantine зі стрілками
- * (roving tabindex) — клавіатурна навігація не змінена.
+ * Sheet strip (✎ ui-sheet-focus, C): "‹ ›" on the left, tabs with a shadow on the clipped edge and wheel
+ * scrolling, "…" — the list of all sheets with states. The tabs stay a Mantine `role="tablist"` with arrows
+ * (roving tabindex) — keyboard navigation is unchanged.
  *
- * ⚠ У режимі «на весь екран» смуга `inert` разом з усією сторінкою: перехід між аркушами — після виходу.
+ * ⚠ In "full screen" mode the strip is `inert` together with the whole page: switching between sheets — after exiting.
  */
 export function SheetStrip({ sheets, activeCode, onSelect, children }: SheetStripProps): JSX.Element {
   const needs = useNeedsInputSummary();
@@ -51,7 +51,7 @@ export function SheetStrip({ sheets, activeCode, onSelect, children }: SheetStri
   const previous = neighbourSheet(sheets, activeCode, -1);
   const next = neighbourSheet(sheets, activeCode, 1);
 
-  // Стан тіней: чи є що прокручувати з кожного боку.
+  // Shadow state: whether there is something to scroll on each side.
   useEffect(() => {
     const element = list.current;
     if (element === null) return;
@@ -67,7 +67,7 @@ export function SheetStrip({ sheets, activeCode, onSelect, children }: SheetStri
     const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
     observer?.observe(element);
 
-    // Колесо миші по смузі гортає її вбік (вертикальна дельта → горизонтальна).
+    // The mouse wheel over the strip scrolls it sideways (vertical delta → horizontal).
     const onWheel = (event: WheelEvent): void => {
       if (element.scrollWidth <= element.clientWidth || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
       event.preventDefault();
@@ -82,9 +82,9 @@ export function SheetStrip({ sheets, activeCode, onSelect, children }: SheetStri
     };
   }, [sheets.length]);
 
-  // Активна вкладка завжди у видимій зоні смуги.
-  // ⛔ PERIODNAV: лише ГОРИЗОНТАЛЬНО, у самій смузі. `scrollIntoView` крутив і сторінку: після зміни періоду
-  // смуга монтується знову, і вкладка під краєм екрана тягла прокрутку сторінки донизу.
+  // The active tab is always in the visible zone of the strip.
+  // ⛔ PERIODNAV: HORIZONTALLY only, within the strip itself. `scrollIntoView` also scrolled the page: after a period change
+  // the strip mounts again, and a tab under the screen edge dragged the page scroll down.
   useEffect(() => {
     const strip = list.current;
     const tab = strip?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
@@ -161,7 +161,7 @@ export function SheetStrip({ sheets, activeCode, onSelect, children }: SheetStri
         {sheets.map((s) => (
           <Tabs.Tab key={s.code} value={s.code} className="doc-sheet-tab">
             {s.name} <StatusBadge kind="sheet" state={s.state} />
-            {/* ✎ DOCUX L2 (§4.4): порожні обов'язкові комірки відкритого аркуша (змонтовані таблиці) — числом на вкладці. */}
+            {/* ✎ DOCUX L2 (§4.4): empty required cells of the open sheet (mounted tables) — as a number on the tab. */}
             {s.code === activeCode && needs.count > 0 && <NeedsInputTabBadge count={needs.count} blocking={needs.blocking > 0} />}
           </Tabs.Tab>
         ))}
@@ -172,7 +172,7 @@ export function SheetStrip({ sheets, activeCode, onSelect, children }: SheetStri
   );
 }
 
-/** ✎ DOCUX L2: «N» порожніх обов'язкових комірок на вкладці аркуша — тоном `badgeLook`, із поясненням для читалки. */
+/** ✎ DOCUX L2: "N" empty required cells on a sheet tab — in the `badgeLook` tone, with an explanation for the screen reader. */
 function NeedsInputTabBadge({ count, blocking }: { readonly count: number; readonly blocking: boolean }): JSX.Element {
   const look = badgeLook(blocking ? 'danger' : 'warning');
 

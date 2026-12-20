@@ -1,14 +1,14 @@
 import { apiFetch } from '@/api/client';
 import type { GroupRequestItem } from './headerGroupTree';
 
-/** Відповідь заміни дерева груп (`ReplaceHeaderGroupsResponse`). */
+/** The response of the group tree replacement (`ReplaceHeaderGroupsResponse`). */
 export interface ReplaceHeaderGroupsResult {
   readonly presentationRevision: number;
 }
 
 /**
- * Замінює ВСЕ дерево груп заголовків колонок таблиці. Презентаційна операція: працює й на
- * опублікованій версії (право `Template.Edit`), піднімає `PresentationRevision`.
+ * Replaces the WHOLE tree of column heading groups of a table. A presentation operation: works on a
+ * published version too (the `Template.Edit` right), raises `PresentationRevision`.
  */
 export function replaceHeaderGroups(
   templateVersionId: number,

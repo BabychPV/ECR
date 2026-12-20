@@ -6,59 +6,59 @@ import type { PiColumnRole } from '../piObjectsApi';
 import type { SetSourceEntityColumnsBody } from '../sourceEntityApi';
 
 /*
- * Майстер «Add PI data» (integ-pi-source-wizard, ланка 6; макет 11.12, екрани 2–5). Чиста модель: вибір об'єкта PI,
- * колонки з ролями, куди писати, розклад. Інваріанти колонок — ті самі, що в `SourceEntity.ConfigureColumns` на сервері:
- * людина бачить проблему до «Create», а не `422` після.
+ * The "Add PI data" wizard (integ-pi-source-wizard, link 6; layout 11.12, screens 2–5). A pure model: PI object choice,
+ * columns with roles, where to write, schedule. The column invariants are the same as in `SourceEntity.ConfigureColumns` on the server:
+ * the person sees the problem before "Create", not a `422` after.
  */
 
-/** Спосіб читання (`SourceReadMethod`). */
+/** Read method (`SourceReadMethod`). */
 export type ReadMethod = Exclude<components['schemas']['SourceReadMethod'], null>;
-/** Роль колонки без «не читати» (не обрана колонка просто не зберігається). */
+/** Column role without "do not read" (an unselected column is simply not stored). */
 export type ColumnRole = Exclude<PiColumnRole, null>;
 export type SourceEntityKind = components['schemas']['SourceEntityKind'];
 
-/** Ролі в порядку показу у виборі. */
+/** Roles in display order in the choice. */
 export const ColumnRoles: readonly ColumnRole[] = ['Key', 'Start', 'End', 'ChangedAt', 'Dimension', 'Value', 'Text'];
 
-/** Що обрано на кроці 1: вʼюха RTQP, шаблон AF чи власний запит. */
+/** What is chosen in step 1: an RTQP view, an AF template or a custom query. */
 export interface PickedObject {
   readonly method: ReadMethod;
-  /** Вид сутності, яка буде заведена. */
+  /** Kind of the entity that will be created. */
   readonly kind: SourceEntityKind;
-  /** Код сутності: ім'я вʼюхи чи шаблону, для запиту — назва, яку дала людина. */
+  /** Entity code: the name of the view or template; for a query — the name the person gave. */
   readonly code: string;
   readonly displayName: string | null;
-  /** Шлях каталогу (може бути навігаційним `?…` — у сутність не йде). */
+  /** Catalog path (may be navigational `?…` — it does not go into the entity). */
   readonly path: string | null;
-  /** Текст власного запиту (лише `Sql`). */
+  /** Text of the custom query (`Sql` only). */
   readonly sql: string | null;
   /**
-   * ✎ all1217-pi-data-flow: що саме людина обрала в дереві AF під шаблоном — елемент і/чи атрибут. Атрибут не ходить сам
-   * (Q2 людини): заводиться ШАБЛОН, а обраний атрибут позначається на кроці 2; елемент — фокус перевірки на реальних
-   * значеннях. Немає — обрано сам шаблон.
+   * ✎ all1217-pi-data-flow: what exactly the person chose in the AF tree under a template — an element and/or an attribute. An attribute does not go on its own
+   * (human Q2): a TEMPLATE is created, and the chosen attribute is marked in step 2; an element — the focus of checking on real
+   * values. None — the template itself is chosen.
    */
   readonly focus?: PickedFocus | undefined;
 }
 
-/** Фокус вибору в дереві AF. */
+/** Focus of the choice in the AF tree. */
 export interface PickedFocus {
-  /** `ID` елемента AF (`null` — обрано атрибут шаблону без елемента). */
+  /** `ID` of the AF element (`null` — a template attribute without an element is chosen). */
   readonly elementId: string | null;
   readonly elementName: string | null;
-  /** Атрибут (`null` — обрано елемент). */
+  /** Attribute (`null` — an element is chosen). */
   readonly attribute: string | null;
-  /** Тип значення атрибута з каталогу (для ролі за замовчуванням). */
+  /** Attribute value type from the catalog (for the default role). */
   readonly dataType: string | null;
 }
 
-/** Ланцюг власників обраного: `шаблон › елемент › атрибут`. */
+/** Chain of owners of the chosen one: `template › element › attribute`. */
 export function chainOf(picked: Pick<PickedObject, 'code' | 'focus'>): string {
   return [picked.code, picked.focus?.elementName ?? null, picked.focus?.attribute ?? null]
     .filter((part): part is string => part !== null && part.length > 0)
     .join(' › ');
 }
 
-/** Вид обраного для бейджа: атрибут / елемент / сам об'єкт. */
+/** Kind of the chosen one for the badge: attribute / element / the object itself. */
 export function focusKind(picked: Pick<PickedObject, 'kind' | 'focus'>): CatalogKind {
   const focus = picked.focus;
   if (focus === undefined) return picked.kind;
@@ -73,7 +73,7 @@ export function focusKind(picked: Pick<PickedObject, 'kind' | 'focus'>): Catalog
 }
 
 /**
- * Колонки кроку 2 з фокусом: обраний у дереві атрибут уже позначено (роль — за типом), решта — як підказав сервер.
+ * Step 2 columns with focus: the attribute chosen in the tree is already marked (role — by type), the rest — as the server suggested.
  */
 export function withFocus<T extends { readonly name: string; readonly dataType: string | null; readonly suggestedRole: PiColumnRole }>(
   columns: readonly T[],
@@ -89,24 +89,24 @@ export function withFocus<T extends { readonly name: string; readonly dataType: 
   );
 }
 
-/** Колонка на кроці 2. */
+/** A column in step 2. */
 export interface WizardColumn {
   readonly name: string;
   readonly dataType: string | null;
-  /** Приклад значення з PI (перший непорожній рядок перегляду); `null` — немає. */
+  /** Sample value from PI (the first non-empty row of the preview); `null` — none. */
   readonly example: string | null;
   readonly selected: boolean;
   readonly role: ColumnRole;
   readonly ecrName: string;
 }
 
-/** Куди писати (крок 3): A — зовнішній розрахунок, B — довідник, C — комірки документа. */
+/** Where to write (step 3): A — external calculation, B — reference, C — document cells. */
 export type Destination = 'Calc' | 'Registry' | 'Cells';
 
-/** Частота читання (крок 4). */
+/** Read frequency (step 4). */
 export type ReadEvery = 'Hourly' | 'Daily' | 'Manual';
 
-/** Cron Quartz за частотою; `null` — лише вручну (розклад не заводиться). */
+/** Quartz cron by frequency; `null` — manual only (no schedule is created). */
 export function cronOf(every: ReadEvery): string | null {
   switch (every) {
     case 'Hourly':
@@ -118,7 +118,7 @@ export function cronOf(every: ReadEvery): string | null {
   }
 }
 
-/** Вікно збору назад (днів) від дати «завантажити історію з»; межі сервера — 1…366. */
+/** Collection window back (days) from the "load history from" date; server limits — 1…366. */
 export function lookbackDaysFrom(fromIso: string | null, now: Date = new Date()): number | null {
   if (fromIso === null || fromIso.length === 0) return null;
   const from = new Date(`${fromIso}T00:00:00Z`);
@@ -128,10 +128,10 @@ export function lookbackDaysFrom(fromIso: string | null, now: Date = new Date())
   return Math.min(MaxLookbackDays, Math.max(1, days));
 }
 
-/** Стеля глибини розкладу на сервері (`lookbackDays` 1–366). */
+/** Ceiling of the schedule depth on the server (`lookbackDays` 1–366). */
 export const MaxLookbackDays = 366;
 
-/** «Історія з» глибша за стелю розкладу: розклад читатиме лише останні 366 днів — це показується, не мовчки. */
+/** "History from" is deeper than the schedule ceiling: the schedule will read only the last 366 days — this is shown, not silent. */
 export function lookbackCapped(fromIso: string | null, now: Date = new Date()): boolean {
   if (fromIso === null || fromIso.length === 0) return false;
   const from = new Date(`${fromIso}T00:00:00Z`);
@@ -140,7 +140,7 @@ export function lookbackCapped(fromIso: string | null, now: Date = new Date()): 
   return Math.ceil((now.getTime() - from.getTime()) / 86_400_000) > MaxLookbackDays;
 }
 
-/** Вид сутності для обраної позиції каталогу. */
+/** Entity kind for the chosen catalog item. */
 export function entityKindOf(kind: CatalogKind): SourceEntityKind | null {
   switch (kind) {
     case 'TemplateView':
@@ -152,12 +152,12 @@ export function entityKindOf(kind: CatalogKind): SourceEntityKind | null {
   }
 }
 
-/** Спосіб читання для виду позиції каталогу. */
+/** Read method for the catalog item kind. */
 export function methodOf(kind: SourceEntityKind): ReadMethod {
   return kind === 'TemplateView' ? 'View' : 'Template';
 }
 
-/** Чи вид сутності — події (потрібна роль Start; місяць події — за Start, рішення людини 11.12). */
+/** Whether the entity kind is events (the Start role is needed; the event month is by Start, human decision 11.12). */
 export function needsStart(picked: Pick<PickedObject, 'method' | 'kind'>): boolean {
   return picked.method === 'View' || picked.method === 'Sql' || picked.kind === 'EventTemplate';
 }
@@ -165,7 +165,7 @@ export function needsStart(picked: Pick<PickedObject, 'method' | 'kind'>): boole
 const NumericType = /int|decimal|numeric|float|double|real|single|money/i;
 const DateType = /date|time/i;
 
-/** Роль за замовчуванням для колонки без підказки сервера. */
+/** Default role for a column without a server hint. */
 export function fallbackRole(dataType: string | null): ColumnRole {
   if (dataType !== null && NumericType.test(dataType)) return 'Value';
 
@@ -173,8 +173,8 @@ export function fallbackRole(dataType: string | null): ColumnRole {
 }
 
 /**
- * Назва в ECR за іменем колонки: латиниця, цифри й `_`; пробіли й інше — прибрано. Порожня — `Column`.
- * ⚠ Сервер приймає 1…128 символів без керівних; ці правила — щоб назва годилась як ім'я поля потоку.
+ * Name in ECR by column name: Latin letters, digits and `_`; spaces and the rest are removed. Empty — `Column`.
+ * ⚠ The server accepts 1…128 characters without control ones; these rules are so the name suits as a stream field name.
  */
 export function ecrNameOf(name: string): string {
   const cleaned = name.replace(/[^\p{L}\p{N}_]+/gu, '');
@@ -182,7 +182,7 @@ export function ecrNameOf(name: string): string {
   return (cleaned.length > 0 ? cleaned : 'Column').slice(0, 128);
 }
 
-/** Початкові колонки: обрано ті, для яких сервер підказав роль (ID → Key, StartTime → Start, Modified → ChangedAt). */
+/** Initial columns: those for which the server suggested a role are chosen (ID → Key, StartTime → Start, Modified → ChangedAt). */
 export function initialColumns(
   source: readonly { readonly name: string; readonly dataType: string | null; readonly suggestedRole: PiColumnRole }[],
   examples: ReadonlyMap<string, string | null>,
@@ -205,7 +205,7 @@ export function initialColumns(
   });
 }
 
-/** Проблема набору колонок: ключ рядка і (за потреби) колонка. */
+/** A column set problem: a row key and (if needed) a column. */
 export interface ColumnProblem {
   readonly key:
     | 'piWizard.problem.none'
@@ -218,7 +218,7 @@ export interface ColumnProblem {
   readonly column: string | null;
 }
 
-/** Ті самі інваріанти, що на сервері (`SourceEntity.ConfigureColumns`); порожній перелік — можна далі. */
+/** The same invariants as on the server (`SourceEntity.ConfigureColumns`); an empty list — can proceed. */
 export function columnProblems(picked: Pick<PickedObject, 'method' | 'kind'>, columns: readonly WizardColumn[]): ColumnProblem[] {
   const chosen = columns.filter((column) => column.selected);
   if (chosen.length === 0) return [{ key: 'piWizard.problem.none', column: null }];
@@ -252,7 +252,7 @@ export function columnProblems(picked: Pick<PickedObject, 'method' | 'kind'>, co
   return problems;
 }
 
-/** Текст проблеми (кожен `t()` — літералом: сторож ключів бачить їх у тексті). */
+/** Problem text (each `t()` is a literal: the key guard sees them in the text). */
 export function problemText(problem: ColumnProblem): string {
   const column = problem.column ?? '';
   switch (problem.key) {
@@ -273,7 +273,7 @@ export function problemText(problem: ColumnProblem): string {
   }
 }
 
-/** Тіло `PUT sources/{id}/columns`. */
+/** Body of `PUT sources/{id}/columns`. */
 export function columnsBody(picked: PickedObject, columns: readonly WizardColumn[]): SetSourceEntityColumnsBody {
   return {
     readMethod: picked.method,
@@ -289,9 +289,9 @@ export function columnsBody(picked: PickedObject, columns: readonly WizardColumn
   };
 }
 
-/** Колонка з роллю (перша), або `null`. */
+/** The column with a role (first), or `null`. */
 /**
- * Роль КОЛОНКИ джерела (Key, Start, Value…) — не роль користувача: рішення про доступ клієнт не приймає (ФВ-14.10).
+ * The role of a source COLUMN (Key, Start, Value…) is not a user role: the client makes no access decisions (FR-14.10).
  */
 export function hasRole(column: Pick<WizardColumn, 'role'>, role: ColumnRole): boolean {
   return column.role === role;
@@ -301,7 +301,7 @@ export function columnWithRole(columns: readonly WizardColumn[], role: ColumnRol
   return columns.find((column) => column.selected && column.role === role) ?? null;
 }
 
-/** Підпис ролі (`t()` літералами). */
+/** Role label (`t()` literals). */
 export function roleLabel(role: ColumnRole): string {
   switch (role) {
     case 'Key':
@@ -323,7 +323,7 @@ export function roleLabel(role: ColumnRole): string {
 
 const IsoDateTime = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
 
-/** Значення клітинки перегляду для людини: дата — локально, `null` — тире, довгий GUID — скорочено з повним у підказці. */
+/** Preview cell value for a person: a date — local, `null` — a dash, a long GUID — shortened with the full one in the hint. */
 export function cellText(value: unknown): string {
   if (value === null || value === undefined) return '—';
   if (typeof value === 'string') {
@@ -339,7 +339,7 @@ export function cellText(value: unknown): string {
   return JSON.stringify(value);
 }
 
-/** Приклади значень: перший непорожній у кожній колонці перегляду. */
+/** Sample values: the first non-empty one in each preview column. */
 export function examplesOf(
   columns: readonly { readonly name: string }[],
   rows: readonly (readonly unknown[])[],

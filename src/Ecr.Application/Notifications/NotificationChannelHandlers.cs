@@ -137,7 +137,7 @@ public sealed class ListNotificationChannelsHandler(
     internal static async Task<NotificationChannel> FindAsync(INotificationStore store, int id, CancellationToken ct)
         => await store.FindChannelAsync(id, ct).ConfigureAwait(false)
            ?? throw new NotFoundException(
-               ErrorCodes.SourceEntityNotFound, $"Каналу сповіщень {id} не існує.",
+               ErrorCodes.SourceEntityNotFound, $"Notification channel {id} does not exist.",
                new Dictionary<string, object?>
                {
                    ["messageKey"] = "err.ECR-INT-0404.notificationChannel",
@@ -192,7 +192,7 @@ public sealed class SaveNotificationChannelHandler(
         if (!Enum.IsDefined(kind))
         {
             throw ListNotificationChannelsHandler.Invalid(
-                "err.ECR-REQ-0422.notificationChannelInvalid", $"Транспорту {kind} не існує.", name);
+                "err.ECR-REQ-0422.notificationChannelInvalid", $"Transport {kind} does not exist.", name);
         }
 
         var json = await ValidateAsync(kind, name, settings, exceptId: null, ct).ConfigureAwait(false);
@@ -316,7 +316,7 @@ public sealed class SaveNotificationChannelHandler(
         if (await store.IsChannelNameTakenAsync(trimmed, exceptId, ct).ConfigureAwait(false))
         {
             throw ListNotificationChannelsHandler.Invalid(
-                "err.ECR-REQ-0422.notificationChannelNameTaken", $"Канал «{trimmed}» уже є.", trimmed);
+                "err.ECR-REQ-0422.notificationChannelNameTaken", $"Channel '{trimmed}' already exists.", trimmed);
         }
 
         // ⛔ Записується САНІТОВАНИЙ запис, а не те, що прийшло: поля транспорту

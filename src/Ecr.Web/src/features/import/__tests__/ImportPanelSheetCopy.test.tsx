@@ -8,14 +8,14 @@ import { ImportPanel } from '@/features/import/ImportPanel';
 import { testTheme } from '@/test/render';
 
 /**
- * ✎ B20 (F13 #829, C-3, P3): у групі аркуша з копіями та сама таблиця стоїть на «Vessel 1» і «Vessel 2», і рядок
- * перегляду з лише назвою таблиці («Vessel data») не казав, ЯКИЙ аркуш зміниться чи відхилено. Тепер — «Vessel 2 ·
- * Vessel data» (назву аркуша дає сервер, `sheetNameL10n`, правило `SheetCopyNaming`); аркуш без копій — як доти.
+ * ✎ B20 (F13 #829, C-3, P3): in a sheet group with copies the same table stands on «Vessel 1» and «Vessel 2», and the review
+ * row with only the table name («Vessel data») did not say WHICH sheet will change or be rejected. Now — «Vessel 2 ·
+ * Vessel data» (the sheet name is given by the server, `sheetNameL10n`, rule `SheetCopyNaming`); a sheet without copies — as before.
  *
- * ⛔ Червоне без фіксу: `tableOf` брав лише `tableNameL10n` — обидва рядки змін показували «Vessel data», відмова
- * теж; і ключі рядків змін збігались (`T1:R1:C1` на обох аркушах).
+ * ⛔ Red without the fix: `tableOf` took only `tableNameL10n` — both change rows showed «Vessel data», the rejection
+ * too; and the change row keys coincided (`T1:R1:C1` on both sheets).
  *
- * ⚠ Відповідь прев'ю підмінено на рівні `fetch` (як `ImportPanelReplacesFormula.test.tsx`).
+ * ⚠ The preview response is replaced at the `fetch` level (like `ImportPanelReplacesFormula.test.tsx`).
  */
 
 function mockPreview(preview: ImportPreview): void {
@@ -95,10 +95,10 @@ describe('ImportPanel: аркуш-копія в рядках перегляду 
       .map((row) => row.querySelector('td')?.textContent ?? null)
       .filter((text): text is string => text !== null);
 
-    // Дві зміни ТІЄЇ САМОЇ таблиці на різних аркушах — розрізнені; таблиця без копій — як доти.
+    // Two changes of THE SAME table on different sheets — distinguished; a table without copies — as before.
     expect(firstCells).toEqual(['Vessel 1 · Vessel data', 'Vessel 2 · Vessel data', 'Flares', 'Vessel 2 · Vessel data']);
 
-    // Рядок відмови — саме копії «Vessel 2».
+    // The rejection row is exactly of the «Vessel 2» copy.
     const rejectedRow = rows.find((row) => row.textContent?.includes('A4'));
     expect(rejectedRow?.querySelector('td')?.textContent).toBe('Vessel 2 · Vessel data');
   });

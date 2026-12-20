@@ -8,7 +8,7 @@ import { testTheme } from '@/test/render';
 
 configure({ asyncUtilTimeout: 20_000 });
 
-/** ФВ-2.16 / D-239: правка за політикою Warn поза вікном доступу позначена в журналі. */
+/** FR-2.16 / D-239: an edit under the Warn policy outside the access window is marked in the log. */
 
 const Change = {
   changedAt: '2026-09-24T10:00:00Z',
@@ -67,7 +67,7 @@ describe('AuditPage: позначка «поза вікном»', { timeout: 60_
     const marked = (await screen.findByText('R1 · CO2 emissions (CO2)')).closest('tr') as HTMLElement;
     const plain = (await screen.findByText('R2 · CO2 emissions (CO2)')).closest('tr') as HTMLElement;
 
-    // Мутація «прибрати гілку isOutOfWindow» лишає marked без позначки.
+    // The mutation «remove the isOutOfWindow branch» leaves marked without a mark.
     expect(within(marked).getByText('⟦audit.outOfWindow⟧')).toBeTruthy();
     expect(within(plain).queryByText('⟦audit.outOfWindow⟧')).toBeNull();
   });

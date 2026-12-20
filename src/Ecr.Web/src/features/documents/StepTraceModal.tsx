@@ -7,29 +7,29 @@ import { t } from '@/shared/i18n';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
 import { ResizableModal } from '@/shared/ui/ResizableModal';
 
-/** Кроки рядка в актуальному прогоні (`D-565`). */
+/** Row steps in the current run (`D-565`). */
 export type CalculationSteps = components['schemas']['CalculationStepsDto'];
 
-/** Один крок рядка. */
+/** One row step. */
 export type CalculationStep = components['schemas']['CalculationStepDto'];
 
-/** Що відкрити: рядок проблеми `StepError`. */
+/** What to open: the `StepError` issue row. */
 export interface StepTraceTarget {
   readonly documentId: number;
   readonly periodKey: number;
   readonly tableInstanceId: number;
   readonly rowKey: string;
-  /** Підпис рядка в заголовку («Рядок 6 · вихід «Y»: #N/A»). */
+  /** Row label in the heading ("Row 6 · output "Y": #N/A"). */
   readonly label: string;
-  /** Код виходу, що впав (з проблеми) — показується першим, якщо серед кроків немає явно невдалих. */
+  /** The failed output code (from the issue) — shown first if there are no explicitly failed steps. */
   readonly stepCode: string | null;
   readonly methodologyId: number | null;
 }
 
 /**
- * `GET /api/v1/documents/{id}/calculation-steps` — кроки рядка в актуальному прогоні (`D-565`). Право `Calculation.View`.
+ * `GET /api/v1/documents/{id}/calculation-steps` — row steps in the current run (`D-565`). Right `Calculation.View`.
  *
- * Адреса записана поруч із викликом (так її шукає сторож споживачів дій сервера).
+ * The address is written next to the call (this is how the server-action consumers guard finds it).
  */
 export function getCalculationSteps(target: StepTraceTarget): Promise<CalculationSteps> {
   const query = new URLSearchParams({
@@ -43,7 +43,7 @@ export function getCalculationSteps(target: StepTraceTarget): Promise<Calculatio
   );
 }
 
-/** Кроки, які варто показати: ті, що впали; без таких — крок виходу з проблеми. */
+/** Steps worth showing: those that failed; without such — the output step from the issue. */
 export function stepsToShow(steps: readonly CalculationStep[], stepCode: string | null): readonly CalculationStep[] {
   const failed = steps.filter((step) => step.failed);
   if (failed.length > 0) return failed;
@@ -52,11 +52,11 @@ export function stepsToShow(steps: readonly CalculationStep[], stepCode: string 
 }
 
 /**
- * ✎ D-565 (PERF-03): «який крок упав і з якими входами» для проблеми рядка `StepError`.
+ * ✎ D-565 (PERF-03): "which step failed and with which inputs" for a `StepError` row issue.
  *
- * ⚠ Мінімальний перегляд, а не шухляда «Чому це число?» (FEATURE-HSE301-VIEW §10.3): кроки рядка з актуального прогону —
- * вираз, помилка й входи кроку. Кроків немає, бо прогін їх не записав, — чесне повідомлення про вимкнене трасування,
- * а не порожня таблиця.
+ * ⚠ A minimal view, not a "Why this number?" drawer (FEATURE-HSE301-VIEW §10.3): the row's steps from the current run —
+ * the expression, the error and the step inputs. No steps because the run did not record them — an honest message about disabled tracing,
+ * not an empty table.
  */
 export function StepTraceModal({
   target,
@@ -127,7 +127,7 @@ export function StepTraceModal({
                       </Text>
                     )}
                   </Group>
-                  {/* ✎ docvalue-missing-message: #N/A від DOCVALUE — людська причина (той самий текст, що в картці проблем). */}
+                  {/* ✎ docvalue-missing-message: #N/A from DOCVALUE — the human reason (the same text as in the issues card). */}
                   {step.error === '#N/A' && /DOCVALUE\s*\(/i.test(step.expression ?? '') && (
                     <Text size="sm" data-testid="step-trace-hse400-cause">
                       {t('inspector.issues.calc.hse400.why')}

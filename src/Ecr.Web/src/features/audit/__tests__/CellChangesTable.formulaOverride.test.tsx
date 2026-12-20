@@ -7,11 +7,11 @@ import { cellChangeReasonText } from '@/features/audit/cellChangeReason';
 import { testTheme } from '@/test/render';
 
 /**
- * ✎ D-461: журнал змін комірок — ручне значення замість формули. Походження `FormulaOverride`/`FormulaRestored`
- * мають підпис каталогу (а не сирий рядок), причина (`reason`) стоїть під походженням; два системні літерали
- * сервера («Excel import», «Version migration») — словами каталогу, причина людини — як є.
+ * ✎ D-461: cell change journal — a manual value instead of a formula. The origins `FormulaOverride`/`FormulaRestored`
+ * have a catalog label (not a raw string), the reason (`reason`) stands under the origin; two system literals of
+ * the server («Excel import», «Version migration») — in catalog words, a person's reason — as is.
  *
- * ⚠ Каталог у тестах не завантажено — `t` дає позначений ключ `⟦ключ⟧`.
+ * ⚠ The catalog is not loaded in tests — `t` gives a marked key `⟦key⟧`.
  */
 
 const Base: CellChange = {
@@ -52,7 +52,7 @@ describe('cellChangeReasonText (D-461)', () => {
   it('системні літерали сервера — ключами каталогу, точним збігом', () => {
     expect(cellChangeReasonText('Excel import')).toBe('⟦audit.reasonExcelImport⟧');
     expect(cellChangeReasonText('Version migration')).toBe('⟦audit.reasonVersionMigration⟧');
-    // ✎ Аудит 31.10 (F2): перенос на версію, де комірку не рахує жодна формула.
+    // ✎ Audit 31.10 (F2): transfer to a version where no formula calculates the cell.
     expect(cellChangeReasonText('Version migration: no formula')).toBe(
       '⟦audit.reasonVersionMigrationNoFormula⟧',
     );
@@ -77,7 +77,7 @@ describe('CellChangesTable: ручне значення замість форм�
 
     const overrideOrigin = override!.querySelector('[data-audit-origin="FormulaOverride"]');
     expect(overrideOrigin?.textContent).toBe('⟦audit.originLabel.FormulaOverride⟧');
-    // Піктограма є — походження відоме, а не «невідоме серверу значення».
+    // The icon is present — the origin is known, not a «value unknown to the server».
     expect(overrideOrigin?.querySelector('svg')).not.toBeNull();
     const overrideReason = override!.querySelector('[data-audit-reason]') as HTMLElement;
     expect(overrideReason.textContent).toBe('⟦audit.reason⟧: Metering device was replaced');
@@ -89,7 +89,7 @@ describe('CellChangesTable: ручне значення замість форм�
     expect(restored!.querySelector('[data-audit-reason]')?.textContent).toContain('⟦audit.reasonVersionMigration⟧');
     expect(restored!.querySelector('[data-audit-reason]')?.textContent).not.toContain('Version migration');
 
-    // Без причини — рядка причини немає.
+    // Without a reason — there is no reason row.
     expect(plain!.querySelector('[data-audit-reason]')).toBeNull();
   });
 

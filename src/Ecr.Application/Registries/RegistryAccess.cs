@@ -252,7 +252,7 @@ public static class RegistryAccess
 
         var userId = currentUser.UserId
             ?? throw new AccessDeniedException(
-                "ECR-AUTH-0401", "Потрібна автентифікація.",
+                "ECR-AUTH-0401", "Authentication required.",
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.signInRequired" });
 
         var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
@@ -318,7 +318,7 @@ public static class RegistryAccess
     internal static AccessDeniedException Denied(string permission)
         => new(
             "ECR-AUTH-0403",
-            $"Потрібне право {permission}.",
+            $"Permission {permission} required.",
             new Dictionary<string, object?>
             {
                 ["messageKey"] = "err.ECR-AUTH-0403.permission",

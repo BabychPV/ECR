@@ -543,14 +543,14 @@ public sealed class PreviewMethodologyScriptHandler(
             var projectId = await access.DocumentProjectIdAsync(previewDocumentId, ct).ConfigureAwait(false);
             if (sources.RegistryIds.Any(id => Registries.RegistryAccess.IsDeniedIn(profile, id, projectId)))
             {
-                throw SourceDenied("err.ECR-AUTH-0403.scriptPreviewRegistryDenied", "довідник під забороною");
+                throw SourceDenied("err.ECR-AUTH-0403.scriptPreviewRegistryDenied", "registry is forbidden");
             }
         }
 
         if (sources.ReferenceStreams.Count > 0
             && !PermissionCheck.IsGranted(profile, Calculations.Subjects.CalcSubjectService.ViewPermission))
         {
-            throw SourceDenied("err.ECR-AUTH-0403.scriptPreviewStreamDenied", "довідкові потоки вимагають глобального Calculation.View");
+            throw SourceDenied("err.ECR-AUTH-0403.scriptPreviewStreamDenied", "reference streams require global Calculation.View");
         }
 
         if (sources.SourceTemplates.Count == 0)
@@ -561,7 +561,7 @@ public sealed class PreviewMethodologyScriptHandler(
         // ⛔ Читач не назвав документи — не знаємо, чиї значення прочитає DOCVALUE: відмова, а не пропуск.
         if (sources.SourceDocumentIds is not { } documents)
         {
-            throw SourceDenied("err.ECR-AUTH-0403.scriptPreviewSourceDocumentDenied", "документи-джерела невідомі");
+            throw SourceDenied("err.ECR-AUTH-0403.scriptPreviewSourceDocumentDenied", "source documents are unknown");
         }
 
         foreach (var documentId in documents)
@@ -573,7 +573,7 @@ public sealed class PreviewMethodologyScriptHandler(
                 // Період 0 — межі без періоду: DOCVALUE бере будь-який місяць року, тож і межі — по всьому документу.
                 || await DocumentSheetVisibility.IsRestrictedInAsync(access, profile, documentId, 0, ct, values: true).ConfigureAwait(false))
             {
-                throw SourceDenied("err.ECR-AUTH-0403.scriptPreviewSourceDocumentDenied", "документ-джерело недоступний");
+                throw SourceDenied("err.ECR-AUTH-0403.scriptPreviewSourceDocumentDenied", "the source document is unavailable");
             }
         }
     }

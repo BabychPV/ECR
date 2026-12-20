@@ -4,12 +4,12 @@ import { loadCatalog } from '@/shared/i18n';
 import { problemText } from '@/shared/ui/problemText';
 
 /**
- * X5-02: сервер НЕ прочитав каталог (тимчасовий збій БД — каталог живе в ній же;
- * збій читання) і прислав код заголовком та `messageKey` без подробиці. Текст мовою
- * користувача бере власний каталог клієнта.
+ * X5-02: the server did NOT read the catalog (a temporary DB failure — the catalog lives in it too;
+ * read failure) and sent the code in the title and `messageKey` without detail. The text in the
+ * user's language is taken from the client's own catalog.
  *
- * ⛔ Було: 503 `databaseBusy` показував «ECR-SYS-0503» заголовком і українське речення
- * подробицею — для інтерфейсу en/ru/kz, у якому української немає (`D-95`).
+ * ⛔ Before: 503 `databaseBusy` showed «ECR-SYS-0503» as the title and a Ukrainian sentence as
+ * the detail — for the en/ru/kz interface, which has no Ukrainian (`D-95`).
  */
 
 const Strings: Record<string, string> = {
@@ -55,9 +55,9 @@ describe('problemText: сервер без каталогу — текст із 
       }),
     );
 
-    // ⛔ Мутація: прибрати гілку `title === errorCode` у titleOf — «ECR-SYS-0503».
+    // ⛔ Mutation: remove the `title === errorCode` branch in titleOf — «ECR-SYS-0503».
     expect(shown.title).toBe('Database temporarily unavailable');
-    // ⛔ Мутація: прибрати `catalogDetailOf` — `null`, людина без пояснення, що робити.
+    // ⛔ Mutation: remove `catalogDetailOf` — `null`, the user gets no explanation of what to do.
     expect(shown.detail).toBe('The database is temporarily busy. Try again in a few seconds.');
     expect(shown.code).toBe('ECR-SYS-0503');
   });
@@ -92,7 +92,7 @@ describe('problemText: сервер без каталогу — текст із 
       }),
     );
 
-    // ⛔ Мутація: прибрати `formatPeriodKey` у catalogDetailOf — «Month 202601 …».
+    // ⛔ Mutation: remove `formatPeriodKey` in catalogDetailOf — «Month 202601 …».
     expect(shown.detail).toBe('Month January 2026 of HSE400_2026M is not approved.');
   });
 

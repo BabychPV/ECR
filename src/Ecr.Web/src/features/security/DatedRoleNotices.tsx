@@ -7,16 +7,16 @@ import { formatDate } from '@/shared/format/datetime';
 import { t } from '@/shared/i18n';
 
 /**
- * Строкові призначення ролей у формі доступу — передусім ті, що СПЛИЛИ.
+ * Term-limited role assignments in the access form — above all those that have EXPIRED.
  *
- * ⛔ P1 (людина 08.11, кореляція e16184de): форма будувалась лише з безстрокових ролей
- * (`GET …/roles`), тож роль, чия строкова підміна сплила (`LandRestricted`, кінець 26.10), виглядала
- * ВІДСУТНЬОЮ. Адміністратор додавав її знову — і отримував «Internal error»: рядок призначення в
- * базі лишався. Сервер тепер оновлює наявний рядок, а форма показує сплилу роль явно —
- * «LandRestricted — expired 26.10, re-assign?» — і дає повернути її одним натиском.
+ * ⛔ P1 (human 08.11, correlation e16184de): the form was built only from open-ended roles
+ * (`GET …/roles`), so a role whose term-limited stand-in had expired (`LandRestricted`, ended 26.10) looked
+ * ABSENT. The administrator added it again — and got "Internal error": the assignment row in
+ * the database remained. The server now updates the existing row, and the form shows the expired role explicitly —
+ * "LandRestricted — expired 26.10, re-assign?" — and lets it be restored with one click.
  *
- * ⚠ Той самий запит (`['user-role-assignments', userId]`), що й області (`useUserRoleScopes`):
- * React Query не шле його вдруге.
+ * ⚠ The same request (`['user-role-assignments', userId]`) as the scopes (`useUserRoleScopes`):
+ * React Query does not send it a second time.
  */
 export function DatedRoleNotices({
   userId,
@@ -28,17 +28,17 @@ export function DatedRoleNotices({
 }: {
   userId: number | null;
   selected: readonly string[];
-  /** Назва ролі для показу за кодом. */
+  /** Role name to display by code. */
   label: (code: string) => string;
   onReassign: (code: string) => void;
-  /** ✎ P-1201-DEPUTY: повернути чинну (чи майбутню) строкову роль у форму — змінити строк і область. */
+  /** ✎ P-1201-DEPUTY: return an active (or future) term-limited role to the form — change the term and scope. */
   onChangeDates?: ((row: UserRoleAssignmentView) => void) | undefined;
-  /** Сьогодні `yyyy-MM-dd` (для тестів). */
+  /** Today as `yyyy-MM-dd` (for tests). */
   today?: string;
 }): JSX.Element | null {
   const query = useQuery({
     queryKey: ['user-role-assignments', userId],
-    // ⚠ Шлях літералом: сторож `EndpointCoverageTests` шукає споживача за текстом.
+    // ⚠ The path is a literal: the `EndpointCoverageTests` guard looks for the consumer by text.
     queryFn: () => apiFetch<UserRoleAssignmentView[]>(`/api/v1/users/${userId ?? 0}/role-assignments`),
     enabled: userId !== null,
   });
@@ -112,7 +112,7 @@ export function DatedRoleNotices({
   );
 }
 
-/** P-1201-LIMITS: пояс, за місцевою північчю якого діють дати ролі (проєктів області або майданчика). */
+/** P-1201-LIMITS: the zone by whose local midnight the role dates apply (projects of the scope or of the site). */
 export function ValidityZones({ zones }: { zones?: readonly string[] | undefined }): JSX.Element | null {
   if (zones === undefined || zones.length === 0) return null;
 
@@ -124,8 +124,8 @@ export function ValidityZones({ zones }: { zones?: readonly string[] | undefined
 }
 
 /**
- * P-1201-LIMITS: «сьогодні» строку ролі — місцева доба поясу, який назвав сервер (`validityZones`), а не день браузера.
- * Кілька поясів — найраніша доба: сплила роль лише тоді, коли сплила скрізь. Поясів немає чи невідомий — UTC, як сервер.
+ * P-1201-LIMITS: "today" of the role's term — the local day of the zone named by the server (`validityZones`), not the browser's day.
+ * Several zones — the earliest day: the role has expired only when it has expired everywhere. No zones or an unknown one — UTC, like the server.
  */
 export function todayOf(row: Pick<UserRoleAssignmentView, 'validityZones'>, now: Date = new Date()): string {
   const days = (row.validityZones ?? []).map((zone) => dayIn(zone, now));
@@ -134,19 +134,19 @@ export function todayOf(row: Pick<UserRoleAssignmentView, 'validityZones'>, now:
 
 function dayIn(zone: string, now: Date): string {
   try {
-    // `en-CA` дає `yyyy-MM-dd`.
+    // `en-CA` gives `yyyy-MM-dd`.
     return new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
   } catch {
     return utcTodayDateOnly(now);
   }
 }
 
-/** Доба UTC — для ролі без поясу у відповіді. */
+/** The UTC day — for a role without a zone in the response. */
 export function utcTodayDateOnly(now: Date = new Date()): string {
   return now.toISOString().slice(0, 10);
 }
 
-/** Строкові особисті призначення з відповіді (безстрокові форма показує чіпами). */
+/** Term-limited personal assignments from the response (open-ended ones are shown by the form as chips). */
 export function datedAssignments(data: unknown): UserRoleAssignmentView[] {
   if (!Array.isArray(data)) return [];
 
@@ -159,7 +159,7 @@ export function datedAssignments(data: unknown): UserRoleAssignmentView[] {
   );
 }
 
-/** Сплило: останній день дії (включно, як `RoleAssignment.IsEffectiveOn`) — раніше за сьогодні. */
+/** Expired: the last day of validity (inclusive, like `RoleAssignment.IsEffectiveOn`) is earlier than today. */
 export function isExpired(row: Pick<UserRoleAssignmentView, 'validTo'>, today: string): boolean {
   return typeof row.validTo === 'string' && row.validTo.slice(0, 10) < today;
 }

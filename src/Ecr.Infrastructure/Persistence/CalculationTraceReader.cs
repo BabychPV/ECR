@@ -4,11 +4,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Persistence;
 
-/// <summary>✎ D-565 (PERF-03): реалізація <see cref="ICalculationTraceReader"/> над <see cref="EcrDbContext"/>.</summary>
+/// <summary>✎ D-565 (PERF-03): implementation of <see cref="ICalculationTraceReader"/> over <see cref="EcrDbContext"/>.</summary>
 /// <remarks>
-/// ⚠ Пошук кроків рядка — у партиції періоду за індексом прогону (<c>IX_CalculationStep_Run</c>), далі фільтр документа й
-/// ключа рядка: кроків одного прогону — тисячі, рядка — одиниці. <c>TraceJson</c> розпаковує сама сутність (дві колонки:
-/// старий текст і стиснений <c>TraceJsonGz</c>).
+/// ⚠ The seek of a row's steps is in the period partition by the run index (<c>IX_CalculationStep_Run</c>), then a filter by document and
+/// row key: steps of one run are thousands, of a row - a handful. <c>TraceJson</c> is unpacked by the entity itself (two columns:
+/// the old text and the compressed <c>TraceJsonGz</c>).
 /// </remarks>
 public sealed class CalculationTraceReader(EcrDbContext db) : ICalculationTraceReader
 {
@@ -48,7 +48,7 @@ public sealed class CalculationTraceReader(EcrDbContext db) : ICalculationTraceR
         }
 
         var ids = calculationRunIds.Distinct().ToList();
-        // ⚡ b31: лише дві потрібні колонки (раніше — увесь рядок прогону з усіма JSON-полями).
+        // ⚡ b31: only the two needed columns (before - the whole run row with all JSON fields).
         var rows = await db.CalculationRuns
             .AsNoTracking()
             .Where(r => ids.Contains(r.Id))

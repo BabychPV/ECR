@@ -4,21 +4,21 @@ import { parseDateOnly } from '@/shared/format/dateOnly';
 import { t } from '@/shared/i18n';
 
 /**
- * ✎ B139 (B75, клієнт): чиста логіка блокувань рядків — без рендера, щоб правила перевірялись дешево.
+ * ✎ B139 (B75, client): pure row-lock logic — no render, so the rules are cheap to verify.
  *
- * ⛔ Клієнт НЕ вирішує, чи можна правити заблокований рядок: це робить сервер (`EditRules`, причина `RowLocked`
- * у `cellPermissions`). Тут лише показ: який рядок заблоковано, ким і до коли, і перевірка форми до запиту.
+ * ⛔ The client does NOT decide whether a locked row may be edited: the server does (`EditRules`, reason `RowLocked`
+ * in `cellPermissions`). Here only display: which row is locked, by whom and until when, and form validation before the request.
  */
 
-/** Таблиця, до якої належать рядки (код таблиці унікальний лише в межах аркуша, F13 D2). */
+/** The table the rows belong to (a table code is unique only within a sheet, F13 D2). */
 export interface LockTable {
   readonly sheetCode: string;
   readonly tableCode: string;
-  /** Копія аркуша; `null` — оригінал. */
+  /** Sheet copy; `null` — the original. */
   readonly sheetCopyId: number | null;
 }
 
-/** Чи належить блокування цій таблиці. ⚠ Старіша відповідь без `sheetCode` — збіг лише за таблицею й копією. */
+/** Whether a lock belongs to this table. ⚠ An older response without `sheetCode` — a match by table and copy only. */
 export function belongsTo(lock: RowLockDto, table: LockTable): boolean {
   return (
     lock.tableCode === table.tableCode &&
@@ -28,8 +28,8 @@ export function belongsTo(lock: RowLockDto, table: LockTable): boolean {
 }
 
 /**
- * Чинні блокування таблиці за ключем рядка. Сервер віддає лише незняті й не прострочені, але `isActive = false`
- * буває для ще не початого (дата початку в майбутньому) — такий рядок поки правиться, значка «заблоковано» немає.
+ * Current table locks by row key. The server returns only unreleased and unexpired ones, but `isActive = false`
+ * occurs for a not-yet-started one (start date in the future) — such a row is still editable, there is no «locked» badge.
  */
 export function activeLocksByRow(locks: readonly RowLockDto[] | undefined, table: LockTable): ReadonlyMap<string, RowLockDto> {
   const byRow = new Map<string, RowLockDto>();
@@ -40,28 +40,28 @@ export function activeLocksByRow(locks: readonly RowLockDto[] | undefined, table
   return byRow;
 }
 
-/** Дата `yyyy-MM-dd` людині — мовою інтерфейсу; нерозібрана — як прийшла. */
+/** Date `yyyy-MM-dd` for a person — in the interface language; unparsed — as it came. */
 export function lockDate(value: string): string {
   const parsed = parseDateOnly(value);
 
   return parsed === null ? value : formatDate(parsed);
 }
 
-/** Хто заблокував: ім'я з відповіді, інакше нейтральне «інший користувач» (ідентифікатор людині не показуємо). */
+/** Who locked: the name from the response, otherwise a neutral «another user» (we do not show the identifier to a person). */
 export function lockOwner(lock: RowLockDto): string {
   return lock.ownerDisplayName !== null && lock.ownerDisplayName.trim().length > 0
     ? lock.ownerDisplayName
     : t('rowLock.ownerUnknown');
 }
 
-/** Пояснення значка: хто й до якого дня (включно). */
+/** Badge explanation: who and until which day (inclusive). */
 export function lockHint(lock: RowLockDto): string {
   return t('rowLock.badgeHint', { owner: lockOwner(lock), until: lockDate(lock.lockUntil) });
 }
 
 /**
- * Рядки, на які діє «Заблокувати рядки…»: виділений діапазон сітки, інакше рядок фокусної комірки.
- * ⚠ Рядок підсумків (індекс поза `rows`) не потрапляє: його немає в даних.
+ * Rows the «Lock rows…» action applies to: the selected grid range, otherwise the row of the focused cell.
+ * ⚠ The totals row (index outside `rows`) is not included: it is not in the data.
  */
 export function pickedRowKeys(
   rows: readonly { readonly rowKey: string }[],

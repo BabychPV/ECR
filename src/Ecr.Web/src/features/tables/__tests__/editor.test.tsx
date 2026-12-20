@@ -7,20 +7,20 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { TableRelationsPage } from '@/pages/admin/TableRelationsPage';
 
 /**
- * Зв'язки таблиць налаштовуються у веб-інтерфейсі (`ФВ-2.13`).
+ * Table relations are configured in the web interface (`FR-2.13`).
  *
- * ⛔ Перевіряється **ланка цілком**, а не окремо форма і окремо модуль
- * запитів. `ФВ-2.13` каже не «форма вміє скласти тіло запиту», а «зв'язки
- * налаштовуються у вебі»: доказом цього є те, що дії людини на сторінці
- * доїжджають до маршруту сервера. Тест, який кликав би `relationBody` або
- * `saveTableRelation` напряму, довів би лише, що вони працюють, — і мовчав би
- * про те, чи є на екрані шлях, яким до них узагалі можна дійти. Саме так
- * `cfg.TableRelationDef` прожила шість етапів: таблиця, сутність і жодного
- * способу завести зв'язок інакше, ніж `INSERT` руками.
+ * ⛔ The **whole link** is checked, not the form separately and the request module
+ * separately. `FR-2.13` says not «the form can build a request body», but «relations
+ * are configured on the web»: the proof is that a person's actions on the page
+ * reach the server route. A test that clicked `relationBody` or
+ * `saveTableRelation` directly would prove only that they work — and be silent
+ * about whether there is a path on screen by which they can be reached at all. That is exactly how
+ * `cfg.TableRelationDef` lived six stages: a table, an entity and no
+ * way to create a relation other than a manual `INSERT`.
  *
- * ⚠ Каталог рядків не завантажений, тому підписи приходять ключами в `⟦…⟧`
- * (той самий підхід, що й у перегляді мапінгу). Перевіряються не написи, а
- * запит, який пішов у мережу.
+ * ⚠ The string catalog is not loaded, so labels arrive as keys in `⟦…⟧`
+ * (the same approach as in the mapping view). Not the labels are checked, but
+ * the request that went to the network.
  */
 const Structure = {
   templateVersionId: 7,
@@ -73,7 +73,7 @@ interface Call {
   readonly body: string | null;
 }
 
-/** Замокнена мережа; повертає перелік того, що пішло на сервер. */
+/** Mocked network; returns the list of what went to the server. */
 function network(relations: unknown[], isEditable = true): Call[] {
   const calls: Call[] = [];
 
@@ -89,7 +89,7 @@ function network(relations: unknown[], isEditable = true): Call[] {
         if (url.includes('/structure')) return Structure;
         if (url.includes('/relations') && method === 'GET') return { isEditable, relations };
 
-        // Відповідь на запис: сервер повертає збережений зв'язок.
+        // Response to the write: the server returns the saved relation.
         return {
           id: 11,
           code: 'Rollup7',
@@ -158,7 +158,7 @@ describe('Редактор зв’язків між таблицями', () => {
 
     fireEvent.click(screen.getByText('⟦tables.saveRelation⟧'));
 
-    // ⛔ Головне твердження кроку: дія в браузері доїхала до маршруту сервера.
+    // ⛔ The main assertion of the step: an action in the browser reached the server route.
     const saved = await vi.waitFor(() => {
       const put = calls.find((call) => call.method === 'PUT');
       expect(put).toBeDefined();
@@ -184,8 +184,8 @@ describe('Редактор зв’язків між таблицями', () => {
 
     fireEvent.click(await screen.findByText('⟦tables.newRelation⟧'));
 
-    // ⚠ Обидві таблиці версії пропонуються, і кожна названа кодом аркуша:
-    // без цього два `Main` у списку не розрізнити.
+    // ⚠ Both version tables are offered, and each is named with the sheet code:
+    // without this two `Main`s in the list cannot be told apart.
     const source = (await screen.findByLabelText('⟦tables.sourceTable⟧')) as HTMLSelectElement;
     await vi.waitFor(() => {
       expect([...source.options].map((option) => option.textContent)).toEqual([
@@ -195,8 +195,8 @@ describe('Редактор зв’язків між таблицями', () => {
       ]);
     });
 
-    // ⛔ Другого переліку таблиць немає за побудовою: він розійшовся б зі
-    // структурою на першій же зміні.
+    // ⛔ There is no second table list by construction: it would diverge from
+    // the structure at the first change.
     expect(calls.some((call) => call.url.endsWith('/tables'))).toBe(false);
   });
 
@@ -218,7 +218,7 @@ describe('Редактор зв’язків між таблицями', () => {
         },
       ],
 
-      // Стан версії каже СЕРВЕР; клієнт не виводить його зі `status` сам.
+      // The version state is told by the SERVER; the client does not derive it from `status` itself.
       false,
     );
     render(show());
@@ -230,10 +230,10 @@ describe('Редактор зв’язків між таблицями', () => {
   });
 
   it('на опублікованій версії БЕЗ зв’язків кнопки «новий зв’язок» теж немає', async () => {
-    // ⛔ Саме той випадок, заради якого відповідь — конверт. Версія без
-    // зв'язків найчастіша (механізм опційний), і поелементний `isEditable`
-    // тут не сказав би нічого: кнопка стояла б на замороженій версії, а
-    // сервер відмовив би `ECR-TMPL-0409`.
+    // ⛔ Exactly the case for which the response is an envelope. A version without
+    // relations is the most common (the mechanism is optional), and a per-element `isEditable`
+    // would say nothing here: the button would stand on a frozen version, and the
+    // server would refuse with `ECR-TMPL-0409`.
     network([], false);
     render(show());
 

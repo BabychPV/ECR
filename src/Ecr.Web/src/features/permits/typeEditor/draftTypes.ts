@@ -1,8 +1,8 @@
 import type { PermitTypeRule, PermitTypeTable } from '../api/types';
 
-/* Спільні типи й константи моделі (без залежностей від решти typeEditor, щоб модулі не ходили по колу). */
+/* Shared model types and constants (no dependencies on the rest of typeEditor, so that modules do not go in circles). */
 
-/** Робоча копія: усе, що замінює `PUT`. */
+/** Working copy: everything that `PUT` replaces. */
 export interface TypeDraft {
   readonly nameL10n: Readonly<Record<string, string>>;
   readonly category: string;
@@ -10,11 +10,11 @@ export interface TypeDraft {
   readonly tables: readonly PermitTypeTable[];
 }
 
-/** Типи стовпців, які приймає сервер. */
+/** Column types the server accepts. */
 export const ColumnDataTypes = ['String', 'Int', 'Decimal', 'Bool', 'Date', 'Lookup'] as const;
 export type ColumnDataType = (typeof ColumnDataTypes)[number];
 
-/** Область списку стовпця-посилання (значення — рядки контракту `PermitListScope`). */
+/** Scope of a reference column's list (values are the contract strings `PermitListScope`). */
 export const ListScopes = {
   shared: 'SharedRegistry',
   type: 'TypeOnly',
@@ -22,13 +22,13 @@ export const ListScopes = {
 } as const;
 export type ListScopeKey = keyof typeof ListScopes;
 
-/** Код стовпця посилання на дозвіл у таблицях — зарезервований сервером. */
+/** Code of the permit reference column in tables — reserved by the server. */
 export const ReservedColumnCode = 'PERMIT';
 
-/** Дзеркало `EcrCode.Pattern` сервера: літера, далі літери/цифри/підкреслення, до 64. */
+/** Mirror of the server's `EcrCode.Pattern`: a letter, then letters/digits/underscores, up to 64. */
 const CodePattern = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 
-/** Чи код допустимий для таблиці, стовпця, групи й перевірки. */
+/** Whether the code is valid for a table, column, group and check. */
 export function isValidCode(code: string | null | undefined): code is string {
   return typeof code === 'string' && CodePattern.test(code);
 }

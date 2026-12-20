@@ -24,7 +24,7 @@ internal static class UserAdministration
 
         var target = await users.FindByIdAsync(userId, ct).ConfigureAwait(false)
                      ?? throw new NotFoundException(
-                         ErrorCodes.SecurityPrincipalNotFound, $"Користувача {userId} не існує.",
+                         ErrorCodes.SecurityPrincipalNotFound, $"User {userId} does not exist.",
                          new Dictionary<string, object?>
                          {
                              ["messageKey"] = "err.ECR-SEC-0404.userNotFound",
@@ -41,7 +41,7 @@ internal static class UserAdministration
         if (target.Id == actorId)
         {
             throw new BusinessRuleException(
-                ErrorCodes.SecurityConflict, "Над власним обліковим записом ця дія заборонена.",
+                ErrorCodes.SecurityConflict, "This action is forbidden on your own account.",
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-SEC-0409.cannotTargetSelf" });
         }
     }
@@ -58,7 +58,7 @@ internal static class UserAdministration
         if (all > others && others == 0)
         {
             throw new BusinessRuleException(
-                ErrorCodes.SecurityConflict, $"«{target.UserName}» — останній активний адміністратор.",
+                ErrorCodes.SecurityConflict, $"'{target.UserName}' is the last active administrator.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-SEC-0409.lastAdministrator",
@@ -137,7 +137,7 @@ internal static class UserAdministration
         if (trimmed.Length == 0 || trimmed.Length > MaxReasonLength)
         {
             throw new BusinessRuleException(
-                ErrorCodes.UserInvalid, $"Потрібна причина до {MaxReasonLength} символів.",
+                ErrorCodes.UserInvalid, $"A reason of up to {MaxReasonLength} characters is required.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-USR-0422.lockReasonRequired",
@@ -180,7 +180,7 @@ public sealed class ResetUserPasswordHandler(
         if (target.Provider != AuthProvider.Local)
         {
             throw new BusinessRuleException(
-                ErrorCodes.UserInvalid, "Пароль доменного запису змінюється засобами домену.",
+                ErrorCodes.UserInvalid, "A domain account password is changed with domain tools.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-USR-0422.domainPasswordReset",

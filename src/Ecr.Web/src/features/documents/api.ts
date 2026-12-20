@@ -5,22 +5,22 @@ import { versionSortParam, versionsToParam, type VersionSort } from './documentV
 import { tableStatusKey } from './tableStatusKey';
 
 /**
- * Заповненість однієї таблиці документа (`BE-10`).
+ * Fill state of one document table (`BE-10`).
  *
- * ⚠ Тип береться зі ЗГЕНЕРОВАНОЇ схеми, а не пишеться руками. Саме рукописні
- * типи відповідей і дали `A7-34`/`A7-35`/`A7-36`: поле, назване інакше, ніж на
- * сервері, нічого не ламає — воно просто `undefined`, а компілятор обіцяв
- * число.
+ * ⚠ The type comes from the GENERATED schema, not hand-written. Hand-written
+ * response types are exactly what caused `A7-34`/`A7-35`/`A7-36`: a field named differently than on
+ * the server breaks nothing — it is simply `undefined`, while the compiler promised
+ * a number.
  */
 export type TableStatus = components['schemas']['TableStatusDto'];
 
 /**
- * Статус таблиць документа за період.
+ * Status of the document tables for a period.
  *
- * ⛔ Адреса записана ПОВНІСТЮ і поруч із викликом `apiFetch`, а не збирається
- * з помічника. Сторож `Кожна_дія_сервера_має_споживача_в_інтерфейсі` шукає в
- * коді клієнта саме літерали `/api/v1/…` разом із функцією поруч; винесений у
- * помічник префікс зробив би дію «недосяжною з інтерфейсу» для сторожа.
+ * ⛔ The address is written IN FULL next to the `apiFetch` call, not assembled
+ * from a helper. The guard `Кожна_дія_сервера_має_споживача_в_інтерфейсі` looks in the
+ * client code for exactly the `/api/v1/…` literals together with a function nearby; a prefix extracted into a
+ * helper would make the action "unreachable from the UI" for the guard.
  */
 function tableStatus(documentId: number, periodKey: number): Promise<TableStatus[]> {
   return apiFetch<TableStatus[]>(
@@ -29,12 +29,12 @@ function tableStatus(documentId: number, periodKey: number): Promise<TableStatus
 }
 
 /**
- * Заповненість таблиць документа.
+ * Fill state of the document tables.
  *
- * ⚠ Ключ запиту ОКРЕМИЙ від `['document-tables', …]`: структура документа
- * читається один раз на відкриття, а заповненість змінюється після кожного
- * запису комірок. Спільний ключ означав би або перечитування структури заради
- * лічильника, або лічильник із моменту відкриття сторінки.
+ * ⚠ The query key is SEPARATE from `['document-tables', …]`: the document structure
+ * is read once on open, while the fill state changes after every
+ * cell write. A shared key would mean either re-reading the structure for the
+ * counter, or a counter frozen at the moment the page was opened.
  */
 export function useTableStatus(
   documentId: number,
@@ -46,42 +46,42 @@ export function useTableStatus(
   });
 }
 
-/** Скільки таблиць заповнено повністю і скільки їх усього. */
+/** How many tables are completely filled and how many there are in total. */
 interface FillSummary {
-  /** Таблиці, у яких заповнені всі комірки, що їх має заповнити людина. */
+  /** Tables in which all cells that a person has to fill are filled. */
   filled: number;
 
-  /** Таблиць, у яких людині є що заповнити (`inputCells > 0`, `R-13`). */
+  /** Tables where there is something for a person to fill (`inputCells > 0`, `R-13`). */
   total: number;
 
   /**
-   * ✎ 12.11 (U3, живий прохід W15r: «0 of 49» на документі з даними в багатьох таблицях): таблиці з хоча б одним
-   * введеним значенням. «Повністю» вимагає КОЖНУ вхідну комірку, необовʼязкові теж, тож на живих даних воно майже
-   * завжди 0 — і без цього числа підпис читався як «нічого не введено».
+   * ✎ 12.11 (U3, live pass W15r: "0 of 49" on a document with data in many tables): tables with at least one
+   * entered value. "Completely" requires EVERY input cell, optional ones too, so on live data it is almost
+   * always 0 — and without this number the caption read as "nothing entered".
    */
   withData: number;
 
   /**
-   * Чи є хоч одне порушення рівня `Error`.
+   * Whether there is at least one violation of level `Error`.
    *
-   * ⛔ `null` — документ за цей період НЕ ПЕРЕВІРЯЛИ, і це не те саме, що
-   * «порушень немає». Зелений стан під неперевіреним документом — та сама
-   * неправда, що й `A7-28`: на нього спираються, подаючи звітність.
+   * ⛔ `null` — the document was NOT CHECKED for this period, which is not the same as
+   * "no violations". A green state under an unchecked document is the same
+   * untruth as `A7-28`: people rely on it when submitting reports.
    */
   hasErrors: boolean | null;
 }
 
 /**
- * Зводить перелік таблиць у «68 з 91».
+ * Reduces the table list to "68 of 91".
  *
- * ⛔ `R-13`. Таблиця БЕЗ жодної вхідної комірки (`inputCells === 0` — усе
- * формульне, закрите правилом періоду або динамічна без жодного рядка) доти
- * вважалася ЗАПОВНЕНОЮ — «заповнювати нічого, отже заповнено». На порожньому
- * документі це давало «Tables filled completely: 92 of 92»: число, на яке
- * спираються, вирішуючи, чи подавати звіт. Тепер така таблиця не входить НІ
- * в чисельник, НІ в знаменник: рахуються лише таблиці, де людині є що
- * заповнити, — і документ так само доходить до 100 %, коли заповнено все,
- * що можна заповнити.
+ * ⛔ `R-13`. A table WITHOUT any input cell (`inputCells === 0` — all
+ * formula-based, closed by a period rule, or dynamic with no rows) used to be
+ * considered FILLED — "nothing to fill, hence filled". On an empty
+ * document this gave "Tables filled completely: 92 of 92": a number
+ * relied on when deciding whether to submit the report. Now such a table is in NEITHER
+ * the numerator NOR the denominator: only tables where there is something for a person to
+ * fill are counted — and the document still reaches 100 % when everything
+ * that can be filled is filled.
  */
 export function summarize(tables: readonly TableStatus[]): FillSummary {
   const validated = tables.some((table) => table.errorCount !== null);
@@ -96,90 +96,90 @@ export function summarize(tables: readonly TableStatus[]): FillSummary {
 }
 
 /**
- * Видаляє документ-чернетку (право `Document.Delete`).
+ * Deletes a draft document (right `Document.Delete`).
  *
- * ⚠ Не чернетка (хоч один аркуш подано, погоджено, відхилено або вже був у
- * погодженні) — `409` `ECR-DOC-0409`, причина в `messageKey`; чужий — `404`.
+ * ⚠ Not a draft (at least one sheet submitted, approved, rejected, or already in
+ * approval) — `409` `ECR-DOC-0409`, the reason is in `messageKey`; someone else's — `404`.
  */
 export function deleteDocument(documentId: number, confirmLostData = false): Promise<void> {
-  // ✎ P-1129-ACCESS (R1): `confirmLostData` — людина бачила, чиї введені дані зникнуть (режим власника).
+  // ✎ P-1129-ACCESS (R1): `confirmLostData` — the person saw whose entered data will disappear (owner mode).
   return confirmLostData
     ? apiFetch<void>(`/api/v1/documents/${String(documentId)}?confirmLostData=true`, { method: 'DELETE' })
     : apiFetch<void>(`/api/v1/documents/${String(documentId)}`, { method: 'DELETE' });
 }
 
-/** Рядок переліку документів (`hasLateEdits` — `BE-09b`); тип — зі згенерованої схеми. */
+/** Document list row (`hasLateEdits` — `BE-09b`); type — from the generated schema. */
 export type DocumentSummary = components['schemas']['DocumentSummary'];
 
-/** Сторінка переліку документів. */
+/** A page of the document list. */
 export type DocumentListPage = components['schemas']['PagedResultOfDocumentSummary'];
 
 /**
- * Значення фільтра `state` — імена `DocumentStatus` на сервері плюс ✎ UAT-recalc-ux `PartlySubmitted`
- * (`02-contracts.md`, «Стан погодження документа») і ✎ B147 `NoApproval` (версія шаблону за період без подання й
- * затвердження); інше сервер відхиляє `422`.
+ * Values of the `state` filter — the `DocumentStatus` names on the server plus ✎ UAT-recalc-ux `PartlySubmitted`
+ * (`02-contracts.md`, "Document approval state") and ✎ B147 `NoApproval` (template version for a period without submission and
+ * approval); the server rejects anything else with `422`.
  */
 export type DocumentStateFilter = 'Draft' | 'PartlySubmitted' | 'Submitted' | 'Approved' | 'Rejected' | 'NoApproval';
 
-/** Параметри переліку документів (`BE-09b`). */
+/** Document list parameters (`BE-09b`). */
 interface DocumentListParams {
   periodKey: number | null;
   /**
-   * ✎ Period clarity (п. e): рік переліку, коли місяць не обрано («All months»): сервер віддає `periodStates` за
-   * 12 місяців і фільтрує `state` за роком. ⚠ Разом із `periodKey` не йде — місяць важить більше.
+   * ✎ Period clarity (item e): the list year when no month is chosen ("All months"): the server returns `periodStates` for
+   * 12 months and filters `state` by year. ⚠ It does not go together with `periodKey` — the month takes precedence.
    */
   year?: number | null;
   cursor?: string | null;
-  /** ⚠ Лише разом із `periodKey` або `year` (✎ Period clarity: стан за рік); без них сервер відповість `422`. */
+  /** ⚠ Only together with `periodKey` or `year` (✎ Period clarity: state by year); without them the server answers `422`. */
   state?: DocumentStateFilter | null;
-  /** Лише документи, де я автор або подавав аркуш. ⛔ Не разом з `ownerUserId` — сервер відповість `422`. */
+  /** Only documents where I am the author or submitted a sheet. ⛔ Not together with `ownerUserId` — the server answers `422`. */
   mine?: boolean;
-  /** ✎ D-450: лише документи цієї людини (власник = автор, `CreatedByUserId`); `null` — будь-чиї. */
+  /** ✎ D-450: only documents of this person (owner = author, `CreatedByUserId`); `null` — anyone's. */
   ownerUserId?: number | null;
   /**
-   * Лише документи з пізніми правками (`IsLateEdit`, `D-70`).
+   * Only documents with late edits (`IsLateEdit`, `D-70`).
    *
-   * ⚠ На відміну від `state`, діє БЕЗ `periodKey` — за будь-який період
-   * (`BE-09b`): не робити його залежним від обраного періоду.
+   * ⚠ Unlike `state`, it works WITHOUT `periodKey` — for any period
+   * (`BE-09b`): do not make it depend on the chosen period.
    */
   hasLateEdits?: boolean;
   /**
-   * ✎ 10.11 «Reopened months»: лише документи з діючим винятком «закритий місяць відкрито для документа»
-   * (`hasReopenedMonths=true`; за рік, місяць або будь-який). Іде в запит лише коли `true`.
+   * ✎ 10.11 "Reopened months": only documents with an active exception "closed month reopened for the document"
+   * (`hasReopenedMonths=true`; for a year, a month, or any). Goes into the request only when `true`.
    */
   hasReopenedMonths?: boolean;
   /**
-   * Лише документи зі застарілими результатами методологій (`resultsStale=true`).
+   * Only documents with stale methodology results (`resultsStale=true`).
    *
-   * ⛔ Лише разом із `periodKey` або (✎ g4) `year` — тоді застарілий хоч в одному періоді року; без обох сервер
-   * відповість `422` (`ECR-REQ-0422.resultsStaleNeedsPeriod`).
+   * ⛔ Only together with `periodKey` or (✎ g4) `year` — then stale in at least one period of the year; without both the server
+   * answers `422` (`ECR-REQ-0422.resultsStaleNeedsPeriod`).
    */
   resultsStale?: boolean;
-  /** Підрядок ключа чи назви документа (`UI-18`); порожній — без пошуку. */
+  /** Substring of the document key or name (`UI-18`); empty — no search. */
   q?: string;
-  /** Лише документи цього проєкту. */
+  /** Only documents of this project. */
   projectId?: number | null;
-  /** `'me'` - застарілість через правки поточного користувача; ⚠ лише разом із `resultsStale`. */
+  /** `'me'` - staleness caused by edits of the current user; ⚠ only together with `resultsStale`. */
   staleBy?: 'me';
-  /** Колонка «Version»: лише документи цих версій шаблону (за період; `templateVersions=1.0,2.3`); порожньо — без фільтра. */
+  /** "Version" column: only documents of these template versions (per period; `templateVersions=1.0,2.3`); empty — no filter. */
   templateVersions?: readonly string[];
-  /** Колонка «Version»: сортування за версією (`sort=templateVersion` / `sort=-templateVersion`); `null` — за Id. */
+  /** "Version" column: sort by version (`sort=templateVersion` / `sort=-templateVersion`); `null` — by Id. */
   versionSort?: VersionSort | null;
   /**
-   * ✎ B109: лише документи, чия версія шаблону, чинна в періоді / році, — шаблону з цим кодом (`templateCode=HSE400`);
-   * невідомий код — порожній перелік. Порожньо — без фільтра.
+   * ✎ B109: only documents whose template version in effect in the period / year belongs to the template with this code (`templateCode=HSE400`);
+   * unknown code — empty list. Empty — no filter.
    */
   templateCode?: string | null;
-  /** Розмір сторінки; без нього — 50 (стеля сервера — 500). */
+  /** Page size; without it — 50 (the server ceiling is 500). */
   limit?: number;
 }
 
 /**
- * Сторінка переліку документів із фільтрами.
+ * A page of the document list with filters.
  *
- * ⚠ Порожні параметри НЕ йдуть у запит: `state=` без значення сервер читає як
- * «без фільтра», але `mine=false` у адресі — лише шум у посиланні. Так само
- * `hasLateEdits` іде в запит лише коли `true`.
+ * ⚠ Empty parameters do NOT go into the request: `state=` without a value is read by the server as
+ * "no filter", but `mine=false` in the address is just noise in the link. Likewise
+ * `hasLateEdits` goes into the request only when `true`.
  */
 export function listDocuments(params: DocumentListParams): Promise<DocumentListPage> {
   const query = new URLSearchParams({ limit: String(params.limit ?? 50) });
@@ -187,7 +187,7 @@ export function listDocuments(params: DocumentListParams): Promise<DocumentListP
   else if (params.year) query.set('year', String(params.year));
   if (params.cursor) query.set('cursor', params.cursor);
   if (params.state) query.set('state', params.state);
-  // ✎ D-450: «мої» і конкретна людина — взаємовиключні (сервер: `422 ownerWithMine`); людина важить більше.
+  // ✎ D-450: "mine" and a specific person are mutually exclusive (server: `422 ownerWithMine`); the person takes precedence.
   if (params.ownerUserId) query.set('ownerUserId', String(params.ownerUserId));
   else if (params.mine) query.set('mine', 'true');
   if (params.hasLateEdits) query.set('hasLateEdits', 'true');
@@ -205,15 +205,15 @@ export function listDocuments(params: DocumentListParams): Promise<DocumentListP
   return apiFetch<DocumentListPage>(`/api/v1/documents?${query.toString()}`);
 }
 
-/** ✎ D-450: власник документів у виборі фільтра «Власник»; тип — зі згенерованої схеми. */
+/** ✎ D-450: owner of documents in the "Owner" filter choice; type — from the generated schema. */
 export type DocumentOwnerOption = components['schemas']['DocumentOwnerOption'];
 
 /**
- * ✎ D-450: власники документів, які я бачу (та сама межа видимості, що й перелік), — до 50 осіб; решту знаходить
- * `q` (підрядок імені).
+ * ✎ D-450: owners of documents I can see (the same visibility boundary as the list) — up to 50 people; the rest is found by
+ * `q` (name substring).
  *
- * ⚠ Адреса — через `URLSearchParams` у шаблоні з одним літералом, як у `listDocuments`: сторож споживачів бере весь
- * вміст між лапками.
+ * ⚠ The address goes through `URLSearchParams` in a template with a single literal, as in `listDocuments`: the consumer guard takes the whole
+ * content between the quotes.
  */
 export function listDocumentOwners(params: {
   readonly projectId: number | null;
@@ -230,17 +230,17 @@ export function listDocumentOwners(params: {
   );
 }
 
-/** Варіанти фільтра «Version»: усі версії видимих документів у природному порядку і кількість документів без версії. */
+/** Options of the "Version" filter: all versions of visible documents in natural order and the number of documents without a version. */
 export interface DocumentTemplateVersionOptions {
   readonly versions: readonly string[];
   readonly withoutVersionCount: number;
 }
 
 /**
- * Усі версії шаблону серед документів, які я бачу (та сама межа видимості, що й перелік), — варіанти фільтра «Version».
- * Версія — за `periodKey` (без нього — чинна версія проєкту), як у колонці.
+ * All template versions among documents I can see (the same visibility boundary as the list) — options of the "Version" filter.
+ * The version is by `periodKey` (without it — the project's current version), as in the column.
  *
- * ⚠ Адреса — через `URLSearchParams` у шаблоні з одним літералом, як у `listDocumentOwners`.
+ * ⚠ The address goes through `URLSearchParams` in a template with a single literal, as in `listDocumentOwners`.
  */
 export function listDocumentTemplateVersions(params: {
   readonly projectId: number | null;
@@ -253,7 +253,7 @@ export function listDocumentTemplateVersions(params: {
   return apiFetch<components['schemas']['DocumentTemplateVersionsResponse']>(
     `/api/v1/documents/template-versions?${query.toString()}`,
   ).then((response) => {
-    // Відповідь не за контрактом (немає рядкових версій) - це відмова: сторінка лишається на версіях завантаженого переліку.
+    // Response not per contract (no string versions) - this is a failure: the page stays on the versions of the loaded list.
     if (!Array.isArray(response.items) || response.items.some((item) => typeof item.version !== 'string')) {
       throw new Error('template-versions: unexpected response');
     }
@@ -263,40 +263,40 @@ export function listDocumentTemplateVersions(params: {
 }
 
 /*
- * ✎ Бюджет D-132: зведення переліку (`useDocumentListSummary`) — у `./listSummary`: його бере бейдж меню оболонки,
- * і статичний імпорт ЦЬОГО файлу клав увесь API документів у вхідний чанк кожного маршруту. Реекспорт — для наявних
- * імпортів.
+ * ✎ Budget D-132: the list summary (`useDocumentListSummary`) lives in `./listSummary`: it is used by the shell menu badge,
+ * and a static import of THIS file put the whole documents API into the entry chunk of every route. Re-export — for existing
+ * imports.
  */
 export { useDocumentListSummary, type DocumentListSummaryPolicy } from './listSummary';
 
-/** Право, під яким сервер приймає зміну бізнес-ключа документа (ФВ-3.9). */
+/** The right under which the server accepts a change of the document business key (FR-3.9). */
 export const ChangeDocumentKeyPermission = 'Document.ChangeKey';
 
 /**
- * Найдовший бізнес-ключ документа — дзеркало
- * `ChangeDocumentKeyHandler.MaxKeyLength` (колонка `doc.Document.BusinessKey`).
+ * The longest document business key — a mirror of
+ * `ChangeDocumentKeyHandler.MaxKeyLength` (column `doc.Document.BusinessKey`).
  */
 export const BusinessKeyMaxLength = 200;
 
-/** Параметри зміни бізнес-ключа документа. */
+/** Parameters of the document business key change. */
 interface ChangeDocumentKeyParams {
   readonly documentId: number;
-  /** Новий ключ. */
+  /** New key. */
   readonly businessKey: string;
-  /** Ключ, який людина БАЧИТЬ на екрані зараз; розбіжність із чинним — `409 rekeyStale`. */
+  /** The key the person SEES on screen right now; a mismatch with the current one — `409 rekeyStale`. */
   readonly expectedBusinessKey: string;
-  /** Причина; обов'язкова, лягає в аудит. */
+  /** Reason; required, goes into the audit. */
   readonly reason: string;
 }
 
 /**
- * Змінює бізнес-ключ документа (ФВ-3.9): право `Document.ChangeKey` + грант
- * Write на проєкт.
+ * Changes the document business key (FR-3.9): right `Document.ChangeKey` + a Write
+ * grant on the project.
  *
- * ⚠ Ключ зайнятий — `409` `err.ECR-DOC-0409.rekeyDuplicate`; поданий чи
- * погоджений аркуш — `409` `err.ECR-DOC-0409.rekeyLocked`; `expectedBusinessKey`
- * розійшовся з чинним (хтось уже змінив ключ) — `409` `err.ECR-DOC-0409.rekeyStale`;
- * причина порожня чи ключ поза 1–200 символів або збігається з чинним — `422`
+ * ⚠ Key taken — `409` `err.ECR-DOC-0409.rekeyDuplicate`; submitted or
+ * approved sheet — `409` `err.ECR-DOC-0409.rekeyLocked`; `expectedBusinessKey`
+ * differs from the current one (someone already changed the key) — `409` `err.ECR-DOC-0409.rekeyStale`;
+ * empty reason, or key outside 1–200 characters, or equal to the current one — `422`
  * `err.ECR-DOC-0422.rekeyReasonRequired`/`rekeyKeyInvalid`.
  */
 export function changeDocumentBusinessKey(params: ChangeDocumentKeyParams): Promise<void> {

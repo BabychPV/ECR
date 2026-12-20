@@ -9,23 +9,23 @@ import { loadCatalog } from '@/shared/i18n';
 import { TemplateVersionPage } from '@/pages/admin/TemplateVersionPage';
 
 /**
- * Конструктор версії шаблону (`UI-36`): дерево «Structure» + ОДНА таблиця в
- * робочій області (макет `docs/design/hybrid/screens-templates.js`, `ctor-*`).
+ * Version constructor of the template (`UI-36`): the "Structure" tree + ONE table in
+ * the workspace (mockup `docs/design/hybrid/screens-templates.js`, `ctor-*`).
  *
- * ⛔ Що тут тримається закритим. Версія чинного розміру — 92 таблиці, ~2986
- * колонок. До `LazyTableSlots` стос згорток монтував усі таблиці (~1 с довгих
- * задач на відкритті). Тепер монтується лише вибрана таблиця — перша перевірка
- * нижче тримає саме це, а не вигляд.
+ * ⛔ What is held closed here. A version of the current size - 92 tables, ~2986
+ * columns. Before `LazyTableSlots` a stack of accordions mounted all tables (~1 s of long
+ * tasks on open). Now only the selected table is mounted - the first check
+ * below holds exactly this, not the appearance.
  *
- * ⛔ Мутаційні докази (локально, не в коміті): `parseNode` без запасного вузла
- * (повертає `root` для зниклої таблиці) — червона «зниклий вузол»; фільтр дерева
- * без збігу за назвою таблиці — червона «пошук»; `onSelect` не пише `?node=` —
- * червона «вибір у дереві».
+ * ⛔ Mutation proofs (local, not in the commit): `parseNode` without a fallback node
+ * (returns `root` for a vanished table) - "vanished node" goes red; tree filter
+ * without matching by table name - "search" goes red; `onSelect` does not write `?node=` -
+ * "selection in the tree" goes red.
  */
 
 let editable = true;
 
-/** Поточна адреса — щоб перевіряти, що вибір вузла пишеться в `?node=`. */
+/** Current address - to check that node selection is written to `?node=`. */
 let location = '';
 function LocationProbe(): JSX.Element | null {
   const current = useLocation();
@@ -151,7 +151,7 @@ function renderPage(entry = '/admin/templates/1/versions/1'): void {
   );
 }
 
-/** Вміст таблиці змонтовано — видно її колонку. */
+/** The table content is mounted - its column is visible. */
 function columnShown(id: number): boolean {
   return screen.queryByText(`(COL${String(id)})`) !== null;
 }
@@ -196,7 +196,7 @@ describe('TemplateVersionPage: дерево конструктора й одна
 
     await waitFor(() => expect(columnShown(20)).toBe(true));
     expect(treeItem(/Water/).getAttribute('aria-expanded')).toBe('true');
-    // Прапорець прихованого аркуша — із самої структури версії.
+    // Hidden sheet flag - from the version structure itself.
     expect(within(treeItem(/Water/)).getByText('⟦version.hidden⟧')).toBeDefined();
   });
 
@@ -215,7 +215,7 @@ describe('TemplateVersionPage: дерево конструктора й одна
 
     const sheet = await screen.findByTestId('ctor-sheet');
     expect(sheet.getAttribute('data-sheet-code')).toBe('SHEET');
-    // Огляд аркуша — таблиці в порядку оператора з номерами «аркуш.таблиця».
+    // Sheet overview - tables in operator order with numbers "sheet.table".
     expect(within(sheet).getByText('1.4')).toBeDefined();
   });
 

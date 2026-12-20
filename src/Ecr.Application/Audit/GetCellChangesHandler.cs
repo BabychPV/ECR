@@ -576,7 +576,7 @@ public sealed class GetCellChangesHandler(
     {
         var userId = currentUser.UserId
                      ?? throw new AccessDeniedException(
-                         "ECR-AUTH-0401", "Потрібна автентифікація.",
+                         "ECR-AUTH-0401", "Authentication required.",
                          new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.signInRequired" });
 
         var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
@@ -594,7 +594,7 @@ public sealed class GetCellChangesHandler(
             var required = single ? CellHistoryPermission : Permission;
 
             throw new AccessDeniedException(
-                "ECR-AUTH-0403", $"Потрібне право {required}.",
+                "ECR-AUTH-0403", $"Permission {required} required.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-AUTH-0403.permission",
@@ -624,7 +624,7 @@ public sealed class GetCellChangesHandler(
         if (to <= from)
         {
             throw new BusinessRuleException(
-                ErrorCodes.RequestInvalid, "Кінець вікна аудиту має бути пізнішим за початок.",
+                ErrorCodes.RequestInvalid, "The audit window end must be later than its start.",
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-REQ-0422.auditWindowOrder" });
         }
 
@@ -645,7 +645,7 @@ public sealed class GetCellChangesHandler(
         if (page is { IsValid: false })
         {
             throw new BusinessRuleException(
-                ErrorCodes.RequestInvalid, $"Розмір сторінки поза межами 1..{CursorRequest.MaxLimit}.",
+                ErrorCodes.RequestInvalid, $"Page size is outside 1..{CursorRequest.MaxLimit}.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-REQ-0422.pageSizeOutOfRange",
@@ -676,7 +676,7 @@ public sealed class GetCellChangesHandler(
             if (!read.IsAllowed)
             {
                 throw new AccessDeniedException(
-                    "ECR-AUTH-0403", $"Немає доступу до документа {id}: {read.Reason}.",
+                    "ECR-AUTH-0403", $"No access to document {id}: {read.Reason}.",
                     new Dictionary<string, object?>
                     {
                         ["messageKey"] = "err.ECR-AUTH-0403.noDocumentAccess",
@@ -697,7 +697,7 @@ public sealed class GetCellChangesHandler(
                 && !PermissionCheck.IsGrantedIn(profile, CellHistoryPermission, projectId))
             {
                 throw new AccessDeniedException(
-                    "ECR-AUTH-0403", $"Потрібне право {CellHistoryPermission}.",
+                    "ECR-AUTH-0403", $"Permission {CellHistoryPermission} required.",
                     new Dictionary<string, object?>
                     {
                         ["messageKey"] = "err.ECR-AUTH-0403.permission",

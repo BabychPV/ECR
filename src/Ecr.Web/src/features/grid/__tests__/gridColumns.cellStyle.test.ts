@@ -5,10 +5,10 @@ import { cellKey } from '../permissions';
 import { NoLocalFlags, type LocalCellFlags } from '../cellState';
 
 /**
- * Директива `docs/build/directive-registry-lookup-and-cell-style.md`,
- * Частина B, PR B2: "готово коли" — колонка зі стилем `IsBold=true` показує
- * жирний текст у сітці; та сама комірка, позначена як `dirty`, і далі
- * показує індикатор `dirty` ОДНОЧАСНО з жирним шрифтом.
+ * Directive `docs/build/directive-registry-lookup-and-cell-style.md`,
+ * Part B, PR B2: "done when" — a column with style `IsBold=true` shows
+ * bold text in the grid; the same cell marked as `dirty` still
+ * shows the `dirty` indicator SIMULTANEOUSLY with the bold font.
  */
 
 function column(overrides: Partial<ColumnDto> = {}): ColumnDto {
@@ -81,12 +81,12 @@ describe('gridColumns — стиль колонки в живій сітці (д
 
     expect(props.style).toEqual({ fontWeight: 'bold' });
 
-    // ⚠ Клас БАЗОВИЙ (`ecr-cell`), не порожній рядок: стиль сам по собі не
-    // рахується "станом" (`cellStateOf` тут повернув би `null` — жодна
-    // комірка не dirty/readOnly/calculated/orphaned/rounded).
+    // ⚠ The class is BASE (`ecr-cell`), not an empty string: a style by itself is not
+    // counted as a "state" (`cellStateOf` would return `null` here — no
+    // cell is dirty/readOnly/calculated/orphaned/rounded).
     //
-    // ✒ `U-05`: поруч стоїть `ecr-cell-numeric` — колонка `Decimal`
-    // вирівнюється праворуч. Фону він не задає й зі станами не змагається.
+    // ✒ `U-05`: next to it stands `ecr-cell-numeric` — a `Decimal` column
+    // is right-aligned. It sets no background and does not compete with states.
     expect(props.class).toBe('ecr-cell ecr-cell-numeric');
   });
 
@@ -97,20 +97,20 @@ describe('gridColumns — стиль колонки в живій сітці (д
     const columns = gridColumns(withStyle, false, dirtyFlags, {}, noRequiredInput);
     const props = cellPropsOf(columns, 'R1');
 
-    // ⛔ Мутаційний доказ директиви: "одне не повинно ховати інше". RED було
-    // б або відсутній `style` (стиль зник, щойно з'явився стан), або клас
-    // без `dirty` (стан зник, щойно з'явився стиль) — до фіксу B2 `style`
-    // не рахувався взагалі, і саме перша половина була б RED.
+    // ⛔ Mutation proof of the directive: "one must not hide the other". RED would be
+    // either a missing `style` (the style disappeared as soon as a state appeared) or a class
+    // without `dirty` (the state disappeared as soon as a style appeared) — before fix B2 `style`
+    // was not counted at all, and the first half would have been RED.
     expect(props.style).toEqual({ fontWeight: 'bold' });
     expect(props.class).toContain('dirty');
     expect(props['data-cell-state']).toBe('dirty');
   });
 
   /**
-   * ⛔ `X-10`: колір і заливка автора — класами й змінними, які читає
-   * `cellEditors.css`; заливку CSS кладе лише на комірку БЕЗ `data-cell-state`.
-   * Тут доводиться, що комірка несе і клас, і змінні — і що стан їх не знімає
-   * (його пріоритет тримає CSS, а не зникнення класу).
+   * ⛔ `X-10`: the author's color and fill — via classes and variables read by
+   * `cellEditors.css`; CSS applies the fill only to a cell WITHOUT `data-cell-state`.
+   * Here it is proven that the cell carries both the class and the variables — and that a state does not remove them
+   * (its priority is held by CSS, not by the class disappearing).
    */
   it('X-10: колір і заливка — класи ecr-cell-styled/ecr-cell-filled і змінні, поряд зі станом', () => {
     const coloured = { ...boldStyle(), foregroundArgb: (0xff1a1a1a | 0) as number, backgroundArgb: (0xffffff00 | 0) as number };

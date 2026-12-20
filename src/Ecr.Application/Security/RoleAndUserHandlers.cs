@@ -103,14 +103,14 @@ public sealed class ListRolesHandler(IUserStore users, IAccessDecisionService ac
     {
         var userId = currentUser.UserId
                      ?? throw new AccessDeniedException(
-                         "ECR-AUTH-0401", "Потрібна автентифікація.",
+                         "ECR-AUTH-0401", "Authentication required.",
                          new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.signInRequired" });
 
         var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
         if (!PermissionCheck.IsGranted(profile, Permission))
         {
             throw new AccessDeniedException(
-                "ECR-AUTH-0403", $"Потрібне право {Permission}.",
+                "ECR-AUTH-0403", $"Permission {Permission} required.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-AUTH-0403.permission",
@@ -147,14 +147,14 @@ public sealed class CreateRoleHandler(
 
         var userId = currentUser.UserId
                      ?? throw new AccessDeniedException(
-                         "ECR-AUTH-0401", "Потрібна автентифікація.",
+                         "ECR-AUTH-0401", "Authentication required.",
                          new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.signInRequired" });
 
         var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
         if (!PermissionCheck.IsGranted(profile, ListRolesHandler.Permission))
         {
             throw new AccessDeniedException(
-                "ECR-AUTH-0403", $"Потрібне право {ListRolesHandler.Permission}.",
+                "ECR-AUTH-0403", $"Permission {ListRolesHandler.Permission} required.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-AUTH-0403.permission",
@@ -198,7 +198,7 @@ public sealed class CreateRoleHandler(
         if (unknown.Count > 0)
         {
             throw new NotFoundException(
-                "ECR-SEC-0404", $"Прав не існує в каталозі: {string.Join(", ", unknown)}.",
+                "ECR-SEC-0404", $"Permissions not in the catalog: {string.Join(", ", unknown)}.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-SEC-0404.permissionsUnknown",
@@ -297,14 +297,14 @@ public sealed class ReplaceUserRolesHandler(
 
         var actorId = currentUser.UserId
                       ?? throw new AccessDeniedException(
-                          "ECR-AUTH-0401", "Потрібна автентифікація.",
+                          "ECR-AUTH-0401", "Authentication required.",
                           new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.signInRequired" });
 
         var profile = await access.BuildProfileAsync(actorId, ct).ConfigureAwait(false);
         if (!PermissionCheck.IsGranted(profile, Permission))
         {
             throw new AccessDeniedException(
-                "ECR-AUTH-0403", $"Потрібне право {Permission}.",
+                "ECR-AUTH-0403", $"Permission {Permission} required.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-AUTH-0403.permission",
@@ -532,7 +532,7 @@ public sealed class ListUserRolesHandler(
         {
             throw new NotFoundException(
                 Domain.Errors.ErrorCodes.SecurityPrincipalNotFound,
-                $"Користувача {userId} не існує.",
+                $"User {userId} does not exist.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-SEC-0404.userNotFound",
@@ -562,7 +562,7 @@ public sealed class ListUserRolesHandler(
         {
             throw new NotFoundException(
                 Domain.Errors.ErrorCodes.SecurityPrincipalNotFound,
-                $"Користувача {userId} не існує.",
+                $"User {userId} does not exist.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-SEC-0404.userNotFound",
@@ -632,14 +632,14 @@ public sealed class SetUserEmailHandler(
     {
         var actorId = currentUser.UserId
                       ?? throw new AccessDeniedException(
-                          "ECR-AUTH-0401", "Потрібна автентифікація.",
+                          "ECR-AUTH-0401", "Authentication required.",
                           new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.signInRequired" });
 
         var profile = await access.BuildProfileAsync(actorId, ct).ConfigureAwait(false);
         if (!PermissionCheck.IsGranted(profile, Permission))
         {
             throw new AccessDeniedException(
-                "ECR-AUTH-0403", $"Потрібне право {Permission}.",
+                "ECR-AUTH-0403", $"Permission {Permission} required.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-AUTH-0403.permission",
@@ -651,7 +651,7 @@ public sealed class SetUserEmailHandler(
 
         var user = await users.FindByIdAsync(userId, ct).ConfigureAwait(false)
                    ?? throw new NotFoundException(
-                       "ECR-SEC-0404", $"Користувача {userId} не знайдено.",
+                       "ECR-SEC-0404", $"User {userId} not found.",
                        new Dictionary<string, object?>
                        {
                            ["messageKey"] = "err.ECR-SEC-0404.userNotFound",
@@ -728,7 +728,7 @@ public sealed class ListUsersHandler(IUserStore users, IAccessDecisionService ac
         {
             throw new BusinessRuleException(
                 ErrorCodes.RequestInvalid,
-                $"Розмір сторінки поза межами 1..{CursorRequest.MaxLimit}.",
+                $"Page size is outside 1..{CursorRequest.MaxLimit}.",
                 new Dictionary<string, object?>(StringComparer.Ordinal)
                 {
                     ["messageKey"] = "err.ECR-REQ-0422.pageSizeOutOfRange",
@@ -738,14 +738,14 @@ public sealed class ListUsersHandler(IUserStore users, IAccessDecisionService ac
 
         var userId = currentUser.UserId
                      ?? throw new AccessDeniedException(
-                         "ECR-AUTH-0401", "Потрібна автентифікація.",
+                         "ECR-AUTH-0401", "Authentication required.",
                          new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.signInRequired" });
 
         var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
         if (!PermissionCheck.IsGranted(profile, Permission))
         {
             throw new AccessDeniedException(
-                "ECR-AUTH-0403", $"Потрібне право {Permission}.",
+                "ECR-AUTH-0403", $"Permission {Permission} required.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-AUTH-0403.permission",
@@ -812,14 +812,14 @@ public sealed class CreateUserHandler(
 
         var actorId = currentUser.UserId
                       ?? throw new AccessDeniedException(
-                          "ECR-AUTH-0401", "Потрібна автентифікація.",
+                          "ECR-AUTH-0401", "Authentication required.",
                           new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.signInRequired" });
 
         var profile = await access.BuildProfileAsync(actorId, ct).ConfigureAwait(false);
         if (!PermissionCheck.IsGranted(profile, ListUsersHandler.Permission))
         {
             throw new AccessDeniedException(
-                "ECR-AUTH-0403", $"Потрібне право {ListUsersHandler.Permission}.",
+                "ECR-AUTH-0403", $"Permission {ListUsersHandler.Permission} required.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-AUTH-0403.permission",
@@ -840,12 +840,12 @@ public sealed class CreateUserHandler(
             // створення користувача не має сітки, і відмова доїжджала в
             // обробник, у якого для неї немає ні місця, ні тексту.
             throw new BusinessRuleException(
-                ErrorCodes.UserDuplicate, $"Користувач з іменем «{userName}» уже існує.",
-                // ⛔ Q-30x: без цього словника подробиця доїжджала клієнту
-                // сирим українським реченням незалежно від мови інтерфейсу —
-                // той самий клас дефекту, що ECR-AUTH-0403 до Q-300, тепер
-                // через узагальнений шлях (ExceptionHandlingMiddleware,
-                // messageKey), а не точковий арм на цей один код.
+                ErrorCodes.UserDuplicate, $"A user named '{userName}' already exists.",
+                // ⛔ Q-30x: without this dictionary the detail reached the client
+                // as a raw Ukrainian sentence regardless of the UI language -
+                // the same defect class as ECR-AUTH-0403 before Q-300, now
+                // via the generalized path (ExceptionHandlingMiddleware,
+                // messageKey), not a point arm for this one code.
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-USR-0409.userNameTaken", ["userName"] = userName });
         }
 
@@ -914,7 +914,7 @@ public sealed class CreateUserHandler(
             if (string.IsNullOrWhiteSpace(initialPassword))
             {
                 throw new BusinessRuleException(
-                    ErrorCodes.UserInvalid, "Для локального запису потрібен разовий пароль.",
+                    ErrorCodes.UserInvalid, "A local account needs a one-time password.",
                     new Dictionary<string, object?> { ["messageKey"] = "err.ECR-USR-0422.initialPasswordRequired" });
             }
 
@@ -1004,14 +1004,14 @@ public sealed class SetReceivesAlertsHandler(
     {
         var actorId = currentUser.UserId
             ?? throw new AccessDeniedException(
-                "ECR-AUTH-0401", "Потрібна автентифікація.",
+                "ECR-AUTH-0401", "Authentication required.",
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.signInRequired" });
 
         var profile = await access.BuildProfileAsync(actorId, ct).ConfigureAwait(false);
         if (!PermissionCheck.IsGranted(profile, Permission))
         {
             throw new AccessDeniedException(
-                "ECR-AUTH-0403", $"Потрібне право {Permission}.",
+                "ECR-AUTH-0403", $"Permission {Permission} required.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-AUTH-0403.permission",
@@ -1021,7 +1021,7 @@ public sealed class SetReceivesAlertsHandler(
 
         var user = await users.FindByIdAsync(userId, ct).ConfigureAwait(false)
             ?? throw new NotFoundException(
-                ErrorCodes.SecurityPrincipalNotFound, $"Користувача {userId} не існує.",
+                ErrorCodes.SecurityPrincipalNotFound, $"User {userId} does not exist.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-SEC-0404.userNotFound",

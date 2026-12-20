@@ -1,16 +1,16 @@
 import { useCallback, useEffect } from 'react';
 
 /**
- * ✎ DOCUX L7: «Details / Review» повідомлення відкриває вкладку повідомлень інспектора (✎ D-584: «Messages», колишня
- * Status); «Show issues» (Cannot submit) — вкладку Issues.
+ * ✎ DOCUX L7: "Details / Review" of a message opens the inspector messages tab (✎ D-584: "Messages", formerly
+ * Status); "Show issues" (Cannot submit) — the Issues tab.
  *
- * ⚠ Без маршрутизатора: повідомлення публікують і сітки (лінивий чанк, у тестах — без `Router`), а адресу
- * (`?panel=…`) ставить сам інспектор, підписаний тут (`useStatusRequests`).
+ * ⚠ Without a router: messages are also published by grids (lazy chunk, in tests — without `Router`), and the address
+ * (`?panel=…`) is set by the inspector itself, subscribed here (`useStatusRequests`).
  */
 export type InspectorRequest = 'status' | 'issues';
 
 const listeners = new Set<(tab: InspectorRequest) => void>();
-/** Запит прийшов, поки інспектора (лінивий чанк) ще немає, — він виконає його, щойно змонтується. */
+/** A request came while the inspector (lazy chunk) is not there yet — it will perform it as soon as it mounts. */
 let pending: InspectorRequest | null = null;
 
 function request(tab: InspectorRequest): void {
@@ -25,17 +25,17 @@ export function requestStatusTab(): void {
   request('status');
 }
 
-/** ✎ D-584: відкрити Issues (перелік того, що треба виправити). */
+/** ✎ D-584: open Issues (the list of what must be fixed). */
 export function requestIssuesTab(): void {
   request('issues');
 }
 
-/** Дія «відкрити повідомлення» для кнопок повідомлень. */
+/** The "open messages" action for message buttons. */
 export function useOpenStatus(): () => void {
   return useCallback(() => requestStatusTab(), []);
 }
 
-/** Інспектор: відкрити запитану вкладку. */
+/** Inspector: open the requested tab. */
 export function useStatusRequests(open: (tab: InspectorRequest) => void): void {
   useEffect(() => {
     listeners.add(open);

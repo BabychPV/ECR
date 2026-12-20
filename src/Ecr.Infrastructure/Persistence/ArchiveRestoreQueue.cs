@@ -4,18 +4,18 @@ using Microsoft.EntityFrameworkCore;
 namespace Ecr.Infrastructure.Persistence;
 
 /// <summary>
-/// ✎ project-window (етап 7, порція 2, P8a): черга повернень року з архіву над <c>itg.ArchiveTransferRequest</c> (таблиця поза
-/// моделлю EF, <c>08-system-tables.sql</c>).
+/// ✎ project-window (stage 7, portion 2, P8a): the queue of year restores from the archive over <c>itg.ArchiveTransferRequest</c> (a table outside the
+/// EF model, <c>08-system-tables.sql</c>).
 /// </summary>
 /// <remarks>
-/// ⚠ Сирий SQL іде через <c>EcrDbContext.Database</c>: у транзакції викликача, власного коміту немає. Прав окремо не треба —
-/// звичайна таблиця (<c>db_datareader</c>/<c>db_datawriter</c> служби). <c>arc.*</c> не чіпається.
+/// ⚠ Raw SQL goes through <c>EcrDbContext.Database</c>: in the caller's transaction, there is no commit of its own. No separate permissions needed —
+/// an ordinary table (<c>db_datareader</c>/<c>db_datawriter</c> of the service). <c>arc.*</c> is not touched.
 /// </remarks>
 public sealed class ArchiveRestoreQueue(EcrDbContext db) : IArchiveRestoreQueue
 {
     private const string Restore = "Restore";
 
-    /// <summary>Межа читання черги за ніч (правило 6): запитів повернення — одиниці.</summary>
+    /// <summary>The queue read bound per night (rule 6): restore requests are a handful.</summary>
     private const int MaxPending = 500;
 
     /// <inheritdoc />
@@ -28,7 +28,7 @@ public sealed class ArchiveRestoreQueue(EcrDbContext db) : IArchiveRestoreQueue
                    FROM itg.ArchiveTransferRequest WITH (UPDLOCK, HOLDLOCK)
                   WHERE ProjectId = {projectId} AND Direction = {Restore} AND Status = {ArchiveRestoreStatus.Pending}
                  """)
-            // ⚠ P8b: без OrderBy EF попереджає RowLimitingOperationWithoutOrderBy (у тестах — виняток, EfWarningGuard).
+            // ⚠ P8b: without OrderBy EF warns RowLimitingOperationWithoutOrderBy (in tests — an exception, EfWarningGuard).
             .OrderBy(r => r.Id)
             .Take(1)
             .ToListAsync(ct).ConfigureAwait(false);
@@ -57,7 +57,7 @@ public sealed class ArchiveRestoreQueue(EcrDbContext db) : IArchiveRestoreQueue
     public async Task<long> EnqueueAsync(ArchiveRestoreRequest request, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
-        // ⚠ INSERT … OUTPUT не компонується (Take обгорнув би його в підзапит) — читається потоком, рівно один рядок.
+        // ⚠ INSERT … OUTPUT is not composable (Take would wrap it in a subquery) — read as a stream, exactly one row.
         var ids = db.Database
             .SqlQuery<long>(
                 $"""
@@ -105,7 +105,7 @@ public sealed class ArchiveRestoreQueue(EcrDbContext db) : IArchiveRestoreQueue
         return changed == 1;
     }
 
-    /// <summary>Рядок таблиці (для <c>SqlQuery</c>).</summary>
+    /// <summary>Table row (for <c>SqlQuery</c>).</summary>
     private sealed class Row
     {
         public long Id { get; set; }
@@ -124,8 +124,8 @@ public sealed class ArchiveRestoreQueue(EcrDbContext db) : IArchiveRestoreQueue
 
         public int Attempts { get; set; }
 
-        /// <summary>Запит; <paramref name="createdAtUtc"/> — <see cref="CreatedAt"/> з <c>Kind = Utc</c> (ставить викликач, L3-01).</summary>
-        /// <param name="createdAtUtc">Момент створення, UTC.</param>
+        /// <summary>A request; <paramref name="createdAtUtc"/> — <see cref="CreatedAt"/> with <c>Kind = Utc</c> (set by the caller, L3-01).</summary>
+        /// <param name="createdAtUtc">Creation moment, UTC.</param>
         public ArchiveRestoreRequest ToRequest(DateTime createdAtUtc)
             => new(Id, Year, ProjectId, RequestedBy, Reason, WindowOffsetDays, createdAtUtc, Attempts);
     }

@@ -182,7 +182,7 @@ public sealed class ImportRegistryEntriesHandler(
         var userId = currentUser.UserId
             ?? throw new AccessDeniedException(
                 "ECR-AUTH-0401",
-                "Анонімний запит не змінює довідники.",
+                "An anonymous request does not change registries.",
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.anonymousWrite" });
 
         RequireSize(sizeBytes, maxBytes);
@@ -190,7 +190,7 @@ public sealed class ImportRegistryEntriesHandler(
         var definition = await registries.FindDefinitionAsync(registryCode, ct).ConfigureAwait(false)
             ?? throw new NotFoundException(
                 "ECR-REG-0404",
-                $"Довідника «{registryCode}» не існує.",
+                $"Registry '{registryCode}' does not exist.",
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-REG-0404.registry", ["registryCode"] = registryCode });
 
         // ⛔ D-211: і прев'ю (dryRun), і застосування — прев'ю, яке «проходить», обіцяло б запис,
@@ -205,7 +205,7 @@ public sealed class ImportRegistryEntriesHandler(
         // тихо псував кирилицю; тепер він лише позначає це, а відмову (після перевірки права) дає тут.
         if (contentNotUtf8)
         {
-            throw Invalid(NotUtf8Key, "Файл не в кодуванні UTF-8.", registryCode);
+            throw Invalid(NotUtf8Key, "The file is not UTF-8 encoded.", registryCode);
         }
 
         IReadOnlyList<IReadOnlyList<string>> records;
@@ -215,7 +215,7 @@ public sealed class ImportRegistryEntriesHandler(
         }
         catch (FormatException)
         {
-            throw Invalid(UnterminatedQuoteKey, "У файлі CSV є незакрита лапка.", registryCode);
+            throw Invalid(UnterminatedQuoteKey, "The CSV file has an unclosed quote.", registryCode);
         }
 
         var header = records.Count > 0 ? records[0] : [];
@@ -229,7 +229,7 @@ public sealed class ImportRegistryEntriesHandler(
         {
             throw Invalid(
                 "err.ECR-REG-0422.entriesCsvHeaderCode",
-                $"Заголовок CSV не має колонки code (довідник «{registryCode}»).",
+                $"The CSV header has no code column (registry '{registryCode}').",
                 registryCode);
         }
 
@@ -262,8 +262,8 @@ public sealed class ImportRegistryEntriesHandler(
                 throw new BusinessRuleException(
                     "ECR-REG-0422",
                     fieldsByCode.Count == 0
-                        ? $"Довідник «{registryCode}» ще не має полів: колонку «{name}» імпортувати нікуди."
-                        : $"Довідник «{registryCode}» не має поля «{name}»: колонка невідома.",
+                        ? $"Registry '{registryCode}' has no fields yet: column '{name}' has nowhere to import."
+                        : $"Registry '{registryCode}' has no field '{name}': unknown column.",
                     new Dictionary<string, object?>
                     {
                         ["messageKey"] = fieldsByCode.Count == 0
@@ -1080,7 +1080,7 @@ public sealed class ImportRegistryEntriesHandler(
         {
             throw new BusinessRuleException(
                 ErrorCodes.RequestInvalid,
-                $"Файл {length} байт, стеля {maxBytes}.",
+                $"File is {length} bytes, the limit is {maxBytes}.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-REQ-0422.registryEntriesCsvTooLarge",

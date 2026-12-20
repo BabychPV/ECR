@@ -5,8 +5,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { HealthPage } from '@/pages/admin/HealthPage';
 
 /**
- * PSS-L6b: примітка «рядки поза підготовленими річними партиціями» на картці БД.
- * Це довідка (info), а не збій: статус перевірки лишається Healthy, а поля `edge*` не стають рядками переліку.
+ * PSS-L6b: the note "rows outside the prepared yearly partitions" on the DB card.
+ * This is a hint (info), not a failure: the check status stays Healthy, and the `edge*` fields do not become list rows.
  */
 function show(extra: Record<string, unknown>): void {
   const report = {

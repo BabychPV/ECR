@@ -7,8 +7,8 @@ import {
 } from '../expressions/sourceArguments';
 
 /**
- * Підказки редактора скрипта — чиста функція без Monaco (план MS, розд. 6).
- * Обгортка-провайдер у `ScriptEditor.tsx` лише перекладає результат.
+ * Script editor completion: a pure function without Monaco (MS plan, sect. 6).
+ * The provider wrapper in `ScriptEditor.tsx` only translates the result.
  */
 
 export type ScriptCompletionKind =
@@ -25,7 +25,7 @@ export interface ScriptCompletionItem {
   readonly label: string;
   readonly kind: ScriptCompletionKind;
   readonly insertText: string;
-  /** `insertText` — синтаксис сніпетів Monaco (`${1:x}`). */
+  /** `insertText` uses Monaco snippet syntax (`${1:x}`). */
   readonly isSnippet: boolean;
   readonly detail?: string;
   readonly documentation?: string;
@@ -42,7 +42,7 @@ export interface ScriptInputColumn {
 export interface ScriptInputTable {
   readonly tableCode: string;
   readonly columns: readonly ScriptInputColumn[];
-  /** Псевдоніми місячних входів таблиці (`cfg.MonthInputAlias`): `row.Alias[m]` (план 13.2). */
+  /** Aliases of a table's monthly inputs (`cfg.MonthInputAlias`): `row.Alias[m]` (plan 13.2). */
   readonly monthAliases?: readonly string[];
 }
 
@@ -52,26 +52,26 @@ export interface ScriptFunctionInfo {
 }
 
 export interface ScriptCompletionContext {
-  /** Увесь текст скрипта. */
+  /** The whole script text. */
   readonly text: string;
-  /** Зміщення курсора в тексті. */
+  /** Cursor offset in the text. */
   readonly offset: number;
   readonly outline: ScriptOutlineDto | null;
-  /** Колонки таблиць версії шаблону (наявний API структури). */
+  /** Columns of the template version's tables (existing structure API). */
   readonly tables: readonly ScriptInputTable[];
-  /** Вбудовані функції діалекту методологій. */
+  /** Built-in functions of the methodology dialect. */
   readonly functions: readonly ScriptFunctionInfo[];
   readonly headerFields: readonly string[];
-  /** ✎ hse400-direct-ref P1 (AC-5): шаблони-джерела `DOCVALUE` (шаблон → таблиця → рядок); `undefined` — немає. */
+  /** ✎ hse400-direct-ref P1 (AC-5): `DOCVALUE` source templates (template → table → row); `undefined` means none. */
   readonly sourceTemplates?: readonly SourceTemplateOption[] | undefined;
 }
 
-/** Члени `period.` (3.5). */
+/** Members of `period.` (3.5). */
 export const PeriodMembers: readonly string[] = [
   'Days', 'Hours', 'Seconds', 'Start', 'End', 'Year', 'Month', 'EndKey',
 ];
 
-/** Символи, після яких Monaco відкриває підказки. */
+/** Characters after which Monaco opens completion. */
 export const ScriptTriggerCharacters: readonly string[] = ['.', '[', '"'];
 
 const MonthSuffix = /_M(?:0[1-9]|1[0-2])$/;
@@ -142,7 +142,7 @@ const KeywordBodies: Readonly<Record<string, string>> = {
   entry: 'entry("${1:REGISTRY}", "${2:CODE}")',
 };
 
-/** Чи курсор усередині рядка або коментаря. */
+/** Whether the cursor is inside a string or comment. */
 export function isInsideStringOrComment(text: string, offset: number): boolean {
   let i = 0;
   const end = Math.min(offset, text.length);
@@ -173,7 +173,7 @@ export function isInsideStringOrComment(text: string, offset: number): boolean {
   return false;
 }
 
-/** `Qualifier.partial` перед курсором; `qualifier` порожній, якщо ланцюжок `a.b.c`. */
+/** `Qualifier.partial` before the cursor; `qualifier` is empty if the chain is `a.b.c`. */
 export function qualifierAt(
   text: string,
   offset: number,
@@ -186,7 +186,7 @@ export function qualifierAt(
   return { qualifier: match[1] ?? '', partial: match[2] ?? '' };
 }
 
-/** Псевдоніми `table Alias = [Tpl.]Code;` → код таблиці. */
+/** Aliases `table Alias = [Tpl.]Code;` → table code. */
 export function declaredAliases(
   text: string,
   outline: ScriptOutlineDto | null,
@@ -223,7 +223,7 @@ function columnItems(table: ScriptInputTable): ScriptCompletionItem[] {
       ...(header === '' ? {} : { documentation: header }),
     });
   }
-  // Псевдонім місячного входу розв'язується першим (13.2): `row.Alias[m]` без колонки з таким кодом.
+  // A monthly input alias is resolved first (13.2): `row.Alias[m]` without a column with that code.
   for (const alias of table.monthAliases ?? []) {
     if (seen.has(alias)) continue;
     seen.add(alias);
@@ -357,9 +357,9 @@ function qualifiedItems(
   return [];
 }
 
-/** Підказки в позиції курсора. */
+/** Completions at the cursor position. */
 export function scriptCompletions(context: ScriptCompletionContext): ScriptCompletionItem[] {
-  // ✎ hse400-direct-ref P1 (AC-5): у літералі аргументу DOCVALUE — вибір джерела (шаблон → таблиця → рядок).
+  // ✎ hse400-direct-ref P1 (AC-5): in a DOCVALUE argument literal, choosing the source (template → table → row).
   const source = sourceArgumentAt(context.text.slice(0, Math.max(0, context.offset)));
   if (source !== null) {
     return sourceArgumentOptions(source, context.sourceTemplates).map((code, i) => ({

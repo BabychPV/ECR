@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { CalculationIssues } from '@/features/calculationIssues/api';
 import { issueWarningCount } from '../issueWarning';
 
-/** ✎ fx-doc-workflow-ux AC-1 (A-05): скільки проблем розрахунку називає діалог подання/затвердження. */
+/** ✎ fx-doc-workflow-ux AC-1 (A-05): how many calculation issues the submit/approve dialog names. */
 const base = { items: [], formulaErrors: null, formulaErrorTotal: null, sourceIssues: null } as unknown as CalculationIssues;
 const issue = (kind: string, monthNumber: number | null = null) => ({ kind, monthNumber }) as never;
 

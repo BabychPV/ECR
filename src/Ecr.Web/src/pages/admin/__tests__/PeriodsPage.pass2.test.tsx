@@ -10,12 +10,12 @@ import type { PeriodCalendarDto } from '@/api/types';
 import { testTheme } from '@/test/render';
 
 /**
- * Pass2 п. 6 (людський прохід 07.11, P3) — Periods для проєкту-ЧЕРНЕТКИ:
- *  - кожна плитка місяця писала «Not open yet · opens Jan 1, 2026» — дати в минулому, які не настануть (чернетку
- *    `PeriodStateJob` не веде); червоний банер пояснював, а плитки йому суперечили. Тепер плитка неактивного проєкту
- *    каже «not open — the project is a draft» і дат відкриття не обіцяє;
- *  - смуга «2 open · 1 in grace» рахувала ВСІ проєкти над календарем одного; ✎ Projects (08.11) — смуги на вкладці
- *    проєкту немає зовсім (огляд усіх — перелік `/projects`).
+ * Pass2 item 6 (human pass 07.11, P3) — Periods for a DRAFT project:
+ *  - each month tile said "Not open yet · opens Jan 1, 2026" — dates in the past that will not come (a draft is not run by
+ *    `PeriodStateJob`); the red banner explained, and the tiles contradicted it. Now the tile of an inactive project
+ *    says "not open — the project is a draft" and does not promise opening dates;
+ *  - the strip "2 open · 1 in grace" counted ALL projects above the calendar of one; ✎ Projects (08.11) — there is no strip
+ *    on the project tab at all (the overview of all is the `/projects` list).
  */
 
 const policy = { id: 1, code: 'STD', openOffsetDays: 0, graceOffsetDays: 15, hardCloseOffsetDays: 45, yearGraceOffsetDays: 0 };
@@ -131,7 +131,7 @@ describe('Pass2 п. 6: Periods проєкту-чернетки', () => {
       expect(tile.getAttribute('data-state')).toBe('Scheduled');
       expect(tile.textContent).toContain('not open — the project is a draft');
       expect(tile.textContent).not.toMatch(/opens /);
-      // Читалка чує те саме, що бачить око.
+      // The reader hears the same as the eye sees.
       expect(tile.getAttribute('aria-label')).not.toMatch(/opens /);
     }
   });
@@ -147,8 +147,8 @@ describe('Pass2 п. 6: Periods проєкту-чернетки', () => {
     expect(periodNote(scheduled, calendar, siteDate, Date.now(), 'Archived')).toBe('not open — the project is not active');
   });
 
-  // ✎ Projects (макет 08.11): смуги «All projects:» над календарем більше немає — вкладка показує ОДИН проєкт, а
-  // огляд усіх — перелік `/projects`; тож і змішування обсягів, яке стерегла ця перевірка, більше не виникає.
+  // ✎ Projects (mockup 08.11): the "All projects:" strip above the calendar is gone — the tab shows ONE project, and
+  // the overview of all is the `/projects` list; so the mixing of scopes that this check guarded no longer arises.
   it('Projects 08.11: над календарем проєкту немає смуги показників усіх проєктів', async () => {
     show('/projects/2/periods');
 

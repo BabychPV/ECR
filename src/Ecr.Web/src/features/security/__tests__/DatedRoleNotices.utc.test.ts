@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { isExpired, todayOf, utcTodayDateOnly } from '../DatedRoleNotices';
 
-/** Без поясу у відповіді — UTC (резерв). */
+/** Without a timezone in the response: UTC (fallback). */
 describe('utcTodayDateOnly', () => {
   it('бере день за UTC, а не локальний', () => {
-    // 23:30 UTC 30.09 — локально в UTC+3 це вже 1.10, але сервер ще бачить 30.09.
+    // 23:30 UTC 30.09: locally in UTC+3 it is already 1.10, but the server still sees 30.09.
     expect(utcTodayDateOnly(new Date(Date.UTC(2026, 8, 30, 23, 30)))).toBe('2026-09-30');
     expect(utcTodayDateOnly(new Date(Date.UTC(2026, 9, 1, 0, 5)))).toBe('2026-10-01');
   });
@@ -16,7 +16,7 @@ describe('utcTodayDateOnly', () => {
   });
 });
 
-/** P-1201-LIMITS: «сьогодні» строку ролі — місцева доба поясу, який назвав сервер. Мутація: `todayOf` → UTC — червоніє. */
+/** P-1201-LIMITS: "today" for a role's term is the local day of the timezone named by the server. Mutation: `todayOf` → UTC goes red. */
 describe('todayOf', () => {
   const at = (hour: number, minute = 0) => new Date(Date.UTC(2026, 11, 5, hour, minute));
 

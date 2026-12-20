@@ -2,12 +2,12 @@ import { apiFetch } from '@/api/client';
 import type { RenameSheetGroupRequest, SheetCopyCreated } from '@/api/types';
 
 /**
- * Звернення до копій аркушів документа (типи — із `schema.d.ts`).
+ * Calls for document sheet copies (types — from `schema.d.ts`).
  *
- * ⚠ Адреси записані ПОВНІСТЮ поруч із викликом — так їх шукає сторож споживачів дій сервера.
+ * ⚠ Addresses are written IN FULL next to the call — that is how the server-action consumer guard finds them.
  */
 
-/** Створює копію аркуша; повертає лише Id копії (`sheetCopyId`) і її номер у групі — таблиці перечитуються. */
+/** Creates a sheet copy; returns only the copy Id (`sheetCopyId`) and its number in the group — tables are re-read. */
 export function createSheetCopy(documentId: number, sheetDefId: number): Promise<SheetCopyCreated> {
   return apiFetch<SheetCopyCreated>(
     `/api/v1/documents/${String(documentId)}/sheets/${String(sheetDefId)}/copies`,
@@ -15,7 +15,7 @@ export function createSheetCopy(documentId: number, sheetDefId: number): Promise
   );
 }
 
-/** Перейменовує групу аркушів (оригінал і всі копії). */
+/** Renames a sheet group (the original and all copies). */
 export function renameSheetGroup(
   documentId: number,
   sheetDefId: number,
@@ -28,7 +28,7 @@ export function renameSheetGroup(
   });
 }
 
-/** Видаляє копію; сервер відмовляє (409) для оригіналу й поданої копії. */
+/** Deletes a copy; the server refuses (409) for the original and a submitted copy. */
 export function deleteSheetCopy(documentId: number, sheetCopyId: number): Promise<void> {
   return apiFetch<void>(`/api/v1/documents/${String(documentId)}/sheet-copies/${String(sheetCopyId)}`, {
     method: 'DELETE',

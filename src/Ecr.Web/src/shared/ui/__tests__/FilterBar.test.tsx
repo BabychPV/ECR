@@ -7,14 +7,14 @@ import { FilterBar, type FilterSpec } from '@/shared/ui/FilterBar';
 import { testTheme } from '@/test/render';
 
 /**
- * `FilterBar` (директива №15 §2, Шар 3; `KIT.md` §6.3).
+ * `FilterBar` (directive №15 §2, Layer 3; `KIT.md` §6.3).
  *
- * ⛔ Перевіряється те, заради чого компонент існує: вибір користувача живе В
- * АДРЕСІ (`ФВ-14.29`), а не в `useState`. Тому кожне твердження дивиться на
- * `location.search`, а не на значення поля: поле показує потрібне й тоді, коли
- * в адресу не потрапило нічого (саме так і виглядав дефект `DocumentsPage`,
- * UI-аудит lane 3 — поле «Period» набирало значення на екрані, а жоден запит
- * його не бачив).
+ * ⛔ What is checked is what the component exists for: the user's choice lives IN
+ * THE URL (`FR-14.29`), not in `useState`. So every assertion looks at
+ * `location.search`, not at the field value: the field shows the right thing even when
+ * nothing reached the URL (this is exactly what the `DocumentsPage` defect looked like,
+ * UI audit lane 3 - the "Period" field took a value on screen, but no query
+ * saw it).
  */
 
 const states: FilterSpec = {
@@ -26,7 +26,7 @@ const states: FilterSpec = {
   ],
 };
 
-/** Адреса, як її бачить маршрутизатор просто зараз. */
+/** The URL as the router sees it right now. */
 let search = '';
 
 function Probe(): JSX.Element {
@@ -58,11 +58,11 @@ describe('Значення фільтра живе в адресі (ФВ-14.29)'
     fireEvent.change(screen.getByLabelText('Пошук'), { target: { value: 'EQUIP' } });
 
     /*
-     * ⛔ Головне твердження файлу. Мутаційний доказ: у `SearchField`
-     * (`FilterBar.tsx`) замініть `useUrlState(param)` на
-     * `useState<string | null>(null)` — поле поводиться на екрані ДОСЛІВНО
-     * так само (значення набирається, `getByDisplayValue` знаходить його), а
-     * цей рядок падає з `expected '' to be '?q=EQUIP'`.
+     * ⛔ The main assertion of the file. Mutation proof: in `SearchField`
+     * (`FilterBar.tsx`) replace `useUrlState(param)` with
+     * `useState<string | null>(null)` - the field behaves on screen EXACTLY
+     * the same (the value is typed, `getByDisplayValue` finds it), and
+     * this line fails with `expected '' to be '?q=EQUIP'`.
      */
     expect(search).toBe('?q=EQUIP');
   });
@@ -70,8 +70,8 @@ describe('Значення фільтра живе в адресі (ФВ-14.29)'
   it('значення ЧИТАЄТЬСЯ з адреси при відкритті', () => {
     show(<FilterBar search={{ label: 'Пошук' }} />, '/admin/documents?q=EQUIP');
 
-    // ⛔ Саме це й означає «екран можна надіслати колезі»: посилання
-    // відкривається в тому самому вигляді, а не з проханням обрати наново.
+    // ⛔ This is exactly what "the screen can be sent to a colleague" means: the link
+    // opens in the same view, instead of asking to choose again.
     expect(screen.getByLabelText('Пошук')).toHaveProperty('value', 'EQUIP');
   });
 
@@ -81,9 +81,9 @@ describe('Значення фільтра живе в адресі (ФВ-14.29)'
     fireEvent.click(screen.getByLabelText('Стан'));
     fireEvent.click(screen.getByRole('option', { name: 'Чернетка' }));
 
-    // ⛔ В адресу йде ЗНАЧЕННЯ сервера (`Draft`), а не підпис («Чернетка»):
-    // підпис міняється з мовою інтерфейсу, і надіслане колезі посилання
-    // перестало б працювати в нього іншою мовою.
+    // ⛔ The URL gets the server VALUE (`Draft`), not the label ("Draft" label):
+    // the label changes with the interface language, and a link sent to a colleague
+    // would stop working for them in another language.
     expect(search).toBe('?state=Draft');
   });
 
@@ -118,9 +118,9 @@ describe('«Clear filters» зʼявляється сам — і лише кол
     show(<FilterBar search={{ label: 'Пошук' }} filters={[states]} clearLabel={clearLabel} />);
 
     /*
-     * ⛔ Мутаційний доказ: замініть `hasValues` на `true` — кнопка з'явиться
-     * на порожній адресі, і цей рядок падає. Кнопка, яка нічого не чистить, —
-     * це той самий тупиковий елемент, що й «повторити» на відмові в праві.
+     * ⛔ Mutation proof: replace `hasValues` with `true` - the button appears
+     * on an empty URL, and this line fails. A button that clears nothing is
+     * the same dead-end element as "retry" on a permission denial.
      */
     expect(screen.queryByRole('button', { name: clearLabel })).toBeNull();
   });
@@ -130,8 +130,8 @@ describe('«Clear filters» зʼявляється сам — і лише кол
 
     fireEvent.change(screen.getByLabelText('Пошук'), { target: { value: 'EQUIP' } });
 
-    // ⛔ Мутаційний доказ у другий бік: зробіть `hasValues` сталим `false` —
-    // цей рядок падає з «Unable to find an accessible element».
+    // ⛔ Mutation proof in the other direction: make `hasValues` a constant `false` -
+    // this line fails with "Unable to find an accessible element".
     expect(screen.getByRole('button', { name: clearLabel })).toBeDefined();
   });
 
@@ -153,16 +153,16 @@ describe('«Clear filters» зʼявляється сам — і лише кол
     fireEvent.click(screen.getByRole('button', { name: clearLabel }));
 
     /*
-     * ⛔ Мутаційний доказ: замініть один виклик `setParams({…})` на два
-     * послідовні сеттери `useUrlState` в тому самому обробнику — обидві зміни
-     * ГУБЛЯТЬСЯ (`useUrlState.ts`, UI-аудит lane 3), адреса лишається
-     * `?q=EQUIP&state=Draft&panel=row-7`, і цей рядок падає.
+     * ⛔ Mutation proof: replace one `setParams({…})` call with two
+     * sequential `useUrlState` setters in the same handler - both changes are
+     * LOST (`useUrlState.ts`, UI audit lane 3), the URL stays
+     * `?q=EQUIP&state=Draft&panel=row-7`, and this line fails.
      */
     expect(search).toBe('?panel=row-7');
 
-    // ⚠ `?panel=` лишається навмисно: відкрита шухляда належить ЕКРАНУ, а не
-    // рядку фільтрів, і «Clear filters», що її зачиняє, — не те, про що
-    // просив користувач.
+    // ⚠ `?panel=` stays on purpose: the open drawer belongs to the SCREEN, not to
+    // the filter row, and "Clear filters" closing it is not what
+    // the user asked for.
     expect(screen.queryByRole('button', { name: clearLabel })).toBeNull();
   });
 });
@@ -192,9 +192,9 @@ describe('onChange і D15-06', () => {
 
     fireEvent.change(screen.getByLabelText('Пошук'), { target: { value: '' } });
 
-    // ⛔ Мутаційний доказ: приберіть рядок-підпис із залежностей ефекту
-    // (`[signature]` → без масиву) — обробник викликатиметься на КОЖЕН рендер,
-    // і це число зросте.
+    // ⛔ Mutation proof: remove the signature string from the effect dependencies
+    // (`[signature]` → no array) - the handler would be called on EVERY render,
+    // and this number would grow.
     expect(changed.mock.calls.length).toBe(before);
   });
 
@@ -207,13 +207,13 @@ describe('onChange і D15-06', () => {
       </MantineProvider>,
     );
 
-    // Порожня обгортка не коштує «нічого»: вона з'їдає відступ і збиває
-    // розкладку сторінки-переліку.
+    // An empty wrapper does not cost "nothing": it eats padding and breaks
+    // the layout of the list page.
     expect(container.querySelector('[data-filter-bar]')).toBeNull();
   });
 });
 
-// ✎ DOCUX (огляд UI 27.11): порожній фільтр показував порожнє поле; у Documents — «All projects / All states».
+// ✎ DOCUX (UI review 27.11): an empty filter showed an empty field; in Documents - "All projects / All states".
 describe('Порожній фільтр каже «All …»', () => {
   it('власна підказка сторінки — як є; без неї — загальне «All» з каталогу', () => {
     show(<FilterBar filters={[{ ...states, placeholder: 'Усі стани' }, { id: 'kind', label: 'Вид', options: [] }]} />);

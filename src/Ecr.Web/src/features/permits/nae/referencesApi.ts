@@ -7,10 +7,10 @@ export type EntryReferences = components['schemas']['RegistryEntryReferencesDto'
 export type EntryReference = components['schemas']['RegistryEntryReferenceDto'];
 
 /**
- * «Де використовується» запис довідника (NAE plan N2): дозволи, що на нього посилаються.
+ * "Where used" of a reference record (NAE plan N2): the permits that refer to it.
  *
- * ⚠ Адреса записана повністю, а не збирається з помічника: сторож `Кожна_дія_сервера_має_споживача_в_інтерфейсі`
- * шукає літерал `/api/v1/…` разом із методом поруч.
+ * ⚠ The address is written in full, not assembled from a helper: the guard `Кожна_дія_сервера_має_споживача_в_інтерфейсі`
+ * searches for the literal `/api/v1/…` with the method next to it.
  */
 export function getEntryReferences(registryCode: string, entryId: number): Promise<EntryReferences> {
   return apiFetch<EntryReferences>(
@@ -18,7 +18,7 @@ export function getEntryReferences(registryCode: string, entryId: number): Promi
   );
 }
 
-/** Ключ під префіксом `entries(code)`: скидається разом із деревом і записом після правки чи виведення. */
+/** Key under the `entries(code)` prefix: reset together with the tree and the record after an edit or derivation. */
 export function useEntryReferences(registryCode: string, entryId: number) {
   return useQuery({
     queryKey: [...queryKeys.registries.entries(registryCode), 'references', entryId] as const,

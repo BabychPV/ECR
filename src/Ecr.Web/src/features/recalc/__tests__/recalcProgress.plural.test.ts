@@ -3,8 +3,8 @@ import { readSeedEnCatalog } from '@/test/seedSql';
 import { documentCountText, recalcProgressText, type RecalcProgress } from '../recalcProgress';
 
 /**
- * ✎ debt-1109 x1: банер і тост перерахунку писали «Queued 1 documents» — число стояло перед словом у реченні
- * каталогу. Тепер «N документів» — окремий рядок із категоріями множини (`recalcProgress.documentCount.*`).
+ * ✎ debt-1109 x1: the banner and the recalculation toast wrote "Queued 1 documents" — the number stood before the word in a catalog
+ * sentence. Now "N documents" is a separate string with plural categories (`recalcProgress.documentCount.*`).
  */
 const base: RecalcProgress = {
   jobId: 'j1',

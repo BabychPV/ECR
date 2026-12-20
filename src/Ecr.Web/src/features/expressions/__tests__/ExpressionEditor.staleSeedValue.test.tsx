@@ -5,40 +5,40 @@ import { MantineProvider } from '@mantine/core';
 import { ExpressionEditor } from '../ExpressionEditor';
 
 /**
- * Аудит 2026-09-16, §10.3: гонка між асинхронним завантаженням Monaco і
- * приходом тексту формули з сервера.
+ * Audit 2026-09-16, §10.3: a race between the asynchronous loading of Monaco and
+ * the arrival of the formula text from the server.
  *
- * ⛔ Ефект створення редактора має ПОРОЖНІЙ перелік залежностей (і має бути
- * таким — перестворення скидало б курсор на кожній літері), тож `value`,
- * прочитаний у його тілі, — це `value` НА МОМЕНТ МОНТУВАННЯ. Ефект
- * синхронізації зовнішньої зміни (`[value]`) при `editor.current === null`
- * (Monaco ще не завантажено) тихо не робить нічого і більше не
- * перезапускається: `ready` не входив у його залежності.
+ * ⛔ The editor-creation effect has an EMPTY dependency list (and must be
+ * so — recreating would reset the cursor on every letter), so `value`
+ * read in its body is the `value` AT MOUNT TIME. The effect
+ * that syncs an external change (`[value]`) with `editor.current === null`
+ * (Monaco not loaded yet) quietly does nothing and is not
+ * rerun: `ready` was not among its dependencies.
  *
- * **Сценарій:** форма відкриває редактор із `value=""`, поки асинхронно
- * вантажить текст формули. Чанк Monaco важить ~818 КБ gzip — через
- * корпоративний канал він легко приходить ПІЗНІШЕ за короткий запит формули.
- * Тоді `value` встигає змінитися з `""` на реальний текст ДО того, як Monaco
- * завантажився, редактор створюється з застарілим `""`, і користувач бачить
- * порожнє поле під заповненою формулою. Перше ж натискання клавіші тихо
- * перезаписує правильний стан батька майже порожнім змістом редактора.
+ * **Scenario:** the form opens the editor with `value=""` while it asynchronously
+ * loads the formula text. The Monaco chunk weighs ~818 KB gzip — over a
+ * corporate channel it easily arrives LATER than a short formula request.
+ * Then `value` manages to change from `""` to the real text BEFORE Monaco
+ * has loaded, the editor is created with the stale `""`, and the user sees
+ * an empty field under a filled formula. The very first keypress quietly
+ * overwrites the parent's correct state with the nearly empty editor content.
  *
- * ⚠ Ключ тесту — ФАБРИКА мока `../monaco` затримана обіцянкою, яку відкриває
- * сам тест. Це і є «чанк іде довше за запит»: `await import('./monaco')`
- * усередині ефекту лишається нерозв'язаним рівно доти, доки тест не скаже
- * інакше, — так само, як його тримав би повільний канал.
+ * ⚠ The key of the test is that the FACTORY of the `../monaco` mock is delayed by a promise that
+ * the test itself opens. That is "the chunk takes longer than the request": `await import('./monaco')`
+ * inside the effect stays unresolved exactly until the test says
+ * otherwise — just as a slow channel would hold it.
  *
- * ⛔ «Канал» і стан фальшивого редактора — ПО ОДНОМУ НА ТЕСТ, і це умова
- * доказу, а не охайність. Обидва тести пишуть у `state.value` (другий
- * дописує туди пробіл) і обидва відкривають канал; одна спільна обіцянка на
- * весь файл означала б, що доказ лишається доказом лише в тому порядку, у
- * якому тести написані. На зворотному порядку перший тест бачив у
- * `state.value` хвіст другого (`AssertionError: expected 'SUM(C1:C12) * 1000 '
- * to be ''`), а канал був уже відкритий ДО монтування — тобто гонки, яку тест
- * називає своєю темою, не відбувалося взагалі. `vi.resetModules()` тут
- * обов'язковий разом зі скиданням: без нього `../monaco` лишається в реєстрі
- * з першого тесту, фабрика більше не виконується, і новий «канал» ніхто не
- * чекає.
+ * ⛔ The "channel" and the fake editor's state are ONE PER TEST, and that is a condition
+ * of the proof, not tidiness. Both tests write to `state.value` (the second
+ * appends a space there) and both open the channel; one shared promise for
+ * the whole file would mean the proof stays a proof only in the order in
+ * which the tests are written. In the reverse order the first test saw in
+ * `state.value` the tail of the second (`AssertionError: expected 'SUM(C1:C12) * 1000 '
+ * to be ''`), and the channel was already open BEFORE mounting — i.e. the race the test
+ * calls its subject did not happen at all. `vi.resetModules()` here is
+ * mandatory together with the reset: without it `../monaco` stays in the registry
+ * from the first test, the factory no longer runs, and nobody waits for the
+ * new "channel".
  */
 const hoisted = vi.hoisted(() => {
   const state = { value: '', changeHandler: null as (() => void) | null };
@@ -72,8 +72,8 @@ vi.mock('@/features/expressions/api', async (importOriginal) => {
 });
 
 vi.mock('@/features/expressions/monaco', async () => {
-  // ⛔ Саме тут живе гонка: доки тест не відкриє «канал», динамічний імпорт
-  // редактора не завершується.
+  // ⛔ The race lives right here: until the test opens the "channel", the editor's
+  // dynamic import does not complete.
   await hoisted.chunk();
 
   const model = { getValue: () => hoisted.state.value, dispose: () => {} };
@@ -103,18 +103,18 @@ vi.mock('@/features/expressions/monaco', async () => {
   };
 });
 
-/** Текст формули, який «повертає сервер» уже після монтування редактора. */
+/** Formula text that "the server returns" already after the editor is mounted. */
 const Formula = 'SUM(C1:C12) * 1000';
 
 /**
- * Той самий рисунок, що й справжня форма формули: редактор монтується з
- * порожнім значенням, текст приходить із сервера окремим запитом.
+ * The same pattern as the real formula form: the editor mounts with
+ * an empty value, and the text arrives from the server in a separate request.
  */
 function FormulaDialog(): JSX.Element {
   const [expression, setExpression] = useState('');
 
   useEffect(() => {
-    // Короткий запит формули — завершується РАНІШЕ за чанк Monaco.
+    // A short formula request — completes EARLIER than the Monaco chunk.
     setExpression(Formula);
   }, []);
 
@@ -133,8 +133,8 @@ function FormulaDialog(): JSX.Element {
 
 describe('ExpressionEditor: текст, що прийшов до завантаження Monaco, не губиться (§10.3)', () => {
   beforeEach(() => {
-    // Спершу реєстр, потім стан: `resetModules` лише викидає `../monaco` з
-    // кешу, а чекати новий тест буде ту обіцянку, яку заведе `reset`.
+    // Registry first, then state: `resetModules` only drops `../monaco` from
+    // the cache, and the new test will wait on the promise that `reset` creates.
     vi.resetModules();
     hoisted.reset();
   });
@@ -146,21 +146,21 @@ describe('ExpressionEditor: текст, що прийшов до заванта�
       </MantineProvider>,
     );
 
-    // Формула вже в стані батька — редактора ще НЕМА.
+    // The formula is already in the parent's state — the editor does NOT exist yet.
     expect(screen.getByLabelText('parent-value').textContent).toBe(Formula);
     expect(hoisted.state.value).toBe('');
 
-    // І лише тепер доїжджає чанк Monaco.
+    // And only now does the Monaco chunk arrive.
     await act(async () => {
       hoisted.openChunk();
       await Promise.resolve();
       await Promise.resolve();
     });
 
-    // ⛔ Мутаційний доказ (RED до фіксу): редактор створювався з `value`,
-    // захопленим на монтуванні, тобто з `''`, а ефект `[value]` уже
-    // відпрацював на `null`-редакторі й не повторювався — поле лишалося
-    // порожнім назавжди.
+    // ⛔ Mutation proof (RED before the fix): the editor was created with `value`
+    // captured at mount, i.e. with `''`, while the `[value]` effect had already
+    // run on a `null` editor and did not repeat — the field stayed
+    // empty forever.
     expect(hoisted.state.value).toBe(Formula);
   });
 
@@ -177,16 +177,16 @@ describe('ExpressionEditor: текст, що прийшов до заванта�
       await Promise.resolve();
     });
 
-    // Користувач дописує символ у редактор — той самий шлях, яким Monaco
-    // повідомляє про зміну змісту.
+    // The user appends a character to the editor — the same path by which Monaco
+    // reports a content change.
     await act(async () => {
       hoisted.state.value = `${hoisted.state.value} `;
       hoisted.state.changeHandler?.();
       await Promise.resolve();
     });
 
-    // ⛔ До фіксу редактор містив `''`, тож перший же натиск віддавав батькові
-    // майже порожній рядок — і правильна формула зникала без слідів.
+    // ⛔ Before the fix the editor held `''`, so the very first keypress handed the parent
+    // an almost empty string — and the correct formula vanished without a trace.
     expect(screen.getByLabelText('parent-value').textContent).toBe(`${Formula} `);
   });
 });

@@ -2,11 +2,11 @@ import { apiFetch } from '@/api/client';
 import type { components } from '@/api/schema';
 
 /*
- * ✎ integ-source-delete-cascade: видалення з'єднання, сутності збору й потоку — перегляд наслідків, м'яке видалення в
- * кошик (202 + задача стирання після утримання), відновлення, кошик.
+ * ✎ integ-source-delete-cascade: deleting a connection, a collection entity and a stream — consequence preview, soft delete to
+ * the trash (202 + an erase job after retention), restore, the trash.
  *
- * ⛔ Адреси записані повністю (не збираються з помічника): сторож `Кожна_дія_сервера_має_споживача_в_інтерфейсі` шукає
- * літерал `/api/v1/…` разом із методом поруч.
+ * ⛔ Addresses are written out in full (not assembled from a helper): the guard `Кожна_дія_сервера_має_споживача_в_інтерфейсі` looks for
+ * literal `/api/v1/…` with the method next to it.
  */
 
 export type SourceDeletionKind = components['schemas']['SourceDeletionKind'];
@@ -17,10 +17,10 @@ export type SourceDeleteRequest = components['schemas']['SourceDeleteRequest'];
 export type SourceDeleteAccepted = components['schemas']['SourceDeleteAccepted'];
 export type SourceDeletion = components['schemas']['SourceDeletionView'];
 
-/** Кошик — один кеш на всі екрани джерел (перелік, сторінка з'єднання). */
+/** The trash — one cache for all source screens (list, connection page). */
 export const SourceDeletionsQueryKey = ['source-deletions'] as const;
 
-/** Перегляд наслідків — ключ на об'єкт: відкритий діалог перечитує саме його. */
+/** Consequence preview — a key per object: an open dialog re-reads exactly it. */
 export const deleteImpactKey = (kind: SourceDeletionKind, id: number) => ['source-delete-impact', kind, id] as const;
 
 export function fetchDeleteImpact(kind: SourceDeletionKind, id: number): Promise<SourceDeleteImpact> {
@@ -35,8 +35,8 @@ export function fetchDeleteImpact(kind: SourceDeletionKind, id: number): Promise
 }
 
 /**
- * М'яке видалення. ⛔ `If-Match` — версія з ТОГО перегляду, який людина бачила; `impactHash` — його ж хеш: змінився перелік
- * — `409 deleteImpactChanged`, діалог перечитує наслідки.
+ * Soft delete. ⛔ `If-Match` — the version from THAT preview the person saw; `impactHash` — its hash: the list changed
+ * — `409 deleteImpactChanged`, the dialog re-reads the consequences.
  */
 export function deleteSourceObject(
   kind: SourceDeletionKind,

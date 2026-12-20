@@ -4,7 +4,7 @@ import { t } from '@/shared/i18n';
 import { badgeLook } from '@/shared/ui/StatusBadge';
 import type { DataSource } from './dataSourceApi';
 
-/** Ключ полного тексту стану; `null` — облікові дані в порядку. */
+/** Key of the full state text; `null` — the credentials are fine. */
 export function credentialsStateKeyOf(source: Pick<DataSource, 'credentialsState'>): string | null {
   if (source.credentialsState === 'Rejected') return 'sources.credentialsRejected';
   if (source.credentialsState === 'Unreadable') return 'sources.credentialsUnreadable';
@@ -13,9 +13,9 @@ export function credentialsStateKeyOf(source: Pick<DataSource, 'credentialsState
 }
 
 /**
- * Бейдж «вхід відхилено / пароль не читається» (P-1126-SRCCRED). Кольори — лише токени `badgeLook` через
- * властивості Mantine. Повний текст — у `title` і в підписі для читалки; видимий підпис короткий.
- * `null`, коли стан у порядку.
+ * The "sign-in rejected / password is not read" badge (P-1126-SRCCRED). Colours — only `badgeLook` tokens through
+ * Mantine properties. The full text is in `title` and in the label for the screen reader; the visible label is short.
+ * `null` when the state is fine.
  */
 export function CredentialsStateBadge({ source }: { readonly source: DataSource }): JSX.Element | null {
   const key = credentialsStateKeyOf(source);
@@ -23,7 +23,7 @@ export function CredentialsStateBadge({ source }: { readonly source: DataSource 
 
   const rejected = source.credentialsState === 'Rejected';
   const look = badgeLook(rejected ? 'danger' : 'warning');
-  // ⚠ Ключі — умовні вирази над ЛІТЕРАЛАМИ: сторож каталогу (EndpointCoverageTests) бачить їх із тексту.
+  // ⚠ Keys are conditional expressions over LITERALS: the catalog guard (EndpointCoverageTests) sees them from the text.
   const full = t(rejected ? 'sources.credentialsRejected' : 'sources.credentialsUnreadable');
   const short = t(rejected ? 'sources.credentialsRejectedBadge' : 'sources.credentialsUnreadableBadge');
 

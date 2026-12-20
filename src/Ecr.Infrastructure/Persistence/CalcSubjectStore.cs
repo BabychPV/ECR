@@ -6,14 +6,14 @@ using Microsoft.EntityFrameworkCore;
 namespace Ecr.Infrastructure.Persistence;
 
 /// <summary>
-/// ✎ integ-calc-subject: сховище суб'єктів розрахунку без документа (DESIGN-pi-composition-methodology §4).
+/// ✎ integ-calc-subject: store of calculation subjects without a document (DESIGN-pi-composition-methodology §4).
 /// </summary>
 /// <remarks>
-/// ⛔ Запис прогону — одна транзакція під стратегією повторів EF: блокування рядка періоду (<c>UPDLOCK, HOLDLOCK</c>) →
-/// перевірка «не погоджено» → результати (<see cref="ICalculationResultStore.WriteResultsAsync"/> — той самий запис, що в
-/// документного прогону; власника бере з прогону) → зняття актуальності з попереднього прогону суб'єкта × періоду →
-/// актуальний новий → стан періоду. Погодження (<see cref="ApproveAsync"/>) змінює той самий рядок і тому серіалізується з
-/// записом: між перевіркою й записом погодити не можна.
+/// ⛔ A run write is one transaction under the EF retry strategy: lock of the period row (<c>UPDLOCK, HOLDLOCK</c>) →
+/// "not approved" check → results (<see cref="ICalculationResultStore.WriteResultsAsync"/> - the same write as in the
+/// document run; the owner is taken from the run) → un-currenting of the previous run of the subject × period →
+/// the new current one → period state. Approval (<see cref="ApproveAsync"/>) changes the same row and is therefore serialized with the
+/// write: approval cannot happen between the check and the write.
 /// </remarks>
 public sealed class CalcSubjectStore(
     EcrDbContext db,
@@ -22,13 +22,13 @@ public sealed class CalcSubjectStore(
     CalcSubjectRegistryFactsCache? factsCache = null,
     CalcSubjectSupersededScanMemo? supersededMemo = null) : ICalcSubjectStore
 {
-    /// <summary>✎ fx-calc-subject-superseded-scan: пам'ять звірених суб'єктів (без DI — власна на екземпляр).</summary>
+    /// <summary>✎ fx-calc-subject-superseded-scan: memory of the reconciled subjects (without DI - own per instance).</summary>
     private readonly CalcSubjectSupersededScanMemo _supersededMemo = supersededMemo ?? new CalcSubjectSupersededScanMemo();
 
-    /// <summary>✎ огляд #1111 №2: записи довідників — спільний кеш процесу (без DI — власний на екземпляр).</summary>
+    /// <summary>✎ review #1111 no. 2: registry entries - a shared process cache (without DI - own per instance).</summary>
     private readonly CalcSubjectRegistryFactsCache _facts = factsCache ?? new CalcSubjectRegistryFactsCache();
 
-    // ✎ PERF-5: токени довідників, спільні в області проходу (ShareRegistryTokens); null — читаються щоразу.
+    // ✎ PERF-5: registry tokens shared within the sweep scope (ShareRegistryTokens); null - read every time.
     private SharedTokens? _shared;
 
     /// <inheritdoc />
@@ -49,9 +49,9 @@ public sealed class CalcSubjectStore(
 
     /// <inheritdoc />
     /// <remarks>
-    /// «Читає документи-джерела» — ребро <c>SourceDocument</c> будь-якої опублікованої чи виведеної версії методологій суб'єкта
-    /// (той самий перелік, що в штампі входів). Архів — <c>Status = Archived</c> або <c>IsArchiving</c>: обізнаність читачів
-    /// HSE400 про архів — етап 7, доти запуск відмовляє явно.
+    /// "Reads source documents" - the <c>SourceDocument</c> edge of any published or derived version of the subject's methodologies
+    /// (the same list as in the input stamp). Archive - <c>Status = Archived</c> or <c>IsArchiving</c>: HSE400 readers' awareness
+    /// of the archive is stage 7; until then the run refuses explicitly.
     /// </remarks>
     public async Task<CalcSubjectSourceChoice> SourceProjectAsync(int subjectId, int year, CancellationToken ct)
     {
@@ -115,7 +115,7 @@ public sealed class CalcSubjectStore(
             db.ChangeTracker.Clear();
             await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
 
-            // ⛔ AC-3: стан періоду — під блокуванням до кінця транзакції; погодження чекає на нас або ми — на нього.
+            // ⛔ AC-3: the period state is under a lock until the end of the transaction; the approval waits for us or we for it.
             var status = await db.Database
                 .SqlQuery<byte>($"""
                     SELECT Status AS Value
@@ -127,8 +127,8 @@ public sealed class CalcSubjectStore(
 
             var run = await db.CalculationRuns.FirstAsync(r => r.Id == runId, ct).ConfigureAwait(false);
 
-            // ✎ fx-calc-subject-followups AC-1: стратегія повторів EF повторює ВСЮ дію, якщо зв'язок упав на COMMIT, що вже
-            // пройшов. Прогін тоді вже завершено — повертаємо зафіксоване, а не пишемо результати й проблеми вдруге.
+            // ✎ fx-calc-subject-followups AC-1: the EF retry strategy repeats the WHOLE action if the connection dropped on a COMMIT that had already
+            // gone through. The run is then already complete - we return what was recorded rather than write results and issues a second time.
             if (run.FinishedAt is not null)
             {
                 await tx.CommitAsync(ct).ConfigureAwait(false);
@@ -147,8 +147,8 @@ public sealed class CalcSubjectStore(
                 return CalcSubjectCompleteOutcome.PeriodApproved;
             }
 
-            // ✎ AC-3: порядок — за стартом прогону (Id — identity рядка, вставленого на старті), а не за тим, хто першим узяв
-            // блокування: старіший прогін, що дописався пізніше, не перезаписує чисел новішого.
+            // ✎ AC-3: the order is by run start (Id is the identity of the row inserted at start), not by who took the
+            // lock first: an older run that finished writing later does not overwrite the numbers of a newer one.
             var newer = await db.CalculationRuns.AsNoTracking()
                 .Where(r => r.CalcSubjectId == subjectId && r.PeriodKey == periodKey
                             && r.Status == CalculationRun.CurrentStatus && r.Id > runId)
@@ -167,7 +167,7 @@ public sealed class CalcSubjectStore(
             await AddIssuesAsync(run, rejections, utcNow, ct).ConfigureAwait(false);
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
 
-            // Спершу зняти актуальність зі старого (UX_CalculationRun_Current), потім зробити актуальним новий.
+            // First un-current the old one (UX_CalculationRun_Current), then make the new one current.
             await db.CalculationRuns
                 .Where(r => r.CalcSubjectId == subjectId && r.PeriodKey == periodKey
                             && r.Status == CalculationRun.CurrentStatus && r.Id != runId)
@@ -219,8 +219,8 @@ public sealed class CalcSubjectStore(
     }
 
     /// <summary>
-    /// ✎ fx-calc-subject-followups AC-7: відхилені рядки — рядки <c>calc.CalculationIssue</c> прогону (вид
-    /// <c>CategoryRuleRejected</c>, ключ, номер, причина; перші <see cref="ICalcSubjectStore.MaxIssues"/>).
+    /// ✎ fx-calc-subject-followups AC-7: rejected rows are the <c>calc.CalculationIssue</c> rows of the run (kind
+    /// <c>CategoryRuleRejected</c>, key, number, reason; the first <see cref="ICalcSubjectStore.MaxIssues"/>).
     /// </summary>
     private async Task AddIssuesAsync(CalculationRun run, IReadOnlyList<CalcSubjectRejection> rejections, DateTime utcNow, CancellationToken ct)
     {
@@ -241,14 +241,14 @@ public sealed class CalcSubjectStore(
 
     /// <inheritdoc />
     /// <remarks>
-    /// ✎ AZ-9 (аудит calc-perf): перевірка «склад змінився після прогону» — ТУТ, у транзакції погодження, під тим самим
-    /// блокуванням рядка періоду (<c>UPDLOCK, HOLDLOCK</c>), що й запис прогону (<see cref="CompleteRunAsync"/>). Доти служба
-    /// перевіряла штамп ДО виклику сховища: прогін, що завершився між перевіркою й погодженням (інший штамп періоду), чи правка
-    /// складу в цьому проміжку давали погоджені числа на старому складі. Тепер штамп періоду й поточний штамп входів порівнюються
-    /// поруч з оновленням; прогін чекає на погодження або погодження — на прогін.
-    /// ⚠ Правка довідника, закомічена в мілісекунди між обчисленням штампа й комітом погодження, не блокується (довідники не
-    /// беруться під замок на час погодження): її бачить прохід штампів і позначає «склад змінено після погодження» — як будь-яку
-    /// правку складу ПІСЛЯ погодження.
+    /// ✎ AZ-9 (calc-perf audit): the "composition changed after the run" check is HERE, in the approval transaction, under the same
+    /// period row lock (<c>UPDLOCK, HOLDLOCK</c>) as the run write (<see cref="CompleteRunAsync"/>). Before that the service
+    /// checked the stamp BEFORE calling the store: a run that finished between the check and the approval (a different period stamp), or an edit of the
+    /// composition in that gap, produced approved numbers on the old composition. Now the period stamp and the current input stamp are compared
+    /// next to the update; the run waits for the approval or the approval for the run.
+    /// ⚠ A registry edit committed within the milliseconds between computing the stamp and the approval commit is not blocked (registries are not
+    /// locked for the duration of the approval): the stamp sweep sees it and marks "composition changed after approval" - like any
+    /// composition edit AFTER the approval.
     /// </remarks>
     public Task<CalcSubjectApproveOutcome> ApproveAsync(
         int subjectId, int periodKey, int userId, DateTime utcNow, CancellationToken ct)
@@ -276,7 +276,7 @@ public sealed class CalcSubjectStore(
                 return CalcSubjectApproveOutcome.NotCalculated;
             }
 
-            // Той самий вердикт, що в службі й проході (CalcSubjectInputStamp.Compare): NULL чи старий формат — не «змінився».
+            // The same verdict as in the service and the sweep (CalcSubjectInputStamp.Compare): NULL or an old format is not "changed".
             var stamps = await CompositionStampsAsync(subjectId, [periodKey], ct).ConfigureAwait(false);
             if (stamps.TryGetValue(periodKey, out var current)
                 && CalcSubjectInputStamp.Compare(period.CompositionStamp, current) == CalcSubjectStampVerdict.Stale)
@@ -318,7 +318,7 @@ public sealed class CalcSubjectStore(
             ?? throw new InvalidOperationException(
                 "ReopenPeriodAsync called outside a transaction: the period row lock would be released immediately.");
 
-        // Той самий блок, що в погодженні й записі прогону: повернення серіалізується з ними на рядку періоду.
+        // The same lock as in the approval and the run write: the return is serialized with them on the period row.
         var period = await db.CalcSubjectPeriods
             .FromSql($"""
                 SELECT * FROM calc.CalcSubjectPeriod WITH (UPDLOCK, HOLDLOCK)
@@ -331,7 +331,7 @@ public sealed class CalcSubjectStore(
             return null;
         }
 
-        // Відстежений раніше екземпляр міг застаріти — стан беремо з бази під блоком.
+        // A previously tracked instance may be stale - we take the state from the database under the lock.
         await db.Entry(period).ReloadAsync(ct).ConfigureAwait(false);
         if (!period.IsApproved)
         {
@@ -389,7 +389,7 @@ public sealed class CalcSubjectStore(
             ?? throw new InvalidOperationException(
                 "LockApprovedPeriodsOfYearAsync called outside a transaction: the year periods lock would be released immediately.");
 
-        // Блок діапазону місяців року до кінця транзакції: погодження місяця (UPDLOCK рядка періоду) чекає на нього.
+        // Lock on the year's range of months until the end of the transaction: the approval of a month (UPDLOCK on the period row) waits for it.
         var (from, to) = (year * 100, (year * 100) + 99);
         var periods = await db.CalcSubjectPeriods
             .FromSql($"""
@@ -422,8 +422,8 @@ public sealed class CalcSubjectStore(
             }
             catch (DbUpdateException ex) when (SqlConflict.ViolatesIndex(ex, "'PK_CalcSubjectSourceProject'"))
             {
-                // ⛔ Гонка двох перших записів на рік: обидва прочитали «запису немає», другого відбив первинний ключ.
-                // Без цього — сирий DbUpdateException (голий 500). Конфлікт стану: 409, повтор уже побачить запис.
+                // ⛔ Race of two first writes for a year: both read "no record", the second was rejected by the primary key.
+                // Without this - a raw DbUpdateException (a bare 500). State conflict: 409, a retry will already see the record.
                 added.State = EntityState.Detached;
                 throw CalcSubjectService.SourceYearConcurrent(year);
             }
@@ -484,9 +484,9 @@ public sealed class CalcSubjectStore(
 
     /// <inheritdoc />
     /// <remarks>
-    /// ✎ fx-calc-subject-recalc-triggers: ребра — <c>cfg.RegistryUse</c> версій І виведені зі скрипта
-    /// (<see cref="CalcSubjectInputEdges"/>): версія, якій ребер не записали (провізія до AC-1), однаково видна. Записи довідників —
-    /// один запит (ефективне вікно й відбиток значень, <see cref="EntryFactsAsync"/>), документи-джерела — раз на рік.
+    /// ✎ fx-calc-subject-recalc-triggers: edges are the <c>cfg.RegistryUse</c> of versions AND those derived from the script
+    /// (<see cref="CalcSubjectInputEdges"/>): a version for which edges were not recorded (provisioning before AC-1) is visible all the same. Registry entries -
+    /// one query (effective window and value fingerprint, <see cref="EntryFactsAsync"/>), source documents - once per year.
     /// </remarks>
     public async Task<IReadOnlyDictionary<int, string>> CompositionStampsAsync(
         int subjectId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
@@ -525,9 +525,9 @@ public sealed class CalcSubjectStore(
 
     /// <inheritdoc />
     /// <remarks>
-    /// Дешевий шлях спершу: заміщені версії лише методологій суб'єкта (своєї й правил потоку); немає — результати не читаються
-    /// (прохід кожні 10 хв). Версія лише виведена з обігу без наступниці від тієї ж дати — не «заміщена»: перерахунок дав би
-    /// рядки без версії замість чисел.
+    /// The cheap path first: superseded versions of only the subject's methodologies (its own and those of the stream rules); none - results are not read
+    /// (sweep every 10 min). A version merely withdrawn from circulation with no successor from the same date is not "superseded": a recalculation would produce
+    /// rows without a version instead of numbers.
     /// </remarks>
     public async Task<CalcSubjectSupersededPeriods> PeriodsOnSupersededVersionsAsync(
         int subjectId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
@@ -555,14 +555,14 @@ public sealed class CalcSubjectStore(
 
         var mark = await VersionMarkAsync(methodologyIds, ct).ConfigureAwait(false);
 
-        // Лише відкриті періоди: погоджений не перераховується (B69) — його читати не треба.
+        // Open periods only: an approved one is not recalculated (B69) - there is no need to read it.
         var openKeys = await db.CalcSubjectPeriods.AsNoTracking()
             .Where(p => p.CalcSubjectId == subjectId && p.Status != CalcSubjectPeriodStatus.Approved && periodKeys.Contains(p.PeriodKey))
             .Select(p => p.PeriodKey)
             .ToListAsync(ct)
             .ConfigureAwait(false);
-        // ✎ огляд #1174 MED-1: прогін Running уже має Id, але ще не Current — його завершення не міняє «макс. Id». Тому в відбитку
-        // ще й кількість Running і макс. Id Current, а при Running «чисто» не запам'ятовується взагалі.
+        // ✎ review #1174 MED-1: a Running run already has an Id but is not yet Current - its completion does not change "max Id". So the fingerprint
+        // also includes the number of Running and the max Id of Current, and while a Running exists "clean" is not memoized at all.
         var runs = await db.CalculationRuns.AsNoTracking()
             .Where(run => run.CalcSubjectId == subjectId)
             .GroupBy(_ => 1)
@@ -610,7 +610,7 @@ public sealed class CalcSubjectStore(
         return new CalcSubjectSupersededPeriods(periods.ToHashSet(), mark);
     }
 
-    /// <summary>Методології суб'єкта: своя й правил потоку.</summary>
+    /// <summary>Methodologies of the subject: its own and those of the stream rules.</summary>
     private Task<List<int>> SubjectMethodologyIdsAsync(int subjectId, CancellationToken ct)
         => db.CalcSubjectMethodologyRules.AsNoTracking()
             .Where(r => r.CalcSubjectId == subjectId)
@@ -618,7 +618,7 @@ public sealed class CalcSubjectStore(
             .Union(db.CalcSubjects.AsNoTracking().Where(s => s.Id == subjectId && s.MethodologyId != null).Select(s => s.MethodologyId!.Value))
             .ToListAsync(ct);
 
-    /// <summary>✎ fx-flert-fg-new-version (MED-1): позначка набору версій — найбільший Id ОПУБЛІКОВАНОЇ версії методологій суб'єкта.</summary>
+    /// <summary>✎ fx-flert-fg-new-version (MED-1): marker of the version set - the largest Id of a PUBLISHED version of the subject's methodologies.</summary>
     private async Task<int> VersionMarkAsync(List<int> methodologyIds, CancellationToken ct)
         => await db.MethodologyVersions.AsNoTracking()
             .Where(v => methodologyIds.Contains(v.MethodologyId) && v.Status == Domain.Enums.TemplateVersionStatus.Published)
@@ -627,8 +627,8 @@ public sealed class CalcSubjectStore(
             .ConfigureAwait(false) ?? 0;
 
     /// <summary>
-    /// Входи суб'єкта: довідники (ребра й <c>REG*</c>), їхні записи (кеш), документи-джерела років періодів і (✎ calc-pi-2b)
-    /// рядки довідкових потоків <c>STREAMVALUE</c> з часом до кінця найпізнішого періоду.
+    /// Subject inputs: registries (edges and <c>REG*</c>), their entries (cache), source documents of the period years and (✎ calc-pi-2b)
+    /// rows of the reference streams <c>STREAMVALUE</c> with time up to the end of the latest period.
     /// </summary>
     private async Task<(List<int> RegistryIds, IReadOnlyList<CalcSubjectRegistryEntryFact> Entries, List<CalcSubjectSourceDocumentFact> Sources, List<CalcSubjectReferenceRowFact> References)?>
         InputsAsync(int subjectId, IReadOnlyCollection<int> periodKeys, bool withChanges, CancellationToken ct)
@@ -649,8 +649,8 @@ public sealed class CalcSubjectStore(
             .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         if (templates.Count > 0 && sourceDocuments is not null)
         {
-            // ✎ project-window (§7.7): проєкт документів — за РОКОМ періоду (calc.CalcSubjectSourceProject); року без запису
-            // документи не читаються взагалі (запуск такого періоду відмовляє — SourceProjectAsync).
+            // ✎ project-window (§7.7): the documents project is by the period YEAR (calc.CalcSubjectSourceProject); for a year without a record
+            // documents are not read at all (a run of such a period refuses - SourceProjectAsync).
             var years = periodKeys.Select(p => p / 100).Distinct().ToList();
             var yearKeys = years.Select(y => (short)Math.Clamp(y, short.MinValue, short.MaxValue)).ToList();
             var projects = await db.CalcSubjectSourceProjects.AsNoTracking()
@@ -673,7 +673,7 @@ public sealed class CalcSubjectStore(
                             ? await sourceDocuments.LastChangedAtAsync(projectId, template, year, ct).ConfigureAwait(false)
                             : null,
 
-                        // ✎ fx-calc-subject-approve-trigger (AC-1): затвердження місяця документа-джерела — у штамп періоду.
+                        // ✎ fx-calc-subject-approve-trigger (AC-1): approval of a source document month goes into the period stamp.
                         ApprovedParts = withChanges
                             ? null
                             : await sourceDocuments.ApprovedPartsAsync(projectId, template, year, ct).ConfigureAwait(false),
@@ -682,8 +682,8 @@ public sealed class CalcSubjectStore(
             }
         }
 
-        // ✎ calc-pi-2b (item 7): ребро ReferenceStream — рядки довідкових потоків (без власних рядків суб'єкта), час до першого
-        // дня після найпізнішого періоду; кожен період бере свою частину (CalcSubjectInputStamp.Compute).
+        // ✎ calc-pi-2b (item 7): ReferenceStream edge - rows of the reference streams (without the subject's own rows), time up to the first
+        // day after the latest period; each period takes its own part (CalcSubjectInputStamp.Compute).
         var references = new List<CalcSubjectReferenceRowFact>();
         string[] streams = [.. edges.Where(e => e.Kind == CalcSubjectEdgeKind.ReferenceStream).Select(e => e.Code)
             .Distinct(StringComparer.OrdinalIgnoreCase)];
@@ -694,8 +694,8 @@ public sealed class CalcSubjectStore(
             references = await (
                     from row in db.CalcSubjectSourceRows.AsNoTracking()
                     join stream in db.CalcSubjects.AsNoTracking() on row.CalcSubjectId equals stream.Id
-                    // ✎ PERF-2: AsOfTime = COALESCE(RowDate, SourceTime) — той самий вираз (штамп незмінний), шуканий і покритий
-                    // індексом IX_CalcSubjectSourceRow_AsOf: ValuesJson не читається.
+                    // ✎ PERF-2: AsOfTime = COALESCE(RowDate, SourceTime) - the same expression (the stamp is unchanged), searchable and covered by
+                    // the index IX_CalcSubjectSourceRow_AsOf: ValuesJson is not read.
                     where streams.Contains(stream.Code) && stream.Id != subjectId && row.AsOfTime < until
                     select new CalcSubjectReferenceRowFact(
                         stream.Code, row.RowKey, row.AsOfTime, row.SourceTime, row.ValuesHash, row.SyncedAt))
@@ -717,8 +717,8 @@ public sealed class CalcSubjectStore(
     private sealed record SubjectHead(int? MethodologyId);
 
     /// <summary>
-    /// ✎ fx-low-followups-1312: довідники входів суб'єкта (ребра <c>cfg.RegistryUse</c> версій і <c>REG*</c> скриптів) — спільне
-    /// для штампа (<see cref="InputsAsync"/>) і дешевого питання «чи читає суб'єкт довідник» (<see cref="ReadsAnyRegistryAsync"/>).
+    /// ✎ fx-low-followups-1312: registries of the subject inputs (edges <c>cfg.RegistryUse</c> of versions and <c>REG*</c> of scripts) - shared
+    /// by the stamp (<see cref="InputsAsync"/>) and the cheap question "does the subject read a registry" (<see cref="ReadsAnyRegistryAsync"/>).
     /// </summary>
     private async Task<(SubjectHead Subject, List<CalcSubjectInputEdge> Edges, List<int> RegistryIds)?> ResolveRegistryInputsAsync(
         int subjectId, bool noPeriods, CancellationToken ct)
@@ -733,7 +733,7 @@ public sealed class CalcSubjectStore(
             return null;
         }
 
-        // Методологія суб'єкта і методології правил потоку (рядок потоку рахує та, чиє правило збіглося).
+        // The subject's methodology and the stream-rule methodologies (a stream row is calculated by the one whose rule matched).
         var methodologyIds = await db.CalcSubjectMethodologyRules.AsNoTracking()
             .Where(r => r.CalcSubjectId == subjectId)
             .Select(r => r.MethodologyId)
@@ -741,7 +741,7 @@ public sealed class CalcSubjectStore(
             .ConfigureAwait(false);
         if (subject.MethodologyId is { } own)
         {
-            methodologyIds.Add(own); // ✎ calc-pi-2b: довідковий потік методології не має
+            methodologyIds.Add(own); // ✎ calc-pi-2b: a reference stream has no methodology
         }
 
         var versions = await db.MethodologyVersions.AsNoTracking()
@@ -778,8 +778,8 @@ public sealed class CalcSubjectStore(
     }
 
     /// <summary>
-    /// ✎ огляд #1111 №2: записи довідників через спільний кеш процесу (<see cref="CalcSubjectRegistryFactsCache"/>): прохід,
-    /// прогін і сторінка періодів перевіряють лише токени; повне читання — тільки довідника, що змінився.
+    /// ✎ review #1111 no. 2: registry entries through a shared process cache (<see cref="CalcSubjectRegistryFactsCache"/>): the sweep,
+    /// the run and the periods page only check tokens; a full read happens only for the registry that changed.
     /// </summary>
     private async Task<IReadOnlyList<CalcSubjectRegistryEntryFact>> EntryFactsAsync(List<int> registryIds, CancellationToken ct)
     {
@@ -788,8 +788,8 @@ public sealed class CalcSubjectStore(
             return [];
         }
 
-        // ✎ огляд #1111 №2: токени — два агреговані запити; записи читаються лише для довідників, чий токен змінився.
-        // ✎ PERF-5: в області проходу — раз на прохід (усі довідники одразу), далі зі спільної області.
+        // ✎ review #1111 no. 2: tokens are two aggregated queries; entries are read only for registries whose token changed.
+        // ✎ PERF-5: in the sweep scope - once per sweep (all registries at once), then from the shared scope.
         if (_shared is { } shared)
         {
             shared.Tokens ??= await ReadTokensAsync(null, ct).ConfigureAwait(false);
@@ -799,7 +799,7 @@ public sealed class CalcSubjectStore(
         return await FactsByTokensAsync(registryIds, await ReadTokensAsync(registryIds, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
     }
 
-    /// <summary>Токени довідників: <paramref name="registryIds"/> — лише ці; <c>null</c> — усі (область проходу).</summary>
+    /// <summary>Registry tokens: <paramref name="registryIds"/> - only these; <c>null</c> - all (sweep scope).</summary>
     private async Task<RegistryTokens> ReadTokensAsync(List<int>? registryIds, CancellationToken ct)
     {
         var entriesToken = await db.Database
@@ -827,7 +827,7 @@ public sealed class CalcSubjectStore(
         return new RegistryTokens(entriesToken, valueTokens);
     }
 
-    /// <summary>Записи довідників за токенами: з кешу процесу, перечитуються лише довідники зі зміненим токеном.</summary>
+    /// <summary>Registry entries by tokens: from the process cache, only registries with a changed token are re-read.</summary>
     private async Task<IReadOnlyList<CalcSubjectRegistryEntryFact>> FactsByTokensAsync(
         List<int> registryIds, RegistryTokens read, CancellationToken ct)
     {
@@ -867,17 +867,17 @@ public sealed class CalcSubjectStore(
     }
 
     /// <summary>
-    /// Записи довідників з ЕФЕКТИВНИМ вікном (власне ∩ батька ∩ записів, на які посилаються поля первинного ключа довідника) і
-    /// відбитком значень (кількість, сума моментів системної історії в мс).
+    /// Registry entries with an EFFECTIVE window (own ∩ parent ∩ the entries referenced by the registry's primary-key fields) and
+    /// a value fingerprint (count, sum of system-history moments in ms).
     /// </summary>
     /// <remarks>
-    /// ⚠ <c>MAX(ValidFrom)</c> / <c>MIN(ValidTo)</c> ігнорують <c>NULL</c> — це і є перетин вікон («без межі» не звужує).
-    /// Момент системної історії рядка значення лише росте з кожною правкою (SQL Server відмовляє в зміні з ранішим моментом),
-    /// тож сума змінюється з будь-якою правкою, вставкою чи видаленням значення.
+    /// ⚠ <c>MAX(ValidFrom)</c> / <c>MIN(ValidTo)</c> ignore <c>NULL</c> - that is the window intersection ("no bound" does not narrow).
+    /// The system-history moment of a value row only grows with every edit (SQL Server refuses a change with an earlier moment),
+    /// so the sum changes with any edit, insert or delete of a value.
     /// <para>
-    /// ✎ integ-recalc-coalesce (D1, п. 3): агрегати значень і ключа — групуванням один раз (з'єднання за записом), а не
-    /// <c>OUTER APPLY</c> на кожен запис: план сканував <c>cfg.RegistryKeyDef</c> і робочу таблицю на кожен із ~27,5 тис. записів
-    /// (копія: ~890 тис. логічних читань, 2,2 с CPU → ~5,4 тис., 0,56 с; результат той самий — EXCEPT в обидва боки 0 рядків).
+    /// ✎ integ-recalc-coalesce (D1, item 3): aggregates of values and keys - by grouping once (join by entry), not by
+    /// <c>OUTER APPLY</c> per entry: the plan scanned <c>cfg.RegistryKeyDef</c> and the work table for each of ~27.5 thousand entries
+    /// (copy: ~890 thousand logical reads, 2.2 s CPU → ~5.4 thousand, 0.56 s; same result - EXCEPT both ways gives 0 rows).
     /// </para>
     /// </remarks>
     private async Task<List<CalcSubjectRegistryEntryFact>> LoadEntryFactsAsync(List<int> registryIds, CancellationToken ct)
@@ -907,17 +907,17 @@ public sealed class CalcSubjectStore(
     }
 
     /// <summary>
-    /// Текст запиту відбитку записів довідників (див. <see cref="LoadEntryFactsAsync"/>; фільтр самих записів за
-    /// <paramref name="registryIds"/> — зовнішній <c>Where</c> там).
+    /// Text of the registry entry fingerprint query (see <see cref="LoadEntryFactsAsync"/>; the filter of the entries themselves by
+    /// <paramref name="registryIds"/> is the outer <c>Where</c> there).
     /// </summary>
     /// <remarks>
-    /// ✎ lane/all1218-recalc-fix (огляд L #1312): фільтр довідників — усередині агрегату КЛЮЧА (<c>kd.RegistryDefId</c>,
-    /// <c>cfg</c> мала; перелік — один параметр JSON (<c>OPENJSON</c>; не ключ партиції)).
-    /// Агрегат ЗНАЧЕНЬ лишається одним скануванням <c>dic.RegistryValue</c> свідомо: індексу з <c>PeriodStart</c> немає, тож
-    /// фільтр за записами запитаних довідників не дає пошуку, а додає з'єднання з <c>dic.RegistryEntry</c> — заміряно на копії
-    /// (79 довідників, 97 тис. значень): усі довідники 3,5k → 5,5k reads, CPU 0,6 → 0,9 с; один великий 3,2k → 4,6k reads.
-    /// Варіант лише з фільтром ключа — не гірший за попередній на всіх наборах. Семантику зі старим <c>OUTER APPLY</c> на запис
-    /// звіряє <c>CalcSubjectEntryFactsQueryTests</c>.
+    /// ✎ lane/all1218-recalc-fix (review L #1312): the registry filter is inside the KEY aggregate (<c>kd.RegistryDefId</c>,
+    /// <c>cfg</c> is small; the list is one JSON parameter (<c>OPENJSON</c>; not a partition key)).
+    /// The VALUES aggregate deliberately stays a single scan of <c>dic.RegistryValue</c>: there is no index with <c>PeriodStart</c>, so
+    /// a filter by the entries of the requested registries gives no seek, but adds a join with <c>dic.RegistryEntry</c> - measured on a copy
+    /// (79 registries, 97 thousand values): all registries 3.5k → 5.5k reads, CPU 0.6 → 0.9 s; one large one 3.2k → 4.6k reads.
+    /// The variant with only the key filter is no worse than the previous one on all sets. The semantics against the old per-entry <c>OUTER APPLY</c>
+    /// are checked by <c>CalcSubjectEntryFactsQueryTests</c>.
     /// </remarks>
     internal static FormattableString EntryFactsSql(IReadOnlyCollection<int> registryIds)
     {
@@ -946,7 +946,7 @@ public sealed class CalcSubjectStore(
             """;
     }
 
-    /// <summary>Найпізніша з відомих дат (<c>null</c> — «без межі», не звужує).</summary>
+    /// <summary>The latest of the known dates (<c>null</c> - "no bound", does not narrow).</summary>
     private static DateOnly? Latest(params DateOnly?[] dates)
     {
         DateOnly? result = null;
@@ -961,7 +961,7 @@ public sealed class CalcSubjectStore(
         return result;
     }
 
-    /// <summary>Найраніша з відомих дат (<c>null</c> — «без межі», не звужує).</summary>
+    /// <summary>The earliest of the known dates (<c>null</c> - "no bound", does not narrow).</summary>
     private static DateOnly? Earliest(params DateOnly?[] dates)
     {
         DateOnly? result = null;
@@ -976,7 +976,7 @@ public sealed class CalcSubjectStore(
         return result;
     }
 
-    /// <summary>Рядок запиту записів довідників (властивості — за іменами колонок; запис — рівність за значенням для звірки в тестах).</summary>
+    /// <summary>Row of the registry entries query (properties - by column names; the entry - value equality for comparison in tests).</summary>
     internal sealed record EntryFactRow
     {
         public long EntryId { get; init; }
@@ -1016,10 +1016,10 @@ public sealed class CalcSubjectStore(
         public DateTime? KeyChanged { get; init; }
     }
 
-    /// <summary>✎ PERF-5: прочитані токени — записів (усі довідники) і значень за довідником.</summary>
+    /// <summary>✎ PERF-5: read tokens - of entries (all registries) and of values per registry.</summary>
     private sealed record RegistryTokens(TokenRow Entries, Dictionary<int, TokenRow> Values);
 
-    /// <summary>✎ PERF-5: область спільних токенів проходу; закриття повертає читання токенів щоразу.</summary>
+    /// <summary>✎ PERF-5: scope of shared sweep tokens; closing restores reading tokens every time.</summary>
     private sealed class SharedTokens(CalcSubjectStore owner) : IDisposable
     {
         public RegistryTokens? Tokens { get; set; }
@@ -1033,7 +1033,7 @@ public sealed class CalcSubjectStore(
         }
     }
 
-    /// <summary>Токен довідника: кількість рядків і сума моментів системної історії (мс).</summary>
+    /// <summary>Registry token: row count and sum of system-history moments (ms).</summary>
     private sealed class TokenRow
     {
         public int RegistryDefId { get; init; }
@@ -1051,8 +1051,8 @@ public sealed class CalcSubjectStore(
             .ConfigureAwait(false) == 1;
 
     /// <inheritdoc />
-    /// <remarks>✎ fx-flert-fg-new-version (MED-1): поруч зі штампом — позначка версій (<see cref="VersionMarkAsync"/>): прохід
-    /// повторює період на заміщеній версії один раз на кожну нову версію, а не щоразу.</remarks>
+    /// <remarks>✎ fx-flert-fg-new-version (MED-1): next to the stamp - the version marker (<see cref="VersionMarkAsync"/>): the sweep
+    /// repeats a period on a superseded version once per each new version, not every time.</remarks>
     public async Task RecordAttemptStampAsync(long runId, string stamp, CancellationToken ct)
     {
         var subjectId = await db.CalculationRuns.AsNoTracking().Where(r => r.Id == runId).Select(r => r.CalcSubjectId).FirstOrDefaultAsync(ct)
@@ -1105,8 +1105,8 @@ public sealed class CalcSubjectStore(
 
     /// <inheritdoc />
     /// <remarks>
-    /// ✎ project-window (етап 4d, §7.5): те саме правило, що в синку (<see cref="Application.Calculations.Subjects.CalcSubjectSync.StreamOwner.WithoutProject"/>),
-    /// на прив'язках суб'єкта; дати, правила й стан — з проєктів (живі). Без прив'язок під новими правилами — нічого.
+    /// ✎ project-window (stage 4d, §7.5): the same rule as in the sync (<see cref="Application.Calculations.Subjects.CalcSubjectSync.StreamOwner.WithoutProject"/>),
+    /// on the subject's bindings; dates, rules and state come from the projects (live). Without bindings under the new rules - nothing.
     /// </remarks>
     public async Task<IReadOnlySet<int>> PeriodsWithoutProjectAsync(int subjectId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
     {
@@ -1147,7 +1147,7 @@ public sealed class CalcSubjectStore(
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxRows);
 
-        // Вид звітів, а не власний запит: експорт екрана й звіт SSRS бачать ті самі рядки (лише актуальні прогони).
+        // A reports view, not a separate query: the screen export and the SSRS report see the same rows (current runs only).
         var rows = await db.Database
             .SqlQuery<ExportRow>($"""
                 SELECT CalcSubjectId, SubjectCode, SubjectName, PeriodKey, PeriodStatus, SourceRowKey, OutputCode, [Value],
@@ -1164,7 +1164,7 @@ public sealed class CalcSubjectStore(
             r.MethodologyCode, r.MethodologyVersion))];
     }
 
-    /// <summary>Рядок <c>rpt.v_FlaringResults</c> для <c>SqlQuery</c> (властивості — за іменами колонок).</summary>
+    /// <summary>Row of <c>rpt.v_FlaringResults</c> for <c>SqlQuery</c> (properties - by column names).</summary>
     private sealed class ExportRow
     {
         public int CalcSubjectId { get; init; }
@@ -1190,10 +1190,10 @@ public sealed class CalcSubjectStore(
         public string MethodologyVersion { get; init; } = string.Empty;
     }
 
-    /// <summary>Суб'єкти з кодами джерела й методології; фільтр за Id — до проєкції (record EF не транслює).</summary>
+    /// <summary>Subjects with source and methodology codes; the filter by Id is before the projection (EF does not translate the record).</summary>
     private IQueryable<SubjectRow> Query(int? id = null)
         => from s in db.CalcSubjects.AsNoTracking()
-           where (id == null && s.DeletedAt == null) || s.Id == id // ✎ integ-source-delete-cascade: у переліку видалених немає
+           where (id == null && s.DeletedAt == null) || s.Id == id // ✎ integ-source-delete-cascade: the list of deleted ones does not include
            join d in db.DataSources.AsNoTracking() on s.DataSourceId equals d.Id
            join m0 in db.Methodologies.AsNoTracking() on s.MethodologyId equals (int?)m0.Id into ms
            from m in ms.DefaultIfEmpty()

@@ -7,16 +7,16 @@ const listeners = new Set<Listener>();
 let last = '';
 
 /**
- * Оголошує зміну маршруту (`ФВ-14.19`).
+ * Announces a route change (`FR-14.19`).
  *
- * ⛔ Викликається зі сторінки, а не з роутера. Роутер знає шлях
- * (`/admin/template-versions/42`), а користувачеві потрібна назва екрана
- * мовою, якою він працює; читалка, що вимовляє URL, гірша за мовчання.
+ * ⛔ Called from the page, not from the router. The router knows the path
+ * (`/admin/template-versions/42`), while the user needs the screen name
+ * in the language they work in; a screen reader that pronounces a URL is worse than silence.
  *
- * ⚠ `last` — пам'ять ПРО ВМІСТ ЖИВОЇ ОБЛАСТІ, а не про історію застосунку:
- * дедуплікація існує лише тому, що запис того самого тексту в уже наявний
- * регіон читалка не озвучує. Тому вона правдива рівно доти, доки та область
- * жива (див. `RouteAnnouncer` нижче).
+ * ⚠ `last` — memory ABOUT THE CONTENT OF THE LIVE REGION, not about application history:
+ * deduplication exists only because writing the same text into an already existing
+ * region is not voiced by the screen reader. So it is truthful exactly as long as that region
+ * is alive (see `RouteAnnouncer` below).
  */
 export function announceRoute(title: string): void {
   if (title === last) return;
@@ -26,14 +26,14 @@ export function announceRoute(title: string): void {
 }
 
 /**
- * Область оголошень для читалки.
+ * Announcement region for the screen reader.
  *
- * ⛔ Одна на весь застосунок і **живе постійно**. Область, що з'являється
- * разом із текстом, не озвучується: читалка оголошує зміни всередині вже
- * наявного регіону, а не появу нового вузла.
+ * ⛔ One for the whole application and **lives permanently**. A region that appears
+ * together with its text is not voiced: the screen reader announces changes inside an already
+ * existing region, not the appearance of a new node.
  *
- * ⚠ `polite`, а не `assertive`: перехід — не аварія, і переривати ним поточне
- * читання не можна.
+ * ⚠ `polite`, not `assertive`: a transition is not an emergency, and it must not interrupt the current
+ * reading.
  */
 export function RouteAnnouncer(): JSX.Element {
   const [message, setMessage] = useState('');
@@ -45,18 +45,18 @@ export function RouteAnnouncer(): JSX.Element {
       listeners.delete(setMessage);
 
       /*
-       * ⛔ Знята область оголошень скидає й пам'ять про свій вміст. Без цього
-       * `last` пережив би саму область: нова копія монтується з ПОРОЖНІМ
-       * `message`, а `announceRoute` із тим самим заголовком мовчки виходив
-       * би по дедуплікації — і екран, на який користувач потрапив, не
-       * оголосився б узагалі. Дедуплікувати проти тексту, якого в живій
-       * області вже немає, — це не економія, це втрачене оголошення.
+       * ⛔ A removed announcement region also resets the memory of its content. Without this
+       * `last` would outlive the region itself: a new copy mounts with an EMPTY
+       * `message`, and `announceRoute` with the same title would silently exit
+       * via deduplication — and the screen the user landed on would
+       * not be announced at all. Deduplicating against text that is no longer in the live
+       * region is not a saving, it is a lost announcement.
        *
-       * ⚠ Це не тестова зручність: у застосунку так само вимикається
-       * StrictMode-цикл «ефект → прибирання → ефект» і будь-яке
-       * перемонтування кореня (зміна мови/теми з новим `key`). Те, що на
-       * цьому спіткнулися саме тести (`ChangePasswordPage.pageHeader`,
-       * `RouteGuard.a11yFocus`), — наслідок, а не причина.
+       * ⚠ This is not a test convenience: in the application it is likewise switched off by
+       * the StrictMode cycle «effect → cleanup → effect» and any
+       * remount of the root (a language/theme change with a new `key`). That
+       * it was tests (`ChangePasswordPage.pageHeader`,
+       * `RouteGuard.a11yFocus`) that stumbled on this is a consequence, not the cause.
        */
       if (listeners.size === 0) last = '';
     };

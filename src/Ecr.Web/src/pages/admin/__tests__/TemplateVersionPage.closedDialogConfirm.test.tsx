@@ -6,18 +6,18 @@ import { holdWrites, renderKeepMounted, settle } from '@/test/closedDialogProbe'
 import { holdReads } from '@/test/heldReads';
 
 /**
- * B149 (група 3, «тіло знімається разом зі станом»): сім форм конструктора версії шаблону (аркуш, таблиця,
- * колонка, поле шапки, рядок, формула, правило валідації) не шлють `PUT` удруге.
+ * B149 (group 3, "the body is removed together with the state"): the seven forms of the template version constructor (sheet, table,
+ * column, header field, row, formula, validation rule) do not send `PUT` a second time.
  *
- * Зонд на кожній (справжня сторінка й діалог, закритий `Modal` лишається в DOM, відповіді віддає тест):
- * - вікно «ще відкритий»: `onSuccess` мутації сторінки чекає перечитування структури (поля шапки — свого
- *   переліку) ВСЕРЕДИНІ мутації — `isPending` тримається, кнопка редактора `loading={saving}` → `disabled`;
- * - після закриття (`…Draft/…Edit = null`) тіло `{x !== null && <LocalDraft>…}` знімається в тому ж рендері —
- *   кнопка від'єднана. Ціль запиту (`tableId`, код) — знімок стану в мить кліку.
- * Вердикт: ЗАКРИТО для всіх семи; цей тест — регресія.
+ * Probe on each (real page and dialog, the closed `Modal` stays in the DOM, the test supplies the responses):
+ * - "still open" window: the page mutation's `onSuccess` waits for the structure to be re-read (header fields - their own
+ *   list) INSIDE the mutation - `isPending` holds, the editor button `loading={saving}` -> `disabled`;
+ * - after closing (`...Draft/...Edit = null`) the body `{x !== null && <LocalDraft>...}` is removed in the same render -
+ *   the button is detached. The request target (`tableId`, code) is a snapshot of the state at the moment of the click.
+ * Verdict: CLOSED for all seven; this test is a regression.
  *
- * ⚠ Monaco і перевірку виразу мокнуто за зразком `TemplateVersionPage.formulaReload.test.tsx`; фейкова Monaco
- * тримає значення в `<textarea>` з `ariaLabel` і на `input` кличе слухача змін компонента.
+ * ⚠ Monaco and the expression check are mocked following `TemplateVersionPage.formulaReload.test.tsx`; the fake Monaco
+ * holds the value in a `<textarea>` with `ariaLabel` and calls the component's change listener on `input`.
  */
 vi.mock('@/features/expressions/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/features/expressions/api')>();
@@ -198,7 +198,7 @@ interface Case {
   readonly query: string;
   readonly trigger: string;
   readonly save: string;
-  /** Адреса `PUT` (для формули — початок: сегмент області дає `formulaApi`). */
+  /** `PUT` address (for the formula - the beginning: the area segment is supplied by `formulaApi`). */
   readonly put: string;
   readonly reply: unknown;
   readonly refetch: string;
@@ -280,9 +280,9 @@ const Cases: readonly Case[] = [
 ];
 
 /*
- * ⛔ Правило 386 / F13: «таблиця» плавала під навантаженням. Причина — холодний лінивий чанк редактора, який відкриває
- * САМЕ цей випадок (`TableEditor`; «аркуш» перед ним гріє лише `SheetEditor`), плюс робоча область таблиці: перше
- * `import()` під навантаженням з'їдало бюджет `findBy`. Прогрів усіх редакторів, які відкривають випадки, — до тестів.
+ * ⛔ Rule 386 / F13: "table" was flaky under load. The cause is the cold lazy editor chunk that opens
+ * THIS very case (`TableEditor`; "sheet" before it is warmed only by `SheetEditor`), plus the table workspace: the first
+ * `import()` under load ate the `findBy` budget. Warm up all editors that open the cases before the tests.
  */
 beforeAll(async () => {
   await Promise.all([
@@ -312,8 +312,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-// ⚠ Бюджет 30 с (як MethodologyVersionsPage.closedDialogProbe): під навантаженням ~100 % CPU випадки «таблиця» і
-// «рядок» виходили за типові 15 с тесту (F13: 15163 мс і 15573 мс).
+// ⚠ Budget 30 s (as MethodologyVersionsPage.closedDialogProbe): under ~100 % CPU load the "table" and
+// "row" cases exceeded the test's typical 15 s (F13: 15163 ms and 15573 ms).
 describe('B149: форми конструктора версії шаблону — один PUT на відкриття', { timeout: 30_000 }, () => {
   it.each(Cases)('$name: ні під час перечитування, ні після закриття другого PUT немає', async (probe) => {
     const server = holdWrites({ read, write: () => ({ body: probe.reply }) });
@@ -325,7 +325,7 @@ describe('B149: форми конструктора версії шаблону 
       `/admin/templates/1/versions/1${probe.query}`,
     );
 
-    // Бюджет 10 с (правило 386): під навантаженням «таблиця» не встигала за типову 1 с (F13, 18/20).
+    // Budget 10 s (rule 386): under load "table" did not fit within the typical 1 s (F13, 18/20).
     const triggers = await screen.findAllByRole('button', { name: probe.trigger }, { timeout: 10_000 });
     fireEvent.click(triggers[0]!);
     const dialog = await screen.findByRole('dialog');
@@ -342,7 +342,7 @@ describe('B149: форми конструктора версії шаблону 
     const first = server.sent[0]!;
     expect(first.startsWith(probe.put)).toBe(true);
 
-    // Сервер прийняв; мутація чекає перечитування — діалог ще відкритий, кнопка зайнята.
+    // Server accepted; the mutation waits for the re-read - the dialog is still open, the button is busy.
     reads.arm();
     server.release();
     await waitFor(() => {
@@ -355,7 +355,7 @@ describe('B149: форми конструктора версії шаблону 
     await settle();
     expect(server.sent).toEqual([first]);
 
-    // Перечитано, діалог закрито: тіло знято разом із кнопкою.
+    // Re-read, dialog closed: the body is removed together with the button.
     reads.open();
     await waitFor(() => {
       expect(screen.queryByRole('dialog')).toBeNull();

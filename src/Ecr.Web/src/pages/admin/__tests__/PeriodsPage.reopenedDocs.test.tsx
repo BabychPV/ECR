@@ -11,11 +11,11 @@ import { testTheme } from '@/test/render';
 import { openPeriodDetails } from './periodDetailsOpen';
 
 /**
- * Приймальна i4: «Projects → Periods tab: January shows "Locked · 1 document reopened until …" with the document name
+ * Acceptance i4: "Projects → Periods tab: January shows "Locked · 1 document reopened until …" with the document name
  * and a "Close now" action».
  *
- * ⚠ Каталог тут НЕ завантажується: `t()` повертає `⟦ключ (param=val)⟧`, тож доказ множини — у категорії ключа
- * (`.one` / `.other`) і в `count=`; строк — у поясі майданчика (`siteMomentText`, Europe/Kyiv).
+ * ⚠ The catalog is NOT loaded here: `t()` returns `⟦key (param=val)⟧`, so the proof of plurality is in the key category
+ * (`.one` / `.other`) and in `count=`; the deadline is in the site's time zone (`siteMomentText`, Europe/Kyiv).
  */
 
 const project = {
@@ -45,7 +45,7 @@ const UntilB = '2099-01-11T08:30:00Z';
 
 const docA = { id: 11, documentId: 501, documentName: 'DOC-501', periodKey: 202601, openUntil: UntilA, reason: 'Лист №17', openedByName: 'Admin' };
 const docB = { id: 12, documentId: 502, documentName: 'DOC-502', periodKey: 202601, openUntil: UntilB, reason: 'Лист №18', openedByName: 'Admin' };
-// Виняток ВІДКРИТОГО місяця — рядок Open його не показує (лише Locked).
+// Exception of an OPEN month — the Open row does not show it (only Locked).
 const docOpenMonth = { id: 13, documentId: 503, documentName: 'DOC-503', periodKey: 202602, openUntil: UntilA, reason: 'x', openedByName: null };
 
 const deletes: string[] = [];
@@ -127,7 +127,7 @@ describe('PeriodsPage: Locked month reopened for documents (i4)', () => {
       const summary = await within(jan).findByTestId('period-reopened-summary');
       const until = siteMomentText(UntilA, 'Europe/Kyiv');
       expect(until).not.toBeNull();
-      // ⛔ Мутація «без formatCount — завжди .other» дає тут `.other`, тобто «1 documents».
+      // ⛔ The mutation "without formatCount — always .other" produces `.other` here, i.e. "1 documents".
       expect(summary.textContent).toBe(`⟦periods.reopenedDocs.summary.one (count=1, until=${String(until)})⟧`);
 
       const link = within(jan).getByRole('link', { name: 'DOC-501' });
@@ -135,17 +135,17 @@ describe('PeriodsPage: Locked month reopened for documents (i4)', () => {
       expect(within(jan).getByRole<HTMLButtonElement>('button', { name: '⟦periods.reopenedDocs.closeNow⟧' }).disabled).toBe(false);
       expect(within(jan).queryByTestId('period-reopened-denied')).toBeNull();
 
-      // Відкритий місяць винятків не показує.
+      // An open month shows no exceptions.
       const feb = await row(202602);
       expect(within(feb).queryByTestId('period-reopened-summary')).toBeNull();
 
-      // ✎ debt-1109 i4-P3: бейдж «Locked» над рядком не дублює «Locked · …»; у лютого бейдж лишається.
-      // ⛔ Червоне без фіксу: бейдж стояв у `[data-period-state]` і над рядком винятків.
+      // ✎ debt-1109 i4-P3: the "Locked" badge above the row does not duplicate "Locked · …"; February keeps the badge.
+      // ⛔ Red without the fix: the badge stood in `[data-period-state]` and above the exceptions row.
       expect(jan.querySelector('[data-period-state="Closed"]')?.textContent).toBe('');
       expect(feb.querySelector('[data-period-state]')?.textContent).not.toBe('');
 
-      // ✎ debt-1109 i4-P3: плитка року — той самий рядок замість «Locked since …».
-      // ⛔ Червоне без фіксу: плитка показувала лише `periods.tile.lockedSince`.
+      // ✎ debt-1109 i4-P3: the year tile — the same row instead of "Locked since …".
+      // ⛔ Red without the fix: the tile showed only `periods.tile.lockedSince`.
       const tile = await screen.findByText((_, el) => el?.getAttribute('data-period-tile') === '202601', {}, { timeout: 60_000 });
       expect(tile.hasAttribute('data-tile-reopened')).toBe(true);
       expect(tile.textContent).toContain(`⟦periods.reopenedDocs.summary.one (count=1, until=${String(until)})⟧`);
@@ -184,13 +184,13 @@ describe('PeriodsPage: Locked month reopened for documents (i4)', () => {
       const dialog = await screen.findByRole('dialog', {
         name: '⟦periods.reopenedDocs.confirmTitle (period=January 2026, document=DOC-501)⟧',
       });
-      // Підтвердження — до будь-якого запиту.
+      // Confirmation — before any request.
       expect(deletes).toEqual([]);
 
       await user.click(within(dialog).getByRole('button', { name: '⟦periods.reopenedDocs.closeNow⟧' }));
       await waitFor(() => expect(deletes).toEqual(['/api/v1/documents/501/period-reopen?periodKey=202601']));
 
-      // ⛔ Мутація «не інвалідувати перелік» лишає рядок «reopened» до перезавантаження.
+      // ⛔ The mutation "do not invalidate the list" leaves the "reopened" row until reload.
       await waitFor(() => expect(within(jan).queryByTestId('period-reopened-summary')).toBeNull());
       expect(within(jan).getByText('⟦status.period.Closed⟧')).toBeTruthy();
 
@@ -212,7 +212,7 @@ describe('PeriodsPage: Locked month reopened for documents (i4)', () => {
       const jan = await row(202601);
 
       const button = await within(jan).findByRole<HTMLButtonElement>('button', { name: '⟦periods.reopenedDocs.closeNow⟧' });
-      // ⛔ Мутація «кнопка без disabled» дає тут false.
+      // ⛔ The mutation "button without disabled" gives false here.
       expect(button.disabled).toBe(true);
       expect(within(jan).getByTestId('period-reopened-denied').textContent).toBe('⟦periods.reopenedDocs.noPermission⟧');
     },

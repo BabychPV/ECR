@@ -2,12 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installKeyCommitGate } from '../keyCommitGate';
 
 /**
- * ⛔ integ-fx-grid-freshness AC-4 (тестер A-15; той самий випадок бачив агент b51 у CI — `issuesFresh.spec.ts`): Enter → ввід →
- * Esc → ввід → Enter — редактор лишився відкритим і блокував кліки.
+ * ⛔ integ-fx-grid-freshness AC-4 (tester A-15; the same case was seen by agent b51 in CI — `issuesFresh.spec.ts`): Enter → input →
+ * Esc → input → Enter — the editor stayed open and blocked clicks.
  *
- * Модель RevoGrid 4.11 (як у `keyCommitGate.test.ts`, але зі слухачем клавіатури на ДОКУМЕНТІ, як у бібліотеки): поза
- * редактором Enter/символ відкриває редактор, поле якого отримує фокус лише за ~30 мс; у режимі редагування клавіші сітці
- * не належать — Enter/Esc обробляє саме поле. Esc прибирає поле разом із фокусом: DOM-фокус переходить на `<body>`.
+ * RevoGrid 4.11 model (as in `keyCommitGate.test.ts`, but with the keyboard listener on the DOCUMENT, as in the library): outside
+ * the editor Enter/a character opens the editor, whose field gets focus only after ~30 ms; in edit mode the keys do not
+ * belong to the grid — Enter/Esc is handled by the field itself. Esc removes the field together with focus: DOM focus moves to `<body>`.
  */
 const OpenFocusMs = 30;
 
@@ -28,7 +28,7 @@ function mount(): { values: string[]; editorOpen: () => boolean; press: (key: st
     const input = document.createElement('input');
     input.value = initial;
     input.addEventListener('keydown', (event) => {
-      // Клавіші поля до сітки не доходять (у бібліотеки — режим редагування).
+      // Field keys do not reach the grid (in the library — edit mode).
       event.stopPropagation();
       if (event.key === 'Enter') {
         values[0] = input.value;

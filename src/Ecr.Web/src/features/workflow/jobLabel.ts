@@ -1,23 +1,23 @@
 import { t } from '@/shared/i18n';
 
 /**
- * Людська назва типу фонової задачі — ЛИШЕ для показу (аудит-пас 8, lane6,
- * п.8).
+ * Human-readable name of a background job type — for DISPLAY ONLY (audit pass 8, lane6,
+ * item 8).
  *
- * ⛔ Тости (`workflow.recalcQueued`, `sources.queued`) і
- * перелік `/admin/jobs` показували СИРІ .NET-імена буквально:
+ * ⛔ Toasts (`workflow.recalcQueued`, `sources.queued`) and the
+ * `/admin/jobs` list showed RAW .NET names literally:
  * `IRecalculationJob-a1b2…` (`jobId`, `QuartzJobScheduler.EnqueueAsync` —
- * `$"{typeof(TJob).Name}-{Guid.NewGuid():N}"`) і
+ * `$"{typeof(TJob).Name}-{Guid.NewGuid():N}"`) and
  * `Ecr.Application.Ports.IRecalculationJob` (`jobCode`,
- * `QuartzJobScheduler.JobCodeKey` — `typeof(TJob).FullName`). Обидва поля
- * потрібні серверу для внутрішнього зіставлення прогресу з типом задачі —
- * міняти їхній ФОРМАТ у сховищі чи API ризиковано для задач, що вже в черзі
- * (задача, поставлена до фіксу, і задача, поставлена після, мали б різний
- * формат ідентифікатора). Тому фікс — косметичний, лише в рендерингу.
+ * `QuartzJobScheduler.JobCodeKey` — `typeof(TJob).FullName`). Both fields are
+ * needed by the server for internal matching of progress to the job type —
+ * changing their FORMAT in storage or the API is risky for jobs already in the queue
+ * (a job enqueued before the fix and one enqueued after would have a different
+ * identifier format). So the fix is cosmetic, in rendering only.
  *
- * ⚠ Перелік типів дослівно повторює інтерфейси `IBackgroundJob` з
- * `IBackgroundJobScheduler.cs`. Невідомий тип (нова задача, яку сюди ще не
- * додали) не ховається — показується проста назва типу, а не вигадана.
+ * ⚠ The list of types repeats verbatim the `IBackgroundJob` interfaces from
+ * `IBackgroundJobScheduler.cs`. An unknown type (a new job not yet added here)
+ * is not hidden — the plain type name is shown, not an invented one.
  */
 const KindKeys: Record<string, string> = {
   IRecalculationJob: 'jobs.kind.recalculation',
@@ -35,60 +35,60 @@ const KindKeys: Record<string, string> = {
   IRegistryImpactRecalculationJob: 'jobs.kind.registryImpactRecalculation',
   // integ-recalc-template-batch: a batch of documents of one template is the same recalculation for a person.
   ITemplateBatchRecalculationJob: 'jobs.kind.recalculation',
-  // ✎ D-451: разове «відправити зараз» листів аркуша (подано/повернуто).
+  // ✎ D-451: one-off "send now" of sheet emails (submitted/returned).
   IOutboxFlushJob: 'jobs.kind.outboxFlush',
-  // D-476: синк складу газу FLERT — «Синхронізувати зараз» (маркер) і щоденний (конкретний клас).
+  // D-476: FLERT gas-composition sync — "Sync now" (marker) and daily (a concrete class).
   IFlertCompositionSyncJob: 'jobs.kind.flertCompositionSync',
-  // ✎ integ-calc-subject: прогін розрахунку без документа (суб'єкт, напр. факели FLERT_INT_SG).
+  // ✎ integ-calc-subject: calculation run without a document (subject, e.g. FLERT_INT_SG flares).
   ICalcSubjectRunJob: 'jobs.kind.calcSubjectRun',
-  // ✎ PERF-1: прогін ПОТОКУ розрахунку — той самий вид для людини, інший лейн черги (recalc, пул воркера).
+  // ✎ PERF-1: run of a calculation STREAM — the same kind for a human, a different queue lane (recalc, worker pool).
   ICalcSubjectStreamRunJob: 'jobs.kind.calcSubjectRun',
-  // ✎ integ-calc-pi-1: синк потоку розрахунку з PI (розклад потоку і кнопка «Синхронізувати»).
+  // ✎ integ-calc-pi-1: sync of the calculation stream with PI (stream schedule and the "Sync" button).
   ICalcSubjectSyncJob: 'jobs.kind.calcSubjectSync',
-  ISourceDeletionPurgeJob: 'jobs.kind.sourceDeletionPurge', // ✎ integ-source-delete-cascade: стирання з кошика
-  // ✎ integ-flert-ui (AC-4): прохід штампів складу газу — сам ставить відкриті періоди на перерахунок.
+  ISourceDeletionPurgeJob: 'jobs.kind.sourceDeletionPurge', // ✎ integ-source-delete-cascade: purge from the recycle bin
+  // ✎ integ-flert-ui (AC-4): gas-composition stamp pass — itself puts open periods up for recalculation.
   ICalcSubjectCompositionJob: 'jobs.kind.calcSubjectComposition',
-  // ✎ P-4b (D-479): вʼюхи SSRS після публікації версії шаблону — у фоні.
+  // ✎ P-4b (D-479): SSRS views after publishing a template version — in the background.
   IReportViewsJob: 'jobs.kind.reportViews',
-  // ✎ integ-archive-test-trigger: ручний запуск диригента перенесення (лише тестові стенди) — той самий вид задачі.
+  // ✎ integ-archive-test-trigger: manual start of the transfer conductor (test stands only) — the same job kind.
   IArchiveTransferJob: 'jobs.kind.archiveTransfer',
-  // ⛔ FP-7 (прохід «від першого обличчя» 2026-10-11): повторювані задачі реєструються КОНКРЕТНИМ
-  // класом, а не маркером-інтерфейсом (`typeof(TJob).FullName`), тож у переліку `/admin/jobs`
-  // стояли `NotificationJob`, `PeriodStateJob`, `RowWindowRefetchJob` поряд з «Recalculation».
+  // ⛔ FP-7 (pass "from the first face" 2026-10-11): recurring jobs are registered by a CONCRETE
+  // class, not by a marker interface (`typeof(TJob).FullName`), so the `/admin/jobs` list
+  // showed `NotificationJob`, `PeriodStateJob`, `RowWindowRefetchJob` next to "Recalculation".
   ArchiveJob: 'jobs.kind.archive',
-  // ✎ project-window (етап 7, порція 2, P7a): нічний диригент перенесення року в архів.
+  // ✎ project-window (stage 7, batch 2, P7a): nightly conductor moving a year to the archive.
   ArchiveTransferJob: 'jobs.kind.archiveTransfer',
-  // CL-25 (B-11): перевірка узгодженості теж повторювана й реєструється конкретним класом
-  // `ConsistencyCheckJob` — без цього рядка в ru/kz лишалося англійське запасне «Consistency check».
+  // CL-25 (B-11): the consistency check is also recurring and is registered by the concrete class
+  // `ConsistencyCheckJob` — without this row ru/kz kept the English fallback "Consistency check".
   ConsistencyCheckJob: 'jobs.kind.consistencyCheck',
   CalcSubjectCompositionJob: 'jobs.kind.calcSubjectComposition',
   FlertCompositionSyncJob: 'jobs.kind.flertCompositionSync',
-  // `RecurringScheduleService` планує КОНКРЕТНИЙ `OrphanScanJob` (а не `IOrphanScanJob`).
+  // `RecurringScheduleService` schedules the CONCRETE `OrphanScanJob` (not `IOrphanScanJob`).
   DatasetRangeCheckJob: 'jobs.kind.datasetRangeCheck',
   OrphanScanJob: 'jobs.kind.orphanScan',
   NotificationJob: 'jobs.kind.notification',
   OutboxRetryJob: 'jobs.kind.outboxRetry',
   PartitionCheckJob: 'jobs.kind.partitionCheck',
   PeriodStateJob: 'jobs.kind.periodState',
-  // ✎ project-window (етап 5b): щогодинне завдання переходу року.
+  // ✎ project-window (stage 5b): hourly year-transition task.
   ProjectRolloverJob: 'jobs.kind.projectRollover',
   ProjectAutoArchiveJob: 'jobs.kind.projectAutoArchive',
   RegistrySyncJob: 'jobs.kind.registrySync',
   ReportRetentionJob: 'jobs.kind.reportRetention',
   RowWindowRefetchJob: 'jobs.kind.rowWindowRefetch',
   SubmissionSnapshotRetentionJob: 'jobs.kind.submissionSnapshotRetention',
-  // Q-17: нічне прибирання витіснених результатів розрахунку.
+  // Q-17: nightly cleanup of displaced calculation results.
   SupersededResultsSweepJob: 'jobs.kind.supersededResultsSweep',
 };
 
-/** Просте ім'я типу з повного (`Ecr.Application.Ports.IRecalculationJob`). */
+/** Simple type name from the full one (`Ecr.Application.Ports.IRecalculationJob`). */
 function simpleTypeName(value: string): string {
   return value.includes('.') ? value.slice(value.lastIndexOf('.') + 1) : value;
 }
 
 /**
- * Людська назва типу задачі з `jobCode` (повне ім'я типу — те саме для
- * кожного екземпляра задачі цього виду).
+ * Human-readable job type name from `jobCode` (the full type name — the same for
+ * every instance of a job of this kind).
  */
 export function jobKindLabel(jobCode: string): string {
   const key = KindKeys[simpleTypeName(jobCode)];
@@ -97,10 +97,10 @@ export function jobKindLabel(jobCode: string): string {
 }
 
 /**
- * Запасний підпис невідомого типу: `IRegistrySyncJob` → «Registry sync». Прибирає .NET-обгортку
- * (`I…Job`) і розбиває PascalCase на слова — це не переклад і не вигадка, а та сама назва, лише
- * читабельна. Нову задачу, якої немає в `KindKeys`, адміністратор бачить словами, а не ім'ям класу;
- * ключ каталогу додають, коли потрібен переклад ru/kz.
+ * Fallback label for an unknown type: `IRegistrySyncJob` → "Registry sync". Strips the .NET wrapper
+ * (`I…Job`) and splits PascalCase into words — this is neither a translation nor an invention, but the same name, only
+ * readable. A new job missing from `KindKeys` is seen by the administrator in words, not as a class name;
+ * a catalogue key is added when a ru/kz translation is needed.
  */
 function readableTypeName(name: string): string {
   const core = name.replace(/^I(?=[A-Z])/, '').replace(/Job$/, '');
@@ -111,28 +111,28 @@ function readableTypeName(name: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1).toLowerCase();
 }
 
-/** Формат `jobId` звичайної (не повторюваної) постановки — `Тип-GUID32`. */
+/** Format of the `jobId` of an ordinary (non-recurring) enqueue — `Type-GUID32`. */
 const InstanceIdPattern = /^([A-Za-z]\w*)-([0-9a-fA-F]{32})$/;
 
 /**
- * Формат `jobId` постановки з ціллю в Quartz — `Тип~ціль~GUID32`
- * (`QuartzJobScheduler.TargetPrefixOf`: `~` неможливий ні в коді цілі, ні в
- * GUID). Так ставляться злиті задачі (`EnqueueCoalescedAsync`,
- * `EnqueueSupersedingAsync`) — синк подій джерела лише так і ставиться.
- * Черга в базі (`DbBackgroundJobScheduler`) тримає ціль окремою колонкою і дає
- * звичайний `Тип-GUID32`.
+ * Format of the `jobId` of an enqueue with a target in Quartz — `Type~target~GUID32`
+ * (`QuartzJobScheduler.TargetPrefixOf`: `~` is impossible in either the target code or the
+ * GUID). This is how coalesced jobs are enqueued (`EnqueueCoalescedAsync`,
+ * `EnqueueSupersedingAsync`) — the source event sync is enqueued only this way.
+ * The queue in the database (`DbBackgroundJobScheduler`) keeps the target in a separate column and yields
+ * an ordinary `Type-GUID32`.
  */
 const TargetedIdPattern = /^([A-Za-z]\w*)(~[^~]*~[0-9a-fA-F]{32})$/;
 
 /**
- * `jobId` з людським видом типу, але ТИМ САМИМ GUID екземпляра — рядок
- * лишається придатним для впізнання конкретної задачі (скопіювати, вставити
- * у пошук на `/admin/jobs`), а не лише перекладом «якийсь перерахунок».
+ * `jobId` with a human-readable type but the SAME instance GUID — the row
+ * stays suitable for recognising a specific job (copy it, paste it
+ * into the search on `/admin/jobs`), and not merely a translation like "some recalculation".
  *
- * ⚠ Формат, якого функція не впізнає (повторювана задача:
- * `QuartzJobScheduler.ScheduleRecurringAsync` кодує ключ як `Тип:відбиток`,
- * без GUID), повертається БЕЗ ЗМІН — це той самий принцип запасного варіанту,
- * що й `jobKindLabel` вище: не вигадувати вигляд для того, чого не впізнано.
+ * ⚠ A format the function does not recognise (a recurring job:
+ * `QuartzJobScheduler.ScheduleRecurringAsync` encodes the key as `Type:fingerprint`,
+ * without GUID) is returned UNCHANGED — this is the same fallback principle
+ * as `jobKindLabel` above: do not invent a look for what is not recognised.
  */
 export function humanizeJobId(jobId: string): string {
   const instance = InstanceIdPattern.exec(jobId);
@@ -143,7 +143,7 @@ export function humanizeJobId(jobId: string): string {
     return key === undefined ? jobId : `${t(key)}-${guid}`;
   }
 
-  // ⚠ Ціль і GUID лишаються дослівно: за ними задачу й шукають.
+  // ⚠ The target and GUID stay verbatim: they are what the job is searched by.
   const targeted = TargetedIdPattern.exec(jobId);
   if (targeted === null) return jobId;
 
@@ -154,20 +154,20 @@ export function humanizeJobId(jobId: string): string {
 }
 
 /**
- * Зворотне до {@link humanizeJobId}: рядок, вставлений у «Job id» на
- * `/admin/jobs`, → справжній `jobId` для `GET /api/v1/jobs/{id}`.
+ * The inverse of {@link humanizeJobId}: a string pasted into "Job id" on
+ * `/admin/jobs` → the real `jobId` for `GET /api/v1/jobs/{id}`.
  *
- * ⛔ Тост «Recalculation queued as job {job}.» показує `humanizeJobId`, а
- * сервер знає лише сирий `IRecalculationJob-…`: сценарій Н-К1 («номер з
- * тосту → Job id → Watch») давав 404. Впізнається лише точний підпис
- * відомого типу перед тим самим хвостом (`-GUID32` або `~ціль~GUID32`);
- * решта повертається без змін — сирий `jobId` теж працює.
+ * ⛔ The toast "Recalculation queued as job {job}." shows `humanizeJobId`, while the
+ * server knows only the raw `IRecalculationJob-…`: scenario N-K1 ("number from the
+ * toast → Job id → Watch") gave 404. Only the exact label of a
+ * known type before the same tail (`-GUID32` or `~target~GUID32`) is recognised;
+ * the rest is returned unchanged — the raw `jobId` works too.
  */
 export function rawJobId(input: string): string {
   const value = input.trim();
   for (const typeName of Object.keys(KindKeys)) {
-    // ⚠ Через jobKindLabel, а не прямий виклик перекладу з ключем-змінною:
-    // сторож EndpointCoverageTests.DynamicKeySites рахує такі місця (їх 3).
+    // ⚠ Via jobKindLabel, not a direct call of the translation with a variable key:
+    // the EndpointCoverageTests.DynamicKeySites guard counts such places (there are 3).
     const label = jobKindLabel(typeName);
     if (!value.startsWith(label)) continue;
 

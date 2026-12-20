@@ -6,18 +6,18 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SourcesPage } from '@/pages/admin/SourcesPage';
 
 /**
- * Аудит 2026-09-16, §10.8: ОДИН спільний `useMutation` на весь перелік рядків
- * керував станом «завантаження» для всіх рядків одночасно.
+ * Audit 2026-09-16, §10.8: ONE shared `useMutation` for the whole list of rows
+ * drove the «loading» state for all rows at once.
  *
- * ⛔ `loading={collect.isPending}` стоїть у КОЖНОМУ рядку таблиці, а
- * `collect` — одна мутація на всю сторінку. Тож збір ОДНОГО джерела показував
- * спінер на всіх кнопках «Collect» і — через `disabled: disabled || loading`
- * (`Button.mjs` Mantine) — блокував збір решти джерел, хоча жодної технічної
- * причини серіалізувати їх немає: кожен збір — окрема фонова задача з власним
+ * ⛔ `loading={collect.isPending}` stands in EVERY table row, and
+ * `collect` is one mutation for the whole page. So collecting ONE source showed
+ * a spinner on all «Collect» buttons and — via `disabled: disabled || loading`
+ * (`Button.mjs` of Mantine) — blocked collecting the rest of the sources, although there is no technical
+ * reason to serialize them: each collection is a separate background job with its own
  * `jobId`.
  *
- * ⚠ Запит навмисно лишається в дорозі, доки тест його не завершить: саме в
- * цьому вікні й видно, чиї кнопки крутяться.
+ * ⚠ The request deliberately stays in flight until the test finishes it: it is exactly in
+ * this window that you can see whose buttons are spinning.
  */
 const sources = [
   {
@@ -120,7 +120,7 @@ function show(): void {
   );
 }
 
-/** Кнопка «Collect» у рядку названого джерела. */
+/** The «Collect» button in the row of a named source. */
 function collectButtonOf(displayName: string): HTMLButtonElement {
   const row = screen.getByText(displayName).closest('tr');
   expect(row, `рядок джерела «${displayName}»`).not.toBeNull();
@@ -145,13 +145,13 @@ describe('SourcesPage: «завантаження» належить рядку,
 
     fireEvent.click(collectButtonOf('Field weather feed'));
 
-    // Своя кнопка справді крутиться і заблокована.
+    // Its own button really spins and is disabled.
     await waitFor(() => expect(collectButtonOf('Field weather feed').disabled).toBe(true));
 
-    // ⛔ Мутаційний доказ (RED до фіксу): `loading={collect.isPending}` стояв у
-    // КОЖНОМУ рядку, тож кнопка сусіднього джерела теж крутилася й була
-    // заблокована — збір другого джерела ставав недоступним без жодної
-    // причини.
+    // ⛔ Mutation proof (RED before the fix): `loading={collect.isPending}` stood in
+    // EVERY row, so the button of the neighbouring source also spun and was
+    // disabled — collecting the second source became unavailable for no
+    // reason.
     expect(collectButtonOf('Stack analyzer').disabled).toBe(false);
     expect(collectButtonOf('Stack analyzer').getAttribute('data-loading')).toBeNull();
 

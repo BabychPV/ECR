@@ -21,6 +21,7 @@ namespace Ecr.Architecture.Tests;
 /// Kinds: comment, log, exception, literal (other string literal), text (Cyrillic in code/JSX text).
 /// Regenerate: ECR_NO_CYRILLIC_WRITE=1 dotnet test --filter NoCyrillicInSource.
 /// </remarks>
+[Trait("Category", "LaneGuard")]
 public sealed class NoCyrillicInSource(ITestOutputHelper output)
 {
     private const string BaselineRelative = "tests/Ecr.Architecture.Tests/Baselines/no-cyrillic-baseline.json";

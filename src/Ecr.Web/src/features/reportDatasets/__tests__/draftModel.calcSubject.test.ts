@@ -11,7 +11,7 @@ import {
 } from '../draftModel';
 import { sourceColumnsQuery } from '../api';
 
-/** Вʼюха потоку `rpt.cs_<Код>` за контрактом PR-2b: службові `_…`, `ProjectId`, `ProjectCode` і колонки конфігурації потоку. */
+/** The flow view `rpt.cs_<Code>` per the PR-2b contract: service `_…`, `ProjectId`, `ProjectCode` and the flow configuration columns. */
 const Stream: DatasetSourceSchema = {
   viewName: 'cs_FLARE300',
   exists: true,

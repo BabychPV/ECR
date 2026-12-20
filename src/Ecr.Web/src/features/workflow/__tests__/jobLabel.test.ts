@@ -2,16 +2,16 @@ import { describe, it, expect } from 'vitest';
 import { humanizeJobId, jobKindLabel, rawJobId } from '../jobLabel';
 
 /**
- * Аудит-пас 8, lane6, п.8: тости й перелік `/admin/jobs` показували сирі
- * .NET-імена буквально — `IRecalculationJob#...`,
- * `Ecr.Application.Ports.IRecalculationJob`. Фікс — косметичний рендеринг,
- * без зміни `jobId`/`jobCode` у сховищі чи API.
+ * Audit pass 8, lane6, item 8: toasts and the `/admin/jobs` list showed raw
+ * .NET names literally — `IRecalculationJob#...`,
+ * `Ecr.Application.Ports.IRecalculationJob`. The fix is cosmetic rendering,
+ * with no change to `jobId`/`jobCode` in storage or the API.
  *
- * ⛔ Ці тести не завантажують каталог рядків (як і решта клієнтських
- * компонентних тестів) — `t()` тому повертає позначений ключ
- * (`⟦jobs.kind.recalculation⟧`), а не готовий переклад. Мутаційний доказ той
- * самий: важливо, що функція ПОВЕРНУЛА ЩОСЬ ІНШЕ, ніж сирий `.NET`-тип, а не
- * конкретний переклад (той доводить сам каталог — `09-seed.sql`).
+ * ⛔ These tests do not load the string catalog (like the rest of the client
+ * component tests) — so `t()` returns a marked key
+ * (`⟦jobs.kind.recalculation⟧`), not a ready translation. The mutation proof is the
+ * same: what matters is that the function RETURNED SOMETHING OTHER than the raw `.NET` type, not
+ * a specific translation (the catalog itself proves that — `09-seed.sql`).
  */
 describe('jobKindLabel', () => {
   it("перетворює повне ім'я типу на ключ каталогу", () => {
@@ -77,10 +77,10 @@ describe('humanizeJobId', () => {
   });
 
   it(
-    // ⛔ Мутаційний доказ: рядок, що НЕ відповідає формату `Тип-GUID32`
-    // (повторювана задача, `Тип:відбиток`), повертається БЕЗ ЗМІН — інакше
-    // регулярний вираз, ослаблений до «будь-що з дефісом», підмінив би
-    // невідомий формат вигаданим текстом.
+    // ⛔ Mutation proof: a string that does NOT match the `Type-GUID32` format
+    // (a repeating job, `Type:fingerprint`) is returned UNCHANGED — otherwise
+    // a regular expression weakened to "anything with a hyphen" would substitute
+    // an invented text for an unknown format.
     'невідомий формат (повторювана задача) — без змін',
     () => {
       expect(humanizeJobId('IFormulaRecalculationJob:9f8e7d')).toBe(
@@ -95,8 +95,8 @@ describe('humanizeJobId', () => {
   });
 
   it(
-    // ⛔ Мутаційний доказ: прибрати гілку `TargetedIdPattern` у `humanizeJobId` —
-    // злита задача Quartz знову показує `ISourceEventSyncJob~…` на `/admin/jobs`.
+    // ⛔ Mutation proof: remove the `TargetedIdPattern` branch in `humanizeJobId` —
+    // a merged Quartz job again shows `ISourceEventSyncJob~…` on `/admin/jobs`.
     'постановка з ціллю (Тип~ціль~GUID) — тип замінено, ціль і GUID дослівно',
     () => {
       const guid = 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4';
@@ -116,8 +116,8 @@ describe('rawJobId', () => {
   const guid = 'a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4';
 
   it(
-    // ⛔ Мутаційний доказ: JobsPage без rawJobId шле підпис із тоста як є —
-    // сервер не знає `Recalculation-…` і дає 404 (сценарій Н-К1, крок 2).
+    // ⛔ Mutation proof: JobsPage without rawJobId sends the toast's label as is —
+    // the server does not know `Recalculation-…` and gives 404 (scenario N-K1, step 2).
     'номер задачі з тоста повертається до сирого jobId',
     () => {
       expect(rawJobId(humanizeJobId(`IRecalculationJob-${guid}`))).toBe(`IRecalculationJob-${guid}`);

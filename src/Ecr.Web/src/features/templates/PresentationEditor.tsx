@@ -10,7 +10,7 @@ import { LocalizedInput, type LocalizedValue } from '@/shared/ui/LocalizedInput'
 import { showApiError, showDone } from '@/shared/ui/notify';
 import { t } from '@/shared/i18n';
 
-/** Одна зміна презентаційного шару, як її приймає сервер. */
+/** One change of the presentation layer, as the server accepts it. */
 interface PresentationChange {
   entityType: string;
   entityId: number;
@@ -19,20 +19,20 @@ interface PresentationChange {
 }
 
 /**
- * Правка презентаційного шару **опублікованої** версії (`ФВ-7.2`).
+ * Editing the presentation layer of a **published** version (`FR-7.2`).
  *
- * ⛔ Це єдина зміна, дозволена після публікації: підписи, порядок, формат,
- * видимість. Структура заморожена, і спроба змінити тип чи точність
- * відхиляється `ECR-TMPL-0409` із переліком полів — саме тому тут показані
- * лише презентаційні поля, а тип даних видно, але не редаговано.
+ * ⛔ This is the only change allowed after publication: labels, order, format,
+ * visibility. The structure is frozen, and an attempt to change the type or precision
+ * is rejected with `ECR-TMPL-0409` with a list of fields — that is why only
+ * presentation fields are shown here, and the data type is visible but not edited.
  *
- * ⚠ Заголовок редагується **всіма мовами одразу**: у базі це один JSON, і
- * запис лише англійського значення стер би російське й казахське. Тому
- * структура віддає `headerL10n` цілком, а не готовий рядок.
+ * ⚠ The heading is edited in **all languages at once**: in the database it is one JSON, and
+ * writing only the English value would erase the Russian and Kazakh ones. So the
+ * structure returns `headerL10n` whole, not a ready string.
  *
- * ⛔ Надсилаються **лише змінені** поля. Патч із усіма полями поспіль
- * записував би в аудит зміни, яких не було, і кожне відкриття діалогу
- * виглядало б в історії як правка.
+ * ⛔ Only **changed** fields are sent. A patch with all fields in a row
+ * would write changes that did not happen into the audit, and every dialog opening
+ * would look like an edit in the history.
  */
 export function PresentationEditor({
   templateVersionId,
@@ -42,7 +42,7 @@ export function PresentationEditor({
 }: {
   templateVersionId: number;
   column: TemplateColumnDto | null;
-  /** Групи таблиці колонки (для вибору групи заголовка). */
+  /** The column's table groups (for choosing the heading group). */
   headerGroups?: readonly TemplateHeaderGroupDto[] | undefined;
   onClose: () => void;
 }): JSX.Element {
@@ -52,14 +52,14 @@ export function PresentationEditor({
   const [format, setFormat] = useState('');
   const [ordinal, setOrdinal] = useState(0);
   const [hidden, setHidden] = useState(false);
-  // D-234: типова ширина, px; '' — типова за типом даних.
+  // D-234: the default width, px; '' — the default for the data type.
   const [width, setWidth] = useState<number | ''>('');
-  // Групи заголовків: id групи колонки; `''` — без групи.
+  // Heading groups: the column group id; `''` — no group.
   const [groupId, setGroupId] = useState('');
   const [loadedFor, setLoadedFor] = useState<number | null>(null);
 
-  // ⚠ Стан наповнюється при зміні колонки, а не в `useEffect`: ефект тут дав
-  // би зайвий рендер із порожніми полями, і діалог блимав би порожнім щоразу.
+  // ⚠ The state is filled when the column changes, not in `useEffect`: an effect here would give
+  // an extra render with empty fields, and the dialog would flash empty every time.
   if (column !== null && loadedFor !== column.id) {
     setLoadedFor(column.id);
     setHeader({ ...(column.headerL10n.values ?? {}) });
@@ -71,11 +71,11 @@ export function PresentationEditor({
   }
 
   /**
-   * ⛔ X-24: закриття СКИДАЄ `loadedFor`. Без цього «Cancel» і повторне
-   * відкриття тієї самої колонки бачили `loadedFor === column.id`, умова
-   * наповнення вище не спрацьовувала, і діалог показував НЕЗБЕРЕЖЕНЕ введення
-   * попередньої спроби так, ніби воно вже в структурі. Та сама форма, що в
-   * `RegistryEntryEditor.handleClose`. Усі шляхи закриття — через неї.
+   * ⛔ X-24: closing RESETS `loadedFor`. Without this "Cancel" and a repeated
+   * opening of the same column saw `loadedFor === column.id`, the fill
+   * condition above did not fire, and the dialog showed the UNSAVED input
+   * of the previous attempt as if it were already in the structure. The same form as in
+   * `RegistryEntryEditor.handleClose`. All closing paths go through it.
    */
   const handleClose = (): void => {
     setLoadedFor(null);
@@ -89,8 +89,8 @@ export function PresentationEditor({
         { method: 'PATCH', body: JSON.stringify(changes) },
       ),
     onSuccess: async (result) => {
-      // ⚠ Нова ревізія — це новий ключ кешу `v{id}:r{rev}`. Перечитуємо
-      // структуру: без цього екран показував би стару, а сервер віддавав нову.
+      // ⚠ A new revision is a new cache key `v{id}:r{rev}`. We re-read the
+      // structure: without this the screen would show the old one while the server returned the new one.
       await queryClient.invalidateQueries({
         queryKey: queryKeys.templates.version(templateVersionId),
       });
@@ -101,7 +101,7 @@ export function PresentationEditor({
     onError: showApiError,
   });
 
-  /** Те, що справді змінилося. */
+  /** What actually changed. */
   const changes = (): PresentationChange[] => {
     if (column === null) return [];
 
@@ -211,15 +211,15 @@ export function PresentationEditor({
           {t('common.cancel')}
         </Button>
 
-        {/* ⛔ Вимкнена, поки нічого не змінилося: порожній патч сервер
-            відхиляє `ECR-TMPL-0422` («змінювати нічого»), і кнопка, яка
-            гарантовано дасть відмову, — це та сама неправдива обіцянка. */}
+        {/* ⛔ Disabled while nothing has changed: the server rejects an empty patch
+            with `ECR-TMPL-0422` ("nothing to change"), and a button that
+            is guaranteed to give a refusal is the same false promise. */}
         <Button
           disabled={pending.length === 0}
           loading={patch.isPending}
           onClick={() => {
-            // B149 (KIT §6.9): другий шар — діалог, що закрився (`column = null`), або запит у дорозі не шлють
-            // патч удруге, навіть якщо `disabled` колись перестане цього не допускати.
+            // B149 (KIT §6.9): the second layer — a dialog that has closed (`column = null`), or a request in flight — does not send
+            // the patch a second time, even if `disabled` someday stops preventing this.
             if (column === null || patch.isPending || pending.length === 0) return;
             patch.mutate(pending);
           }}

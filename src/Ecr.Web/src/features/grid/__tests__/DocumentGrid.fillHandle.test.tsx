@@ -9,30 +9,30 @@ import { pendingSlice, resetPending, subscribePending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
- * Протягування маркером заповнення (fill handle) зберігається, а не лише
- * малюється.
+ * Dragging with the fill handle is saved, not merely
+ * drawn.
  *
- * ⛔ Що ламалося. На протягування RevoGrid шле `afteredit` у ДІАПАЗОННІЙ формі —
- * `onRangeEdit` у `revo-grid.entry.js` емітить `{ data, models, type }`, де
- * `data` — `{ [індекс рядка]: { [prop колонки]: значення } }` (будує
- * `ColumnService.getRangeData`), `models` — `{ [індекс рядка]: модель рядка }`
- * (`collectModelsOfRange`), і НЕМАЄ ні `prop`, ні `model`, ні `val`. Обробник
- * читав лише одиночну форму, отримував `columnCode = ''`, і `captureEdit`
- * мовчки відмовляв. Сітка показувала протягнуті значення, у сховище правок і в
- * PATCH не йшло нічого — тиха втрата даних до першого перевідкриття.
+ * ⛔ What broke. On drag RevoGrid sends `afteredit` in RANGE form -
+ * `onRangeEdit` in `revo-grid.entry.js` emits `{ data, models, type }`, where
+ * `data` is `{ [row index]: { [column prop]: value } }` (built by
+ * `ColumnService.getRangeData`), `models` is `{ [row index]: row model }`
+ * (`collectModelsOfRange`), and there is NO `prop`, `model`, or `val`. The handler
+ * read only the single form, got `columnCode = ''`, and `captureEdit`
+ * silently refused. The grid showed the dragged values, while nothing went to the edit store or
+ * PATCH - a silent data loss until the first reopen.
  *
- * ⚠ Заглушка шле рівно ту форму, яку шле бібліотека: ключі `data`/`models` —
- * рядкові індекси рядків (ключі об'єкта), значення — сирі значення моделі
- * рядка-джерела (для `Int` — число).
+ * ⚠ The stub sends exactly the form the library sends: the `data`/`models` keys are
+ * string row indices (object keys), the values are raw values of the source
+ * row's model (a number for `Int`).
  */
 
 type RangeData = Record<string, Record<string, unknown>>;
 
-/** Протягування, які «робить» заглушка: що скопійовано і в які рядки. */
+/** Drags the stub "performs": what was copied and into which rows. */
 const Fills: { id: string; data: RangeData; rows: Record<string, string> }[] = [
-  // Блок 2×2 з рядка-джерела r3 (C1=5, C2=6) вгору на r1, r2.
+  // A 2×2 block from source row r3 (C1=5, C2=6) upward to r1, r2.
   { id: 'block', data: { 0: { C1: 5, C2: 6 }, 1: { C1: 5, C2: 6 } }, rows: { 0: 'r1', 1: 'r2' } },
-  // Вниз на r2 і r3 через C1 і read-only C3; r3:C1 — без права (`NoGrant`).
+  // Down to r2 and r3 across C1 and read-only C3; r3:C1 - without permission (`NoGrant`).
   { id: 'guarded', data: { 1: { C1: 9, C3: 9 }, 2: { C1: 9, C3: 9 } }, rows: { 1: 'r2', 2: 'r3' } },
 ];
 
@@ -196,7 +196,7 @@ describe('протягування маркером заповнення', () =>
 
     fireEvent.click(screen.getByRole('button', { name: 'fill-block' }));
 
-    // ⛔ До фіксу тут було порожньо: сітка показувала значення, сховище — ні.
+    // ⛔ Before the fix this was empty: the grid showed the value, the store did not.
     expect([...pendingSlice(Table, Period).keys()].sort()).toEqual(['r1:C1', 'r1:C2', 'r2:C1', 'r2:C2']);
 
     await wait(300);
@@ -217,10 +217,10 @@ describe('протягування маркером заповнення', () =>
     fireEvent.click(screen.getByRole('button', { name: 'fill-guarded' }));
     await wait(300);
 
-    // ⚠ Лише r2:C1: C3 — read-only колонка, r3:C1 — `NoGrant`. Бібліотека сама
-    // фільтрує read-only (`isReadOnly` у `getRangeData`), але права могли
-    // змінитися між рендером і протягуванням — перевірка тут та сама, що в
-    // ручного введення й вставки (`decide`).
+    // ⚠ Only r2:C1: C3 is a read-only column, r3:C1 is `NoGrant`. The library itself
+    // filters read-only (`isReadOnly` in `getRangeData`), but permissions could
+    // change between render and drag - the check here is the same as for
+    // manual input and paste (`decide`).
     expect(patches).toEqual([[{ rowKey: 'r2', columnCode: 'C1', value: 9 }]]);
     expect([...pendingSlice(Table, Period).keys()]).toEqual([]);
   });

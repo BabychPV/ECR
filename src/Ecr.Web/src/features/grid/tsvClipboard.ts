@@ -2,37 +2,37 @@ import { neutralizeFormula, unescapeFormula } from './formulaGuard';
 
 export { neutralizeFormula, unescapeFormula };
 /**
- * Розбір і складання TSV-буфера Excel (RFC-4180 для комірок з переносом, табом, лапкою).
+ * Parsing and building an Excel TSV buffer (RFC-4180 for cells with a line break, tab, quote).
  *
- * ⚠ Окремий модуль від `clipboard.ts` навмисно (бюджет маршруту D-132): `clipboard.ts` тягне
- * `edits.ts` -> `autosave.ts`, тобто статично входить у граф `DocumentPage`, а TSV потрібен лише
- * сітці й конструктору довідників.
+ * ⚠ Deliberately a separate module from `clipboard.ts` (route budget D-132): `clipboard.ts` pulls in
+ * `edits.ts` -> `autosave.ts`, i.e. it statically enters the `DocumentPage` graph, while TSV is needed only by
+ * the grid and the lookup constructor.
  */
 
-/** Розібраний буфер: рядки × колонки. */
+/** The parsed buffer: rows x columns. */
 export type ClipboardMatrix = string[][];
 
 /**
- * Роздільник колонок в Excel.
+ * The column separator in Excel.
  *
- * ⛔ Саме табуляція, а не крапка з комою. Excel кладе в буфер `text/plain` із
- * табуляціями незалежно від регіональних налаштувань; крапка з комою — це
- * роздільник у CSV-файлі, і плутати їх означає розкласти один рядок у одну
- * колонку.
+ * ⛔ Exactly tab, not semicolon. Excel puts `text/plain` with
+ * tabs into the clipboard regardless of regional settings; a semicolon is the
+ * separator in a CSV file, and confusing them means laying one row out into one
+ * column.
  */
 const ColumnSeparator = '\t';
 
 /**
- * Розбирає буфер обміну Excel.
+ * Parses an Excel clipboard buffer.
  *
- * ⚠ Порожній хвостовий рядок відкидається: Excel завершує буфер переносом, і
- * без цього кожна вставка додавала б порожній рядок унизу — тихо і щоразу.
+ * ⚠ An empty trailing row is dropped: Excel ends the buffer with a line break, and
+ * without this every paste would add an empty row at the bottom - silently and every time.
  */
 export function parseClipboard(text: string): ClipboardMatrix {
   if (text.length === 0) return [];
 
   const normalized = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
-  // AN-39/L8-06: без лапок розбір простий (швидкий шлях, як було).
+  // AN-39/L8-06: without quotes parsing is simple (the fast path, as it was).
   const rows: string[][] = normalized.includes('"')
     ? parseQuoted(normalized)
     : normalized.split('\n').map((row) => row.split(ColumnSeparator));
@@ -47,12 +47,12 @@ export function parseClipboard(text: string): ClipboardMatrix {
 }
 
 /**
- * Розбір TSV за RFC-4180 (так Excel кладе комірки з переносом, табом чи лапкою).
+ * TSV parsing per RFC-4180 (the way Excel puts cells with a line break, tab or quote).
  *
- * ⛔ Без цього `"Boiler\nNo.2"<TAB>10` розпадався на ТРИ рядки: усе нижче зсувалося
- * й писалося в чужі комірки. Лапка відкриває поле лише на ПОЧАТКУ поля; `""`
- * всередині - одна лапка. Лапка посеред поля (`5" труба`) - звичайний символ.
- * Незакрите або не до кінця поля - читається буквально (як до зміни).
+ * ⛔ Without this `"Boiler\nNo.2"<TAB>10` split into THREE rows: everything below shifted
+ * and was written into other people's cells. A quote opens a field only at the START of a field; `""`
+ * inside is one quote. A quote in the middle of a field (`5" pipe`) is an ordinary character.
+ * Unclosed or not at the end of a field - read literally (as before the change).
  */
 function parseQuoted(text: string): string[][] {
   const rows: string[][] = [];
@@ -117,18 +117,18 @@ function parseQuoted(text: string): string[][] {
   return rows;
 }
 
-/** Поле, яке Excel бере в лапки: таб, перенос або лапка всередині. */
+/** A field that Excel puts in quotes: tab, line break or quote inside. */
 function quoteField(raw: string): string {
   const field = neutralizeFormula(raw);
   return /[\t\n\r"]/.test(field) ? `"${field.replace(/"/g, '""')}"` : field;
 }
 
 /**
- * Складає буфер у форматі, який приймає Excel.
+ * Builds the buffer in the format Excel accepts.
  *
- * ⚠ Завершальний перенос обов'язковий: без нього Excel вставляє останній
- * рядок у поточну комірку замість наступної — зсув на один рядок, який
- * помічають не одразу.
+ * ⚠ The trailing line break is mandatory: without it Excel pastes the last
+ * row into the current cell instead of the next one - a one-row shift that
+ * is not noticed right away.
  */
 export function toClipboard(matrix: ClipboardMatrix): string {
   return matrix.map((row) => row.map(quoteField).join(ColumnSeparator)).join('\n') + '\n';

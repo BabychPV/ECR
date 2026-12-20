@@ -2,20 +2,20 @@ import type { AirScopeCodes, AirScopeEntry, AirScopeField, AirScopeFields, AirSo
 import { NoArea } from './importModel';
 
 /*
- * Область імпорту параметрів (AIR-ON-AIR, людина 02.11: «таблиця параметрів відноситься до пермиту локації та регіону»):
- * REGION і AREA — звичайні колонки AIR_SOURCES типу AIR, кожна одного з трьох видів (`GET /air-limits/scope-fields`):
- * Registry — запис спільного довідника (значення поля = id запису), List — значення типу (значення = текст вибору),
- * Text — вільний текст. Чиста модель, без React.
+ * Scope of the parameter import (AIR-ON-AIR, human 02.11: "the parameter table belongs to the permit of the location and region"):
+ * REGION and AREA are regular AIR_SOURCES columns of type AIR, each of one of three kinds (`GET /air-limits/scope-fields`):
+ * Registry — a record of a shared reference list (field value = record id), List — a type value (value = choice text),
+ * Text — free text. A pure model, without React.
  */
 
 export const ScopeKind = { Text: 'Text', Registry: 'Registry', List: 'List' } as const;
 
-/** Значення пікера для варіанта: Registry — id запису, List — текст вибору. */
+/** Picker value for an option: Registry — record id, List — choice text. */
 export function optionValue(field: AirScopeField, option: AirScopeEntry): string {
   return field.kind === ScopeKind.Registry && option.entryId !== null ? String(option.entryId) : option.code;
 }
 
-/** Варіант, обраний у полі; для Text — `undefined`. */
+/** The option chosen in the field; for Text — `undefined`. */
 export function chosenOption(field: AirScopeField, value: string): AirScopeEntry | undefined {
   if (field.kind === ScopeKind.Text || value === '') return undefined;
 
@@ -23,16 +23,16 @@ export function chosenOption(field: AirScopeField, value: string): AirScopeEntry
 }
 
 export interface AreaChoice {
-  /** Показувати поле Area: лише коли регіон має ділянки (або регіон — вільний текст, і цього не знати). */
+  /** Show the Area field: only when the region has areas (or the region is free text and this cannot be known). */
   readonly show: boolean;
-  /** Варіанти Area для обраного регіону (Registry/List); для Text — порожньо. */
+  /** Area options for the chosen region (Registry/List); for Text — empty. */
   readonly options: readonly AirScopeEntry[];
 }
 
 /**
- * Area за обраним Region: регіон зіставлено з деревом НАЕ (`naeRegion`), у дереві в нього є справжні ділянки —
- * показуємо лише ті значення Area, що зіставлені (`naeArea`) з ділянками САМЕ цього регіону. Регіон без ділянок чи поза
- * деревом — поля Area немає. Регіон-текст: зіставлення невідоме — Area показується без фільтра.
+ * Area by the chosen Region: the region is mapped to the NAE tree (`naeRegion`), and in the tree it has real areas —
+ * we show only those Area values that are mapped (`naeArea`) to the areas of EXACTLY this region. A region without areas or outside the
+ * tree — there is no Area field. Text region: the mapping is unknown — Area is shown without a filter.
  */
 export function areaChoice(fields: AirScopeFields, codes: AirScopeCodes, region: string): AreaChoice {
   const all = fields.area.kind === ScopeKind.Text ? [] : fields.area.options;
@@ -48,7 +48,7 @@ export function areaChoice(fields: AirScopeFields, codes: AirScopeCodes, region:
   return { show: true, options: all.filter((option) => option.naeArea !== null && areas.includes(option.naeArea)) };
 }
 
-/** Чого бракує, щоб іти далі: обов'язковий Region порожній, або Area обов'язкова й показана, але порожня. */
+/** What is missing to proceed: the required Region is empty, or Area is required and shown but empty. */
 export function scopeProblem(fields: AirScopeFields, codes: AirScopeCodes, region: string, area: string): 'region' | 'area' | null {
   if (fields.region.required && region.trim() === '') return 'region';
   if (fields.area.required && areaChoice(fields, codes, region).show && area.trim() === '') return 'area';
@@ -56,7 +56,7 @@ export function scopeProblem(fields: AirScopeFields, codes: AirScopeCodes, regio
   return null;
 }
 
-/** Обраний регіон відомий, але поза деревом НАЕ: коди НАЕ зіставлятимуться без області (попередження, не блок). */
+/** The chosen region is known but outside the NAE tree: NAE codes will be mapped without an area (a warning, not a block). */
 export function regionOutsideTree(fields: AirScopeFields, region: string): boolean {
   const option = chosenOption(fields.region, region);
 
@@ -64,8 +64,8 @@ export function regionOutsideTree(fields: AirScopeFields, region: string): boole
 }
 
 /**
- * Поля форми `preview`/`apply` (контракт 1fa4642cc): Registry — `regionEntryId`/`areaEntryId`, Text/List —
- * `region`/`area`. Прихована чи порожня Area не передається.
+ * `preview`/`apply` form fields (contract 1fa4642cc): Registry — `regionEntryId`/`areaEntryId`, Text/List —
+ * `region`/`area`. A hidden or empty Area is not passed.
  */
 export function scopeFormFields(
   fields: AirScopeFields,

@@ -14,11 +14,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Persistence;
 
-/// <summary>Реалізація <see cref="ICollectionStore"/> над <see cref="EcrDbContext"/>.</summary>
+/// <summary>Implementation of <see cref="ICollectionStore"/> over <see cref="EcrDbContext"/>.</summary>
 /// <remarks>
-/// Джерело істини щодо того, за які інтервали дані вже є, — це
-/// <c>itg.CollectionCoverage</c>, а не <c>Watermark</c> у розкладі:
-/// watermark — оптимізація, а не стан, і його втрата не має коштувати даних
+/// The source of truth for which intervals already have data is
+/// <c>itg.CollectionCoverage</c>, not the <c>Watermark</c> in the schedule:
+/// the watermark is an optimization, not state, and losing it must not cost data
 /// (ER-I-03).
 /// </remarks>
 public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollectionStore, ISourceElementKeyStore
@@ -43,8 +43,8 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
 
     /// <inheritdoc />
     /// <remarks>
-    /// ⛔ <c>WHERE NOT EXISTS</c> + унікальний <c>UQ_SourceElementKey</c>: наявна адреса не перезаписується, повтор і
-    /// паралельний прогін нічого не дублюють (порушення унікальності від гонки — 2601/2627 — ковтається: адресу вже видано).
+    /// ⛔ <c>WHERE NOT EXISTS</c> + the unique <c>UQ_SourceElementKey</c>: an existing address is not overwritten, a repeat and a
+    /// parallel run duplicate nothing (a uniqueness violation from a race, 2601/2627, is swallowed: the address has already been issued).
     /// </remarks>
     public async Task AddElementKeysAsync(int sourceEntityId, IReadOnlyCollection<SourceElementAddress> keys, CancellationToken ct)
     {
@@ -71,18 +71,18 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
             }
             catch (SqlException ex) when (ex.Number is 2601 or 2627)
             {
-                // Паралельний прогін видав адресу першим — вона вже має власника.
+                // A parallel run issued the address first, so it already has an owner.
             }
         }
     }
 
     /// <inheritdoc />
     public Task<SourceEntity?> FindSourceEntityAsync(int sourceEntityId, CancellationToken ct)
-        => db.SourceEntities.FirstOrDefaultAsync(e => e.Id == sourceEntityId && e.IsActive && e.DeletedAt == null, ct); // ✎ #1300: кошик — не ціль
+        => db.SourceEntities.FirstOrDefaultAsync(e => e.Id == sourceEntityId && e.IsActive && e.DeletedAt == null, ct); // ✎ #1300: the recycle bin is not a target
 
     /// <inheritdoc />
     public Task<SourceEntity?> FindSourceEntityAnyStateAsync(int sourceEntityId, CancellationToken ct)
-        => db.SourceEntities.FirstOrDefaultAsync(e => e.Id == sourceEntityId && e.DeletedAt == null, ct); // ✎ #1300: з кошика — лише «Відновити»
+        => db.SourceEntities.FirstOrDefaultAsync(e => e.Id == sourceEntityId && e.DeletedAt == null, ct); // ✎ #1300: from the recycle bin only "Restore"
 
     /// <inheritdoc />
     public async Task<bool> HasSyncedKeysAsync(int sourceEntityId, CancellationToken ct)
@@ -153,41 +153,41 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
             .ConfigureAwait(false)
             ?? throw new InvalidOperationException($"Collection run {collectionRunId} does not exist.");
 
-        // ⚠ Відмова джерела — теж ЗАВЕРШЕННЯ, зі статусом і кодом. Прогін, що
-        // лишився «Running» назавжди, виглядає як довгий: його чекають замість
-        // того, щоб подивитися на джерело.
+        // ⚠ A source failure is also a COMPLETION, with a status and a code. A run that
+        // stays "Running" forever looks like a long one: people wait for it instead of
+        // looking at the source.
         run.Complete(status, pointsRetrieved, clock.UtcNow, errorMessage);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
     /// <remarks>
-    /// ⚠ Upsert за ПРИРОДНИМ ключем, а не вставка. Повторний запуск того
-    /// самого діапазону не має дублювати точок (ФВ-11.3) — саме це робить
-    /// наздоганяння безпечним: інакше кожне відновлення після простою
-    /// подвоювало б суму за період.
+    /// ⚠ An upsert by the NATURAL key, not an insert. Re-running the same
+    /// range must not duplicate points (FR-11.3); this is what makes
+    /// catch-up safe: otherwise every recovery after downtime
+    /// would double the sum for the period.
     /// <para>
-    /// ⛔ Одним set-based <c>MERGE</c> на батч, без change tracker і без
-    /// читання наявних точок у пам'ять (аудит B4/P6). Попередня форма —
-    /// «прочитати наявні <c>Take(100 000)</c> → <c>Add</c> решту →
-    /// <c>SaveChanges</c>» — мала три шляхи до <c>UQ_RawDataPoint</c>, і
-    /// кожен відкидав ВЕСЬ батч:
-    /// (а) мітка з точністю <c>DateTime</c> (100 нс) не знаходила збереженої
-    /// <c>datetime2(3)</c>; (б) дві точки з однаковою міткою в одному батчі
-    /// (PI це допускає) — друга не бачила першої; (в) понад стелю наявних
-    /// точок решту не читали і вставляли вдруге. Тепер ключ порівнює сама
-    /// база, мітка нормалізується до мілісекунд ДО порівняння, дублікат
-    /// батча згортається (виграє ОСТАННЯ точка — як і раніше, коли пізніший
-    /// <c>SetValue</c> перезаписував ранішній), а стелі читання немає зовсім.
+    /// ⛔ One set-based <c>MERGE</c> per batch, without the change tracker and without
+    /// reading the existing points into memory (audit B4/P6). The previous form,
+    /// "read the existing <c>Take(100 000)</c> → <c>Add</c> the rest →
+    /// <c>SaveChanges</c>", had three paths to <c>UQ_RawDataPoint</c>, and
+    /// each rejected the WHOLE batch:
+    /// (a) a timestamp with <c>DateTime</c> precision (100 ns) did not find the stored
+    /// <c>datetime2(3)</c>; (b) two points with the same timestamp in one batch
+    /// (PI allows this): the second did not see the first; (c) above the ceiling of existing
+    /// points the rest were not read and were inserted a second time. Now the database
+    /// compares the key itself, the timestamp is normalized to milliseconds BEFORE the comparison, a batch duplicate
+    /// is collapsed (the LAST point wins, as before, when a later
+    /// <c>SetValue</c> overwrote an earlier one), and there is no read ceiling at all.
     /// </para>
     /// <para>
-    /// ⚠ Паралельний збір (ручний «зібрати зараз» поруч із плановим, або Hours і Fuel
-    /// одного документа) серіалізується <c>sp_getapplock</c> на таблицю (<see cref="RawPointLockResource"/>) у
-    /// транзакції БАТЧА, а не прогону: лок живе мілісекунди, два прогони
-    /// чергуються батчами і не чекають один одного годинами, а check-then-insert
-    /// всередині <c>MERGE</c> більше не має вікна для гонки. Лок у задачі
-    /// (<c>CollectionJob</c>) обрано НЕ було: він тримав би з'єднання весь
-    /// прогін (до 15 хв) і не захищав би інших викликачів сховища.
+    /// ⚠ Parallel collection (a manual "collect now" next to a scheduled one, or Hours and Fuel
+    /// of the same document) is serialized by <c>sp_getapplock</c> on the table (<see cref="RawPointLockResource"/>) in
+    /// the BATCH transaction, not the run: the lock lives for milliseconds, two runs
+    /// alternate by batches and do not wait for each other for hours, and the check-then-insert
+    /// inside <c>MERGE</c> no longer has a race window. A lock in the job
+    /// (<c>CollectionJob</c>) was NOT chosen: it would hold the connection for the whole
+    /// run (up to 15 min) and would not protect other callers of the store.
     /// </para>
     /// </remarks>
     public async Task<int> UpsertRawPointsAsync(
@@ -203,16 +203,16 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
             return 0;
         }
 
-        // Так само одним запитом на батч, не по точці: у батчі — тисячі
-        // точок, але зазвичай лічені одиниці джерела (усі точки одного
-        // джерела зазвичай в одній одиниці) — без цього кожна точка тягла б
-        // окремий SELECT до uom.Unit (N+1).
+        // Likewise one query per batch, not per point: a batch has thousands of
+        // points, but usually only a handful of source units (all points of one
+        // source are usually in one unit); without this every point would pull
+        // a separate SELECT to uom.Unit (N+1).
         var unitIds = await ResolveUnitsAsync(points, ct).ConfigureAwait(false);
 
-        // ⛔ Значення лягає В ОДИНИЦІ ДЖЕРЕЛА (ФВ-16.10, D-79). Конвертувати
-        // тут означало б, що повторний перерахунок з архіву дасть інший
-        // результат, якщо мапінг одиниць за цей час змінили — і ніхто не
-        // зможе сказати, яке число правильне.
+        // ⛔ The value is stored IN THE SOURCE UNIT (FR-16.10, D-79). Converting
+        // here would mean that a repeated recalculation from the archive gives a different
+        // result if the unit mapping changed in the meantime, and no one
+        // could say which number is correct.
         var rows = points.Select((point, ordinal) => new RawPointRow(
                 ordinal,
                 point.SourcePath,
@@ -247,51 +247,51 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
         return written.Value is int count ? count : 0;
     }
 
-    /// <summary>Точність <c>ext.RawDataPoint.Timestamp</c> — <c>datetime2(3)</c>, тобто мілісекунди.</summary>
+    /// <summary>Precision of <c>ext.RawDataPoint.Timestamp</c> is <c>datetime2(3)</c>, i.e. milliseconds.</summary>
     /// <remarks>
-    /// ⚠ ВІДКИДАННЯ, а не округлення: саме так <c>SqlClient</c> пише
-    /// <c>DateTime</c> у параметр <c>datetime2(3)</c> (ділить тіки націло), і
-    /// так лягли всі точки, записані до цієї зміни через EF. Округлення дало б
-    /// для <c>…:00.1236</c> ключ <c>.124</c> там, де в базі вже лежить
-    /// <c>.123</c>, — і та сама точка з'явилася б удруге на мілісекунду пізніше.
+    /// ⚠ TRUNCATION, not rounding: this is how <c>SqlClient</c> writes a
+    /// <c>DateTime</c> into a <c>datetime2(3)</c> parameter (it divides the ticks with integer division), and
+    /// this is how all points written before this change through EF were stored. Rounding would give
+    /// the key <c>.124</c> for <c>…:00.1236</c> where the database already holds
+    /// <c>.123</c>, and the same point would appear a second time a millisecond later.
     /// </remarks>
-    /// <param name="timestamp">Мітка часу від джерела.</param>
-    /// <returns>Мітка, обрізана до мілісекунд; <see cref="DateTime.Kind"/> зберігається.</returns>
+    /// <param name="timestamp">The timestamp from the source.</param>
+    /// <returns>The timestamp truncated to milliseconds; <see cref="DateTime.Kind"/> is preserved.</returns>
     public static DateTime ToStoredPrecision(DateTime timestamp)
         => new(timestamp.Ticks - (timestamp.Ticks % TimeSpan.TicksPerMillisecond), timestamp.Kind);
 
-    /// <summary>Формат мітки в JSON-параметрі: ISO без зони, рівно три знаки дробу.</summary>
-    /// <remarks>⚠ Без <c>Z</c>: <c>datetime2</c> в <c>OPENJSON … WITH</c> суфікс зони не приймає (див. <c>MaterializationTargets</c>).</remarks>
+    /// <summary>The timestamp format in the JSON parameter: ISO without a zone, exactly three fractional digits.</summary>
+    /// <remarks>⚠ Without <c>Z</c>: <c>datetime2</c> in <c>OPENJSON … WITH</c> does not accept a zone suffix (see <c>MaterializationTargets</c>).</remarks>
     private const string StoredTimestampFormat = "yyyy-MM-ddTHH:mm:ss.fff";
 
     /// <summary>
-    /// Ресурс <c>sp_getapplock</c>, що серіалізує ЗАПИС сирих точок усіх сутностей (одна таблиця — один лок).
+    /// The <c>sp_getapplock</c> resource that serializes raw point WRITES of all entities (one table, one lock).
     /// </summary>
     /// <remarks>
-    /// ⛔ Було: лок на СУТНІСТЬ (<c>Ecr.RawDataPoint:{id}</c>). Він ділив лише два збори тієї самої сутності, а
-    /// збори РІЗНИХ сутностей (Hours і Fuel одного документа) йшли паралельно в той самий унікальний індекс
-    /// <c>UQ_RawDataPoint (SourceEntityId, SourcePath, Timestamp)</c>: ключі різних сутностей лежать поруч в одному
-    /// індексі, і діапазонні замки MERGE сусідніх сутностей перетинаються на межах діапазонів — 1205 у ~80 подіях на
-    /// 20 перших зборів (RC19 P3-1), по три повтори EF не завжди вистачало. Один лок на таблицю прибирає саме
-    /// паралельний запис у неї; батч — мілісекунди, тож черга коротка.
+    /// ⛔ It used to be: a lock per ENTITY (<c>Ecr.RawDataPoint:{id}</c>). It shared only two collections of the same entity, while
+    /// collections of DIFFERENT entities (Hours and Fuel of one document) ran in parallel into the same unique index
+    /// <c>UQ_RawDataPoint (SourceEntityId, SourcePath, Timestamp)</c>: keys of different entities sit next to each other in one
+    /// index, and the MERGE range locks of neighbouring entities overlap at range boundaries: 1205 in ~80 events over
+    /// the first 20 collections (RC19 P3-1), and three EF retries were not always enough. One lock per table removes exactly the
+    /// parallel write into it; a batch takes milliseconds, so the queue is short.
     /// </remarks>
     public const string RawPointLockResource = "Ecr.RawDataPoint";
 
-    /// <summary>Скільки чекати лок запису сирих точок, мс; менше за <c>CommandTimeout</c> (60 с).</summary>
+    /// <summary>How long to wait for the raw point write lock, in ms; less than <c>CommandTimeout</c> (60 s).</summary>
     private const int RawPointLockTimeoutMs = 30_000;
 
-    /// <summary>Set-based upsert батча сирих точок.</summary>
+    /// <summary>A set-based upsert of a batch of raw points.</summary>
     /// <remarks>
-    /// ⚠ Типи в <c>OPENJSON … WITH</c> навмисно ШИРШІ за колонки
-    /// (<c>nvarchar(4000)</c> проти <c>nvarchar(400)</c>): вужчий тип мовчки
-    /// обрізав би шлях чи текст, і точка лягла б під чужим ключем. Із широким
-    /// задовгий рядок падає на вставці так само голосно, як падав через EF.
-    /// Число — рядком і <c>CAST</c>: JSON-число могло б пройти через
+    /// ⚠ The types in <c>OPENJSON … WITH</c> are deliberately WIDER than the columns
+    /// (<c>nvarchar(4000)</c> versus <c>nvarchar(400)</c>): a narrower type would silently
+    /// truncate a path or text, and the point would land under someone else's key. With a wide one
+    /// an overlong string fails on insert as loudly as it did through EF.
+    /// The number is a string plus <c>CAST</c>: a JSON number could pass through
     /// <c>float</c> (D-30).
     /// <para>
-    /// ⚠ <c>SET XACT_ABORT ON</c>: будь-яка помилка відкочує транзакцію
-    /// батча цілком і звільняє лок; <c>EnableRetryOnFailure</c> повторює
-    /// весь пакет — він ідемпотентний.
+    /// ⚠ <c>SET XACT_ABORT ON</c>: any error rolls back the whole batch
+    /// transaction and releases the lock; <c>EnableRetryOnFailure</c> repeats
+    /// the whole script, which is idempotent.
     /// </para>
     /// </remarks>
     private static readonly string UpsertRawPointsSql = $"""
@@ -356,14 +356,14 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
         COMMIT TRANSACTION;
         """;
 
-    /// <summary>Рядок JSON-параметра upsert'а; імена властивостей — шляхи в <c>OPENJSON … WITH</c>.</summary>
-    /// <param name="Ordinal">Позиція в батчі: за однакового ключа виграє пізніша.</param>
-    /// <param name="SourcePath">Шлях атрибута.</param>
-    /// <param name="Timestamp">Мітка, уже обрізана до мілісекунд, рядком ISO.</param>
-    /// <param name="ValueNumeric">Число рядком (інваріантна культура).</param>
-    /// <param name="ValueString">Текст.</param>
-    /// <param name="UnitId">Одиниця джерела.</param>
-    /// <param name="Quality">Якість від джерела.</param>
+    /// <summary>A row of the upsert JSON parameter; the property names are the paths in <c>OPENJSON … WITH</c>.</summary>
+    /// <param name="Ordinal">Position in the batch: with an equal key the later one wins.</param>
+    /// <param name="SourcePath">The attribute path.</param>
+    /// <param name="Timestamp">The timestamp, already truncated to milliseconds, as an ISO string.</param>
+    /// <param name="ValueNumeric">The number as a string (invariant culture).</param>
+    /// <param name="ValueString">Text.</param>
+    /// <param name="UnitId">The source unit.</param>
+    /// <param name="Quality">Quality from the source.</param>
     private sealed record RawPointRow(
         int Ordinal,
         string SourcePath,
@@ -375,9 +375,9 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
 
     /// <inheritdoc />
     /// <remarks>
-    /// ⚠ Під тим самим локом таблиці, що й upsert (<see cref="RawPointLockResource"/>), і одним пакетом: мітки —
-    /// у табличну змінну з ключем (а не <c>OPENJSON</c> у кожному <c>NOT EXISTS</c>), діапазон — пошуком по
-    /// <c>UQ_RawDataPoint</c> (сутність, шлях, мітка).
+    /// ⚠ Under the same table lock as the upsert (<see cref="RawPointLockResource"/>), and in one script: the timestamps go
+    /// into a keyed table variable (not <c>OPENJSON</c> in every <c>NOT EXISTS</c>), the range is a lookup by
+    /// <c>UQ_RawDataPoint</c> (entity, path, timestamp).
     /// </remarks>
     public async Task<int> DeleteMissingRawPointsAsync(
         int sourceEntityId,
@@ -390,8 +390,8 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
         ArgumentException.ThrowIfNullOrWhiteSpace(sourcePath);
         ArgumentNullException.ThrowIfNull(present);
 
-        // ⚠ Порожній перелік — «джерело за інтервал не має жодної точки»: видаляється все (D-462). Повноту
-        // відповіді гарантує викликач — сховище не знає, чи читання було успішним.
+        // ⚠ An empty list means "the source has no points at all for the interval": everything is deleted (D-462). The completeness
+        // of the response is guaranteed by the caller; the store does not know whether the read succeeded.
         if (toUtc <= fromUtc)
         {
             return 0;
@@ -422,7 +422,7 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
         return deleted.Value is int count ? count : 0;
     }
 
-    /// <summary>Видалення сирих точок атрибута, яких джерело за інтервал не віддало (D-462).</summary>
+    /// <summary>Deletion of the attribute's raw points that the source did not return for the interval (D-462).</summary>
     private static readonly string DeleteMissingRawPointsSql = $"""
         SET XACT_ABORT ON;
         BEGIN TRANSACTION;
@@ -484,23 +484,23 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
 
     /// <inheritdoc />
     /// <remarks>
-    /// ⚠ Рядок події — нульової довжини в момент запису (<c>CoveredFrom =
-    /// CoveredTo</c> = годинник сховища), без прогону й періоду, як і решта
-    /// подій журналу (<see cref="CollectionCoverage.Skipped"/>, Q-186):
-    /// «коли» у стрічці подій означає момент відмови, а сам непрочитаний
-    /// інтервал їде параметрами конверта. Острови покриття його не бачать
-    /// двічі: за статусом (<c>Status IS NULL</c>) і за нульовою довжиною.
+    /// ⚠ The event row has zero length at the moment of writing (<c>CoveredFrom =
+    /// CoveredTo</c> = the store clock), without a run and a period, like the rest of the
+    /// log events (<see cref="CollectionCoverage.Skipped"/>, Q-186):
+    /// "when" in the event feed means the moment of the failure, while the unread
+    /// interval travels in the envelope parameters. Coverage islands do not see it
+    /// twice: by status (<c>Status IS NULL</c>) and by zero length.
     /// <para>
-    /// ⚠ Дедуп — ключ <c>key</c> параметром ЗОВНІШНЬОГО рівня конверта
-    /// (<see cref="DedupKeyParam"/>): суфікс «; key=…», як у
-    /// <c>RegistrySyncJob</c>, зламав би JSON, і шухляда показала б сирий
-    /// рядок. Перевірка й вставка — одним пакетом під <c>UPDLOCK, HOLDLOCK</c>:
-    /// два прогони тієї самої сутності не запишуть ту саму подію двічі.
+    /// ⚠ Dedup uses the <c>key</c> as a parameter of the OUTER level of the envelope
+    /// (<see cref="DedupKeyParam"/>): a "; key=…" suffix, as in
+    /// <c>RegistrySyncJob</c>, would break the JSON, and the drawer would show the raw
+    /// string. The check and the insert are one script under <c>UPDLOCK, HOLDLOCK</c>:
+    /// two runs of the same entity will not write the same event twice.
     /// </para>
     /// <para>
-    /// ⚠ Конверт, що не влазить у <c>nvarchar(1000)</c>, пишеться без
-    /// вкладеної причини (лишаються атрибут, інтервал і ключ): причину з кодом
-    /// усе одно несе <c>ErrorMessage</c> прогону.
+    /// ⚠ An envelope that does not fit into <c>nvarchar(1000)</c> is written without the
+    /// nested cause (the attribute, interval and key remain): the cause with the code
+    /// is carried by the run's <c>ErrorMessage</c> anyway.
     /// </para>
     /// </remarks>
     public async Task<bool> RecordCoverageEventAsync(
@@ -537,18 +537,18 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
 
         var now = clock.UtcNow;
 
-        // ⚠ Шаблон LIKE — рівно та форма, якою кодувальник пише параметр:
-        // ключ — шістнадцятковий, тож символів-шаблонів LIKE у ньому немає.
+        // ⚠ The LIKE pattern is exactly the form in which the encoder writes the parameter:
+        // the key is hexadecimal, so it contains no LIKE wildcard characters.
         var pattern = string.Concat("%\"", DedupKeyParam, "\":\"", key, "\"%");
 
-        // ⛔ Y2-01: предикат дослівно = фільтр IX_CollectionCoverage_RegistryEvents
-        // (Status IS NOT NULL AND PeriodKey IS NULL) плюс явна підказка індексу. Без них план —
-        // скан кластерного PK під HOLDLOCK: діапазон до +∞ і стоп УСІХ вставок покриття (острови,
-        // матеріалізація, синк) на весь час скану журналу. З ними діапазон — лише на ключах
-        // (SourceEntityId, Id) однієї сутності, а острови (Status IS NULL) в індекс не потрапляють.
-        // Подія тут завжди з PeriodKey NULL (див. INSERT). Розійдеться фільтр індексу із запитом —
-        // SQL Server відмовить помилкою 8622, а не просканує мовчки (той самий прийом, що в черзі).
-        // Мітка-коментар — щоб план знайшов CollectionCoverageDedupPlanTests.
+        // ⛔ Y2-01: the predicate is verbatim the filter of IX_CollectionCoverage_RegistryEvents
+        // (Status IS NOT NULL AND PeriodKey IS NULL) plus an explicit index hint. Without them the plan is
+        // a clustered PK scan under HOLDLOCK: a range up to +∞ and a stop of ALL coverage inserts (islands,
+        // materialization, sync) for the whole duration of the log scan. With them the range is only on the keys
+        // (SourceEntityId, Id) of one entity, and islands (Status IS NULL) do not get into the index.
+        // The event here always has PeriodKey NULL (see INSERT). If the index filter diverges from the query,
+        // SQL Server will refuse with error 8622 rather than scan silently (the same technique as in the queue).
+        // The comment mark is there so that the plan finds CollectionCoverageDedupPlanTests.
         var written = await db.Database
             .ExecuteSqlInterpolatedAsync(
                 $"""
@@ -569,18 +569,18 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
         return written > 0;
     }
 
-    /// <summary>Ім'я параметра конверта події, що несе ключ дедуплікації.</summary>
+    /// <summary>The name of the event envelope parameter that carries the deduplication key.</summary>
     public const string DedupKeyParam = "key";
 
-    /// <summary>Мітка запиту дедупу подій покриття — ДОСЛІВНО коментар у тексті SQL (план шукає <c>CollectionCoverageDedupPlanTests</c>).</summary>
+    /// <summary>The mark of the coverage event dedup query: VERBATIM a comment in the SQL text (the plan looks for <c>CollectionCoverageDedupPlanTests</c>).</summary>
     internal const string CoverageEventDedupTag = "ecr:coverage-event-dedup";
 
     /// <summary>
-    /// Ключ дедуплікації події: відбиток (сутність, атрибут, інтервал, статус, код).
+    /// The event deduplication key: a fingerprint (entity, attribute, interval, status, code).
     /// </summary>
     /// <remarks>
-    /// ⚠ Мітки — з точністю <c>datetime2(3)</c> (<see cref="ToStoredPrecision"/>): той
-    /// самий інтервал, прочитаний удруге з іншими тіками, мусить дати той самий ключ.
+    /// ⚠ The timestamps have <c>datetime2(3)</c> precision (<see cref="ToStoredPrecision"/>): the
+    /// same interval read a second time with different ticks must give the same key.
     /// </remarks>
     internal static string CoverageEventKey(
         int sourceEntityId, string? sourcePath, DateTime fromUtc, DateTime toUtc, string status, string errorCode)
@@ -599,10 +599,10 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
 
     /// <inheritdoc />
     /// <remarks>
-    /// ⚠ Повертає вже ЗЛИТІ інтервали (острови), а не сирі рядки журналу —
-    /// див. <see cref="ReadCoverageIslandsAsync"/>. Для <c>GapFinder</c> це те
-    /// саме: він сам зливає суміжні й перекриті інтервали, тож прогалини
-    /// однакові, а рядків — одиниці замість сотень тисяч.
+    /// ⚠ Returns already MERGED intervals (islands), not raw log rows,
+    /// see <see cref="ReadCoverageIslandsAsync"/>. For <c>GapFinder</c> this is the
+    /// same: it merges adjacent and overlapping intervals itself, so the gaps are
+    /// identical, while the rows are a handful instead of hundreds of thousands.
     /// </remarks>
     public async Task<IReadOnlyList<TimeInterval>> GetCoverageAsync(
         int sourceEntityId, DateTime notBefore, CancellationToken ct)
@@ -610,26 +610,26 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
             .ConvertAll(i => new TimeInterval(i.FromUtc, i.ToUtc));
 
     /// <summary>
-    /// Покриття сутностей від <paramref name="notBefore"/>, злите в острови
-    /// самою базою (аудит P5).
+    /// Coverage of entities from <paramref name="notBefore"/>, merged into islands
+    /// by the database itself (audit P5).
     /// </summary>
     /// <remarks>
-    /// ⛔ Попередня форма — «усі рядки покриття, <c>OrderBy(CoveredFrom)</c>,
-    /// <c>Take(100 000)</c>» — з ростом журналу відрізала САМЕ СВІЖІ інтервали:
-    /// <c>WriteCoverageAsync</c> дописує рядок кожним прогоном і ніколи їх не
-    /// зливає, тож за кілька місяців стеля наставала, і екран джерел
-    /// (а з ним <c>SourcesHealthCheck</c> і наздоганяння) бачив «прогалину»
-    /// там, де дані є. Тепер стелі немає: у пам'ять їде лише результат
-    /// злиття, а його розмір обмежений вікном, а не історією.
+    /// ⛔ The previous form, "all coverage rows, <c>OrderBy(CoveredFrom)</c>,
+    /// <c>Take(100 000)</c>", cut off exactly the NEWEST intervals as the log grew:
+    /// <c>WriteCoverageAsync</c> appends a row with every run and never
+    /// merges them, so after a few months the ceiling was hit, and the sources screen
+    /// (and with it <c>SourcesHealthCheck</c> and catch-up) saw a "gap"
+    /// where the data exists. Now there is no ceiling: only the merge result goes to memory,
+    /// and its size is bounded by the window, not by the history.
     /// <para>
-    /// ⛔ Лише інтервали ПРОГОНІВ (<c>Status IS NULL</c>). Рядки подій журналу
-    /// (<see cref="CollectionCoverage.Skipped"/>, <c>SkippedRegistry</c>) — у
-    /// тій самій таблиці, нульової довжини і про покриття нічого не кажуть.
+    /// ⛔ Only the intervals of RUNS (<c>Status IS NULL</c>). The log event rows
+    /// (<see cref="CollectionCoverage.Skipped"/>, <c>SkippedRegistry</c>) are in
+    /// the same table, have zero length and say nothing about coverage.
     /// </para>
     /// <para>
-    /// Злиття — те саме правило, що в <c>GapFinder</c>: новий острів
-    /// починається, лише коли <c>CoveredFrom</c> СТРОГО пізніше за найпізніший
-    /// <c>CoveredTo</c> попередніх рядків; суміжні інтервали зливаються.
+    /// The merge is the same rule as in <c>GapFinder</c>: a new island
+    /// starts only when <c>CoveredFrom</c> is STRICTLY later than the latest
+    /// <c>CoveredTo</c> of the previous rows; adjacent intervals are merged.
     /// </para>
     /// </remarks>
     private async Task<List<CoverageIsland>> ReadCoverageIslandsAsync(
@@ -637,10 +637,10 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
     {
         var ids = JsonSerializer.Serialize(sourceEntityIds);
 
-        // ⛔ `SqlQuery` у ad-hoc тип оминає конвертер `UtcDateTimeColumns`, тож
-        // межі приходять із `Kind = Unspecified`. Без явного `Utc` PI Web API
-        // трактував їх як місцевий час сервера і читав зі зсувом на пояс
-        // (аудит 2026-10-03, L3-01; регресія V-13).
+        // ⛔ `SqlQuery` into an ad-hoc type bypasses the `UtcDateTimeColumns` converter, so
+        // the bounds arrive with `Kind = Unspecified`. Without an explicit `Utc` PI Web API
+        // treated them as the server's local time and read with an offset equal to the time zone
+        // (audit 2026-10-03, L3-01; regression V-13).
         var islands = await db.Database
             .SqlQuery<CoverageIsland>($"""
                 WITH c AS (
@@ -678,24 +678,24 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
         });
     }
 
-    /// <summary>Острів покриття: злиті суміжні й перекриті інтервали однієї сутності.</summary>
-    /// <param name="SourceEntityId">Сутність джерела.</param>
-    /// <param name="FromUtc">Початок острова.</param>
-    /// <param name="ToUtc">Кінець острова.</param>
+    /// <summary>A coverage island: merged adjacent and overlapping intervals of one entity.</summary>
+    /// <param name="SourceEntityId">The source entity.</param>
+    /// <param name="FromUtc">The start of the island.</param>
+    /// <param name="ToUtc">The end of the island.</param>
     private sealed record CoverageIsland(int SourceEntityId, DateTime FromUtc, DateTime ToUtc);
 
     /// <inheritdoc />
     /// <remarks>
-    /// ⚠ Стелі вибірки тут немає навмисно — вона вже є в самому запиті:
-    /// мапінгів на одну сутність джерела одиниці, і <c>Take</c> міг би тихо
-    /// відрізати саме той, чия одиниця змінилася.
+    /// ⚠ There is deliberately no selection ceiling here: it is already in the query itself:
+    /// mappings per source entity are a handful of units, and <c>Take</c> could silently
+    /// cut off exactly the one whose unit changed.
     /// <para>
-    /// ⛔ Лише мапінги на КОЛОНКУ (<see cref="FieldTargetKind.Column"/>).
-    /// Атрибут, змаплений на поле довідника, — не часовий ряд: його поточне
-    /// значення читає <c>RegistrySyncJob</c> (<c>ФВ-8.11</c>, S5). Без звуження
-    /// збирач тягнув би історію атрибута довідника в <c>ext.RawDataPoint</c>,
-    /// де її не читає ніхто, а зміна його одиниці ставила б на паузу мапінг,
-    /// якого збір не стосується.
+    /// ⛔ Only mappings to a COLUMN (<see cref="FieldTargetKind.Column"/>).
+    /// An attribute mapped to a registry field is not a time series: its current
+    /// value is read by <c>RegistrySyncJob</c> (<c>FR-8.11</c>, S5). Without this narrowing
+    /// the collector would pull the history of a registry attribute into <c>ext.RawDataPoint</c>,
+    /// where nobody reads it, and a change of its unit would pause a mapping
+    /// that collection has nothing to do with.
     /// </para>
     /// </remarks>
     public async Task<IReadOnlyList<EntityFieldMap>> GetFieldMapsAsync(
@@ -708,7 +708,7 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-    /// <summary>Стеля вибірки мапінгів; тисяча полів на одну сутність — вже аварія.</summary>
+    /// <summary>The ceiling of the mapping selection; a thousand fields per entity is already an incident.</summary>
     private const int MaxFieldMaps = 1_000;
 
     /// <inheritdoc />
@@ -723,8 +723,8 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
         }
         catch (DbUpdateException ex) when (SqlConflict.ViolatesIndex(ex, "UQ_EntityFieldMap"))
         {
-            // ⛔ D-3: перевірка обробника (FieldMapExistsAsync) програла гонці з паралельним
-            // заведенням тієї самої пари - індекс закрив її. Та сама відмова, що й у перевірки, а не 500.
+            // ⛔ D-3: the handler check (FieldMapExistsAsync) lost a race with a parallel
+            // creation of the same pair; the index closed it. The same refusal as the check, not a 500.
             throw CreateEntityFieldMapHandler.Duplicate(map.SourceEntityId, map.SourceField);
         }
 
@@ -744,8 +744,8 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
     public async Task PauseForSourceUnitChangeAsync(
         int fieldMapId, string actualUnitCode, int? actualUnitId, CancellationToken ct)
     {
-        // Мапінги збору читаються без відстеження, тож пауза — окремим
-        // відстежуваним читанням і власним збереженням.
+        // Collection mappings are read without tracking, so the pause is a separate
+        // tracked read with its own save.
         var map = await db.EntityFieldMaps
             .FirstOrDefaultAsync(m => m.Id == fieldMapId, ct)
             .ConfigureAwait(false);
@@ -764,8 +764,8 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
     {
         ArgumentNullException.ThrowIfNull(map);
 
-        // ⛔ D-603: мапінг — «якір збору» прив'язок комірок до PI (`ext.CellSourceBinding`, FK Restrict). Без цієї
-        // перевірки видалення падало б порушенням FK (500); відмова — та сама 409 стану мапінгу, з числом прив'язок.
+        // ⛔ D-603: a mapping is the "collection anchor" of cell bindings to PI (`ext.CellSourceBinding`, FK Restrict). Without this
+        // check the deletion would fail with an FK violation (500); the refusal is the same 409 of the mapping state, with the number of bindings.
         // ✎ integ-pi-binding-next AC-1: only ACTIVE bindings hold the mapping. Removed ones (IsActive = 0) without document data
         // are a configuration trace (it is in the structure change log) and are deleted with the mapping; removed ones that carry
         // PI values or manual-value marks are document history: the mapping stays (refusal; the way out is pause).
@@ -841,9 +841,9 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
     public async Task<CollectedFieldStats> CountCollectedAsync(
         int sourceEntityId, string sourceField, CancellationToken ct)
     {
-        // ⚠ Один запит на три числа, а не три запити. Лічильник тут — це
-        // подробиця відмови, і платити за неї трьома походами в таблицю, у
-        // якій мільйони рядків, не варто.
+        // ⚠ One query for three numbers, not three queries. The counter here is
+        // a detail of the refusal, and paying for it with three trips to a table
+        // with millions of rows is not worth it.
         var stats = await db.RawDataPoints
             .AsNoTracking()
             .Where(p => p.SourceEntityId == sourceEntityId && p.SourcePath == sourceField)
@@ -916,8 +916,8 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
     /// <inheritdoc />
     public async Task<IReadOnlyList<int>> FindProjectIdsUsingColumnAsync(int columnDefId, CancellationToken ct)
     {
-        // ⚠ Той самий шлях «колонка → таблиця → екземпляр → документ», що в
-        // `MaterializationTargets`: саме ним мапінг і пише.
+        // ⚠ The same path "column → table → instance → document" as in
+        // `MaterializationTargets`: it is the one the mapping writes to.
         var byInstances =
             from c in db.ColumnDefs.AsNoTracking()
             where c.Id == columnDefId
@@ -933,7 +933,7 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
             join p in db.Projects.AsNoTracking() on s.TemplateVersionId equals p.TemplateVersionId
             select p.Id;
 
-        // ✎ B74 P3 (D-576): і проєкти, куди шаблон колонки ПРИЄДНАНО (doc.ProjectTemplate), а не лише основний.
+        // ✎ B74 P3 (D-576): and the projects the column template is ATTACHED to (doc.ProjectTemplate), not only the primary one.
         var byAttachedTemplate =
             from c in db.ColumnDefs.AsNoTracking()
             where c.Id == columnDefId
@@ -952,12 +952,12 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
     /// <inheritdoc />
     public async Task<IReadOnlyList<SourceEntityStatus>> ListSourceEntitiesAsync(CancellationToken ct)
     {
-        // ⚠ Три запити на весь перелік, а не три на кожну сутність: джерел
-        // десятки, і N+1 тут перетворив би екран конфігуратора на сотні
-        // звернень до бази.
+        // ⚠ Three queries for the whole list, not three per entity: there are
+        // dozens of sources, and N+1 here would turn the configurator screen into hundreds
+        // of database calls.
         var entities = await db.SourceEntities
             .AsNoTracking()
-            .Where(e => e.DeletedAt == null) // ✎ integ-source-delete-cascade: видалені — у кошику
+            .Where(e => e.DeletedAt == null) // ✎ integ-source-delete-cascade: deleted ones are in the recycle bin
             .OrderBy(e => e.Code)
             .Take(MaxSourceEntities)
             .Select(e => new
@@ -987,8 +987,8 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
 
         var ids = entities.ConvertAll(e => e.Id);
 
-        // ⚠ Лише з'єднання цих сутностей: зовнішній ключ гарантує, що кожне
-        // знайдеться, тож код з'єднання ніколи не підміняється заглушкою.
+        // ⚠ Only the joins of these entities: the foreign key guarantees that each one
+        // is found, so the join code is never replaced by a stub.
         var dataSourceIds = entities.Select(e => e.DataSourceId).Distinct().ToList();
 
         var transports = await db.DataSources
@@ -998,12 +998,12 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        // ⛔ AN-56: останній прогін КОЖНОЇ сутності одним запитом — OUTER APPLY (TOP 1 за Id спадно) = seek у
-        // `IX_CollectionRun_SourceEntityId_Id` на сутність. Колишня форма «20 000 найсвіжіших прогонів усіх сутностей,
-        // згорнути в пам'яті» читала ВСІ прогони цих сутностей (сортування за StartedAt поза індексом; на Land - роки
-        // прогонів кожні 15 хв) на кожен перелік і кожну пробу /health/ready, і втрачала останній прогін сутності, чиї
-        // прогони старші за 20 000 чужих (екран показував «не збиралось»). Id - identity, вставляється в момент
-        // старту прогону, тож порядок за Id = порядок за StartedAt; так само читає `RawDataReader.LastCollectionAsync`.
+        // ⛔ AN-56: the last run of EACH entity in one query: OUTER APPLY (TOP 1 by Id descending) = a seek into
+        // `IX_CollectionRun_SourceEntityId_Id` per entity. The former form, "the 20 000 latest runs of all entities,
+        // fold in memory", read ALL runs of these entities (sorting by StartedAt outside the index; on Land, years
+        // of runs every 15 min) for every list and every /health/ready probe, and lost the last run of an entity whose
+        // runs are older than 20 000 foreign ones (the screen showed "not collected"). Id is an identity, inserted at the moment
+        // the run starts, so Id order = StartedAt order; `RawDataReader.LastCollectionAsync` reads the same way.
         var lastRun = (await db.SourceEntities
                 .AsNoTracking()
                 .Where(e => ids.Contains(e.Id))
@@ -1024,16 +1024,16 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
         var now = clock.UtcNow;
         var gapWindowFrom = now.AddDays(-GapLookbackDays);
 
-        // ⛔ Лише вікно, в якому екран шукає прогалину, і вже злите базою
-        // (аудит P5): уся історія зі стелею «найстаріше першим» відрізала
-        // свіже й малювала прогалину там, де дані є.
+        // ⛔ Only the window in which the screen looks for a gap, and already merged by the database
+        // (audit P5): the whole history with an "oldest first" ceiling cut off
+        // the fresh part and drew a gap where the data exists.
         var coverage = (await ReadCoverageIslandsAsync(ids, gapWindowFrom, ct).ConfigureAwait(false))
             .ToLookup(c => c.SourceEntityId, c => new TimeInterval(c.FromUtc, c.ToUtc));
 
-        // ⛔ Б3 рев'ю «Аудита»: масове видалення подій заблоковано лімітом — це відмова джерела, яку не можна лишати
-        // «зеленою». Подія покриття — нульової довжини, тож прогалиною через острови вона не стає; сигнал — свіжа
-        // (за останню добу) подія `SourceDataRefused` з ключем `eventRemovalLimit`: блок повторюється кожним
-        // прогоном, поки людина не підтвердить видалення чи джерело не повернеться в норму.
+        // ⛔ B3 of the "Audit" review: a mass deletion of events is blocked by the limit; this is a source refusal that must not be left
+        // "green". A coverage event has zero length, so it does not become a gap through islands; the signal is a fresh
+        // (within the last day) `SourceDataRefused` event with the `eventRemovalLimit` key: the block repeats with every
+        // run until a person confirms the deletion or the source returns to normal.
         var removalBlockFrom = now.AddHours(-RemovalBlockHealthHours);
         var removalBlocked = (await db.CollectionCoverages
                 .AsNoTracking()
@@ -1055,10 +1055,10 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
         {
             var run = lastRun.GetValueOrDefault(entity.Id);
 
-            // ⚠ Прогалина шукається ТИМ САМИМ кодом, що й наздоганяння:
-            // друга реалізація «що таке дірка» показувала б на екрані одне,
-            // а збирала б інше. Злиття в SQL прогалин не змінює — GapFinder
-            // зливає так само.
+            // ⚠ The gap is searched by THE SAME code as catch-up:
+            // a second implementation of "what a hole is" would show one thing on the screen
+            // and collect another. Merging in SQL does not change the gaps; GapFinder
+            // merges the same way.
             var gaps = Ecr.Application.Integration.GapFinder.Find([.. coverage[entity.Id]], gapWindowFrom, now);
 
             return new SourceEntityStatus(
@@ -1103,10 +1103,10 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
         }
         catch (DbUpdateException ex) when (SqlConflict.ViolatesIndex(ex, "'UQ_SourceEntity'"))
         {
-            // ⛔ B158 c4. Перевірка обробника (`SourceEntityCodeExistsAsync`) читає без блокування: два одночасні
-            // `POST /sources` проходять її обидва, і другого відбиває `UQ_SourceEntity` — повз одиницю роботи, тож без
-            // цієї гілки голий 500. Та сама відмова, що й у перевірки. Ім'я індексу — в лапках: інакше збігся б і
-            // `UQ_SourceEntity_Registry` (його відмова — у `SaveSourceEntityAsync`).
+            // ⛔ B158 c4. The handler check (`SourceEntityCodeExistsAsync`) reads without locking: two simultaneous
+            // `POST /sources` both pass it, and the second is rejected by `UQ_SourceEntity`, bypassing the unit of work, so without
+            // this branch a bare 500. The same refusal as the check. The index name is in quotes, otherwise
+            // `UQ_SourceEntity_Registry` would match too (its refusal is in `SaveSourceEntityAsync`).
             var dataSourceCode = await db.DataSources.AsNoTracking()
                 .Where(s => s.Id == entity.DataSourceId)
                 .Select(s => s.Code)
@@ -1131,8 +1131,8 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
         catch (DbUpdateException ex) when (entity.RegistryDefId is { } registryDefId
                                            && SqlConflict.ViolatesIndex(ex, "UQ_SourceEntity_Registry"))
         {
-            // ⛔ AN-34 L4-01: перевірка обробника (RegistryBoundByOtherEntityAsync) програла гонці з
-            // паралельною прив'язкою - індекс закрив її. Та сама відмова, що й у перевірки, а не 500.
+            // ⛔ AN-34 L4-01: the handler check (RegistryBoundByOtherEntityAsync) lost a race with
+            // a parallel binding; the index closed it. The same refusal as the check, not a 500.
             throw BindSourceEntityRegistryHandler.AlreadyBound(entity.DataSourceId, registryDefId);
         }
     }
@@ -1142,7 +1142,7 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
         => db.RegistryDefs.AsNoTracking().AnyAsync(r => r.Id == registryDefId, ct);
 
     /// <inheritdoc />
-    /// <remarks>Усі рядки, не лише активні: індекс <c>UQ_SourceEntity_Registry</c> на <c>IsActive</c> не дивиться.</remarks>
+    /// <remarks>All rows, not only active ones: the <c>UQ_SourceEntity_Registry</c> index does not look at <c>IsActive</c>.</remarks>
     public Task<bool> RegistryBoundByOtherEntityAsync(
         int dataSourceId, int registryDefId, int exceptSourceEntityId, CancellationToken ct)
         => db.SourceEntities.AsNoTracking().AnyAsync(
@@ -1156,35 +1156,35 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
             .Select(f => (int?)f.RegistryDefId)
             .FirstOrDefaultAsync(ct);
 
-    /// <summary>Стеля переліку сутностей збору.</summary>
+    /// <summary>The ceiling of the collection entity list.</summary>
     private const int MaxSourceEntities = 5_000;
 
-    /// <summary>Наскільки глибоко екран шукає прогалини.</summary>
+    /// <summary>How deep the screen looks for gaps.</summary>
     /// <remarks>
-    /// Сорок п'ять діб — звітний місяць плюс пільговий строк, той самий обрій,
-    /// що й у наздоганянні (<c>CollectionRunner.CatchUpLookback</c>). Різні
-    /// обрії давали б екран, який показує «все добре», поки збирач наздоганяє.
+    /// Forty-five days: the reporting month plus the grace period, the same horizon
+    /// as in catch-up (<c>CollectionRunner.CatchUpLookback</c>). Different
+    /// horizons would give a screen that shows "all good" while the collector is catching up.
     /// </remarks>
     private const int GapLookbackDays = 45;
 
-    /// <summary>Скільки годин блок масового видалення подій вважається чинним для здоров'я джерел.</summary>
+    /// <summary>For how many hours the mass event deletion block is considered valid for source health.</summary>
     private const int RemovalBlockHealthHours = 24;
 
-    /// <summary>Одиниці джерела за їхніми символами — один знімок довідника на весь батч.</summary>
+    /// <summary>The source units by their symbols: one snapshot of the catalog for the whole batch.</summary>
     /// <remarks>
-    /// ⚠ Нерозпізнаний символ не потрапляє у словник, і виклик через
-    /// <c>TryGetValue</c> дає <c>null</c>, а не здогадку. Одиниця, взята
-    /// навмання, — це число, помножене невідомо на що; порожня одиниця
-    /// принаймні видима у звіті про збір (ФВ-16.12). Один знімок довідника
-    /// (<see cref="UnitCatalog"/>, одним запитом), а не по запиту на точку: у
-    /// типовому батчі — лічені РІЗНІ символи одиниць, тож запит на кожну точку
-    /// окремо був би N+1 без жодної причини.
+    /// ⚠ An unrecognized symbol does not get into the dictionary, and a call via
+    /// <c>TryGetValue</c> gives <c>null</c>, not a guess. A unit taken
+    /// at random is a number multiplied by an unknown factor; an empty unit
+    /// is at least visible in the collection report (FR-16.12). One catalog snapshot
+    /// (<see cref="UnitCatalog"/>, one query), not a query per point: a
+    /// typical batch has a handful of DIFFERENT unit symbols, so a query for each point
+    /// separately would be N+1 for no reason.
     ///
-    /// ⛔ Z2-02: символ розпізнається тим самим правилом, що й перевірка
-    /// одиниці збору (<see cref="BoundaryUnitConversion.ResolveSourceSymbol"/>):
-    /// PI дає <c>Sm3/h</c>, а не код <c>Sm3_per_h</c>. Доти точка з такою
-    /// одиницею лягала без одиниці, і змішаний ряд (<c>Sm3/h</c> і <c>Sm3/d</c>)
-    /// матеріалізація не бачила (X3-02).
+    /// ⛔ Z2-02: the symbol is recognized by the same rule as the collection
+    /// unit check (<see cref="BoundaryUnitConversion.ResolveSourceSymbol"/>):
+    /// PI gives <c>Sm3/h</c>, not the code <c>Sm3_per_h</c>. Until then a point with such a
+    /// unit was stored without a unit, and a mixed series (<c>Sm3/h</c> and <c>Sm3/d</c>)
+    /// was not seen by materialization (X3-02).
     /// </remarks>
     private async Task<Dictionary<string, int?>> ResolveUnitsAsync(
         IReadOnlyList<SourceDataPoint> points, CancellationToken ct)

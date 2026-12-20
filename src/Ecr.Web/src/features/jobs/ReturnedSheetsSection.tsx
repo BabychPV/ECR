@@ -9,25 +9,25 @@ import { MyTasksSection } from './MyTasksSection';
 import { approvalQueueHref } from './useApprovalQueue';
 import { returnedSheetItems, useReturnedSheets, type ReturnedSheetItem } from './useReturnedSheets';
 
-/** Причина довша - згортається до трьох рядків з «показати повністю» (довжина в символах або рядках). */
+/** A reason that is longer collapses to three lines with "show in full" (length in characters or lines). */
 const ReasonClampChars = 180;
 const ReasonClampLines = 3;
 
 /**
- * ✎ D-449: блок «Повернуто на доопрацювання» у шухляді «My tasks» - аркуші, які погоджувач повернув мені
- * (власнику документа чи учаснику з правом писати), з причиною, хто й коли повернув.
+ * ✎ D-449: the "Returned for rework" block in the "My tasks" drawer - sheets that the approver returned to me
+ * (the document owner or a participant with the right to write), with the reason, who returned it and when.
  *
- * Прецедент - `ApprovalQueueSection`: порожній і завантажувальний стани мовчать, відмова видима з повтором.
- * Блок стоїть ПЕРШИМ у шухляді: повернута робота - найтерміновіше для автора. Повторне подання робиться на сторінці
- * аркуша; після нього рядок зникає сам (живий запит на сервері, ключ скидає `SheetActions`).
- * Ім'я й причина - екранований текст React (причину пише інша людина, може бути багаторядковою).
+ * Precedent - `ApprovalQueueSection`: the empty and loading states are silent, a failure is visible with a retry.
+ * The block stands FIRST in the drawer: returned work is the most urgent for the author. Resubmission is done on the sheet
+ * page; after it the row disappears by itself (a live request on the server, the key is reset by `SheetActions`).
+ * The name and the reason are escaped React text (the reason is written by another person, may be multi-line).
  */
 export function ReturnedSheetsSection({
   opened,
   onNavigate,
 }: {
   readonly opened: boolean;
-  /** Перехід на аркуш: шухляда закривається, інакше лишається поверх документа. */
+  /** Navigation to a sheet: the drawer closes, otherwise it stays over the document. */
   readonly onNavigate?: () => void;
 }): JSX.Element | null {
   const query = useReturnedSheets(opened);

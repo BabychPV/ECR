@@ -105,7 +105,7 @@ public sealed class ExcelExporter(
         {
             throw new NotFoundException(
                 "ECR-DOC-0404",
-                $"Документа {documentId} за період {options.PeriodKey} не існує або він порожній.",
+                $"Document {documentId} for period {options.PeriodKey} does not exist or is empty.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-DOC-0404.periodEmpty",

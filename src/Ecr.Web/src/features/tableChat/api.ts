@@ -21,7 +21,7 @@ import type {
  */
 
 /*
- * ✎ P-1129-ACCESS (portion 6): `tableCode` of every call below is a `tableRef` (`КОД` or `КОД@АРКУШ`): the path takes the
+ * ✎ P-1129-ACCESS (portion 6): `tableCode` of every call below is a `tableRef` (`CODE` or `CODE@SHEET`): the path takes the
  * code, the sheet travels as `?sheetCode=`.
  */
 
@@ -191,7 +191,7 @@ export function markRead(
   return apiFetch<void>(`/api/v1/documents/${String(documentId)}/tables/${encodeURIComponent(tableCodeOf(tableCode))}/read?${chatParams(tableCode, sheetCopyId)}`, {
     method: 'PUT',
     body: JSON.stringify(body),
-    // D-471: позначка «прочитано» йде й тоді, коли нові повідомлення приїхали опитуванням — не дія людини.
+    // D-471: the "read" mark is sent even when new messages arrived by polling — not a person's action.
     headers: { [BACKGROUND_HEADER]: '1' },
   });
 }

@@ -6,10 +6,10 @@ import { MethodologyRequiredInputsPanel } from '@/features/methodologies/Methodo
 import { testTheme } from '@/test/render';
 
 /**
- * ✎ P-1124-1 (UI-прохід редактора скрипта 24.11): обов'язкову вхідну колонку можна не лише завести й змінити, а й
- * прибрати — після підтвердження. Скасування (кнопка, хрестик, Esc) запиту не шле.
+ * ✎ P-1124-1 (UI walkthrough of the script editor 24.11): a required input column can be not only added and changed, but also
+ * removed — after confirmation. Cancelling (button, cross, Esc) sends no request.
  *
- * Мутація: прибрати `remove.mutate(removing)` у підтвердженні — перший тест червоний (DELETE не пішов).
+ * Mutation: remove `remove.mutate(removing)` in the confirmation — the first test is red (DELETE was not sent).
  */
 
 function mockApi(): { deletes: string[] } {

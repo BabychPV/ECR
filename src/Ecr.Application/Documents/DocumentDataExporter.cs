@@ -145,7 +145,7 @@ public sealed class DocumentDataExporter(
         {
             throw new NotFoundException(
                 "ECR-DOC-0404",
-                $"Документа {documentId} за період {periodKey} не існує або він порожній.",
+                $"Document {documentId} for period {periodKey} does not exist or is empty.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-DOC-0404.periodEmpty",

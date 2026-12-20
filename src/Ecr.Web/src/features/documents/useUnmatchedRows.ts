@@ -12,26 +12,26 @@ import { calculationIssuesKey, getCalculationIssues, type CalculationIssues } fr
 import { useCalculationIssues, useYearCalculationIssues } from '@/features/calculationIssues/useCalculationIssues';
 import { calculationResultsKey } from '@/features/methodologies/calculationResultsKey';
 
-/** Рядки документа без правила розрахунку і час прогону, що їх знайшов. */
+/** Document rows without a calculation rule and the time of the run that found them. */
 export interface UnmatchedRows {
-  /** Рядки оригіналів аркушів і (якщо відкрита копія) рядки цієї копії. */
+  /** Rows of sheet originals and (if a copy is open) rows of this copy. */
   readonly issues: readonly CalculationIssue[];
-  /** Що приймають правила таблиць із проблемами (UAT 08.11 b3); порожньо — підказок немає. */
+  /** What the table rules with problems accept (UAT 08.11 b3); empty — no hints. */
   readonly hints: readonly CalculationIssueTableHint[];
-  /** Кінець актуального прогону (UTC); `null` — невідомо (немає права `Calculation.View` чи прогону). */
+  /** End of the current run (UTC); `null` — unknown (no `Calculation.View` right or no run). */
   readonly finishedAt: string | null;
-  /** ✎ C-1 (D-475): група «Помилки формул» — оригінали й (якщо відкрита) копія; порожньо — помилок немає. */
+  /** ✎ C-1 (D-475): the "Formula errors" group — originals and (if open) the copy; empty — no errors. */
   readonly formulaErrors: readonly FormulaErrorIssue[];
-  /** ✎ C-1: скільки комірок з помилкою всього (сервер віддає не більше 500 рядків групи); без — довжина переліку. */
+  /** ✎ C-1: total number of cells with an error (the server returns at most 500 rows of the group); without it — the list length. */
   readonly formulaErrorTotal?: number;
-  /** ✎ B80 N4: місяці джерела HSE400, не затверджені чи змінені після затвердження (документ, не копія); без — немає. */
+  /** ✎ B80 N4: HSE400 source months that are not approved or were changed after approval (document, not copy); without it — none. */
   readonly sourceIssues?: readonly SourceIssue[];
   /**
-   * ✎ Огляд M4 (2): документ «рік» — записи групи «Помилки формул» цього місяця могли бути відкинуті стелею відповіді року
-   * (лічильники — нижня межа, «N+»). Без поля — рішення за `formulaErrorTotal` (один період).
+   * ✎ Review M4 (2): "year" document — the "Formula errors" group entries of this month may have been cut off by the year response ceiling
+   * (counters are a lower bound, "N+"). Without the field — decided by `formulaErrorTotal` (one period).
    */
   readonly truncatedFormulaErrors?: boolean;
-  /** ✎ submitted-months AC-4: відповідь `calculation-issues` ще в дорозі (не відмова) — порожній перелік тоді не доказ чистоти. */
+  /** ✎ submitted-months AC-4: the `calculation-issues` response is still in flight (not a failure) — an empty list is then not proof of cleanliness. */
   readonly pending?: boolean;
 }
 
@@ -41,17 +41,17 @@ const NoErrors: readonly FormulaErrorIssue[] = [];
 const NoSourceIssues: readonly SourceIssue[] = [];
 
 /**
- * Рядки документа, яким не підійшло жодне правило розрахунку (D14 + AN-69, UAT 08.11 b1).
+ * Document rows to which no calculation rule matched (D14 + AN-69, UAT 08.11 b1).
  *
- * ⛔ Перелік — `GET …/calculation-issues` (усі рядки, з кодом таблиці), а не профіль прогону
- * (`GET …/calculation-run`): профіль зберігає лише перші 10 ключів без назви таблиці, і банер на 60 рядків
- * показував «1 (S01), 2 (S02), 1 (S01)…» — однакові ключі різних таблиць. Профіль лишається джерелом ЧАСУ прогону.
+ * ⛔ The list is `GET …/calculation-issues` (all rows, with the table code), not the run profile
+ * (`GET …/calculation-run`): the profile keeps only the first 10 keys without a table name, and a 60-row banner
+ * showed "1 (S01), 2 (S02), 1 (S01)…" — identical keys of different tables. The profile remains the source of the run TIME.
  *
- * ⚠ Запит проблем — на оригінали (`sheetCopyId = null`) і на відкриту копію: той самий ключ кешу, що й позначки
- * в дереві таблиць (`SheetWorkspace`), тож другого запиту для оригіналу немає.
+ * ⚠ The problems query is for originals (`sheetCopyId = null`) and for the open copy: the same cache key as the marks
+ * in the table tree (`SheetWorkspace`), so there is no second query for the original.
  *
- * ⚠ Ключ часу прогону — під `calculationResultsKey(...)`: завершений перерахунок інвалідує його за префіксом.
- * Без права `Calculation.View` сервер відповів би 403 — тоді час просто не показується.
+ * ⚠ The run-time key is under `calculationResultsKey(...)`: a finished recalculation invalidates it by prefix.
+ * Without the `Calculation.View` right the server would answer 403 — then the time is simply not shown.
  */
 export function useUnmatchedRows(
   documentId: number,
@@ -104,21 +104,21 @@ export function useUnmatchedRows(
     finishedAt: run.data?.finishedAt ?? null,
     formulaErrors,
     formulaErrorTotal: Math.max(formulaErrorTotal, formulaErrors.length),
-    // ✎ B80 N4: проблеми джерела — рівня документа-місяця, тож лише з запиту оригіналу (копія дала б ті самі).
+    // ✎ B80 N4: source problems are document-month level, so only from the originals query (the copy would give the same).
     sourceIssues: originals.data?.sourceIssues ?? NoSourceIssues,
-    // ✎ submitted-months AC-4: перелік ще не прийшов — «без проблем» тут ще не факт.
+    // ✎ submitted-months AC-4: the list has not arrived yet — "no problems" is not yet a fact here.
     pending: originals.data === undefined && !originals.isError,
   };
 }
 
-/** ✎ W15z M4: проблеми розрахунку одного місяця документа «рік». */
+/** ✎ W15z M4: calculation problems of one month of a "year" document. */
 export interface MonthUnmatchedRows {
-  /** Місяць `yyyyMM`. */
+  /** Month `yyyyMM`. */
   readonly periodKey: number;
   readonly rows: UnmatchedRows;
 }
 
-/** Скільки комірок покривають записи групи «Помилки формул» (власна — 1 + залежні; «не оновлено» — залежні, ≥ 1). */
+/** How many cells the "Formula errors" group entries cover (own — 1 + dependents; "not updated" — dependents, ≥ 1). */
 export function representedFormulaCells(errors: readonly FormulaErrorIssue[]): number {
   return errors.reduce(
     (sum, error) => sum + (error.kind === 'Error' ? 1 + error.dependentCount : Math.max(1, error.dependentCount)),
@@ -127,8 +127,8 @@ export function representedFormulaCells(errors: readonly FormulaErrorIssue[]): n
 }
 
 /**
- * ✎ Огляд M4 (2): перший місяць (`yyyyMM`), чиї записи «Помилок формул» могли бути відкинуті стелею відповіді року;
- * `null` — відповідь повна. Сервер бере записи місяців ПО ПОРЯДКУ до стелі, тож зріз — у останньому місяці з записами.
+ * ✎ Review M4 (2): the first month (`yyyyMM`) whose "Formula errors" entries may have been cut off by the year response ceiling;
+ * `null` — the response is complete. The server takes month entries IN ORDER up to the ceiling, so the cut is in the last month with entries.
  */
 function truncatedFrom(response: CalculationIssues | undefined, monthOf: (m: number | null | undefined) => number): number | null {
   const errors = response?.formulaErrors ?? [];
@@ -137,15 +137,15 @@ function truncatedFrom(response: CalculationIssues | undefined, monthOf: (m: num
   return errors.length === 0 ? null : Math.max(...errors.map((error) => monthOf(error.monthNumber)));
 }
 
-/** Чи є в місяці що показати на панелі. */
+/** Whether the month has anything to show in the panel. */
 export function hasCalculationIssues(rows: UnmatchedRows): boolean {
   return rows.formulaErrors.length > 0 || rows.issues.length > 0 || (rows.sourceIssues?.length ?? 0) > 0;
 }
 
 /**
- * ✎ DOCUX (живий прохід 27.11): чи прогін місяця завершився З ПРОБЛЕМАМИ — для чипа розрахунку («Calculated with issues»).
- * Рядки, відсіяні фільтром активності (`RowInactive`, `unmatchedRowsModel.RowInactiveKind` — літералом, щоб не тягнути модель
- * панелі в чанк сторінки), — довідка, не проблема.
+ * ✎ DOCUX (live pass 27.11): whether the month's run finished WITH PROBLEMS — for the calculation chip ("Calculated with issues").
+ * Rows filtered out by the activity filter (`RowInactive`, `unmatchedRowsModel.RowInactiveKind` — as a literal, so as not to pull the panel
+ * model into the page chunk) are a hint, not a problem.
  */
 export function hasCalculationProblems(rows: UnmatchedRows): boolean {
   return (
@@ -156,9 +156,9 @@ export function hasCalculationProblems(rows: UnmatchedRows): boolean {
 }
 
 /**
- * ✎ W15z M4: розкласти відповідь `year=true` (кожен рядок — з `monthNumber` місяця прогону) по місяцях року якоря; лише
- * місяці з проблемами, за зростанням. Рядок без `monthNumber` (не мав би бути в «рік») — до якоря. Час прогону відомий
- * лише якорю (`calculation-run` якоря) — інші місяці без нього, щоб не показувати чужий час.
+ * ✎ W15z M4: split the `year=true` response (each row with the run's `monthNumber`) by months of the anchor year; only
+ * months with problems, in ascending order. A row without `monthNumber` (should not be in a "year") goes to the anchor. The run time is known
+ * only to the anchor (the anchor's `calculation-run`) — other months are without it, so as not to show someone else's time.
  */
 export function splitIssuesByMonth(
   anchorPeriodKey: number,
@@ -187,18 +187,18 @@ export function splitIssuesByMonth(
   };
   for (const issue of own(originals?.items, copy?.items)) bucket(monthOf(issue.monthNumber)).issues.push(issue);
   for (const error of own(originals?.formulaErrors, copy?.formulaErrors)) bucket(monthOf(error.monthNumber)).formulaErrors.push(error);
-  // ✎ B80 N4: проблеми джерела — рівня документа-місяця, лише з запиту оригіналу.
+  // ✎ B80 N4: source problems are document-month level, only from the originals query.
   for (const source of originals?.sourceIssues ?? []) bucket(monthOf(source.monthNumber)).sourceIssues.push(source);
 
   const hints = own(originals?.tables, copy?.tables);
-  // ✎ Огляд M4 (2): місяць зрізу й пізніші — лічильники нижня межа («N+»); раніші — повні.
+  // ✎ Review M4 (2): the cut month and later — counters are a lower bound ("N+"); earlier ones are complete.
   const cuts = [truncatedFrom(originals, monthOf), activeCopyId === null ? null : truncatedFrom(copy, monthOf)].filter(
     (cut): cut is number => cut !== null,
   );
   const cutFrom = cuts.length === 0 ? null : Math.min(...cuts);
 
-  // ✎ Огляд b11 (G): місяць зрізу й пізніші — власний запит місяця (`tail`, своя стеля й свій підсумок): місяць, чиї
-  // записи стеля року відкинула ЦІЛКОМ, теж отримує панель. Записи оригіналу цього місяця беруться з нього.
+  // ✎ Review b11 (G): the cut month and later — the month's own query (`tail`, its own ceiling and its own total): a month whose
+  // entries the year ceiling cut off ENTIRELY also gets a panel. This month's original entries are taken from it.
   const fromTail = new Map<number, { errors: FormulaErrorIssue[]; truncated: boolean }>();
   for (const [periodKey, response] of tail) {
     const errors = (response.formulaErrors ?? []).filter((error) => (error.sheetCopyId ?? null) === null);
@@ -226,7 +226,7 @@ export function splitIssuesByMonth(
     .filter((month) => hasCalculationIssues(month.rows));
 }
 
-/** ✎ Огляд b11 (G): з якого місяця (`yyyyMM`) записи «Помилок формул» відповіді року обрізано; `null` — повна. */
+/** ✎ Review b11 (G): the month (`yyyyMM`) from which the year response's "Formula errors" entries are truncated; `null` — complete. */
 export function yearTruncatedFrom(anchorPeriodKey: number, response: CalculationIssues | undefined): number | null {
   const year = Math.floor(anchorPeriodKey / 100);
 
@@ -236,11 +236,11 @@ export function yearTruncatedFrom(anchorPeriodKey: number, response: Calculation
 }
 
 /**
- * ✎ W15z M4 (P-1122-4: «так познач щоб користувач бачив це»): документ «рік» відкривається на ЯКОРІ року (L7a), а
- * проблеми розрахунку (F5-R «джерело змінилось після затвердження», StepError, помилки формул) живуть у місяці прогону.
- * Доти сторінка читала лише якір — причина жовтня не показувалась ніде. Тепер — один запит `year=true` (сервер L6) і
- * перелік місяців із проблемами. `enabled = false` (інша розкладка, адреса ще не на якорі) — запиту немає, перелік
- * порожній.
+ * ✎ W15z M4 (P-1122-4: "mark it so the user sees it"): a "year" document opens on the year ANCHOR (L7a), while
+ * calculation problems (F5-R "source changed after approval", StepError, formula errors) live in the run month.
+ * Until now the page read only the anchor — the cause in October was shown nowhere. Now — one `year=true` query (server L6) and
+ * a list of months with problems. `enabled = false` (another layout, the address is not on the anchor yet) — no query, the list is
+ * empty.
  */
 export function useYearUnmatchedRows(
   documentId: number,
@@ -250,15 +250,15 @@ export function useYearUnmatchedRows(
   anchorFinishedAt: string | null,
   yearMonths: readonly number[] = [],
   /**
-   * ✎ speed-first-open: запит року — найважчий на сервері (≈ 4 с) — не стартує, доки `false`; `pending` лишається
-   * `true`, тож панель не показує «проблем немає», поки відповідь ще не просили.
+   * ✎ speed-first-open: the year query — the heaviest on the server (≈ 4 s) — does not start while `false`; `pending` stays
+   * `true`, so the panel does not show "no problems" while the response has not even been requested.
    */
   fetchNow: boolean = true,
 ): YearUnmatchedRows {
   const now = enabled && fetchNow;
   const originals = useYearCalculationIssues(documentId, anchorPeriodKey, null, now);
   const copy = useYearCalculationIssues(documentId, anchorPeriodKey, activeCopyId, now);
-  // ✎ Огляд b11 (G): стеля записів року — місяць зрізу й пізніші (з календаря року) читаються кожен окремо.
+  // ✎ Review b11 (G): the year entries ceiling — the cut month and later (from the year calendar) are each read separately.
   const cutFrom = enabled ? yearTruncatedFrom(anchorPeriodKey, originals.data) : null;
   const tailMonths = cutFrom === null ? [] : yearMonths.filter((periodKey) => periodKey >= cutFrom);
   const tailData = useQueries({
@@ -267,8 +267,8 @@ export function useYearUnmatchedRows(
       queryFn: () => getCalculationIssues(documentId, periodKey, null),
       retry: false,
     })),
-    // ✎ Огляд b11 #3 (п. 6): стабільне посилання — `combine` не перезапускається на кожен рендер; результат структурно
-    // спільний, тож `tail`/`months` тримають ідентичність (тест `useYearUnmatchedRows`).
+    // ✎ Review b11 #3 (item 6): a stable reference — `combine` is not re-run on every render; the result is structurally
+    // shared, so `tail`/`months` keep identity (test `useYearUnmatchedRows`).
     combine: dataOfResults,
   });
   const tail = useMemo(() => {
@@ -278,15 +278,15 @@ export function useYearUnmatchedRows(
       if (data !== undefined && data !== null) map.set(periodKey, data);
     });
     return map;
-    // `tailMonths` — похідне від `cutFrom` і `yearMonths`; `tailData` структурно спільний (`combine`).
+    // `tailMonths` is derived from `cutFrom` and `yearMonths`; `tailData` is structurally shared (`combine`).
   }, [tailData, cutFrom, yearMonths]);
   const months = useMemo(
     () => (enabled ? splitIssuesByMonth(anchorPeriodKey, originals.data, copy.data, activeCopyId, anchorFinishedAt, tail) : []),
     [enabled, anchorPeriodKey, originals.data, copy.data, activeCopyId, anchorFinishedAt, tail],
   );
 
-  // ✎ Огляд M4 (1): відмова запиту року — сторінка повертається до панелі одного періоду (не ховає проблем).
-  // Збій фонового перезапиту (дані вже є) — не відмова: лишаємо панелі місяців.
+  // ✎ Review M4 (1): the year query failed — the page falls back to the single-period panel (does not hide problems).
+  // A background refetch failure (data already present) is not a failure: we keep the month panels.
   const failedQuery = (query: typeof originals): boolean => query.isError && query.data === undefined;
   return {
     months,
@@ -295,15 +295,15 @@ export function useYearUnmatchedRows(
   };
 }
 
-/** Дані запитів місяців за стелею року (`useQueries.combine`): модульна функція — стабільне посилання. */
+/** Data of the month queries beyond the year ceiling (`useQueries.combine`): a module-level function — a stable reference. */
 function dataOfResults(results: readonly { readonly data?: CalculationIssues | undefined }[]): (CalculationIssues | null)[] {
   return results.map((result) => result.data ?? null);
 }
 
-/** ✎ W15z M4: місяці з проблемами документа «рік»; `failed` — запит року відмовив (без даних). */
+/** ✎ W15z M4: months with problems of a "year" document; `failed` — the year query failed (no data). */
 export interface YearUnmatchedRows {
   readonly months: readonly MonthUnmatchedRows[];
   readonly failed: boolean;
-  /** ✎ submitted-months AC-4: запит року ще в дорозі. */
+  /** ✎ submitted-months AC-4: the year query is still in flight. */
   readonly pending: boolean;
 }

@@ -5,16 +5,16 @@ import { DocumentVersionCompare } from '@/features/documents/DocumentVersionComp
 import { WorkflowHistory } from '@/features/workflow/WorkflowHistory';
 import { t } from '@/shared/i18n';
 
-/** Що показує діалог: журнал переходів чи порівняння версій. */
+/** What the dialog shows: the transition log or the version comparison. */
 export type DocumentLogKind = 'history' | 'compare';
 
 /**
- * Журнал переходів і порівняння версій документа (`ФВ-5.22`, `BE-11b`) у
- * діалозі з меню «More» (макет `screen-document.js`: у сторінці між шапкою й
- * сіткою таких блоків немає; «History» інспектора — історія клітинки).
+ * Transition log and version comparison of a document (`FR-5.22`, `BE-11b`) in a
+ * dialog from the «More» menu (mockup `screen-document.js`: there are no such blocks on the page between the header and
+ * the grid; the inspector's «History» is the cell history).
  *
- * ⚠ Монтується лише відкритим: до відкриття жодного запиту (`L2`) і жодного
- * байта в чанку сторінки — обидва компоненти приїжджають із цим чанком.
+ * ⚠ Mounted only when open: no request before opening (`L2`) and not a single
+ * byte in the page chunk — both components arrive with this chunk.
  */
 export function DocumentLogDialog({
   kind,
@@ -26,7 +26,7 @@ export function DocumentLogDialog({
   readonly kind: DocumentLogKind;
   readonly documentId: number;
   readonly periodKey: number;
-  /** ✎ LAND-YEAR L7b: документ «рік» — журнал переходів за всі місяці року, згрупований за місяцем. */
+  /** ✎ LAND-YEAR L7b: a «year» document — the transition log for all months of the year, grouped by month. */
   readonly year?: boolean;
   readonly onClose: () => void;
 }): JSX.Element {

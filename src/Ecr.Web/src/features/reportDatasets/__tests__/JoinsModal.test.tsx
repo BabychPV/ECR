@@ -9,7 +9,7 @@ import { Catalog } from '@/test/__tests__/a11yFixtures';
 import { addJoin, setMap, specFromTable, type DatasetSourceSchema, type DatasetSpec } from '../draftModel';
 import { JoinsModal } from '../JoinsModal';
 
-/** Діалог приєднань: додавання, стан вʼюхи цілі, кратність на збереженій чернетці, видалення. Тексти — із сіду. */
+/** Joins dialog: adding, target view state, cardinality on the saved draft, deletion. Texts — from the seed. */
 vi.mock('@/shared/i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/i18n')>()),
   t: (key: string, params?: Record<string, string | number>) =>

@@ -39,7 +39,7 @@ internal static class RoleLifecycle
     /// <summary>Відмова <c>404 ECR-SEC-0404 roleNotFound</c> — одна на всі шляхи «ролі немає».</summary>
     public static NotFoundException NotFound(int roleId)
         => new(
-            ErrorCodes.SecurityPrincipalNotFound, $"Ролі {roleId} не існує.",
+            ErrorCodes.SecurityPrincipalNotFound, $"Role {roleId} does not exist.",
             new Dictionary<string, object?>
             {
                 ["messageKey"] = "err.ECR-SEC-0404.roleNotFound",
@@ -57,7 +57,7 @@ internal static class RoleLifecycle
         if (role.IsBuiltIn)
         {
             throw new BusinessRuleException(
-                ErrorCodes.SecurityConflict, $"Роль «{role.Code}» вбудована: її не перейменовують і не видаляють.",
+                ErrorCodes.SecurityConflict, $"Role '{role.Code}' is built in: it cannot be renamed or deleted.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-SEC-0409.roleBuiltIn",
@@ -78,7 +78,7 @@ internal static class RoleLifecycle
         if (await users.RoleCodeExistsAsync(code, exceptRoleId, ct).ConfigureAwait(false))
         {
             throw new BusinessRuleException(
-                ErrorCodes.SecurityConflict, $"Роль із кодом «{code}» уже існує.",
+                ErrorCodes.SecurityConflict, $"A role with code '{code}' already exists.",
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-SEC-0409.roleCodeTaken", ["code"] = code });
         }
     }

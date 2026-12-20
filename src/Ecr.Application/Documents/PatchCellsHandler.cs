@@ -1379,7 +1379,7 @@ public sealed partial class PatchCellsHandler(
             // без ключа означало б не «безпечніше», а лише непослідовно: та сама
             // фраза локалізована в одному обробнику й ні — у сусідньому.
             ?? throw new NotFoundException(
-                "ECR-TMPL-0404", $"Таблиці {instance.TableDefId} немає в структурі версії {instance.TemplateVersionId}.",
+                "ECR-TMPL-0404", $"Table {instance.TableDefId} is not in the structure of version {instance.TemplateVersionId}.",
                 new Dictionary<string, object?>(StringComparer.Ordinal)
                 {
                     ["messageKey"] = "err.ECR-TMPL-0404.table",

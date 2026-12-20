@@ -1,8 +1,8 @@
 import { lazy, Suspense, type ComponentProps, type JSX } from 'react';
 
 /*
- * ⚠ Майстер — окремим чанком: маршрут Sources близько до бюджету `D-132` (≈237 КБ при межі 250), а майстер потрібен
- * лише після кліку «Add PI data».
+ * ⚠ The wizard is a separate chunk: the Sources route is close to the `D-132` budget (≈237 KB against a limit of 250), and the wizard is needed
+ * only after a click on "Add PI data".
  */
 const Wizard = lazy(async () => ({ default: (await import('./PiSourceWizard')).PiSourceWizard }));
 
@@ -14,7 +14,7 @@ export function LazyPiSourceWizard(props: ComponentProps<typeof Wizard>): JSX.El
   );
 }
 
-/** Транспорти, для яких відкривається майстер (каталог RTQP/AF). */
+/** Transports for which the wizard opens (the RTQP/AF catalog). */
 export function supportsPiWizard(transport: string): boolean {
   return transport === 'PiSqlClient';
 }

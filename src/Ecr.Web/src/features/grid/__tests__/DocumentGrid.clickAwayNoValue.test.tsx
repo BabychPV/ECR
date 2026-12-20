@@ -11,13 +11,13 @@ import { createDateCellEditor } from '../DateCellEditor';
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
- * AN-39 / L8-07 (рішення людини Q10=A): клік повз редактор списку/довідника/
- * одиниці/Bool - «нічого не обрано», а не «очистити комірку».
+ * AN-39 / L8-07 (human decision Q10=A): a click beside the list/reference/
+ * unit/Bool editor - "nothing chosen", not "clear the cell".
  *
- * ⛔ Причина: сітка має `applyOnClose` (T4-03), а ці редактори без `getValue`,
- * тож RevoGrid віддавав `afteredit` з `val === undefined`; `String(undefined ?? '')`
- * -> `''` -> `coerce` -> `null`: збережене значення стиралось одним кліком повз.
- * Редактор дати, навпаки, мусить повертати набране (`getValue`).
+ * ⛔ Reason: the grid has `applyOnClose` (T4-03), but these editors have no `getValue`,
+ * so RevoGrid gave `afteredit` with `val === undefined`; `String(undefined ?? '')`
+ * -> `''` -> `coerce` -> `null`: the saved value was erased by one click beside.
+ * The date editor, on the contrary, must return what was typed (`getValue`).
  */
 
 let sentVal: unknown = undefined;

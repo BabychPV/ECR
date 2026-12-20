@@ -12,9 +12,9 @@ import { RowLockControl } from '../RowLockControl';
 import { useRowLocks } from '../useRowLocks';
 
 /**
- * ✎ B139 (B75): кнопки блокування рядків у сітці, діалог «Заблокувати рядки…» і перелік блокувань зі «Зняти».
+ * ✎ B139 (B75): grid row lock buttons, the «Lock rows…» dialog and the lock list with «Unlock».
  *
- * ⚠ Каталогу немає: тексти — ключі в маркерах (`⟦rowLock.lockAction⟧`). Сервер — `fetch`-стаб.
+ * ⚠ No catalog: texts are keys in markers (`⟦rowLock.lockAction⟧`). The server is a `fetch` stub.
  */
 const DocumentId = 96;
 const PeriodKey = 202611;
@@ -55,7 +55,7 @@ interface Sent {
 
 let sent: Sent[] = [];
 
-/** Картка документа в кеші (`GET /documents/{id}?periodKey=`): лише те, що читає кнопка. */
+/** Document card in the cache (`GET /documents/{id}?periodKey=`): only what the button reads. */
 interface Card {
   readonly canLockRows?: boolean | null;
 }
@@ -85,7 +85,7 @@ function show(permissions: string[], locks: RowLockDto[] = [], card?: Card): Que
   );
 
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  // ⚠ Картку кладе в кеш сторінка документа (`DocumentPage`); кнопка її лише читає й сама нічого не запитує.
+  // ⚠ The card is put in the cache by the document page (`DocumentPage`); the button only reads it and requests nothing itself.
   if (card !== undefined) client.setQueryData(CardKey, { id: DocumentId, ...card });
   render(
     <MantineProvider theme={testTheme}>
@@ -105,19 +105,19 @@ function show(permissions: string[], locks: RowLockDto[] = [], card?: Card): Que
   return client;
 }
 
-/** Сесія прочитана (`/me`), а кнопки «Заблокувати рядки…» немає. */
+/** Session read (`/me`), and there is no «Lock rows…» button. */
 async function expectNoLockButton(): Promise<void> {
   await waitFor(() =>
     expect(vi.mocked(fetch).mock.calls.some(([input]) => String(input).includes('/api/v1/me'))).toBe(true),
   );
-  // Один оберт черги: відповідь `/me` дійшла до компонента (з правом кнопка вже була б).
+  // One queue turn: the `/me` response reached the component (with the right the button would already be there).
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
   expect(screen.queryByRole('button', { name: LockButton })).toBeNull();
 }
 
-/** Рядок 0 у фокусі → «Заблокувати рядки…» → дати → «Заблокувати»: один POST з адресою таблиці. */
+/** Row 0 in focus → «Lock rows…» → dates → «Lock»: one POST with the table address. */
 async function lockFocusedRowThroughDialog(): Promise<void> {
   act(() => publishFocus(TableInstanceId, PeriodKey, { rowIndex: 0, columnCode: 'A' } as never));
 
@@ -146,11 +146,11 @@ const LockButton = /rowLock\.lockAction/;
 const ListButton = /rowLock\.listAction/;
 
 /*
- * ⛔ F13 (B139, пункт e): діалог і перелік — `lazy()`-чанки (`RowLockControl.tsx`), і діалог тягне `@mantine/dates`.
- * Без прогріву перший тест, що відкриває діалог, платив за імпорт і трансформацію чанка ВСЕРЕДИНІ власного
- * бюджету часу — під навантаженням CPU він не вкладався (`findByRole('dialog')` / таймаут тесту). Модулі
- * вантажаться тут один раз, до тестів; `lazy()` у компоненті далі бере їх із кешу модулів. Час хука — на імпорт,
- * бюджети самих тестів не змінено.
+ * ⛔ F13 (B139, item e): the dialog and the list are `lazy()` chunks (`RowLockControl.tsx`), and the dialog pulls `@mantine/dates`.
+ * Without a warm-up the first test that opens the dialog paid for the import and transform of the chunk INSIDE its own
+ * time budget — under CPU load it did not fit (`findByRole('dialog')` / test timeout). The modules
+ * are loaded here once, before the tests; `lazy()` in the component then takes them from the module cache. The hook time is for import,
+ * the test budgets themselves are unchanged.
  */
 beforeAll(async () => {
   await Promise.all([import('../RowLockDialog'), import('../RowLocksPanel')]);
@@ -163,7 +163,7 @@ afterEach(() => {
 
 describe('useRowLocks (B139)', () => {
   it('відповідь не масивом не валить сітку: блокувань немає', async () => {
-    // ⛔ RED до фіксу: `renderFeedback` (сторінка документа з загальним моком `{}`) падала в рендері
+    // ⛔ RED before the fix: `renderFeedback` (the document page with the shared mock `{}`) crashed in render
     // «(rowLocks.data ?? []).filter is not a function».
     vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } })));
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -189,7 +189,7 @@ describe('RowLockControl (B139)', () => {
     show(['Document.View'], [lock({ canUnlock: false })]);
 
     fireEvent.click(await screen.findByRole('button', { name: ListButton }));
-    // Назва рядка — підпис, а не технічний ключ; «Зняти» немає: сервер не дозволив (`canUnlock = false`).
+    // The row name is a label, not a technical key; no «Unlock»: the server did not allow it (`canUnlock = false`).
     expect(await screen.findByText('Boiler 2')).toBeTruthy();
     expect(screen.queryByText('R2')).toBeNull();
     expect(screen.queryByRole('button', { name: /rowLock\.release/ })).toBeNull();
@@ -216,12 +216,12 @@ describe('RowLockControl (B139)', () => {
     const dialog = await screen.findByRole('dialog');
     expect(dialog.textContent).toContain('Boiler 1');
     const save = await screen.findByRole('button', { name: /rowLock\.lockVerb/ });
-    // ⛔ Без дати «по» форма не йде: кнопка вимкнена.
+    // ⛔ Without the «to» date the form does not go: the button is disabled.
     expect((save as HTMLButtonElement).disabled).toBe(true);
 
     const [from, to] = Array.from(dialog.querySelectorAll('input')).filter((input) => input.type !== 'hidden');
     if (from === undefined || to === undefined) throw new Error('полів дат немає');
-    // Поле дати приймає лише `YYYY-MM-DD` (`StrictDateInput`).
+    // The date field accepts only `YYYY-MM-DD` (`StrictDateInput`).
     fireEvent.change(from, { target: { value: '2026-11-10' } });
     fireEvent.blur(from);
     fireEvent.change(to, { target: { value: '2026-11-20' } });
@@ -247,8 +247,8 @@ describe('RowLockControl (B139)', () => {
   });
 
   /**
-   * ✎ rowlock-split: оновлення після створення — пропом із сітки (`useRowLocksRefresh`), бо лінивий діалог не імпортує
-   * її модулів (бюджет PSS-20). Мутація: не передати `refresh` діалогу (порожня функція) → перелік не стає застарілим.
+   * ✎ rowlock-split: refresh after creation — a prop from the grid (`useRowLocksRefresh`), because the lazy dialog does not import
+   * its modules (PSS-20 budget). Mutation: do not pass `refresh` to the dialog (an empty function) → the list does not become stale
    */
   it('після створення перелік блокувань документа за період стає застарілим', async () => {
     const client = show(['Document.View', 'Document.RowLock']);
@@ -262,12 +262,12 @@ describe('RowLockControl (B139)', () => {
   });
 
   /*
-   * ✎ B143 (D-538): «Заблокувати рядки…» — за прапорцем картки документа `canLockRows` (рішення сервера: носій
-   * права `Document.RowLock` або ВЛАСНИК документа з Write на таблицю; закритий період, архів, симуляція — ні).
-   * Право з `/me` — лише запасне правило, доки прапорця немає (картка не дійшла, без періоду, старіший сервер).
+   * ✎ B143 (D-538): «Lock rows…» — by the document card flag `canLockRows` (a server decision: a holder of
+   * the `Document.RowLock` right or the document OWNER with Write on the table; closed period, archive, simulation — no).
+   * The right from `/me` is only a fallback rule while there is no flag (card not arrived, no period, older server).
    *
-   * ⛔ Мутації (`RowLockControl.tsx`, `mayLockRows`): ігнорувати прапорець (лише право) — червоні (1) і (4);
-   * `false` як «прапорця немає» — (4); кнопка завжди — (2), (4), (6); читати картку за іншим ключем — (1), (4), (7).
+   * ⛔ Mutations (`RowLockControl.tsx`, `mayLockRows`): ignore the flag (right only) — (1) and (4) go red;
+   * `false` as «no flag» — (4); the button always — (2), (4), (6); read the card by another key — (1), (4), (7).
    */
   describe('B143: видимість за canLockRows картки документа', () => {
     it('(1) власник без права, canLockRows = true — кнопка є, діалог шле POST', async () => {
@@ -323,7 +323,7 @@ describe('RowLockControl (B139)', () => {
       });
 
       expect(await screen.findByRole('button', { name: LockButton })).toBeTruthy();
-      // ⛔ Другого запиту картки немає: її вантажить сторінка документа.
+      // ⛔ No second card request: it is loaded by the document page.
       const cardRequests = vi.mocked(fetch).mock.calls.filter(([input]) =>
         /\/api\/v1\/documents\/\d+(\?|$)/.test(String(input)),
       );
@@ -331,7 +331,7 @@ describe('RowLockControl (B139)', () => {
     });
 
     it('(8) поруч із запитом сторінки: інвалідація картки перечитує її ОДИН раз, кнопка йде за новим прапорцем', async () => {
-      // Сторінка документа тримає запит картки (з `queryFn`), кнопка — лише підписку на той самий ключ.
+      // The document page holds the card request (with `queryFn`), the button — only a subscription to the same key.
       let served = 0;
       let flag = false;
       vi.stubGlobal(
@@ -389,7 +389,7 @@ describe('RowLockControl (B139)', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: ListButton }));
     const release = await screen.findAllByRole('button', { name: /rowLock\.release/ });
-    // Одна кнопка: у другого блокування `canUnlock = false`.
+    // One button: the second lock has `canUnlock = false`.
     expect(release).toHaveLength(1);
     fireEvent.click(release[0] as HTMLElement);
 
@@ -456,8 +456,8 @@ describe('діалог для вже заблокованого рядка (fx-l
     return screen.findByRole('dialog');
   }
 
-  // Тестер b87: діалог відкривався для вже заблокованого рядка без жодної підказки. Тепер — хто й до якого дня; для іншого рядка
-  // чи іншої таблиці (чуже блокування) підказки немає.
+  // Tester b87: the dialog opened for an already locked row with no hint at all. Now — who and until which day; for another row
+  // or another table (someone else's lock) there is no hint.
   it.each([
     { rowIndex: 1, label: 'Boiler 2', owner: 'A. Serikbayev', until: '2026-11-30', locks: [lock({ rowKey: 'R2' })] },
     { rowIndex: 0, label: 'Boiler 1', owner: 'M. Ivanova', until: '2027-02-15', locks: [lock({ id: 8, rowKey: 'R1', ownerDisplayName: 'M. Ivanova', lockUntil: '2027-02-15' })] },

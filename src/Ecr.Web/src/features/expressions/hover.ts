@@ -10,14 +10,14 @@ import {
 } from './references';
 
 /**
- * Довідка під курсором миші — та сама, що й у переліку доповнення.
+ * Hint under the mouse cursor — the same as in the completion list.
  *
- * ⛔ Чиста функція, як і `completionAt`: вона вирішує, ЩО стоїть під курсором,
- * а не як це намалювати. Друге робить `describe.ts`, і саме тому підказка в
- * переліку та наведення не можуть розійтися.
+ * ⛔ A pure function, like `completionAt`: it decides WHAT is under the cursor,
+ * not how to draw it. The latter is done by `describe.ts`, and that is why the hint in
+ * the list and the hover cannot diverge.
  */
 
-/** Символ, на який навели. */
+/** The symbol that was hovered. */
 export type HoverSymbol =
   | { readonly kind: 'function'; readonly fn: ExpressionFunctionDto }
   | {
@@ -29,7 +29,7 @@ export type HoverSymbol =
   | { readonly kind: 'table'; readonly table: TableSymbol }
   | { readonly kind: 'sheet'; readonly sheet: SheetSymbol };
 
-/** Що показати і який фрагмент тексту підсвітити. */
+/** What to show and which fragment of text to highlight. */
 interface HoverInfo {
   readonly from: number;
   readonly to: number;
@@ -37,11 +37,11 @@ interface HoverInfo {
 }
 
 /**
- * Символ у позиції.
+ * Symbol at a position.
  *
- * @returns `null` — під курсором нічого відомого (число, оператор, ім'я,
- * якого немає в складі мови). Вигадувати довідку для невідомого не можна:
- * вона виглядала б як підтвердження, що ім'я правильне.
+ * @returns `null` — nothing known under the cursor (a number, an operator, a name
+ * absent from the language). A hint must not be invented for an unknown:
+ * it would look like a confirmation that the name is correct.
  */
 export function hoverAt(text: string, offset: number, symbols: EditorSymbols): HoverInfo | null {
   if (symbols.dialect !== 'Methodology') {
@@ -96,8 +96,8 @@ export function hoverAt(text: string, offset: number, symbols: EditorSymbols): H
 
   if (dot >= 0) return null;
 
-  // ⛔ Спершу ТОЧНИЙ збіг, потім без регістру — з тієї самої причини, що й у
-  // підказці сигнатури (`monaco.ts`): у діалекті методологій регістр значущий.
+  // ⛔ EXACT match first, then case-insensitive — for the same reason as in
+  // the signature hint (`monaco.ts`): in the methodology dialect case is significant.
   const fn =
     metadata.functions.find((f) => f.name === name) ??
     metadata.functions.find((f) => f.name.toUpperCase() === name.toUpperCase());
@@ -105,7 +105,7 @@ export function hoverAt(text: string, offset: number, symbols: EditorSymbols): H
   return fn === undefined ? null : { from, to, symbol: { kind: 'function', fn } };
 }
 
-/** Слово під курсором: ім'я разом із крапками (`CST.X`, `@A.B`). */
+/** Word under the cursor: a name together with dots (`CST.X`, `@A.B`). */
 function wordAt(text: string, offset: number): { from: number; to: number } | null {
   const isWord = (ch: string | undefined): boolean => ch !== undefined && /[\w.]/.test(ch);
 
@@ -115,7 +115,7 @@ function wordAt(text: string, offset: number): { from: number; to: number } | nu
   while (from > 0 && isWord(text[from - 1])) from--;
   while (to < text.length && isWord(text[to])) to++;
 
-  // Крапки по краях — не частина імені (`1.` або `.5`).
+  // Dots at the edges are not part of the name (`1.` or `.5`).
   while (from < to && text[from] === '.') from++;
   while (to > from && text[to - 1] === '.') to--;
 

@@ -4,26 +4,26 @@ import type { JobStatus } from '@/api/types';
 import { jobRefetchInterval } from '@/features/workflow/jobFollow';
 
 /*
- * ⚠ Окремим модулем, а не в `api.ts`: `api.ts` тягнуть шапка («My tasks») і
- * екрани з фоновими задачами, тобто він у чанку КОЖНОГО маршруту, і зайвий
- * хук там ріс би бюджет усіх (`D-132`, PipelinePage біля межі 250 КБ).
+ * ⚠ A separate module, not in `api.ts`: `api.ts` is pulled in by the header ("My tasks") and
+ * screens with background tasks, i.e. it is in the chunk of EVERY route, and an extra
+ * hook there would grow the budget of all of them (`D-132`, PipelinePage is near the 250 KB limit).
  */
-/** Як часто опитувати стан однієї задачі, поки вона виконується. */
+/** How often to poll the state of one task while it is running. */
 const JobPollMs = 1500;
 
 /**
- * Стан однієї задачі (`GET /jobs/{id}`) — для шторки задачі на `/admin/jobs`.
+ * State of one task (`GET /jobs/{id}`) — for the task drawer on `/admin/jobs`.
  *
- * ⚠ Опитування зупиняється, щойно задача завершилась: нескінченне опитування
- * завершеної задачі — запит на секунду від кожної відкритої вкладки. Батько-
- * розклад (P4) уже `Succeeded`, але дочірні ще рахуються — тоді опитування
- * триває.
+ * ⚠ Polling stops as soon as the task has finished: endless polling
+ * of a finished task is a request per second from every open tab. A schedule
+ * parent (P4) is already `Succeeded`, but the children are still being calculated — then polling
+ * continues.
  *
- * ⚠ Ключ `['job', id]` — той самий, що інвалідують скасування й перезапуск.
- * Сторінка (підвал шторки) і лінивий вміст шторки читають ОДИН запит.
+ * ⚠ The key `['job', id]` is the same one that cancel and restart invalidate.
+ * The page (the drawer footer) and the lazy drawer content read ONE request.
  *
- * ⛔ `encodeURIComponent`: ідентифікатор буває з `#` і `~` (`smoke.ps1`, крок
- * 17), і без кодування `#` починав фрагмент адреси — `404`.
+ * ⛔ `encodeURIComponent`: the identifier can contain `#` and `~` (`smoke.ps1`, step
+ * 17), and without encoding `#` started the URL fragment — `404`.
  */
 export function useJobStatus(jobId: string | null): UseQueryResult<JobStatus> {
   return useQuery({

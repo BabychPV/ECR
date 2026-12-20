@@ -32,12 +32,12 @@ export interface BindingWizardProps {
   readonly opened: boolean;
   readonly templateVersionId: number;
   readonly table: TemplateTable;
-  /** Правка наявної прив'язки; `null` — створення. */
+  /** Editing an existing binding; `null` — creation. */
   readonly existing: PermitBinding | null;
   readonly onClose: () => void;
 }
 
-/** Текст вади зіставлення (ключі літералами). */
+/** Text of a matching defect (keys as literals). */
 function mappingText(problem: MappingProblem): string {
   switch (problem.kind) {
     case 'noColumn':
@@ -54,12 +54,12 @@ function mappingText(problem: MappingProblem): string {
 }
 
 /**
- * Майстер «Bind a sheet table to a permit» (макет `new-binding`): таблиця аркуша → таблиця дозволу й режим →
- * який дозвіл → стовпці → підсумок (`Review` додає `Wizard`).
+ * Wizard "Bind a sheet table to a permit" (mockup `new-binding`): sheet table → permit table and mode →
+ * which permit → columns → summary (`Review` adds `Wizard`).
  *
- * ⚠ Таблицю аркуша не вибирають: майстер відкривають з її вкладки (крок лише показує її). Прив'язка належить
- * ЧЕРНЕТЦІ версії: опублікована версія заморожена, тож майстер у ній не відкривається (хост перевіряє).
- * ⛔ Остаточне слово — за сервером (`422 ECR-PRM-0422` з `messageKey`); клієнтські перевірки лише підказують.
+ * ⚠ The sheet table is not chosen: the wizard is opened from its tab (the step only shows it). The binding belongs to
+ * a version DRAFT: a published version is frozen, so the wizard does not open in it (the host checks).
+ * ⛔ The final word belongs to the server (`422 ECR-PRM-0422` with `messageKey`); client checks only hint.
  */
 export function BindingWizard({ opened, templateVersionId, table, existing, onClose }: BindingWizardProps): JSX.Element {
   const queryClient = useQueryClient();
@@ -80,10 +80,10 @@ export function BindingWizard({ opened, templateVersionId, table, existing, onCl
     mutationFn: (data: WizardData) =>
       savePermitBinding(templateVersionId, existing?.code ?? bindingCodeFor(table), toRequest(data, sheet)),
     /*
-     * ⛔ B145b: перелік прив'язок перечитується ТУТ, в `onSuccess` самої мутації, а не в `onSuccess` виклику
-     * `save.mutate`: так `isPending` (і зайнятість кнопки майстра) триває від запиту до закриття. Доти після
-     * відповіді сервера мутація вже не була `isPending`, майстер ще був ВІДКРИТИЙ, а «Save binding» -
-     * активна на весь час перечитування: клік у цьому вікні слав другий `PUT` прив'язки (зонд: 2 замість 1).
+     * ⛔ B145b: the binding list is re-read HERE, in the mutation's own `onSuccess`, not in the `onSuccess` of the
+     * `save.mutate` call: this way `isPending` (and the wizard button being busy) lasts from the request until closing. Previously, after
+     * the server response the mutation was no longer `isPending`, while the wizard was still OPEN and "Save binding" was
+     * active for the whole re-read: a click in this window sent a second binding `PUT` (probe: 2 instead of 1).
      */
     onSuccess: () => queryClient.invalidateQueries({ queryKey: bindingsKey(templateVersionId) }),
   });
@@ -91,7 +91,7 @@ export function BindingWizard({ opened, templateVersionId, table, existing, onCl
   const initial: WizardData = useMemo(() => {
     if (existing === null) return { ...emptyDraft(), mappingKey: '' };
 
-    // mappingKey пустий: крок «Columns» допише невикористані стовпці дозволу (`completeMapping`).
+    // mappingKey is empty: the "Columns" step will append unused permit columns (`completeMapping`).
     return { ...draftOfBinding(existing, undefined), mappingKey: '' };
   }, [existing]);
 

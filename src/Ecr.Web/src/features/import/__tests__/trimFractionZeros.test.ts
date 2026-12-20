@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { trimFractionZeros } from '../ImportPanel';
 
-/** P3 (walk3 2026-10-01): «Review the import» показував 16 знаків дробу з decimal(25,16). */
+/** P3 (walk3 2026-10-01): «Review the import» showed 16 fraction digits from decimal(25,16). */
 describe('trimFractionZeros', () => {
   it.each([
     ['1.5000000000000000', '1.5'],

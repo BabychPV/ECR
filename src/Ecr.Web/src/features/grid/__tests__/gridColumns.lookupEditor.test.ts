@@ -8,22 +8,22 @@ import { coerce } from '../edits';
 import { lookupIdOfText } from '../LookupCellEditor';
 import { unitIdOfCode } from '../UnitCellEditor';
 
-/** `EditorBase.render` типізовано СОЮЗОМ (`VNode | VNode[] | string | void`) — редактор тут завжди повертає рівно `VNode`, тож тест звужує це один раз тут, а не в кожному виклику. */
+/** `EditorBase.render` is typed as a UNION (`VNode | VNode[] | string | void`) — the editor here always returns exactly a `VNode`, so the test narrows it once here rather than in every call. */
 function renderOf(instance: EditorBase): VNode {
   return instance.render(h) as VNode;
 }
 
 /**
- * Директива `docs/build/directive-registry-lookup-and-cell-style.md`, PR A4:
- * комірка `CellDataType.Lookup` — dropdown записів довідника, не звичайний
- * текстовий інпут.
+ * Directive `docs/build/directive-registry-lookup-and-cell-style.md`, PR A4:
+ * a `CellDataType.Lookup` cell is a dropdown of registry entries, not an ordinary
+ * text input.
  *
- * ⚠ `gridColumns` — чиста функція побудови опису колонок, тому доступна для
- * одиничного тесту без монтування веб-компонента RevoGrid (той самий підхід,
- * що й `gridColumns.requiredIndicator.test.ts`/`gridColumns.saveError.test.ts`).
- * Сам редактор (`LookupCellEditor.createLookupCellEditor`) тестується тут
- * ЧЕРЕЗ повернуте `column.editor` — викликаний зі СПРАВЖНЬОЮ `h` (стенсіл),
- * а не заглушкою, щоб довести реальну форму VNode, яку побачить RevoGrid.
+ * ⚠ `gridColumns` is a pure function that builds column descriptions, so it can be
+ * unit-tested without mounting the RevoGrid web component (the same approach
+ * as `gridColumns.requiredIndicator.test.ts`/`gridColumns.saveError.test.ts`).
+ * The editor itself (`LookupCellEditor.createLookupCellEditor`) is tested here
+ * THROUGH the returned `column.editor` — called with the REAL `h` (stencil),
+ * not a stub, to prove the actual VNode shape that RevoGrid will see.
  */
 
 function column(overrides: Partial<ColumnDto> = {}): ColumnDto {
@@ -73,7 +73,7 @@ function entry(overrides: Partial<RegistryEntryDto> = {}): RegistryEntryDto {
 
 const noRequiredInput = { blocked: new Map<string, string>(), warning: new Map<string, string>() };
 
-/** Відкриває редактор так, як це робить RevoGrid: `render` → `element` → `componentDidRender`. */
+/** Opens the editor the way RevoGrid does: `render` → `element` → `componentDidRender`. */
 function openEditor(editor: EditorCtrCallable, value: unknown, save: (value?: unknown, preventFocus?: boolean) => void): HTMLElement {
   const instance = editor(
     { prop: 'C1', model: { __rowKey: 'R1' }, value } as unknown as ColumnDataSchemaModel,
@@ -111,19 +111,19 @@ function lookupColumnOf(columns: ReturnType<typeof gridColumns>) {
   return found;
 }
 
-/** Перелік редактора живе в `document.body` (`listCellEditor.ts`) — прибрати між тестами. */
+/** The editor's list lives in `document.body` (`listCellEditor.ts`) — remove it between tests. */
 afterEach(() => {
   for (const node of document.querySelectorAll('.ecr-list-editor-list, .ecr-test-host')) node.remove();
 });
 
 describe('gridColumns — Lookup-колонка: dropdown записів довідника (директива registry-lookup, PR A4)', () => {
   it('звичайна (не-Lookup) колонка не отримує ані editor, ані cellTemplate', () => {
-    // ✎ 2026-09-21: колонку тут змінено з `Decimal` на `String`. Після
-    // `e470777a` ДЕСЯТКОВА колонка таки отримує `cellTemplate` — показ
-    // десяткового рядка (`cellValue.cellDisplay`), бо сервер більше не віддає
-    // число, а `"5.0000000000"` малювалося б як є. Твердження цього тесту —
-    // про `Lookup`, тож перевіряти його треба на колонці, до якої жоден із
-    // двох шаблонів стосунку не має.
+    // ✎ 2026-09-21: the column here was changed from `Decimal` to `String`. After
+    // `e470777a` a DECIMAL column does get a `cellTemplate` — display of the
+    // decimal string (`cellValue.cellDisplay`), because the server no longer returns a
+    // number, and `"5.0000000000"` would be drawn as is. This test's assertion is
+    // about `Lookup`, so it has to be checked on a column to which neither
+    // template has any relation.
     const plain = slice({ columns: [column({ dataType: 'String' })] });
     const columns = gridColumns(plain, false, NoLocalFlags, {}, noRequiredInput, new Map(), new Map());
     const found = lookupColumnOf(columns);
@@ -133,8 +133,8 @@ describe('gridColumns — Lookup-колонка: dropdown записів дов�
   });
 
   it('десяткова колонка має показ, але НЕ має Lookup-редактора', () => {
-    // ⚠ Дзеркало до попереднього: показ десяткового і dropdown довідника —
-    // різні речі, і зникнення одного не має тягти за собою друге.
+    // ⚠ A mirror of the previous one: decimal display and the registry dropdown are
+    // different things, and the disappearance of one must not drag the other with it.
     const columns = gridColumns(slice(), false, NoLocalFlags, {}, noRequiredInput, new Map(), new Map());
     const found = lookupColumnOf(columns);
 
@@ -153,9 +153,9 @@ describe('gridColumns — Lookup-колонка: dropdown записів дов�
   });
 
   /*
-   * ✎ `X-13`: редактор більше не `<select>` зі збереженням на `onChange`, а
-   * редактор-список (`listCellEditor.ts`) — поле пошуку й перелік, змонтовані
-   * в `componentDidRender`. Тести нижче відкривають його так само, як
+   * ✎ `X-13`: the editor is no longer a `<select>` saving on `onChange`, but a
+   * list editor (`listCellEditor.ts`) — a search field and a list, mounted
+   * in `componentDidRender`. The tests below open it the same way as
    * RevoGrid: `render` → `element` → `componentDidRender`.
    */
   it('редактор показує «очистити» і по одному варіанту на запис', () => {
@@ -183,7 +183,7 @@ describe('gridColumns — Lookup-колонка: dropdown записів дов�
     press(node, 'ArrowDown');
     press(node, 'Enter');
 
-    // ⚠ Рядок ідентифікатора: числом його робить `coerce(raw, 'Lookup')`.
+    // ⚠ An identifier string: `coerce(raw, 'Lookup')` makes it a number.
     expect(save).toHaveBeenCalledWith('5', false);
     expect(save).not.toHaveBeenCalledWith('Казахстан', false);
     expect(coerce('5', 'Lookup')).toBe(5);
@@ -232,8 +232,8 @@ describe('gridColumns — Lookup-колонка: dropdown записів дов�
 
   it('перелік записів ще їде — редактор каже «завантаження», а не «порожньо», і не падає', () => {
     const withLookup = slice({ columns: [column({ dataType: 'Lookup', lookupRegistryDefId: 7 })] });
-    // ⚠ Мапа БЕЗ ключа 7 і довідник у переліку тих, що ще їдуть: те, що бачить
-    // перший рендер `DocumentGrid`, доки `useQueries` для записів у польоті.
+    // ⚠ A map WITHOUT key 7 and the registry among those still in flight: what the
+    // first render of `DocumentGrid` sees while `useQueries` for entries is in flight.
     const found = lookupColumnOf(
       gridColumns(
         withLookup, false, NoLocalFlags, {}, noRequiredInput, new Map(), new Map(), new Map(), new Set([7]),
@@ -260,11 +260,11 @@ describe('gridColumns — Lookup-колонка: dropdown записів дов�
 });
 
 /**
- * C1-03: вставка з Excel шукала запис довідника/одиницю лінійним `find` на КОЖНУ комірку. Тепер індекс
- * будується раз на масив; правило збігу те саме (код раніше за назву, перший запис виграє).
+ * C1-03: Excel paste looked up a registry entry/unit with a linear `find` for EVERY cell. Now the index
+ * is built once per array; the matching rule is the same (code before name, the first entry wins).
  *
- * ⚠ Масив обгорнуто у `Proxy`, що рахує читання елементів: 2000 пошуків по 1000 записах за лінійного
- * пошуку — мільйони читань, за індексу — порядку розміру довідника.
+ * ⚠ The array is wrapped in a `Proxy` that counts element reads: 2000 lookups over 1000 entries with linear
+ * search — millions of reads, with the index — on the order of the registry size.
  */
 describe('C1-03: пошук запису довідника й одиниці за текстом вставки', () => {
   function counted<T>(items: T[]): { list: readonly T[]; reads: () => number } {
@@ -307,10 +307,10 @@ describe('C1-03: пошук запису довідника й одиниці з
     const single = list.slice(0, 3);
 
     expect(lookupIdOfText(' 143 ', single)).toBe(1);
-    expect(lookupIdOfText('200', single)).toBeNull(); // два записи з однаковою лівою частиною — неоднозначно
-    expect(lookupIdOfText('143 — aluminium oxide', single)).toBe(1); // точний показ
-    expect(lookupIdOfText('E143', single)).toBe(1); // точний код
-    expect(lookupIdOfText('143', list)).toBe(4); // точний код раніше за ліву частину показу
+    expect(lookupIdOfText('200', single)).toBeNull(); // two entries with the same left part — ambiguous
+    expect(lookupIdOfText('143 — aluminium oxide', single)).toBe(1); // exact display
+    expect(lookupIdOfText('E143', single)).toBe(1); // exact code
+    expect(lookupIdOfText('143', list)).toBe(4); // exact code before the left part of the display
   });
 
   it('2000 вставлених комірок по довіднику з 1000 записів не читають його 2000 разів', () => {
@@ -318,7 +318,7 @@ describe('C1-03: пошук запису довідника й одиниці з
 
     for (let i = 0; i < 2000; i += 1) expect(lookupIdOfText(`k${String(i % 1000)}`, list)).toBe((i % 1000) + 1);
 
-    // ⛔ Мутація: повернути `entries.find(...)` — мільйони читань.
+    // ⛔ Mutation: return `entries.find(...)` — millions of reads.
     expect(reads()).toBeLessThan(10_000);
   });
 

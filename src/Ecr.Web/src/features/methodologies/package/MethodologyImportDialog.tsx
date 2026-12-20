@@ -22,7 +22,7 @@ import {
 
 type Phase = 'pick' | 'review' | 'confirm' | 'done';
 
-/** Свіжий звіт із відмови `409` (план застарів) чи `422` (вибрано заблоковане): сервер кладе його в розширення відповіді. */
+/** A fresh report from a `409` refusal (the plan is stale) or `422` (a blocked item was chosen): the server puts it in the response extension. */
 export function reportOfProblem(error: unknown): MethodologyImportReport | null {
   if (!(error instanceof EcrApiError)) return null;
 
@@ -31,7 +31,7 @@ export function reportOfProblem(error: unknown): MethodologyImportReport | null 
   return typeof report === 'object' && report !== null && 'planHash' in report ? (report as MethodologyImportReport) : null;
 }
 
-/** Чи це відмова «план імпорту застарів» (`409`). */
+/** Whether this is the refusal "the import plan is stale" (`409`). */
 export function isPlanStale(error: unknown): boolean {
   return error instanceof EcrApiError && error.problem.status === 409;
 }
@@ -131,15 +131,15 @@ function ItemRow({
 }
 
 /**
- * «Імпорт методологій» (`Calculation.EditFormula`): файл → перевірка (нічого не пишеться) → вибір методологій →
- * підтвердження → запис чернеток.
+ * "Import methodologies" (`Calculation.EditFormula`): file → validation (nothing is written) → choosing methodologies →
+ * confirmation → writing drafts.
  *
- * ⛔ Захист від помилок: файл перевіряється ще до запиту (розмір, JSON, формат, версія); нічого не відмічено наперед;
- * заблоковану чи вже наявну методологію позначити не можна; перед записом — окреме підтвердження з підсумком; запис
- * приймає лише хеш плану останньої перевірки. Імпорт лише СТВОРЮЄ методології й версії-чернетки — наявне не змінюється.
+ * ⛔ Error protection: the file is checked before the request (size, JSON, format, version); nothing is pre-selected;
+ * a blocked or already existing methodology cannot be marked; before writing there is a separate confirmation with a summary; the write
+ * accepts only the plan hash of the last validation. The import only CREATES methodologies and draft versions — existing ones are not changed.
  *
- * ⚠ `409` (база змінилась між перевіркою й записом) — не помилка для людини: показується свіжий звіт, вибір звужується
- * до того, що ще можна імпортувати, і просимо підтвердити ще раз.
+ * ⚠ `409` (the database changed between validation and write) is not an error for the person: a fresh report is shown, the selection narrows
+ * to what can still be imported, and we ask to confirm again.
  */
 export function MethodologyImportDialog({ onClose }: { readonly onClose: () => void }): JSX.Element {
   useReturnFocusOnUnmount();
@@ -153,9 +153,9 @@ export function MethodologyImportDialog({ onClose }: { readonly onClose: () => v
   const [staleNotice, setStaleNotice] = useState(false);
   const [done, setDone] = useState<MethodologyImportReport | null>(null);
 
-  // Лічильник запитів: відповідь на попередній файл ігнорується (людина встигла вибрати інший).
+  // Request counter: the response to a previous file is ignored (the person managed to choose another).
   const seq = useRef(0);
-  // ⛔ Замок запису: `apply.isPending` оновлюється лише з наступним рендером, а другий клац приходить раніше.
+  // ⛔ Write lock: `apply.isPending` updates only with the next render, while the second click arrives earlier.
   const writing = useRef(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
 
@@ -190,7 +190,7 @@ export function MethodologyImportDialog({ onClose }: { readonly onClose: () => v
       setPhase('done');
     },
     onError: (error) => {
-      // ⛔ 409/422: нічого не записано. Свіжий звіт, вибір — лише те, що ще можна імпортувати, і крок назад до перегляду.
+      // ⛔ 409/422: nothing was written. A fresh report, the selection — only what can still be imported, and a step back to the preview.
       const fresh = reportOfProblem(error);
       if (fresh !== null) {
         adopt(fresh, selected);
@@ -200,7 +200,7 @@ export function MethodologyImportDialog({ onClose }: { readonly onClose: () => v
     },
   });
 
-  // Фокус — на заголовок кроку: читалка оголошує, де людина опинилась (діалог змінює вміст на місці).
+  // Focus goes to the step heading: a screen reader announces where the person ended up (the dialog changes content in place).
   useEffect(() => {
     if (phase !== 'pick') headingRef.current?.focus();
   }, [phase]);
@@ -249,7 +249,7 @@ export function MethodologyImportDialog({ onClose }: { readonly onClose: () => v
   };
 
   const doImport = (): void => {
-    // ⛔ Подвійний клац не має писати двічі: поки запит іде, кнопка нічого не робить.
+    // ⛔ A double click must not write twice: while the request is running, the button does nothing.
     if (writing.current || apply.isPending || pkg === null || report === null || chosen.length === 0) return;
     writing.current = true;
     apply.mutate(

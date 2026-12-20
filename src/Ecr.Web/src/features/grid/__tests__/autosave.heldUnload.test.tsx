@@ -14,8 +14,8 @@ import { markPendingRejected, putPendingEdit, resetPending } from '../pendingSto
 import type { PendingEdit } from '../useCellPatch';
 
 /**
- * AN-39 / L8-08: утримані (відхилені сервером) правки не їдуть маячком, тож закриття
- * вкладки губило їх мовчки. Тепер для них - рідне питання браузера; решта - як і було.
+ * AN-39 / L8-08: held (server-rejected) edits do not go by beacon, so closing
+ * the tab lost them silently. Now they get the browser's native question; the rest - as before.
  */
 
 const edit: PendingEdit = { rowKey: 'r1', columnCode: 'C1', value: 'abc', isEmpty: false, baseVersion: 'v1' };
@@ -61,7 +61,7 @@ describe('L8-08: beforeunload і утримані правки', () => {
     window.dispatchEvent(event);
 
     expect(event.defaultPrevented).toBe(true);
-    // ⛔ L8-08: «Залишитися» не має лишити правки зі старим baseVersion після маячка.
+    // ⛔ L8-08: "Stay" must not leave edits with an old baseVersion after the beacon.
     expect(fetchMock).not.toHaveBeenCalled();
     expect(saved).toHaveLength(0);
 
@@ -101,16 +101,16 @@ describe('L8-08: beforeunload і утримані правки', () => {
 });
 
 /**
- * AN-104 / `D1-03`: закриття вкладки, поки збереження ще В ДОРОЗІ.
+ * AN-104 / `D1-03`: closing the tab while a save is still IN FLIGHT.
  *
- * ⛔ Маячок віз би весь зріз — і комірку, чий PATCH уже летить, зі старою версією
- * кешу. Якщо перший запит устигав закомітитись, маячок діставав `409` і («все або
- * нічого») забирав із собою новішу правку B — мовчки.
+ * ⛔ The beacon would carry the whole slice - including the cell whose PATCH is already flying, with the old cache version.
+ * If the first request managed to commit, the beacon got `409` and ("all or
+ * nothing") took the newer edit B with it - silently.
  */
 describe('AN-104 / D1-03: beforeunload під час збереження в дорозі', () => {
   it('PATCH у дорозі: маячка немає, натомість рідне питання браузера', () => {
     vi.useFakeTimers();
-    // Перший PATCH (безхазяйний зріз) не відповідає ніколи — він «у дорозі».
+    // The first PATCH (ownerless slice) never answers - it is "in flight".
     const fetchMock = vi.fn((..._args: unknown[]) => new Promise<Response>(() => {}));
     vi.stubGlobal('fetch', fetchMock);
     renderHook(() => useDocumentPending(1), { wrapper });
@@ -120,14 +120,14 @@ describe('AN-104 / D1-03: beforeunload під час збереження в д�
     vi.runOnlyPendingTimers();
     const sentBefore = fetchMock.mock.calls.length;
 
-    // Правка B — після відправлення A, перед закриттям вкладки.
+    // Edit B - after A was sent, before the tab closes.
     putPendingEdit(4, 202609, other);
 
     const event = unloadEvent();
     window.dispatchEvent(event);
 
-    // ⛔ Мутація: прибрати `hasInFlight()` в обробнику — маячок (`keepalive`) іде
-    // з A@стара версія і B, і `defaultPrevented` лишається `false`.
+    // ⛔ Mutation: remove `hasInFlight()` in the handler - the beacon (`keepalive`) goes
+    // with A@old version and B, and `defaultPrevented` stays `false`.
     expect(event.defaultPrevented).toBe(true);
     const beacons = fetchMock.mock.calls.filter(
       (call) => (call[1] as RequestInit | undefined)?.keepalive === true,
@@ -140,9 +140,9 @@ describe('AN-104 / D1-03: beforeunload під час збереження в д�
 });
 
 /**
- * F6-05: брудна шапка документа + незбережена правка сітки. Шапка питає «Покинути сторінку?», а
- * маячок сітки їхав ДО відповіді: «Залишитися» лишало правку в сховищі зі старою версією кешу —
- * наступне збереження діставало `409` на власних правках.
+ * F6-05: dirty document header + unsaved grid edit. The header asks "Leave the page?", while
+ * the grid beacon went BEFORE the answer: "Stay" left the edit in the store with an old cache version -
+ * the next save got `409` on its own edits.
  */
 describe('F6-05: beforeunload із незбереженим в іншому джерелі', () => {
   it('брудна шапка + правка сітки: питання браузера, маячка немає, звичайне збереження після обробника', () => {
@@ -159,7 +159,7 @@ describe('F6-05: beforeunload із незбереженим в іншому дж
     const event = unloadEvent();
     window.dispatchEvent(event);
 
-    // ⛔ Мутація: прибрати `otherUnsaved` в обробнику — маячок (`keepalive`) іде, `defaultPrevented` лишається `false`.
+    // ⛔ Mutation: remove `otherUnsaved` in the handler - the beacon (`keepalive`) goes, `defaultPrevented` stays `false`.
     expect(event.defaultPrevented).toBe(true);
     expect(fetchMock).not.toHaveBeenCalled();
     expect(saved).toHaveLength(0);

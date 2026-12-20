@@ -33,14 +33,14 @@ internal static partial class WindowsSidFormat
         if (text.Length == 0)
         {
             throw new BusinessRuleException(
-                ErrorCodes.UserInvalid, "Для доменного запису потрібен SID.",
+                ErrorCodes.UserInvalid, "A domain account needs a SID.",
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-USR-0422.windowsSidRequired" });
         }
 
         if (!IsWellFormed(text))
         {
             throw new BusinessRuleException(
-                ErrorCodes.UserInvalid, $"«{text}» не є SID.",
+                ErrorCodes.UserInvalid, $"'{text}' is not a SID.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-USR-0422.windowsSidMalformed",
@@ -63,7 +63,7 @@ internal static partial class WindowsSidFormat
             && holder.Id != exceptUserId)
         {
             throw new BusinessRuleException(
-                ErrorCodes.UserDuplicate, $"SID {sid} уже прив'язаний до запису «{holder.UserName}».",
+                ErrorCodes.UserDuplicate, $"SID {sid} is already bound to account '{holder.UserName}'.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-USR-0409.windowsSidTaken",

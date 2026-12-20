@@ -10,15 +10,15 @@ import { SecurityPage } from '@/pages/admin/SecurityPage';
 import { withTestDefaults } from '@/test/render';
 
 /**
- * Діалог доступу користувача (з розрізом effective-access, `ФВ-6.16`) — ЛІНИВИЙ чанк (`D-132`):
- * закриття повертає фокус на кнопку «Access», що його відкрила (WCAG 2.4.3).
+ * The user access dialog (with the effective-access breakdown, `FR-6.16`) is a LAZY chunk (`D-132`):
+ * closing it returns focus to the "Access" button that opened it (WCAG 2.4.3).
  *
- * ⛔ Mantine запам'ятовує відкривача лише коли `opened` ЗМІНЮЄТЬСЯ (`useFocusReturn` → `useDidUpdate`),
- * а лінивий діалог при ПЕРШОМУ відкритті монтується вже відкритим — і Escape лишав фокус на `body`.
- * Тому перевіряються обидва відкриття: перше (монтування) і друге (той самий змонтований діалог).
+ * â›” Mantine remembers the opener only when `opened` CHANGES (`useFocusReturn` â†’ `useDidUpdate`),
+ * while a lazy dialog on the FIRST open is mounted already open â€” and Escape left focus on `body`.
+ * So both opens are checked: the first (mount) and the second (the same mounted dialog).
  *
- * ⛔ Мутаційний доказ (локально, 2026-10-02): без `accessFocus.remember()`/`restore()` у `SecurityPage`
- * перше відкриття червоне — фокус після Escape на `body`.
+ * â›” Mutation proof (local, 2026-10-02): without `accessFocus.remember()`/`restore()` in `SecurityPage`
+ * the first open is red â€” focus after Escape is on `body`.
  */
 const Strings: Record<string, string> = {
   'security.users': 'Users',
@@ -82,15 +82,15 @@ describe('SecurityPage: лінивий діалог доступу поверт�
     await loadCatalog('en', 'public');
     await loadCatalog('en', 'private');
 
-    // ⛔ job `shuffle` (run 42776777315, seed 23107): воркер vitest вісім хвилин крутився на цьому файлі й помер
-    // `Worker exited … exit code 1` без жодного впалого тесту. Причина — не продукт, а `act()`: Enter тут
-    // ішов, поки ліниві чанки СТОРІНКИ ще доїжджали (вкладка «Users» — `GroupAssignmentsPanel` з лінивим
-    // `DateInput`, обгортки «New role»/«New user»). Під навантаженням (CI; локально — 12 паралельних прогонів,
-    // 2–4 з 12 висли) React у синхронному `flushActQueue` нескінченно перезапускав рендери меж `Suspense`,
-    // чиї `import()` не можуть завершитися, доки цикл не віддасть керування; черга `act` росла мільйонами
-    // завдань до вичерпання купи. Тому чанки сторінки вантажимо ДО рендера, а нижче чекаємо, доки найглибший
-    // із них (`DateInput` у панелі груп) уже на екрані. Сам діалог доступу наперед НЕ вантажиться: його перше
-    // відкриття і далі монтує лінивий чанк уже відкритим — саме це тут і перевіряється.
+    // â›” job `shuffle` (run 42776777315, seed 23107): the vitest worker spun on this file for eight minutes and died
+    // `Worker exited â€¦ exit code 1` with no failed test. The cause is not the product but `act()`: Enter here
+    // was sent while the PAGE's lazy chunks were still arriving (the "Users" tab â€” `GroupAssignmentsPanel` with a lazy
+    // `DateInput`, the "New role"/"New user" wrappers). Under load (CI; locally â€” 12 parallel runs,
+    // 2â€“4 of 12 hung) React in the synchronous `flushActQueue` endlessly restarted renders of `Suspense` boundaries,
+    // whose `import()` cannot finish until the loop yields control; the `act` queue grew by millions of
+    // tasks until the heap was exhausted. So we load the page chunks BEFORE rendering, and below we wait until the deepest
+    // of them (`DateInput` in the group panel) is already on screen. The access dialog itself is NOT preloaded: its first
+    // open still mounts the lazy chunk already open â€” which is exactly what is checked here.
     await Promise.all([
       import('@/features/security/GroupAssignmentsPanel'),
       import('@/features/security/CreateRoleModal'),

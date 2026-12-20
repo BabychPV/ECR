@@ -24,7 +24,7 @@ import {
   type RuleKind,
 } from './windowModel';
 
-/** Значення поля «автоповернення»: як у системі, увімкнено, вимкнено. */
+/** Value of the "auto-return" field: as in the system, enabled, disabled. */
 type Reopen = 'inherit' | 'on' | 'off';
 
 function reopenOf(value: boolean | null): Reopen {
@@ -33,12 +33,12 @@ function reopenOf(value: boolean | null): Reopen {
 }
 
 /**
- * ✎ project-window (етап 2, §5.3): редактор правила шаблону в проєкті — вид правила, набір зсувів помісячного правила,
- * власне зміщення вікна (не більше проєктного; межу видно) і перевизначення автоповернення після кінця року. Один редактор
- * на два місця: рядок вкладки Templates і доріжка шаблону в календарі політик.
+ * ✎ project-window (stage 2, §5.3): template rule editor in a project — rule kind, offset set of a monthly rule,
+ * own window offset (not more than the project's; the limit is visible) and an override of auto-return after the year end. One editor
+ * for two places: the Templates tab row and the template lane in the policy calendar.
  *
- * ⚠ Перевірки (набір зсувів для помісячного, зміщення від 0 до проєктного) робить і сервер — тут вони лише пояснюють
- * вимкнену «Save» до запиту. Відмову сервера показує банер у діалозі, а не тост.
+ * ⚠ The checks (offset set for monthly, offset from 0 to the project's) are also done by the server — here they only explain
+ * the disabled "Save" before the request. A server refusal is shown by a banner in the dialog, not a toast.
  */
 export function TemplateRuleEditor({
   opened,
@@ -52,9 +52,9 @@ export function TemplateRuleEditor({
   readonly opened: boolean;
   readonly onClose: () => void;
   readonly projectId: number;
-  /** Рядок шаблону, правило якого редагується; закритий діалог тримає останній. */
+  /** The template row whose rule is edited; a closed dialog keeps the last one. */
   readonly row: ProjectTemplateDto | null;
-  /** Чинне зміщення вікна проєкту — стеля власного зміщення шаблону. */
+  /** Effective project window offset — the ceiling of the template's own offset. */
   readonly projectOffsetDays: number;
   readonly timeZoneId: string;
   readonly monthlyProject?: boolean;
@@ -62,14 +62,14 @@ export function TemplateRuleEditor({
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState<RuleDraft | null>(null);
 
-  // Чернетка — зі збереженого правила при КОЖНОМУ відкритті: закрите вікно не лишає попередніх правок.
+  // The draft comes from the stored rule on EVERY opening: a closed window does not keep earlier edits.
   const rowId = row?.projectTemplateId ?? null;
   useEffect(() => {
     if (opened && row !== null) setDraft(ruleDraftOf(row, projectOffsetDays, monthlyProject));
-    // Лише відкриття й інший рядок скидають чернетку: фонове перечитування переліку не має стирати набране.
+    // Only opening and a different row reset the draft: a background re-read of the list must not erase what was typed.
   }, [opened, rowId]);
 
-  // Набори зсувів — той самий перелік політик, що в «Manage policies» (спільний ключ кешу).
+  // Offset sets — the same policy list as in "Manage policies" (shared cache key).
   const policies = useQuery({
     queryKey: ['period-policies'],
     queryFn: () => apiFetch<PeriodPolicyDto[]>('/api/v1/projects/period-policies'),
@@ -77,7 +77,7 @@ export function TemplateRuleEditor({
   });
 
   const save = useMutation({
-    // Відмову показує банер діалогу — глобальний тост її не дублює.
+    // The refusal is shown by the dialog banner — the global toast does not duplicate it.
     meta: { handled: true },
     mutationFn: (target: { readonly id: number; readonly rule: ReturnType<typeof ruleRequest> }) =>
       setProjectTemplateRule(projectId, target.id, target.rule),
@@ -194,7 +194,7 @@ export function TemplateRuleEditor({
               loading={saving}
               data-dialog-primary
               onClick={() => {
-                // ⛔ B149 (KIT §6.9): кнопка закритого `Modal` (~200 мс у DOM) правила не зберігає; і один запит за раз.
+                // ⛔ B149 (KIT §6.9): the button of a closed `Modal` (~200 ms in the DOM) does not save the rule; and one request at a time.
                 if (!opened || save.isPending || problem !== null) return;
                 save.mutate({ id: row.projectTemplateId, rule: ruleRequest(current) });
               }}

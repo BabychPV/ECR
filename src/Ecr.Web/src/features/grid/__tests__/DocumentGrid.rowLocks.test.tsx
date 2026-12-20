@@ -11,18 +11,18 @@ import { resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
- * ✎ B139 (F13, пункти c і d): блокування рядків справді підключені до сітки документа.
+ * ✎ B139 (F13, items c and d): row locks are actually wired into the document grid.
  *
- * c. Колонки, які отримує RevoGrid, пройшли `withRowLockMarks`: у першій колонці заблокованого рядка — значок
- *    (`data-row-lock-badge`, доступна назва з поясненням) і `data-row-lock` на комірці; в інших рядків — ні.
- * d. Кнопка «Заблоковані рядки: N» і перелік показують лише блокування ЦІЄЇ таблиці: блокування іншого аркуша
- *    (той самий код таблиці й ті самі ключі рядків), іншої таблиці та копії аркуша сюди не потрапляють.
+ * c. The columns that RevoGrid receives have gone through `withRowLockMarks`: in the first column of a locked row there is a badge
+ *    (`data-row-lock-badge`, accessible name with an explanation) and `data-row-lock` on the cell; other rows have none.
+ * d. The "Locked rows: N" button and the list show only the locks of THIS table: locks of another sheet
+ *    (same table code and the same row keys), of another table and of a sheet copy do not get here.
  *
- * ⛔ Мутації (`DocumentGrid.tsx`): прибрати виклик `withRowLockMarks(marked, locksByRow, rowKeyOf)` або передати
- * в нього порожню мапу — червоніє тест c; прибрати `.filter((lock) => belongsTo(lock, lockTable))` у
- * `tableLocks` — червоніє тест d (лічильник 4 замість 1).
+ * ⛔ Mutations (`DocumentGrid.tsx`): remove the call `withRowLockMarks(marked, locksByRow, rowKeyOf)` or pass
+ * an empty map to it — test c goes red; remove `.filter((lock) => belongsTo(lock, lockTable))` in
+ * `tableLocks` — test d goes red (counter 4 instead of 1).
  *
- * ⚠ RevoGrid підмінено (як в усіх `DocumentGrid.*.test.tsx`): заглушка запам'ятовує передані колонки й рядки.
+ * ⚠ RevoGrid is replaced (as in all `DocumentGrid.*.test.tsx`): the stub remembers the passed columns and rows.
  */
 let lastColumns: ColumnRegular[] = [];
 let lastSource: Record<string, unknown>[] = [];
@@ -36,7 +36,7 @@ vi.mock('@revolist/react-datagrid', () => ({
   },
 }));
 
-// ⚠ Перелік блокувань — `lazy()`-чанк: прогріти до тестів (перше відкриття під навантаженням не має вирішувати).
+// ⚠ The lock list is a `lazy()` chunk: warm it up before the tests (the first opening under load must not decide anything).
 beforeAll(async () => {
   await import('@/features/rowLocks/RowLocksPanel');
 }, 120_000);
@@ -96,7 +96,7 @@ function lock(over: Partial<RowLockDto>): RowLockDto {
   };
 }
 
-/** Одне блокування цієї таблиці (рядок r2) і три чужі: інший аркуш, інша таблиця, копія аркуша. */
+/** One lock of this table (row r2) and three foreign ones: another sheet, another table, a sheet copy. */
 const Locks: RowLockDto[] = [
   lock({ id: 5, rowKey: 'r2' }),
   lock({ id: 6, rowKey: 'r1', sheetCode: 'S2' }),
@@ -133,7 +133,7 @@ function show(card?: { canLockRows: boolean }): void {
   );
 
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  // ✎ B143: картка документа — як її лишає в кеші `DocumentPage` (ключ `['document', id, period]`).
+  // ✎ B143: the document card — as `DocumentPage` leaves it in the cache (key `['document', id, period]`).
   if (card !== undefined) client.setQueryData(['document', 96, 202611], { id: 96, ...card });
   render(
     <MantineProvider>
@@ -160,7 +160,7 @@ interface FakeNode {
   readonly children: unknown[];
 }
 
-/** Підміна `h` RevoGrid: дерево звичайними об'єктами, щоб у ньому можна було шукати. */
+/** Replacement of RevoGrid's `h`: a tree of plain objects so it can be searched. */
 const h = (tag: unknown, props: Record<string, unknown> | null, ...children: unknown[]): FakeNode => ({
   tag,
   props,
@@ -181,7 +181,7 @@ function findBadge(node: unknown): FakeNode | null {
   return null;
 }
 
-/** Параметри комірки першої колонки для рядка — як їх дав би RevoGrid. */
+/** Cell parameters of the first column for a row — as RevoGrid would give them. */
 function firstCell(rowKey: string): { column: ColumnRegular; props: Record<string, unknown> } {
   const column = lastColumns[0];
   const rowIndex = lastSource.findIndex((row) => row['__rowKey'] === rowKey);
@@ -233,7 +233,7 @@ describe('DocumentGrid: блокування рядків (B139, F13 c, d)', () 
     expect(attributes['data-row-lock']).toBe('5');
     expect(String(attributes['title'])).toContain('rowLock.badgeHint');
 
-    // Рядки без блокування ЦІЄЇ таблиці (r1 заблоковано на іншому аркуші й у копії, r3 — в іншій таблиці).
+    // Rows without a lock of THIS table (r1 is locked on another sheet and in a copy, r3 — in another table).
     for (const rowKey of ['r1', 'r3']) {
       expect(badgeOf(rowKey), `значок рядка ${rowKey}`).toBeNull();
       expect(cellAttributes(rowKey)['data-row-lock'], `data-row-lock рядка ${rowKey}`).toBeUndefined();
@@ -259,11 +259,11 @@ describe('DocumentGrid: блокування рядків (B139, F13 c, d)', () 
   });
 
   /*
-   * ✎ B143 (D-538): сітка дає кнопці саме СВІЙ документ і період — картка з `canLockRows = true` показує
-   * «Заблокувати рядки…» користувачеві без права `Document.RowLock` (у `/me` цього тесту його немає), а без
-   * прапорця (тести c і d) кнопки немає.
-   * ⛔ Мутація: `RowLockControl` читає картку за іншим ключем (чи сітка дає не свій `documentId`/`periodKey`) —
-   * червоніє цей тест.
+   * ✎ B143 (D-538): the grid gives the button exactly ITS OWN document and period — a card with `canLockRows = true` shows
+   * "Lock rows…" to a user without the `Document.RowLock` right (it is absent in `/me` of this test), and without the
+   * flag (tests c and d) there is no button.
+   * ⛔ Mutation: `RowLockControl` reads the card by another key (or the grid gives not its own `documentId`/`periodKey`) —
+   * this test goes red.
    */
   it('B143: картка з canLockRows = true — «Заблокувати рядки…» є без права Document.RowLock', async () => {
     show({ canLockRows: true });

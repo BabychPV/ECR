@@ -1,10 +1,10 @@
 /**
- * Фокус після видалення групи (AU13 P3): рядок, що відкрив шторку, зник, і повернення фокуса шторкою падало на BODY.
- * Ціль - сусідній рядок (наступний, інакше попередній), за порожнього переліку - заголовок сторінки.
+ * Focus after deleting a group (AU13 P3): the row that opened the drawer vanished, and the drawer's focus return fell onto BODY.
+ * The target is the neighbouring row (next, otherwise previous), for an empty list — the page heading.
  *
- * ⚠ Ставиться не одразу: шторка ще закривається (повертає фокус на рядок), а перелік перечитується (рядок зникає
- * пізніше). Чекаємо, доки рядка видаленої групи не стане в DOM, і забираємо фокус лише тоді, коли він ніде (BODY),
- * на видаленому рядку або в шторці, що закривається - фокус, який людина вже кудись перенесла, не чіпаємо.
+ * ⚠ It is not set immediately: the drawer is still closing (returning focus to the row), and the list is being re-read (the row disappears
+ * later). We wait until the deleted group's row is gone from the DOM, and take focus only when it is nowhere (BODY),
+ * on the deleted row or in the closing drawer — focus the person has already moved somewhere is left alone.
  */
 const Page = '[data-groups-page]';
 const Budget = 3000;
@@ -13,7 +13,7 @@ function rowOf(code: string): HTMLElement | null {
   return document.querySelector<HTMLElement>(`${Page} tr[data-row-key="${CSS.escape(code)}"]`);
 }
 
-/** Код сусіднього рядка (наступний, інакше попередній) - береться ДО видалення, поки рядок ще в переліку. */
+/** Code of the neighbouring row (next, otherwise previous) - taken BEFORE deletion, while the row is still in the list. */
 export function neighbourOf(code: string): string | null {
   const rows = [...document.querySelectorAll<HTMLElement>(`${Page} tr[data-row-key]`)];
   const index = rows.findIndex((row) => row.getAttribute('data-row-key') === code);
@@ -31,7 +31,7 @@ function stray(deleted: HTMLElement | null): boolean {
   return active.closest('[role="dialog"]') !== null;
 }
 
-/** Після видалення групи `code` ставить фокус на рядок `neighbour` або на заголовок сторінки. */
+/** After deleting group `code` sets focus on the `neighbour` row or on the page heading. */
 export function focusAfterDelete(code: string, neighbour: string | null): void {
   const started = Date.now();
   const deleted = rowOf(code);

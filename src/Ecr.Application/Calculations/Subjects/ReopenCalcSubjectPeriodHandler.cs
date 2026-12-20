@@ -100,7 +100,7 @@ public sealed class ReopenCalcSubjectPeriodHandler(
             var owner = await RequireOwnerInWindowAsync(subject, periodKey, now, innerCt).ConfigureAwait(false);
 
             var before = await store.ReopenPeriodAsync(subjectId, periodKey, profile.UserId, trimmed, now, innerCt).ConfigureAwait(false)
-                         ?? throw Refuse(NotApprovedKey, $"Період {periodKey} розрахунку {subject.Code} не погоджено: повертати нічого.", subject, periodKey);
+                         ?? throw Refuse(NotApprovedKey, $"Period {periodKey} of calculation {subject.Code} is not approved: nothing to return.", subject, periodKey);
 
             await audit.WriteStructureChangeAsync(
                 new StructureChangeRecord(
@@ -136,7 +136,7 @@ public sealed class ReopenCalcSubjectPeriodHandler(
         }, ct).ConfigureAwait(false);
 
         var period = await store.FindPeriodAsync(subjectId, periodKey, ct).ConfigureAwait(false)
-            ?? throw new InvalidOperationException($"Період {periodKey} суб'єкта {subjectId} зник після повернення в роботу.");
+            ?? throw new InvalidOperationException($"Period {periodKey} of subject {subjectId} vanished after being returned to work.");
         var stamp = (await store.CompositionStampsAsync(subjectId, [periodKey], ct).ConfigureAwait(false)).GetValueOrDefault(periodKey);
         return CalcSubjectService.Dto(period, stamp);
     }

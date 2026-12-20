@@ -5,15 +5,15 @@ import { Hint } from '@/shared/ui/Hint';
 import './settingsList.css';
 
 /**
- * ✎ project-general-ui (макет `docs/design/hybrid/project-settings`, людина 18.12: «ти понапихував все і не слідував
- * мокапу»): група вкладки General — заголовок і рядки «налаштування». Без жодного рядка групу не малюють.
+ * ✎ project-general-ui (layout `docs/design/hybrid/project-settings`, human 18.12: "you crammed everything in and did not follow
+ * the mockup"): a General tab group — heading and "setting" rows. A group with no rows is not drawn.
  */
 export function SettingsGroup({
   id,
   title,
   children,
 }: {
-  /** Ідентифікатор групи: `data-settings-group` і основа id заголовка. */
+  /** Group identifier: `data-settings-group` and the base of the heading id. */
   readonly id: string;
   readonly title: string;
   readonly children: ReactNode;
@@ -30,7 +30,7 @@ export function SettingsGroup({
   );
 }
 
-/** Кружок із питанням (14 px, `currentColor`): без нових залежностей — іконки застосунку малюються вбудованим SVG. */
+/** A circle with a question mark (14 px, `currentColor`): no new dependencies — app icons are drawn as inline SVG. */
 function HelpIcon(): JSX.Element {
   return (
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
@@ -42,11 +42,11 @@ function HelpIcon(): JSX.Element {
 }
 
 /**
- * Рядок налаштування: підпис з «?» (пояснення — не на сторінці), значення, короткий статус і одна дія. Довге пояснення
- * дії живе у діалозі, який дія відкриває.
+ * A setting row: a label with "?" (the explanation is not on the page), the value, a short status and one action. The long explanation
+ * of the action lives in the dialog the action opens.
  *
- * ⚠ `actionName` — повна доступна назва кнопки («Change window…»): видимий підпис короткий («Change…»), а читалка й
- * тести бачать, ЩО саме змінюється — як було до переробки.
+ * ⚠ `actionName` — the full accessible name of the button ("Change window…"): the visible label is short ("Change…"), while the screen reader and
+ * tests see WHAT exactly changes — as before the rework.
  */
 export function SettingRow({
   id,
@@ -61,20 +61,20 @@ export function SettingRow({
   action,
   actionNode,
 }: {
-  /** `data-setting-row`; також основа id підпису. */
+  /** `data-setting-row`; also the base of the label id. */
   readonly id: string;
   readonly label: string;
-  /** Текст «?» — уже перекладений. */
+  /** The "?" text — already translated. */
   readonly help: string;
   readonly value: ReactNode;
   readonly sub?: ReactNode;
   readonly status?: string | null | undefined;
   readonly statusColor?: string | undefined;
-  /** `data-*` бейджа статусу (тести й e2e знаходять його за атрибутом). */
+  /** `data-*` of the status badge (tests and e2e find it by the attribute). */
   readonly statusAttr?: Record<string, string> | undefined;
-  /** `data-*` кореня рядка (режим, стан) — як мали колишні розділи. */
+  /** `data-*` of the row root (mode, state) — as the former sections had. */
   readonly rowAttr?: Record<string, string> | undefined;
-  /** Готова дія (кнопка з власним діалогом, як менеджер політик) замість `action`. */
+  /** A ready action (a button with its own dialog, like the policy manager) instead of `action`. */
   readonly actionNode?: ReactNode;
   readonly action?:
     | {

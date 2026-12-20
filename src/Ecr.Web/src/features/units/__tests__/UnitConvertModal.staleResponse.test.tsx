@@ -7,10 +7,10 @@ import type { UnitRef } from '@/api/types';
 import { testTheme } from '@/test/render';
 
 /**
- * N4-05: відповідь на застарілі поля не показується.
+ * N4-05: a response to stale fields is not shown.
  *
- * Людина натиснула «Convert», поки запит летить змінила значення — відповідь на «1» не має стати «результатом»
- * для «2». Мутаційно: повернути `onSuccess: setResult` без ключа → тест червоний.
+ * The person pressed "Convert", while the request was in flight changed the value — the response for "1" must not become the "result"
+ * for "2". By mutation: return `onSuccess: setResult` without the key → the test is red.
  */
 
 const units = [
@@ -45,7 +45,7 @@ describe('UnitConvertModal: застаріла відповідь (N4-05)', () =
     fireEvent.click(screen.getByRole('button', { name: '⟦units.convert⟧' }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
 
-    // Поле змінено, поки відповіді ще немає.
+    // The field was changed while there is no response yet.
     fireEvent.change(screen.getByLabelText('⟦units.value⟧'), { target: { value: '2' } });
 
     release(
@@ -56,7 +56,7 @@ describe('UnitConvertModal: застаріла відповідь (N4-05)', () =
     );
 
     await waitFor(() => expect(screen.getByRole('button', { name: '⟦units.convert⟧' })).toBeDefined());
-    // Дати відповіді осісти й переконатися, що вона НЕ показана.
+    // Let the response settle and make sure it is NOT shown.
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(screen.queryByTestId('unit-convert-result')).toBeNull();
   });

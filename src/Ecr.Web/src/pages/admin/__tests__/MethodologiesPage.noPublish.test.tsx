@@ -7,17 +7,17 @@ import { MethodologiesPage } from '@/pages/admin/MethodologiesPage';
 import { testTheme } from '@/test/render';
 
 /**
- * L9-43: публікація методології живе лише на екрані версій.
+ * L9-43: methodology publishing lives only on the versions screen.
  *
- * ⛔ Перелік (`GET /api/v1/methodologies`) за побудовою віддає тільки
- * ОПУБЛІКОВАНІ версії, тож кнопка «Опублікувати» з умовою
- * `status !== 'Published'` тут не з'являлась ніколи — разом із діалогом
- * причини/дати, мутацією й діалогом diff це був мертвий код, що розходився з
- * живою копією в `MethodologyVersionsPage.tsx`.
+ * ⛔ The list (`GET /api/v1/methodologies`) by construction returns only
+ * PUBLISHED versions, so the «Publish» button with the condition
+ * `status !== 'Published'` never appeared here — together with the dialog for
+ * reason/date, the mutation and the diff dialog it was dead code that diverged from
+ * the live copy in `MethodologyVersionsPage.tsx`.
  *
- * ⚠ Мок навмисно кладе в перелік ЧЕРНЕТКУ й дає право `Calculation.Publish` —
- * найсприятливіші для старої кнопки умови. Мутація «повернути блок кнопки
- * публікації» → кнопка з'являється, тест червоний.
+ * ⚠ The mock deliberately puts a DRAFT into the list and grants the `Calculation.Publish` right —
+ * the most favourable conditions for the old button. Mutation «return the publish
+ * button block» → the button appears, the test is red.
  */
 
 const methodology = {
@@ -50,7 +50,7 @@ function mockFetch(): void {
     vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
 
-      // ⚠ `endsWith`, НЕ `includes`: `/api/v1/methodologies` містить `/api/v1/me`.
+      // ⚠ `endsWith`, NOT `includes`: `/api/v1/methodologies` contains `/api/v1/me`.
       if (url.endsWith('/api/v1/me')) {
         return json({
           denies: [],
@@ -90,16 +90,16 @@ describe('MethodologiesPage: публікація — лише на екрані
       </MantineProvider>,
     );
 
-    // ✎ B-16: версії й прогін — у меню «More», а не окремі кнопки рядка (основна дія — редактор).
+    // ✎ B-16: versions and run — in the «More» menu, not separate row buttons (the primary action is the editor).
     fireEvent.click(await screen.findByRole('button', { name: '⟦methodologies.moreActions⟧' }));
     const versions = await screen.findByRole('menuitem', { name: '⟦methodologies.versionsTitle⟧' });
     expect(versions.getAttribute('href')).toBe('/admin/methodologies/1/versions');
-    // Сусідня дія версії відмалювалась — тобто рядок версії на місці.
+    // The neighbouring version action rendered — i.e. the version row is in place.
     expect(screen.getByRole('menuitem', { name: '⟦methodologies.simulate⟧' })).toBeTruthy();
 
     expect(screen.queryByRole('button', { name: '⟦methodologies.publish⟧' })).toBeNull();
 
-    // ✎ P-1124-1: головний вхід — редактор версії-скрипта.
+    // ✎ P-1124-1: the main entry is the script-version editor.
     const editor = screen.getByRole('link', { name: '⟦methodologyScript.versions.openEditor⟧' });
     expect(editor.getAttribute('href')).toBe('/admin/methodologies/1/versions/10/script');
   });

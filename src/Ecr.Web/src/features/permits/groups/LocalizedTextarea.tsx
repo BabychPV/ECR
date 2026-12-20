@@ -4,9 +4,9 @@ import { useLanguages } from '@/shared/i18n/useLanguages';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 
 /**
- * Багатомовний текст у `Textarea` - по полю на кожну мову реєстру `GET /api/v1/languages` (опис групи; `LocalizedInput`
- * з `shared/ui` дає однорядкове поле, а описові потрібно кілька рядків). Порожня мова у вихідну мапу не потрапляє.
- * Порядок станів - як у `LocalizedInput`: помилка → очікування → порожній реєстр → поля.
+ * Multilingual text in a `Textarea` - one field per language of the `GET /api/v1/languages` registry (group description; `LocalizedInput`
+ * from `shared/ui` gives a single-line field, while the description needs several rows). An empty language does not get into the source map.
+ * State order - as in `LocalizedInput`: error → waiting → empty registry → fields.
  */
 export function LocalizedTextarea({
   label,

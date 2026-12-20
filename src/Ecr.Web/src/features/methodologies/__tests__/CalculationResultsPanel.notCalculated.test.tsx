@@ -7,11 +7,11 @@ import { CalculationResultsPanel } from '@/features/methodologies/CalculationRes
 import { testTheme } from '@/test/render';
 
 /**
- * ✎ 10.11 (doc 95, P1-V9-0093): рядок T3_00 відхилило правило категорії, і панель казала лише
- * «Calculation results · none» — без причини й без переходу. Тепер заголовок рахує рядки, які розрахунок не взяв, а
- * тіло веде до банера над сіткою, де кожен рядок відкриває комірку, яку треба заповнити.
+ * ✎ 10.11 (doc 95, P1-V9-0093): row T3_00 was rejected by a category rule, and the panel said only
+ * "Calculation results · none" — without a reason and without navigation. Now the header counts the rows the calculation did not take, and
+ * the body leads to the banner above the grid, where each row opens the cell that must be filled in.
  *
- * Мутація: прибрати `notCalculated` із заголовка — червоніє перший тест; прибрати фокус банера — другий.
+ * Mutation: remove `notCalculated` from the header — the first test turns red; remove the banner focus — the second.
  */
 
 function json(body: unknown): Response {
@@ -44,8 +44,8 @@ function show(items: unknown[]): void {
 
   render(
     <MantineProvider theme={testTheme}>
-      {/* ✎ B78: панель «Проблеми розрахунку» над сіткою — лише її `data-testid` і перемикач деталей, на який панель
-          результатів переводить фокус. */}
+      {/* ✎ B78: the "Calculation problems" panel above the grid — only its `data-testid` and the details toggle, on which the panel
+          moves the focus. */}
       <div data-testid="document-calc-issues">
         <button type="button" aria-controls="document-calc-issues-details" data-testid="banner-toggle">
           show
@@ -71,7 +71,7 @@ describe('CalculationResultsPanel — рядки, які розрахунок н
   it('«none» більше не мовчить: заголовок називає кількість рядків, не взятих у розрахунок', async () => {
     show([rejected, { ...rejected, methodologyCode: 'ECW_C05_02' }]);
 
-    // Один рядок, відхилений двома методологіями, — один рядок.
+    // One row rejected by two methodologies is one row.
     await waitFor(() =>
       expect(screen.getByTestId('calc-results-not-calculated-count').textContent).toBe(
         '· ⟦documents.calculationResultsNotCalculated (count=1)⟧',

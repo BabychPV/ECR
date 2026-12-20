@@ -9,9 +9,9 @@ import { MyTasksSection } from '@/features/jobs/MyTasksSection';
 import { collapsedStorageKey } from '@/features/jobs/myTasksCollapse';
 
 /**
- * ✎ UAT my-tasks-collapse: блок шухляди «My tasks» згортається, стан пам'ятається для КОЖНОГО користувача окремо.
- * Мутація: прибрати id користувача з `collapsedStorageKey` - «незалежно для іншого користувача» червоний; прибрати
- * try/catch у читанні сховища - «сховище кидає» червоний; не писати в сховище - «після перемонтування» червоний.
+ * ✎ UAT my-tasks-collapse: a block of the "My tasks" drawer collapses, and the state is remembered for EACH user separately.
+ * Mutation: remove the user id from `collapsedStorageKey` - "independently for another user" is red; remove
+ * try/catch around the storage read - "storage throws" is red; do not write to storage - "after remount" is red.
  */
 
 function show(userId: number | null): void {

@@ -8,19 +8,19 @@ import { RegistriesPage } from '../RegistriesPage';
 import { testTheme } from '@/test/render';
 
 /**
- * `U-08` — правило порожніх станів: **на екрані одночасно видно рівно ОДИН
- * порожній стан — той, що пояснює найближчу перешкоду**.
+ * `U-08` â€” the empty-state rule: **exactly ONE empty state is visible on screen at a time
+ * â€” the one that explains the nearest obstacle**.
  *
- * ⛔ На чистій базі сторінка показувала ДВА порожні стани один під одним:
- * «No registries yet» (межа переліку довідників) і «Pick a registry above…»
- * (таблиця записів). Друга порада нездійсненна САМЕ тоді, коли показана
- * перша: обирати нема з чого.
+ * â›” On a clean database the page showed TWO empty states one under the other:
+ * "No registries yet" (the registry list boundary) and "Pick a registry aboveâ€¦"
+ * (the entries table). The second advice is impossible to follow PRECISELY when the first is
+ * shown: there is nothing to choose from.
  *
- * ⛔ Мутаційний доказ — прибрати `hasRegistries &&` перед `<DataTable>` у
- * `RegistriesPage.tsx`: перший випадок стає ЧЕРВОНИМ (два заголовки рівня 4
- * замість одного). Другий випадок стереже протилежний бік — що правка не
- * з'їла таблицю разом із її станом там, де довідники Є: підміна умови на
- * `false` робить червоним саме його.
+ * â›” Mutation proof â€” remove `hasRegistries &&` before `<DataTable>` in
+ * `RegistriesPage.tsx`: the first case turns RED (two level-4 headings
+ * instead of one). The second case guards the opposite side â€” that the fix did not
+ * swallow the table along with its state where registries EXIST: replacing the condition with
+ * `false` turns exactly that one red.
  */
 
 const SeededStrings: Record<string, string> = {
@@ -104,11 +104,11 @@ function show(path: string): void {
 }
 
 /**
- * Заголовки порожніх станів на екрані.
+ * Empty-state headings on screen.
  *
- * ⚠ Рівень 4 навмисно: і `EmptyState`, і `ForbiddenState` малюють
- * `<Title order={4}>`, а заголовок сторінки — інший рівень. Тобто цей локатор
- * рахує САМЕ «екранів-заглушок», не будь-який текст.
+ * âš  Level 4 on purpose: both `EmptyState` and `ForbiddenState` render
+ * `<Title order={4}>`, while the page heading is a different level. So this locator
+ * counts EXACTLY "placeholder screens", not any text.
  */
 function emptyStateHeadings(): string[] {
   return screen.queryAllByRole('heading', { level: 4 }).map((node) => node.textContent ?? '');
@@ -128,8 +128,8 @@ describe('RegistriesPage: рівно один порожній стан (U-08)',
     await screen.findByText('No registries yet');
 
     /*
-     * ⛔ Ядро випадку. Без `hasRegistries` тут ДВА заголовки: «No registries
-     * yet» і «Pick a registry» — і другий радить дію, яку виконати нічим.
+     * â›” The core of the case. Without `hasRegistries` there are TWO headings here: "No registries
+     * yet" and "Pick a registry" â€” and the second advises an action that cannot be performed.
      */
     expect(
       emptyStateHeadings(),
@@ -137,13 +137,13 @@ describe('RegistriesPage: рівно один порожній стан (U-08)',
     ).toEqual(['No registries yet']);
 
     /*
-     * ⚠ Окремо й поіменно: `queryAllByRole` міг би зрівнятися випадково, якби
-     * «Pick a registry» колись переїхав на інший рівень заголовка. Тут
-     * перевіряється, що цього ТЕКСТУ на екрані немає взагалі.
+     * âš  Separately and by name: `queryAllByRole` could match by accident if
+     * "Pick a registry" ever moved to a different heading level. Here
+     * it is checked that this TEXT is not on the screen at all.
      *
-     * ⚠ Плейсхолдер `Select` із тим самим рядком локатором не ловиться — він
-     * атрибут, а не текстовий вузол; підказка «Pick a registry above…» —
-     * ловиться, і її теж бути не повинно.
+     * âš  The `Select` placeholder with the same string is not caught by the locator â€” it is an
+     * attribute, not a text node; the hint "Pick a registry aboveâ€¦" is
+     * caught, and it must not be there either.
      */
     expect(screen.queryByText('Pick a registry')).toBeNull();
     expect(
@@ -158,9 +158,9 @@ describe('RegistriesPage: рівно один порожній стан (U-08)',
     show('/admin/registries');
 
     /*
-     * ⛔ Зворотний бік правила. ✎ UI-35: без `?code=` сторінка — перелік
-     * довідників (`features/registries/list`), а не таблиця записів із
-     * порадою «Pick a registry»; перешкоди немає — порожнього стану теж.
+     * â›” The reverse side of the rule. âœŽ UI-35: without `?code=` the page is the registry
+     * list (`features/registries/list`), not the entries table with
+     * the "Pick a registry" advice; with no obstacle there is no empty state either.
      */
     await screen.findByRole('button', { name: 'Units' });
 

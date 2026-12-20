@@ -9,19 +9,19 @@ import { loadCatalog } from '@/shared/i18n';
 import { TemplateVersionPage } from '@/pages/admin/TemplateVersionPage';
 
 /**
- * Живий дефект (2026-09-23, скрин людини): друк у діалозі «Add sheet» на
- * версії з 91 таблицею — секунди на символ. Причина: чернетка діалогу була
- * станом СТОРІНКИ (`useState` у `TemplateVersionPage` + `onChange={setSheetDraft}`),
- * тож кожне натискання клавіші перерендерювало все дерево структури. Замір
- * на стенді: ~212 тис. волокон React на символ, медіана 6.4 с (dev) / 2.0 с
- * (prod) від натискання до кадру; після — 317 волокон і ~31 мс.
+ * Live defect (2026-09-23, human's screenshot): typing in the "Add sheet" dialog on
+ * a version with 91 tables - seconds per character. Cause: the dialog draft was
+ * PAGE state (`useState` in `TemplateVersionPage` + `onChange={setSheetDraft}`),
+ * so every keystroke re-rendered the whole structure tree. Measured
+ * on the stand: ~212 thousand React fibers per character, median 6.4 s (dev) / 2.0 s
+ * (prod) from keypress to frame; after - 317 fibers and ~31 ms.
  *
- * ⛔ Шпигун — на корені дерева структури (`CtorTree`, UI-36; доти — `Accordion`
- * аркушів), а не на сторінці: твердження саме про те, що друк не чіпає дерева.
+ * ⛔ The spy is on the root of the structure tree (`CtorTree`, UI-36; before that - the `Accordion`
+ * of sheets), not on the page: the assertion is exactly that typing does not touch the tree.
  *
- * ⛔ Мутаційний доказ: повернення чернетки «Add sheet» на сторінку
- * (`onChange={setSheetDraft}` замість локального `LocalDraft`) дає тут
- * червоний тест — лічильник рендерів дерева росте на кожен символ.
+ * ⛔ Mutation proof: returning the "Add sheet" draft to the page
+ * (`onChange={setSheetDraft}` instead of the local `LocalDraft`) makes this test
+ * red - the tree render counter grows on every character.
  */
 
 const renders = vi.hoisted(() => ({ tree: 0 }));
@@ -176,7 +176,7 @@ function renderPage(entry = '/admin/templates/1/versions/1'): void {
   );
 }
 
-/** Набирає текст посимвольно — кожен символ окремою подією, як людина. */
+/** Types text character by character - each character as a separate event, like a human. */
 function typeInto(input: HTMLElement, text: string): void {
   let value = '';
   for (const ch of text) {
@@ -195,7 +195,7 @@ function putBody(pathPart: string): unknown {
 
 describe('TemplateVersionPage — друк у діалозі не перерендерює дерево структури', () => {
   it('«Add sheet»: набір коду й назви не рендерить дерево, а збереження везе введене', async () => {
-    // UI-36: «Add sheet» — в огляді версії (корінь дерева).
+    // UI-36: "Add sheet" - in the version overview (tree root).
     renderPage('/admin/templates/1/versions/1?node=root');
     await screen.findByTestId('ctor-tree');
 
@@ -208,8 +208,8 @@ describe('TemplateVersionPage — друк у діалозі не перерен
     typeInto(code, 'NEWSHEET');
     typeInto(name, 'New sheet');
 
-    // Форма справді оновлюється від кожного символу — інакше «нуль рендерів
-    // дерева» було б правдою й для зламаного поля.
+    // The form really updates on every character - otherwise "zero renders
+    // of the tree" would also be true for a broken field.
     expect((code as HTMLInputElement).value).toBe('NEWSHEET');
     expect((name as HTMLInputElement).value).toBe('New sheet');
     expect(renders.tree - before).toBe(0);
@@ -223,7 +223,7 @@ describe('TemplateVersionPage — друк у діалозі не перерен
   });
 
   it('«Add table»: те саме для сусіднього діалогу', async () => {
-    // UI-36: «Add table» — в огляді аркуша.
+    // UI-36: "Add table" - in the sheet overview.
     renderPage('/admin/templates/1/versions/1?node=s:SHEET');
     await screen.findByTestId('ctor-tree');
     fireEvent.click(await screen.findByRole('button', { name: 'Add table' }));

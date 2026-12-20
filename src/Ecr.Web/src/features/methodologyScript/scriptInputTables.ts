@@ -6,8 +6,8 @@ import type { ScriptOutlineDto, ScriptTableDto } from './types';
 import type { SourceTemplateOption } from '../expressions/sourceArguments';
 
 /**
- * Збірка контексту підказок редактора з відповідей наявних API (структура
- * версії шаблону, метадані виразів). Чисті функції.
+ * Assembling the editor completion context from the responses of existing APIs (template
+ * version structure, expression metadata). Pure functions.
  */
 
 export interface ScriptTemplateSource {
@@ -26,7 +26,7 @@ interface VersionRef {
   readonly status: string;
 }
 
-/** Коди шаблонів, названі в скрипті (`Шаблон.Таблиця`). */
+/** Template codes named in the script (`Template.Table`). */
 export function namedTemplateCodes(outline: ScriptOutlineDto | null): string[] {
   const codes = new Set<string>();
   for (const table of outline?.tables ?? []) {
@@ -36,9 +36,9 @@ export function namedTemplateCodes(outline: ScriptOutlineDto | null): string[] {
 }
 
 /**
- * Які шаблони читати за структурою. Скрипт назвав шаблон — лише він; ні — усі
- * неархівні (API «колонки за кодом таблиці» немає, тож код таблиці шукається
- * по чинних версіях).
+ * Which templates to read the structure of. If the script named a template, only that one; otherwise all
+ * non-archived ones (there is no "columns by table code" API, so the table code is searched
+ * in current versions).
  */
 export function templatesToRead<T extends TemplateRef>(
   outline: ScriptOutlineDto | null,
@@ -54,7 +54,7 @@ export function templatesToRead<T extends TemplateRef>(
   return picked.length === 0 ? live : picked;
 }
 
-/** Чинна версія шаблону: опублікована з найбільшим Id; `null` — опублікованої немає. */
+/** Current template version: the published one with the largest Id; `null` means none is published. */
 export function liveTemplateVersionId(versions: readonly VersionRef[]): number | null {
   let best: number | null = null;
   for (const version of versions) {
@@ -64,10 +64,10 @@ export function liveTemplateVersionId(versions: readonly VersionRef[]): number |
   return best;
 }
 
-/** Найбільше кодів у запиті `script/tables` (так само на сервері). */
+/** Maximum number of codes in a `script/tables` request (the same on the server). */
 export const MaxScriptTableCodes = 50;
 
-/** Коди таблиць скрипта для `script/tables`: `Шаблон.Таблиця`, якщо шаблон названо, інакше `Таблиця`; без повторів. */
+/** Script table codes for `script/tables`: `Template.Table` if a template is named, otherwise `Table`; without duplicates. */
 export function scriptTableCodes(outline: ScriptOutlineDto | null): string[] {
   const codes = new Set<string>();
   for (const table of outline?.tables ?? []) {
@@ -81,9 +81,9 @@ export function scriptTableCodes(outline: ScriptOutlineDto | null): string[] {
 }
 
 /**
- * Відповідь `script/tables` → таблиці підказок. Сервер віддає запис на кожен шаблон, де є код таблиці (`Requested` без
- * шаблону збігається з кількома): колонки й псевдоніми місяців ОБ'ЄДНУЮТЬСЯ за кодом таблиці — скрипт без шаблону
- * (`rows from T`) читає будь-який із них. Колонки з однаковим кодом зливаються (місячна — якщо така хоч у одному).
+ * `script/tables` response → completion tables. The server returns an entry for every template that has the table code (`Requested` without
+ * a template matches several): columns and month aliases are MERGED by table code, since a script without a template
+ * (`rows from T`) reads any of them. Columns with the same code are merged (monthly if it is so in at least one).
  */
 export function inputTablesFromDtos(tables: readonly ScriptTableDto[]): ScriptInputTable[] {
   const byCode = new Map<
@@ -114,7 +114,7 @@ export function inputTablesFromDtos(tables: readonly ScriptTableDto[]): ScriptIn
   }));
 }
 
-/** Таблиці з outline → їхні колонки зі структур шаблонів. */
+/** Tables from the outline → their columns from template structures. */
 export function inputTablesFor(
   outline: ScriptOutlineDto | null,
   sources: readonly ScriptTemplateSource[],
@@ -160,7 +160,7 @@ export interface MetadataFunction {
   readonly maxArgs: number | null;
 }
 
-/** Підпис функції для підказки: `Name(1…) → Number`. */
+/** Function signature for completion: `Name(1…) → Number`. */
 export function functionInfo(fn: MetadataFunction): ScriptFunctionInfo {
   let arity: string;
   if (fn.maxArgs === null) arity = `${String(fn.minArgs)}…`;
@@ -171,15 +171,15 @@ export function functionInfo(fn: MetadataFunction): ScriptFunctionInfo {
   return { name: fn.name, signature: `${fn.name}(${arity})${result}` };
 }
 
-/** Усе, що не залежить від курсора, для провайдера підказок. */
+/** Everything that does not depend on the cursor, for the completion provider. */
 export function assembleCompletionBase(parts: {
   readonly outline: ScriptOutlineDto | null;
   readonly sources: readonly ScriptTemplateSource[];
   readonly functions: readonly MetadataFunction[];
   readonly headerFields: readonly string[];
-  /** Таблиці з `script/tables`; порожньо чи `undefined` — запасний шлях зі структур шаблонів. */
+  /** Tables from `script/tables`; empty or `undefined` means the fallback path from template structures. */
   readonly liveTables?: readonly ScriptInputTable[];
-  /** ✎ hse400-direct-ref P1 (AC-5): шаблони-джерела `DOCVALUE` з метаданих виразів. */
+  /** ✎ hse400-direct-ref P1 (AC-5): `DOCVALUE` source templates from expression metadata. */
   readonly sourceTemplates?: readonly SourceTemplateOption[];
 }): ScriptCompletionBase {
   return {

@@ -8,22 +8,22 @@ import { statusKey, statusTone, toneFills, type StatusTone } from '@/shared/ui/S
 import type { DocumentListFilters } from './documentListFilters';
 
 interface DocumentListSummaryStripProps {
-  /** За який період зводити; `null` — період не обрано. */
+  /** For which period to summarize; `null` — no period chosen. */
   readonly periodKey: number | null;
 
-  /** ✎ Period clarity: рік за «All months» — лічильники за рік (`GET /documents/summary?year=`). */
+  /** ✎ Period clarity: year under "All months" — counters for the year (`GET /documents/summary?year=`). */
   readonly year?: number | null | undefined;
 
   /**
-   * Фільтр стану — той самий, що в `<DocumentListFilterBar>`.
+   * The state filter — the same as in `<DocumentListFilterBar>`.
    *
-   * ⛔ Смуга не тримає власного «обраного»: і вона, і перелік фільтра читають
-   * `state` з АДРЕСИ (`useDocumentListFilters`), тож розійтися їм нема де.
+   * ⛔ The strip holds no "selected" of its own: both it and the filter list read
+   * `state` from the ADDRESS (`useDocumentListFilters`), so they have nowhere to diverge.
    */
   readonly filters: Pick<DocumentListFilters, 'state' | 'setState'> & Partial<Pick<DocumentListFilters, 'projectId'>>;
 }
 
-/** Лічильник смуги. `state` — значення фільтра; `null` — лічильник не фільтрує. */
+/** A strip counter. `state` — the filter value; `null` — the counter does not filter. */
 interface Counter {
   readonly id: string;
   readonly label: string;
@@ -33,36 +33,36 @@ interface Counter {
 }
 
 /**
- * Смуга лічильників над переліком документів (`BE-09`, `BE-09b`).
+ * Strip of counters above the document list (`BE-09`, `BE-09b`).
  *
- * Лічильник стану — кнопка-перемикач: клік ставить `state` в адресу так само,
- * як вибір у фільтрі, повторний клік на активному — знімає. «З проблемами» —
- * не стан аркуша, фільтра за ним на сервері немає, тож він лишається числом.
+ * A state counter is a toggle button: a click puts `state` into the address the same way
+ * as choosing in the filter, a repeated click on the active one clears it. "With issues" is
+ * not a sheet state, there is no server filter for it, so it stays a plain number.
  *
- * ⚠ Активний позначено `aria-pressed`, напівжирним і підкресленим підписом —
- * тими самими НЕкольоровими каналами, що в `shared/ui/StatStrip` (`ФВ-14.18`).
- * Сам `StatStrip` не взято: він тримає ≤ 4 показники (`L4`), а тут їх до п'яти.
+ * ⚠ The active one is marked with `aria-pressed`, a bold and underlined label —
+ * the same NON-color channels as in `shared/ui/StatStrip` (`FR-14.18`).
+ * `StatStrip` itself is not used: it holds ≤ 4 indicators (`L4`), and here there are up to five.
  *
- * ⚠ Підписи станів — ті самі рядки каталогу, що й у `<StatusBadge>`
- * (`status.sheet.*`): число над таблицею і бейдж у ній мусять називати стан
- * одним словом.
+ * ⚠ The state labels are the same catalog strings as in `<StatusBadge>`
+ * (`status.sheet.*`): the number above the table and the badge in it must name the state
+ * with the same word.
  *
- * ⚠ Число й підпис — В ОДИН РЯДОК («1 Draft»), і смуга стоїть у КІНЦІ ряду
- * фільтрів (`<DocumentListFilterBar>{смуга}</…>`), по центру висоти поля —
- * рішення людини 2026-10-06: число над підписом поруч із перемикачами «не на
- * одному рівні, дивно виглядають». Так само малює показник `StatStrip` і
- * макет (`.stat`: число моноширинним + дрібний підпис, `align-items:
- * baseline`). ⚠ Відхилення від макета: там смуга — окремим рядком НАД
- * фільтрами; тут — у тому самому ряду, як просила людина.
+ * ⚠ The number and label are ON ONE LINE ("1 Draft"), and the strip sits at the END of the row
+ * of filters (`<DocumentListFilterBar>{strip}</…>`), centered on the field height —
+ * decision of the person 2026-10-06: a number above the label next to the toggles is "not on
+ * the same level, looks odd". The `StatStrip` indicator and the
+ * mockup (`.stat`: monospace number + small label, `align-items:
+ * baseline`) draw it the same way. ⚠ Deviation from the mockup: there the strip is a separate row ABOVE
+ * the filters; here — in the same row, as the person asked.
  *
- * ⛔ Без періоду, під час завантаження і при відмові смуги НЕМАЄ зовсім: нулі
- * на її місці читалися б як «документів немає». Без періоду вона ще й не може
- * фільтрувати — стан поза періодом не визначений (`D-93`), — тож перевірка
- * `periodKey` стоїть тут явно, а не лише в `enabled` запиту.
+ * ⛔ Without a period, while loading, and on a strip failure there is NO strip at all: zeros
+ * in its place would read as "no documents". Without a period it also cannot
+ * filter — the state outside a period is undefined (`D-93`), — so the `periodKey`
+ * check is here explicitly, not only in the query's `enabled`.
  */
 /**
- * ✎ UAT-p3 №3: підпис області лічильників — рік («Year 2026») або місяць («March 2026») і проєкти (обраний чи всі
- * видимі). Рік має перевагу — тим самим правилом, що й запит `useDocumentListSummary`.
+ * ✎ UAT-p3 №3: the caption of the counters scope — year ("Year 2026") or month ("March 2026") and projects (chosen or all
+ * visible). The year takes precedence — by the same rule as the `useDocumentListSummary` query.
  */
 export function summaryScopeLabel(periodKey: number | null, year: number | null, projectId: number | null): string {
   const period =
@@ -77,8 +77,8 @@ export function DocumentListSummaryStrip({
   year = null,
   filters,
 }: DocumentListSummaryStripProps): JSX.Element | null {
-  // ⛔ Y7-02: лічильники за тим самим проєктом, що й перелік під смугою.
-  // ✎ Period clarity: за «All months» — за рік, тим самим правилом, що фільтр стану за рік.
+  // ⛔ Y7-02: counters for the same project as the list under the strip.
+  // ✎ Period clarity: under "All months" — by year, by the same rule as the state filter by year.
   const summary = useDocumentListSummary(periodKey, undefined, filters.projectId ?? null, year);
 
   if ((periodKey === null && year === null) || summary.data === undefined) {
@@ -88,14 +88,14 @@ export function DocumentListSummaryStrip({
   const active = filters.state;
 
   /*
-   * ⛔ Rejected — лише коли відхилені Є (рішення людини, 2026-09-19). У
-   * спокійному стані смуга тримає чотири числа без кольору; «0 відхилено»
-   * червоним привчало б не дивитися на червоне. Тон — той самий, яким
-   * `<StatusBadge>` малює `sheet/Rejected`, з тієї ж таблиці, не власний.
+   * ⛔ Rejected — only when there ARE rejected ones (decision of the person, 2026-09-19). In a
+   * calm state the strip holds four numbers without color; "0 rejected"
+   * in red would train people not to look at red. The tone is the same one with which
+   * `<StatusBadge>` draws `sheet/Rejected`, from the same table, not its own.
    *
-   * ⚠ Виняток — фільтр `Rejected` уже активний: тоді лічильник лишається (без
-   * кольору, якщо нуль), інакше активний фільтр не мав би на смузі ні
-   * позначки, ні кнопки, якою його зняти.
+   * ⚠ Exception — the `Rejected` filter is already active: then the counter stays (without
+   * color if zero), otherwise the active filter would have neither a mark
+   * nor a button to clear it on the strip.
    */
   const rejected: readonly Counter[] =
     summary.data.rejected > 0 || active === 'Rejected'
@@ -111,8 +111,8 @@ export function DocumentListSummaryStrip({
       : [];
 
   /*
-   * ✎ UAT-recalc-ux: «частково подано» — окремо від чернетки (`02-contracts.md`, стан погодження документа). Як і
-   * Rejected — лише коли такі документи Є або фільтр уже активний: смуга в спокійному стані не росте нулями.
+   * ✎ UAT-recalc-ux: "partly submitted" — separate from draft (`02-contracts.md`, document approval state). Like
+   * Rejected — only when such documents EXIST or the filter is already active: the strip in a calm state does not grow zeros.
    */
   const partlyCount = summary.data.partlySubmitted ?? 0;
   const partly: readonly Counter[] =
@@ -129,8 +129,8 @@ export function DocumentListSummaryStrip({
       : [];
 
   /*
-   * ✎ B147 (B75): «без погодження» — документи, чия версія шаблону за період без подання й затвердження; у п'ять чисел
-   * стану сервер їх не кладе. Як і PartlySubmitted — лише коли такі Є або фільтр уже активний; без кольору.
+   * ✎ B147 (B75): "no approval" — documents whose template version for the period has no submission and approval; the server does not put them
+   * into the five state numbers. Like PartlySubmitted — only when they EXIST or the filter is already active; without color.
    */
   const noApprovalCount = summary.data.noApproval ?? 0;
   const noApproval: readonly Counter[] =
@@ -155,8 +155,8 @@ export function DocumentListSummaryStrip({
   ];
 
   return (
-    // ✎ F13 fg5 (09.11): на вузькому екрані смуга переноситься (`documentsList.css`, `.ecr-docs-summary-strip`) —
-    // з Partly submitted і Rejected вона виходила на 109 px за 375 px.
+    // ✎ F13 fg5 (09.11): on a narrow screen the strip wraps (`documentsList.css`, `.ecr-docs-summary-strip`) —
+    // with Partly submitted and Rejected it overflowed by 109 px beyond 375 px.
     <FilterInline
       gap="lg"
       role="group"
@@ -164,7 +164,7 @@ export function DocumentListSummaryStrip({
       data-summary-strip=""
       className="ecr-docs-summary-strip"
     >
-      {/* ✎ UAT-p3 №3: за який період і які проєкти пораховано — інакше числа «суперечать» огляду кампанії. */}
+      {/* ✎ UAT-p3 №3: for which period and which projects it was counted — otherwise the numbers "contradict" the campaign overview. */}
       <Text span size="xs" c="dimmed" data-summary-scope="">
         {summaryScopeLabel(periodKey, year, filters.projectId ?? null)}
       </Text>
@@ -198,7 +198,7 @@ export function DocumentListSummaryStrip({
             {content}
           </div>
         ) : (
-          // Справжня `<button>`: у порядку табуляції, Enter/Space — рідні.
+          // A real `<button>`: in the tab order, Enter/Space are native.
           <UnstyledButton
             key={counter.id}
             type="button"

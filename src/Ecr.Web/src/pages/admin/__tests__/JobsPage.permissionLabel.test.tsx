@@ -7,10 +7,10 @@ import { loadCatalog } from '@/shared/i18n';
 import { JobsPage } from '@/pages/admin/JobsPage';
 
 /**
- * Приймання 08.11, a5: підказка під «Only my jobs» показувала сирий код права «System.ViewHealth». Тепер — та сама
- * людська назва, що й на екрані відмови й у матриці прав (`permissionLabel`, ключ `permission.System.ViewHealth`).
+ * Acceptance 08.11, a5: the hint under «Only my jobs» showed the raw permission code «System.ViewHealth». Now — the same
+ * human name as on the denial screen and in the permission matrix (`permissionLabel`, key `permission.System.ViewHealth`).
  *
- * ⛔ Мутаційний доказ: `t('jobs.mineOnlyHint')` без параметра `permission` — на екрані «{permission}», тест червоний.
+ * ⛔ Mutation proof: `t('jobs.mineOnlyHint')` without the `permission` parameter — the screen shows «{permission}», test red.
  */
 const Strings: Record<string, string> = {
   'jobs.mineOnly': 'Only my jobs',

@@ -2,30 +2,30 @@ import type { PermitType, PermitTypeRule } from '@/features/permits/api/types';
 import { codeFromName, displayName, uniqueCode } from '../dialogs/ops';
 
 /*
- * Перевірки типу дозволу (Permits, PM-08c): плоский перелік для вкладки Checks і додавання
- * нової. Перевірка належить або шапці типу (`type.rules`), або таблиці (`table.rules`).
+ * Permit type checks (Permits, PM-08c): a flat list for the Checks tab and adding
+ * a new one. A check belongs either to the type header (`type.rules`) or to a table (`table.rules`).
  */
 
-/** Рівні перевірки в контракті. */
+/** Check levels in the contract. */
 export const RuleSeverities = ['Warn', 'Block'] as const;
 
-/** Рівень перевірки. */
+/** Check level. */
 export type RuleSeverity = (typeof RuleSeverities)[number];
 
-/** До чого належить перевірка. */
+/** What the check belongs to. */
 export type RuleScope =
   | { readonly kind: 'permit' }
   | { readonly kind: 'table'; readonly tableCode: string; readonly tableName: string };
 
-/** Рядок вкладки Checks. */
+/** Row of the Checks tab. */
 export interface RuleRow {
-  /** Унікальний ключ рядка: область плюс код. */
+  /** Unique row key: scope plus code. */
   readonly key: string;
   readonly rule: PermitTypeRule;
   readonly scope: RuleScope;
 }
 
-/** Усі перевірки типу: спершу рівня типу, далі по таблицях у порядку складу. */
+/** All type checks: first type level, then by tables in composition order. */
 export function flattenRules(type: PermitType): RuleRow[] {
   const rows: RuleRow[] = type.rules.map((rule) => ({
     key: `permit:${rule.code}`,
@@ -46,19 +46,19 @@ export function flattenRules(type: PermitType): RuleRow[] {
   return rows;
 }
 
-/** Скільки перевірок у типі (для лічильника на вкладці). */
+/** How many checks the type has (for the tab counter). */
 export function countRules(type: PermitType): number {
   return type.tables.reduce((sum, table) => sum + table.rules.length, type.rules.length);
 }
 
-/** Що вводить людина у діалозі «Add a check». */
+/** What the person enters in the "Add a check" dialog. */
 export interface RuleInput {
   readonly name: string;
   readonly expression: string;
   readonly severity: RuleSeverity;
 }
 
-/** Помилки форми перевірки: назва й вираз обов'язкові. */
+/** Check form errors: name and expression are required. */
 export function validateRuleInput(input: Pick<RuleInput, 'name' | 'expression'>): {
   name: boolean;
   expression: boolean;
@@ -67,10 +67,10 @@ export function validateRuleInput(input: Pick<RuleInput, 'name' | 'expression'>)
 }
 
 /**
- * Перевірка для запиту: код із назви, унікальний серед усіх перевірок типу.
+ * Check for the request: a code from the name, unique among all type checks.
  *
- * ⚠ Унікальність ширша, ніж вимагає сервер (він порівнює в межах одного переліку): однакові
- * коди в шапці й таблиці читаються в журналі правил як одна перевірка.
+ * ⚠ Uniqueness is broader than the server requires (it compares within one list): identical
+ * codes in the header and in a table read in the rule log as one check.
  */
 export function buildRule(input: RuleInput, existingCodes: readonly string[]): PermitTypeRule {
   return {
@@ -81,7 +81,7 @@ export function buildRule(input: RuleInput, existingCodes: readonly string[]): P
   };
 }
 
-/** Коди всіх перевірок типу. */
+/** Codes of all type checks. */
 export function allRuleCodes(type: PermitType): string[] {
   return flattenRules(type).map((row) => row.rule.code);
 }
