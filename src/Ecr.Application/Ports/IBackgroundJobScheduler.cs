@@ -658,7 +658,7 @@ public interface IJobIdentity
 }
 
 /// <summary>
-/// Summary of the child jobs of a fan-out (P4 FR-9.8): how many were fanned out and what is happening to them now.
+/// Підсумок дочірніх задач розкладу (P4 ФВ-9.8): скільки розкладено і що з ними зараз.
 /// </summary>
 /// <param name="Total">How many child jobs are marked with this parent.</param>
 /// <param name="Queued">Queued.</param>

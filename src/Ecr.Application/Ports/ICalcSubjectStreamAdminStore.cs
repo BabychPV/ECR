@@ -41,12 +41,12 @@ public interface ICalcSubjectStreamAdminStore
 
     /// <summary>Which methodologies from the list do not exist.</summary>
     /// <param name="ids">Id.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <param name="ct">Скасування.</param>
     public Task<IReadOnlyList<int>> MissingMethodologiesAsync(IReadOnlyCollection<int> ids, CancellationToken ct);
 
     /// <summary>Which projects from the list do not exist.</summary>
     /// <param name="ids">Id.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <param name="ct">Скасування.</param>
     public Task<IReadOnlyList<int>> MissingProjectsAsync(IReadOnlyCollection<int> ids, CancellationToken ct);
 
     /// <summary>
