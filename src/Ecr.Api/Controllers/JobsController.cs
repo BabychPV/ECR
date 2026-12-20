@@ -24,15 +24,15 @@ public sealed class JobsController(
     /// <c>Failed</c>, <c>Cancelled</c>. Невідомий — <c>422</c>, а не порожній
     /// перелік.
     /// </param>
-    /// <param name="code">Job code (type), as in <c>JobSummary.jobCode</c>.</param>
-    /// <param name="mine">Own jobs only; does not require <c>System.ViewHealth</c>.</param>
-    /// <param name="limit">How many to return, 1…50.</param>
-    /// <param name="hideRoutine">Without successful formula recalculations - for the "My tasks" drawer.</param>
+    /// <param name="code">Код (тип) задачі, як у <c>JobSummary.jobCode</c>.</param>
+    /// <param name="mine">Лише власні задачі; не вимагає <c>System.ViewHealth</c>.</param>
+    /// <param name="limit">Скільки повернути, 1…50.</param>
+    /// <param name="hideRoutine">Без успішних перерахунків формул — для шухляди «Мої задачі».</param>
     /// <param name="projectId">
     /// Лише задачі проєкту: документні — його документів, а також перерахунки всього проєкту.
     /// </param>
-    /// <param name="parentJobId">Only child jobs of this schedule (project recalculation -> documents).</param>
-    /// <param name="hideChildren">Without child jobs of the schedule - a project recalculation as a single row.</param>
+    /// <param name="parentJobId">Лише дочірні задачі цього розкладу (перерахунок проєкту → документи).</param>
+    /// <param name="hideChildren">Без дочірніх задач розкладу — перерахунок проєкту одним рядком.</param>
     /// <param name="kind">
     /// Вид задачі: <c>projectRecalculation</c> або <c>documentRecalculation</c>. Невідомий — <c>422</c>.
     /// </param>

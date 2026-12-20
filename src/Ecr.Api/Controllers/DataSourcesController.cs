@@ -17,11 +17,11 @@ namespace Ecr.Api.Controllers;
 /// (AF elements and attributes, FLERT tables) and collection runs. Here — the
 /// connections themselves, from which those entities are taken.
 ///
-/// ⛔ There is no secret field in any request body or any response. A direct
-/// human decision on <c>Q15-06</c>: sources run under the Windows authentication of
-/// the service account, there is no secret store in the application. The response
-/// keeps <c>hasSecret</c> — a sign that the environment nevertheless
-/// supplies a secret for this source.
+/// ⛔ Поля секрету немає в жодному тілі запиту й жодній відповіді. Пряме
+/// рішення людини на <c>Q15-06</c>: джерела ходять під Windows-автентифікацією
+/// службового облікового запису, сховища секретів у застосунку немає. У
+/// відповіді лишається <c>hasSecret</c> — ознака того, що середовище все-таки
+/// дає секрет під це джерело.
 /// </remarks>
 [ApiController]
 [Route("api/v1/data-sources")]
@@ -41,8 +41,8 @@ public sealed class DataSourcesController(
     /// Перекласифікація наявних сутностей збору з'єднання на види <c>D-597</c> (DESIGN-PI-FLOW §1, AC-R).
     /// Право <c>Integration.Manage</c>.
     /// </summary>
-    /// <param name="id">Connection (<c>ext.DataSource</c>).</param>
-    /// <param name="apply"><c>false</c> (default) — report only; <c>true</c> — write in one transaction with a log.</param>
+    /// <param name="id">З'єднання (<c>ext.DataSource</c>).</param>
+    /// <param name="apply"><c>false</c> (типово) — лише звіт; <c>true</c> — запис однією транзакцією з журналом.</param>
     /// <param name="revert">
     /// <c>true</c> — зворотний хід: кожен рядок не-<c>Element</c> повертається в <c>Element</c> без власника (причина
     /// <c>revert</c>); зайнята пара (<c>Element</c>, код) — <c>conflict</c>. Так само пробний, доки не <c>apply</c>.
@@ -65,9 +65,9 @@ public sealed class DataSourcesController(
     /// ✎ all1217-pi-data-flow: звірка ID елементів AF сутностей збору з'єднання (імена AF не унікальні — збір читає за ID).
     /// Право <c>Integration.Manage</c>. Неоднозначні імена — стан <c>Ambiguous</c> з кандидатами (ID + шляхи) для вибору.
     /// </summary>
-    /// <param name="id">Connection.</param>
-    /// <param name="apply"><c>false</c> (default) — report only; <c>true</c> — write with a log.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <param name="id">З'єднання.</param>
+    /// <param name="apply"><c>false</c> (типово) — лише звіт; <c>true</c> — запис з журналом.</param>
+    /// <param name="ct">Скасування.</param>
     [HttpPost("{id:int}/entities/element-ids")]
     [ProducesResponseType<Ecr.Application.Sources.SourceElementIdReport>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -196,7 +196,7 @@ public sealed class DataSourcesController(
             .ConfigureAwait(false));
     }
 
-    /// <summary>Credentials from the body: missing fields — "do not change" (R-08).</summary>
+    /// <summary>Облікові дані з тіла: відсутні поля — «не змінювати» (R-08).</summary>
     private static SourceCredentialsInput Credentials(SaveDataSourceRequest request)
         => new(request.AuthMode, request.UserName, request.Password, request.ClearPassword);
 
@@ -269,18 +269,18 @@ public sealed class DataSourcesController(
 
 /// <summary>Тіло створення і зміни джерела.</summary>
 /// <remarks>
-/// ⛔ There is deliberately no "set secret" field here (<c>Q15-06</c>).
-/// <c>SecretConfirmation</c> is different: proof of knowing the secret set in
-/// the environment, when it would go to a new address (S3). It is only compared.
+/// ⛔ Поля «задати секрет» тут немає навмисно (<c>Q15-06</c>).
+/// <c>SecretConfirmation</c> — інше: доказ знання секрету, заданого в
+/// середовищі, коли той мав би поїхати на нову адресу (S3). Лише звіряється.
 /// </remarks>
-/// <param name="Code">Source code; ignored on change.</param>
-/// <param name="NameL10n">Name in the catalog languages; at least one language.</param>
-/// <param name="Transport">Transport: <c>PiWebApi</c>, <c>PiSqlClient</c>, <c>Sql</c>.</param>
-/// <param name="Endpoint">Address or connection string — without credentials.</param>
-/// <param name="SecondaryEndpoint">Secondary address; <c>null</c> — none.</param>
-/// <param name="Catalog">Source catalog or database.</param>
-/// <param name="MaxParallel">Ceiling on parallel calls; <c>null</c> — default.</param>
-/// <param name="IsActive">Whether to collect from the source; ignored on create.</param>
+/// <param name="Code">Код джерела; при зміні ігнорується.</param>
+/// <param name="NameL10n">Назва мовами каталогу; хоча б одна мова.</param>
+/// <param name="Transport">Транспорт: <c>PiWebApi</c>, <c>PiSqlClient</c>, <c>Sql</c>.</param>
+/// <param name="Endpoint">Адреса або рядок з'єднання — без облікових даних.</param>
+/// <param name="SecondaryEndpoint">Запасна адреса; <c>null</c> — немає.</param>
+/// <param name="Catalog">Каталог або база джерела.</param>
+/// <param name="MaxParallel">Стеля паралельних звернень; <c>null</c> — типова.</param>
+/// <param name="IsActive">Чи збирати з джерела; при створенні ігнорується.</param>
 /// <param name="SecretConfirmation">
 /// Повторно введений секрет джерела. Обов'язковий, лише коли в середовищі
 /// заданий секрет під це джерело і адреса нова (створення або зміна
@@ -338,14 +338,14 @@ public sealed record ProbeDataSourceRequest(string? Path);
 /// Джерело, чий збережений пароль можна підставити, — лише коли ціль (транспорт, адреси, логін) не змінилася;
 /// <c>null</c> — нове з'єднання.
 /// </param>
-/// <param name="Transport">Transport: only <c>PiSqlClient</c> and <c>Sql</c> are checked from the body.</param>
-/// <param name="Endpoint">Connection string — without credentials (the same validation as on save).</param>
-/// <param name="SecondaryEndpoint">Secondary address; <c>null</c> — none.</param>
-/// <param name="Catalog">Source catalog or database.</param>
-/// <param name="AuthMode">How to sign in: <c>Windows</c> or <c>UserPassword</c>.</param>
-/// <param name="UserName">Login for <c>UserPassword</c>.</param>
-/// <param name="Password">⛔ Write-only: the password from the form; not stored, not returned, not written to the log.</param>
-/// <param name="Reason">⚠ Deprecated (source-test-hang): optional and ignored — see <see cref="TestDataSourceRequest"/>.</param>
+/// <param name="Transport">Транспорт: з тіла перевіряються лише <c>PiSqlClient</c> і <c>Sql</c>.</param>
+/// <param name="Endpoint">Рядок з'єднання — без облікових даних (та сама валідація, що при збереженні).</param>
+/// <param name="SecondaryEndpoint">Запасна адреса; <c>null</c> — немає.</param>
+/// <param name="Catalog">Каталог або база джерела.</param>
+/// <param name="AuthMode">Як входити: <c>Windows</c> або <c>UserPassword</c>.</param>
+/// <param name="UserName">Логін за <c>UserPassword</c>.</param>
+/// <param name="Password">⛔ Лише запис: пароль з форми; не зберігається, не повертається, не пишеться в журнал.</param>
+/// <param name="Reason">⚠ Застаріле (source-test-hang): необов'язкове й ігнорується — див. <see cref="TestDataSourceRequest"/>.</param>
 public sealed record TestDataSourceConnectionRequest(
     int? SourceId,
     ExternalTransport Transport,

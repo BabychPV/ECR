@@ -20,12 +20,12 @@ public sealed class DocumentWorkflowHistoryController(
     GetSubmissionTargetHandler submissionTarget,
     GetApproverEditAvailabilityHandler approverEdit) : ControllerBase
 {
-    /// <summary>What "Submit" on a sheet will submit (D-441): the earliest unsubmitted period in the <c>Open</c>/<c>Grace</c> state, the next unsubmitted one, open periods to choose from and the monthly column statuses. Permission <c>Document.View</c>.</summary>
-    /// <param name="id">Document.</param>
-    /// <param name="sheetDefId">Sheet.</param>
-    /// <param name="periodKey">Period open on screen; its year sets the column months.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <param name="sheetCopyId">Sheet copy (RS); without it - the original (for the log - only events of the originals).</param>
+    /// <summary>Що подасть «Подати» на аркуші (D-441): найраніший неподаний період у стані <c>Open</c>/<c>Grace</c>, наступний неподаний, відкриті періоди для вибору і статуси місячних колонок. Право <c>Document.View</c>.</summary>
+    /// <param name="id">Документ.</param>
+    /// <param name="sheetDefId">Аркуш.</param>
+    /// <param name="periodKey">Період, відкритий на екрані; його рік задає місяці колонок.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <param name="sheetCopyId">Копія аркуша (RS); без нього - оригінал (для журналу - лише події оригіналів).</param>
     [HttpGet("{id:long}/submission-target")]
     [ProducesResponseType<SubmissionTargetDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -40,11 +40,11 @@ public sealed class DocumentWorkflowHistoryController(
     /// (<see cref="CompactSubmissionTargetItemDto"/>): стан місяця — один раз на місяць, а не в кожній місячній колонці
     /// (повна пакетна форма <c>GET …/submission-targets</c> прибрана: її єдиним споживачем був клієнт). Право <c>Document.View</c>.
     /// </summary>
-    /// <param name="id">Document.</param>
-    /// <param name="periodKey">Period open on screen.</param>
-    /// <param name="sheetDefId">Sheets (repeated parameter).</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <param name="sheetCopyId">Sheet copies in the same order (<c>0</c> — the original); without the parameter — all originals.</param>
+    /// <param name="id">Документ.</param>
+    /// <param name="periodKey">Період, відкритий на екрані.</param>
+    /// <param name="sheetDefId">Аркуші (повторюваний параметр).</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <param name="sheetCopyId">Копії аркушів у тому самому порядку (<c>0</c> — оригінал); без параметра — усі оригінали.</param>
     [HttpGet("{id:long}/submission-targets/compact")]
     [ProducesResponseType<IReadOnlyList<CompactSubmissionTargetItemDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -66,10 +66,10 @@ public sealed class DocumentWorkflowHistoryController(
     /// Хто й коли подав, погодив, відхилив або повернув аркуші документа за
     /// період; найновіші перші, не більше 200 подій. Право <c>Document.View</c>.
     /// </summary>
-    /// <param name="id">Document.</param>
-    /// <param name="periodKey">Period.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <param name="sheetCopyId">Sheet copy (RS); without it - the original (for the log - only events of the originals).</param>
+    /// <param name="id">Документ.</param>
+    /// <param name="periodKey">Період.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <param name="sheetCopyId">Копія аркуша (RS); без нього - оригінал (для журналу - лише події оригіналів).</param>
     /// <param name="year">
     /// ✎ LAND-YEAR L6: документ річної розкладки — події всіх місяців року періоду, кожна з <c>periodKey</c>; інша
     /// розкладка — як без прапора.
@@ -87,14 +87,14 @@ public sealed class DocumentWorkflowHistoryController(
     /// і дії процесу з коментарем; найновіші перші, keyset (50 за замовчуванням, до 100). Право <c>Document.View</c>;
     /// аркуш, закритий читачеві, - <c>404</c>, як неіснуючий документ; закриті таблиці в журнал не потрапляють.
     /// </summary>
-    /// <param name="id">Document.</param>
-    /// <param name="sheetDefId">Sheet.</param>
-    /// <param name="periodKey">Period.</param>
-    /// <param name="author">Only actions of this user (<c>UserId</c>); without it - all.</param>
-    /// <param name="includeSystem">Add system value changes (recalculation, integration, migration); by default - only human actions.</param>
-    /// <param name="limit">Page size; <c>0</c> - 50.</param>
-    /// <param name="cursor">Cursor of the next page.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Документ.</param>
+    /// <param name="sheetDefId">Аркуш.</param>
+    /// <param name="periodKey">Період.</param>
+    /// <param name="author">Лише дії цього користувача (<c>UserId</c>); без нього - усі.</param>
+    /// <param name="includeSystem">Додати системні зміни значень (перерахунок, інтеграція, міграція); типово - лише дії людей.</param>
+    /// <param name="limit">Розмір сторінки; <c>0</c> - 50.</param>
+    /// <param name="cursor">Курсор наступної сторінки.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <param name="year">
     /// ✎ LAND-YEAR L6: документ річної розкладки — журнал усіх місяців року періоду, злитий за часом; рядок несе свій
     /// <c>periodKey</c>. Інша розкладка — як без прапора.
@@ -140,11 +140,11 @@ public sealed class DocumentWorkflowHistoryController(
     /// Чи може поточний користувач вирішувати щодо поданого аркуша (Approve/Reject): лише погоджувач поточного кроку
     /// маршруту. Правити подане не може ніхто (P-1201-SUBMIT-LOCK). Право <c>Document.View</c>.
     /// </summary>
-    /// <param name="id">Document.</param>
-    /// <param name="sheetDefId">Sheet.</param>
-    /// <param name="periodKey">Period.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <param name="sheetCopyId">Sheet copy (RS); without it - the original (for the log - only events of the originals).</param>
+    /// <param name="id">Документ.</param>
+    /// <param name="sheetDefId">Аркуш.</param>
+    /// <param name="periodKey">Період.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <param name="sheetCopyId">Копія аркуша (RS); без нього - оригінал (для журналу - лише події оригіналів).</param>
     [HttpGet("{id:long}/approver-edit")]
     [ProducesResponseType<ApproverEditAvailabilityDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -154,9 +154,9 @@ public sealed class DocumentWorkflowHistoryController(
         => Ok(await approverEdit.HandleAsync(id, sheetDefId, periodKey, ct, sheetCopyId).ConfigureAwait(false));
 }
 
-/// <summary>Sheet recall body.</summary>
-/// <param name="SheetDefId">Sheet.</param>
-/// <param name="PeriodKey">Period.</param>
-/// <param name="Reason">Reason; mandatory.</param>
-/// <param name="SheetCopyId">RS: sheet copy; <c>null</c> — the original.</param>
+/// <summary>Тіло відкликання аркуша.</summary>
+/// <param name="SheetDefId">Аркуш.</param>
+/// <param name="PeriodKey">Період.</param>
+/// <param name="Reason">Причина; обов'язкова.</param>
+/// <param name="SheetCopyId">RS: копія аркуша; <c>null</c> — оригінал.</param>
 public sealed record RecallSheetRequest(int SheetDefId, int PeriodKey, string Reason, long? SheetCopyId = null);

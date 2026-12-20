@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// Active exceptions "closed month opened for one document" in a project — for the Periods tab (acceptance i4:
+/// Діючі винятки «закритий місяць відкрито для одного документа» в проєкті — для вкладки Periods (приймальна i4:
 /// «January shows "Locked · 1 document reopened until …" with the document name and a "Close now" action»).
 /// </summary>
 [ApiController]

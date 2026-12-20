@@ -5,10 +5,10 @@ namespace Ecr.Api.Controllers;
 
 /// <summary><c>Content-Disposition</c> header for export files (audit 2026-11, X-1 and X-8).</summary>
 /// <remarks>
-/// ⛔ One place for the document and the report slice: the full name (Cyrillic, Kazakh letters) goes in <c>filename*=UTF-8''…</c>
-/// (RFC 5987), and <c>filename</c> holds an ASCII fallback for clients that do not understand RFC 5987.
-/// <c>File(content, type, name)</c> would give a fallback with <c>_</c> in place of every Cyrillic letter, and
-/// <c>System.Net.Http.Headers</c> gives RFC 2047 for non-ASCII; hence <c>Microsoft.Net.Http.Headers</c>.
+/// ⛔ Одне місце для документа і зрізу звіту: повне ім'я (кирилиця, казахські літери) — у <c>filename*=UTF-8''…</c>
+/// (RFC 5987), а в <c>filename</c> — ASCII-запасне для клієнтів, що RFC 5987 не розуміють.
+/// <c>File(content, type, name)</c> дав би запасне з <c>_</c> замість кожної кириличної літери, а
+/// <c>System.Net.Http.Headers</c> — RFC 2047 для не-ASCII; тому <c>Microsoft.Net.Http.Headers</c>.
 /// </remarks>
 internal static class ExportAttachment
 {

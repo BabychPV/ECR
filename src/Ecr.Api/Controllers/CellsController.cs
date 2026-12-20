@@ -23,8 +23,8 @@ public sealed class CellsController(
     IRowStore rows,
     Ecr.Api.Auth.CurrentUser currentUser) : ControllerBase
 {
-    /// <summary>Table slice for the grid.</summary>
-    /// <remarks>Budget: p95 1.5 s on 500×60 (tz/08 §8.2).</remarks>
+    /// <summary>Зріз таблиці для grid.</summary>
+    /// <remarks>Бюджет: p95 1.5 с на 500×60 (tz/08 §8.2).</remarks>
     [HttpGet("tables/{tableInstanceId:long}")]
     [ProducesResponseType<TableSliceDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -54,21 +54,21 @@ public sealed class CellsController(
     /// ✎ perf-doc93: той самий зріз у компактній формі (<see cref="CompactTableSliceDto"/>) — для сітки документа.
     /// </summary>
     /// <remarks>
-    /// The same permissions, visibility and data as <see cref="GetSlice"/> (the same handler); only rows are collapsed: column codes —
-    /// once, a cell — an "index, value" pair, decimals without trailing zeros. HSE401 on live: 9.5 MB → 4.4 MB.
-    /// ✎ perf-doc93: <c>rows</c> — only the first rows in grid order (the first screen of a large table; limit
-    /// 1..2000, outside it — clamped) and <c>totalRows</c> — how many rows
-    /// the slice has in total; without <c>rows</c> — the whole slice, no <c>totalRows</c>.
-    /// ✎ perf-open (all1217): pages by cursor, not by offset: a response with <c>rows</c> carries <c>nextCursor</c>; the next
-    /// page — <c>cursor</c> + <c>limit</c> (rows AFTER the last one served in grid order; <c>limit</c> 1..2000, 0 —
-    /// 2000, outside the limits — 422). The cursor is opaque: the client returns what it received.
+    /// Ті самі права, видимість і дані, що <see cref="GetSlice"/> (той самий обробник); лише рядки згорнуто: коди колонок —
+    /// один раз, комірка — пара «індекс, значення», десяткові без хвостових нулів. HSE401 на live: 9,5 МБ → 4,4 МБ.
+    /// ✎ perf-doc93: <c>rows</c> — лише перші рядки в порядку сітки (перший екран великої таблиці; межа
+    /// 1..2000, поза нею — притискається) і <c>totalRows</c> — скільки рядків
+    /// у зрізі всього; без <c>rows</c> — увесь зріз, <c>totalRows</c> немає.
+    /// ✎ perf-open (all1217): сторінки — курсором, не зсувом: відповідь з <c>rows</c> несе <c>nextCursor</c>; наступна
+    /// сторінка — <c>cursor</c> + <c>limit</c> (рядки ПІСЛЯ останнього виданого в порядку сітки; <c>limit</c> 1..2000, 0 —
+    /// 2000, поза межами — 422). Курсор непрозорий: клієнт віддає те, що отримав.
     /// </remarks>
-    /// <param name="documentId">Document.</param>
-    /// <param name="tableInstanceId">Table instance.</param>
-    /// <param name="rows">First screen: the first rows in grid order (1..2000, clamped).</param>
-    /// <param name="cursor">Cursor of the next page from the previous response (<c>nextCursor</c>).</param>
-    /// <param name="limit">Page size by cursor: 1..2000, 0 — 2000.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="tableInstanceId">Екземпляр таблиці.</param>
+    /// <param name="rows">Перший екран: перші рядки в порядку сітки (1..2000, притискається).</param>
+    /// <param name="cursor">Курсор наступної сторінки з попередньої відповіді (<c>nextCursor</c>).</param>
+    /// <param name="limit">Розмір сторінки за курсором: 1..2000, 0 — 2000.</param>
+    /// <param name="ct">Скасування.</param>
     [HttpGet("tables/{tableInstanceId:long}/compact")]
     [ProducesResponseType<CompactTableSliceDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -251,7 +251,7 @@ public sealed class CellsController(
 
         return new Contracts.DeleteRowResponse(result.RecalculationJobId);
     }
-    /// <summary>Current user's access profile.</summary>
+    /// <summary>Профіль доступу поточного користувача.</summary>
     private Task<AccessProfile> ProfileAsync(CancellationToken ct)
         => access.BuildProfileAsync(
             currentUser.UserId ?? throw new Application.Errors.AccessDeniedException(
@@ -260,7 +260,7 @@ public sealed class CellsController(
             ct);
 }
 
-/// <summary>Row creation request.</summary>
-/// <param name="TableInstanceId">Table instance.</param>
-/// <param name="RowKey">Desired key; <c>null</c> — generate a GUID.</param>
+/// <summary>Запит на створення рядка.</summary>
+/// <param name="TableInstanceId">Екземпляр таблиці.</param>
+/// <param name="RowKey">Бажаний ключ; <c>null</c> — згенерувати GUID.</param>
 public sealed record CreateRowRequest(long TableInstanceId, string? RowKey);

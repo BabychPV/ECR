@@ -6,11 +6,11 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>Journal of methodology version publications (F-16, fourth UX round).</summary>
+/// <summary>Журнал публікацій версій методології (F-16, четвертий раунд UX).</summary>
 /// <remarks>
-/// ⚠ A separate controller rather than an action in <c>MethodologiesController</c>: that one is
-/// being fixed in parallel by another line (routes <c>{id}</c>, B-07), and a second edit of
-/// the same file would mean a merge conflict. The route is the same space -
+/// ⚠ Окремий контролер, а не дія в <c>MethodologiesController</c>: той
+/// паралельно виправляє інша лінія (маршрути <c>{id}</c>, B-07), і друга правка
+/// того самого файлу означала б конфлікт злиття. Маршрут той самий простір —
 /// <c>api/v1/methodologies/{id}/…</c>.
 /// </remarks>
 [ApiController]
@@ -19,9 +19,9 @@ namespace Ecr.Api.Controllers;
 public sealed class MethodologyPublicationsController(ListMethodologyPublicationsHandler publications)
     : ControllerBase
 {
-    /// <summary>Methodology version publications, newest first. Right <c>Calculation.View</c>.</summary>
-    /// <param name="id">Methodology.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Публікації версій методології, найновіші першими. Право <c>Calculation.View</c>.</summary>
+    /// <param name="id">Методологія.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpGet("{id:int}/publications")]
     [ProducesResponseType<IReadOnlyList<MethodologyPublicationEntry>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Publications(int id, CancellationToken ct)

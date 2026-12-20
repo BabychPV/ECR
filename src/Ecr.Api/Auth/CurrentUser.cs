@@ -22,8 +22,8 @@ public sealed class CurrentUser(IHttpContextAccessor accessor) : ICurrentUser
 
     /// <inheritdoc />
     /// <remarks>
-    /// ⚠ <c>ecr:uid</c> is used, not the SID: a local user has no SID
-    /// at all, and the author of an action in the audit must always be our
+    /// ⚠ Береться саме <c>ecr:uid</c>, а не SID: у локального користувача SID
+    /// не існує взагалі, а автором дії в аудиті завжди має бути наш
     /// <c>UserId</c> (D-37, D-86).
     /// </remarks>
     public int? UserId
@@ -40,11 +40,11 @@ public sealed class CurrentUser(IHttpContextAccessor accessor) : ICurrentUser
 
     /// <inheritdoc />
     /// <remarks>
-    /// ⚠ Reads <c>ClaimTypes.GroupSid</c> — exactly what Negotiate puts
-    /// into the token. At sign-in it is the whole ticket; afterwards it is our cookie, to which sign-in
-    /// carries only the groups that have assignments (<c>AuthController.SignInAsync</c>).
-    /// A local user has no such claims, and the list is
-    /// empty: this is not an error but a normal state (`P-02`).
+    /// ⚠ Читається <c>ClaimTypes.GroupSid</c> — саме те, що кладе в токен
+    /// Negotiate. На вході це весь квиток; далі — наша cookie, куди вхід
+    /// переносить лише групи з призначеннями (<c>AuthController.SignInAsync</c>).
+    /// У локального користувача таких заявок немає, і перелік
+    /// порожній: це не помилка, а нормальний стан (`P-02`).
     /// </remarks>
     /// <inheritdoc />
     public long? SimulationSessionId
@@ -61,10 +61,10 @@ public sealed class CurrentUser(IHttpContextAccessor accessor) : ICurrentUser
 
     /// <inheritdoc />
     /// <remarks>
-    /// If the identifier is absent from <c>HttpContext.Items</c>, it means
-    /// <see cref="CorrelationIdMiddleware"/> did not run — i.e. the pipeline
-    /// is assembled incorrectly. Generating a new one here would hide the defect:
-    /// the logs would carry one identifier, the response another.
+    /// Якщо ідентифікатора немає в <c>HttpContext.Items</c>, це означає, що
+    /// <see cref="CorrelationIdMiddleware"/> не відпрацював — тобто конвеєр
+    /// зібрано неправильно. Генерувати новий тут означало б приховати дефект:
+    /// у логах був би один ідентифікатор, у відповіді інший.
     /// </remarks>
     public string CorrelationId
     {
@@ -84,9 +84,9 @@ public sealed class CurrentUser(IHttpContextAccessor accessor) : ICurrentUser
 
     /// <inheritdoc />
     /// <remarks>
-    /// Language from <c>Accept-Language</c> (the client sends the profile language in it), then the default
-    /// language. The texts themselves come from <c>IUiStringCatalog</c>, not
-    /// hardcoded (D-95): adding a language should mean a registry entry, not a build.
+    /// Мова з <c>Accept-Language</c> (клієнт шле в ньому мову профілю), далі мова за
+    /// замовчуванням. Самі тексти беруться з <c>IUiStringCatalog</c>, а не
+    /// хардкодом (D-95): додати мову має означати запис у реєстр, а не збірку.
     /// </remarks>
     public string Language
     {

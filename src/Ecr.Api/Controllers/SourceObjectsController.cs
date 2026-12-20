@@ -7,8 +7,8 @@ using Ecr.Domain.Entities.External;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// ✎ integ-pi-source-wizard (lane 1, AC-0/AC-1): RTQP objects of the source for the "Add PI data" wizard — columns of a view or table
-/// function and a preview of the first rows. Read-only (<c>D-44</c>); right <c>Integration.Manage</c>.
+/// ✎ integ-pi-source-wizard (lane 1, AC-0/AC-1): об'єкти RTQP джерела для майстра «Add PI data» — колонки вʼюхи чи табличної
+/// функції і попередній перегляд перших рядків. Лише читання (<c>D-44</c>); право <c>Integration.Manage</c>.
 /// </summary>
 [ApiController]
 [Route("api/v1/data-sources/{id:int}/objects")]
@@ -16,11 +16,11 @@ namespace Ecr.Api.Controllers;
 [RejectTrashedSource(SourceDeletionKind.DataSource)] // ✎ L-review #1300 MED-4: in the trash — not changed and not run
 public sealed class SourceObjectsController(SourceObjectCatalogHandler handler) : ControllerBase
 {
-    /// <summary>Columns of a view (<c>TemplateView</c>) or table function (<c>TableFunction</c>) with role hints.</summary>
-    /// <param name="id">Source.</param>
-    /// <param name="kind">Object kind from the catalog.</param>
-    /// <param name="name">Object name from the catalog.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <summary>Колонки вʼюхи (<c>TemplateView</c>) чи табличної функції (<c>TableFunction</c>) з підказками ролей.</summary>
+    /// <param name="id">Джерело.</param>
+    /// <param name="kind">Вид об'єкта з каталогу.</param>
+    /// <param name="name">Ім'я об'єкта з каталогу.</param>
+    /// <param name="ct">Скасування.</param>
     [HttpGet("columns")]
     [ProducesResponseType<IReadOnlyList<SourceObjectColumnDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -33,9 +33,9 @@ public sealed class SourceObjectsController(SourceObjectCatalogHandler handler) 
     /// <summary>
     /// Перші рядки вʼюхи (від найновішого за колонкою ролі Start) чи власного запиту RTQP; нічого не зберігається.
     /// </summary>
-    /// <param name="id">Source.</param>
-    /// <param name="request">View or query, row count, window.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <param name="id">Джерело.</param>
+    /// <param name="request">Вʼюха або запит, кількість рядків, вікно.</param>
+    /// <param name="ct">Скасування.</param>
     [HttpPost("preview")]
     [ProducesResponseType<SourceObjectPreviewDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -48,9 +48,9 @@ public sealed class SourceObjectsController(SourceObjectCatalogHandler handler) 
     /// <summary>
     /// ✎ all1217-pi-data-flow: повні шляхи ієрархії AF елемента (імена елементів повторюються — шлях їх розрізняє).
     /// </summary>
-    /// <param name="id">Source.</param>
-    /// <param name="elementId">Element (<c>ID</c> from the catalog, the <c>?element=</c> node).</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <param name="id">Джерело.</param>
+    /// <param name="elementId">Елемент (<c>ID</c> з каталогу, вузол <c>?element=</c>).</param>
+    /// <param name="ct">Скасування.</param>
     [HttpGet("element-paths")]
     [ProducesResponseType<SourceElementPathsDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]

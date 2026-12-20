@@ -8,16 +8,16 @@ namespace Ecr.Api.Controllers;
 
 /// <summary>Consistency check findings log and running the check on demand.</summary>
 /// <remarks>
-/// ⛔ The LOG itself remains read-only, like the audit: a finding is closed by
-/// whoever removed the cause, not by whoever looks at it. There is no "acknowledge"
-/// action here and there will not be — this is a direct human decision on <c>Q15-03</c>
-/// (directive no. 15, decision 2): a finding disappears by itself when the next check
-/// passes.
+/// ⛔ Сам ЖУРНАЛ лишається тільки для читання, як і аудит: знахідку закриває
+/// той, хто усунув причину, а не той, хто на неї дивиться. Дії «взяти до
+/// відома» тут немає і не буде — це пряме рішення людини на <c>Q15-03</c>
+/// (директива №15, рішення 2): знахідка зникає сама, коли наступна перевірка
+/// проходить.
 ///
-/// ⚠ The <c>POST /run</c> action follows from exactly this decision. If a finding
-/// cannot be dismissed with a mark, the only way to remove a fixed finding from view is
-/// to run the check again; until then it ran only on the nightly schedule, and
-/// whoever removed the cause in the morning saw it in the list until the next night.
+/// ⚠ Саме з цього рішення випливає дія <c>POST /run</c>. Якщо знахідку не
+/// можна зняти позначкою, єдиний спосіб зняти полагоджену знахідку з очей —
+/// прогнати перевірку ще раз; доти вона ходила лише за нічним розкладом, і
+/// той, хто усунув причину вранці, бачив її в переліку до наступної ночі.
 /// </remarks>
 [ApiController]
 [Route("api/v1/consistency")]

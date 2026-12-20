@@ -107,10 +107,10 @@ public sealed class CollectionSchedulesController(
     }
 }
 
-/// <summary>Schedule creation body.</summary>
-/// <param name="SourceEntityId">The source entity to be collected on this schedule.</param>
-/// <param name="Cron">Cron expression in Quartz format: 6–7 fields, one of the day fields — <c>?</c>.</param>
-/// <param name="IsEnabled">Whether the schedule should be in the scheduler right away.</param>
+/// <summary>Тіло створення розкладу.</summary>
+/// <param name="SourceEntityId">Сутність джерела, яку збиратимуть за цим розкладом.</param>
+/// <param name="Cron">Вираз cron у форматі Quartz: 6–7 полів, одне з полів дня — <c>?</c>.</param>
+/// <param name="IsEnabled">Чи має розклад одразу стояти в планувальнику.</param>
 /// <param name="LookbackDays">
 /// Вікно збору назад, днів (ФВ-13.15), 1–366; <c>null</c> — типове (7).
 /// </param>
@@ -121,9 +121,9 @@ public sealed class CollectionSchedulesController(
 public sealed record CreateCollectionScheduleRequest(
     int SourceEntityId, string Cron, bool IsEnabled, int? LookbackDays = null, int? DependsOnScheduleId = null);
 
-/// <summary>Schedule change body.</summary>
-/// <param name="Cron">Cron expression in Quartz format: 6–7 fields, one of the day fields — <c>?</c>.</param>
-/// <param name="IsEnabled">Whether the schedule should be in the scheduler.</param>
+/// <summary>Тіло зміни розкладу.</summary>
+/// <param name="Cron">Вираз cron у форматі Quartz: 6–7 полів, одне з полів дня — <c>?</c>.</param>
+/// <param name="IsEnabled">Чи має розклад стояти в планувальнику.</param>
 /// <param name="LookbackDays">
 /// Вікно збору назад, днів (ФВ-13.15), 1–366; <c>null</c> — лишити наявне.
 /// </param>

@@ -8,7 +8,7 @@ using Ecr.Api.Security;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// Mapping of an external source field to a document column or a registry field
+/// Мапінг поля зовнішнього джерела на колонку документа або поле реєстру
 /// (<c>ext.EntityFieldMap</c>).
 /// </summary>
 /// <remarks>
@@ -32,8 +32,8 @@ public sealed class EntityFieldMapsController(
     /// Заводить мапінг. Право <c>Integration.Manage</c>.
     /// Друга пара (сутність, поле) з тим самим полем - <c>409 ECR-INT-0409</c>.
     /// </summary>
-    /// <param name="request">Source entity together with the mapping setup.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <param name="request">Сутність джерела разом із налаштуванням мапінгу.</param>
+    /// <param name="ct">Скасування.</param>
     [RejectTrashedSource(SourceDeletionKind.SourceEntity, Body = "SourceEntityId")]
     [HttpPost]
     [ProducesResponseType<EntityFieldMapDto>(StatusCodes.Status200OK)]
@@ -61,8 +61,8 @@ public sealed class EntityFieldMapsController(
     /// <summary>
     /// Призупиняє мапінг. Право <c>Integration.Manage</c> (<c>BE-27</c>).
     /// </summary>
-    /// <param name="id">Mapping.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <param name="id">Мапінг.</param>
+    /// <param name="ct">Скасування.</param>
     /// <remarks>
     /// ⛔ Пауза — не видалення: мапінг лишається на місці разом з одиницями й
     /// адресою рядка, а збір за ним перестає писати значення. Це і є штатний
@@ -79,8 +79,8 @@ public sealed class EntityFieldMapsController(
     /// <summary>
     /// Повертає призупинений мапінг у збір. Право <c>Integration.Manage</c>.
     /// </summary>
-    /// <param name="id">Mapping.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <param name="id">Мапінг.</param>
+    /// <param name="ct">Скасування.</param>
     [HttpPost("{id:int}/resume")]
     [ProducesResponseType<EntityFieldMapDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -92,9 +92,9 @@ public sealed class EntityFieldMapsController(
     /// <summary>
     /// Приймає нову одиницю джерела (<c>ФВ-16.9</c>). Право <c>Integration.Manage</c>.
     /// </summary>
-    /// <param name="id">Mapping.</param>
-    /// <param name="request">The unit the source returns now.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <param name="id">Мапінг.</param>
+    /// <param name="request">Одиниця, яку джерело віддає тепер.</param>
+    /// <param name="ct">Скасування.</param>
     /// <remarks>
     /// ⛔ Зміна одиниці в джерелі ЗУПИНЯЄ збір (<c>ECR-INT-0422</c>) і не
     /// приймається кодом: мовчазна конверсія «як здається» дає правдоподібні
@@ -117,8 +117,8 @@ public sealed class EntityFieldMapsController(
     /// <summary>
     /// Видаляє мапінг. Право <c>Integration.Manage</c> (<c>BE-27</c>).
     /// </summary>
-    /// <param name="id">Mapping.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <param name="id">Мапінг.</param>
+    /// <param name="ct">Скасування.</param>
     /// <remarks>
     /// ⛔ Мапінг, за яким уже зібрано дані, НЕ видаляється —
     /// <c>409 ECR-INT-0409</c> з лічильником точок і межами вікна в
@@ -147,18 +147,18 @@ public sealed class EntityFieldMapsController(
 /// </param>
 public sealed record AcceptSourceUnitChangeRequest(int? SourceUnitId);
 
-/// <summary>Request to create a mapping.</summary>
-/// <param name="SourceEntityId">Source entity.</param>
-/// <param name="SourceField">Field or tag in the source.</param>
-/// <param name="TargetKind">Where the value goes: a column or a registry field.</param>
-/// <param name="TargetColumnDefId">Target column; required for <see cref="FieldTargetKind.Column"/>.</param>
+/// <summary>Запит на створення мапінгу.</summary>
+/// <param name="SourceEntityId">Сутність джерела.</param>
+/// <param name="SourceField">Поле або тег у джерелі.</param>
+/// <param name="TargetKind">Куди лягає значення: колонка чи поле реєстру.</param>
+/// <param name="TargetColumnDefId">Колонка-ціль; обов'язкове для <see cref="FieldTargetKind.Column"/>.</param>
 /// <param name="TargetRegistryFieldDefId">
 /// Поле реєстру-ціль; обов'язкове для <see cref="FieldTargetKind.RegistryField"/>.
 /// </param>
-/// <param name="SourceUnitId">SOURCE unit (FR-16.9); <c>null</c> - dimensionless.</param>
-/// <param name="TargetUnitId">Unit in which the value is stored in ECR; <c>null</c> - dimensionless.</param>
-/// <param name="TargetRowKey">Destination row (<c>D-118</c>); <c>null</c> - not materialized.</param>
-/// <param name="Aggregation">How period points are collapsed; required together with <paramref name="TargetRowKey"/>.</param>
+/// <param name="SourceUnitId">Одиниця ДЖЕРЕЛА (ФВ-16.9); <c>null</c> — безрозмірне.</param>
+/// <param name="TargetUnitId">Одиниця, у якій значення лягає в ECR; <c>null</c> — безрозмірне.</param>
+/// <param name="TargetRowKey">Рядок-адресат (<c>D-118</c>); <c>null</c> — не матеріалізується.</param>
+/// <param name="Aggregation">Спосіб згортання точок періоду; обов'язковий разом із <paramref name="TargetRowKey"/>.</param>
 public sealed record CreateEntityFieldMapRequest(
     int SourceEntityId,
     string SourceField,

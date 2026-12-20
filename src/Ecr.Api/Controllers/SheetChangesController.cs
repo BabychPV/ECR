@@ -16,12 +16,12 @@ public sealed class SheetChangesController(GetSheetChangesHandler changes) : Con
     /// <summary>
     /// Маркер змін даних аркуша за період. Право <c>Document.View</c>; доступ — як на читання аркуша.
     /// </summary>
-    /// <param name="id">Document.</param>
-    /// <param name="sheetDefId">Sheet.</param>
-    /// <param name="periodKey">Period (year*100+number).</param>
-    /// <param name="since">Marker of the previous poll; without it — only the current marker (<c>changed = false</c>).</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <param name="sheetCopyId">RS: sheet copy (<c>sheetCopyId</c> from <c>GET …/tables</c>); without it — the original.</param>
+    /// <param name="id">Документ.</param>
+    /// <param name="sheetDefId">Аркуш.</param>
+    /// <param name="periodKey">Період (рік*100+номер).</param>
+    /// <param name="since">Маркер попереднього опитування; без нього — лише поточний маркер (<c>changed = false</c>).</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <param name="sheetCopyId">RS: копія аркуша (<c>sheetCopyId</c> з <c>GET …/tables</c>); без нього — оригінал.</param>
     /// <remarks>
     /// <c>changed = true</c> — після <c>since</c> дані видимих таблиць аркуша змінив хтось інший; власні записи
     /// викликача лише пересувають маркер. Схована таблиця не потрапляє в <c>changedTables</c>; невидимий документ і

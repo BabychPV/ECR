@@ -14,21 +14,21 @@ namespace Ecr.Api.Controllers;
 /// the "every action has a consumer" guard keeps it in the exclusion list
 /// (<c>ServerOnlyActions</c>) with this same explanation.
 ///
-/// ⛔ The endpoint is ANONYMOUS (the browser sends the report without interactive authentication,
-/// and the policy also applies on the sign-in page) and is therefore deliberately cheap and safe:
+/// ⛔ Ендпоінт АНОНІМНИЙ (браузер шле звіт без інтерактивної автентифікації,
+/// а політика діє й на сторінці входу) і тому навмисно дешевий та безпечний:
 /// <list type="bullet">
-/// <item>body ≤ <see cref="MaxBodyBytes"/> — checked both by
-/// <c>Content-Length</c> and by what was actually read (chunked has none);</item>
-/// <item>does NOT write to the database: only a log line and a counter;</item>
-/// <item>what goes to the log is truncated and cleaned (see <see cref="CspReportParser"/>) —
-/// addresses without query/fragment, without personal data, without IP;</item>
-/// <item>rate limiting by address — the global limiter
-/// (<c>LoginRateLimiting</c>, key <c>Security:RateLimit:CspReportPermitPerMinute</c>);
-/// a rejected request gets a bare <c>429</c> without touching the database.</item>
+/// <item>тіло ≤ <see cref="MaxBodyBytes"/> — перевіряється і за
+/// <c>Content-Length</c>, і за фактично прочитаним (chunked його не має);</item>
+/// <item>у базу НЕ пише: лише рядок журналу й лічильник;</item>
+/// <item>у журнал іде обрізане й очищене (див. <see cref="CspReportParser"/>) —
+/// адреси без query/fragment, без персональних даних, без IP;</item>
+/// <item>обмеження частоти за адресою — глобальний обмежувач
+/// (<c>LoginRateLimiting</c>, ключ <c>Security:RateLimit:CspReportPermitPerMinute</c>);
+/// відхилений запит отримує голе <c>429</c> без звернення до бази.</item>
 /// </list>
 ///
-/// ⚠ Response bodies are empty deliberately: the browser does not read them, and <c>problem+json</c>
-/// from the string catalog would mean a database trip for every anonymous report.
+/// ⚠ Тіла відповідей порожні навмисно: браузер їх не читає, а <c>problem+json</c>
+/// із каталогу рядків означав би похід у базу на кожен анонімний звіт.
 /// </remarks>
 [ApiController]
 [Route("api/v1/csp-report")]
@@ -36,8 +36,8 @@ public sealed partial class CspReportController(
     ILogger<CspReportController> logger,
     EcrMetrics metrics) : ControllerBase
 {
-    /// <summary>Endpoint path — for the rate limiter.</summary>
-    /// <remarks>⚠ Equal to <c>[Route]</c> above; this is proven by a test, not by a textual match.</remarks>
+    /// <summary>Шлях ендпоінта — для обмежувача частоти.</summary>
+    /// <remarks>⚠ Дорівнює <c>[Route]</c> вище; це доводить тест, а не збіг у тексті.</remarks>
     public const string RoutePath = "/api/v1/csp-report";
 
     /// <summary>Largest accepted body, bytes.</summary>
@@ -51,8 +51,8 @@ public sealed partial class CspReportController(
         "application/json",
     ];
 
-    /// <summary>Accepts a report (or an array of Reporting API reports).</summary>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Приймає звіт (чи масив звітів Reporting API).</summary>
+    /// <param name="ct">Токен скасування.</param>
     [HttpPost]
     [AllowAnonymous]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -139,9 +139,9 @@ public sealed partial class CspReportController(
 
     /// <summary>One log line per report; all fields are already cleaned and truncated.</summary>
     /// <remarks>
-    /// ⚠ Information level, not Warning: Warning+ goes to the Windows event
-    /// log, and the per-minute report limit would clutter it. Neither IP, nor cookie, nor
-    /// request headers are here, deliberately.
+    /// ⚠ Рівень Information, а не Warning: Warning+ потрапляє в журнал подій
+    /// Windows, і хвилинна межа звітів засмітила б його. Ні IP, ні cookie, ні
+    /// заголовків запиту тут немає навмисно.
     /// </remarks>
     [LoggerMessage(
         EventId = 6001,

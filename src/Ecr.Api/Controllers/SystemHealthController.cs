@@ -12,9 +12,9 @@ namespace Ecr.Api.Controllers;
 
 /// <summary>Facts about the running process and a command for the DBA (<c>BE-18</c>).</summary>
 /// <remarks>
-/// ⚠ The prefix is <c>/api/v1/health</c>, not <c>/health</c>: <c>/health/*</c> is the
-/// monitoring checks middleware (<c>Program.cs</c>), which knows nothing about
-/// functional rights. Here the handler checks the right, as in the rest of the API.
+/// ⚠ Префікс <c>/api/v1/health</c>, а не <c>/health</c>: <c>/health/*</c> —
+/// middleware перевірок для моніторингу (<c>Program.cs</c>), яке не знає про
+/// функціональні права. Тут право перевіряє обробник, як у решті API.
 /// </remarks>
 [ApiController]
 [Route("api/v1/health")]

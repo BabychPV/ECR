@@ -20,9 +20,9 @@ public sealed class RegistryImpactController(GetRegistryImpactHandler impact, Re
     /// Документи ВІДКРИТИХ періодів, чиї результати пораховано методологією, що читає довідник.
     /// Права <c>Registry.View</c> і <c>Calculation.View</c> (у проєкті документа).
     /// </summary>
-    /// <param name="code">Registry code.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <remarks>Closed periods are never returned; this call does not queue a recalculation.</remarks>
+    /// <param name="code">Код довідника.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <remarks>Закриті періоди не повертаються ніколи; перерахунок цей виклик не ставить.</remarks>
     [HttpGet("{code}/impact")]
     [ProducesResponseType<RegistryImpactResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -34,9 +34,9 @@ public sealed class RegistryImpactController(GetRegistryImpactHandler impact, Re
     /// Ставить перерахунок зачеплених документів у чергу. Права <c>Calculation.Recalculate</c> у проєкті
     /// кожного документа і доступ до довідника.
     /// </summary>
-    /// <param name="code">Registry code.</param>
-    /// <param name="request">Documents from the <c>impact</c> list (<c>null</c> means all accessible) and a reason.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="code">Код довідника.</param>
+    /// <param name="request">Документи з переліку <c>impact</c> (<c>null</c> — усі доступні) і причина.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⚠ <c>202</c>: рахує черга, а не запит. Один <c>jobId</c> на набір; стан — GET /api/v1/jobs/{jobId}.
     /// </remarks>

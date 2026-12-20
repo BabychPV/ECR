@@ -7,8 +7,8 @@ using Microsoft.Net.Http.Headers;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// ✎ integ-source-delete-cascade: deleting a connection, a collection entity and a stream — consequence preview, soft deletion into the trash
-/// (202 with an erase job after retention), restore, the trash.
+/// ✎ integ-source-delete-cascade: видалення з'єднання, сутності збору й потоку — перегляд наслідків, м'яке видалення в кошик
+/// (202 із задачею стирання після утримання), відновлення, кошик.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -23,9 +23,9 @@ namespace Ecr.Api.Controllers;
 [Authorize]
 public sealed class SourceDeletionController(SourceDeleteHandler handler) : ControllerBase
 {
-    /// <summary>Consequences of deleting a connection.</summary>
-    /// <param name="id">Connection.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <summary>Наслідки видалення з'єднання.</summary>
+    /// <param name="id">З'єднання.</param>
+    /// <param name="ct">Скасування.</param>
     [HttpGet("api/v1/data-sources/{id:int}/delete-impact")]
     [ProducesResponseType<SourceDeleteImpactDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -33,10 +33,10 @@ public sealed class SourceDeletionController(SourceDeleteHandler handler) : Cont
     public async Task<IActionResult> DataSourceImpact(int id, CancellationToken ct)
         => WithETag(await handler.PreviewAsync(SourceDeletionKind.DataSource, id, ct).ConfigureAwait(false));
 
-    /// <summary>Deletes a connection (with all entities and streams) into the trash.</summary>
-    /// <param name="id">Connection.</param>
-    /// <param name="request">Name, reason, consequence hash.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <summary>Видаляє з'єднання (з усіма сутностями й потоками) у кошик.</summary>
+    /// <param name="id">З'єднання.</param>
+    /// <param name="request">Назва, причина, хеш наслідків.</param>
+    /// <param name="ct">Скасування.</param>
     [HttpDelete("api/v1/data-sources/{id:int}")]
     [ProducesResponseType<SourceDeleteAccepted>(StatusCodes.Status202Accepted)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -51,9 +51,9 @@ public sealed class SourceDeletionController(SourceDeleteHandler handler) : Cont
         return Accepted(JobLocation(jobId), accepted);
     }
 
-    /// <summary>Restores a connection from the trash.</summary>
-    /// <param name="id">Connection.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <summary>Відновлює з'єднання з кошика.</summary>
+    /// <param name="id">З'єднання.</param>
+    /// <param name="ct">Скасування.</param>
     [HttpPost("api/v1/data-sources/{id:int}/restore")]
     [ProducesResponseType<SourceDeletionView>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -62,9 +62,9 @@ public sealed class SourceDeletionController(SourceDeleteHandler handler) : Cont
     public async Task<IActionResult> RestoreDataSource(int id, CancellationToken ct)
         => Ok(await handler.RestoreAsync(SourceDeletionKind.DataSource, id, ct).ConfigureAwait(false));
 
-    /// <summary>Consequences of deleting a collection entity.</summary>
-    /// <param name="id">Entity.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <summary>Наслідки видалення сутності збору.</summary>
+    /// <param name="id">Сутність.</param>
+    /// <param name="ct">Скасування.</param>
     [HttpGet("api/v1/sources/{id:int}/delete-impact")]
     [ProducesResponseType<SourceDeleteImpactDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -72,10 +72,10 @@ public sealed class SourceDeletionController(SourceDeleteHandler handler) : Cont
     public async Task<IActionResult> EntityImpact(int id, CancellationToken ct)
         => WithETag(await handler.PreviewAsync(SourceDeletionKind.SourceEntity, id, ct).ConfigureAwait(false));
 
-    /// <summary>Deletes a collection entity (with subordinates and the streams that read it) into the trash.</summary>
-    /// <param name="id">Entity.</param>
-    /// <param name="request">Name, reason, consequence hash.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <summary>Видаляє сутність збору (з підлеглими й потоками, що її читають) у кошик.</summary>
+    /// <param name="id">Сутність.</param>
+    /// <param name="request">Назва, причина, хеш наслідків.</param>
+    /// <param name="ct">Скасування.</param>
     [HttpDelete("api/v1/sources/{id:int}")]
     [ProducesResponseType<SourceDeleteAccepted>(StatusCodes.Status202Accepted)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -90,9 +90,9 @@ public sealed class SourceDeletionController(SourceDeleteHandler handler) : Cont
         return Accepted(JobLocation(jobId), accepted);
     }
 
-    /// <summary>Restores a collection entity from the trash.</summary>
-    /// <param name="id">Entity.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <summary>Відновлює сутність збору з кошика.</summary>
+    /// <param name="id">Сутність.</param>
+    /// <param name="ct">Скасування.</param>
     [HttpPost("api/v1/sources/{id:int}/restore")]
     [ProducesResponseType<SourceDeletionView>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -101,9 +101,9 @@ public sealed class SourceDeletionController(SourceDeleteHandler handler) : Cont
     public async Task<IActionResult> RestoreEntity(int id, CancellationToken ct)
         => Ok(await handler.RestoreAsync(SourceDeletionKind.SourceEntity, id, ct).ConfigureAwait(false));
 
-    /// <summary>Consequences of deleting a stream.</summary>
-    /// <param name="id">Stream.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <summary>Наслідки видалення потоку.</summary>
+    /// <param name="id">Потік.</param>
+    /// <param name="ct">Скасування.</param>
     [HttpGet("api/v1/calc-subjects/{id:int}/delete-impact")]
     [ProducesResponseType<SourceDeleteImpactDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -111,10 +111,10 @@ public sealed class SourceDeletionController(SourceDeleteHandler handler) : Cont
     public async Task<IActionResult> StreamImpact(int id, CancellationToken ct)
         => WithETag(await handler.PreviewAsync(SourceDeletionKind.CalcSubject, id, ct).ConfigureAwait(false));
 
-    /// <summary>Deletes a stream into the trash.</summary>
-    /// <param name="id">Stream.</param>
-    /// <param name="request">Name, reason, consequence hash.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <summary>Видаляє потік у кошик.</summary>
+    /// <param name="id">Потік.</param>
+    /// <param name="request">Назва, причина, хеш наслідків.</param>
+    /// <param name="ct">Скасування.</param>
     [HttpDelete("api/v1/calc-subjects/{id:int}")]
     [ProducesResponseType<SourceDeleteAccepted>(StatusCodes.Status202Accepted)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -129,9 +129,9 @@ public sealed class SourceDeletionController(SourceDeleteHandler handler) : Cont
         return Accepted(JobLocation(jobId), accepted);
     }
 
-    /// <summary>Restores a stream from the trash.</summary>
-    /// <param name="id">Stream.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <summary>Відновлює потік з кошика.</summary>
+    /// <param name="id">Потік.</param>
+    /// <param name="ct">Скасування.</param>
     [HttpPost("api/v1/calc-subjects/{id:int}/restore")]
     [ProducesResponseType<SourceDeletionView>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -140,8 +140,8 @@ public sealed class SourceDeletionController(SourceDeleteHandler handler) : Cont
     public async Task<IActionResult> RestoreStream(int id, CancellationToken ct)
         => Ok(await handler.RestoreAsync(SourceDeletionKind.CalcSubject, id, ct).ConfigureAwait(false));
 
-    /// <summary>Trash: deleted, being erased, erased and restored (the last 200).</summary>
-    /// <param name="ct">Cancellation.</param>
+    /// <summary>Кошик: видалені, що стираються, стерті й відновлені (останні 200).</summary>
+    /// <param name="ct">Скасування.</param>
     [HttpGet("api/v1/source-deletions")]
     [ProducesResponseType<IReadOnlyList<SourceDeletionView>>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -158,8 +158,8 @@ public sealed class SourceDeletionController(SourceDeleteHandler handler) : Cont
 
     private string IfMatch() => Request.Headers[HeaderNames.IfMatch].ToString();
 
-    /// <summary>Address of the erase job (the <c>Location</c> header of the 202 response).</summary>
-    /// <param name="jobId">Job.</param>
+    /// <summary>Адреса задачі стирання (заголовок <c>Location</c> відповіді 202).</summary>
+    /// <param name="jobId">Задача.</param>
     private static Uri JobLocation(string jobId)
         => new($"/api/v1/jobs/{Uri.EscapeDataString(jobId)}", UriKind.Relative);
 }

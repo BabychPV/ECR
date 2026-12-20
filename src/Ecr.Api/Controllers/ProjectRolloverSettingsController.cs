@@ -11,17 +11,17 @@ namespace Ecr.Api.Controllers;
 [Authorize]
 public sealed class ProjectRolloverSettingsController(ProjectRolloverSettingsHandlers handlers) : ControllerBase
 {
-    /// <summary>Current system year rollover settings.</summary>
-    /// <param name="ct">Cancellation.</param>
+    /// <summary>Чинні системні налаштування переходу року.</summary>
+    /// <param name="ct">Скасування.</param>
     [HttpGet]
     [ProducesResponseType<ProjectRolloverSettingsView>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<IActionResult> Get(CancellationToken ct)
         => Ok(await handlers.GetAsync(ct).ConfigureAwait(false));
 
-    /// <summary>Saves the system year rollover settings.</summary>
-    /// <param name="request">New values.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <summary>Зберігає системні налаштування переходу року.</summary>
+    /// <param name="request">Нові значення.</param>
+    /// <param name="ct">Скасування.</param>
     [HttpPut]
     [ProducesResponseType<ProjectRolloverSettingsView>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]

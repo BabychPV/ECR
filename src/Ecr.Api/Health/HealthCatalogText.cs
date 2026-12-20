@@ -8,14 +8,14 @@ namespace Ecr.Api.Health;
 /// Resolves a health check text through the strings catalog (<c>Q-304</c>).
 /// </summary>
 /// <remarks>
-/// ⛔ Before this card `DatabaseHealthCheck`/`JobsHealthCheck`/`SourcesHealthCheck`
-/// built `HealthCheckResult.Description` straight as a ready Ukrainian
-/// sentence: `Ecr.Expressions` had the same disease (`Q-303`) because of
-/// the absence of DI, but HERE the cause is different — DI is there (the checks are resolved in
-/// the request scope, the same one from which `DatabaseHealthCheck` already takes
-/// `EcrDbContext`), it just was not used. The Ukrainian string reached
-/// `/admin/health` regardless of the UI language — found by opening the page
-/// live, not by a test.
+/// ⛔ До цієї картки `DatabaseHealthCheck`/`JobsHealthCheck`/`SourcesHealthCheck`
+/// будували `HealthCheckResult.Description` одразу готовим українським
+/// реченням: `Ecr.Expressions` мала ту саму хворобу (`Q-303`) через
+/// відсутність DI, але ТУТ причина інша — DI є (перевірки резолвяться в
+/// scope запиту, той самий, з якого `DatabaseHealthCheck` уже бере
+/// `EcrDbContext`), просто нею не скористались. Український рядок доїжджав
+/// до `/admin/health` незалежно від мови інтерфейсу — знайдено живим
+/// відкриттям сторінки, не тестом.
 ///
 /// ⚠ `ICurrentUser.Language` works for anonymous requests too
 /// (`/health/ready`, `/health/live`, D-139) — it falls back to `Accept-Language`,
@@ -35,12 +35,12 @@ internal static class HealthCatalogText
     /// <param name="currentUser">Current user (language); an anonymous one also has a language.</param>
     /// <param name="key">Catalog key, prefix <c>health.</c>.</param>
     /// <param name="fallback">
-    /// English text for when the key is absent from the catalog or the resolve
-    /// itself fails — NOT for when there is no translation in the user's language
-    /// (the catalog itself substitutes the default language for that).
+    /// Англійський текст на випадок відсутності ключа в каталозі чи збою
+    /// самого резолву — НЕ на випадок відсутності перекладу мовою користувача
+    /// (для цього каталог сам підставляє мову за замовчуванням).
     /// </param>
-    /// <param name="parameters">Substitutions for <c>{name}</c>; <c>null</c> — no variable parts.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="parameters">Підстановки <c>{name}</c>; <c>null</c> — без змінних частин.</param>
+    /// <param name="ct">Токен скасування.</param>
     public static async Task<string> ResolveAsync(
         IUiStringCatalog catalog,
         ICurrentUser currentUser,

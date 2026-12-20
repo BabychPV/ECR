@@ -258,12 +258,12 @@ public sealed class DatabaseHealthCheck(
     }
 
     /// <summary>
-    /// Puts into <paramref name="data"/> <c>edgeWarning</c> (and, if present, <c>edgeRowsFirst</c>/<c>edgeRowsLast</c>)
-    /// from the details of the last completed <c>partition-check</c> run.
+    /// Кладе в <paramref name="data"/> <c>edgeWarning</c> (і, якщо він є, <c>edgeRowsFirst</c>/<c>edgeRowsLast</c>)
+    /// з подробиць останнього завершеного прогону <c>partition-check</c>.
     /// </summary>
     /// <remarks>
-    /// ⚠ A reference indicator: no run, unreadable JSON or a read failure yield <c>edgeWarning = false</c> and
-    /// do not spoil the DB check. One row by the <c>JobCode</c>/<c>StartedAt</c> index; the result lives in the check cache.
+    /// ⚠ Довідковий показник: відсутність прогону, нечитний JSON чи збій читання дають <c>edgeWarning = false</c> і
+    /// не псують перевірку БД. Один рядок за індексом <c>JobCode</c>/<c>StartedAt</c>; результат живе в кеші перевірки.
     /// </remarks>
     private async Task AddEdgeWarningAsync(Dictionary<string, object> data, CancellationToken cancellationToken)
     {
@@ -320,7 +320,7 @@ public sealed class DatabaseHealthCheck(
         return flags.Count > 0 && flags[0] == 1;
     }
 
-    /// <summary>How many partitioning boundaries lie ahead of the current period.</summary>
+    /// <summary>Скільки меж партиціонування лежить попереду поточного періоду.</summary>
     private async Task<int> PartitionsAheadAsync(CancellationToken cancellationToken)
     {
         var now = clock.UtcNow;
@@ -345,13 +345,13 @@ public sealed class DatabaseHealthCheck(
     /// (`Q-304`).
     /// </summary>
     /// <remarks>
-    /// ⛔ It used to go through `probe.Limitations()` — a string method of
-    /// `SqlCapabilitiesProbe` itself (`Ecr.Infrastructure`), whose ready-made Ukrainian
-    /// text is meant for the LOG (`StartupSequence.cs`, another, legitimate
-    /// Ukrainian-language consumer — left unchanged). The same ready-made
-    /// string went here too, into the client response — hence the raw
-    /// Ukrainian text regardless of the UI language. `capabilities`
-    /// (`ISqlCapabilities`) already carries the flags directly
+    /// ⛔ Раніше йшло через `probe.Limitations()` — рядковий метод самого
+    /// `SqlCapabilitiesProbe` (`Ecr.Infrastructure`), готовий український
+    /// текст призначений для ЛОГУ (`StartupSequence.cs`, інший, легітимний
+    /// українськомовний споживач — залишений без змін). Той самий готовий
+    /// рядок ішов і сюди, у клієнтську відповідь — звідси й був сирий
+    /// український текст незалежно від мови інтерфейсу. `capabilities`
+    /// (`ISqlCapabilities`) уже несе прапорці напряму
     /// (`SupportsOnlineIndexRebuild`, `SupportsResourceGovernor`,
     /// `IsReadCommittedSnapshotOn`, `ArchiveBatchSize`) — a runtime type check
     /// (`is SqlCapabilitiesProbe`) is not needed at all.

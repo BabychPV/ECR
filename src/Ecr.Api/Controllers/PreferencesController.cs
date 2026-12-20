@@ -5,12 +5,12 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>Interface preferences of the current user (<c>BE-20</c>).</summary>
+/// <summary>Налаштування інтерфейсу поточного користувача (<c>BE-20</c>).</summary>
 /// <remarks>
-/// Own only: the handler takes the user from the session; there is no identifier in the
-/// route. The key comes from a whitelist (<c>theme</c>, <c>density</c>, <c>language</c>,
-/// <c>lastPeriodKey</c>, <c>lastProjectId</c>, <c>navbarCollapsed</c>, <c>grid.*</c>), the value is JSON up to 8 KB,
-/// at most 200 keys; a violation is <c>422 ECR-REQ-0422</c>.
+/// Лише власні: користувача бере обробник із сеансу, ідентифікатора в маршруті
+/// немає. Ключ — з білого списку (<c>theme</c>, <c>density</c>, <c>language</c>,
+/// <c>lastPeriodKey</c>, <c>lastProjectId</c>, <c>navbarCollapsed</c>, <c>grid.*</c>), значення — JSON до 8 КБ,
+/// не більше 200 ключів; порушення — <c>422 ECR-REQ-0422</c>.
 /// </remarks>
 [ApiController]
 [Route("api/v1/me/preferences")]
@@ -19,17 +19,17 @@ public sealed class PreferencesController(
     ListUserPreferencesHandler list, PutUserPreferenceHandler put, DeleteUserPreferenceHandler delete)
     : ControllerBase
 {
-    /// <summary>All preferences of the current user, by key.</summary>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Усі налаштування поточного користувача, за ключем.</summary>
+    /// <param name="ct">Токен скасування.</param>
     [HttpGet]
     [ProducesResponseType<IReadOnlyList<UserPreferenceDto>>(StatusCodes.Status200OK)]
     public async Task<ActionResult<IReadOnlyList<UserPreferenceDto>>> List(CancellationToken ct)
         => Ok(await list.HandleAsync(ct).ConfigureAwait(false));
 
-    /// <summary>Creates or replaces a preference; the body is the JSON value itself.</summary>
-    /// <param name="key">Preference key.</param>
-    /// <param name="value">Value: string, number, object, array.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Створює або замінює налаштування; тіло — саме JSON-значення.</summary>
+    /// <param name="key">Ключ налаштування.</param>
+    /// <param name="value">Значення: рядок, число, об'єкт, масив.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpPut("{key}")]
     [ProducesResponseType<UserPreferenceDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
@@ -40,9 +40,9 @@ public sealed class PreferencesController(
         return Ok(await put.HandleAsync(key, raw, ct).ConfigureAwait(false));
     }
 
-    /// <summary>Deletes a preference; a missing one also returns <c>204</c>.</summary>
-    /// <param name="key">Preference key.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Видаляє налаштування; відсутнє — теж <c>204</c>.</summary>
+    /// <param name="key">Ключ налаштування.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpDelete("{key}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]

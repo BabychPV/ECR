@@ -21,13 +21,13 @@ public sealed class CampaignController(GetCampaignDocumentsHandler documents) : 
     /// ✎ campaign-attention (B1/B2/B4): кампанія ПО ДОКУМЕНТАХ усіх проєктів періоду — підсумки, проєкти й сторінка рядків
     /// «спершу найгірші». Право <c>Report.ViewCampaign</c>.
     /// </summary>
-    /// <param name="periodKey">Campaign period (<c>Year*100 + Number</c>).</param>
-    /// <param name="filter">Chip: <c>Attention</c> (default), <c>Overdue</c>, <c>AtRisk</c>, <c>Rework</c>, <c>OnTrack</c>, <c>Done</c>, <c>All</c>; stream band — <c>HasDraft</c>, <c>HasSubmitted</c>, <c>HasRejected</c>.</param>
-    /// <param name="projectId">Only this project.</param>
-    /// <param name="search">Search in the document code and name, template and project code.</param>
-    /// <param name="cursor">Cursor of the next page from the previous response.</param>
-    /// <param name="limit">Page size (1–100, default 50).</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="periodKey">Період кампанії (<c>Рік*100 + Номер</c>).</param>
+    /// <param name="filter">Чип: <c>Attention</c> (типово), <c>Overdue</c>, <c>AtRisk</c>, <c>Rework</c>, <c>OnTrack</c>, <c>Done</c>, <c>All</c>; смуга потоку — <c>HasDraft</c>, <c>HasSubmitted</c>, <c>HasRejected</c>.</param>
+    /// <param name="projectId">Лише цей проєкт.</param>
+    /// <param name="search">Пошук у коді й назві документа, шаблоні й коді проєкту.</param>
+    /// <param name="cursor">Курсор наступної сторінки з попередньої відповіді.</param>
+    /// <param name="limit">Розмір сторінки (1–100, типово 50).</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⛔ Межі грантів немає (<c>Q15-07</c>); імена тих, хто має діяти, — розширення B2 (рішення власника 16.12), див.
     /// <see cref="GetCampaignDocumentsHandler"/>.

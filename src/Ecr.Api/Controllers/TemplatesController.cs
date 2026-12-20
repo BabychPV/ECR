@@ -24,8 +24,8 @@ public sealed class TemplatesController(
     SetTemplateArchivedHandler archive,
     SetTemplateDocumentPolicyHandler documentPolicy) : ControllerBase
 {
-    /// <summary>Template list. Permission <c>Template.View</c>.</summary>
-    /// <remarks>A page, not "everything": no endpoint returns the whole set.</remarks>
+    /// <summary>Перелік шаблонів. Право <c>Template.View</c>.</summary>
+    /// <remarks>Сторінка, а не «все»: ендпоінтів, що повертають увесь набір, не існує.</remarks>
     [HttpGet]
     [ProducesResponseType<Ecr.Application.Common.PagedResult<Ecr.Application.Ports.TemplateSummary>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> List(
@@ -145,10 +145,10 @@ public sealed class TemplatesController(
 
     /// <summary>Сторінка версій шаблону. Право <c>Template.View</c>.</summary>
     /// <remarks>
-    /// ⛔ Q-225: previously `new CursorRequest()`, always the default limit of 50,
-    /// with no way for the client to pass `cursor` or `limit`. A template
-    /// version beyond the 50th was permanently unreachable through this endpoint. The same
-    /// pattern as already in <see cref="List"/> nearby.
+    /// ⛔ Q-225: раніше — `new CursorRequest()`, завжди дефолтний ліміт 50,
+    /// без жодного способу передати `cursor` чи `limit` від клієнта. Версія
+    /// шаблону за 50-ту була назавжди недосяжна через цей ендпоінт. Той
+    /// самий патерн, що вже в <see cref="List"/> поруч.
     /// </remarks>
     [HttpGet("{id:int}/versions")]
     [ProducesResponseType<Ecr.Application.Common.PagedResult<Ecr.Application.Ports.TemplateVersionSummary>>(StatusCodes.Status200OK)]
@@ -167,21 +167,21 @@ public sealed class TemplatesController(
     /// запитом на КОЖЕН рядок (N+1 на клієнті) — підтверджений 2026-09-25
     /// пробіл продуктивності. Тут — один запит на весь видимий перелік.
     ///
-    /// ⚠ Repeated <c>ids=</c>, not comma-separated — the same pattern as already
-    /// in <c>GET /api/v1/methodologies?ids=</c> (`RD-06`, the standard ASP.NET
-    /// binding for an array in the query string). The route is the literal <c>versions</c>,
-    /// not <c>{id:int}</c>, so there is no ambiguity with <see cref="ListVersions"/>
-    /// nearby.
+    /// ⚠ Повторювані <c>ids=</c>, а не через кому — той самий патерн, що вже
+    /// в <c>GET /api/v1/methodologies?ids=</c> (`RD-06`, стандартний біндинг
+    /// ASP.NET для масиву в query-рядку). Маршрут — літерал <c>versions</c>,
+    /// а не <c>{id:int}</c>, тож неоднозначності з <see cref="ListVersions"/>
+    /// поруч немає.
     /// </remarks>
-    /// <param name="ids">Templates whose versions are of interest.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="ids">Шаблони, чиї версії цікавлять.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpGet("versions")]
     [ProducesResponseType<IReadOnlyList<TemplateVersionsForTemplate>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> ListVersionsForTemplates([FromQuery] int[] ids, CancellationToken ct)
         => Ok(await listVersions.HandleBatchAsync(ids ?? [], ct).ConfigureAwait(false));
 
-    /// <summary>Creates a template version. Permission <c>Template.Edit</c>.</summary>
-    /// <remarks><c>CloneFromVersionId</c> requests cloning instead of an empty version.</remarks>
+    /// <summary>Створює версію шаблону. Право <c>Template.Edit</c>.</summary>
+    /// <remarks><c>CloneFromVersionId</c> задає клонування замість порожньої версії.</remarks>
     [HttpPost("{id:int}/versions")]
     [ProducesResponseType<Contracts.VersionIdResponse>(StatusCodes.Status201Created)]
     public async Task<IActionResult> CreateVersion(
@@ -197,13 +197,13 @@ public sealed class TemplatesController(
     }
 }
 
-/// <summary>Request to create a template.</summary>
-/// <param name="Code">Template code, unique in the system.</param>
-/// <param name="NameL10n">Name in the catalog languages.</param>
+/// <summary>Запит на створення шаблону.</summary>
+/// <param name="Code">Код шаблону, унікальний у системі.</param>
+/// <param name="NameL10n">Назва мовами каталогу.</param>
 public sealed record CreateTemplateRequest(string Code, IReadOnlyDictionary<string, string> NameL10n);
 
-/// <summary>Request to change a template name.</summary>
-/// <param name="NameL10n">Name in the catalog languages; at least one non-empty.</param>
+/// <summary>Запит на зміну назви шаблону.</summary>
+/// <param name="NameL10n">Назва мовами каталогу; хоча б одна непорожня.</param>
 public sealed record RenameTemplateRequest(IReadOnlyDictionary<string, string> NameL10n);
 
 /// <summary>✎ B151 / P-1129-ACCESS (AC-7): запит на ліміт документів шаблону на проєкт.</summary>
@@ -219,7 +219,7 @@ public sealed record RenameTemplateRequest(IReadOnlyDictionary<string, string> N
 public sealed record SetTemplateDocumentPolicyRequest(
     bool? SingleDocumentPerProject = null, bool? YearEditWindow = null, int? MaxDocumentsPerProject = null);
 
-/// <summary>Request to create a template version.</summary>
-/// <param name="VersionNumber">Number of the new version.</param>
-/// <param name="CloneFromVersionId">Source version; <c>null</c> — an empty version.</param>
+/// <summary>Запит на створення версії шаблону.</summary>
+/// <param name="VersionNumber">Номер нової версії.</param>
+/// <param name="CloneFromVersionId">Версія-джерело; <c>null</c> — порожня версія.</param>
 public sealed record CreateTemplateVersionRequest(string VersionNumber, int? CloneFromVersionId);

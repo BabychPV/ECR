@@ -6,11 +6,11 @@ using Microsoft.AspNetCore.Mvc;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// A methodology version as a whole: coverage, comparison, deletion of a draft (<c>BE-25</c>).
+/// Версія методології як ціле: покриття, порівняння, видалення чернетки (<c>BE-25</c>).
 /// </summary>
 /// <remarks>
-/// A separate controller on the same prefix as <see cref="MethodologiesController"/>:
-/// that one already holds twenty-two actions, and new functionality goes into new files.
+/// Окремий контролер на тому самому префіксі, що й <see cref="MethodologiesController"/>:
+/// той уже тримає двадцять дві дії, а нова функціональність іде в нові файли.
 /// </remarks>
 [ApiController]
 [Route("api/v1/methodologies")]
@@ -23,9 +23,9 @@ public sealed class MethodologyVersionsController(
     /// <summary>
     /// Матриця покриття версії: вихід → колонки. Право <c>Calculation.View</c>.
     /// </summary>
-    /// <param name="id">Methodology.</param>
-    /// <param name="vid">Version.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Методологія.</param>
+    /// <param name="vid">Версія.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpGet("{id:int}/versions/{vid:int}/coverage")]
     [ProducesResponseType<MethodologyCoverageDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -35,10 +35,10 @@ public sealed class MethodologyVersionsController(
     /// <summary>
     /// Різниця версії з базовою: формули, константи, тести. Право <c>Calculation.View</c>.
     /// </summary>
-    /// <param name="id">Methodology.</param>
-    /// <param name="vid">The "after" version.</param>
-    /// <param name="baseVersionId">The "before" version of the same methodology.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Методологія.</param>
+    /// <param name="vid">Версія «стало».</param>
+    /// <param name="baseVersionId">Версія «було» тієї самої методології.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpGet("{id:int}/versions/{vid:int}/diff")]
     [ProducesResponseType<MethodologyVersionDiffDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -49,9 +49,9 @@ public sealed class MethodologyVersionsController(
     /// <summary>
     /// Видаляє версію-чернетку. Право <c>Calculation.EditFormula</c>.
     /// </summary>
-    /// <param name="id">Methodology.</param>
-    /// <param name="vid">Version.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Методологія.</param>
+    /// <param name="vid">Версія.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// Опублікована, виведена з обігу або вже використана в розрахунку версія —
     /// <c>409 ECR-CALC-0409</c> із причиною в <c>reason</c> (рішення домену).

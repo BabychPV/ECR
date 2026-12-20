@@ -4,8 +4,8 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>Owner's assignee sets: to repeat next month's handover in one click.</summary>
-/// <remarks>⛔ Own sets only; someone else's set ≡ missing (<c>404</c>).</remarks>
+/// <summary>Набори виконавців власника: щоб повторити передачу наступного місяця одним кліком.</summary>
+/// <remarks>⛔ Лише власні набори; чужий набір ≡ відсутній (<c>404</c>).</remarks>
 [ApiController]
 [Route("api/v1/me/editor-sets")]
 [Authorize]

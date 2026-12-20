@@ -8,11 +8,11 @@ namespace Ecr.Api.Controllers;
 
 /// <summary>UI strings catalog.</summary>
 /// <remarks>
-/// ⚠ The file is not in the <c>05-skeleton.md</c> §1 tree, but the endpoints
-/// <c>/api/v1/ui-strings/…</c> are declared in <c>02-contracts.md</c> §9, and the
-/// handlers <see cref="GetUiStringsHandler"/> and <see cref="SetUiStringHandler"/>
-/// exist. They must not be placed in another controller: localization is its own
-/// area, and the only controller with anonymous access besides login (Q-015).
+/// ⚠ Файла немає в дереві <c>05-skeleton.md</c> §1, але ендпоінти
+/// <c>/api/v1/ui-strings/…</c> оголошені в <c>02-contracts.md</c> §9, а
+/// обробники <see cref="GetUiStringsHandler"/> і <see cref="SetUiStringHandler"/>
+/// існують. Розміщувати їх в іншому контролері не можна: локалізація — власна
+/// область, і єдиний контролер із анонімним доступом, крім входу (Q-015).
 ///
 /// The catalog is split into two scopes (<c>D-114</c>). <c>scope=public</c> is
 /// anonymous — the login page needs button labels before anyone is
@@ -31,10 +31,10 @@ public sealed class UiStringsController(
     UiStringImportHandler import,
     IConfiguration configuration) : ControllerBase
 {
-    /// <summary>Export of a translation to CSV: <c>key, scope, en, &lt;lang&gt;, updatedAt</c>. Permission <c>System.ManageLocalization</c>.</summary>
-    /// <remarks>UTF-8 with BOM and CRLF so Excel reads Cyrillic; formulas are neutralized.</remarks>
-    /// <param name="lang">Translation language (not the default language).</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Експорт перекладу в CSV: <c>key, scope, en, &lt;lang&gt;, updatedAt</c>. Право <c>System.ManageLocalization</c>.</summary>
+    /// <remarks>UTF-8 із BOM і CRLF, щоб Excel прочитав кирилицю; формули нейтралізовані.</remarks>
+    /// <param name="lang">Мова перекладу (не мова за замовчуванням).</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpGet("export.csv")]
     [Authorize]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(FileResult))]
@@ -56,10 +56,10 @@ public sealed class UiStringsController(
     /// помилка або <c>dryRun</c> — не записано нічого. Стеля файлу —
     /// <c>Localization:ImportMaxBytes</c>.
     /// </remarks>
-    /// <param name="lang">Translation language.</param>
-    /// <param name="dryRun">Validation only.</param>
-    /// <param name="file">CSV in UTF-8 encoding.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="lang">Мова перекладу.</param>
+    /// <param name="dryRun">Лише перевірка.</param>
+    /// <param name="file">CSV у кодуванні UTF-8.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpPost("import")]
     [Authorize]
     [ProducesResponseType<UiStringImportReport>(StatusCodes.Status200OK)]
@@ -119,9 +119,9 @@ public sealed class UiStringsController(
     /// замовчуванням, і відсутнє там невидиме. Тут <c>value = null</c> означає
     /// рівно «перекладу немає».
     /// </remarks>
-    /// <param name="lang">Language; empty means the default language.</param>
-    /// <param name="missingOnly">Only strings without a translation.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="lang">Мова; порожньо — мова за замовчуванням.</param>
+    /// <param name="missingOnly">Лише рядки без перекладу.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpGet]
     [Authorize]
     [ProducesResponseType<UiStringListResponse>(StatusCodes.Status200OK)]
@@ -138,9 +138,9 @@ public sealed class UiStringsController(
     /// підмінюється мовою за замовчуванням, а відсутній ключ повертається
     /// як сам ключ — порожній підпис у UI гірший за англійський.
     /// </remarks>
-    /// <param name="lang">UI language.</param>
-    /// <param name="scope"><c>public</c> or <c>private</c>.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="lang">Мова інтерфейсу.</param>
+    /// <param name="scope"><c>public</c> або <c>private</c>.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpGet("{lang}")]
     [AllowAnonymous]
 
@@ -182,12 +182,12 @@ public sealed class UiStringsController(
     public static bool IsPublicOnly(string? scope, bool authenticated)
         => scope is null ? !authenticated : string.Equals(scope, "public", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>Changes a catalog string. Permission <c>System.ManageLocalization</c>.</summary>
-    /// <remarks>Any write increments <c>Revision</c> — otherwise clients will not see the change.</remarks>
-    /// <param name="lang">Language.</param>
-    /// <param name="key">Key.</param>
-    /// <param name="request">Text and scope.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Змінює рядок каталогу. Право <c>System.ManageLocalization</c>.</summary>
+    /// <remarks>Будь-який запис інкрементує <c>Revision</c> — інакше клієнти не побачать зміни.</remarks>
+    /// <param name="lang">Мова.</param>
+    /// <param name="key">Ключ.</param>
+    /// <param name="request">Текст і область.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpPut("{lang}/{key}")]
     [Authorize]
     [ProducesResponseType<UiStringRevisionResponse>(StatusCodes.Status200OK)]
@@ -204,9 +204,9 @@ public sealed class UiStringsController(
     }
 }
 
-/// <summary>Request to change a catalog string.</summary>
-/// <param name="Value">Text.</param>
-/// <param name="Scope">Scope: 0 — public, 1 — private (<c>D-114</c>).</param>
+/// <summary>Запит на зміну рядка каталогу.</summary>
+/// <param name="Value">Текст.</param>
+/// <param name="Scope">Область: 0 — публічна, 1 — приватна (<c>D-114</c>).</param>
 public sealed record SetUiStringRequest(string Value, UiStringScope Scope);
 
 /// <summary>Версія каталогу після запису.</summary>

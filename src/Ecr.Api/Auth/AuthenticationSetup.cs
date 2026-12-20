@@ -16,11 +16,11 @@ namespace Ecr.Api.Auth;
 /// Two authentication providers, **one** application cookie (FR-6.1).
 /// </summary>
 /// <remarks>
-/// ⚠ A deployment trap that costs a day on the first deploy (ТЗ §13.5 item 7).
-/// Negotiate is applied **only** to <c>/api/v1/login/windows</c> via
-/// an attribute — all other routes must remain anonymously reachable for
-/// authentication, otherwise local users will not even reach the sign-in
-/// form (the browser would ask for domain credentials on any request).
+/// ⚠ Пастка розгортання, яка коштує дня на першому деплої (ТЗ §13.5 п.7).
+/// Negotiate застосовується **тільки** на <c>/api/v1/login/windows</c> через
+/// атрибут — уся решта маршрутів мусить лишатися анонімно досяжною для
+/// автентифікації, інакше локальні користувачі не дійдуть навіть до форми
+/// входу (браузер попросить доменні облікові дані на будь-якому запиті).
 ///
 /// ⛔ Q-222 (audit): this comment used to describe the IIS-fronting model
 /// (anonymous access enabled, Windows Authentication at the site level
@@ -39,21 +39,21 @@ public static partial class AuthenticationSetup
 
     /// <summary>Claim "password issued one-time" (FR-6.18).</summary>
     /// <remarks>
-    /// ⚠ In the cookie, not a database query on every request. The flag is cleared
-    /// only by a password change, and that rotates the <c>SecurityStamp</c> — so the old
-    /// cookie with the flag stops being valid the same instant.
+    /// ⚠ У cookie, а не запитом до бази на кожен запит. Прапорець знімається
+    /// лише зміною пароля, а вона крутить <c>SecurityStamp</c> — тобто стара
+    /// cookie з прапорцем перестає бути дійсною тієї ж миті.
     /// </remarks>
     public const string MustChangePasswordClaim = "ecr:mustchg";
 
-    /// <summary>Claim with an open "through the user's eyes" simulation session (FR-6.16a, V-06).</summary>
+    /// <summary>Claim із відкритим сеансом симуляції «очима користувача» (ФВ-6.16a, V-06).</summary>
     /// <remarks>
-    /// ⚠ In the cookie, not an "is there an open session" query on EVERY request: the session
-    /// is rare, and only the requests that carry it should pay for it.
-    /// Set at the start of a session, cleared when it ends; sign-out closes the session.
+    /// ⚠ У cookie, а не запитом «чи є відкритий сеанс» на КОЖЕН запит: сеанс
+    /// рідкісний, і платити за нього мають лише ті запити, що його несуть.
+    /// Ставиться на початку сеансу, знімається завершенням; вихід закриває сеанс.
     /// </remarks>
     public const string SimulationSessionClaim = "ecr:sim";
 
-    /// <summary>Claim with the moment of SIGN-IN (Unix seconds, UTC) — for the absolute session limit (S21).</summary>
+    /// <summary>Claim із моментом ВХОДУ (Unix-секунди, UTC) — для абсолютної межі сесії (S21).</summary>
     /// <remarks>
     /// ⚠ Not <c>AuthenticationProperties.IssuedUtc</c>: with a sliding lifetime it
     /// is renewed on every cookie renewal and no longer remembers the sign-in.
@@ -62,10 +62,10 @@ public static partial class AuthenticationSetup
     /// </remarks>
     public const string AuthTimeClaim = "ecr:authtime";
 
-    /// <summary>Claim with the sign-in SESSION identifier (PT2-1): it revokes a single session, not all of the user's sessions.</summary>
+    /// <summary>Claim з ідентифікатором СЕАНСУ входу (PT2-1): за ним відкликається один сеанс, а не всі сеанси користувача.</summary>
     /// <remarks>
-    /// ⚠ Set once at sign-in and carried over by cookie reissues — like <see cref="AuthTimeClaim"/>. A cookie
-    /// issued before the claim appeared does not have it: it lives until its absolute limit (12 h) and is not revoked individually.
+    /// ⚠ Ставиться один раз на вході й переноситься перевиданнями cookie — як <see cref="AuthTimeClaim"/>. Cookie,
+    /// видана до появи заявки, її не має: вона живе до своєї абсолютної межі (12 год) і окремо не відкликається.
     /// </remarks>
     public const string SessionIdClaim = "ecr:sid";
 
@@ -73,12 +73,12 @@ public static partial class AuthenticationSetup
     /// Absolute session limit from sign-in, regardless of activity (S21).
     /// </summary>
     /// <remarks>
-    /// ⛔ The sliding lifetime (<c>Auth:SlidingHours</c>) by itself extends
-    /// the session indefinitely as long as it is used: a stolen cookie that is
-    /// "kept alive" with requests never died. Twelve hours is a working
-    /// shift with a margin: a person signs in once a day, and a session longer than a day is
-    /// no longer "the same person at the same desk". A constant rather than
-    /// configuration, deliberately: a security limit must not be quietly turned off by a key.
+    /// ⛔ Ковзний строк (<c>Auth:SlidingHours</c>) сам по собі продовжує
+    /// сесію безкінечно, доки нею користуються: викрадена cookie, яку
+    /// «підтримують» запитами, не вмирала ніколи. Дванадцять годин — робоча
+    /// зміна з запасом: людина входить раз на день, а сесія довша за добу вже
+    /// не є «тією самою людиною за тим самим столом». Константа, а не
+    /// конфігурація, навмисно: межа безпеки не має тихо вимикатися ключем.
     /// </remarks>
     public static readonly TimeSpan AbsoluteSessionLifetime = TimeSpan.FromHours(12);
 
@@ -187,9 +187,9 @@ public static partial class AuthenticationSetup
     /// <summary>Whether to accept NTLM at Windows sign-in. By default — no (PT-4): NTLM is relayable.</summary>
     public const string AllowNtlmKey = "Auth:Negotiate:AllowNtlm";
 
-    /// <summary>Whether authentication went through Kerberos (and not a fallback to NTLM).</summary>
-    /// <param name="principal">The principal produced by the Negotiate handler.</param>
-    /// <remarks>Anything that is not Kerberos (NTLM, bare "Negotiate", empty) is a denial.</remarks>
+    /// <summary>Чи пройшла автентифікація через Kerberos (а не через відкат на NTLM).</summary>
+    /// <param name="principal">Суб'єкт, якого віддав обробник Negotiate.</param>
+    /// <remarks>Усе, що не Kerberos (NTLM, «Negotiate» без уточнення, порожньо), — відмова.</remarks>
     public static bool IsKerberos(ClaimsPrincipal? principal)
     {
         // ⚠ Without the OperatingSystem.IsWindows() check the CA1416 analyzer stops the build:
@@ -269,19 +269,19 @@ public static partial class AuthenticationSetup
     /// ⛔ Three calls, and each closes its own failure, rather than "configuring
     /// the library":
     /// <list type="bullet">
-    /// <item><c>SetApplicationName</c> — without it the application name is taken from
-    /// <c>IHostEnvironment.ApplicationName</c> and becomes part of the key purpose
-    /// chain. Two instances with different process names (the service and the same code under a
-    /// console) have a DIFFERENT chain — a shared key table will not
-    /// save them.</item>
-    /// <item><c>PersistKeysToDbContext</c> — without it the keys live in the
-    /// account profile; under a service account without a loaded profile
-    /// they are ephemeral, and a service restart signs everyone out even on ONE
-    /// instance.</item>
-    /// <item><c>ProtectKeysWithCertificate</c> — only when a thumbprint is set.
-    /// Otherwise the keys sit in the table in the clear, and that is exactly what
-    /// <c>/health/db</c> shows: a silent unprotected mode is what the directive
-    /// explicitly does not want.</item>
+    /// <item><c>SetApplicationName</c> — без нього ім'я застосунку береться з
+    /// <c>IHostEnvironment.ApplicationName</c> і входить у ланцюжок призначення
+    /// ключа. Два інстанси з різним іменем процесу (служба й той самий код під
+    /// консоллю) мають РІЗНИЙ ланцюжок — спільна таблиця ключів їх не
+    /// порятує.</item>
+    /// <item><c>PersistKeysToDbContext</c> — без нього ключі лежать у профілі
+    /// облікового запису; під сервісною обліковкою без завантаженого профілю
+    /// вони ефемерні, і рестарт служби розлогінює всіх навіть на ОДНОМУ
+    /// інстансі.</item>
+    /// <item><c>ProtectKeysWithCertificate</c> — лише коли відбиток заданий.
+    /// Інакше ключі лежать у таблиці відкрито, і саме це показує
+    /// <c>/health/db</c>: тихий незахищений режим — те, чого директива прямо
+    /// не хоче.</item>
     /// </list>
     ///
     /// ⛔ S11 (security audit): in Production an unprotected ring is a startup refusal
@@ -392,7 +392,7 @@ public static partial class AuthenticationSetup
     [LoggerMessage(Level = LogLevel.Warning, Message = "{Key}: certificate(s) {Thumbprints} not found in the certificate store - key-ring keys encrypted with them will stay unreadable.")]
     private static partial void LogMissingPrevious(ILogger logger, string key, string thumbprints);
 
-    /// <summary>Looks up a certificate by thumbprint in <c>LocalMachine\My</c>; <c>null</c> — not found.</summary>
+    /// <summary>Пошук сертифіката за відбитком у <c>LocalMachine\My</c>; <c>null</c> — немає.</summary>
     internal static X509Certificate2? FindInLocalMachine(string thumbprint)
     {
         var normalized = new string(thumbprint.Where(char.IsLetterOrDigit).ToArray());
@@ -407,10 +407,10 @@ public static partial class AuthenticationSetup
     /// stands (`tools/smoke.ps1`, `tools/e2e-stand.ps1`, `tools/setup-dev-db.ps1`).
     /// </summary>
     /// <remarks>
-    /// ⚠ Not a quiet loophole for a site: with this key in Production startup
-    /// writes Critical with the reason, and the <c>db</c> check is <c>Degraded</c> with
-    /// the same reason. <c>deploy-ecr.ps1</c> never sets this key —
-    /// this is held by the guard <c>DeployScriptNeverAllowsUnprotectedKeysTests</c>.
+    /// ⚠ Не тиха лазівка для майданчика: із цим ключем у Production старт
+    /// пише Critical із причиною, а перевірка <c>db</c> — <c>Degraded</c> із
+    /// тією самою причиною. <c>deploy-ecr.ps1</c> цей ключ не ставить ніколи —
+    /// це тримає сторож <c>DeployScriptNeverAllowsUnprotectedKeysTests</c>.
     /// </remarks>
     public const string AllowUnprotectedKeysKey = "Auth:DataProtection:AllowUnprotectedKeys";
 
@@ -435,10 +435,10 @@ public static partial class AuthenticationSetup
     /// Check of the key protection requirement at startup (S11): <c>false</c> — startup
     /// refusal; consent in Production — Critical in the log and startup proceeds.
     /// </summary>
-    /// <param name="environment">Host environment.</param>
-    /// <param name="options">Assembled key management options.</param>
-    /// <param name="allowUnprotected">Value of <see cref="AllowUnprotectedKeysKey"/>.</param>
-    /// <param name="loggers">Logger factory.</param>
+    /// <param name="environment">Середовище хоста.</param>
+    /// <param name="options">Зібрані опції керування ключами.</param>
+    /// <param name="allowUnprotected">Значення <see cref="AllowUnprotectedKeysKey"/>.</param>
+    /// <param name="loggers">Фабрика журналів.</param>
     internal static bool CheckKeyProtection(
         IHostEnvironment environment, KeyManagementOptions options, bool allowUnprotected, ILoggerFactory loggers)
     {

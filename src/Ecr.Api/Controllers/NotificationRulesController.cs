@@ -58,16 +58,16 @@ public sealed class NotificationRulesController(
     /// ⛔ Ні секрету каналу, ні тіла повідомлення в журналі немає — лише
     /// подія, канал, підсумок і причина відмови.
     ///
-    /// ⚠ The page ceiling is 200 (<see cref="ListNotificationDeliveriesHandler.MaxLimit"/>),
-    /// lower than the shared one: nobody reads more here, and it costs the database.
+    /// ⚠ Стеля сторінки — 200 (<see cref="ListNotificationDeliveriesHandler.MaxLimit"/>),
+    /// менша за спільну: більше тут не читає ніхто, а базі коштує.
     ///
     /// ⚠ Фільтри необов'язкові й звужують ЗАПИТ, а не видачу: у шухляді каналу
     /// журнал відкривають саме з <c>channelId</c>, і сторінка на 50 рядків,
     /// відфільтрована після вибірки, віддавала б там два.
     /// </remarks>
-    /// <param name="limit">Page size 1..200; <c>0</c> - the default 50.</param>
-    /// <param name="cursor">Cursor of the next page.</param>
-    /// <param name="channelId">Only deliveries of this channel; without it - all.</param>
+    /// <param name="limit">Розмір сторінки 1..200; <c>0</c> — типове значення 50.</param>
+    /// <param name="cursor">Курсор наступної сторінки.</param>
+    /// <param name="channelId">Лише доставки цього каналу; без нього — усі.</param>
     /// <param name="status">
     /// Лише цей підсумок (<c>Sent</c>, <c>Failed</c>, <c>Suppressed</c>);
     /// невідоме значення — <c>422 ECR-REQ-0422</c>, а не мовчазне «усі».

@@ -5,7 +5,7 @@ using Microsoft.Net.Http.Headers;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>Conditional formatting rules of a template version (FR-2.6/2.7).</summary>
+/// <summary>Правила умовного форматування версії шаблону (ФВ-2.6/2.7).</summary>
 [ApiController]
 [Route("api/v1/template-versions/{id:int}/conditional-formats")]
 [Authorize]
@@ -13,9 +13,9 @@ public sealed class ConditionalFormatsController(
     GetConditionalFormatsHandler get,
     SaveConditionalFormatsHandler save) : ControllerBase
 {
-    /// <summary>Version rules: column → order of application. Permission <c>Template.View</c>.</summary>
-    /// <param name="id">Template version.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Правила версії: колонка → порядок застосування. Право <c>Template.View</c>.</summary>
+    /// <param name="id">Версія шаблону.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpGet]
     [ProducesResponseType<IReadOnlyList<ConditionalFormatRuleDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -35,9 +35,9 @@ public sealed class ConditionalFormatsController(
     /// Замінює набір правил версії-чернетки (порожній список — прибрати всі).
     /// Право <c>Template.Edit</c>; у замороженій версії — <c>409 ECR-TMPL-0409</c>.
     /// </summary>
-    /// <param name="id">Draft version.</param>
-    /// <param name="request">The full rule set; the order within a column is the order in the list.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Версія-чернетка.</param>
+    /// <param name="request">Повний набір правил; порядок у колонці — порядок у списку.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpPut]
     [ProducesResponseType<IReadOnlyList<ConditionalFormatRuleDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

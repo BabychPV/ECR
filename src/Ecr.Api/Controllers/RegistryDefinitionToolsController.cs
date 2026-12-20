@@ -23,9 +23,9 @@ public sealed class RegistryDefinitionToolsController(CheckRegistryKeyHandler ch
     /// Жива перевірка дублікатів майбутнього ключа на наявних записах. Право
     /// <c>Registry.EditDefinition</c>.
     /// </summary>
-    /// <param name="code">Registry code.</param>
-    /// <param name="request">Key fields in part order and text comparison.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="code">Код довідника.</param>
+    /// <param name="request">Поля ключа в порядку частин і порівняння тексту.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⛔ Той самий алгоритм, що й публікація ключа: «дублікатів немає» тут означає, що публікація
     /// не відмовить <c>409 existingDuplicates</c> на тих самих даних.

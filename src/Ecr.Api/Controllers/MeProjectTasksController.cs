@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>✎ project-window (stage 6, §9 item 5): "My tasks" - project tasks awaiting the current user.</summary>
+/// <summary>✎ project-window (етап 6, §9 п.5): «Мої завдання» — завдання проєктів, що чекають поточного користувача.</summary>
 [ApiController]
 [Route("api/v1/me/project-tasks")]
 [Authorize]
@@ -17,9 +17,9 @@ public sealed class MeProjectTasksController(ListMyProjectTasksHandler tasks) : 
     /// <c>AssignYearSource</c> — потоку проєкту бракує проєкту-джерела документів на рік (викликач керує проєктом).
     /// Лише проєкти, які викликач бачить; без заборонених.
     /// </summary>
-    /// <param name="limit">Page size 1..200 (default 50).</param>
-    /// <param name="cursor">Cursor from the previous response.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="limit">Розмір сторінки 1..200 (за замовчуванням 50).</param>
+    /// <param name="cursor">Курсор попередньої відповіді.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpGet]
     [ProducesResponseType<ProjectTasksDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]

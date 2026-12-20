@@ -6,8 +6,8 @@ using Microsoft.AspNetCore.Mvc;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// ✎ project-window (stage 4, human decision 13.12): PI stream rules on a project — "one stream, one object"
-/// (<c>doc.Project.StreamEnforcement</c>). Rights: <c>Project.Manage</c> in the project and the <c>Manage</c> grant.
+/// ✎ project-window (етап 4, рішення людини 13.12): правила потоків PI на проєкті — «один потік — один об'єкт»
+/// (<c>doc.Project.StreamEnforcement</c>). Права — <c>Project.Manage</c> у проєкті й грант <c>Manage</c>.
 /// </summary>
 [ApiController]
 [Route("api/v1/projects")]
@@ -20,8 +20,8 @@ public sealed class ProjectStreamEnforcementController(
     /// Перегляд перед перемиканням: чинний рівень і порушення — потоки проєкту (крім довідкових), прив'язані ще й до проєкту
     /// з перетином дат або в іншому часовому поясі. Нічого не змінює.
     /// </summary>
-    /// <param name="id">Project.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Проєкт.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpPost("{id:int}/stream-enforcement/preview")]
     [ProducesResponseType<ProjectStreamEnforcementPreview>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -34,9 +34,9 @@ public sealed class ProjectStreamEnforcementController(
     /// <c>409 streamEnforcementViolations</c>, поки є порушення; вимкнення (<c>Legacy</c>) порушень не перевіряє. Архівований
     /// проєкт — 409. Запис — у журнал структурних змін.
     /// </summary>
-    /// <param name="id">Project.</param>
-    /// <param name="request">Level and reason.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Проєкт.</param>
+    /// <param name="request">Рівень і причина.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpPut("{id:int}/stream-enforcement")]
     [ProducesResponseType<ProjectStreamEnforcementView>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]

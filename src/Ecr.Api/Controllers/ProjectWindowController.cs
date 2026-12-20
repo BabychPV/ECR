@@ -6,8 +6,8 @@ using Microsoft.AspNetCore.Mvc;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// ✎ project-window (stage 2): project window, template rule in the project, project owner. Rights: <c>Project.Manage</c> in the
-/// project and the <c>Manage</c> grant.
+/// ✎ project-window (етап 2): вікно проєкту, правило шаблону в проєкті, власник проєкту. Права — <c>Project.Manage</c> у
+/// проєкті й грант <c>Manage</c>.
 /// </summary>
 [ApiController]
 [Route("api/v1/projects")]
@@ -22,9 +22,9 @@ public sealed class ProjectWindowController(
     /// Попередній перегляд зміни вікна: нове вікно, періоди й шаблони, стан яких зміниться сьогодні, і шаблони, ширші за нове
     /// вікно (збереження їх відхилить).
     /// </summary>
-    /// <param name="id">Project.</param>
-    /// <param name="request">New own offset; <c>null</c> means "as in the system".</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Проєкт.</param>
+    /// <param name="request">Нове власне зміщення; <c>null</c> — «як у системі».</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpPost("{id:int}/window/preview")]
     [ProducesResponseType<ProjectWindowPreview>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -37,10 +37,10 @@ public sealed class ProjectWindowController(
         return Ok(await preview.HandleAsync(id, request.OffsetDays, ct).ConfigureAwait(false));
     }
 
-    /// <summary>Changes the project window with a reason; then period states are caught up.</summary>
-    /// <param name="id">Project.</param>
-    /// <param name="request">New own offset and reason.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Змінює вікно проєкту з причиною; далі — наздоганяння станів періодів.</summary>
+    /// <param name="id">Проєкт.</param>
+    /// <param name="request">Нове власне зміщення й причина.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpPut("{id:int}/window")]
     [ProducesResponseType<ProjectWindowChangeResult>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -53,11 +53,11 @@ public sealed class ProjectWindowController(
         return Ok(await change.HandleAsync(id, request.OffsetDays, request.Reason, ct).ConfigureAwait(false));
     }
 
-    /// <summary>Template rule in the project: kind, offset set, template window offset, auto-return.</summary>
-    /// <param name="id">Project.</param>
-    /// <param name="projectTemplateId">Template row in the project.</param>
-    /// <param name="request">Rule.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Правило шаблону в проєкті: вид, набір зсувів, зміщення вікна шаблону, автоповернення.</summary>
+    /// <param name="id">Проєкт.</param>
+    /// <param name="projectTemplateId">Рядок шаблону в проєкті.</param>
+    /// <param name="request">Правило.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpPut("{id:int}/templates/{projectTemplateId:int}/rule")]
     [ProducesResponseType<ProjectTemplateDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -67,10 +67,10 @@ public sealed class ProjectWindowController(
         int id, int projectTemplateId, [FromBody] SetProjectTemplateRuleRequest request, CancellationToken ct)
         => Ok(await setRule.HandleAsync(id, projectTemplateId, request, ct).ConfigureAwait(false));
 
-    /// <summary>Project owner; <c>null</c> clears it.</summary>
-    /// <param name="id">Project.</param>
-    /// <param name="request">New owner.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Власник проєкту; <c>null</c> — зняти.</summary>
+    /// <param name="id">Проєкт.</param>
+    /// <param name="request">Новий власник.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpPut("{id:int}/owner")]
     [ProducesResponseType<ProjectOwnerView>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

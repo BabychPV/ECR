@@ -6,26 +6,26 @@ using Microsoft.AspNetCore.Mvc;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// ✎ integ-job-windows-screen (human decision 17.12): background job times (night windows and daily runs) - a list from
-/// the server, preview and change with a reason; takes effect without restarting services.
+/// ✎ integ-job-windows-screen (рішення людини 17.12): час фонових задач (нічні вікна й щоденні запуски) — перелік від
+/// сервера, попередній перегляд і зміна з причиною; діє без перезапуску служб.
 /// </summary>
 [ApiController]
 [Route("api/v1/settings/job-windows")]
 [Authorize]
 public sealed class JobWindowsController(JobWindowHandlers handlers) : ControllerBase
 {
-    /// <summary>Jobs with the current time, source, next run and last run (<c>System.ViewHealth</c>).</summary>
-    /// <param name="ct">Cancellation.</param>
+    /// <summary>Задачі з чинним часом, джерелом, наступним запуском і останнім прогоном (<c>System.ViewHealth</c>).</summary>
+    /// <param name="ct">Скасування.</param>
     [HttpGet]
     [ProducesResponseType<JobWindowsView>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<IActionResult> List(CancellationToken ct)
         => Ok(await handlers.ListAsync(ct).ConfigureAwait(false));
 
-    /// <summary>Consequences of a new value: next run, duration, overlap with the site's deployment windows (read-only).</summary>
-    /// <param name="code">Job code.</param>
-    /// <param name="request">New value.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <summary>Наслідки нового значення: наступний запуск, тривалість, перетин із вікнами викладки (лише читання).</summary>
+    /// <param name="code">Код задачі.</param>
+    /// <param name="request">Нове значення.</param>
+    /// <param name="ct">Скасування.</param>
     [HttpPost("{code}/preview")]
     [ProducesResponseType<JobWindowPreview>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -37,8 +37,8 @@ public sealed class JobWindowsController(JobWindowHandlers handlers) : Controlle
     /// Зберігає вікна викладки майданчика з причиною (<c>System.ManageJobSchedules</c>); 422 — недійсний перелік або немає
     /// причини. Порожній перелік — вікон немає.
     /// </summary>
-    /// <param name="request">List of <c>HH:mm-HH:mm</c> comma-separated, and a reason.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <param name="request">Перелік <c>HH:mm-HH:mm</c> через кому й причина.</param>
+    /// <param name="ct">Скасування.</param>
     [HttpPut("deployment-windows")]
     [ProducesResponseType<DeploymentWindowsView>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -46,10 +46,10 @@ public sealed class JobWindowsController(JobWindowHandlers handlers) : Controlle
     public async Task<IActionResult> PutDeploymentWindows([FromBody] SaveDeploymentWindowsRequest request, CancellationToken ct)
         => Ok(await handlers.SaveDeploymentWindowsAsync(request, ct).ConfigureAwait(false));
 
-    /// <summary>Saves a job's time with a reason (<c>System.ManageJobSchedules</c>); 422 - invalid format or no reason.</summary>
-    /// <param name="code">Job code.</param>
-    /// <param name="request">New value and reason.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <summary>Зберігає час задачі з причиною (<c>System.ManageJobSchedules</c>); 422 — недійсний формат або немає причини.</summary>
+    /// <param name="code">Код задачі.</param>
+    /// <param name="request">Нове значення й причина.</param>
+    /// <param name="ct">Скасування.</param>
     [HttpPut("{code}")]
     [ProducesResponseType<JobWindowPreview>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]

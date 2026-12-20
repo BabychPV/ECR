@@ -10,16 +10,16 @@ namespace Ecr.Api.Errors;
 /// machine-readable details: the client must distinguish causes rather than parse text.
 /// </summary>
 /// <remarks>
-/// ⛔ Typed properties are <b>not serialized</b>. In the response body the code and
-/// details sit FLAT — as <c>application/problem+json</c> requires
-/// (RFC 9457 §3.2: extension members are top-level fields). Without this
-/// ban the same `errorCode` appeared in the JSON twice, with a meaningless
-/// `extensions2` field next to it (`A7-15`) — a shape from which
-/// a client type generator would describe the error contract incorrectly.
+/// ⛔ Типізовані властивості <b>не серіалізуються</b>. У тілі відповіді код і
+/// подробиці лежать ПЛОСКО — так вимагає <c>application/problem+json</c>
+/// (RFC 9457 §3.2: члени-розширення є полями верхнього рівня). Без цієї
+/// заборони той самий `errorCode` виходив у JSON двічі, а поруч зʼявлялося
+/// беззмістовне для клієнта поле `extensions2` (`A7-15`) — форма, за якою
+/// генератор клієнтських типів описав би контракт помилки неправильно.
 /// </remarks>
 public sealed class EcrProblemDetails : ProblemDetails
 {
-    /// <summary>Code from the catalog <see href="02-contracts.md#error-codes">#error-codes</see>.</summary>
+    /// <summary>Код із каталогу <see href="02-contracts.md#error-codes">#error-codes</see>.</summary>
     [JsonIgnore]
     public string ErrorCode { get; init; } = string.Empty;
 

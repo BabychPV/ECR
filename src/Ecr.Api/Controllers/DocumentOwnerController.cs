@@ -5,12 +5,12 @@ using Microsoft.AspNetCore.Mvc;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// Document owner (D-443): the owner or project manager transfers ownership to another user who has write
-/// permission in the project. The <c>DocumentOwnerTransferred</c> event goes to the security log.
+/// Власник документа (D-443): власник або менеджер проєкту передає власність іншому користувачеві з правом
+/// запису в проєкті. Подія <c>DocumentOwnerTransferred</c> — у журналі безпеки.
 /// </summary>
 /// <remarks>
-/// ⛔ An invisible document — <c>404</c>, like the rest of the document endpoints; a new owner who cannot be assigned
-/// (missing, disabled, without write permission in the project) — one <c>422 documentOwnerInvalid</c> response.
+/// ⛔ Невидимий документ — <c>404</c>, як і решта ендпоінтів документа; новий власник, якого не можна призначити
+/// (немає, вимкнений, без права запису в проєкті), — одна відповідь <c>422 documentOwnerInvalid</c>.
 /// </remarks>
 [ApiController]
 [Route("api/v1/documents/{documentId:long}/owner")]

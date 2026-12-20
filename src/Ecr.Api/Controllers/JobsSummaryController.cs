@@ -7,11 +7,11 @@ namespace Ecr.Api.Controllers;
 
 /// <summary>Лічильники черги фонових задач.</summary>
 /// <remarks>
-/// ⚠ A separate controller on the same <c>api/v1/jobs</c> prefix rather than an action in
-/// <see cref="JobsController"/>: that one is created manually in several tests, and
-/// each new constructor parameter would break them with no connection to
-/// the subject. The literal <c>summary</c> takes precedence over <c>{jobId}</c> - the route
-/// <c>GET /jobs/{jobId}</c> does not intercept it (verified by a test).
+/// ⚠ Окремий контролер на тому самому префіксі <c>api/v1/jobs</c>, а не дія в
+/// <see cref="JobsController"/>: той створюється вручну в кількох тестах, і
+/// кожен новий параметр конструктора ламав би їх без жодного зв'язку із
+/// предметом. Літерал <c>summary</c> має пріоритет над <c>{jobId}</c> — маршрут
+/// <c>GET /jobs/{jobId}</c> його не перехоплює (перевіряється тестом).
 /// </remarks>
 [ApiController]
 [Route("api/v1/jobs")]
@@ -23,8 +23,8 @@ public sealed class JobsSummaryController(GetJobsSummaryHandler summary) : Contr
     /// успіхи за добу, середня затримка старту. Право <c>System.ViewHealth</c>
     /// — або <c>mine=true</c> для ВЛАСНИХ задач.
     /// </summary>
-    /// <param name="mine">Own jobs only; does not require <c>System.ViewHealth</c>.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="mine">Лише власні задачі; не вимагає <c>System.ViewHealth</c>.</param>
+    /// <param name="ct">Скасування.</param>
     /// <remarks>
     /// ⛔ Та сама межа, що в переліку: без <c>mine</c> і без права — <c>403</c>,
     /// не нулі; параметра з ідентифікатором автора немає. Віддаються лише

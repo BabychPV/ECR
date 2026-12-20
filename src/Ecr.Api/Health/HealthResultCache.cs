@@ -20,10 +20,10 @@ public sealed class HealthResultCache(TimeProvider? time = null, TimeSpan? ttl =
     private readonly ConcurrentDictionary<string, Lazy<Task<HealthCheckResult>>> _inflight = new();
 
     /// <summary>
-    /// Ceiling on the number of entries (L1-02): keys are normalized, so there are as many of them
-    /// as languages in the registry multiplied by the cached checks (P1-03: jobs, sources,
-    /// db, worker); the ceiling is a second line of defence against a new key coming from
-    /// request data.
+    /// Стеля кількості записів (L1-02): ключі нормалізовані, тож їх стільки,
+    /// скільки мов у реєстрі, помножених на кешовані перевірки (P1-03: jobs, sources,
+    /// db, worker); стеля — другий рубіж на випадок нового ключа з
+    /// даних запиту.
     /// </summary>
     public const int MaxEntries = 32;
 
@@ -40,14 +40,14 @@ public sealed class HealthResultCache(TimeProvider? time = null, TimeSpan? ttl =
     /// anonymous probes meant a hundred runs of heavy queries and a hundred pool connections. Now
     /// concurrent misses on one key wait for ONE computation.
     ///
-    /// ⚠ The computation is run by the first ("leading") call, on ITS token and in its own
-    /// DI scope: <c>compute</c> closes over the scoped services (DbContext) of whoever came
-    /// first. The leader waits for its computation without <c>WaitAsync</c>, so its scope lives
-    /// until the computation ends. The rest wait with <c>WaitAsync(ct)</c> — cancelling a probe
-    /// does not affect someone else's computation. If the leader was cancelled (its request was aborted)
-    /// or its scope is already released, the rest do not receive someone else's cancellation but
-    /// compute on their own. A genuine failure (database unavailable) is shared with everyone rather than
-    /// multiplied by retries.
+    /// ⚠ Обчислення веде перший («ведучий») виклик і на СВОЄМУ токені та у своєму
+    /// DI-scope: <c>compute</c> замикає scoped-служби (DbContext) того, хто прийшов
+    /// першим. Ведучий чекає свого обчислення без <c>WaitAsync</c>, тож його scope живе
+    /// до кінця обчислення. Решта чекають з <c>WaitAsync(ct)</c> — скасування проби
+    /// не зачіпає чужого обчислення. Якщо ж ведучого скасували (його запит обірвався)
+    /// або його scope уже звільнено, решта не отримують чужого скасування, а
+    /// обчислюють самі. Справжній збій (база недоступна) ділиться з усіма, а не
+    /// множиться повторами.
     /// </remarks>
     public async Task<HealthCheckResult> GetOrAddAsync(string key, Func<CancellationToken, Task<HealthCheckResult>> compute, CancellationToken ct)
     {

@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>✎ P4: direct-reference source templates (<c>DOCVALUE</c>) — gate state and recalculation of dependents.</summary>
+/// <summary>✎ P4: шаблони-джерела прямого посилання (<c>DOCVALUE</c>) — стан-ворота й перерахунок залежних.</summary>
 [ApiController]
 [Route("api/v1/document-sources")]
 [Authorize]
@@ -13,18 +13,18 @@ public sealed class DocumentSourcesController(
     SwitchDocumentSourceStateHandler switchState,
     SwitchDocumentSourceFlagsHandler switchFlags) : ControllerBase
 {
-    /// <summary>List of sources.</summary>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Перелік джерел.</summary>
+    /// <param name="ct">Токен скасування.</param>
     [HttpGet]
     [ProducesResponseType<IReadOnlyList<DocumentSourceDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<ActionResult<IReadOnlyList<DocumentSourceDto>>> List(CancellationToken ct)
         => Ok(await list.HandleAsync(ct).ConfigureAwait(false));
 
-    /// <summary>Switches the source's gate state and queues recalculation of dependents.</summary>
-    /// <param name="templateId">Source template.</param>
-    /// <param name="request">New state.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Перемикає стан-ворота джерела й ставить перерахунок залежних.</summary>
+    /// <param name="templateId">Шаблон-джерело.</param>
+    /// <param name="request">Новий стан.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpPut("{templateId:int}/source-state")]
     [ProducesResponseType<SwitchDocumentSourceStateResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -38,10 +38,10 @@ public sealed class DocumentSourcesController(
         return Ok(await switchState.HandleAsync(templateId, request, ct).ConfigureAwait(false));
     }
 
-    /// <summary>Emergency switch for recalculating dependents.</summary>
-    /// <param name="templateId">Source template.</param>
-    /// <param name="request">New value.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Аварійний вимикач перерахунку залежних.</summary>
+    /// <param name="templateId">Шаблон-джерело.</param>
+    /// <param name="request">Нове значення.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpPut("{templateId:int}/flags")]
     [ProducesResponseType<SwitchDocumentSourceFlagsResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]

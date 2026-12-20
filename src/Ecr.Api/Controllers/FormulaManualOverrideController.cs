@@ -5,13 +5,13 @@ using Microsoft.AspNetCore.Mvc;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// ✎ D-461: "Allow manual value" on a template formula - also in a published version, without a new version.
-/// Right <c>Template.Edit</c>.
+/// ✎ D-461: «Дозволити ручне значення» на формулі шаблону — і в опублікованій версії, без нової версії.
+/// Право <c>Template.Edit</c>.
 /// </summary>
 /// <remarks>
-/// ⚠ A separate controller rather than one more method of <c>TemplateVersionsController</c>: the setting is addressed by the formula Id
-/// (returned by <c>GET …/structure</c> - <c>formulaId</c> of the column, row and cell formulas), not by a target, unlike authoring of an
-/// expression in a draft.
+/// ⚠ Окремий контролер, а не ще один метод <c>TemplateVersionsController</c>: налаштування адресується Id формули
+/// (його віддає <c>GET …/structure</c> — <c>formulaId</c> колонки, рядка й комірочних формул), а не ціллю, як авторство
+/// виразу в чернетці.
 /// </remarks>
 [ApiController]
 [Route("api/v1/template-versions/{id:int}/formulas/{formulaId:int}/manual-override")]
@@ -22,10 +22,10 @@ public sealed class FormulaManualOverrideController(FormulaManualOverrideHandler
     /// Вмикає/вимикає ручне значення замість формули; <c>dryRun</c> — лише лічильник наявних ручних значень
     /// (для попередження перед вимкненням).
     /// </summary>
-    /// <param name="id">Template version (any state).</param>
-    /// <param name="formulaId">Version formula.</param>
-    /// <param name="request">New state and <c>dryRun</c>.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Версія шаблону (будь-який стан).</param>
+    /// <param name="formulaId">Формула версії.</param>
+    /// <param name="request">Новий стан і <c>dryRun</c>.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// <c>403</c> — немає <c>Template.Edit</c>; <c>404 ECR-TMPL-0404</c> — у версії немає такої (живої) формули.
     /// Вимкнення наявні ручні значення не стирає — лише забороняє нові.
@@ -45,7 +45,7 @@ public sealed class FormulaManualOverrideController(FormulaManualOverrideHandler
     }
 }
 
-/// <summary>✎ D-461: body of <c>PUT …/formulas/{formulaId}/manual-override</c>.</summary>
-/// <param name="Allow">Allow a manual value.</param>
-/// <param name="DryRun"><c>true</c> - change nothing, only count existing manual values.</param>
+/// <summary>✎ D-461: тіло <c>PUT …/formulas/{formulaId}/manual-override</c>.</summary>
+/// <param name="Allow">Дозволити ручне значення.</param>
+/// <param name="DryRun"><c>true</c> — нічого не змінювати, лише порахувати наявні ручні значення.</param>
 public sealed record SetFormulaManualOverrideRequest(bool Allow, bool DryRun = false);

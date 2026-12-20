@@ -20,10 +20,10 @@ public sealed class DocumentPermitBindingsController(
     /// <summary>
     /// Додає в таблицю документа нові рядки дозволу й оновлює ліміти та довідкові значення, не видаляючи рядків.
     /// </summary>
-    /// <param name="documentId">Document.</param>
-    /// <param name="code">Binding code.</param>
-    /// <param name="periodKey">Document period <c>YYYYMM</c>.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="code">Код прив'язки.</param>
+    /// <param name="periodKey">Період документа <c>РРРРММ</c>.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⚠ Право - те саме, що на додавання рядка в цю таблицю; закритий період і поданий чи затверджений аркуш
     /// відхиляються <c>403 ECR-ACCS-0403</c> (<c>addRowDenied</c>). Значення переписуються лише там, де остання зміна

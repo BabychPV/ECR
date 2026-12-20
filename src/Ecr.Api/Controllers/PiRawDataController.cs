@@ -6,21 +6,21 @@ using Microsoft.AspNetCore.Mvc;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// "PI data" (<c>D-463</c>): already collected points of a collection entity (<c>ext.RawDataPoint</c>).
-/// Right <c>Integration.View</c> or <c>Integration.Manage</c>.
+/// «Дані з PI» (<c>D-463</c>): уже зібрані точки сутності збору (<c>ext.RawDataPoint</c>).
+/// Право <c>Integration.View</c> або <c>Integration.Manage</c>.
 /// </summary>
 /// <remarks>
-/// ⚠ Read-only of collected data: this controller does not go to the live source and writes nothing (PI AF is
-/// strictly a source, <c>D-44</c>), except a security event about the export.
+/// ⚠ Лише читання зібраного: у джерело наживо цей контролер не ходить і нічого не пише (PI AF —
+/// виключно джерело, <c>D-44</c>), крім події безпеки про експорт.
 /// </remarks>
 [ApiController]
 [Route("api/v1/sources/{id:int}/raw-data")]
 [Authorize]
 public sealed class PiRawDataController(RawDataHandler rawData, IConfiguration configuration) : ControllerBase
 {
-    /// <summary>An entity and its tags (mapping fields; without mappings - the entity's own path).</summary>
-    /// <param name="id">Collection entity.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <summary>Сутність і її теги (поля мапінгів; без мапінгів — шлях самої сутності).</summary>
+    /// <param name="id">Сутність збору.</param>
+    /// <param name="ct">Скасування.</param>
     [HttpGet("tags")]
     [ProducesResponseType<RawDataTagsView>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -28,14 +28,14 @@ public sealed class PiRawDataController(RawDataHandler rawData, IConfiguration c
     public async Task<IActionResult> Tags(int id, CancellationToken ct)
         => Ok(await rawData.TagsAsync(id, ct).ConfigureAwait(false));
 
-    /// <summary>A page of tag points, newest first (cursor by timestamp).</summary>
-    /// <param name="id">Collection entity.</param>
-    /// <param name="path">Tag - attribute path in the source (1..400 characters, verbatim).</param>
-    /// <param name="fromUtc">Window start (UTC, inclusive); <c>null</c> - 7 days before the end.</param>
-    /// <param name="toUtc">Window end (UTC, exclusive); <c>null</c> - "now". Window ≤ 400 days.</param>
-    /// <param name="cursor">Cursor of the next page.</param>
-    /// <param name="limit">Page size 1..500; <c>0</c> - 100.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <summary>Сторінка точок тега, новіші першими (курсор за міткою часу).</summary>
+    /// <param name="id">Сутність збору.</param>
+    /// <param name="path">Тег — шлях атрибута в джерелі (1..400 символів, дослівно).</param>
+    /// <param name="fromUtc">Початок вікна (UTC, включно); <c>null</c> — 7 діб до кінця.</param>
+    /// <param name="toUtc">Кінець вікна (UTC, виключно); <c>null</c> — «зараз». Вікно ≤ 400 діб.</param>
+    /// <param name="cursor">Курсор наступної сторінки.</param>
+    /// <param name="limit">Розмір сторінки 1..500; <c>0</c> — 100.</param>
+    /// <param name="ct">Скасування.</param>
     [HttpGet("points")]
     [ProducesResponseType<PagedResult<RawPointView>>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -55,12 +55,12 @@ public sealed class PiRawDataController(RawDataHandler rawData, IConfiguration c
     /// Згорнутий ряд тега для графіка: ≤ <paramref name="buckets"/> кошиків (кількість, мін, макс, середнє)
     /// на все вікно — розмір відповіді не залежить від кількості точок.
     /// </summary>
-    /// <param name="id">Collection entity.</param>
-    /// <param name="path">Tag.</param>
-    /// <param name="fromUtc">Window start.</param>
-    /// <param name="toUtc">Window end (≤ 400 days from the start).</param>
-    /// <param name="buckets">Number of buckets 1..2000; <c>0</c> - 500.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <param name="id">Сутність збору.</param>
+    /// <param name="path">Тег.</param>
+    /// <param name="fromUtc">Початок вікна.</param>
+    /// <param name="toUtc">Кінець вікна (≤ 400 діб від початку).</param>
+    /// <param name="buckets">Кількість кошиків 1..2000; <c>0</c> — 500.</param>
+    /// <param name="ct">Скасування.</param>
     [HttpGet("series")]
     [ProducesResponseType<RawSeriesView>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -75,11 +75,11 @@ public sealed class PiRawDataController(RawDataHandler rawData, IConfiguration c
         CancellationToken ct)
         => Ok(await rawData.SeriesAsync(id, path, fromUtc, toUtc, buckets, ct).ConfigureAwait(false));
 
-    /// <summary>Collection coverage of the window: merged collected intervals, gaps, last run and last success.</summary>
-    /// <param name="id">Collection entity.</param>
-    /// <param name="fromUtc">Window start.</param>
-    /// <param name="toUtc">Window end (≤ 400 days from the start).</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <summary>Покриття вікна збором: злиті зібрані інтервали, прогалини, останній прогін і останній успіх.</summary>
+    /// <param name="id">Сутність збору.</param>
+    /// <param name="fromUtc">Початок вікна.</param>
+    /// <param name="toUtc">Кінець вікна (≤ 400 діб від початку).</param>
+    /// <param name="ct">Скасування.</param>
     [HttpGet("coverage")]
     [ProducesResponseType<RawCoverageView>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -95,11 +95,11 @@ public sealed class PiRawDataController(RawDataHandler rawData, IConfiguration c
     /// до першого байта. UTF-8 з BOM; час — UTC ISO 8601; текстові значення, що починаються з <c>= + - @</c>,
     /// нейтралізуються. Експорт пишеться подією безпеки <c>PiRawDataExported</c> (без значень).
     /// </remarks>
-    /// <param name="id">Collection entity.</param>
-    /// <param name="path">Tag.</param>
-    /// <param name="fromUtc">Window start.</param>
-    /// <param name="toUtc">Window end (≤ 400 days from the start).</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <param name="id">Сутність збору.</param>
+    /// <param name="path">Тег.</param>
+    /// <param name="fromUtc">Початок вікна.</param>
+    /// <param name="toUtc">Кінець вікна (≤ 400 діб від початку).</param>
+    /// <param name="ct">Скасування.</param>
     [HttpGet("export.csv")]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(FileResult))]
     [Produces("text/csv")]

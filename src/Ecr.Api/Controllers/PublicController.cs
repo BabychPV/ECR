@@ -10,18 +10,18 @@ namespace Ecr.Api.Controllers;
 
 /// <summary>Data returned WITHOUT authentication (<c>BE-07</c>).</summary>
 /// <remarks>
-/// ⛔ A separate controller with its own <c>/api/v1/public</c> prefix, not an action in
-/// <see cref="AuthController"/>. The reason is not stylistic: the anonymous surface must
-/// be ENUMERABLE. While anonymous actions are scattered across controllers next to
-/// protected ones, the only way to learn the full list is to reread all
-/// controllers and not make a mistake; with a prefix it is one search. The third anonymous
-/// route (after login and the string catalog) is exactly the moment when the cost
-/// of scattering becomes visible.
+/// ⛔ Окремий контролер із власним префіксом <c>/api/v1/public</c>, а не дія в
+/// <see cref="AuthController"/>. Причина не стильова: анонімна поверхня має
+/// бути ПЕРЕЛІЧУВАНОЮ. Доки анонімні дії розкидані по контролерах поруч із
+/// закритими, єдиний спосіб дізнатися повний список — перечитати всі
+/// контролери й не помилитися; з префіксом це один пошук. Третій анонімний
+/// маршрут (після входу й каталогу рядків) — саме той момент, коли ціна
+/// розкиданості стає видимою.
 ///
-/// ⚠ What exactly may be put here — see
-/// <see cref="GetPublicBootstrapHandler"/>. In short: a field is allowed only if
-/// it does NOT let one distinguish an existing login from a nonexistent one and does NOT name
-/// internal deployment details.
+/// ⚠ Що саме сюди можна класти — у
+/// <see cref="GetPublicBootstrapHandler"/>. Коротко: поле дозволене, лише якщо
+/// воно НЕ дозволяє відрізнити наявний логін від неіснуючого і НЕ називає
+/// внутрішніх деталей розгортання.
 /// </remarks>
 [ApiController]
 [Route("api/v1/public")]
@@ -29,8 +29,8 @@ public sealed class PublicController(
     GetPublicBootstrapHandler bootstrap,
     IAuthenticationSchemeProvider schemes) : ControllerBase
 {
-    /// <summary>Product version, languages and available sign-in methods.</summary>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Версія продукту, мови і доступні способи входу.</summary>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⚠ Дія не приймає ЖОДНОГО параметра — ні шляху, ні рядка запиту, ні тіла.
     /// Це і є доказ того, що відповідь не може залежати від імені користувача:

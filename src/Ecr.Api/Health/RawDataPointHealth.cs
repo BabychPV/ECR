@@ -15,7 +15,7 @@ namespace Ecr.Api.Health;
 /// </remarks>
 public static class RawDataPointHealth
 {
-    /// <summary>Configuration key of the threshold.</summary>
+    /// <summary>Ключ конфігурації порога.</summary>
     public const string ThresholdConfigKey = "Health:RawDataPointWarnRows";
 
     /// <summary>Default R2 review threshold.</summary>

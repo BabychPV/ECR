@@ -8,10 +8,10 @@ using Microsoft.AspNetCore.Mvc;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// ✎ D-603: bindings of a template monthly-column cell to a PI tag with its own window (<c>ext.CellSourceBinding</c>) —
-/// configuration. Value sync is a separate job; this controller only configures.
+/// ✎ D-603: прив'язки комірки місячної колонки шаблону до тега PI з власним вікном (<c>ext.CellSourceBinding</c>) —
+/// налаштування. Синк значень — окрема задача; цей контролер лише налаштовує.
 /// </summary>
-/// <remarks>⚠ Permissions are checked by the handler (architecture rule 7), not by an attribute.</remarks>
+/// <remarks>⚠ Права перевіряє обробник (архітектурне правило 7), а не атрибут.</remarks>
 [ApiController]
 [Route("api/v1")]
 [Authorize]
@@ -37,10 +37,10 @@ public sealed class CellSourceBindingsController(
     public async Task<IActionResult> Support(int tableDefId, CancellationToken ct)
         => Ok(await support.GetAsync(tableDefId, ct).ConfigureAwait(false));
 
-    /// <summary>Current bindings of a template table. Permission <c>Integration.View</c> or <c>Integration.Manage</c>.</summary>
-    /// <param name="tableDefId">Template table.</param>
-    /// <param name="ct">Cancellation.</param>
-    /// <remarks>Table missing or deleted — <c>404 ECR-INT-0405</c> (<c>table</c>).</remarks>
+    /// <summary>Чинні прив'язки таблиці шаблону. Право <c>Integration.View</c> або <c>Integration.Manage</c>.</summary>
+    /// <param name="tableDefId">Таблиця шаблону.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <remarks>Таблиці немає чи її видалено — <c>404 ECR-INT-0405</c> (<c>table</c>).</remarks>
     [HttpGet("tables/{tableDefId:int}/cell-bindings")]
     [ProducesResponseType<IReadOnlyList<CellBindingDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -52,8 +52,8 @@ public sealed class CellSourceBindingsController(
     /// Прив'язує кілька місячних колонок одного рядка до одного тега (N прив'язок однією транзакцією); <c>dryRun</c> —
     /// лише показує, що вийшло б, і межі вікна. Право <c>Integration.Manage</c> і грант <c>Manage</c> на проєкти таблиці.
     /// </summary>
-    /// <param name="request">Row, columns, entity and source field, aggregation, window, manual value permission.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <param name="request">Рядок, колонки, сутність і поле джерела, згортка, вікно, дозвіл ручного значення.</param>
+    /// <param name="ct">Скасування.</param>
     /// <remarks>
     /// <c>201</c> (пробний запуск — <c>200</c>); <c>409 ECR-INT-0409</c> (<c>bindingTargetIsFormula</c>,
     /// <c>bindingTargetHasLegacyMap</c>, <c>bindingRoutedTable</c>, <c>bindingCellTaken</c>); <c>422 ECR-INT-0422</c>
@@ -81,10 +81,10 @@ public sealed class CellSourceBindingsController(
     /// <summary>
     /// Змінює згортку, форму ряду, вікно й дозвіл ручного значення. Право <c>Integration.Manage</c> і грант <c>Manage</c>.
     /// </summary>
-    /// <param name="id">Binding.</param>
-    /// <param name="request">New settings; <c>rowVersion</c> — the version the client saw.</param>
-    /// <param name="ct">Cancellation.</param>
-    /// <remarks>Removed or missing — <c>404</c>; <c>rowVersion</c> mismatch — <c>409 cellBindingConcurrency</c>.</remarks>
+    /// <param name="id">Прив'язка.</param>
+    /// <param name="request">Нові налаштування; <c>rowVersion</c> — версія, яку бачив клієнт.</param>
+    /// <param name="ct">Скасування.</param>
+    /// <remarks>Знята чи відсутня — <c>404</c>; <c>rowVersion</c> не збігається — <c>409 cellBindingConcurrency</c>.</remarks>
     [HttpPut("cell-bindings/{id:int}")]
     [ProducesResponseType<CellBindingDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -98,8 +98,8 @@ public sealed class CellSourceBindingsController(
     /// Знімає прив'язку (<c>IsActive = 0</c>): значення PI й позначки ручного значення лишаються. Право
     /// <c>Integration.Manage</c> і грант <c>Manage</c>.
     /// </summary>
-    /// <param name="id">Binding.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <param name="id">Прив'язка.</param>
+    /// <param name="ct">Скасування.</param>
     [HttpDelete("cell-bindings/{id:int}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -117,8 +117,8 @@ public sealed class CellSourceBindingsController(
     /// не змінюються, значення людини лишаються ручними. <c>dryRun</c> — підсумок кожного мапінгу без запису. Право
     /// <c>Integration.Manage</c> і грант <c>Manage</c> на проєкти кожної таблиці (без гранта — відмова рядка).
     /// </summary>
-    /// <param name="request">Limits, selected mappings, dry run.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <param name="request">Межі, вибрані мапінги, пробний запуск.</param>
+    /// <param name="ct">Скасування.</param>
     /// <remarks>
     /// <c>200</c> і в пробному запуску, і після застосування (повтор — порожній перелік); <c>404</c> — меж немає;
     /// <c>409 legacyMapChanged</c> — мапінг змінили між пробним запуском і записом; <c>422 ECR-REQ-0422</c>
@@ -138,8 +138,8 @@ public sealed class CellSourceBindingsController(
     /// Межі вікна для 12 місяців року в поясі проєкту таблиці (місцевий час і UTC) — те саме правило, що в синку, щоб
     /// клієнт не дублював логіку. Право <c>Integration.View</c> або <c>Integration.Manage</c>.
     /// </summary>
-    /// <param name="request">Year, window, table (for the time zone; without it — the site's default time zone).</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <param name="request">Рік, вікно, таблиця (для поясу; без неї — пояс майданчика за замовчуванням).</param>
+    /// <param name="ct">Скасування.</param>
     [HttpPost("cell-bindings/window-preview")]
     [ProducesResponseType<CellWindowPreviewDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]

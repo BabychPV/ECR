@@ -15,8 +15,8 @@ public sealed class DocumentSourceTemplatesController(GetDocumentSourceTemplates
     /// Шаблони, документи яких цей документ читає напряму (<c>DOCVALUE</c> у формулах шаблону чи методологій, що в нього
     /// пишуть), за Id шаблону. Порожньо — документ джерел не читає. Право <c>Document.View</c>; невидимий документ — 404.
     /// </summary>
-    /// <param name="id">Document.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Документ.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpGet("{id:long}/source-templates")]
     [ProducesResponseType<IReadOnlyList<DocumentSourceTemplateDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

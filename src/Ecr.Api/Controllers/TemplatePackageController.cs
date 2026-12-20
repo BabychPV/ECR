@@ -6,10 +6,10 @@ using Microsoft.AspNetCore.RateLimiting;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>Template package <c>ecr-template-package</c>: export of a version with dependencies.</summary>
+/// <summary>Пакет шаблону <c>ecr-template-package</c>: експорт версії з залежностями.</summary>
 /// <remarks>
-/// ⚠ A separate controller, not one more action in <see cref="TemplateVersionsController"/>: that one already holds several dozen
-/// handlers, while the package is a separate function (export here, import — as the next step).
+/// ⚠ Окремий контролер, а не ще одна дія в <see cref="TemplateVersionsController"/>: той уже тримає кілька десятків
+/// обробників, а пакет — окрема функція (експорт тут, імпорт — наступним кроком).
 /// </remarks>
 [ApiController]
 [Route("api/v1/template-versions/{id:int}")]
@@ -20,8 +20,8 @@ public sealed class TemplatePackageController(ExportTemplatePackageHandler expor
     /// Вивантажує версію шаблону пакетом <c>ecr-template-package</c> v1 (JSON-файл, без Id бази). Право
     /// <c>Template.View</c>.
     /// </summary>
-    /// <param name="id">Template version.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Версія шаблону.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpGet("export")]
     [EnableRateLimiting(DocumentExportRateLimitPolicy.PolicyName)] // the same bucket as document export (PT-6)
     // ⚠ The response is a FILE (like `GET /documents/{id}/export/{exportId}`): there is deliberately no body schema in OpenAPI.

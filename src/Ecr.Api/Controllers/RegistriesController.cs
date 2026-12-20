@@ -53,8 +53,8 @@ public sealed class RegistriesController(
     /// ⛔ S18: неіснуючий Id і довідник під забороною дають ОДНУ <c>404 ECR-REG-0404</c> (у відповіді лише переданий Id);
     /// без права й без гранта - <c>403</c> однаково для існуючого й неіснуючого Id.
     /// </remarks>
-    /// <param name="id">Registry identifier (<c>lookupRegistryDefId</c> of the column or field).</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Ідентифікатор довідника (<c>lookupRegistryDefId</c> колонки чи поля).</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpGet("by-id/{id:int}")]
     [ProducesResponseType<RegistryTargetDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -83,8 +83,8 @@ public sealed class RegistriesController(
     /// Заводить довідник-контейнер, без жодного поля. Право
     /// <c>Registry.EditDefinition</c>.
     /// </summary>
-    /// <param name="dto">Code, name in the catalog languages and temporality.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="dto">Код, назва мовами каталогу і темпоральність.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⛔ Поля заводяться ОКРЕМОЮ дією — тим самим <c>PUT …/{code}/definition</c>,
     /// що вже редагує наявний довідник (`ФВ-8.12`). Довідник без жодного поля
@@ -108,9 +108,9 @@ public sealed class RegistriesController(
     /// <summary>
     /// Записи довідника на дату. Право <c>Registry.View</c>.
     /// </summary>
-    /// <param name="code">Registry code.</param>
-    /// <param name="asOf">Period date.</param>
-    /// <param name="parentEntryId">Selected parent entry for the cascade.</param>
+    /// <param name="code">Код довідника.</param>
+    /// <param name="asOf">Дата періоду.</param>
+    /// <param name="parentEntryId">Обраний батьківський запис для каскаду.</param>
     /// <param name="documentId">
     /// Документ, у шапку якого обирається запис: перелік звужується до записів, придатних у вікні проєкту документа
     /// (активні, чинні бодай один день вікна), а <paramref name="asOf"/> не потрібен. Невидимий документ - 404.
@@ -144,8 +144,8 @@ public sealed class RegistriesController(
     /// <summary>
     /// Повний опис довідника для конструктора. Право <c>Registry.View</c>.
     /// </summary>
-    /// <param name="code">Registry code.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="code">Код довідника.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⛔ Поля, зв'язки, правила і мапінг — ОДНІЄЮ відповіддю (<c>ФВ-8.12</c>).
     /// Вони описують один об'єкт і читаються разом; чотири запити давали б
@@ -163,9 +163,9 @@ public sealed class RegistriesController(
     /// <c>Registry.EditDefinition</c> і <c>Registry.Publish</c> (`BE-24`: без
     /// другого маршрут обходив би публікацію чернетки).
     /// </summary>
-    /// <param name="code">Registry code.</param>
-    /// <param name="dto">Full state of the definition after the edit.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="code">Код довідника.</param>
+    /// <param name="dto">Повний стан опису після правки.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⛔ Приймається ПОВНИЙ стан, а не набір правок. Опис довідника — це
     /// кілька десятків полів і одиниці правил; часткова правка вимагала б від
@@ -193,9 +193,9 @@ public sealed class RegistriesController(
         return Ok(new RegistryDefinitionVersionResponse(version));
     }
 
-    /// <summary>Registry definition draft, if any. Right <c>Registry.View</c> (`BE-24`).</summary>
-    /// <param name="code">Registry code.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Чернетка опису довідника, якщо є. Право <c>Registry.View</c> (`BE-24`).</summary>
+    /// <param name="code">Код довідника.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpGet("{code}/definition/draft")]
     [ProducesResponseType<RegistryDefinitionDraftStateResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -208,9 +208,9 @@ public sealed class RegistriesController(
     /// <c>definitionVersion</c> опису, з якого збудовано форму: без нього <c>422 ECR-REQ-0422</c>
     /// (<c>definitionVersionRequired</c>), інша версія — <c>409 ECR-REG-0409</c> (<c>definitionChanged</c>).
     /// </summary>
-    /// <param name="code">Registry code.</param>
-    /// <param name="request">Full state of fields and rules, reason, draft version.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="code">Код довідника.</param>
+    /// <param name="request">Повний стан полів і правил, причина, версія чернетки.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpPut("{code}/definition/draft")]
     [ProducesResponseType<RegistryDefinitionDraftDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -246,9 +246,9 @@ public sealed class RegistriesController(
     /// <summary>
     /// Публікує чернетку опису. Право <c>Registry.Publish</c> (`BE-24`).
     /// </summary>
-    /// <param name="code">Registry code.</param>
-    /// <param name="request">Version of the draft being published.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="code">Код довідника.</param>
+    /// <param name="request">Версія чернетки, яку публікують.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpPost("{code}/definition/publish")]
     [ProducesResponseType<RegistryDefinitionVersionResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -262,8 +262,8 @@ public sealed class RegistriesController(
     /// <summary>
     /// Історія змін опису довідника. Право <c>Registry.View</c>.
     /// </summary>
-    /// <param name="code">Registry code.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="code">Код довідника.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⚠ Історія ОПИСУ, а не записів: зміни записів живуть у журналі комірок і
     /// в самих вікнах чинності. Питання, на яке відповідає цей маршрут, —
@@ -279,8 +279,8 @@ public sealed class RegistriesController(
     /// <summary>
     /// Де використано довідник. Право <c>Registry.EditDefinition</c> (`BE-24`).
     /// </summary>
-    /// <param name="code">Registry code.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="code">Код довідника.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⛔ Посилання на сам ДОВІДНИК, а не на окремий його запис: колонки
     /// шаблонів типу <c>Lookup</c>, поля сусідніх довідників, речовини
@@ -301,9 +301,9 @@ public sealed class RegistriesController(
     /// Де використовується ОДИН запис довідника: документи, у комірках чи шапці яких він стоїть (ФВ-8.14).
     /// Право <c>Registry.EditDefinition</c>; документи — лише проєктів, де читач має <c>Document.View</c>.
     /// </summary>
-    /// <param name="code">Registry code.</param>
-    /// <param name="entryId">Entry of this registry.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="code">Код довідника.</param>
+    /// <param name="entryId">Запис цього довідника.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// Один рядок на документ (вид <c>document</c>), перші <c>20</c>; <c>total</c> — усі видимі документи.
     /// Чужий або неіснуючий запис — <c>404 ECR-REG-0404</c>, а не «нуль документів».
@@ -314,10 +314,10 @@ public sealed class RegistriesController(
     public async Task<ActionResult<UsageResponse>> EntryUsage(string code, long entryId, CancellationToken ct)
         => Ok(await getEntryUsage.HandleAsync(code, entryId, ct).ConfigureAwait(false));
 
-    /// <summary>Creates or updates an entry. Right <c>Registry.EditData</c>.</summary>
-    /// <param name="code">Registry code.</param>
-    /// <param name="dto">Entry description.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Створює або оновлює запис. Право <c>Registry.EditData</c>.</summary>
+    /// <param name="code">Код довідника.</param>
+    /// <param name="dto">Опис запису.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// <c>Registry.EditData</c> і <c>Registry.EditDefinition</c> — різні права:
     /// змінювати значення і змінювати склад полів довідника може не той самий
@@ -364,10 +364,10 @@ public sealed class RegistriesController(
     /// опису плюс <c>code</c>; валідація значень — та сама, що при ручному
     /// редагуванні запису (<see cref="UpsertRegistryEntryHandler"/>).
     /// </remarks>
-    /// <param name="code">Registry code.</param>
-    /// <param name="dryRun">Check only.</param>
-    /// <param name="file">CSV in UTF-8 encoding.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="code">Код довідника.</param>
+    /// <param name="dryRun">Лише перевірка.</param>
+    /// <param name="file">CSV у кодуванні UTF-8.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpPost("{code}/entries/import")]
     [ProducesResponseType<RegistryEntryImportReport>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -411,9 +411,9 @@ public sealed class RegistriesController(
     /// Один запис довідника цілком: назва всіма мовами й значення полів.
     /// Право <c>Registry.View</c>.
     /// </summary>
-    /// <param name="code">Registry code.</param>
-    /// <param name="id">Entry.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="code">Код довідника.</param>
+    /// <param name="id">Запис.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <param name="accessDocumentId">
     /// Документ, у якому показується назва запису: право <c>Registry.View</c> береться й з ролі на його проєкт - тоді без значень
     /// полів. Невидимий документ - 404.
@@ -432,10 +432,10 @@ public sealed class RegistriesController(
     /// <summary>
     /// Змінює вікно дії запису. Право <c>Registry.EditData</c>.
     /// </summary>
-    /// <param name="code">Registry code.</param>
-    /// <param name="id">Entry.</param>
-    /// <param name="request">New window.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="code">Код довідника.</param>
+    /// <param name="id">Запис.</param>
+    /// <param name="request">Нове вікно.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// Запис не видаляється, а закривається датою: у комірці зберігається
     /// <c>Id</c>, і видалення зробило б історичні документи нечитабельними.
@@ -459,9 +459,9 @@ public sealed class RegistriesController(
     /// <summary>
     /// Видаляє запис довідника. Право <c>Registry.EditData</c> (ФВ-8.6).
     /// </summary>
-    /// <param name="code">Registry code.</param>
-    /// <param name="id">Entry.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="code">Код довідника.</param>
+    /// <param name="id">Запис.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⛔ Запис, на який посилаються дані, не видаляється — <c>409 ECR-REG-0409</c>
     /// з кількістю посилань у <c>details.references</c>. Клієнт у відповідь
@@ -484,13 +484,13 @@ public sealed class RegistriesController(
     }
 
     /// <summary>
-    /// Switches the master source of a registry <b>set</b>. Right <c>Integration.Manage</c>.
+    /// Перемикає master-джерело <b>набору</b> довідників. Право <c>Integration.Manage</c>.
     /// </summary>
     /// <remarks>
-    /// ⛔ An operation on a SET, and there is deliberately no "registry group" entity
-    /// (<c>FR-13.10</c>): a group is the fact of one switch, not a property of a
-    /// registry. The set is composed by whoever switches: they are the only one who knows which
-    /// registries are linked <b>today</b>.
+    /// ⛔ Операція над НАБОРОМ, і сутності «група довідників» немає навмисно
+    /// (<c>ФВ-13.10</c>): група — це факт одного перемикання, а не властивість
+    /// довідника. Набір складає той, хто перемикає: він єдиний, хто знає, які
+    /// довідники пов'язані <b>сьогодні</b>.
     ///
     /// ⚠ Усе або нічого: невідомий код у переліку відхиляє операцію цілком, а
     /// перевірка «немає відкритого періоду» робиться один раз на весь набір.
@@ -516,9 +516,9 @@ public sealed class RegistriesController(
     }
 }
 
-/// <summary>Request to switch the master source of a registry set.</summary>
-/// <param name="RegistryCodes">Registry codes; an empty set is rejected.</param>
-/// <param name="SourceKind">New source for all listed.</param>
+/// <summary>Запит на перемикання master-джерела набору довідників.</summary>
+/// <param name="RegistryCodes">Коди довідників; порожній набір відхиляється.</param>
+/// <param name="SourceKind">Нове джерело для всіх перелічених.</param>
 /// <param name="Reason">
 /// Причина. Обов'язкова: через рік питання «навіщо перемикали цей набір
 /// разом» — єдине, на яке доведеться відповісти, і відповідь має бути в
@@ -529,9 +529,9 @@ public sealed record SwitchSourceKindRequest(
     Ecr.Domain.Enums.RegistrySourceKind SourceKind,
     string Reason);
 
-/// <summary>Request to change the validity window of a registry entry.</summary>
-/// <param name="From">Validity start; <c>null</c> means unbounded.</param>
-/// <param name="To">Validity end; <c>null</c> means unbounded.</param>
+/// <summary>Запит на зміну вікна дії запису довідника.</summary>
+/// <param name="From">Початок дії; <c>null</c> — без обмеження.</param>
+/// <param name="To">Кінець дії; <c>null</c> — без обмеження.</param>
 public sealed record SetValidityRequest(DateOnly? From, DateOnly? To);
 
 /// <summary>Нова версія опису довідника після збереження.</summary>

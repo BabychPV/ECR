@@ -15,21 +15,21 @@ namespace Ecr.Api.Health;
 /// is picked up — and a check that looks at configuration would show "protected"
 /// even when registration fell back to the unprotected mode.
 ///
-/// ⚠ The value is created by <c>AuthenticationSetup.AddEcrDataProtection</c> — the same
-/// place where the decision is made. There is no other source of this fact.
+/// ⚠ Значення створює <c>AuthenticationSetup.AddEcrDataProtection</c> — те
+/// саме місце, де ухвалюється рішення. Іншого джерела цього факту немає.
 /// </remarks>
 /// <param name="IsProtected">Whether the keys are encrypted with a certificate.</param>
 /// <param name="CertificateThumbprint">
 /// Certificate thumbprint when <paramref name="IsProtected"/> is true.
 /// </param>
 /// <param name="ReadableThumbprints">
-/// Thumbprints of the certificates with which the service can ACTUALLY decrypt the keys
-/// (current + found previous ones, D-267); <c>null</c> — only the current one.
+/// Відбитки сертифікатів, якими служба ФАКТИЧНО може розшифрувати ключі
+/// (поточний + знайдені попередні, D-267); <c>null</c> — лише поточний.
 /// </param>
 public sealed record DataProtectionKeyProtection(
     bool IsProtected, string? CertificateThumbprint, IReadOnlyCollection<string>? ReadableThumbprints = null)
 {
-    /// <summary>HTTP mode without a certificate: the keys in the table are open.</summary>
+    /// <summary>Режим HTTP без сертифіката: ключі в таблиці відкрито.</summary>
     public static DataProtectionKeyProtection Unprotected { get; } = new(IsProtected: false, null);
 
     /// <summary>The keys are encrypted with a certificate from <c>LocalMachine\My</c>.</summary>
@@ -37,7 +37,7 @@ public sealed record DataProtectionKeyProtection(
         => new(IsProtected: true, thumbprint, readable);
 
     /// <summary>
-    /// Thumbprints (SHA-1, uppercase) of the certificates with which the ring keys are encrypted:
+    /// Відбитки (SHA-1, великі літери) сертифікатів, якими зашифровані ключі кільця:
     /// <c>EncryptedData/KeyInfo/EncryptedKey/KeyInfo/X509Data/X509Certificate</c>.
     /// Only the public part of the certificate — there are no secrets in the result.
     /// </summary>

@@ -4,7 +4,7 @@ namespace Ecr.Api.Contracts;
 /// Тіла відповідей, спільні для кількох контролерів.
 /// </summary>
 /// <remarks>
-/// ⚠ The file is not in the <c>05-skeleton.md</c> §1 tree: it appeared from the audit
+/// ⚠ Файла немає в дереві <c>05-skeleton.md</c> §1: він з'явився з аудиту
 /// (<c>A7-44</c>).
 ///
 /// ⛔ Fourteen actions returned an <b>anonymous object</b>
@@ -32,12 +32,12 @@ public sealed record JobAcceptedResponse(string JobId);
 public sealed record SourceEventSyncBody(
     IReadOnlyList<Ecr.Application.Integration.SourceEvents.SourceEventRemovalConfirmation>? ConfirmRemovals = null);
 
-/// <summary>Created project.</summary>
-/// <param name="ProjectId">Identifier.</param>
+/// <summary>Створений проєкт.</summary>
+/// <param name="ProjectId">Ідентифікатор.</param>
 public sealed record ProjectIdResponse(int ProjectId);
 
-/// <summary>Created template.</summary>
-/// <param name="TemplateId">Identifier.</param>
+/// <summary>Створений шаблон.</summary>
+/// <param name="TemplateId">Ідентифікатор.</param>
 public sealed record TemplateIdResponse(int TemplateId);
 
 /// <summary>Створена версія шаблону.</summary>
@@ -56,19 +56,19 @@ public sealed record AffectedStepsResponse(int Steps);
 /// <param name="DocumentId">Ідентифікатор.</param>
 public sealed record DocumentIdResponse(long DocumentId);
 
-/// <summary>Created role.</summary>
-/// <param name="RoleId">Identifier.</param>
+/// <summary>Створена роль.</summary>
+/// <param name="RoleId">Ідентифікатор.</param>
 public sealed record RoleIdResponse(int RoleId);
 
 /// <summary>
 /// Створений користувач.
 /// </summary>
-/// <remarks>⛔ Neither the password nor its hash is here and must never be (FR-6.11).</remarks>
-/// <param name="UserId">Identifier.</param>
+/// <remarks>⛔ Ані пароля, ані його хеша тут немає і бути не може (ФВ-6.11).</remarks>
+/// <param name="UserId">Ідентифікатор.</param>
 public sealed record UserIdResponse(int UserId);
 
-/// <summary>Created dynamic table row.</summary>
-/// <param name="RowKey">Row key; formulas and the audit refer to it.</param>
+/// <summary>Створений рядок динамічної таблиці.</summary>
+/// <param name="RowKey">Ключ рядка; на нього посилаються формули й аудит.</param>
 /// <param name="RecalculationJobId">
 /// Задача формул нового рядка (колонки <c>SHEETNAME()</c>); <c>null</c> — задачі немає. Клієнт стежить за нею, як за
 /// <c>recalculationJobId</c> PATCH.
@@ -83,21 +83,21 @@ public sealed record DeleteRowResponse(string? RecalculationJobId);
 /// Розпочатий сеанс симуляції.
 /// </summary>
 /// <remarks>
-/// ⚠ Carries both the subject and the "read only" flag: the client must
-/// show the banner for the whole session (FR-6.16a), and an identifier
-/// alone is not enough for that.
+/// ⚠ Несе і суб'єкта, і прапорець «лише читання»: клієнт зобов'язаний
+/// показувати банер увесь сеанс (ФВ-6.16a), а для цього йому мало
+/// ідентифікатора.
 /// </remarks>
-/// <param name="SessionId">Session; it is also what ends it.</param>
-/// <param name="SimulatedForUserId">Whose permissions we are viewing with.</param>
-/// <param name="ReadOnly">Always <c>true</c>: any write under simulation is rejected.</param>
+/// <param name="SessionId">Сеанс; ним же він і завершується.</param>
+/// <param name="SimulatedForUserId">Чиїми правами дивимося.</param>
+/// <param name="ReadOnly">Завжди <c>true</c>: будь-який запис під симуляцією відхиляється.</param>
 public sealed record SimulationSessionResponse(long SessionId, int SimulatedForUserId, bool ReadOnly);
 
 /// <summary>
 /// Прийнятий у чергу перерахунок.
 /// </summary>
-/// <param name="JobId">Job.</param>
-/// <param name="DocumentId">Document.</param>
-/// <param name="PeriodKey">Period; a recalculation always addresses a document × period pair.</param>
+/// <param name="JobId">Задача.</param>
+/// <param name="DocumentId">Документ.</param>
+/// <param name="PeriodKey">Період; перерахунок завжди адресує пару документ × період.</param>
 /// <param name="Skipped">
 /// ✎ UAT-recalc-ux: ЗАТВЕРДЖЕНІ аркуші, які перерахунок пропускає (їхні дані й результати не змінюються,
 /// ФВ-9.17); подані перераховуються й позначаються. Порожньо — пропусків немає.
@@ -116,16 +116,16 @@ public sealed record RecalculationAcceptedResponse(
 /// <summary>
 /// Прийнятий у чергу перенос проєкту на нову версію шаблону (D-2 RC15B).
 /// </summary>
-/// <param name="JobId">Job: <c>GET /jobs/{jobId}</c> gives progress and the summary.</param>
-/// <param name="DocumentId">Document the transfer was opened from (its whole project is transferred).</param>
+/// <param name="JobId">Задача: <c>GET /jobs/{jobId}</c> дає прогрес і підсумок.</param>
+/// <param name="DocumentId">Документ, з якого відкрили перенос (переноситься весь його проєкт).</param>
 public sealed record MigrationAcceptedResponse(string JobId, long DocumentId);
 
 /// <summary>
 /// Прийнятий у чергу перерахунок УСЬОГО проєкту (Q-151).
 /// </summary>
-/// <param name="JobId">Job.</param>
-/// <param name="ProjectId">Project.</param>
-/// <param name="PeriodKey">Period; <c>null</c> — the full year, all project documents.</param>
+/// <param name="JobId">Задача.</param>
+/// <param name="ProjectId">Проєкт.</param>
+/// <param name="PeriodKey">Період; <c>null</c> — повний рік, усі документи проєкту.</param>
 /// <param name="Skipped">
 /// ✎ UAT-recalc-ux: ЗАТВЕРДЖЕНІ аркуші, які перерахунок пропускає (лише видимі читачеві); порожньо — пропусків
 /// немає.

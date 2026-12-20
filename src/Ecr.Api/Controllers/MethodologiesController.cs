@@ -57,8 +57,8 @@ public sealed class MethodologiesController(
     /// <summary>
     /// Заводить методологію-контейнер. Право <c>Calculation.EditFormula</c>.
     /// </summary>
-    /// <param name="request">Code, name, nature and group.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="request">Код, назва, природа й група.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⛔ Дії не існувало, і це був корінь, а не незручність: <c>POST
     /// …/{id}/versions</c> вимагає ідентифікатора методології, брати який не
@@ -87,9 +87,9 @@ public sealed class MethodologiesController(
         return Created($"/api/v1/methodologies/{created.Id}/versions", created);
     }
 
-    /// <summary>List of methodologies. Right <c>Calculation.View</c>.</summary>
-    /// <param name="ids">Methodologies of interest.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Перелік методологій. Право <c>Calculation.View</c>.</summary>
+    /// <param name="ids">Методології, які цікавлять.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// Три осі версійності не змішуються (ФВ-13.2): версія визначення, вікно
     /// дії і версія даних. Остання тут не з'являється взагалі — вона живе в
@@ -104,8 +104,8 @@ public sealed class MethodologiesController(
     /// <summary>
     /// Усі версії методології, включно з чернетками. Право <c>Calculation.View</c>.
     /// </summary>
-    /// <param name="id">Methodology.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Методологія.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⚠ Саме тут видно те, чого не показує <c>GET /methodologies</c>: версію,
     /// яку ще не опублікували. Доти кнопка «Опублікувати» стояла в переліку
@@ -121,9 +121,9 @@ public sealed class MethodologiesController(
     /// <summary>
     /// Створює версію-чернетку. Право <c>Calculation.EditFormula</c>.
     /// </summary>
-    /// <param name="id">Methodology.</param>
-    /// <param name="request">Version number and, if needed, the source version.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Методологія.</param>
+    /// <param name="request">Номер версії і, за потреби, версія-джерело.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⛔ **Єдиний спосіб змінити опубліковану версію** (ФВ-9.1): вона
     /// незмінна, бо на її числа посилаються вже подані форми. «Зміна» — це
@@ -144,10 +144,10 @@ public sealed class MethodologiesController(
             .ConfigureAwait(false));
     }
 
-    /// <summary>Version formulas. Right <c>Calculation.View</c>.</summary>
-    /// <param name="id">Methodology.</param>
-    /// <param name="vid">Version.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Формули версії. Право <c>Calculation.View</c>.</summary>
+    /// <param name="id">Методологія.</param>
+    /// <param name="vid">Версія.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpGet("{id:int}/versions/{vid:int}/formulas")]
     [ProducesResponseType<IReadOnlyList<MethodologyFormulaDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -159,10 +159,10 @@ public sealed class MethodologiesController(
         return Ok(await listFormulas.HandleAsync(vid, ct).ConfigureAwait(false));
     }
 
-    /// <summary>Row selection rules of a version. Right <c>Calculation.View</c>.</summary>
-    /// <param name="id">Methodology.</param>
-    /// <param name="vid">Version.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Правила відбору рядків версії. Право <c>Calculation.View</c>.</summary>
+    /// <param name="id">Методологія.</param>
+    /// <param name="vid">Версія.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⚠ Віддаються і ВИМКНЕНІ правила, на відміну від того, що бачить прогін:
     /// вимкнене правило, невидиме в редакторі, неможливо ні ввімкнути назад, ні
@@ -182,11 +182,11 @@ public sealed class MethodologiesController(
     /// <summary>
     /// Записує правило відбору рядків. Право <c>Calculation.EditRule</c>.
     /// </summary>
-    /// <param name="id">Methodology.</param>
-    /// <param name="vid">Draft version.</param>
-    /// <param name="code">Rule code.</param>
-    /// <param name="request">Predicate, priority, activity.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Методологія.</param>
+    /// <param name="vid">Версія-чернетка.</param>
+    /// <param name="code">Код правила.</param>
+    /// <param name="request">Предикат, пріоритет, активність.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⛔ Правило і прив'язка — РІЗНІ речі й обидві обов'язкові. Прив'язка
     /// (<c>PUT …/bindings/…</c>) каже, ЯКА таблиця і в яку колонку лягає число;
@@ -217,10 +217,10 @@ public sealed class MethodologiesController(
             .ConfigureAwait(false));
     }
 
-    /// <summary>Substance composition of a version. Right <c>Calculation.View</c>.</summary>
-    /// <param name="id">Methodology.</param>
-    /// <param name="vid">Version.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Склад речовин версії. Право <c>Calculation.View</c>.</summary>
+    /// <param name="id">Методологія.</param>
+    /// <param name="vid">Версія.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⚠ Порожній склад — законний стан (<c>200</c> з порожнім <c>items</c>); <c>404</c> — версії немає.
     /// </remarks>
@@ -237,10 +237,10 @@ public sealed class MethodologiesController(
     /// <summary>
     /// Замінює склад речовин версії-чернетки. Право <c>Calculation.EditFormula</c>.
     /// </summary>
-    /// <param name="id">Methodology.</param>
-    /// <param name="vid">Draft version.</param>
-    /// <param name="request">Substance reference book entries in list order.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Методологія.</param>
+    /// <param name="vid">Версія-чернетка.</param>
+    /// <param name="request">Записи довідника речовин у порядку переліку.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⛔ Це набір, а не дельта: те, чого немає в запиті, зі складу прибирається (ідемпотентно). Речовини
     /// потрібні формі B (ключ константи <c>{ключ}_{код речовини}</c>) — без складу ітерація по речовинах
@@ -264,9 +264,9 @@ public sealed class MethodologiesController(
     /// <summary>
     /// Обов'язкові вхідні колонки версії. Право <c>Calculation.View</c>.
     /// </summary>
-    /// <param name="id">Methodology.</param>
-    /// <param name="vid">Version.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Методологія.</param>
+    /// <param name="vid">Версія.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpGet("{id:int}/versions/{vid:int}/required-inputs")]
     [ProducesResponseType<IReadOnlyList<MethodologyRequiredInputDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -283,9 +283,9 @@ public sealed class MethodologiesController(
     /// він заведений у <c>required-inputs</c>. Лише читання; право <c>Calculation.View</c>. <c>status</c> ≠ <c>available</c> —
     /// автоматичного переліку немає (діє лише перелік методолога).
     /// </summary>
-    /// <param name="id">Methodology.</param>
-    /// <param name="vid">Version.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Методологія.</param>
+    /// <param name="vid">Версія.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpGet("{id:int}/versions/{vid:int}/derived-inputs")]
     [ProducesResponseType<DerivedRequiredInputsDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -301,11 +301,11 @@ public sealed class MethodologiesController(
     /// <c>Calculation.ManageRequiredInputs</c> (директива «обов'язкові вхідні
     /// колонки методології»).
     /// </summary>
-    /// <param name="id">Methodology.</param>
-    /// <param name="vid">Draft version.</param>
-    /// <param name="columnDefId">Document column required as an input.</param>
-    /// <param name="request">Criticality and hint.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Методологія.</param>
+    /// <param name="vid">Версія-чернетка.</param>
+    /// <param name="columnDefId">Колонка документа, обов'язкова як вхід.</param>
+    /// <param name="request">Критичність і підказка.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⛔ Окреме право від <c>Calculation.EditRule</c>/<c>EditFormula</c>
     /// навмисно: gate перед збереженням клітинки (<c>PatchCellsHandler</c>)
@@ -332,10 +332,10 @@ public sealed class MethodologiesController(
     /// Прибирає обов'язкову вхідну колонку чернетки (✎ P-1124-1). Право <c>Calculation.ManageRequiredInputs</c> —
     /// те саме, що й запис.
     /// </summary>
-    /// <param name="id">Methodology.</param>
-    /// <param name="vid">Draft version.</param>
-    /// <param name="columnDefId">Requirement column.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Методологія.</param>
+    /// <param name="vid">Версія-чернетка.</param>
+    /// <param name="columnDefId">Колонка вимоги.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpDelete("{id:int}/versions/{vid:int}/required-inputs/{columnDefId:int}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -347,10 +347,10 @@ public sealed class MethodologiesController(
 
         return NoContent();
     }
-    /// <summary>Golden set of a version. Right <c>Calculation.View</c>.</summary>
-    /// <param name="id">Methodology.</param>
-    /// <param name="vid">Version.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Золотий набір версії. Право <c>Calculation.View</c>.</summary>
+    /// <param name="id">Методологія.</param>
+    /// <param name="vid">Версія.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpGet("{id:int}/versions/{vid:int}/tests")]
     [ProducesResponseType<IReadOnlyList<MethodologyTestCaseDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -365,11 +365,11 @@ public sealed class MethodologiesController(
     /// <summary>
     /// Записує тест золотого набору. Право <c>Calculation.EditFormula</c>.
     /// </summary>
-    /// <param name="id">Methodology.</param>
-    /// <param name="vid">Draft version.</param>
-    /// <param name="code">Test code.</param>
-    /// <param name="request">Input, expected outputs, tolerance.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Методологія.</param>
+    /// <param name="vid">Версія-чернетка.</param>
+    /// <param name="code">Код тесту.</param>
+    /// <param name="request">Вхід, очікувані виходи, допуск.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⛔ Не «тести заради тестів», а умова публікації (ФВ-9.12): порожній набір
     /// НЕ зелений, і версія без нього не публікується взагалі. Доки набір не було
@@ -396,10 +396,10 @@ public sealed class MethodologiesController(
     /// <summary>
     /// Задає режими обчислення версії-чернетки. Право <c>Calculation.EditFormula</c>.
     /// </summary>
-    /// <param name="id">Methodology.</param>
-    /// <param name="vid">Draft version.</param>
-    /// <param name="request">Arithmetic, calendar convention, journal volume.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Методологія.</param>
+    /// <param name="vid">Версія-чернетка.</param>
+    /// <param name="request">Арифметика, календарна конвенція, обсяг журналу.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⛔ Доти <c>SetModes</c> кликав лише <c>CloneAsDraft</c>, який ПЕРЕНОСИТЬ
     /// режими джерела: конструктор ставить <c>Legacy</c>/<c>Actual</c>, клон
@@ -430,9 +430,9 @@ public sealed class MethodologiesController(
     /// Ставить або знімає фільтр активності рядків методології («лише Running» для Land, D-425).
     /// Право <c>Calculation.Publish</c>.
     /// </summary>
-    /// <param name="id">Methodology.</param>
-    /// <param name="request">Filter <c>REFERENCE_CODE:ENTRY_CODE</c> or <c>null</c>.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Методологія.</param>
+    /// <param name="request">Фільтр <c>КОД_ДОВІДНИКА:КОД_ЗАПИСУ</c> або <c>null</c>.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⛔ Змінює числа опублікованих версій без нової версії (фільтр живе на контейнері й не входить у
     /// <c>ContentHash</c>), тому право — <c>Calculation.Publish</c>. Перерахунок не запускається.
@@ -452,9 +452,9 @@ public sealed class MethodologiesController(
     /// <summary>
     /// Перейменовує методологію: одна назва для кожної мови (ms-rename). Право <c>Calculation.EditFormula</c>.
     /// </summary>
-    /// <param name="id">Methodology.</param>
-    /// <param name="request">New name; empty or <c>null</c> - the code becomes the name; up to 200 characters after trimming.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Методологія.</param>
+    /// <param name="request">Нова назва; порожня чи <c>null</c> — назвою стає код; до 200 символів після обрізки.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⚠ Код не змінюється, нова версія не заводиться, перерахунок не запускається. Зміна — у журнал структурних змін.
     /// </remarks>
@@ -473,8 +473,8 @@ public sealed class MethodologiesController(
     /// <summary>
     /// Прапор «трасувати проміжні кроки» методології (D-565). Право <c>Calculation.View</c>.
     /// </summary>
-    /// <param name="id">Methodology.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Методологія.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⚠ Саме за ним екран пояснення числа відрізняє «кроків не записано, бо трасування вимкнено» від «кроків немає».
     /// </remarks>
@@ -487,9 +487,9 @@ public sealed class MethodologiesController(
     /// <summary>
     /// Вмикає чи вимикає запис проміжних кроків трейсу методології (D-565, PERF-03). Право <c>Calculation.EditFormula</c>.
     /// </summary>
-    /// <param name="id">Methodology.</param>
-    /// <param name="request">New flag value.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Методологія.</param>
+    /// <param name="request">Нове значення прапора.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⛔ Прапор живе на контейнері й чисел не змінює (результати й входи пишуться однаково), тому без нової версії й
     /// публікації. Перерахунок не запускається: кроки з'являться в наступному прогоні. Зміна — у журнал структурних змін.
@@ -505,9 +505,9 @@ public sealed class MethodologiesController(
         return Ok(await setTraceSteps.HandleAsync(id, request.Enabled, ct).ConfigureAwait(false));
     }
 
-    /// <summary>Methodology bindings to columns. Right <c>Calculation.View</c>.</summary>
-    /// <param name="id">Methodology.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Прив'язки методології до колонок. Право <c>Calculation.View</c>.</summary>
+    /// <param name="id">Методологія.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⚠ Прив'язка живе на МЕТОДОЛОГІЇ, а не на версії: вона переживає всі її
     /// версії одразу і клонуванням не копіюється. Тому маршрут без <c>vid</c>.
@@ -522,18 +522,18 @@ public sealed class MethodologiesController(
     /// <summary>
     /// Прив'язує вихід методології до колонки документа. Право <c>Calculation.EditRule</c>.
     /// </summary>
-    /// <param name="id">Source methodology.</param>
-    /// <param name="columnDefId">Receiving column.</param>
-    /// <param name="outputCode">Which methodology output goes into the column.</param>
-    /// <param name="request">Row-narrowing predicate and activity.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Методологія-джерело.</param>
+    /// <param name="columnDefId">Колонка-приймач.</param>
+    /// <param name="outputCode">Який вихід методології лягає в колонку.</param>
+    /// <param name="request">Предикат звуження рядків і активність.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
-    /// ⛔ <b>The main blocker of calculation.</b> <c>cfg.CalculationBinding</c> was not
-    /// created by ANYTHING - neither a handler nor a test - and the consequence was completely
-    /// silent: <c>RecalculationJob</c> returned an empty list of bindings,
-    /// the orchestrator immediately returned an empty profile, the job finished
-    /// <c>Succeeded</c> and calculated nothing. An empty set of bindings is not
-    /// an error, so neither the job state nor the journal said anything about it.
+    /// ⛔ <b>Головний блокер розрахунку.</b> <c>cfg.CalculationBinding</c> не
+    /// створювало НІЩО — ні обробник, ні тест, — і наслідок був повністю
+    /// мовчазний: <c>RecalculationJob</c> віддавав порожній перелік прив'язок,
+    /// оркестратор одразу повертав порожній профіль, задача завершувалася
+    /// <c>Succeeded</c> і не рахувала нічого. Порожній набір прив'язок помилкою
+    /// не є, тож ані стан задачі, ані журнал про це не казали.
     ///
     /// ⛔ Адреса — трійка <c>(колонка, методологія, код виходу)</c>
     /// (<c>UQ_CalculationBinding</c>), тому дія одна: <c>PUT</c> створює і
@@ -560,16 +560,16 @@ public sealed class MethodologiesController(
     /// <summary>
     /// Публікує версію методології. Право <c>Calculation.Publish</c>.
     /// </summary>
-    /// <param name="id">Methodology.</param>
-    /// <param name="vid">Version.</param>
-    /// <param name="request">Reason for the change and effective date.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Методологія.</param>
+    /// <param name="vid">Версія.</param>
+    /// <param name="request">Причина зміни і дата набуття чинності.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
-    /// ⚠ <b>The most dangerous operation in the system</b> (FR-9.6): it silently changes
-    /// the numbers in forms already submitted. Therefore mandatory are: a reason for the change (FR-14.7)
-    /// and a green test (FR-9.12, otherwise <c>ECR-CALC-0422</c>). Who publishes
-    /// is decided only by the right <c>Calculation.Publish</c>: the version author publishes it
-    /// themselves (<c>D-440</c>, four-eyes cancelled).
+    /// ⚠ <b>Найнебезпечніша операція в системі</b> (ФВ-9.6): вона тихо змінює
+    /// числа у вже поданих формах. Тому обов'язкові: причина зміни (ФВ-14.7)
+    /// і зелений тест (ФВ-9.12, інакше <c>ECR-CALC-0422</c>). Хто публікує,
+    /// вирішує лише право <c>Calculation.Publish</c>: автор версії публікує її
+    /// сам (<c>D-440</c>, чотири очі скасовано).
     /// </remarks>
     [HttpPost("{id:int}/versions/{vid:int}/publish")]
     [ProducesResponseType<MethodologyPublicationDiff>(StatusCodes.Status200OK)]
@@ -592,11 +592,11 @@ public sealed class MethodologiesController(
     }
 
     /// <summary>
-    /// Run of a methodology <b>without writing</b>. Right <c>Calculation.View</c>.
+    /// Прогін методології <b>без запису</b>. Право <c>Calculation.View</c>.
     /// </summary>
-    /// <param name="id">Methodology.</param>
-    /// <param name="request">Version and period.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Методологія.</param>
+    /// <param name="request">Версія і період.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// Показує, що вийде, якщо опублікувати (ФВ-13.5). Нічого не зберігає:
     /// саме тому доступний із правом на перегляд, а не на публікацію.
@@ -659,7 +659,7 @@ public sealed record CreateMethodologyVersionRequest(
 /// прив'язки не мають у принципі, а <c>Library</c> не рахує ні для кого — і саме
 /// на цьому тримається перевірка публікації, яка доти була недосяжна.
 /// </param>
-/// <param name="Group">Group in the list; <c>null</c> - outside groups.</param>
+/// <param name="Group">Група в переліку; <c>null</c> — поза групами.</param>
 public sealed record CreateMethodologyRequest(
     string Code,
     Dictionary<string, string> NameL10n,
@@ -672,8 +672,8 @@ public sealed record CreateMethodologyRequest(
 /// таблиця. ⚠ Не вираз: діалект методологій посилань на комірки не має
 /// (<c>Q-026</c>).
 /// </param>
-/// <param name="Priority">Lower value - higher priority; the first match wins (FR-13.4).</param>
-/// <param name="IsActive">A disabled rule takes part neither in matching nor in the coverage matrix.</param>
+/// <param name="Priority">Менше значення — вищий пріоритет; перший збіг виграє (ФВ-13.4).</param>
+/// <param name="IsActive">Вимкнене правило не бере участі ні в зіставленні, ні в матриці покриття.</param>
 public sealed record SaveMethodologyRuleRequest(string MatchJson, int Priority, bool IsActive);
 
 /// <summary>Запит на заміну складу речовин версії-чернетки.</summary>
@@ -682,8 +682,8 @@ public sealed record SaveMethodologyRuleRequest(string MatchJson, int Priority, 
 /// </param>
 public sealed record SaveMethodologySubstancesRequest(IReadOnlyList<long>? SubstanceEntryIds);
 
-/// <summary>Request to write a required input column.</summary>
-/// <param name="Severity">Whether it blocks or only warns on save.</param>
+/// <summary>Запит на запис обов'язкової вхідної колонки.</summary>
+/// <param name="Severity">Блокує чи лише попереджає збереження.</param>
 /// <param name="HintL10n">
 /// Текст поверх типового шаблону «Колонка «X» обов'язкова для методології «Y»»;
 /// <c>null</c> — типового шаблону достатньо (ASK директиви «обов'язкові вхідні
@@ -692,9 +692,9 @@ public sealed record SaveMethodologySubstancesRequest(IReadOnlyList<long>? Subst
 public sealed record SaveMethodologyRequiredInputRequest(
     RequiredInputSeverity Severity, Dictionary<string, string>? HintL10n);
 
-/// <summary>Request to write a golden-set test.</summary>
-/// <param name="InputJson">Run input in the form of <c>CalculationInput</c>.</param>
-/// <param name="ExpectedJson">Expected outputs: <c>{"tons":12.5}</c>.</param>
+/// <summary>Запит на запис тесту золотого набору.</summary>
+/// <param name="InputJson">Вхід прогону у формі <c>CalculationInput</c>.</param>
+/// <param name="ExpectedJson">Очікувані виходи: <c>{"tons":12.5}</c>.</param>
 /// <param name="Tolerance">
 /// Допуск порівняння; нуль — точна рівність. ⚠ Потрібен саме тому, що числа
 /// рахуються з округленням: очікувати побітової рівності означало б червоний
@@ -708,8 +708,8 @@ public sealed record SaveMethodologyTestCaseRequest(
 /// Арифметика: <c>Legacy</c> відтворює числа чинної системи, <c>Strict</c>
 /// віддає <c>null</c> там, де та мовчки давала нуль (ФВ-9.9, ФВ-9.14).
 /// </param>
-/// <param name="CalendarMode">Source of period duration (FR-16.11).</param>
-/// <param name="TraceLevel">Calculation journal volume (FR-9.13).</param>
+/// <param name="CalendarMode">Джерело тривалості періоду (ФВ-16.11).</param>
+/// <param name="TraceLevel">Обсяг журналу обчислення (ФВ-9.13).</param>
 public sealed record SetMethodologyModesRequest(
     NumericMode NumericMode, CalendarMode CalendarMode, TraceLevel TraceLevel);
 
@@ -736,7 +736,7 @@ public sealed record SetTraceStepsRequest(bool Enabled);
 /// </param>
 public sealed record SaveCalculationBindingRequest(string MatchJson, bool IsActive);
 
-/// <summary>Simulation request.</summary>
-/// <param name="MethodologyVersionId">The version being run.</param>
-/// <param name="PeriodKey">The period whose data is used for the run.</param>
+/// <summary>Запит на симуляцію.</summary>
+/// <param name="MethodologyVersionId">Версія, яку проганяємо.</param>
+/// <param name="PeriodKey">Період, на даних якого проганяємо.</param>
 public sealed record SimulateMethodologyRequest(int MethodologyVersionId, int PeriodKey);

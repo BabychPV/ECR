@@ -14,8 +14,8 @@ namespace Ecr.Api.Controllers;
 [Authorize]
 public sealed class ProjectWindowSettingsController(ProjectWindowSettingsHandlers handlers) : ControllerBase
 {
-    /// <summary>Current values and limits.</summary>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Поточні значення й межі.</summary>
+    /// <param name="ct">Токен скасування.</param>
     [HttpGet]
     [ProducesResponseType<ProjectWindowSettingsView>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Get(CancellationToken ct)
@@ -25,8 +25,8 @@ public sealed class ProjectWindowSettingsController(ProjectWindowSettingsHandler
     /// Попередній перегляд: проєкти «як у системі», вікна яких зсунуться (рік не завершився), ті, чинне число яких стане
     /// власним (рік завершився), і шаблони, що блокують зміну (ширші за нове вікно свого проєкту).
     /// </summary>
-    /// <param name="request">New values.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="request">Нові значення.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpPost("preview")]
     [ProducesResponseType<ProjectWindowSettingsPreview>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
@@ -37,8 +37,8 @@ public sealed class ProjectWindowSettingsController(ProjectWindowSettingsHandler
     /// Зберігає з причиною; проєкти «як у системі» із завершеним роком отримують чинне число як власне. Шаблон, ширший
     /// за нове вікно свого проєкту, — 409 з переліком. Станів періодів не веде — це робить задача станів.
     /// </summary>
-    /// <param name="request">New values and reason.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="request">Нові значення й причина.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpPut]
     [ProducesResponseType<ProjectWindowSettingsPreview>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]

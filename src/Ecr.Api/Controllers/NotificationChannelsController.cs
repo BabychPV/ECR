@@ -93,17 +93,17 @@ public sealed class NotificationChannelsController(
         => Ok(await test.HandleAsync(id, ct).ConfigureAwait(false));
 }
 
-/// <summary>Body for creating a channel.</summary>
-/// <param name="Kind">Transport; does not change after creation.</param>
-/// <param name="Name">Name, unique among channels.</param>
-/// <param name="Settings">Non-secret parameters; transport fields - <c>422</c>.</param>
+/// <summary>Тіло створення каналу.</summary>
+/// <param name="Kind">Транспорт; після створення не змінюється.</param>
+/// <param name="Name">Назва, унікальна серед каналів.</param>
+/// <param name="Settings">Несекретні параметри; поля транспорту — <c>422</c>.</param>
 public sealed record CreateNotificationChannelRequest(
     NotificationChannelKind Kind, string Name, NotificationChannelSettingsInput? Settings = null);
 
-/// <summary>Body for changing a channel.</summary>
-/// <param name="Name">Name.</param>
-/// <param name="IsEnabled">Whether enabled.</param>
-/// <param name="Settings">Non-secret parameters; transport fields - <c>422</c>.</param>
+/// <summary>Тіло зміни каналу.</summary>
+/// <param name="Name">Назва.</param>
+/// <param name="IsEnabled">Чи ввімкнений.</param>
+/// <param name="Settings">Несекретні параметри; поля транспорту — <c>422</c>.</param>
 public sealed record UpdateNotificationChannelRequest(
     string Name, bool IsEnabled, NotificationChannelSettingsInput? Settings = null);
 

@@ -62,17 +62,17 @@ public sealed class SecurityStampMiddleware(RequestDelegate next)
     }
 
     /// <summary>
-    /// The action could have rotated the executor's own stamp (grants of their own role,
-    /// assigning roles to themselves): then we issue them a new cookie with the new stamp
-    /// in the same response, rather than a 401 on the next request. Permissions are not
-    /// stored in the cookie — the profile is built from the new stamp, so narrowed permissions take effect at once.
+    /// Дія могла прокрутити штамп самого виконавця (гранти власної ролі,
+    /// призначення ролей собі): тоді видаємо йому нову cookie з новим штампом
+    /// у тій самій відповіді, а не 401 на наступному запиті. Права в cookie не
+    /// лежать — профіль будується за новим штампом, тож звужені права діють одразу.
     /// </summary>
     /// <remarks>
-    /// ⛔ L1-01: ONLY the stamp written by this very request is reissued
-    /// (<see cref="Ecr.Infrastructure.Security.SelfStampRotation"/>), and only while
-    /// it is the one in the DB. Someone else's rotation (lock, password reset, "sign out
-    /// everywhere" from another device) is a revocation, and reissuing the cookie for it
-    /// would hand the revoked session a fresh 12 hours.
+    /// ⛔ L1-01: перевидається ЛИШЕ штамп, який записав сам цей запит
+    /// (<see cref="Ecr.Infrastructure.Security.SelfStampRotation"/>), і лише поки
+    /// в БД стоїть саме він. Чужа ротація (блокування, скидання пароля, «вийти з
+    /// усіх» з іншого пристрою) — це відкликання, і перевидати на неї cookie
+    /// означало б подарувати відкликаній сесії нові 12 годин.
     /// </remarks>
     private static async Task ReissueIfStampRotatedAsync(
         HttpContext context,

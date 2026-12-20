@@ -11,27 +11,27 @@ using Microsoft.Extensions.Caching.Memory;
 namespace Ecr.Api.Auth;
 
 /// <summary>
-/// Sign-out after inactivity, held by the SERVER (<c>D-471</c>).
+/// Вихід після бездіяльності, який тримає СЕРВЕР (<c>D-471</c>).
 /// </summary>
 /// <remarks>
-/// ⛔ Why the client alone is not enough. The cookie's sliding lifetime (<c>Auth:SlidingHours</c>, 8 h) is extended by ANY
-/// request, and an open tab polls the server continuously (task summary, "My tasks", recalculation progress,
-/// notifications). So a forgotten tab or a stolen cookie that is merely "kept alive" by polling lived to the absolute
-/// limit of 12 h (S21). Now the cookie carries the moment of the last HUMAN action (<see cref="LastActivityClaim"/>), and
-/// every authenticated request checks it against the current limit (<see cref="IIdleTimeoutPolicy"/>).
+/// ⛔ Чому не досить клієнта. Ковзний строк cookie (<c>Auth:SlidingHours</c>, 8 год) продовжується БУДЬ-ЯКИМ
+/// запитом, а відкрита вкладка опитує сервер безперервно (зведення задач, «My tasks», прогрес перерахунку,
+/// сповіщення). Тож забута вкладка чи викрадена cookie, яку лише «підтримують» опитуванням, жила до абсолютної
+/// межі 12 год (S21). Тепер у cookie лежить момент останньої дії ЛЮДИНИ (<see cref="LastActivityClaim"/>), і
+/// кожен автентифікований запит звіряє його з чинною межею (<see cref="IIdleTimeoutPolicy"/>).
 ///
-/// ⚠ What counts as a human action: only state-changing requests (POST/PUT/PATCH/DELETE) without the
-/// <see cref="BackgroundHeader"/> header. GET/HEAD — NEVER, no matter who sends them: polling in the client is a GET, and
-/// a tab that only polls does not extend the session even when some hook forgot to mark itself as background.
-/// Clicks and keys that do not go to the server are reported explicitly by the client — <c>POST /api/v1/session/activity</c>.
+/// ⚠ Що вважається дією людини: лише запити, що змінюють стан (POST/PUT/PATCH/DELETE), без заголовка
+/// <see cref="BackgroundHeader"/>. GET/HEAD — НІКОЛИ, хоч би хто їх слав: опитування в клієнті — це GET, і
+/// вкладка, що лише опитує, не продовжує сеанс навіть тоді, коли якийсь хук забув позначити себе фоновим.
+/// Клацання й клавіші, що не йдуть на сервер, клієнт повідомляє явно — <c>POST /api/v1/session/activity</c>.
 ///
-/// ⚠ State lives in the cookie itself, not in a sessions table: there is no server-side session list (S21), no migration is needed, and
-/// two nodes behind a balancer (D-32) see the same moment. The cookie is reissued only on human actions and
-/// no more often than <see cref="RenewAfter"/> (except an explicit activity signal) — not on every request.
+/// ⚠ Стан — у самій cookie, а не в таблиці сесій: серверного переліку сесій немає (S21), міграції не треба, і
+/// два вузли за балансувальником (D-32) бачать той самий момент. Cookie перевидається лише на дії людини і
+/// не частіше за <see cref="RenewAfter"/> (окрім явного сигналу активності) — не на кожен запит.
 /// </remarks>
 public static partial class IdleSession
 {
-    /// <summary>Claim with the moment of the last human action (Unix seconds, UTC).</summary>
+    /// <summary>Claim із моментом останньої дії людини (Unix-секунди, UTC).</summary>
     public const string LastActivityClaim = "ecr:act";
 
     /// <summary>Header the client uses to mark a background state-changing request (not a human action).</summary>
@@ -40,7 +40,7 @@ public static partial class IdleSession
     /// <summary>Path of the explicit activity signal.</summary>
     public const string ActivityPath = "/api/v1/session/activity";
 
-    /// <summary>Denial key "session ended due to inactivity".</summary>
+    /// <summary>Ключ відмови «сеанс завершено через бездіяльність».</summary>
     public const string IdleTimeoutMessageKey = "err.ECR-AUTH-0401.idleTimeout";
 
     /// <summary>Security log event type "sign-out".</summary>
@@ -49,11 +49,11 @@ public static partial class IdleSession
     /// <summary>How often to reissue the cookie on ordinary human actions.</summary>
     public static readonly TimeSpan RenewAfter = TimeSpan.FromSeconds(60);
 
-    /// <summary>Request marker: the session was just rejected due to inactivity (the value is the limit in minutes).</summary>
+    /// <summary>Позначка запиту: сеанс щойно відкинуто через бездіяльність (значення — межа в хвилинах).</summary>
     internal const string ExpiredItem = "ecr:idleExpiredMinutes";
 
-    /// <summary>Whether the request is a human action (and not polling or a background action).</summary>
-    /// <param name="request">Request.</param>
+    /// <summary>Чи запит — дія людини (а не опитування чи фонова дія).</summary>
+    /// <param name="request">Запит.</param>
     public static bool IsUserActivity(HttpRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -77,7 +77,7 @@ public static partial class IdleSession
     }
 
     /// <summary>
-    /// Checks inactivity; <c>false</c> — the session was rejected (cookie erased, sign-out written to the log).
+    /// Звіряє бездіяльність; <c>false</c> — сеанс відкинуто (cookie стерто, вихід записано в журнал).
     /// </summary>
     /// <param name="context">Cookie validation context.</param>
     /// <param name="now">Current moment.</param>
@@ -126,10 +126,10 @@ public static partial class IdleSession
     }
 
     /// <summary>
-    /// Denial on a protected route after a session rejected due to inactivity: <c>401 ECR-AUTH-0401</c>
-    /// with the key <see cref="IdleTimeoutMessageKey"/> and the limit, instead of an empty 401 "not signed in".
+    /// Відмова на захищеному маршруті після відкинутого через бездіяльність сеансу: <c>401 ECR-AUTH-0401</c>
+    /// з ключем <see cref="IdleTimeoutMessageKey"/> і межею, замість порожнього 401 «не входив».
     /// </summary>
-    /// <param name="http">Request.</param>
+    /// <param name="http">Запит.</param>
     internal static void ThrowIfExpired(HttpContext http)
     {
         if (http.Items.TryGetValue(ExpiredItem, out var raw) && raw is int minutes)
@@ -145,15 +145,15 @@ public static partial class IdleSession
         }
     }
 
-    /// <summary>Writes the inactivity sign-out to the security log — once per session.</summary>
-    /// <param name="http">Request.</param>
-    /// <param name="principal">Principal of the session being ended.</param>
-    /// <param name="minutes">Current limit.</param>
-    /// <param name="by">Who noticed: <c>server</c> (a request after the limit) or <c>client</c> (the tab timer).</param>
+    /// <summary>Записує вихід через бездіяльність у журнал безпеки — один раз на сеанс.</summary>
+    /// <param name="http">Запит.</param>
+    /// <param name="principal">Принципал сеансу, що завершується.</param>
+    /// <param name="minutes">Чинна межа.</param>
+    /// <param name="by">Хто помітив: <c>server</c> (запит після межі) чи <c>client</c> (таймер вкладки).</param>
     /// <remarks>
-    /// ⚠ One session — one entry: after the limit several polls with the same cookie may be in flight, and all
-    /// browser tabs reach the limit together. The key is the user and the sign-in moment (session identity).
-    /// On two nodes (D-32) the entry may be doubled — acceptable: the log tells the truth, just twice.
+    /// ⚠ Один сеанс — один запис: після межі в польоті бувають кілька опитувань із тією самою cookie, а всі
+    /// вкладки браузера доходять до межі разом. Ключ — користувач і момент входу (ідентичність сеансу).
+    /// На двох вузлах (D-32) запис може подвоїтися — прийнятно: журнал каже правду, лише двічі.
     /// </remarks>
     internal static Task AuditIdleSignOutAsync(HttpContext http, ClaimsPrincipal principal, int minutes, string by)
     {
@@ -171,10 +171,10 @@ public static partial class IdleSession
         return AuditSignOutAsync(http, principal, new { reason = "idle", by, idleTimeoutMinutes = minutes });
     }
 
-    /// <summary>Writes the sign-out to the security log (a fact event, outside a transaction).</summary>
-    /// <param name="http">Request.</param>
-    /// <param name="principal">Session principal.</param>
-    /// <param name="details">Details; must include <c>reason</c>.</param>
+    /// <summary>Записує вихід у журнал безпеки (подія-факт, поза транзакцією).</summary>
+    /// <param name="http">Запит.</param>
+    /// <param name="principal">Принципал сеансу.</param>
+    /// <param name="details">Деталі; обов'язково з <c>reason</c>.</param>
     internal static async Task AuditSignOutAsync(HttpContext http, ClaimsPrincipal principal, object details)
     {
         if (!int.TryParse(
@@ -218,12 +218,12 @@ public static partial class IdleSession
     }
 
     /// <summary>
-    /// PT2-1: revokes this cookie's session — the server no longer accepts its copies; the user's other sessions live (D-471).
+    /// PT2-1: відкликає сеанс цієї cookie — її копії сервер більше не приймає; інші сеанси користувача живуть (D-471).
     /// </summary>
-    /// <param name="http">Request.</param>
-    /// <param name="principal">Subject of the cookie whose session is being revoked.</param>
-    /// <param name="reason"><c>idle-client</c> or <c>idle-server</c>.</param>
-    /// <remarks>A write failure does not bring this request's cookie back to life (it is already erased) — the trace goes to the log.</remarks>
+    /// <param name="http">Запит.</param>
+    /// <param name="principal">Суб'єкт cookie, сеанс якої відкликається.</param>
+    /// <param name="reason"><c>idle-client</c> або <c>idle-server</c>.</param>
+    /// <remarks>Збій запису не повертає cookie цього запиту до життя (вона вже стерта) — слід у лог.</remarks>
     internal static async Task RevokeSessionAsync(HttpContext http, ClaimsPrincipal principal, string reason)
     {
         if (!Guid.TryParseExact(principal.FindFirstValue(AuthenticationSetup.SessionIdClaim), "N", out var sessionId)
@@ -255,9 +255,9 @@ public static partial class IdleSession
     /// PT2-1: the expired cookie carried a simulation session — close it, otherwise it stays open in
     /// <c>aud.SimulationSession</c> forever (the same thing V-06 closed for a normal sign-out).
     /// </summary>
-    /// <param name="http">Request.</param>
-    /// <param name="principal">Subject of the expired cookie.</param>
-    /// <remarks>Only ITS OWN session is closed (actor = cookie owner). A failure does not bring the session back — the trace goes to the log.</remarks>
+    /// <param name="http">Запит.</param>
+    /// <param name="principal">Суб'єкт простроченої cookie.</param>
+    /// <remarks>Закривається лише СВІЙ сеанс (актор = власник cookie). Збій не повертає сеанс до життя — слід у лог.</remarks>
     private static async Task EndSimulationAsync(HttpContext http, ClaimsPrincipal principal)
     {
         if (!long.TryParse(

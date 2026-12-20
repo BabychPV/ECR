@@ -14,9 +14,9 @@ public sealed class MethodologyScriptTablesController(GetScriptTablesHandler tab
     /// Живі таблиці за кодами — колонки (тип, одиниця, місяць) і псевдоніми місячних входів для підказок редактора.
     /// Право <c>Calculation.View</c>.
     /// </summary>
-    /// <param name="codes">Table codes, comma-separated (up to 50); <c>Template.Table</c> - with the template code.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <remarks>A code that is not among the live tables is absent from the response; a code in several templates yields several entries.</remarks>
+    /// <param name="codes">Коди таблиць через кому (до 50); <c>Шаблон.Таблиця</c> — з кодом шаблону.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <remarks>Код, якого немає серед живих таблиць, у відповіді відсутній; код у кількох шаблонах дає кілька записів.</remarks>
     [HttpGet]
     [ProducesResponseType<IReadOnlyList<ScriptTableDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]

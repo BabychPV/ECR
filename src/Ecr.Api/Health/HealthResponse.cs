@@ -12,9 +12,9 @@ namespace Ecr.Api.Health;
 /// RCSI, filegroups and partition reserve — otherwise they will not understand why the nightly
 /// operation behaves differently than in the test (ARCH-7 item 5).
 ///
-/// ⚠ The file is not in the `05-skeleton.md` §1 tree (`Q-050`): a writer is needed because
-/// the Stage 1 DoD requires <c>/health/db</c> to "show the edition mode", and
-/// it cannot be shown with the standard writer.
+/// ⚠ Файла немає в дереві `05-skeleton.md` §1 (`Q-050`): писар потрібен, бо
+/// DoD Етапу 1 вимагає, щоб <c>/health/db</c> «показував режим редакції», а
+/// показати його стандартним writer'ом неможливо.
 /// </remarks>
 public static class HealthResponse
 {
@@ -25,16 +25,16 @@ public static class HealthResponse
 
     /// <summary>Checks whose details do NOT go into anonymously accessible reports.</summary>
     /// <remarks>
-    /// ⛔ Q-221: <c>DatabaseHealthCheck</c> is registered with the tags <c>["db",
-    /// "ready"]</c> — i.e. the same instance, with the same <c>Data</c>
-    /// (SQL Server edition, RCSI, filegroups, partition reserve), ends up
-    /// both in <c>/health/db</c> (now under <c>RequireAuthorization</c>) and in
-    /// <c>/health/ready</c> (deliberately anonymous — read by the installer and
-    /// monitoring, D-139). A gate on <c>/health/db</c> alone closes nothing
-    /// as long as the writer blindly copies <c>Data</c> INTO BOTH reports: the same
-    /// "detail" is simply duplicated into the endpoint where nobody has yet
-    /// put authorization — and would keep leaking even after the fix
-    /// of <c>/health/db</c> itself.
+    /// ⛔ Q-221: <c>DatabaseHealthCheck</c> зареєстрований з тегами <c>["db",
+    /// "ready"]</c> — тобто той самий екземпляр, з тими самими <c>Data</c>
+    /// (редакція SQL Server, RCSI, файлові групи, запас партицій), потрапляє
+    /// і в <c>/health/db</c> (тепер під <c>RequireAuthorization</c>), і в
+    /// <c>/health/ready</c> (навмисно анонімний — його читає інсталятор і
+    /// моніторинг, D-139). Гейт на самому <c>/health/db</c> нічого не
+    /// закриває, доки писар сліпо копіює <c>Data</c> В ОБИДВА звіти: та сама
+    /// «подробиця» просто дублюється в ендпоінт, де на неї ще ніхто не
+    /// поставив авторизацію — і продовжила б витікати навіть після фіксу
+    /// самого <c>/health/db</c>.
     /// </remarks>
     private static readonly IReadOnlySet<string> ReadyReportRedactedChecks =
         new HashSet<string>(StringComparer.Ordinal) { "db" };
@@ -44,19 +44,19 @@ public static class HealthResponse
         => WriteAsync(context, report, redactedChecks: null);
 
     /// <summary>
-    /// Writes the report as JSON for <c>/health/ready</c>: the check details
-    /// from <see cref="ReadyReportRedactedChecks"/> are empty — the status and description
-    /// stay (monitoring needs exactly them), the detailed data does not.
+    /// Пише звіт у форматі JSON для <c>/health/ready</c>: подробиці перевірок
+    /// із <see cref="ReadyReportRedactedChecks"/> порожні — сам статус і опис
+    /// лишаються (моніторингу потрібен саме він), детальні дані — ні.
     /// </summary>
     public static Task WriteReadyAsync(HttpContext context, HealthReport report)
         => WriteAsync(context, report, ReadyReportRedactedChecks);
 
     /// <summary>
-    /// The <c>/health/ready</c> report according to who asks (PT2-4, D-585): details — to a user after login or to a request
-    /// from the server itself; to anonymous callers from the network — only check names, states and phrases from the allow list.
+    /// Звіт <c>/health/ready</c> за тим, хто питає (PT2-4, D-585): подробиці — користувачеві після входу або запиту
+    /// із самого сервера; анонімові з мережі — лише назви перевірок, стани й фрази з білого списку.
     /// </summary>
-    /// <param name="context">Request.</param>
-    /// <param name="report">Check report.</param>
+    /// <param name="context">Запит.</param>
+    /// <param name="report">Звіт перевірок.</param>
     public static Task WriteReadyForCallerAsync(HttpContext context, HealthReport report)
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -67,12 +67,12 @@ public static class HealthResponse
             : WriteAsync(context, report, report.Entries.Keys.ToHashSet(StringComparer.Ordinal));
     }
 
-    /// <summary>Whether the request came from the server itself (deployment script, SCM), not from the network or through a proxy.</summary>
-    /// <param name="context">Request.</param>
+    /// <summary>Чи прийшов запит із самого сервера (скрипт розгортання, SCM), а не з мережі чи через проксі.</summary>
+    /// <param name="context">Запит.</param>
     /// <remarks>
-    /// ⚠ A request with <c>X-Forwarded-For</c> is not considered local: behind a proxy on the same host everyone would look
-    /// local. A proxy that does not append this header is a configuration error (warning
-    /// <c>EcrConfigurationValidation</c>). A connection without an address (in-memory host — tests) is local: there is no network there.
+    /// ⚠ Запит із <c>X-Forwarded-For</c> локальним не вважається: за проксі на тому самому хості локальним виглядав би
+    /// кожен. Проксі, що цього заголовка не дописує, — помилка налаштування (попередження
+    /// <c>EcrConfigurationValidation</c>). З'єднання без адреси (хост у пам'яті — тести) — локальне: мережі там немає.
     /// </remarks>
     public static bool IsLocalCaller(HttpContext context)
     {

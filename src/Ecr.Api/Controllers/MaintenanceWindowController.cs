@@ -7,8 +7,8 @@ using Microsoft.Net.Http.Headers;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// ✎ project-window stage 7, batch 2 (P7b): state of the maintenance window for the nightly year-to-archive transfer - for the banner
-/// in the application shell.
+/// ✎ project-window етап 7, порція 2 (P7b): стан вікна обслуговування нічного перенесення року в архів — для банера
+/// в оболонці застосунку.
 /// </summary>
 [ApiController]
 [Route("api/v1/maintenance/window")]

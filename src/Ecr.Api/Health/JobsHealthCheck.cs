@@ -34,13 +34,13 @@ public sealed class JobsHealthCheck(
     /// before the check says "cleanup is stuck" (U16).
     /// </summary>
     /// <remarks>
-    /// ⚠ Yellow immediately once there is a job without a heartbeat for longer than
-    /// <see cref="IJobProgressStore.StaleAfter"/>: this is the normal window until the next
-    /// cleanup pass (once a minute), and it must be visible. After
-    /// this margin — the same yellow, but with the text <c>health.jobs.staleUnswept</c>
-    /// and <c>cleanupStalled = true</c>: cleanup is not working. Red (503 on
-    /// <c>/health/ready</c>) is deliberately not used for a hung background — see the comment in
-    /// the check. Six passes — with margin for a DB failure.
+    /// ⚠ Жовтий — одразу, щойно є задача без биття довше за
+    /// <see cref="IJobProgressStore.StaleAfter"/>: це штатне вікно до наступного
+    /// проходу прибирання (раз на хвилину), і воно має бути видимим. Після
+    /// цього запасу — той самий жовтий, але з текстом <c>health.jobs.staleUnswept</c>
+    /// і <c>cleanupStalled = true</c>: прибирання не працює. Червоним (503 на
+    /// <c>/health/ready</c>) зависле тло не робиться свідомо — див. коментар у
+    /// перевірці. Шість проходів — з запасом на збій БД.
     /// </remarks>
     public static readonly TimeSpan UnsweptAfter = IJobProgressStore.StaleAfter + TimeSpan.FromMinutes(6);
 

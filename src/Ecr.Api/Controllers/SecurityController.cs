@@ -47,10 +47,10 @@ public sealed class SecurityController(
     /// </summary>
     /// <param name="ct">Токен скасування.</param>
     /// <remarks>
-    /// ⛔ The endpoint exists because a role model failure on a live domain
-    /// <b>is indistinguishable from a healthy system</b>: a person signs in, sees
-    /// empty lists and concludes there is no data. Here they see their SID,
-    /// all group SIDs from their ticket, which of them gave roles and which did not.
+    /// ⛔ Ендпоінт існує тому, що збій рольової моделі на живому домені
+    /// <b>не відрізняється від справної системи</b>: людина входить, бачить
+    /// порожні переліки і вважає, що даних немає. Тут вона бачить свій SID,
+    /// усі SID груп зі свого квитка, які з них дали ролі і які — ні.
     ///
     /// ⚠ Права не потребує НАВМИСНО: вимагати <c>Security.ManageUsers</c> на
     /// власні групи означало б лишити без відповіді саме тих, заради кого
@@ -65,13 +65,13 @@ public sealed class SecurityController(
     /// <summary>
     /// Те саме про ЧУЖИЙ запис. Право <c>Security.ManageUsers</c>.
     /// </summary>
-    /// <param name="id">Account whose access we explain.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Обліковий запис, доступ якого пояснюємо.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
-    /// ⚠ Needed so an administrator can answer "why do I have no
-    /// access" <b>without signing in as the person</b>: simulation (`FR-6.16a`) is
-    /// too heavy for that — it writes the session to the audit and shows other people's data, while
-    /// the question concerns assignments alone.
+    /// ⚠ Потрібен, щоб адміністратор відповідав на «чому в мене немає
+    /// доступу», <b>не заходячи під людиною</b>: симуляція (`ФВ-6.16a`) для
+    /// цього завелика — вона пише сеанс в аудит і показує чужі дані, тоді як
+    /// питання стосується самих лише призначень.
     ///
     /// ⛔ Членство в групах приходить із квитка (`ФВ-6.15a`), а квитка чужої
     /// сесії в нас немає (`P-02`) — відповідь каже про це прямо
@@ -93,8 +93,8 @@ public sealed class SecurityController(
     /// <param name="resource">
     /// Ресурс: <c>Registry:{id}</c>, <c>Project:{id}</c>, <c>Sheet:{id}</c>, <c>Table:{id}</c> або <c>Column:{id}</c>.
     /// </param>
-    /// <param name="projectId">Project whose template contains the sheet, table or column (mandatory for them).</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="projectId">Проєкт, у шаблоні якого розглядається аркуш, таблиця чи колонка (обов'язковий для них).</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⚠ Нічого не вирішує: підсумковий рівень дає той самий профіль доступу, що й усі рішення,
     /// а внески (роль, призначення, область, заборона) лише пояснюють його. Для аркуша, таблиці й колонки
@@ -395,8 +395,8 @@ public sealed class SecurityController(
     /// Особисті призначення ролей користувача з межами й областю дії (ФВ-6.14).
     /// Право <c>Security.ManageUsers</c>.
     /// </summary>
-    /// <param name="id">User.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Користувач.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⚠ <c>scope: null</c> — роль діє в усіх проєктах; порожній
     /// <c>scope.projects</c> — збережена область не розбирається, роль не діє
@@ -502,8 +502,8 @@ public sealed class SecurityController(
         return NoContent();
     }
 
-    /// <summary>Blocks an account indefinitely and terminates its sessions. Right <c>Security.ManageUsers</c> (BE-12).</summary>
-    /// <remarks>Oneself and the last administrator — <c>409 ECR-SEC-0409</c>; without a reason — <c>422 ECR-USR-0422</c>.</remarks>
+    /// <summary>Блокує запис безстроково й обриває його сесії. Право <c>Security.ManageUsers</c> (BE-12).</summary>
+    /// <remarks>Себе й останнього адміністратора — <c>409 ECR-SEC-0409</c>; без причини — <c>422 ECR-USR-0422</c>.</remarks>
     [HttpPost("users/{id:int}/lock")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -556,11 +556,11 @@ public sealed class SecurityController(
     /// Починає сеанс симуляції. Право <c>Security.Simulate</c>.
     /// </summary>
     /// <remarks>
-    /// The session is written to <c>aud.SimulationSession</c> <b>immediately</b> and is not
-    /// batched: without the record "view through someone's eyes" would become a way to
-    /// view other people's data without a trace. Any write under simulation is rejected with
-    /// <c>EditDenyReason.SimulationReadOnly</c> — even with the
-    /// <c>Manage</c> right (FR-6.16a).
+    /// Сеанс пишеться в <c>aud.SimulationSession</c> <b>одразу</b> і не
+    /// батчиться: без запису «подивитися очима» стало б способом безслідно
+    /// переглянути чужі дані. Будь-який запис під симуляцією відхиляється
+    /// <c>EditDenyReason.SimulationReadOnly</c> — навіть із правом
+    /// <c>Manage</c> (ФВ-6.16a).
     ///
     /// ⛔ D-210: ціль — bootstrap-адміністратор або власник небезпечного права —
     /// <c>403 ECR-SIM-4031</c>; сеанс не відкривається, спроба — у журналі.
@@ -592,9 +592,9 @@ public sealed class SecurityController(
             new Contracts.SimulationSessionResponse(sessionId, request.SubjectUserId, ReadOnly: true));
     }
 
-    /// <summary>Ends one's own simulation session.</summary>
-    /// <param name="sessionId">Session; not set — the session of this sign-in.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Завершує власний сеанс симуляції.</summary>
+    /// <param name="sessionId">Сеанс; не задано — сеанс цього входу.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpDelete("security/simulation")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> EndSimulation([FromQuery] long? sessionId, CancellationToken ct)
@@ -626,12 +626,12 @@ public sealed class SecurityController(
     }
 
     /// <summary>
-    /// Reissues the cookie of this sign-in with or without a simulation session (V-06).
+    /// Перевидає cookie цього входу з сеансом симуляції або без нього (V-06).
     /// </summary>
     /// <remarks>
-    /// ⚠ The rest of the claims are the same: stamp, groups, one-time password. The same technique
-    /// as in <c>SecurityStampMiddleware</c>, which, seeing an already written
-    /// cookie, does not reissue it itself.
+    /// ⚠ Решта заявок — ті самі: штамп, групи, разовий пароль. Той самий прийом,
+    /// що й у <c>SecurityStampMiddleware</c>, який, побачивши вже записану
+    /// cookie, сам її не перевидає.
     /// </remarks>
     private Task ReissueCookieAsync(long? sessionId)
     {
@@ -651,9 +651,9 @@ public sealed class SecurityController(
             CookieAuthenticationDefaults.AuthenticationScheme, new ClaimsPrincipal(identity));
     }
 
-    /// <summary>Change of one's own password.</summary>
-    /// <param name="request">Current and new password.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Зміна власного пароля.</summary>
+    /// <param name="request">Чинний і новий пароль.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// Доступна навіть під <c>MustChangePassword</c>, коли решта запитів
     /// відхиляється <c>ECR-PWD-0428</c> — інакше користувач не мав би способу
@@ -688,16 +688,16 @@ public sealed class SecurityController(
     }
 }
 
-/// <summary>Request to create a role.</summary>
-/// <param name="Code">Role code.</param>
-/// <param name="NameL10n">Name in the catalog languages.</param>
-/// <param name="PermissionCodes">Rights that belong to the role.</param>
+/// <summary>Запит на створення ролі.</summary>
+/// <param name="Code">Код ролі.</param>
+/// <param name="NameL10n">Назва мовами каталогу.</param>
+/// <param name="PermissionCodes">Права, що входять у роль.</param>
 public sealed record CreateRoleRequest(
     string Code, IReadOnlyDictionary<string, string> NameL10n, IReadOnlyList<string> PermissionCodes);
 
-/// <summary>New role code — for renaming and for cloning.</summary>
-/// <param name="Code">Code.</param>
-/// <param name="NameL10n">Name in the catalog languages; without it renaming keeps the current one.</param>
+/// <summary>Новий код ролі — для перейменування і для клона.</summary>
+/// <param name="Code">Код.</param>
+/// <param name="NameL10n">Назва мовами каталогу; без неї перейменування лишає чинну.</param>
 public sealed record RenameRoleRequest(string Code, IReadOnlyDictionary<string, string>? NameL10n = null);
 
 /// <summary>Запит на заміну набору ресурсних грантів ролі.</summary>
@@ -709,19 +709,19 @@ public sealed record ReplaceGrantsRequest(
 /// <param name="PermissionCodes">Коди прав; порожній — роль без жодного права.</param>
 public sealed record RolePermissionsRequest(IReadOnlyList<string> PermissionCodes);
 
-/// <summary>Request to replace the set of an own role's rights.</summary>
-/// <param name="PermissionCodes">New full set of right codes.</param>
-/// <param name="ConfirmDangerous">Separate confirmation of added dangerous rights; without it adding them is 409.</param>
+/// <summary>Запит на заміну набору прав власної ролі.</summary>
+/// <param name="PermissionCodes">Новий повний набір кодів прав.</param>
+/// <param name="ConfirmDangerous">Окреме підтвердження доданих небезпечних прав; без нього їх додавання — 409.</param>
 public sealed record ReplaceRolePermissionsRequest(IReadOnlyList<string> PermissionCodes, bool ConfirmDangerous = false);
 
-/// <summary>Request to create a user.</summary>
-/// <param name="UserName">Sign-in name.</param>
-/// <param name="Provider"><c>Windows</c> or <c>Local</c>.</param>
-/// <param name="Sid">SID of a domain user; <c>null</c> for a local one.</param>
-/// <param name="DisplayName">Display name; by default equals the sign-in name.</param>
-/// <param name="InitialPassword">One-time password of a local account.</param>
-/// <param name="RoleCodes">Roles to assign immediately.</param>
-/// <param name="Email">Address for notifications; without it no emails arrive (`FR-12`).</param>
+/// <summary>Запит на створення користувача.</summary>
+/// <param name="UserName">Ім'я входу.</param>
+/// <param name="Provider"><c>Windows</c> або <c>Local</c>.</param>
+/// <param name="Sid">SID доменного користувача; <c>null</c> для локального.</param>
+/// <param name="DisplayName">Ім'я для показу; типово збігається з іменем входу.</param>
+/// <param name="InitialPassword">Разовий пароль локального запису.</param>
+/// <param name="RoleCodes">Ролі, які призначити одразу.</param>
+/// <param name="Email">Адреса для сповіщень; без неї листи не надходять (`ФВ-12`).</param>
 /// <remarks>
 /// ⚠ The last three fields were added beyond the <c>05h</c> form: without a password a local
 /// account cannot be created, and without roles a new user has no
@@ -737,14 +737,14 @@ public sealed record CreateUserRequest(
     IReadOnlyList<string>? RoleCodes = null,
     string? Email = null);
 
-/// <summary>Request to start a simulation.</summary>
-/// <param name="SubjectUserId">Whose eyes we look through.</param>
-/// <param name="Reason">Reason; goes to <c>aud.SimulationSession</c>.</param>
+/// <summary>Запит на початок симуляції.</summary>
+/// <param name="SubjectUserId">Чиїми очима дивимося.</param>
+/// <param name="Reason">Причина; потрапляє в <c>aud.SimulationSession</c>.</param>
 public sealed record StartSimulationRequest(int SubjectUserId, string Reason);
 
-/// <summary>Request to change the password.</summary>
-/// <param name="CurrentPassword">Current password.</param>
-/// <param name="NewPassword">New password.</param>
+/// <summary>Запит на зміну пароля.</summary>
+/// <param name="CurrentPassword">Поточний пароль.</param>
+/// <param name="NewPassword">Новий пароль.</param>
 public sealed record ChangePasswordRequest(string CurrentPassword, string NewPassword);
 
 /// <summary>Адміністративне скидання пароля (BE-12).</summary>

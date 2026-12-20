@@ -7,12 +7,12 @@ using Microsoft.AspNetCore.RateLimiting;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// Handing a month (a document slice) to assignees for filling: the owner hands over, the assignee sets
-/// "Filled", the owner validates or returns with a reason (EA-C).
+/// Передача місяця (зрізу документа) виконавцям для заповнення: власник передає, виконавець ставить
+/// «Заповнено», власник валідує або повертає з причиною (EA-C).
 /// </summary>
 /// <remarks>
-/// ⛔ An invisible document, someone else's assignment, an assignment of another document and a non-assignee on <c>fill</c> —
-/// one <c>404</c> response. Management permission — the document author or <c>Manage</c> on the project.
+/// ⛔ Невидимий документ, чужа передача, передача іншого документа й не-виконавець на <c>fill</c> —
+/// одна відповідь <c>404</c>. Права керування — автор документа або <c>Manage</c> на проєкт.
 /// </remarks>
 [ApiController]
 [Route("api/v1/documents/{documentId:long}/edit-assignments")]
@@ -70,8 +70,8 @@ public sealed class DocumentEditAssignmentsController(
     public async Task<IActionResult> Fill(long documentId, long assignmentId, CancellationToken ct)
         => Ok(await fill.HandleAsync(documentId, assignmentId, ct).ConfigureAwait(false));
 
-    /// <summary>✎ P-1129-ACCESS: withdraw what was sent to the owner — only the assignee themselves, while the slice is not approved.</summary>
-    /// <remarks>A repeat — 200 without changes; already approved — <c>409 editAssignmentState</c>.</remarks>
+    /// <summary>✎ P-1129-ACCESS: відкликати надіслане власникові — лише сам виконавець, поки зріз не погоджено.</summary>
+    /// <remarks>Повтор — 200 без змін; уже погоджено — <c>409 editAssignmentState</c>.</remarks>
     [HttpPost("{assignmentId:long}/recall")]
     [ProducesResponseType<EditAssignmentDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -82,13 +82,13 @@ public sealed class DocumentEditAssignmentsController(
 
     /// <summary>Валідація власником: усі виконавці мають бути «Заповнено».</summary>
     /// <summary>
-    /// ✎ access-gaps AC-19: rebind an assignment whose issuer is disabled (R7 — it does not apply) to the document owner
-    /// (owner mode) or to oneself (Legacy). The issuer is active — 409 <c>IssuerActive</c>; the owner is disabled — 409
-    /// <c>OwnerInactive</c>. Audit event <c>EditAssignmentIssuerReassigned</c>.
+    /// ✎ access-gaps AC-19: переприв'язати передачу, чий видавець вимкнений (R7 — вона не діє), до власника документа
+    /// (режим власника) або до себе (Legacy). Видавець активний — 409 <c>IssuerActive</c>; власник вимкнений — 409
+    /// <c>OwnerInactive</c>. Подія аудиту <c>EditAssignmentIssuerReassigned</c>.
     /// </summary>
-    /// <param name="documentId">Document.</param>
-    /// <param name="assignmentId">Assignment.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="assignmentId">Передача.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpPost("{assignmentId:long}/reassign-issuer")]
     [ProducesResponseType<EditAssignmentDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]

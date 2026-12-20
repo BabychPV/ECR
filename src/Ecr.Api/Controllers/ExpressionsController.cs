@@ -16,32 +16,32 @@ public sealed class ExpressionsController(
     GetExpressionMetadataHandler metadata) : ControllerBase
 {
     /// <summary>
-    /// Ceiling for the expression-validation request body - 64 KiB.
+    /// Стеля тіла запиту на перевірку виразу — 64 КіБ.
     /// </summary>
     /// <remarks>
-    /// ⛔ This is the SECOND line of defense, not the fix. The fix is the depth limit in
-    /// <see cref="Ecr.Expressions.Parsing.Parser.MaxRecursionDepth"/>: it
-    /// removes <c>StackOverflowException</c>, which in .NET cannot be
-    /// caught and kills the process. But the depth guard sits AFTER the
-    /// lexer, and the lexer builds one token per character: a body of hundreds of megabytes
-    /// of parentheses turns into hundreds of millions of tokens and kills the process through memory before it
-    /// even reaches the parser. Two different deaths - two different limits.
+    /// ⛔ Це ДРУГА лінія, а не фікс. Фікс — межа глибини в
+    /// <see cref="Ecr.Expressions.Parsing.Parser.MaxRecursionDepth"/>: саме
+    /// вона прибирає <c>StackOverflowException</c>, який у .NET не
+    /// перехоплюється і валить процес. Але сторож глибини стоїть ПІСЛЯ
+    /// лексера, а лексер будує по лексемі на символ: тіло в сотні мегабайтів
+    /// дужок обертається сотнями мільйонів лексем і кладе процес пам'яттю, ще
+    /// не дійшовши до парсера. Дві різні смерті — дві різні межі.
     ///
     /// ⚠ 64 KiB is roughly a thousandfold margin: the longest formula in the corpus
     /// has 55 characters. The cost of error is asymmetric: a ceiling that is too small would break
     /// legitimate work, one that is too large merely leaves the window wider than it could be.
     ///
-    /// ⚠ The LIMIT itself is enforced by ASP.NET Core, not by us; the test
-    /// <c>ExpressionEndpointLimitsTests</c> records that the endpoint DECLARES it
-    /// and with what number - a unit test cannot prove more here, and pretending
-    /// otherwise is not worth it.
+    /// ⚠ Саме ОБМЕЖЕННЯ виконує ASP.NET Core, не ми; тест
+    /// <c>ExpressionEndpointLimitsTests</c> фіксує, що ендпоінт його ОГОЛОШУЄ
+    /// і з яким числом — більшого юніт-тест тут довести не може, і вдавати
+    /// протилежне не варто.
     /// </remarks>
     public const int MaxExpressionBodyBytes = 64 * 1024;
 
-    /// <summary>Validates an expression the same way publication will.</summary>
-    /// <param name="request">Expression, dialect and place in the structure.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <returns>Remarks with positions, the result type and skipped checks.</returns>
+    /// <summary>Перевіряє вираз так само, як це зробить публікація.</summary>
+    /// <param name="request">Вираз, діалект і місце в структурі.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Зауваження з позиціями, тип результату і пропущені перевірки.</returns>
     /// <remarks>
     /// ⛔ <c>200</c> означає «перевірка виконалася», а НЕ «зауважень немає» —
     /// так само, як у <c>POST /documents/{id}/validate</c>. Відмовляти
@@ -75,12 +75,12 @@ public sealed class ExpressionsController(
         return Ok(result);
     }
 
-    /// <summary>Language composition: dialect functions and context symbols.</summary>
-    /// <param name="dialect">Dialect (<c>D-113</c>).</param>
-    /// <param name="templateVersionId">Template version - source of the <c>HDR.</c> fields.</param>
-    /// <param name="methodologyVersionId">Methodology version - source of <c>CST.</c>, <c>!</c>, <c>@</c>.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <returns>Functions with signatures and symbols for autocompletion.</returns>
+    /// <summary>Склад мови: функції діалекту і символи контексту.</summary>
+    /// <param name="dialect">Діалект (<c>D-113</c>).</param>
+    /// <param name="templateVersionId">Версія шаблону — джерело полів <c>HDR.</c>.</param>
+    /// <param name="methodologyVersionId">Версія методології — джерело <c>CST.</c>, <c>!</c>, <c>@</c>.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Функції з сигнатурами і символи для автодоповнення.</returns>
     [HttpGet("metadata")]
     [ProducesResponseType<ExpressionMetadataDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -98,15 +98,15 @@ public sealed class ExpressionsController(
     }
 }
 
-/// <summary>Body of the expression-validation request.</summary>
-/// <param name="Expression">Expression text.</param>
-/// <param name="Dialect">Dialect (<c>D-113</c>).</param>
+/// <summary>Тіло запиту на перевірку виразу.</summary>
+/// <param name="Expression">Текст виразу.</param>
+/// <param name="Dialect">Діалект (<c>D-113</c>).</param>
 /// <param name="TemplateVersionId">
 /// Версія шаблону; <c>null</c> — перевіряється лише синтаксис.
 /// </param>
-/// <param name="TableDefId">The table the expression lives in.</param>
-/// <param name="RowKey">Formula row; <c>null</c> for column-level formulas.</param>
-/// <param name="ColumnDefId">Column - for substituting <c>{Month}</c>.</param>
+/// <param name="TableDefId">Таблиця, в якій живе вираз.</param>
+/// <param name="RowKey">Рядок формули; <c>null</c> для формул рівня колонки.</param>
+/// <param name="ColumnDefId">Колонка — для підстановки <c>{Month}</c>.</param>
 public sealed record ValidateExpressionBody(
     string Expression,
     ExpressionDialect Dialect,

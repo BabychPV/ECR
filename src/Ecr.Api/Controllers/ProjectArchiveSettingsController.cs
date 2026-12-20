@@ -8,8 +8,8 @@ using Microsoft.AspNetCore.RateLimiting;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// ✎ project-window (stage 7, batch 2, P1): system archive settings — auto-mark (<c>Projects.Archive.AutoMark</c>)
-/// and nightly transfer (<c>Projects.Archive.Transfer.Enabled</c>).
+/// ✎ project-window (етап 7, порція 2, P1): системні налаштування архіву — автопозначка (<c>Projects.Archive.AutoMark</c>)
+/// і нічне перенесення (<c>Projects.Archive.Transfer.Enabled</c>).
 /// </summary>
 [ApiController]
 [Route("api/v1/settings/project-archive")]
@@ -17,17 +17,17 @@ namespace Ecr.Api.Controllers;
 public sealed class ProjectArchiveSettingsController(
     ProjectArchiveSettingsHandlers handlers, ArchiveTransferPreviewHandler preview) : ControllerBase
 {
-    /// <summary>Current system archive settings.</summary>
-    /// <param name="ct">Cancellation.</param>
+    /// <summary>Чинні системні налаштування архіву.</summary>
+    /// <param name="ct">Скасування.</param>
     [HttpGet]
     [ProducesResponseType<ProjectArchiveSettingsView>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<IActionResult> Get(CancellationToken ct)
         => Ok(await handlers.GetAsync(ct).ConfigureAwait(false));
 
-    /// <summary>Saves the system archive settings; <c>null</c> means leave the value unchanged.</summary>
-    /// <param name="request">New values.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <summary>Зберігає системні налаштування архіву; <c>null</c> — значення не змінювати.</summary>
+    /// <param name="request">Нові значення.</param>
+    /// <param name="ct">Скасування.</param>
     [HttpPut]
     [ProducesResponseType<ProjectArchiveSettingsView>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]

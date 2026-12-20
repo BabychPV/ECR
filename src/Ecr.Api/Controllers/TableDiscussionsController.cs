@@ -9,18 +9,18 @@ using Microsoft.Net.Http.Headers;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// Document table chat: ONE conversation per triple "document × table code × sheet copy", each message carries the period
-/// in which it was written. Plain text, no HTML. TC02: an optional query <c>sheetCopyId</c> (<c>doc.DocumentSheet.Id</c>
-/// of the copy; absent — the original) on every route; a copy is a separate chat, not mixed with the original. ✎ P-1129-ACCESS (batch 6):
-/// <c>sheetCode</c> — the table's sheet; a code present in several sheets, without it — <c>422 discussionSheetRequired</c>, chats of different
-/// sheets are not mixed; a sheet that has no such table — <c>404</c>.
+/// Чат таблиці документа: ОДНА розмова на трійку «документ × код таблиці × копія аркуша», кожне повідомлення несе період,
+/// у якому його написано. Простий текст, без HTML. TC02: необов'язковий query <c>sheetCopyId</c> (<c>doc.DocumentSheet.Id</c>
+/// копії; немає — оригінал) на кожному маршруті; копія — окремий чат, не мішається з оригіналом. ✎ P-1129-ACCESS (порція 6):
+/// <c>sheetCode</c> — аркуш таблиці; код, що є в кількох аркушах, без нього — <c>422 discussionSheetRequired</c>, чати різних
+/// аркушів не змішуються; аркуш, у якому такої таблиці немає, — <c>404</c>.
 /// </summary>
 /// <remarks>
-/// ⛔ Reading is the same access decision as the table snapshot: an invisible document and a hidden table give one response
-/// <c>404 ECR-DOC-0404</c> (the existence of a conversation is not revealed). Writing — the <c>Document.Discuss</c> right in the document's
-/// project + access to the table; allowed in any document state (a comment is not data). Writing to the chat NEVER
-/// touches cells, calculations or sheet states.
-/// ⚠ Deletion is soft: in the response <c>body = null</c>, <c>isDeleted = true</c>.
+/// ⛔ Читання — те саме рішення про доступ, що й зріз таблиці: невидимий документ і схована таблиця — одна відповідь
+/// <c>404 ECR-DOC-0404</c> (існування розмови не розкривається). Запис — право <c>Document.Discuss</c> у проєкті
+/// документа + доступ до таблиці; дозволений у будь-якому стані документа (коментар — не дані). Запис у чат НІКОЛИ не
+/// торкається комірок, розрахунків і станів аркушів.
+/// ⚠ Видалення м'яке: у відповіді <c>body = null</c>, <c>isDeleted = true</c>.
 /// </remarks>
 [ApiController]
 [Route("api/v1/documents/{documentId:long}")]
@@ -55,16 +55,16 @@ public sealed class TableDiscussionsController(
         return summary is null ? StatusCode(StatusCodes.Status304NotModified) : Ok(summary);
     }
 
-    /// <summary>Table chat messages: a page by key (<c>before</c>) or polling (<c>after</c>).</summary>
-    /// <param name="documentId">Document.</param>
-    /// <param name="tableCode">Table code (stable across template versions).</param>
-    /// <param name="before">Return messages with <c>id</c> less than this (older); without parameters — the newest.</param>
-    /// <param name="after">Return messages with <c>id</c> greater than this (polling; ascending).</param>
-    /// <param name="limit">1..100, 50 by default.</param>
-    /// <param name="periodKey">Only messages of this period (the "only this period" filter).</param>
-    /// <param name="sheetCopyId">TC02: sheet copy (<c>sheetCopyId</c> from <c>GET …/tables</c>); absent — the original.</param>
-    /// <param name="sheetCode">✎ P-1129-ACCESS: code of the table's sheet; mandatory when the table code is present in several sheets.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Повідомлення чату таблиці: сторінка за ключем (<c>before</c>) або опитування (<c>after</c>).</summary>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="tableCode">Код таблиці (стабільний між версіями шаблону).</param>
+    /// <param name="before">Повернути повідомлення з <c>id</c> менше за це (старіші); без параметрів — найновіші.</param>
+    /// <param name="after">Повернути повідомлення з <c>id</c> більше за це (опитування; зростання).</param>
+    /// <param name="limit">1..100, за замовчуванням 50.</param>
+    /// <param name="periodKey">Лише повідомлення цього періоду (фільтр «лише цей період»).</param>
+    /// <param name="sheetCopyId">TC02: копія аркуша (<c>sheetCopyId</c> з <c>GET …/tables</c>); немає — оригінал.</param>
+    /// <param name="sheetCode">✎ P-1129-ACCESS: код аркуша таблиці; обов'язковий, коли код таблиці є в кількох аркушах.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// Відповідь несе <c>ETag</c> (ревізія чату + права читача); <c>If-None-Match</c> → <c>304</c> без тіла.
     /// <c>422 ECR-REQ-0422</c> — <c>before</c> разом з <c>after</c>, недійсні межі. <c>404</c> — документ чи таблиця невидимі,
@@ -92,8 +92,8 @@ public sealed class TableDiscussionsController(
         return page is null ? StatusCode(StatusCodes.Status304NotModified) : Ok(page);
     }
 
-    /// <summary>Mention candidates: only users who themselves see this table (and the period <c>periodKey</c>, if given) (≥ 2 characters, up to 20).</summary>
-    /// <remarks>Names of users without access are never returned. <c>404</c> — the table is invisible.</remarks>
+    /// <summary>Кандидати у згадки: лише користувачі, які самі бачать цю таблицю (і період <c>periodKey</c>, якщо задано) (≥ 2 символи, до 20).</summary>
+    /// <remarks>Імена користувачів без доступу не повертаються ніколи. <c>404</c> — таблиця невидима.</remarks>
     [HttpGet("tables/{tableCode}/mention-candidates")]
     [EnableRateLimiting(SearchRateLimitPolicy.PolicyName)] // S-6: per-user limit, 429 — the same bucket as search and transfer candidates (T8)
     [ProducesResponseType<IReadOnlyList<TableDiscussionMentionCandidateDto>>(StatusCodes.Status200OK)]
@@ -162,8 +162,8 @@ public sealed class TableDiscussionsController(
         return NoContent();
     }
 
-    /// <summary>"Read up to" mark (monotonic); clears the user's mentions up to this message.</summary>
-    /// <remarks>A value above the largest <c>id</c> of the chat is clamped to it. <c>404</c> — the table is invisible.</remarks>
+    /// <summary>Позначка «прочитано до» (монотонна); знімає згадки користувача до цього повідомлення.</summary>
+    /// <remarks>Значення понад найбільший <c>id</c> чату зрізається до нього. <c>404</c> — таблиця невидима.</remarks>
     [HttpPut("tables/{tableCode}/read")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

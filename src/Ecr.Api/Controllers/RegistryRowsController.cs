@@ -24,24 +24,24 @@ public sealed class RegistryRowsController(
     ExportRegistryHandler export,
     IConfiguration configuration) : ControllerBase
 {
-    /// <summary>Prefix of a field filter parameter: <c>field.&lt;CODE&gt;=value</c>.</summary>
+    /// <summary>Префікс параметра фільтра поля: <c>field.&lt;КОД&gt;=значення</c>.</summary>
     private const string FieldFilterPrefix = "field.";
 
     /// <summary>
     /// Рядки довідника зі значеннями полів, сторінками за курсором. Право <c>Registry.View</c> або
     /// грант <c>Read</c> на довідник.
     /// </summary>
-    /// <param name="code">Registry code.</param>
-    /// <param name="asOf">Business validity date; mandatory for a temporal registry.</param>
-    /// <param name="asOfUtc">System moment (UTC) — the "as of" value; if absent, the current ones.</param>
-    /// <param name="parentEntryId">Parent of a composition or cascade.</param>
-    /// <param name="id">Only these entries (the parameter repeats: <c>?id=1&amp;id=2</c>, ≤ 500).</param>
-    /// <param name="q">Substring of the code, name or text field.</param>
-    /// <param name="cursor">Cursor of the previous page.</param>
-    /// <param name="limit">Page size, 1…500.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="code">Код довідника.</param>
+    /// <param name="asOf">Бізнес-дата чинності; обов'язкова для темпорального довідника.</param>
+    /// <param name="asOfUtc">Системний момент (UTC) — значення «станом на»; немає — поточні.</param>
+    /// <param name="parentEntryId">Батько композиції або каскаду.</param>
+    /// <param name="id">Лише ці записи (параметр повторюється: <c>?id=1&amp;id=2</c>, ≤ 500).</param>
+    /// <param name="q">Підрядок коду, назви або текстового поля.</param>
+    /// <param name="cursor">Курсор попередньої сторінки.</param>
+    /// <param name="limit">Розмір сторінки, 1…500.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
-    /// Field filters — parameters <c>field.&lt;CODE&gt;=value</c> in the <c>values[].value</c> representation.
+    /// Фільтри полів — параметри <c>field.&lt;КОД&gt;=значення</c> у поданні <c>values[].value</c>.
     /// </remarks>
     [HttpGet("{code}/rows")]
     [ProducesResponseType<PagedResult<RegistryRowDto>>(StatusCodes.Status200OK)]
@@ -81,10 +81,10 @@ public sealed class RegistryRowsController(
     /// застарілого <c>baseVersion</c> і <c>4092 keyTaken</c>) — дані для сітки. Хоч одна помилка або
     /// <c>dryRun</c> — не записано нічого. 409 — лише гонка за ключем під час запису.
     /// </remarks>
-    /// <param name="code">Registry code.</param>
-    /// <param name="request">Batch rows, ≤ 2000.</param>
-    /// <param name="dryRun">Check only — with rollback.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="code">Код довідника.</param>
+    /// <param name="request">Рядки пакета, ≤ 2000.</param>
+    /// <param name="dryRun">Лише перевірка — із відкатом.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpPost("{code}/entries/batch")]
     [ProducesResponseType<RegistryBatchResult>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -107,11 +107,11 @@ public sealed class RegistryRowsController(
     /// шлях запису: форма, пакет, CSV, синк. Видалений запис теж має історію; запис іншого довідника —
     /// <c>404</c>.
     /// </remarks>
-    /// <param name="code">Registry code.</param>
-    /// <param name="id">Entry.</param>
-    /// <param name="cursor">Cursor of the previous page.</param>
-    /// <param name="limit">Page size, 1…500.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="code">Код довідника.</param>
+    /// <param name="id">Запис.</param>
+    /// <param name="cursor">Курсор попередньої сторінки.</param>
+    /// <param name="limit">Розмір сторінки, 1…500.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpGet("{code}/entries/{id:long}/history")]
     [ProducesResponseType<PagedResult<RegistryEntryHistoryItemDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -136,11 +136,11 @@ public sealed class RegistryRowsController(
     /// ZIP (<c>01-БАТЬКО.csv</c>, <c>02-ЧАСТИНА.csv</c>…, номер — порядок імпорту), XLSX — аркуш на
     /// довідник. Кожен дочірній вимагає того самого читання; стеля — на всі довідники разом.
     /// </remarks>
-    /// <param name="code">Registry code.</param>
-    /// <param name="format"><c>csv</c> or <c>xlsx</c>.</param>
-    /// <param name="asOf">Business validity date; without it — today (UTC).</param>
-    /// <param name="includeChildren">Together with the composition parts.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="code">Код довідника.</param>
+    /// <param name="format"><c>csv</c> або <c>xlsx</c>.</param>
+    /// <param name="asOf">Бізнес-дата чинності; без неї — сьогодні (UTC).</param>
+    /// <param name="includeChildren">Разом із частинами композиції.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpGet("{code}/export")]
     // ⚠ The response is a FILE, not JSON: it has no schema and cannot have one.
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(FileResult))]

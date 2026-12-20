@@ -5,13 +5,13 @@ using Microsoft.AspNetCore.Mvc;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// ✎ integ-archive-test-trigger (owner decision 16.12): FOR TEST STANDS ONLY — manual run of the nightly archive-transfer
-/// conductor with a compressed schedule (L9 check without waiting for 03:45).
+/// ✎ integ-archive-test-trigger (рішення власника 16.12): ЛИШЕ ДЛЯ ТЕСТОВИХ СТЕНДІВ — ручний запуск нічного диригента
+/// перенесення в архів зі стиснутим розкладом (перевірка L9 без очікування 03:45).
 /// </summary>
 /// <remarks>
-/// ⛔ Off by default: enabled only by the configuration key <c>Testing:ArchiveTransferManualRun = true</c> in the stand's appsettings
-/// (<see cref="ArchiveTransferManualRunOptions"/>), not by the UI or the database. Off — <c>404</c> with no body, as if the route did not exist; the permission
-/// is then not even checked.
+/// ⛔ Типово вимкнено: вмикає лише ключ конфігурації <c>Testing:ArchiveTransferManualRun = true</c> в appsettings стенда
+/// (<see cref="ArchiveTransferManualRunOptions"/>), ні UI, ні база. Вимкнено — <c>404</c> без тіла, як маршруту немає; право
+/// тоді навіть не перевіряється.
 /// </remarks>
 [ApiController]
 [Route("api/v1/maintenance/archive-transfer")]

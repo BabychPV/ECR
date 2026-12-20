@@ -5,18 +5,18 @@ using Microsoft.AspNetCore.Mvc;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// ✎ project-window (stage 7, batch 2, P8b, §10.5): "Return from archive" for an archived project and the state of the queued nightly
-/// return. The action right is <c>Project.Unarchive</c> (global, automatically granted to nobody — P7) plus <c>Project.Manage</c> with the
-/// <c>Manage</c> grant; the state is read by the project manager. ✎ archive-tails: <c>DELETE</c> cancels the queued return.
+/// ✎ project-window (етап 7, порція 2, P8b, §10.5): «Повернути з архіву» заархівований проєкт і стан поставленого нічного
+/// повернення. Право дії — <c>Project.Unarchive</c> (глобальне, нікому автоматично — П7) плюс <c>Project.Manage</c> із
+/// грантом <c>Manage</c>; стан читає керівник проєкту. ✎ archive-tails: <c>DELETE</c> — скасувати поставлене повернення.
 /// </summary>
 [ApiController]
 [Route("api/v1/projects/{projectId:int}/unarchive")]
 [Authorize]
 public sealed class ProjectUnarchiveController(UnarchiveProjectHandler handler) : ControllerBase
 {
-    /// <summary>Whether a nightly return of the project's year from the archive is queued (<c>pending</c> is <c>null</c>: no).</summary>
-    /// <param name="projectId">Project.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Чи поставлено нічне повернення року проєкту з архіву (<c>pending</c> — <c>null</c>: ні).</summary>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpGet]
     [ProducesResponseType<UnarchiveStateView>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -34,9 +34,9 @@ public sealed class ProjectUnarchiveController(UnarchiveProjectHandler handler) 
     /// <c>unarchiveInProgress</c>, <c>templateWindowWider</c>; <c>422</c>: <c>unarchiveReasonRequired</c>,
     /// <c>unarchiveWindowTooShort</c>, зміщення поза межами; <c>403</c> — без права, гранта чи видимості всіх документів.
     /// </remarks>
-    /// <param name="projectId">Project.</param>
-    /// <param name="request">Reason (mandatory, ≤ 400) and the new own window offset.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="request">Причина (обов'язкова, ≤ 400) і нове власне зміщення вікна.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpPost]
     [ProducesResponseType<UnarchiveProjectResult>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -54,8 +54,8 @@ public sealed class ProjectUnarchiveController(UnarchiveProjectHandler handler) 
     /// Права — як у <c>POST</c>. <c>409 ECR-PRD-0409</c>: <c>unarchiveNotPending</c> (нічого не поставлено),
     /// <c>unarchiveCancelTooLate</c> (нічне обслуговування вже почалось); <c>404</c> — проєкт невидимий.
     /// </remarks>
-    /// <param name="projectId">Project.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="projectId">Проєкт.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpDelete]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]

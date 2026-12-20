@@ -6,13 +6,13 @@ using Microsoft.AspNetCore.Mvc;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// A closed month opened for ONE document only (acceptance 08.11 (i); human's words 08.11: "what if I need
-/// to open it for only one document?").
+/// Закритий місяць, відкритий лише для ОДНОГО документа (приймальна 08.11 (i); слово людини 08.11: «якщо мені потрібно
+/// відкрити тільки для одного документу?»).
 /// </summary>
 /// <remarks>
-/// ⚠ The period stays closed: the other documents of the month are not editable. Permission — <c>Period.Reopen</c> in the
-/// document's project; a reason is mandatory and goes to the log; the term expires by itself, and <c>PeriodStateJob</c> marks the exception
-/// closed (≤ 10 min) and also writes to the log.
+/// ⚠ Період лишається закритим: решта документів місяця не редагується. Право — <c>Period.Reopen</c> у проєкті
+/// документа; причина обов'язкова й потрапляє в журнал; строк діє сам, а <c>PeriodStateJob</c> позначає виняток
+/// закритим (≤ 10 хв) і теж пише журнал.
 /// </remarks>
 [ApiController]
 [Route("api/v1/documents/{documentId:long}/period-reopen")]
@@ -78,8 +78,8 @@ public sealed class DocumentPeriodReopensController(
     }
 }
 
-/// <summary>Request to open a closed month for a document.</summary>
-/// <param name="PeriodKey">Month (YYYYMM).</param>
-/// <param name="Reason">Reason; mandatory, goes to the log.</param>
-/// <param name="OpenUntil">Until when (UTC); <c>null</c> — until the end of the site's day. There is no open-ended option.</param>
+/// <summary>Запит на відкриття закритого місяця для документа.</summary>
+/// <param name="PeriodKey">Місяць (РРРРММ).</param>
+/// <param name="Reason">Причина; обов'язкова, потрапляє в журнал.</param>
+/// <param name="OpenUntil">До якого моменту (UTC); <c>null</c> — до кінця доби майданчика. Безстрокового немає.</param>
 public sealed record OpenDocumentPeriodReopenRequest(int PeriodKey, string Reason, DateTime? OpenUntil);

@@ -48,24 +48,24 @@ public sealed class AuditController(
     /// Родина <c>REQ</c>, а не <c>AUD</c>/<c>CELL</c>: суб'єкт відмови —
     /// параметр запиту, і саме так тут уже відмовляють обидві перевірки вікна.
     /// </remarks>
-    /// <param name="from">Window start in UTC, inclusive.</param>
-    /// <param name="to">Window end in UTC, exclusive.</param>
-    /// <param name="documentId">Document; without it — the cross-cutting log.</param>
-    /// <param name="rowKey">Row key; only together with <paramref name="documentId"/>.</param>
-    /// <param name="columnDefId">Column; only together with <paramref name="documentId"/>.</param>
-    /// <param name="author">Change author — <c>UserId</c>, not SID (kept for backward compatibility).</param>
-    /// <param name="authorKey">Change author by the key from <c>GET /audit/authors</c> (<c>key</c>), and also <c>system</c>/<c>anonymous</c>; takes precedence over <c>author</c>.</param>
-    /// <param name="origin">Origin: <c>UserEdit</c>, <c>Import</c>, <c>Recalculation</c>, <c>Migration</c>.</param>
-    /// <param name="lateOnly">Late edits only (<c>Grace</c>/after <c>Reopen</c>).</param>
-    /// <param name="limit">Page size; <c>0</c> — 50.</param>
-    /// <param name="cursor">Cursor of the next page.</param>
+    /// <param name="from">Початок вікна в UTC, включно.</param>
+    /// <param name="to">Кінець вікна в UTC, виключно.</param>
+    /// <param name="documentId">Документ; без нього — наскрізний журнал.</param>
+    /// <param name="rowKey">Ключ рядка; лише разом із <paramref name="documentId"/>.</param>
+    /// <param name="columnDefId">Колонка; лише разом із <paramref name="documentId"/>.</param>
+    /// <param name="author">Автор зміни — <c>UserId</c>, не SID (лишено для зворотної сумісності).</param>
+    /// <param name="authorKey">Автор зміни за ключем з <c>GET /audit/authors</c> (<c>key</c>), а також <c>system</c>/<c>anonymous</c>; має перевагу над <c>author</c>.</param>
+    /// <param name="origin">Походження: <c>UserEdit</c>, <c>Import</c>, <c>Recalculation</c>, <c>Migration</c>.</param>
+    /// <param name="lateOnly">Лише пізні правки (<c>Grace</c>/після <c>Reopen</c>).</param>
+    /// <param name="limit">Розмір сторінки; <c>0</c> — 50.</param>
+    /// <param name="cursor">Курсор наступної сторінки.</param>
     /// <param name="q">
     /// Пошук (UI-38): підрядок бізнес-ключа документа, ключа рядка чи коду колонки; до 100 знаків (довше
     /// обрізається), спецсимволи <c>LIKE</c> — буквальні. Лише по видимих читачу рядках.
     /// </param>
-    /// <param name="periodKey">Reporting period of the changes (AN-98); without it — all. Other periods are filtered out by the server before the page.</param>
-    /// <param name="sort">Order: <c>ChangedAtDesc</c> (default, newest first), <c>ChangedAtAsc</c>, <c>UserAsc</c>, <c>UserDesc</c>; the cursor is bound to the order.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="periodKey">Звітний період змін (AN-98); без нього — усі. Чужі періоди відсіює сервер до сторінки.</param>
+    /// <param name="sort">Порядок: <c>ChangedAtDesc</c> (типово, найновіші першими), <c>ChangedAtAsc</c>, <c>UserAsc</c>, <c>UserDesc</c>; курсор прив'язаний до порядку.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpGet("cells")]
     [ProducesResponseType<Ecr.Application.Common.PagedResult<Ecr.Application.Ports.CellChangeView>>(
         StatusCodes.Status200OK)]
@@ -118,12 +118,12 @@ public sealed class AuditController(
     /// ⚠ Лічильника пізніх правок немає навмисно: індексу по <c>IsLateEdit</c> немає, див. <c>ui-cell-changes-ext</c>.
     /// Вікно обмежене (92 дні; 396 для адреси однієї комірки) — підрахунок читає лише партиції вікна.
     /// </remarks>
-    /// <param name="from">Window start in UTC, inclusive.</param>
-    /// <param name="to">Window end in UTC, exclusive.</param>
-    /// <param name="documentId">Document; without it — the cross-cutting log (<c>Security.ViewAudit</c>).</param>
-    /// <param name="origin">Origin: <c>UserEdit</c>, <c>Import</c>, <c>Recalculation</c>, <c>Migration</c>.</param>
-    /// <param name="lateOnly">Late edits only.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="from">Початок вікна в UTC, включно.</param>
+    /// <param name="to">Кінець вікна в UTC, виключно.</param>
+    /// <param name="documentId">Документ; без нього — наскрізний журнал (<c>Security.ViewAudit</c>).</param>
+    /// <param name="origin">Походження: <c>UserEdit</c>, <c>Import</c>, <c>Recalculation</c>, <c>Migration</c>.</param>
+    /// <param name="lateOnly">Лише пізні правки.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpGet("cells/summary")]
     [ProducesResponseType<Ecr.Application.Ports.CellChangeSummaryView>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -153,14 +153,14 @@ public sealed class AuditController(
     /// <c>aud.StructureChange</c> лежить на тій самій схемі партицій. Запит без
     /// вікна — <c>422 ECR-REQ-0422</c>, а не «весь журнал».
     /// </remarks>
-    /// <param name="from">Window start in UTC, inclusive.</param>
-    /// <param name="to">Window end in UTC, exclusive.</param>
-    /// <param name="entityType">Entity type, e.g. <c>cfg.RegistryDef</c>.</param>
-    /// <param name="changedByUserId">Change author — <c>UserId</c>, not SID.</param>
-    /// <param name="limit">Page size; <c>0</c> — 50.</param>
-    /// <param name="cursor">Cursor of the next page.</param>
-    /// <param name="sort">Order: <c>ChangedAtDesc</c> (default, newest first), <c>ChangedAtAsc</c>, <c>UserAsc</c>, <c>UserDesc</c>; the cursor is bound to the order.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="from">Початок вікна в UTC, включно.</param>
+    /// <param name="to">Кінець вікна в UTC, виключно.</param>
+    /// <param name="entityType">Тип сутності, напр. <c>cfg.RegistryDef</c>.</param>
+    /// <param name="changedByUserId">Автор зміни — <c>UserId</c>, не SID.</param>
+    /// <param name="limit">Розмір сторінки; <c>0</c> — 50.</param>
+    /// <param name="cursor">Курсор наступної сторінки.</param>
+    /// <param name="sort">Порядок: <c>ChangedAtDesc</c> (типово, найновіші першими), <c>ChangedAtAsc</c>, <c>UserAsc</c>, <c>UserDesc</c>; курсор прив'язаний до порядку.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpGet("structure")]
     [ProducesResponseType<Ecr.Application.Common.PagedResult<Ecr.Application.Ports.StructureChangeView>>(
         StatusCodes.Status200OK)]
@@ -192,14 +192,14 @@ public sealed class AuditController(
     /// Вікно часу **обов'язкове** й обмежене згори, як у <c>cells</c> і <c>structure</c>:
     /// таблиця лежить на тій самій схемі партицій. Автор — <c>UserId</c>, не SID.
     /// </remarks>
-    /// <param name="from">Window start in UTC, inclusive.</param>
-    /// <param name="to">Window end in UTC, exclusive.</param>
-    /// <param name="eventType">Event type, e.g. <c>AccessDenied</c>.</param>
-    /// <param name="changedByUserId">Who caused the event — <c>UserId</c>.</param>
-    /// <param name="limit">Page size; <c>0</c> — 50.</param>
-    /// <param name="cursor">Cursor of the next page.</param>
-    /// <param name="sort">Order: <c>ChangedAtDesc</c> (default, newest first), <c>ChangedAtAsc</c>, <c>UserAsc</c>, <c>UserDesc</c>; the cursor is bound to the order.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="from">Початок вікна в UTC, включно.</param>
+    /// <param name="to">Кінець вікна в UTC, виключно.</param>
+    /// <param name="eventType">Тип події, напр. <c>AccessDenied</c>.</param>
+    /// <param name="changedByUserId">Хто спричинив подію — <c>UserId</c>.</param>
+    /// <param name="limit">Розмір сторінки; <c>0</c> — 50.</param>
+    /// <param name="cursor">Курсор наступної сторінки.</param>
+    /// <param name="sort">Порядок: <c>ChangedAtDesc</c> (типово, найновіші першими), <c>ChangedAtAsc</c>, <c>UserAsc</c>, <c>UserDesc</c>; курсор прив'язаний до порядку.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpGet("security")]
     [ProducesResponseType<Ecr.Application.Common.PagedResult<Ecr.Application.Ports.SecurityEventView>>(
         StatusCodes.Status200OK)]
@@ -233,10 +233,10 @@ public sealed class AuditController(
     /// згорнуто за родоводом в ОДИН пункт з Id колонки поточної версії; <c>cells?columnDefId=</c> з цим Id повертає зміни
     /// всіх її версій, а Id старої версії розв'язується в поточний за тими ж межами читання.
     /// </remarks>
-    /// <param name="from">Window start in UTC, inclusive.</param>
-    /// <param name="to">Window end in UTC, exclusive.</param>
-    /// <param name="documentId">Document; without it — an empty list.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="from">Початок вікна в UTC, включно.</param>
+    /// <param name="to">Кінець вікна в UTC, виключно.</param>
+    /// <param name="documentId">Документ; без нього — порожній перелік.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpGet("cells/columns")]
     [ProducesResponseType<IReadOnlyList<Ecr.Application.Ports.CellChangeColumnView>>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -250,9 +250,9 @@ public sealed class AuditController(
     /// Типи сутностей журналу структурних змін, що є у вікні, — варіанти фільтра «Entity type» (✎ P-1124-4). Право й
     /// вікно — як у <c>structure</c>.
     /// </summary>
-    /// <param name="from">Window start in UTC, inclusive.</param>
-    /// <param name="to">Window end in UTC, exclusive.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="from">Початок вікна в UTC, включно.</param>
+    /// <param name="to">Кінець вікна в UTC, виключно.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpGet("structure/entity-types")]
     [ProducesResponseType<IReadOnlyList<string>>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -266,9 +266,9 @@ public sealed class AuditController(
     /// Типи подій безпеки, що є у вікні, — варіанти фільтра «Event type» (✎ P-1124-4). Право й вікно — як у
     /// <c>security</c>.
     /// </summary>
-    /// <param name="from">Window start in UTC, inclusive.</param>
-    /// <param name="to">Window end in UTC, exclusive.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="from">Початок вікна в UTC, включно.</param>
+    /// <param name="to">Кінець вікна в UTC, виключно.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpGet("security/event-types")]
     [ProducesResponseType<IReadOnlyList<string>>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -298,12 +298,12 @@ public sealed class AuditController(
     /// типово 100 000) тримає файл у межах одного запиту. Понад стелю — <c>422</c>.
     /// Кодування — UTF-8 із BOM, щоб Excel не читав кирилицю як cp1251.
     /// </remarks>
-    /// <param name="from">Window start in UTC, inclusive.</param>
-    /// <param name="to">Window end in UTC, exclusive.</param>
-    /// <param name="entityType">Entity type.</param>
-    /// <param name="changedByUserId">Change author — <c>UserId</c>.</param>
-    /// <param name="sort">Order: <c>ChangedAtDesc</c> (default, newest first), <c>ChangedAtAsc</c>, <c>UserAsc</c>, <c>UserDesc</c>; the cursor is bound to the order.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="from">Початок вікна в UTC, включно.</param>
+    /// <param name="to">Кінець вікна в UTC, виключно.</param>
+    /// <param name="entityType">Тип сутності.</param>
+    /// <param name="changedByUserId">Автор зміни — <c>UserId</c>.</param>
+    /// <param name="sort">Порядок: <c>ChangedAtDesc</c> (типово, найновіші першими), <c>ChangedAtAsc</c>, <c>UserAsc</c>, <c>UserDesc</c>; курсор прив'язаний до порядку.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpGet("structure/export.csv")]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(FileResult))]
     [Produces("text/csv")]
@@ -378,7 +378,7 @@ public sealed class AuditController(
 
     private int MaxRows() => configuration.GetValue("Audit:ExportMaxRows", AuditExportRunner.DefaultMaxRows);
 
-    /// <summary>Returns CSV as a stream: UTF-8 with BOM, header, rows one by one (without full materialization).</summary>
+    /// <summary>Віддає CSV потоком: UTF-8 з BOM, заголовок, рядки по одному (без повної матеріалізації).</summary>
     private async Task StreamCsvAsync<T>(
         string fileName, string[] columns, IAsyncEnumerable<T> rows, Func<T, string> toCsv, CancellationToken ct)
     {
@@ -434,15 +434,15 @@ public sealed class AuditController(
     /// Журнал подій погодження аркушів (<c>wf.ApprovalEvent</c>): подання, затвердження, відхилення, повернення,
     /// відкликання — з коментарем. Право <c>Security.ViewAudit</c>; вікно обов'язкове й обмежене, як у <c>cells</c>.
     /// </summary>
-    /// <param name="from">Window start in UTC, inclusive.</param>
-    /// <param name="to">Window end in UTC, exclusive.</param>
-    /// <param name="action">Action: <c>Submit</c>, <c>Approve</c>, <c>ApproveStep</c>, <c>Reject</c>, <c>Reopen</c>, <c>Recall</c>.</param>
-    /// <param name="changedByUserId">Action author — <c>UserId</c>.</param>
-    /// <param name="documentId">Document.</param>
-    /// <param name="limit">Page size; <c>0</c> — 50.</param>
-    /// <param name="cursor">Cursor of the next page (bound to <paramref name="sort"/>).</param>
-    /// <param name="sort">Order; newest first by default.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="from">Початок вікна в UTC, включно.</param>
+    /// <param name="to">Кінець вікна в UTC, виключно.</param>
+    /// <param name="action">Дія: <c>Submit</c>, <c>Approve</c>, <c>ApproveStep</c>, <c>Reject</c>, <c>Reopen</c>, <c>Recall</c>.</param>
+    /// <param name="changedByUserId">Автор дії — <c>UserId</c>.</param>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="limit">Розмір сторінки; <c>0</c> — 50.</param>
+    /// <param name="cursor">Курсор наступної сторінки (прив'язаний до <paramref name="sort"/>).</param>
+    /// <param name="sort">Порядок; типово найновіші першими.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpGet("workflow")]
     [ProducesResponseType<Ecr.Application.Common.PagedResult<Ecr.Application.Ports.WorkflowEventView>>(
         StatusCodes.Status200OK)]

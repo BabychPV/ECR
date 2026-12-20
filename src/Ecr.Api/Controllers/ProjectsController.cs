@@ -41,8 +41,8 @@ public sealed class ProjectsController(
     /// B74 P3 (D-576): шаблони проєкту — основний і приєднані, з чинною версією кожного. Право <c>Document.View</c> у
     /// проєкті; невидимий проєкт — <c>404</c>, як неіснуючий (S17).
     /// </summary>
-    /// <param name="id">Project.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Проєкт.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpGet("{id:int}/templates")]
     [ProducesResponseType<IReadOnlyList<ProjectTemplateDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -58,9 +58,9 @@ public sealed class ProjectsController(
     /// архівований шаблон; <c>422 ECR-TMPL-0422 yearlyProjectNeedsYearLayout</c> — річний проєкт і версія «копія на
     /// місяць».
     /// </remarks>
-    /// <param name="id">Project.</param>
-    /// <param name="request">Template version.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Проєкт.</param>
+    /// <param name="request">Версія шаблону.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpPost("{id:int}/templates")]
     [ProducesResponseType<ProjectTemplateDto>(StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -83,9 +83,9 @@ public sealed class ProjectsController(
     /// <c>404 ECR-TMPL-0404 templateNotInProject</c>; <c>409 ECR-PRD-0409</c>: <c>templateHasDocuments</c> (кількість у
     /// <c>documentCount</c>), <c>primaryTemplate</c>, <c>templateHasRoute</c>, <c>projectArchivedTemplates</c>.
     /// </remarks>
-    /// <param name="id">Project.</param>
-    /// <param name="templateId">Template.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Проєкт.</param>
+    /// <param name="templateId">Шаблон.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpDelete("{id:int}/templates/{templateId:int}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -105,8 +105,8 @@ public sealed class ProjectsController(
     /// Порожній <c>items</c> — проєкт на одній (чинній) версії всі періоди. <c>currentVersionId</c> — версія для НОВИХ
     /// періодів. Невидимий проєкт — той самий <c>404</c>, що й неіснуючий.
     /// </remarks>
-    /// <param name="id">Project.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Проєкт.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpGet("{id:int}/template-versions")]
     [ProducesResponseType<Ecr.Application.Projects.ProjectTemplateTimelineDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -345,8 +345,8 @@ public sealed class ProjectsController(
     /// журнал змін. Інакше — <c>409 ECR-PRD-0409</c> з ключем умови: <c>deleteNotDraft</c> (стан і кількість
     /// документів у подробицях), <c>deleteHasDocuments</c>, <c>deleteHasHistory</c>. Невидимий проєкт — <c>404</c>.
     /// </remarks>
-    /// <param name="id">Project.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Проєкт.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpDelete("{id:int}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -364,8 +364,8 @@ public sealed class ProjectsController(
     /// проблем, погоджень, місяці; заархівовані періоди (B69) і документи інших проєктів, що читають цей (B80), — тоді
     /// <c>blocker</c> називає причину. Право <c>Project.DeleteWithData</c> (глобальне, лише SystemAdministrator).
     /// </summary>
-    /// <param name="id">Project.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Проєкт.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpGet("{id:int}/deletion-preview")]
     [ProducesResponseType<ProjectPurgePreviewDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -382,9 +382,9 @@ public sealed class ProjectsController(
     /// <c>purgeHasDependants</c> (документи інших проєктів читають цей, B80). Одна транзакція; подія журналу безпеки
     /// <c>ProjectDeletedWithData</c> з причиною й підсумком.
     /// </remarks>
-    /// <param name="id">Project.</param>
-    /// <param name="request">Code and reason.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Проєкт.</param>
+    /// <param name="request">Код і причина.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpPost("{id:int}/purge")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -481,11 +481,11 @@ public sealed class ProjectsController(
     /// Змінює пояс майданчика проєкту. Право <c>Project.Manage</c> (T6/#52).
     /// </summary>
     /// <remarks>
-    /// ⚠ Allowed only while no project period has left the
-    /// <c>Scheduled</c> state (FR-1.1a, <c>ECR-PRD-0409</c>) — the same rule as
-    /// on creation (<c>ECR-CFG-4221</c> for an unknown IANA identifier).
-    /// Checked by the entity (<see cref="Ecr.Domain.Entities.Documents.Project.ChangeTimeZone"/>),
-    /// not by this endpoint.
+    /// ⚠ Дозволено лише поки жоден період проєкту не виходив зі стану
+    /// <c>Scheduled</c> (ФВ-1.1a, <c>ECR-PRD-0409</c>) — те саме правило, що й
+    /// при створенні (<c>ECR-CFG-4221</c> на невідомий IANA-ідентифікатор).
+    /// Перевіряє сутність (<see cref="Ecr.Domain.Entities.Documents.Project.ChangeTimeZone"/>),
+    /// не цей ендпоінт.
     /// </remarks>
     [HttpPut("{id:int}/timezone")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -510,9 +510,9 @@ public sealed class ProjectsController(
     /// власник або носій <c>Document.ApproveAny</c>. Увімкнення відмовляє <c>409 ECR-PRJ-4091 accessModeBusy</c> з причинами
     /// (<c>items</c>), поки є подані аркуші, надіслані власникові передачі чи передачі від не-власника. Діє з наступного запиту.
     /// </remarks>
-    /// <param name="id">Project.</param>
-    /// <param name="request">Mode.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Проєкт.</param>
+    /// <param name="request">Режим.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpPut("{id:int}/document-access-mode")]
     [ProducesResponseType<Ecr.Application.Projects.ProjectDocumentAccessModeDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -578,8 +578,8 @@ public sealed class ProjectsController(
         return outcome.NothingToRecalculate ? Ok(body) : Accepted(body);
     }
 
-    /// <summary>Project period calendar. Right <c>Document.View</c>.</summary>
-    /// <param name="id">Project.</param>
+    /// <summary>Календар періодів проєкту. Право <c>Document.View</c>.</summary>
+    /// <param name="id">Проєкт.</param>
     /// <param name="withSheetCounts">
     /// Додати до кожного періоду кількість не поданих аркушів (<c>notSubmittedSheets</c>, UI-33); без прапорця поле
     /// <c>null</c>. Читачу, що має інструменти приховування аркушів, віддається <c>null</c> і з прапорцем.
@@ -604,22 +604,22 @@ public sealed class ProjectsController(
     }
 }
 
-/// <summary>✎ P-1129-ACCESS: request for the document access mode.</summary>
-/// <param name="Mode"><c>Legacy</c> or <c>OwnerScoped</c>.</param>
+/// <summary>✎ P-1129-ACCESS: запит на режим доступу до документів.</summary>
+/// <param name="Mode"><c>Legacy</c> або <c>OwnerScoped</c>.</param>
 public sealed record ChangeDocumentAccessModeRequest(Ecr.Domain.Enums.DocumentAccessMode? Mode);
 
-/// <summary>Request to create a project.</summary>
-/// <param name="Code">Project code.</param>
-/// <param name="NameL10n">Name in the catalog languages.</param>
+/// <summary>Запит на створення проєкту.</summary>
+/// <param name="Code">Код проєкту.</param>
+/// <param name="NameL10n">Назва мовами каталогу.</param>
 /// <param name="TimeZoneId">
 /// Пояс майданчика — ідентифікатор IANA (`Asia/Atyrau`). Обов'язковий; після
 /// відкриття періоду не змінюється. Windows-ідентифікатор або зсув —
 /// `ECR-CFG-4221`.
 /// </param>
-/// <param name="PeriodKind">Periodicity.</param>
-/// <param name="Year">Reporting year; the current one by default.</param>
-/// <param name="TemplateVersionId">Template version used to fill documents.</param>
-/// <param name="PeriodPolicyId">Period offset policy.</param>
+/// <param name="PeriodKind">Періодичність.</param>
+/// <param name="Year">Звітний рік; типово поточний.</param>
+/// <param name="TemplateVersionId">Версія шаблону, за якою заповнюються документи.</param>
+/// <param name="PeriodPolicyId">Політика зсувів періодів.</param>
 /// <param name="CustomPeriodCount">
 /// Кількість періодів для <c>PeriodKind = "Custom"</c> (T6/#36); для решти
 /// періодичностей ігнорується. Має ділити рік нарівно (1..12), інакше
@@ -636,11 +636,11 @@ public sealed record ChangeDocumentAccessModeRequest(Ecr.Domain.Enums.DocumentAc
 /// ✎ no-hardcode-templates PR6: документи проєкту не є джерелом даних для інших шаблонів (проєкт золотих тестів).
 /// </param>
 /// <remarks>
-/// ⚠ The last four fields were added beyond the <c>05h</c> form: without a template version
-/// the project has no structure, without a policy — no period boundaries, without a year the calendar
-/// has nothing to build on, and without a count <c>Custom</c> stayed declared in the
-/// domain and unreachable through the API (T6/#36). The positional prefix of the contract is not
-/// changed (<c>D1-01</c>).
+/// ⚠ Чотири останні поля додані понад форму <c>05h</c>: без версії шаблону
+/// проєкт не має структури, без політики — меж періодів, без року календар
+/// нема на що будувати, а без кількості <c>Custom</c> лишався оголошеним у
+/// домені й недосяжним через API (T6/#36). Позиційний префікс контракту не
+/// змінений (<c>D1-01</c>).
 /// </remarks>
 public sealed record CreateProjectRequest(
     string Code,
@@ -670,32 +670,32 @@ public sealed record ReplaceApprovalRouteRequest(IReadOnlyList<int> RoleIds);
 /// <param name="Code">Код нового проєкту.</param>
 public sealed record CloneProjectRequest(string Code);
 
-/// <summary>Request to change the current period.</summary>
-/// <param name="PinnedPeriodId">Pinned period; <c>null</c> means the <c>Auto</c> mode.</param>
-/// <param name="Reason">Reason for pinning; goes to the audit.</param>
+/// <summary>Запит на зміну поточного періоду.</summary>
+/// <param name="PinnedPeriodId">Закріплений період; <c>null</c> — режим <c>Auto</c>.</param>
+/// <param name="Reason">Причина закріплення; потрапляє в аудит.</param>
 public sealed record SetCurrentPeriodRequest(int? PinnedPeriodId, string? Reason);
 
-/// <summary>Request to change the "current period" setting (✎ 2026-11-07 Period clarity).</summary>
-/// <param name="Mode">`Auto` — by date; `Pinned` — pin.</param>
-/// <param name="PinnedPeriodId">Period for `Pinned`; ignored for `Auto`.</param>
-/// <param name="Reason">Reason for `Pinned` (mandatory, goes to the audit).</param>
+/// <summary>Запит на зміну налаштування «поточний період» (✎ 2026-11-07 Period clarity).</summary>
+/// <param name="Mode">`Auto` — за датою; `Pinned` — закріпити.</param>
+/// <param name="PinnedPeriodId">Період для `Pinned`; для `Auto` ігнорується.</param>
+/// <param name="Reason">Причина для `Pinned` (обов'язкова, в аудит).</param>
 public sealed record CurrentPeriodSettingRequest(
     Ecr.Domain.Enums.CurrentPeriodMode Mode, int? PinnedPeriodId = null, string? Reason = null);
 
 /// <summary>Запит на перерахунок усього проєкту (Q-151).</summary>
 /// <param name="PeriodKey">Період; <c>null</c> — повний рік, усі документи проєкту.</param>
 /// <remarks>
-/// ✎ 07.11 (D-468): the <c>approvalId</c> field is gone — approval of recalculating a closed period was removed
-/// (there is one path — Reopen). An old client that still sends it gets the same response: the extra field is ignored.
+/// ✎ 07.11 (D-468): поля <c>approvalId</c> більше немає — погодження перерахунку закритого періоду прибрано
+/// (шлях один — Reopen). Старий клієнт, що його ще надсилає, отримує ту саму відповідь: зайве поле ігнорується.
 /// </remarks>
 public sealed record ProjectRecalculationRequest(int? PeriodKey);
 
-/// <summary>Request to create a period policy (T6/#37).</summary>
-/// <param name="Code">Policy code; must be unique.</param>
-/// <param name="OpenOffsetDays">When the period opens relative to its start. May be negative.</param>
-/// <param name="GraceOffsetDays">Grace period after the end of the period.</param>
-/// <param name="HardCloseOffsetDays">When the period closes finally.</param>
-/// <param name="YearGraceOffsetDays">Grace period after the end of the year.</param>
+/// <summary>Запит на створення політики періодів (T6/#37).</summary>
+/// <param name="Code">Код політики; має бути унікальним.</param>
+/// <param name="OpenOffsetDays">Коли період відкривається від початку. Може бути від'ємним.</param>
+/// <param name="GraceOffsetDays">Пільговий строк після кінця періоду.</param>
+/// <param name="HardCloseOffsetDays">Коли період закривається остаточно.</param>
+/// <param name="YearGraceOffsetDays">Пільговий строк після кінця року.</param>
 /// <remarks>
 /// ✎ debt-1109 x2: like <see cref="UpdatePeriodPolicyRequest"/> — without <c>JsonRequired</c> a body with only <c>code</c>
 /// created a policy with zero offsets (201). A missing field is 422 <c>err.ECR-REQ-0422.malformedRequest</c>.
@@ -707,11 +707,11 @@ public sealed record CreatePeriodPolicyRequest(
     [property: System.Text.Json.Serialization.JsonRequired] int HardCloseOffsetDays,
     [property: System.Text.Json.Serialization.JsonRequired] int YearGraceOffsetDays);
 
-/// <summary>Request to change the offsets of an existing period policy (T6/#37).</summary>
-/// <param name="OpenOffsetDays">When the period opens relative to its start. May be negative.</param>
-/// <param name="GraceOffsetDays">Grace period after the end of the period.</param>
-/// <param name="HardCloseOffsetDays">When the period closes finally.</param>
-/// <param name="YearGraceOffsetDays">Grace period after the end of the year.</param>
+/// <summary>Запит на зміну offsets наявної політики періодів (T6/#37).</summary>
+/// <param name="OpenOffsetDays">Коли період відкривається від початку. Може бути від'ємним.</param>
+/// <param name="GraceOffsetDays">Пільговий строк після кінця періоду.</param>
+/// <param name="HardCloseOffsetDays">Коли період закривається остаточно.</param>
+/// <param name="YearGraceOffsetDays">Пільговий строк після кінця року.</param>
 /// <remarks>
 /// ⛔ UAT 08.11 (line f/g): without <c>JsonRequired</c> a body of <c>{}</c> or with some of the fields bound to
 /// zeros, and PUT silently zeroed the policy offsets (200). Now a missing field is 422

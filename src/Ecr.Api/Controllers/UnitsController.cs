@@ -16,19 +16,19 @@ public sealed class UnitsController(
     UnitUsageHandler usage, DeleteUnitHandler delete, GetUnitHandler get, UpdateUnitHandler update)
     : ControllerBase
 {
-    /// <summary>A unit for the edit form together with <c>rowVersion</c>.</summary>
-    /// <param name="id">Unit identifier.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Одиниця для форми редагування разом із <c>rowVersion</c>.</summary>
+    /// <param name="id">Ідентифікатор одиниці.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpGet("{id:int}")]
     [ProducesResponseType<UnitDetail>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<UnitDetail>> Get(int id, CancellationToken ct)
         => Ok(await get.HandleAsync(id, ct).ConfigureAwait(false));
 
-    /// <summary>Changes the symbol, the name and — while nothing references the unit — the coefficients.</summary>
-    /// <param name="id">Unit identifier.</param>
-    /// <param name="request">New symbols, name, factor and offset.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Змінює позначення, назву і — поки на одиницю ніщо не посилається — коефіцієнти.</summary>
+    /// <param name="id">Ідентифікатор одиниці.</param>
+    /// <param name="request">Нові позначення, назва, множник і зсув.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// Потребує <c>If-Match</c> із <c>rowVersion</c>: немає — <c>422 ECR-REQ-0422</c>,
     /// чужа версія — <c>409 ECR-UOM-0409</c>. Код, розмірність і ознака базової не змінюються.
@@ -50,18 +50,18 @@ public sealed class UnitsController(
             .ConfigureAwait(false));
     }
 
-    /// <summary>Where a unit is used: the first 20 references and the total count.</summary>
-    /// <param name="id">Unit identifier.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Де використовується одиниця: перші 20 посилань і загальна кількість.</summary>
+    /// <param name="id">Ідентифікатор одиниці.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpGet("{id:int}/usage")]
     [ProducesResponseType<UsageResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<UsageResponse>> Usage(int id, CancellationToken ct)
         => Ok(await usage.HandleAsync(id, ct).ConfigureAwait(false));
 
-    /// <summary>Deletes a unit that nothing references.</summary>
-    /// <param name="id">Unit identifier.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Видаляє одиницю, на яку ніхто не посилається.</summary>
+    /// <param name="id">Ідентифікатор одиниці.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⛔ Одиниця з посиланнями не видаляється — <c>409 ECR-UOM-0409</c>, а
     /// перелік залежних лежить у <c>details.references</c>.
@@ -77,8 +77,8 @@ public sealed class UnitsController(
         return NoContent();
     }
 
-    /// <summary>List of units with their dimensions.</summary>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Перелік одиниць із їхніми розмірностями.</summary>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// Розмірність віддається разом із одиницею: без неї клієнт не може
     /// перевірити нічого — ні того, що конверсія можлива, ні того, що
@@ -93,8 +93,8 @@ public sealed class UnitsController(
     /// Заводить нову похідну одиницю (UI-аудит, lane 4: доти жоден шлях,
     /// доступний людині, не існував — `Uom.EditCatalog`).
     /// </summary>
-    /// <param name="request">Code, symbol, name, dimension, coefficients.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="request">Код, позначення, назва, розмірність, коефіцієнти.</param>
+    /// <param name="ct">Токен скасування.</param>
     // ⚠ `201 Created`, not `200 OK` (audit 2026-09-16, §9): all the other
     // creating routes of the API return `201` with `Location`
     // (`RegistriesController.Create`, `ProjectsController`, `SecurityController`,
@@ -132,13 +132,13 @@ public sealed class UnitsController(
     /// <summary>
     /// Конвертує значення між одиницями.
     /// </summary>
-    /// <param name="request">Value and unit codes.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="request">Значення і коди одиниць.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
-    /// ⚠ A conversion is possible <b>only within a single dimension</b>. A transition
-    /// "mass ↔ volume" is not a conversion but a contextual coefficient (density), and
-    /// it lives in the methodology constants, not in <c>uom.Conversion</c>
-    /// (FR-16.5, <c>D-75</c>).
+    /// ⚠ Конверсія можлива <b>лише в межах однієї розмірності</b>. Перехід
+    /// «маса ↔ об'єм» — не конверсія, а контекстний коефіцієнт (щільність), і
+    /// він живе в константах методології, а не в <c>uom.Conversion</c>
+    /// (ФВ-16.5, <c>D-75</c>).
     /// </remarks>
     [HttpPost("convert")]
     // ⛔ The response type is declared EXPLICITLY, and the body is a named record, not an
@@ -161,35 +161,35 @@ public sealed class UnitsController(
     }
 }
 
-/// <summary>Conversion request.</summary>
-/// <param name="Value">Value; <c>decimal</c>, because <c>float</c> is forbidden (<c>D-30</c>).</param>
-/// <param name="FromUnit">Source unit code.</param>
-/// <param name="ToUnit">Target unit code.</param>
+/// <summary>Запит на конверсію.</summary>
+/// <param name="Value">Значення; <c>decimal</c>, бо <c>float</c> заборонений (<c>D-30</c>).</param>
+/// <param name="FromUnit">Код вихідної одиниці.</param>
+/// <param name="ToUnit">Код цільової одиниці.</param>
 public sealed record ConvertUnitRequest(decimal Value, string FromUnit, string ToUnit);
 
-/// <summary>Result of a unit conversion.</summary>
-/// <param name="Value">Value in the target unit.</param>
-/// <param name="Unit">Target unit code.</param>
+/// <summary>Результат конверсії одиниць.</summary>
+/// <param name="Value">Значення у цільовій одиниці.</param>
+/// <param name="Unit">Код цільової одиниці.</param>
 public sealed record ConvertUnitResponse(decimal Value, string Unit);
 
-/// <summary>Request to change a unit.</summary>
-/// <param name="SymbolL10n">Symbol in the catalog languages.</param>
-/// <param name="NameL10n">Name in the catalog languages.</param>
-/// <param name="FactorToBase">Factor; changes only for a unit without references.</param>
-/// <param name="OffsetToBase">Offset; changes only for a unit without references.</param>
+/// <summary>Запит на зміну одиниці.</summary>
+/// <param name="SymbolL10n">Позначення мовами каталогу.</param>
+/// <param name="NameL10n">Назва мовами каталогу.</param>
+/// <param name="FactorToBase">Множник; змінюється лише в одиниці без посилань.</param>
+/// <param name="OffsetToBase">Зсув; змінюється лише в одиниці без посилань.</param>
 public sealed record UpdateUnitRequest(
     IReadOnlyDictionary<string, string> SymbolL10n,
     IReadOnlyDictionary<string, string> NameL10n,
     decimal FactorToBase,
     decimal OffsetToBase);
 
-/// <summary>Request to create a new derived unit.</summary>
-/// <param name="Code">Code, unique among units.</param>
-/// <param name="SymbolL10n">Symbol in the catalog languages.</param>
-/// <param name="NameL10n">Name in the catalog languages.</param>
-/// <param name="DimensionId">Dimension — must exist in <c>uom.Dimension</c>.</param>
-/// <param name="FactorToBase">Factor for conversion to the dimension's base unit.</param>
-/// <param name="OffsetToBase">Offset; non-zero only for temperature units.</param>
+/// <summary>Запит на заведення нової похідної одиниці.</summary>
+/// <param name="Code">Код, унікальний серед одиниць.</param>
+/// <param name="SymbolL10n">Позначення мовами каталогу.</param>
+/// <param name="NameL10n">Назва мовами каталогу.</param>
+/// <param name="DimensionId">Розмірність — має існувати в <c>uom.Dimension</c>.</param>
+/// <param name="FactorToBase">Множник переходу до базової одиниці розмірності.</param>
+/// <param name="OffsetToBase">Зсув; ненульовий лише для одиниць температури.</param>
 public sealed record CreateUnitRequest(
     string Code,
     IReadOnlyDictionary<string, string> SymbolL10n,

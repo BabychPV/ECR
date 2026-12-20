@@ -19,8 +19,8 @@ public sealed class DocumentPurgeController(PurgeDocumentHandler purge) : Contro
     /// повідомлень чату, місяці; заархівовані періоди (B69), мапи подій джерела і документи, що читають цей (B80), — тоді
     /// <c>blocker</c> називає причину. Право <c>Project.DeleteWithData</c> (глобальне, лише SystemAdministrator).
     /// </summary>
-    /// <param name="id">Document.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Документ.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpGet("{id:long}/deletion-preview")]
     [ProducesResponseType<DocumentPurgePreviewDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -35,9 +35,9 @@ public sealed class DocumentPurgeController(PurgeDocumentHandler purge) : Contro
     /// <c>purgeHasDependants</c> (B80). Одна транзакція; подія журналу безпеки <c>DocumentDeletedWithData</c> з причиною й
     /// підсумком. Проєкт і сусідні документи лишаються.
     /// </remarks>
-    /// <param name="id">Document.</param>
-    /// <param name="request">Key and reason.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Документ.</param>
+    /// <param name="request">Ключ і причина.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpPost("{id:long}/purge")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]

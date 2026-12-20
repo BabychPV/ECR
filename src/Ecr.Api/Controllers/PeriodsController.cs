@@ -14,9 +14,9 @@ public sealed class PeriodsController(ReopenPeriodHandler reopen) : ControllerBa
     /// Відкриває закритий період. Право <c>Period.Reopen</c>.
     /// </summary>
     /// <remarks>
-    /// Reopening a period and reopening a document are <b>different</b> operations with
-    /// different rights (<c>D-67</c>). A reason is required: a closed period
-    /// is a submitted reporting state, and changing it must be explained in the audit.
+    /// Відкриття періоду і відкриття документа — <b>різні</b> операції з
+    /// різними правами (<c>D-67</c>). Причина обов'язкова: закритий період —
+    /// це поданий стан звітності, і його зміна має бути пояснена в аудиті.
     /// <para>
     /// ⚠ Це <b>єдина</b> ручна зміна стану періоду (рішення людини
     /// <c>Q15-02</c>, директива №15 <c>BE-29</c>). <c>Open</c>, <c>Close</c> і
@@ -54,12 +54,12 @@ public sealed class PeriodsController(ReopenPeriodHandler reopen) : ControllerBa
 /// поточної доби в поясі майданчика.
 /// </param>
 /// <remarks>
-/// ⛔ <c>null</c> is NOT "indefinitely", although that very word stood here.
-/// <c>ReopenPeriodHandler</c> substitutes the end of the site day
-/// (<c>EndOfSiteDay</c>, <c>D-68</c>), and an indefinite reopening does not exist
-/// at all: <c>PeriodStateJob</c> returns the period to <c>Closed</c> as soon as
-/// <c>ReopenedUntil</c> passes. A description promising otherwise reaches the client
-/// in <c>openapi.snapshot.json</c> and <c>schema.d.ts</c> - i.e. it misleads
-/// exactly the person building the button.
+/// ⛔ <c>null</c> — НЕ «безстроково», хоч тут і стояло саме це слово.
+/// <c>ReopenPeriodHandler</c> підставляє кінець доби майданчика
+/// (<c>EndOfSiteDay</c>, <c>D-68</c>), і безстрокового відкриття не існує
+/// взагалі: <c>PeriodStateJob</c> повертає період у <c>Closed</c>, щойно
+/// <c>ReopenedUntil</c> минає. Опис, який обіцяє інше, доїжджає клієнтові
+/// в <c>openapi.snapshot.json</c> і <c>schema.d.ts</c> — тобто вводить в
+/// оману рівно того, хто будує кнопку.
 /// </remarks>
 public sealed record ReopenPeriodRequest(string Reason, DateTime? Until);

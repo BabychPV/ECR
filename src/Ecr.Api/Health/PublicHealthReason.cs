@@ -6,18 +6,18 @@ namespace Ecr.Api.Health;
 /// Short neutral state reason for anonymous <c>/health/ready</c> (A2-11).
 /// </summary>
 /// <remarks>
-/// ⛔ L1-11/Q-221: the full description of the <c>db</c> check carries the RCSI script, filegroup
-/// names, certificate thumbprints and configuration keys — we do not give it out anonymously. But
-/// <c>description: null</c> with <c>Degraded</c> left monitoring
-/// without a reason (it was visible only in <c>/admin/health</c> with permission).
+/// ⛔ L1-11/Q-221: повний опис перевірки <c>db</c> несе RCSI-скрипт, імена
+/// файлових груп, відбитки сертифікатів і ключі конфігурації — анонімно його не
+/// віддаємо. Але <c>description: null</c> при <c>Degraded</c> лишав моніторинг
+/// без причини (вона була видна лише в <c>/admin/health</c> з правом).
 ///
-/// So the check puts only the reason CODE into <c>Data</c> under <see cref="DataKey"/>, and the writer
-/// translates it into a fixed phrase from
-/// <see cref="Phrases"/> — but only for codes from <see cref="AnonymousReasons"/>
-/// (empty by default: everything yields <see cref="Generic"/>, decision R1),
-/// and codes from <see cref="AdminOnly"/> (session keys) — NEVER. Arbitrary text from the check does not reach here by
-/// construction: an unknown code yields the generic phrase, not the code itself. The key
-/// <see cref="DataKey"/> is internal — the writer does not return it in any report.
+/// Тому перевірка кладе в <c>Data</c> під <see cref="DataKey"/> лише КОД
+/// причини, а писар перекладає його у фіксовану фразу з
+/// <see cref="Phrases"/> — але лише для кодів із <see cref="AnonymousReasons"/>
+/// (за замовчуванням порожній: усе дає <see cref="Generic"/>, рішення R1),
+/// а коди з <see cref="AdminOnly"/> (ключі сесій) — НІКОЛИ. Довільний текст із перевірки сюди не доходить за
+/// побудовою: невідомий код дає загальну фразу, а не сам код. Ключ
+/// <see cref="DataKey"/> службовий — писар не віддає його в жоден звіт.
 ///
 /// ⚠ Phrases are in English and without the catalog: this is a signal for monitoring/the installer,
 /// not UI text; the human localized description is in <c>/health/db</c>.
@@ -67,10 +67,10 @@ public static class PublicHealthReason
         };
 
     /// <summary>
-    /// ⛔ L1-11: codes that NEVER become a phrase for the anonymous report — the state of the session key ring
-    /// (open ring or unavailable certificate) is not named by security even in a "generic" form.
-    /// The detail stays in <c>/health/db</c> and <c>/admin/health</c> (with permission). This set does not depend
-    /// on <see cref="AnonymousReasons"/>: it cannot be "switched on" with the R1 switch.
+    /// ⛔ L1-11: коди, які НІКОЛИ не стають фразою для анонімного звіту — стан кільця ключів сесій
+    /// (відкрите кільце чи недоступний сертифікат) безпека не називає навіть у «загальному» вигляді.
+    /// Подробиця лишається в <c>/health/db</c> і <c>/admin/health</c> (за правом). Цей набір не залежить
+    /// від <see cref="AnonymousReasons"/>: його не можна «ввімкнути» перемикачем R1.
     /// </summary>
     private static readonly HashSet<string> AdminOnly =
         new HashSet<string>(StringComparer.Ordinal) { SessionKeysUnprotected, KeyCertificateUnavailable };

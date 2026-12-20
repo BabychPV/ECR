@@ -6,30 +6,30 @@ using Microsoft.AspNetCore.Mvc;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// "Where does this value come from" (<c>D-463</c>): the PI source of a document cell. Permission <c>Document.View</c> in the document's
-/// project — access to exactly this cell (document visibility, Deny, column, Q-17).
+/// «Звідки це значення» (<c>D-463</c>): джерело PI комірки документа. Право <c>Document.View</c> у проєкті
+/// документа — доступ рівно до цієї комірки (видимість документа, Deny, колонка, Q-17).
 /// </summary>
 /// <remarks>
-/// ⛔ An invisible cell (document, instance, table, column, row, someone else's mapping) — the same
-/// <c>404 err.ECR-DOC-0404.document</c> as in the table slice. A visible cell without a mapping — <c>200</c> with
-/// empty <c>sources</c>: the person sees the cell, there is nothing to hide.
+/// ⛔ Невидима комірка (документ, екземпляр, таблиця, колонка, рядок, чужий мапінг) — та сама
+/// <c>404 err.ECR-DOC-0404.document</c>, що й у зрізу таблиці. Видима комірка без мапінгу — <c>200</c> з
+/// порожнім <c>sources</c>: людина бачить комірку, приховувати нічого.
 /// </remarks>
 [ApiController]
 [Route("api/v1/documents/{documentId:long}/tables/{tableInstanceId:long}/cell-source")]
 [Authorize]
 public sealed class CellSourceController(CellSourceHandler cellSource) : ControllerBase
 {
-    /// <summary>Mappings feeding the cell: tag, aggregation, units, period window, last collection, coverage events.</summary>
-    /// <param name="documentId">Document.</param>
-    /// <param name="tableInstanceId">Document table instance.</param>
-    /// <param name="rowKey">Row key.</param>
-    /// <param name="columnDefId">Column (<c>ColumnDto.id</c> of the slice).</param>
+    /// <summary>Мапінги, що живлять комірку: тег, згортка, одиниці, вікно періоду, останній збір, події покриття.</summary>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="tableInstanceId">Екземпляр таблиці документа.</param>
+    /// <param name="rowKey">Ключ рядка.</param>
+    /// <param name="columnDefId">Колонка (<c>ColumnDto.id</c> зрізу).</param>
     /// <param name="from">
     /// ✎ D-603: початок довільного діапазону точок (UTC) — лише з <c>Integration.View</c>/<c>Integration.Manage</c>;
     /// без права — <c>404</c>, як невидима комірка. Разом із <paramref name="to"/>, не довше 366 діб.
     /// </param>
-    /// <param name="to">✎ D-603: end of the range (UTC, exclusive).</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <param name="to">✎ D-603: кінець діапазону (UTC, виключно).</param>
+    /// <param name="ct">Скасування.</param>
     [HttpGet]
     [ProducesResponseType<CellSourceView>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -45,17 +45,17 @@ public sealed class CellSourceController(CellSourceHandler cellSource) : Control
         CancellationToken ct)
         => Ok(await cellSource.SummaryAsync(documentId, tableInstanceId, rowKey, columnDefId, from, to, ct).ConfigureAwait(false));
 
-    /// <summary>Page of raw points of the mapping tag over the cell's period, newest first.</summary>
-    /// <param name="documentId">Document.</param>
-    /// <param name="tableInstanceId">Table instance.</param>
-    /// <param name="rowKey">Row key.</param>
-    /// <param name="columnDefId">Column.</param>
-    /// <param name="mapId">Mapping from <c>sources[].mapId</c>; someone else's — <c>404</c>.</param>
-    /// <param name="cursor">Cursor of the next page.</param>
-    /// <param name="limit">Page size 1..500; <c>0</c> — 100.</param>
-    /// <param name="from">✎ D-603: start of an arbitrary range (UTC) — only with the integration permission.</param>
-    /// <param name="to">✎ D-603: end of the range (UTC, exclusive).</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <summary>Сторінка сирих точок тега мапінгу за період комірки, новіші першими.</summary>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="tableInstanceId">Екземпляр таблиці.</param>
+    /// <param name="rowKey">Ключ рядка.</param>
+    /// <param name="columnDefId">Колонка.</param>
+    /// <param name="mapId">Мапінг із <c>sources[].mapId</c>; чужий — <c>404</c>.</param>
+    /// <param name="cursor">Курсор наступної сторінки.</param>
+    /// <param name="limit">Розмір сторінки 1..500; <c>0</c> — 100.</param>
+    /// <param name="from">✎ D-603: початок довільного діапазону (UTC) — лише з правом інтеграції.</param>
+    /// <param name="to">✎ D-603: кінець діапазону (UTC, виключно).</param>
+    /// <param name="ct">Скасування.</param>
     [HttpGet("points")]
     [ProducesResponseType<PagedResult<RawPointView>>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -76,16 +76,16 @@ public sealed class CellSourceController(CellSourceHandler cellSource) : Control
             .PointsAsync(documentId, tableInstanceId, rowKey, columnDefId, mapId, cursor, limit, from, to, ct)
             .ConfigureAwait(false));
 
-    /// <summary>Aggregated series of the mapping tag over the cell's period (≤ <paramref name="buckets"/> buckets).</summary>
-    /// <param name="documentId">Document.</param>
-    /// <param name="tableInstanceId">Table instance.</param>
-    /// <param name="rowKey">Row key.</param>
-    /// <param name="columnDefId">Column.</param>
-    /// <param name="mapId">Mapping from <c>sources[].mapId</c>.</param>
-    /// <param name="buckets">Number of buckets 1..2000; <c>0</c> — 500.</param>
-    /// <param name="from">✎ D-603: start of an arbitrary range (UTC) — only with the integration permission.</param>
-    /// <param name="to">✎ D-603: end of the range (UTC, exclusive).</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <summary>Згорнутий ряд тега мапінгу за період комірки (≤ <paramref name="buckets"/> кошиків).</summary>
+    /// <param name="documentId">Документ.</param>
+    /// <param name="tableInstanceId">Екземпляр таблиці.</param>
+    /// <param name="rowKey">Ключ рядка.</param>
+    /// <param name="columnDefId">Колонка.</param>
+    /// <param name="mapId">Мапінг із <c>sources[].mapId</c>.</param>
+    /// <param name="buckets">Кількість кошиків 1..2000; <c>0</c> — 500.</param>
+    /// <param name="from">✎ D-603: початок довільного діапазону (UTC) — лише з правом інтеграції.</param>
+    /// <param name="to">✎ D-603: кінець діапазону (UTC, виключно).</param>
+    /// <param name="ct">Скасування.</param>
     [HttpGet("series")]
     [ProducesResponseType<RawSeriesView>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]

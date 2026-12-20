@@ -62,9 +62,9 @@ public sealed class AuthController(
         return Ok(Describe(result));
     }
 
-    /// <summary>Sign-in of a local user.</summary>
-    /// <param name="request">Name and password.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Вхід локального користувача.</summary>
+    /// <param name="request">Ім'я і пароль.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpPost("login/local")]
     [AllowAnonymous]
     public async Task<IActionResult> LoginLocal([FromBody] LocalLoginRequest request, CancellationToken ct)
@@ -99,8 +99,8 @@ public sealed class AuthController(
         return Ok(Describe(result));
     }
 
-    /// <summary>Sign-out.</summary>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Вихід.</summary>
+    /// <param name="ct">Токен скасування.</param>
     [HttpPost("logout")]
     [Authorize]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -127,8 +127,8 @@ public sealed class AuthController(
         return NoContent();
     }
 
-    /// <summary>Sign-out due to inactivity: the tab timer reached the limit (D-471).</summary>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Вихід через бездіяльність: таймер вкладки дійшов до межі (D-471).</summary>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⚠ На відміну від <c>POST /api/v1/logout</c>, штамп НЕ прокручується: бездіяльність однієї вкладки (браузера) не
     /// має виводити ту саму людину з іншого пристрою, де вона працює (D-471).
@@ -166,8 +166,8 @@ public sealed class AuthController(
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public IActionResult Activity() => NoContent();
 
-    /// <summary>Current user and their permissions for the UI.</summary>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Поточний користувач і його права для UI.</summary>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// Клієнт має знати права наперед, щоб не показувати кнопки, які все одно
     /// дадуть 403.
@@ -202,8 +202,8 @@ public sealed class AuthController(
             view.OwnsDocumentsIn));
     }
 
-    /// <summary>Closes the simulation session of THIS sign-in if the user opened it themselves (V-06, PT2-1).</summary>
-    /// <param name="ct">Cancellation token.</param>
+    /// <summary>Закриває сеанс симуляції ЦЬОГО входу, якщо його відкрив сам користувач (V-06, PT2-1).</summary>
+    /// <param name="ct">Токен скасування.</param>
     private async Task EndOwnSimulationAsync(CancellationToken ct)
     {
         if (currentUser.SimulationSessionId is { } sessionId
@@ -215,13 +215,13 @@ public sealed class AuthController(
     }
 
     /// <summary>
-    /// Closes the simulation session of the OLD cookie when a sign-in issues a new one (S1-04, audit 5).
+    /// Закриває сеанс симуляції СТАРОЇ cookie, коли вхід видає нову (S1-04, аудит 5).
     /// </summary>
     /// <remarks>
-    /// ⛔ A new sign-in issues a cookie without a session, while the old session stayed open in <c>aud.SimulationSession</c>:
-    /// the log would claim that the administrator is still looking through someone else's eyes (the same thing V-06 closed for sign-out).
-    /// The cookie is read explicitly, not from <c>HttpContext.User</c>: on a Windows sign-in that holds the Negotiate principal. Only
-    /// ITS OWN session is closed (actor = owner of the old cookie) — as in <see cref="Logout"/>; an invalid cookie — nothing.
+    /// ⛔ Новий вхід видає cookie без сеансу, а старий сеанс лишався відкритим в <c>aud.SimulationSession</c>:
+    /// журнал стверджував би, що адміністратор досі дивиться чужими очима (те саме, що V-06 закрив для виходу).
+    /// Cookie читається явно, а не з <c>HttpContext.User</c>: на Windows-вході там принципал Negotiate. Закривається
+    /// лише СВІЙ сеанс (актор = власник старої cookie) — як у <see cref="Logout"/>; недійсна cookie — нічого.
     /// </remarks>
     private async Task EndSimulationOfPreviousCookieAsync(CancellationToken ct)
     {
@@ -244,7 +244,7 @@ public sealed class AuthController(
         }
     }
 
-    /// <summary>Whether the requirement to change the password is set in the current cookie.</summary>
+    /// <summary>Чи стоїть вимога змінити пароль у поточній cookie.</summary>
     private bool MustChangePassword
         => string.Equals(
             User.FindFirstValue(AuthenticationSetup.MustChangePasswordClaim),
@@ -255,12 +255,12 @@ public sealed class AuthController(
     /// Client address for the sign-in log.
     /// </summary>
     /// <remarks>
-    /// ⛔ PSS-24: the same determinant as in the rate limit (<see cref="Ecr.Api.Security.ForwardedClientAddress"/>), not
-    /// <c>Connection.RemoteIpAddress</c>: behind a trusted proxy the log and the limit would otherwise see different "clients".
+    /// ⛔ PSS-24: той самий визначник, що й у межі частоти (<see cref="Ecr.Api.Security.ForwardedClientAddress"/>), а не
+    /// <c>Connection.RemoteIpAddress</c>: за довіреним проксі журнал і межа інакше бачили б різних «клієнтів».
     /// </remarks>
     private string? RemoteIp => clientAddress.AddressOf(HttpContext);
 
-    /// <summary>Socket address for the sign-in log: written to the details only when it differs from <see cref="RemoteIp"/>.</summary>
+    /// <summary>Адреса сокета для журналу входів: пишеться в подробиці, лише коли відрізняється від <see cref="RemoteIp"/>.</summary>
     private string? SocketIp => Ecr.Api.Security.ForwardedClientAddress.SocketAddressOf(HttpContext);
 
     /// <summary>Signs **the same** cookie for both providers (FR-6.1).</summary>
@@ -306,18 +306,18 @@ public sealed class AuthController(
 /// <summary>Запит локального входу.</summary>
 public sealed record LocalLoginRequest(string UserName, string Password);
 
-/// <summary>Current user profile for the client.</summary>
-/// <param name="UserId">Identifier.</param>
-/// <param name="UserName">Name to show in the header.</param>
-/// <param name="Language">Interface language from the profile.</param>
-/// <param name="MustChangePassword">One-time password: until changed, only change and sign-out are available (FR-6.18).</param>
-/// <param name="Permissions">Functional permissions; buttons are hidden by them.</param>
-/// <param name="Grants">Resource grants: <c>"{ResourceKind}:{Id}"</c> → level.</param>
-/// <param name="Denies">Explicit denials; <c>IsDeny</c> always wins.</param>
-/// <param name="IsSimulation">"Through the user's eyes" simulation session (FR-6.16a).</param>
-/// <param name="SimulatedForUserId">Who is being simulated; <c>null</c> — not a simulation.</param>
-/// <param name="SimulatedForUserName">Name of the one being simulated — for the "Viewing as …" banner (V-06).</param>
-/// <param name="SimulationSessionId">Simulation session of this sign-in — to end it from any tab.</param>
+/// <summary>Профіль поточного користувача для клієнта.</summary>
+/// <param name="UserId">Ідентифікатор.</param>
+/// <param name="UserName">Ім'я для показу в шапці.</param>
+/// <param name="Language">Мова інтерфейсу з профілю.</param>
+/// <param name="MustChangePassword">Разовий пароль: доки не змінено, доступні лише зміна і вихід (ФВ-6.18).</param>
+/// <param name="Permissions">Функціональні права; за ними ховаються кнопки.</param>
+/// <param name="Grants">Ресурсні гранти: <c>"{ResourceKind}:{Id}"</c> → рівень.</param>
+/// <param name="Denies">Явні заборони; <c>IsDeny</c> перемагає завжди.</param>
+/// <param name="IsSimulation">Сеанс симуляції «очима користувача» (ФВ-6.16a).</param>
+/// <param name="SimulatedForUserId">Кого симулюють; <c>null</c> — не симуляція.</param>
+/// <param name="SimulatedForUserName">Ім'я того, кого симулюють, — для банера «Viewing as …» (V-06).</param>
+/// <param name="SimulationSessionId">Сеанс симуляції цього входу — щоб завершити його з будь-якої вкладки.</param>
 /// <param name="OwnsDocumentsIn">P-1129-ACCESS: owner-mode projects where the user sees only own documents (role on the project, no Document.ViewAll).</param>
 /// <param name="IdleTimeoutMinutes">Вихід після стількох хвилин без дій (D-471); попередження — за хвилину. <c>/me</c> заповнює завжди.</param>
 public sealed record CurrentUserDto(

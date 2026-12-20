@@ -11,11 +11,11 @@ namespace Ecr.Api.Controllers;
 /// would read as "the catalog in language languages". The literal would win in routing,
 /// but only until someone reorders the attributes.
 ///
-/// ⚠ The endpoint appeared because of `FR-14.9`: "adding a language is a registry entry, not a
-/// client build". The server kept the promise (a translation is accepted in any
-/// language) and the client did not: nobody returned the list of languages, so the localized-name field
-/// and the translation editor would have had to be hardcoded with the constant
-/// <c>['en','ru','kz']</c> - i.e. do exactly what the requirement forbids.
+/// ⚠ Ендпоінт з'явився через `ФВ-14.9`: «додавання мови — запис у реєстр, не
+/// збірка клієнта». Обіцянку тримав сервер (переклад приймається будь-якою
+/// мовою) і не тримав клієнт: перелік мов не віддавав ніхто, тому поле
+/// локалізованої назви і редактор перекладів довелося б зашити константою
+/// <c>['en','ru','kz']</c> — тобто зробити рівно те, що вимога забороняє.
 /// </remarks>
 [ApiController]
 [Route("api/v1/languages")]

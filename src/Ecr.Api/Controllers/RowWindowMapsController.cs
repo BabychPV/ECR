@@ -12,8 +12,8 @@ namespace Ecr.Api.Controllers;
 /// FEATURE-HSE301-VIEW §4.4).
 /// </summary>
 /// <remarks>
-/// ⚠ Rights are checked by the handler (architectural rule 7), not by an attribute. Pulling values is a separate job;
-/// this controller only configures.
+/// ⚠ Права перевіряє обробник (архітектурне правило 7), а не атрибут. Підтягування значень — окрема задача;
+/// цей контролер лише налаштовує.
 /// </remarks>
 [ApiController]
 [Route("api/v1/row-window-maps")]
@@ -24,10 +24,10 @@ public sealed class RowWindowMapsController(
     UpdateRowWindowMapHandler update,
     DeleteRowWindowMapHandler delete) : ControllerBase
 {
-    /// <summary>Bindings; by <paramref name="tableDefId"/> and/or <paramref name="sourceEntityId"/> — only the matching ones. Right <c>Integration.View</c> or <c>Integration.Manage</c>.</summary>
-    /// <param name="tableDefId">Table; <c>null</c> — all.</param>
-    /// <param name="sourceEntityId">Source entity that has a source in the binding; <c>null</c> — any.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <summary>Прив'язки; за <paramref name="tableDefId"/> і/чи <paramref name="sourceEntityId"/> — лише відповідні. Право <c>Integration.View</c> або <c>Integration.Manage</c>.</summary>
+    /// <param name="tableDefId">Таблиця; <c>null</c> — усі.</param>
+    /// <param name="sourceEntityId">Сутність джерела, що має джерело в прив'язці; <c>null</c> — будь-яка.</param>
+    /// <param name="ct">Скасування.</param>
     [HttpGet]
     [ProducesResponseType<IReadOnlyList<RowWindowMapDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -35,9 +35,9 @@ public sealed class RowWindowMapsController(
         [FromQuery] int? tableDefId, [FromQuery] int? sourceEntityId, CancellationToken ct)
         => Ok(await maps.ListAsync(tableDefId, sourceEntityId, ct).ConfigureAwait(false));
 
-    /// <summary>One binding with its sources. Right <c>Integration.View</c> or <c>Integration.Manage</c>.</summary>
-    /// <param name="id">Binding.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <summary>Одна прив'язка з джерелами. Право <c>Integration.View</c> або <c>Integration.Manage</c>.</summary>
+    /// <param name="id">Прив'язка.</param>
+    /// <param name="ct">Скасування.</param>
     [HttpGet("{id:int}")]
     [ProducesResponseType<RowWindowMapDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -49,8 +49,8 @@ public sealed class RowWindowMapsController(
     /// Заводить прив'язку вікна рядка. Право <c>Integration.Manage</c> і грант <c>Manage</c> на кожен проєкт, що
     /// використовує колонку-ціль.
     /// </summary>
-    /// <param name="request">Table, columns (target, start, end, selector), fold, unit, thresholds, sources.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <param name="request">Таблиця, колонки (ціль, початок, кінець, селектор), згортка, одиниця, пороги, джерела.</param>
+    /// <param name="ct">Скасування.</param>
     /// <remarks>
     /// Вікно — колонки типу <c>Date</c>, ціль — <c>Decimal</c> (<c>422 ECR-INT-0422</c>); друга прив'язка на ту саму
     /// колонку-ціль — <c>409 ECR-INT-0409</c>. Слід — у журналі структурних змін.
@@ -73,9 +73,9 @@ public sealed class RowWindowMapsController(
     /// Повна заміна налаштувань прив'язки: вікно, селектор, згортка, пороги, <c>isActive</c> (пауза й відновлення),
     /// джерела. Таблиця й колонка-ціль не змінюються. Право <c>Integration.Manage</c> і грант <c>Manage</c>.
     /// </summary>
-    /// <param name="id">Binding.</param>
-    /// <param name="request">New settings; <c>rowVersion</c> — the version the client saw.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <param name="id">Прив'язка.</param>
+    /// <param name="request">Нові налаштування; <c>rowVersion</c> — версія, яку бачив клієнт.</param>
+    /// <param name="ct">Скасування.</param>
     [RejectTrashedSource(SourceDeletionKind.SourceEntity, Body = "SourceEntityId")]
     [HttpPut("{id:int}")]
     [ProducesResponseType<RowWindowMapDto>(StatusCodes.Status200OK)]
@@ -89,8 +89,8 @@ public sealed class RowWindowMapsController(
     /// <summary>
     /// Видаляє прив'язку, за якою ще нічого не підтягнуто. Право <c>Integration.Manage</c> і грант <c>Manage</c>.
     /// </summary>
-    /// <param name="id">Binding.</param>
-    /// <param name="ct">Cancellation.</param>
+    /// <param name="id">Прив'язка.</param>
+    /// <param name="ct">Скасування.</param>
     /// <remarks>
     /// Прив'язка із записами провенансу — <c>409 ECR-INT-0409</c>: вихід — пауза (<c>isActive = false</c>).
     /// </remarks>

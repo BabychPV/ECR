@@ -22,7 +22,7 @@ public sealed partial class ExceptionHandlingMiddleware(
 {
     private const string ProblemJson = "application/problem+json";
 
-    /// <summary>Serialization settings shared across the whole application.</summary>
+    /// <summary>Налаштування серіалізації, спільні на весь застосунок.</summary>
     /// <remarks>
     /// <see cref="JsonSerializerOptions"/> caches type metadata inside
     /// itself. Creating it for every error means rebuilding this cache
@@ -224,7 +224,7 @@ public sealed partial class ExceptionHandlingMiddleware(
             context.RequestAborted).ConfigureAwait(false);
     }
 
-    /// <summary>Passes an access denial to the security journal; throws nothing (FR-5.24).</summary>
+    /// <summary>Передає відмову журналу безпеки; нічого не кидає (ФВ-5.24).</summary>
     /// <remarks>
     /// ⚠ The service is taken from <c>RequestServices</c>, not from the constructor: tests
     /// create this middleware directly with two arguments, and without registration
@@ -256,18 +256,18 @@ public sealed partial class ExceptionHandlingMiddleware(
     private partial void LogDenialAuditFailed(Exception exception, string correlationId);
 
     /// <summary>
-    /// Response title: text from the catalog by the key <c>err.&lt;code&gt;</c>,
-    /// otherwise the code itself (FR-14.9a, <c>D-111</c>).
+    /// Заголовок відповіді: текст із каталогу за ключем <c>err.&lt;код&gt;</c>,
+    /// інакше сам код (ФВ-14.9a, <c>D-111</c>).
     /// </summary>
     /// <remarks>
-    /// ⛔ There is one localization mechanism, not two. FR-14.9a says it directly: error catalog
-    /// messages are records of the same <c>sys.UiString</c> with the
-    /// prefix <c>err.</c>, and <b>the server resolves them</b>. Both halves of the
-    /// mechanism already existed — five <c>err.ECR-…</c> keys in the seed and
-    /// <c>UiStringResolver.ResolveError</c> — and exactly one connecting link was not written:
-    /// this one. So NOBODY read the keys, and the error title carried
-    /// the code itself: the user saw "ECR-AUTH-0423" instead of "account
-    /// is locked", the same in any language.
+    /// ⛔ Механізм локалізації один, не два. ФВ-14.9a каже прямо: повідомлення
+    /// каталогу помилок — це записи того самого <c>sys.UiString</c> із
+    /// префіксом <c>err.</c>, і <b>резолвить їх сервер</b>. Обидві половини
+    /// механізму вже існували — п'ять ключів <c>err.ECR-…</c> у seed і
+    /// <c>UiStringResolver.ResolveError</c>, — і не була написана рівно одна
+    /// сполучна ланка: ця. Тому ключі не читав НІХТО, а заголовком помилки
+    /// їхав сам код: користувач бачив «ECR-AUTH-0423» замість «обліковий запис
+    /// заблоковано», причому будь-якою мовою однаково.
     ///
     /// ⚠ <c>Title</c> is replaced, not <c>Detail</c>. <c>Detail</c> carries the server
     /// specifics ("Project 42 not found") — which <c>07-checkpoints</c> Stage 6
@@ -275,9 +275,9 @@ public sealed partial class ExceptionHandlingMiddleware(
     /// The catalog gives a constant text per code, and together they read as a title
     /// plus a detail.
     ///
-    /// ⚠ No key — the code itself is returned, not the string «err.ECR-…»:
-    /// <c>ResolveError</c> substitutes the key, and showing it to the user would be
-    /// worse than a code that is at least named in the contract.
+    /// ⚠ Ключа немає — повертається сам код, а не рядок «err.ECR-…»:
+    /// <c>ResolveError</c> підставляє ключ, і показати його користувачеві було
+    /// б гірше за код, який принаймні названий у контракті.
     ///
     /// ⛔ Any catalog failure is swallowed. This is an ERROR handler: if the database
     /// is unavailable (and 500s occur en masse exactly then), going for a translation
@@ -327,9 +327,9 @@ public sealed partial class ExceptionHandlingMiddleware(
 
     /// <summary>Strings catalog in the request language — read at most ONCE per response (X5-02).</summary>
     /// <remarks>
-    /// <c>null</c> — there is no catalog: services not registered (pipeline tests), the read failed
-    /// or reading is not allowed at all (<c>skip</c>: temporary DB failure). The last two cases are
-    /// <see cref="Unavailable"/>: the detail with a key is then localized by the client.
+    /// <c>null</c> — каталогу немає: служби не зареєстровано (тести конвеєра), читання впало
+    /// або читати не можна взагалі (<c>skip</c>: тимчасовий збій БД). Два останні випадки —
+    /// <see cref="Unavailable"/>: подробицю з ключем тоді локалізує клієнт.
     /// </remarks>
     private sealed class CatalogOnce(HttpContext context, bool skip)
     {
@@ -377,25 +377,25 @@ public sealed partial class ExceptionHandlingMiddleware(
     private const string MessageKeyDetailName = "messageKey";
 
     /// <summary>
-    /// Client <c>Detail</c>: mostly the same `message`, which is already
-    /// written in human language right in the handler. The exceptions are exceptions that
-    /// carry a STRUCTURED detail instead of a ready sentence — for them
-    /// the sentence is built here from the catalog, by the same mechanism as
-    /// <see cref="LocalizedTitleAsync"/> for the title. Two independent paths:
-    /// (1) the generalized one — ANY exception with <c>Details["messageKey"]</c>
-    /// (`Q-30x`: domains that have no access to the catalog — primarily
-    /// `Ecr.Domain`, e.g. <c>EcrCode.Create</c> — carry a key and raw
-    /// substitutions, not a ready sentence); (2) `ECR-AUTH-0403` — the older,
-    /// point path (`Q-242`/`Q-300`), left unchanged so as not to touch already
-    /// proven code.
+    /// Клієнтська <c>Detail</c>: здебільшого — те саме `message`, яке вже
+    /// написане людською мовою прямо в обробнику. Виняток — винятки, що
+    /// несуть СТРУКТУРОВАНУ подробицю замість готового речення — для них
+    /// речення будується тут із каталогу, тим самим механізмом, що й
+    /// <see cref="LocalizedTitleAsync"/> для заголовка. Два незалежних шляхи:
+    /// (1) узагальнений — БУДЬ-ЯКИЙ виняток із <c>Details["messageKey"]</c>
+    /// (`Q-30x`: домени, що не мають доступу до каталогу — насамперед
+    /// `Ecr.Domain`, напр. <c>EcrCode.Create</c> — несуть ключ і сирі
+    /// підстановки, а не готове речення); (2) `ECR-AUTH-0403` — старший,
+    /// точковий шлях (`Q-242`/`Q-300`), лишений без змін, щоб не чіпати вже
+    /// доведений код.
     /// </summary>
     /// <remarks>
-    /// ⛔ Without this the detail reached the client as a raw Ukrainian sentence
-    /// regardless of the user's interface language — text written by the
-    /// handler's developer for the SERVER side, not for display (found by
-    /// a real login into the application during an audit, not by a test run:
-    /// `Title` was already read from the catalog per `D-95`, while `Detail` next to it was not, and
-    /// the sentence came out bilingual).
+    /// ⛔ Без цього подробиця доїжджала клієнту сирим українським реченням
+    /// незалежно від мови інтерфейсу користувача — текст, написаний
+    /// розробником обробника для СЕРВЕРНОГО боку, а не для показу (виявлено
+    /// реальним входом у застосунок під час аудиту, не прогоном тестів:
+    /// `Title` уже читався каталогом за `D-95`, а `Detail` поруч — ні, і
+    /// речення виходило двомовним).
     /// </remarks>
     private static async Task<string?> LocalizedDetailAsync(
         CatalogOnce catalog, string code, string message, IReadOnlyDictionary<string, object?>? details)
@@ -441,19 +441,19 @@ public sealed partial class ExceptionHandlingMiddleware(
     }
 
     /// <summary>
-    /// Generalized path (`Q-30x`): resolves <paramref name="messageKey"/> from
-    /// the catalog and substitutes the rest of <paramref name="details"/> into it as
-    /// <c>{name}</c> placeholders (<see cref="UiStringResolver.Format"/>, the same
-    /// syntax as the client's <c>t()</c>). Lets ANY
-    /// exception — primarily <c>DomainException</c> from <c>Ecr.Domain</c>, where there is no
-    /// catalog at all — reach the client localized without its own
-    /// dedicated arm in this file for every new code.
+    /// Узагальнений шлях (`Q-30x`): резолвить <paramref name="messageKey"/> із
+    /// каталогу й підставляє в нього решту <paramref name="details"/> як
+    /// <c>{ім'я}</c>-плейсхолдери (<see cref="UiStringResolver.Format"/>, той
+    /// самий синтаксис, що й клієнтський <c>t()</c>). Дозволяє БУДЬ-ЯКОМУ
+    /// винятку — насамперед <c>DomainException</c> із <c>Ecr.Domain</c>, де
+    /// каталогу взагалі нема, — дійти до клієнта локалізованим без власного
+    /// точкового арму в цьому файлі на кожен новий код.
     /// </summary>
     /// <remarks>
-    /// ⛔ X5-02: the catalog is unavailable (read failure or temporary DB failure) — there is NO detail
-    /// (<c>null</c>), rather than the developer's Ukrainian sentence: <c>messageKey</c> in the response tells
-    /// the client that the detail is "catalog-based", and it would show it as is. Without a detail the client takes
-    /// the text by the same key from its own catalog (<c>problemText</c>).
+    /// ⛔ X5-02: каталог недоступний (збій читання або тимчасовий збій БД) — подробиці НЕМАЄ
+    /// (<c>null</c>), а не українського речення розробника: <c>messageKey</c> у відповіді каже
+    /// клієнтові, що подробиця «каталожна», і він показав би її як є. Без подробиці клієнт бере
+    /// текст за тим самим ключем зі свого каталогу (<c>problemText</c>).
     /// </remarks>
     private static async Task<string?> ResolveGenericMessageAsync(
         CatalogOnce catalog, string message, string messageKey, IReadOnlyDictionary<string, object?> details)
@@ -854,7 +854,7 @@ public sealed partial class ExceptionHandlingMiddleware(
     private static readonly IReadOnlyDictionary<string, object?> ExpressionTooComplexDetails =
         new Dictionary<string, object?> { [MessageKeyDetailName] = "expr.tooComplex" };
 
-    /// <summary>How many seconds to advise the client to wait after a temporary DB failure (<c>Retry-After</c>).</summary>
+    /// <summary>Скільки секунд радити клієнтові почекати після тимчасового збою БД (<c>Retry-After</c>).</summary>
     internal const int DatabaseBusyRetryAfterSeconds = 5;
 
     /// <summary>
@@ -941,7 +941,7 @@ public sealed partial class ExceptionHandlingMiddleware(
         return "other";
     }
 
-    /// <summary>Whether this is the SqlClient failure "connection pool exhausted" (the message contains the phrase about obtaining a connection from the pool).</summary>
+    /// <summary>Чи це відмова SqlClient «пул з'єднань вичерпано» (повідомлення містить фразу про отримання з'єднання з пулу).</summary>
     private static bool IsPoolExhausted(InvalidOperationException exception)
         => exception.Message.Contains("obtaining a connection from the pool", StringComparison.OrdinalIgnoreCase);
 

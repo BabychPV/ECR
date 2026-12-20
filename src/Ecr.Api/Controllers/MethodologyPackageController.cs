@@ -22,8 +22,8 @@ public sealed class MethodologyPackageController(
     /// Вивантажує вибрані скриптові версії методологій одним файлом (без Id бази); бібліотеки, які вони імпортують,
     /// додаються самі. Право <c>Calculation.View</c>.
     /// </summary>
-    /// <param name="request">Versions (one per methodology).</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="request">Версії (по одній на методологію).</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpPost("export")]
     [EnableRateLimiting(DocumentExportRateLimitPolicy.PolicyName)] // the same bucket as document and template export
     // ⚠ The response is a FILE (like template package export): there is deliberately no body schema in OpenAPI.
@@ -48,9 +48,9 @@ public sealed class MethodologyPackageController(
     /// Імпортує пакет: план (<c>dryRun=true</c>) або запис вибраних методологій ЧЕРНЕТКАМИ (<c>dryRun=false</c> з
     /// <c>planHash</c> плану). Наявне не змінюється. Право <c>Calculation.EditFormula</c>.
     /// </summary>
-    /// <param name="request">Package, methodology selection and plan hash.</param>
-    /// <param name="dryRun"><c>true</c> - write nothing, only a report.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="request">Пакет, вибір методологій і хеш плану.</param>
+    /// <param name="dryRun"><c>true</c> — нічого не писати, лише звіт.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpPost("import")]
 
     // ⛔ The right is checked BEFORE reading the body (`RequirePermissionsBeforeBody`): without the right the package is neither accepted nor parsed.

@@ -9,8 +9,8 @@ using Microsoft.AspNetCore.RateLimiting;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// Migration of existing methodologies to "ECR Script" on a live database (MS, plan 8.5): writing shadow texts from the
-/// <c>pack</c> package and switching the engine of a version group. Right <c>Calculation.Publish</c>, every change is journaled.
+/// Перенесення наявних методологій на «ECR Script» на живій базі (MS, план 8.5): запис тіньових текстів із пакета
+/// <c>pack</c> і перемикання рушія групи версій. Право <c>Calculation.Publish</c>, кожна зміна — в журналі.
 /// </summary>
 [ApiController]
 [Route("api/v1/methodologies")]
@@ -26,9 +26,9 @@ public sealed class MethodologyScriptMigrationController(
     /// <summary>
     /// Звіряє пакет <c>package.json</c> з базою й записує тіньові тексти. Право <c>Calculation.Publish</c>.
     /// </summary>
-    /// <param name="request">Package: versions with text and source fingerprint.</param>
-    /// <param name="dryRun"><c>true</c> - only check, write nothing.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="request">Пакет: версії з текстом і відбитком джерела.</param>
+    /// <param name="dryRun"><c>true</c> — лише перевірити, нічого не записувати.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// Для кожної версії відбиток джерела перераховується З БАЗИ тим самим алгоритмом, що й в інструменті
     /// (<c>Fingerprint</c>); не збігся — відмова для цієї версії. Текст мусить компілюватися без діагностик, разом із
@@ -46,8 +46,8 @@ public sealed class MethodologyScriptMigrationController(
     /// <summary>
     /// Перемикає рушій групи опублікованих версій однією транзакцією. Право <c>Calculation.Publish</c>.
     /// </summary>
-    /// <param name="request">Versions, engine (<c>Script</c> or <c>Formulas</c>), reason.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="request">Версії, рушій (<c>Script</c> чи <c>Formulas</c>), причина.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// На <c>Script</c>: у кожної версії є текст, що компілюється без діагностик, а склад, виведений зі скрипта
     /// (виходи з одиницею й ознакою «по речовинах», речовини, імпорти), збігається з наявним — інакше
@@ -69,8 +69,8 @@ public sealed class MethodologyScriptMigrationController(
     /// ✎ P-1124-2: одноразове остаточне перенесення НЕ чинних версій (витіснених і чернеток) з формул на скрипт тим самим Id
     /// версії. Право <c>Calculation.Publish</c>.
     /// </summary>
-    /// <param name="request">Versions with the hash of the proven text and the source of proof, reason.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="request">Версії з хешем доведеного тексту й джерелом доказу, причина.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// Атомарно: будь-яка проблема (чинна версія, інший хеш, недоведена, не компілюється, інший склад) —
     /// <c>422 finalizeRefused</c>, нічого не змінено. Перед перемиканням вміст формул пишеться в журнал
@@ -90,13 +90,13 @@ public sealed class MethodologyScriptMigrationController(
     /// Паритет версії на документі: збережений (тіньовий) скрипт проти рушія формул на всіх таблицях документа за
     /// період, до яких прив'язана методологія. Право <c>Calculation.Publish</c> і доступ до документа.
     /// </summary>
-    /// <param name="id">Methodology.</param>
-    /// <param name="vid">Version.</param>
-    /// <param name="request">Document and period.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Методологія.</param>
+    /// <param name="vid">Версія.</param>
+    /// <param name="request">Документ і період.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
-    /// Writes nothing. Exact comparison without tolerances: row selection, values, units, missing arguments,
-    /// step errors. <c>mismatchCount = 0</c> with <c>targets &gt; 0</c> - the paths match on this data.
+    /// Нічого не записує. Точне порівняння без допусків: вибір рядків, значення, одиниці, відсутні аргументи,
+    /// помилки кроків. <c>mismatchCount = 0</c> при <c>targets &gt; 0</c> — шляхи збігаються на цих даних.
     /// </remarks>
     [HttpPost("{id:int}/versions/{vid:int}/script/parity")]
     [EnableRateLimiting(ScriptAuthoringRateLimitPolicy.PolicyName)] // PSS-21: the runs bucket, shared with preview

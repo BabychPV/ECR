@@ -6,7 +6,7 @@ using Microsoft.Net.Http.Headers;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>✎ D-577 (L3): document calculation state for the status bar chip.</summary>
+/// <summary>✎ D-577 (L3): стан розрахунку документа для чипа рядка стану.</summary>
 [ApiController]
 [Route("api/v1/documents")]
 [Authorize]
@@ -17,9 +17,9 @@ public sealed class DocumentCalcStatusController(GetDocumentCalcStatusHandler st
     /// роботі (місце, орієнтовний старт, «місяць k з N»), останній актуальний прогін і останній провал. Право
     /// <c>Document.View</c> у проєкті документа; невидимий документ — 404.
     /// </summary>
-    /// <param name="id">Document.</param>
-    /// <param name="periodKey">Period on screen (year*100+number).</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Документ.</param>
+    /// <param name="periodKey">Період на екрані (рік*100+номер).</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// <c>resultsStale</c> — лише місяці, які можна перерахувати (Q3): закриті, ще не відкриті, затверджені місяці й
     /// архівований проєкт ідуть у <c>staleMonths</c> з <c>recalculable = false</c> і <c>lockedReason</c>. Документ річної

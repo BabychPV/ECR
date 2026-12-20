@@ -10,7 +10,7 @@ using Microsoft.Net.Http.Headers;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>Operations on a template version: clone, publish, diff, structure.</summary>
+/// <summary>Операції над версією шаблону: клон, публікація, diff, структура.</summary>
 [ApiController]
 [Route("api/v1/template-versions/{id:int}")]
 [Authorize]
@@ -58,8 +58,8 @@ public sealed class TemplateVersionsController(
     /// ✎ LAND-YEAR L0b: псевдоніми місячних входів методологій версії (<c>cfg.MonthInputAlias</c>). Право
     /// <c>Template.View</c>.
     /// </summary>
-    /// <param name="id">Version.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Версія.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpGet("month-input-aliases")]
     [ProducesResponseType<MonthInputAliasesDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -70,9 +70,9 @@ public sealed class TemplateVersionsController(
     /// ✎ LAND-YEAR L0b (ADR-B74 Q3): замінює ВЕСЬ набір псевдонімів місячних входів методологій чернетки. Право
     /// <c>Template.Edit</c>.
     /// </summary>
-    /// <param name="id">Draft version.</param>
-    /// <param name="request">The full new set (empty — remove all).</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Версія-чернетка.</param>
+    /// <param name="request">Повний новий набір (порожній — прибрати всі).</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// Опублікована/застаріла версія — <c>409 ECR-TMPL-0409</c>. Набір перевіряється правилами публікації: ціль — жива
     /// місячна колонка тієї самої таблиці з тим самим місяцем, ім'я не збігається з кодом колонки, версія
@@ -96,9 +96,9 @@ public sealed class TemplateVersionsController(
     /// D-474: задає розкладку чернетки — копія документа на місяць або рік із місяцями в колонках.
     /// Право <c>Template.Edit</c>.
     /// </summary>
-    /// <param name="id">Draft version.</param>
-    /// <param name="request">New layout.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Версія-чернетка.</param>
+    /// <param name="request">Нова розкладка.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// Опублікована версія відхиляє правку (<c>ECR-TMPL-0409</c>); версія з документами —
     /// <c>ECR-SCHM-0409</c>: розкладка визначає, якому періоду належить комірка.
@@ -121,9 +121,9 @@ public sealed class TemplateVersionsController(
     /// (<c>None</c>: значення одразу доступні звітності, подання/затвердження/відкликання — <c>422 workflowDisabled</c>).
     /// Право <c>Template.Edit</c>.
     /// </summary>
-    /// <param name="id">Draft version.</param>
-    /// <param name="request">New mode.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Версія-чернетка.</param>
+    /// <param name="request">Новий режим.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// Опублікована версія відхиляє правку (<c>ECR-TMPL-0409</c>); версія з документами — <c>ECR-SCHM-0409</c>;
     /// <c>None</c> для версії з власним маршрутом погодження — <c>ECR-TMPL-0422</c> (<c>workflowModeHasRoute</c>).
@@ -144,8 +144,8 @@ public sealed class TemplateVersionsController(
     /// <summary>
     /// Відкидає незавершену чернетку разом з її структурою. Право <c>Template.Publish</c>.
     /// </summary>
-    /// <param name="id">Draft version.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Версія-чернетка.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⛔ Лише <c>Draft</c>, на яку ніщо поза її конфігурацією не посилається (проєкт, документ,
     /// маршрут погодження, мапінг, вхід методики, клон від неї) — інакше <c>409 ECR-TMPL-0409</c> з
@@ -164,7 +164,7 @@ public sealed class TemplateVersionsController(
         return NoContent();
     }
 
-    /// <summary>Clones a version. Permission <c>Template.Edit</c>.</summary>
+    /// <summary>Клонує версію. Право <c>Template.Edit</c>.</summary>
     [HttpPost("clone")]
     [ProducesResponseType<Contracts.VersionIdResponse>(StatusCodes.Status201Created)]
     public async Task<IActionResult> Clone(
@@ -182,9 +182,9 @@ public sealed class TemplateVersionsController(
     /// <summary>
     /// Публікує версію. Право <c>Template.Publish</c>.
     /// </summary>
-    /// <param name="id">Draft version.</param>
-    /// <param name="request">Reason for publication.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Версія-чернетка.</param>
+    /// <param name="request">Причина публікації.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// Після публікації структура незмінна: тригер БД відхиляє структурний
     /// <c>UPDATE</c>, презентаційний пропускає. Цикл у графі формул — помилка
@@ -222,9 +222,9 @@ public sealed class TemplateVersionsController(
     /// версію в нього не міг ніхто, тобто відкат був неможливий у
     /// принципі, а єдиним «відкатом» лишалося видалення.
     /// </remarks>
-    /// <param name="id">Version.</param>
-    /// <param name="request">Reason for the rollback.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Версія.</param>
+    /// <param name="request">Причина відкату.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpPost("deprecate")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
@@ -237,8 +237,8 @@ public sealed class TemplateVersionsController(
         return NoContent();
     }
 
-    /// <summary>Diff of two versions. Permission <c>Template.View</c>.</summary>
-    /// <remarks>Matching by identity (<c>Code</c>, <c>RowKey</c>), not by position.</remarks>
+    /// <summary>Diff двох версій. Право <c>Template.View</c>.</summary>
+    /// <remarks>Зіставлення за ідентичністю (<c>Code</c>, <c>RowKey</c>), не за позицією.</remarks>
     [HttpGet("diff/{otherId:int}")]
     [ProducesResponseType<TemplateDiffDto>(StatusCodes.Status200OK)]
     public async Task<ActionResult<TemplateDiffDto>> Diff(int id, int otherId, CancellationToken ct)
@@ -353,8 +353,8 @@ public sealed class TemplateVersionsController(
     /// <summary>
     /// Зв'язки між таблицями версії. Право <c>Template.View</c>.
     /// </summary>
-    /// <param name="id">Version.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Версія.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⚠ Порожній перелік — законна відповідь: механізм опційний
     /// (<c>ФВ-2.12</c>), і шаблон без жодного зв'язку працює так само.
@@ -374,10 +374,10 @@ public sealed class TemplateVersionsController(
     /// <summary>
     /// Записує зв'язок між таблицями чернетки. Право <c>Template.Edit</c>.
     /// </summary>
-    /// <param name="id">Draft version.</param>
-    /// <param name="code">Relation code.</param>
-    /// <param name="request">Relation settings.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Версія-чернетка.</param>
+    /// <param name="code">Код зв'язку.</param>
+    /// <param name="request">Налаштування зв'язку.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⛔ Це і є <c>ФВ-2.13</c>: зв'язки налаштовуються у вебі, а не в конфігах
     /// чи коді. Тому маршрут існує окремо від патча презентації — той свідомо
@@ -416,9 +416,9 @@ public sealed class TemplateVersionsController(
     /// <summary>
     /// Прибирає зв'язок із чернетки. Право <c>Template.Edit</c>.
     /// </summary>
-    /// <param name="id">Draft version.</param>
-    /// <param name="code">Relation code.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Версія-чернетка.</param>
+    /// <param name="code">Код зв'язку.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpDelete("relations/{code}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -433,10 +433,10 @@ public sealed class TemplateVersionsController(
     /// <summary>
     /// Записує аркуш чернетки. Право <c>Template.Edit</c>.
     /// </summary>
-    /// <param name="id">Draft version.</param>
-    /// <param name="code">Sheet code.</param>
-    /// <param name="request">Sheet settings.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Версія-чернетка.</param>
+    /// <param name="code">Код аркуша.</param>
+    /// <param name="request">Налаштування аркуша.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⛔ Перший вертикальний зріз авторства структури шаблону через API
     /// (`ФВ-2.1`..`ФВ-2.5`): до цього аркуш, таблицю, колонку чи рядок
@@ -471,9 +471,9 @@ public sealed class TemplateVersionsController(
     /// <summary>
     /// Прибирає аркуш із чернетки (м'яко, <c>ФВ-7.6</c>). Право <c>Template.Edit</c>.
     /// </summary>
-    /// <param name="id">Draft version.</param>
-    /// <param name="code">Sheet code.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Версія-чернетка.</param>
+    /// <param name="code">Код аркуша.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpDelete("sheets/{code}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -488,24 +488,24 @@ public sealed class TemplateVersionsController(
     /// <summary>
     /// Записує таблицю на аркуші чернетки. Право <c>Template.Edit</c>.
     /// </summary>
-    /// <param name="id">Draft version.</param>
-    /// <param name="sheetCode">Code of the sheet the table belongs to.</param>
-    /// <param name="code">Table code.</param>
-    /// <param name="request">Table settings.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Версія-чернетка.</param>
+    /// <param name="sheetCode">Код аркуша, якому належить таблиця.</param>
+    /// <param name="code">Код таблиці.</param>
+    /// <param name="request">Налаштування таблиці.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⛔ Другий вертикальний зріз авторства структури шаблону через API
     /// (<c>W5.1</c>), той самий патерн, що й <c>sheets/{code}</c> вище
     /// (<c>W5.0</c>).
     ///
-    /// ⚠ A table is addressed by TWO codes — <c>{sheetCode}/tables/{code}</c>,
-    /// not by a bare version code like a sheet: a table code is unique only within
-    /// its sheet (<see cref="Ecr.Domain.Entities.Configuration.SheetDef.AddTable"/>),
-    /// so without the sheet code in the address two tables with the same code on different
-    /// sheets would be indistinguishable by route. The parent — the sheet — is addressed
-    /// by its code, not its identifier, for the same reason as the sheet itself
-    /// in `sheets/{code}`: the address is set by the caller (<c>D2-147</c>), and
-    /// the sheet identifier is unknown to the client until the structure is first read.
+    /// ⚠ Таблиця адресується ДВОМА кодами — <c>{sheetCode}/tables/{code}</c>,
+    /// а не голим кодом версії, як аркуш: код таблиці унікальний лише в межах
+    /// свого аркуша (<see cref="Ecr.Domain.Entities.Configuration.SheetDef.AddTable"/>),
+    /// тож без коду аркуша в адресі дві таблиці з однаковим кодом на різних
+    /// аркушах були б нерозрізнимі маршрутом. Батько — аркуш — адресується
+    /// саме своїм кодом, а не ідентифікатором, з тієї самої причини, що й сам
+    /// аркуш у `sheets/{code}`: адресу задає викликач (<c>D2-147</c>), а
+    /// ідентифікатор аркуша до першого читання структури клієнту невідомий.
     ///
     /// ⚠ <c>PUT</c> за кодом: створення й зміна — одна ідемпотентна дія. Стан
     /// версії перевіряє домен: опублікована відхиляє правку сама
@@ -538,11 +538,11 @@ public sealed class TemplateVersionsController(
     /// значення, при яких рядок рахується, «порожньо = не рахується», «статус обов'язковий». Право <c>Template.Edit</c>.
     /// Опублікована версія — 409 <c>ECR-TMPL-0409</c> (зміна — новою версією, AC-4).
     /// </summary>
-    /// <param name="id">Draft version.</param>
-    /// <param name="sheetCode">Sheet code.</param>
-    /// <param name="code">Table code.</param>
-    /// <param name="request">Rule; <c>statusColumnCode = null</c> — remove.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Версія-чернетка.</param>
+    /// <param name="sheetCode">Код аркуша.</param>
+    /// <param name="code">Код таблиці.</param>
+    /// <param name="request">Правило; <c>statusColumnCode = null</c> — прибрати.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpPut("sheets/{sheetCode}/tables/{code}/row-exclusion")]
     [ProducesResponseType<TableRowExclusionStateDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -566,12 +566,12 @@ public sealed class TemplateVersionsController(
     /// <summary>
     /// Записує формулу колонки чи рядка чернетки (<c>W5.3</c>). Право <c>Template.Edit</c>.
     /// </summary>
-    /// <param name="id">Draft version.</param>
-    /// <param name="tableDefId">Table that owns the target.</param>
-    /// <param name="scope"><c>column</c> or <c>row</c> — constrained by the route below.</param>
-    /// <param name="target"><c>ColumnDefId</c> as a number for <c>column</c>; <c>RowKey</c> as text for <c>row</c>.</param>
-    /// <param name="request">Expression and dialect.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Версія-чернетка.</param>
+    /// <param name="tableDefId">Таблиця, якій належить ціль.</param>
+    /// <param name="scope"><c>column</c> чи <c>row</c> — обмежено маршрутом нижче.</param>
+    /// <param name="target"><c>ColumnDefId</c> числом при <c>column</c>; <c>RowKey</c> текстом при <c>row</c>.</param>
+    /// <param name="request">Вираз і діалект.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⚠ Адреса — <c>(tableDefId, scope, target)</c>, а не код: <c>FormulaDef</c>
     /// не має власної ідентичності окремо від колонки чи рядка, який обчислює
@@ -618,12 +618,12 @@ public sealed class TemplateVersionsController(
     /// Записує формулу ОДНІЄЇ комірки таблиці версії-чернетки (область
     /// <c>Cell</c>, D1). Право <c>Template.Edit</c>.
     /// </summary>
-    /// <param name="id">Draft version.</param>
-    /// <param name="tableDefId">Table that owns the cell.</param>
-    /// <param name="rowKey"><c>RowKey</c> of the cell's row (as text).</param>
-    /// <param name="columnDefId">Numeric <c>ColumnDefId</c> of the cell's column.</param>
-    /// <param name="request">Expression and dialect.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Версія-чернетка.</param>
+    /// <param name="tableDefId">Таблиця, якій належить комірка.</param>
+    /// <param name="rowKey"><c>RowKey</c> рядка комірки (текстом).</param>
+    /// <param name="columnDefId">Числовий <c>ColumnDefId</c> колонки комірки.</param>
+    /// <param name="request">Вираз і діалект.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⚠ Окремий маршрут, а не ще одне значення <c>{scope}</c>: адреса комірки —
     /// ПАРА (рядок, колонка), і єдиний сегмент <c>{target}</c> її не вміщає без
@@ -658,10 +658,10 @@ public sealed class TemplateVersionsController(
     /// Повний склад однієї колонки — те, що приймає й повертає <c>PUT</c> нижче.
     /// Право <c>Template.View</c>.
     /// </summary>
-    /// <param name="id">Template version.</param>
-    /// <param name="tableId">Table that owns the column.</param>
-    /// <param name="code">Column code.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Версія шаблону.</param>
+    /// <param name="tableId">Таблиця, якій належить колонка.</param>
+    /// <param name="code">Код колонки.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⛔ X-02: форма правки колонки відкривається з цієї відповіді, а не з
     /// бідного опису колонки в <c>GET …/structure</c>. Інакше <c>PUT</c> (заміна
@@ -678,11 +678,11 @@ public sealed class TemplateVersionsController(
     /// <summary>
     /// Записує колонку таблиці чернетки. Право <c>Template.Edit</c>.
     /// </summary>
-    /// <param name="id">Draft version.</param>
-    /// <param name="tableId">Table that owns the column.</param>
-    /// <param name="code">Column code.</param>
-    /// <param name="request">Column settings.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Версія-чернетка.</param>
+    /// <param name="tableId">Таблиця, якій належить колонка.</param>
+    /// <param name="code">Код колонки.</param>
+    /// <param name="request">Налаштування колонки.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⛔ Другий вертикальний зріз авторства структури шаблону через API
     /// (`W5.2`, за зразком <c>sheets/{code}</c> вище, `W5.0`).
@@ -721,10 +721,10 @@ public sealed class TemplateVersionsController(
     /// <summary>
     /// Записує пачку колонок таблиці чернетки одним запитом і однією транзакцією. Право <c>Template.Edit</c>.
     /// </summary>
-    /// <param name="id">Draft version.</param>
-    /// <param name="tableId">Table that owns the columns.</param>
-    /// <param name="request">Batch columns: code and settings, as in <c>PUT …/columns/{code}</c>; up to 500.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Версія-чернетка.</param>
+    /// <param name="tableId">Таблиця, якій належать колонки.</param>
+    /// <param name="request">Колонки пачки: код і налаштування, як у <c>PUT …/columns/{code}</c>; до 500.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⛔ G13 (Land): по одній колонці 5000 колонок шаблону писалися годинами — кожен <c>PUT</c> читає всю
     /// структуру версії. Тут вона читається раз; перевірки ті самі, що в одиночному <c>PUT</c>, і йдуть ДО запису:
@@ -759,10 +759,10 @@ public sealed class TemplateVersionsController(
     /// <summary>
     /// Прибирає таблицю з аркуша чернетки (м'яко, <c>ФВ-7.6</c>). Право <c>Template.Edit</c>.
     /// </summary>
-    /// <param name="id">Draft version.</param>
-    /// <param name="sheetCode">Code of the sheet the table belongs to.</param>
-    /// <param name="code">Table code.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Версія-чернетка.</param>
+    /// <param name="sheetCode">Код аркуша, якому належить таблиця.</param>
+    /// <param name="code">Код таблиці.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpDelete("sheets/{sheetCode}/tables/{code}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -777,10 +777,10 @@ public sealed class TemplateVersionsController(
     /// <summary>
     /// Прибирає колонку з чернетки (м'яко, <c>ФВ-7.6</c>). Право <c>Template.Edit</c>.
     /// </summary>
-    /// <param name="id">Draft version.</param>
-    /// <param name="tableId">Table that owns the column.</param>
-    /// <param name="code">Column code.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Версія-чернетка.</param>
+    /// <param name="tableId">Таблиця, якій належить колонка.</param>
+    /// <param name="code">Код колонки.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpDelete("tables/{tableId:int}/columns/{code}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -796,8 +796,8 @@ public sealed class TemplateVersionsController(
     /// Поля шапки документа версії — рівень усього документа, не таблиці.
     /// Право <c>Template.View</c>.
     /// </summary>
-    /// <param name="id">Template version.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Версія шаблону.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpGet("header-fields")]
     [ProducesResponseType<IReadOnlyList<HeaderFieldDefDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -808,10 +808,10 @@ public sealed class TemplateVersionsController(
     /// Створює або змінює поле шапки документа версії-чернетки. Право
     /// <c>Template.Edit</c>. Той самий draft→publish шлях, що <c>PUT …/columns/{code}</c>.
     /// </summary>
-    /// <param name="id">Draft version.</param>
-    /// <param name="code">Field code.</param>
-    /// <param name="request">Field settings.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Версія-чернетка.</param>
+    /// <param name="code">Код поля.</param>
+    /// <param name="request">Налаштування поля.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpPut("header-fields/{code}")]
     [ProducesResponseType<HeaderFieldDefDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -837,8 +837,8 @@ public sealed class TemplateVersionsController(
     /// Перелік стилів версії — для вибору наявного стилю під час
     /// конструювання шаблону. Право <c>Template.View</c>.
     /// </summary>
-    /// <param name="id">Version.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Версія.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// Директива registry-lookup / cell-style, Частина B (PR B1).
     /// </remarks>
@@ -852,10 +852,10 @@ public sealed class TemplateVersionsController(
     /// Записує стиль версії-чернетки (заводить чи змінює за кодом). Право
     /// <c>Template.Edit</c>.
     /// </summary>
-    /// <param name="id">Draft version.</param>
-    /// <param name="code">Style code.</param>
-    /// <param name="request">Formatting.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Версія-чернетка.</param>
+    /// <param name="code">Код стилю.</param>
+    /// <param name="request">Оформлення.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// Директива registry-lookup / cell-style, Частина B (PR B1): CRUD
     /// стилю, якого раніше не було жодного — модель і споживач
@@ -886,11 +886,11 @@ public sealed class TemplateVersionsController(
     /// <summary>
     /// Записує рядок фіксованої таблиці чернетки. Право <c>Template.Edit</c>.
     /// </summary>
-    /// <param name="id">Draft version.</param>
-    /// <param name="tableId">Table that owns the row.</param>
-    /// <param name="code">Row key.</param>
-    /// <param name="request">Row settings.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Версія-чернетка.</param>
+    /// <param name="tableId">Таблиця, якій належить рядок.</param>
+    /// <param name="code">Ключ рядка.</param>
+    /// <param name="request">Налаштування рядка.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⛔ Третій вертикальний зріз авторства структури шаблону через API
     /// (`W5.2`). Рядок і колонка — сиблінги під тією самою таблицею, тому
@@ -922,10 +922,10 @@ public sealed class TemplateVersionsController(
     /// <summary>
     /// Прибирає рядок із чернетки (м'яко, <c>ФВ-7.6</c>). Право <c>Template.Edit</c>.
     /// </summary>
-    /// <param name="id">Draft version.</param>
-    /// <param name="tableId">Table that owns the row.</param>
-    /// <param name="code">Row key.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Версія-чернетка.</param>
+    /// <param name="tableId">Таблиця, якій належить рядок.</param>
+    /// <param name="code">Ключ рядка.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpDelete("tables/{tableId:int}/rows/{code}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -939,11 +939,11 @@ public sealed class TemplateVersionsController(
     /// <summary>
     /// Прибирає формулу з чернетки (м'яко, <c>ФВ-7.6</c>). Право <c>Template.Edit</c>.
     /// </summary>
-    /// <param name="id">Draft version.</param>
-    /// <param name="tableDefId">Table that owns the target.</param>
-    /// <param name="scope"><c>column</c> or <c>row</c>.</param>
-    /// <param name="target"><c>ColumnDefId</c> as a number for <c>column</c>; <c>RowKey</c> as text for <c>row</c>.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Версія-чернетка.</param>
+    /// <param name="tableDefId">Таблиця, якій належить ціль.</param>
+    /// <param name="scope"><c>column</c> чи <c>row</c>.</param>
+    /// <param name="target"><c>ColumnDefId</c> числом при <c>column</c>; <c>RowKey</c> текстом при <c>row</c>.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpDelete("tables/{tableDefId:int}/formulas/{scope:regex(^(column|row)$)}/{target}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -961,11 +961,11 @@ public sealed class TemplateVersionsController(
     /// <summary>
     /// Прибирає формулу комірки з чернетки (м'яко, <c>ФВ-7.6</c>). Право <c>Template.Edit</c>.
     /// </summary>
-    /// <param name="id">Draft version.</param>
-    /// <param name="tableDefId">Table that owns the cell.</param>
-    /// <param name="rowKey"><c>RowKey</c> of the cell's row.</param>
-    /// <param name="columnDefId">Numeric <c>ColumnDefId</c> of the cell's column.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Версія-чернетка.</param>
+    /// <param name="tableDefId">Таблиця, якій належить комірка.</param>
+    /// <param name="rowKey"><c>RowKey</c> рядка комірки.</param>
+    /// <param name="columnDefId">Числовий <c>ColumnDefId</c> колонки комірки.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpDelete("tables/{tableDefId:int}/formulas/cell/{rowKey}/{columnDefId:int}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -1004,9 +1004,9 @@ public sealed class TemplateVersionsController(
     /// <summary>
     /// Правила валідації таблиці. Право <c>Template.View</c>.
     /// </summary>
-    /// <param name="id">Template version.</param>
-    /// <param name="tableId">Table.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Версія шаблону.</param>
+    /// <param name="tableId">Таблиця.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⛔ X-15: без цього переліку діалог видаляв правило введеним з пам'яті
     /// кодом, якого екран ніде не показував.
@@ -1021,11 +1021,11 @@ public sealed class TemplateVersionsController(
     /// <summary>
     /// Записує правило валідації таблиці чернетки. Право <c>Template.Edit</c>.
     /// </summary>
-    /// <param name="id">Draft version.</param>
-    /// <param name="tableId">Table that owns the rule.</param>
-    /// <param name="code">Rule code; unique within the table.</param>
-    /// <param name="request">Rule settings.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Версія-чернетка.</param>
+    /// <param name="tableId">Таблиця, якій належить правило.</param>
+    /// <param name="code">Код правила; унікальний у межах таблиці.</param>
+    /// <param name="request">Налаштування правила.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⚠ Вкладено в ТАБЛИЦЮ (<c>tables/{tableId}</c>), а не в аркуш чи версію:
     /// сама сутність адресується таблицею
@@ -1058,10 +1058,10 @@ public sealed class TemplateVersionsController(
     /// <summary>
     /// Прибирає правило валідації з таблиці чернетки (фізично). Право <c>Template.Edit</c>.
     /// </summary>
-    /// <param name="id">Draft version.</param>
-    /// <param name="tableId">Table that owns the rule.</param>
-    /// <param name="code">Rule code.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Версія-чернетка.</param>
+    /// <param name="tableId">Таблиця, якій належить правило.</param>
+    /// <param name="code">Код правила.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpDelete("tables/{tableId:int}/validation-rules/{code}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -1076,9 +1076,9 @@ public sealed class TemplateVersionsController(
     /// <summary>
     /// Заводить нове правило доступу до періоду чернетки. Право <c>Template.Edit</c>.
     /// </summary>
-    /// <param name="id">Draft version.</param>
-    /// <param name="request">Rule kind and settings.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Версія-чернетка.</param>
+    /// <param name="request">Вид і налаштування правила.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⛔ <c>POST</c>, а НЕ <c>PUT</c> за кодом, на відміну від
     /// <c>sheets/{code}</c> і <c>validation-rules/{code}</c> вище:
@@ -1114,14 +1114,14 @@ public sealed class TemplateVersionsController(
     /// <summary>
     /// Змінює наявне правило доступу до періоду. Право <c>Template.Edit</c>.
     /// </summary>
-    /// <param name="id">Draft version.</param>
-    /// <param name="ruleId">Rule.</param>
-    /// <param name="request">New binding and behaviour.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Версія-чернетка.</param>
+    /// <param name="ruleId">Правило.</param>
+    /// <param name="request">Нові прив'язка й поведінка.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <remarks>
-    /// ⚠ <c>PUT</c> by <c>id</c>, not by code: <c>id</c> is the only address the
-    /// rule has AFTER creation. The rule kind (<see cref="Ecr.Domain.Enums.PeriodAccessRuleKind"/>)
-    /// and its specific parameter are not edited here — see
+    /// ⚠ <c>PUT</c> за <c>id</c>, а не за кодом: <c>id</c> — єдина адреса, яку
+    /// правило має ПІСЛЯ створення. Вид правила (<see cref="Ecr.Domain.Enums.PeriodAccessRuleKind"/>)
+    /// і його специфічний параметр тут не редагуються — див.
     /// <c>PeriodAccessRuleHandlers.cs</c>.
     /// </remarks>
     [HttpPut("period-access-rules/{ruleId:int}")]
@@ -1148,9 +1148,9 @@ public sealed class TemplateVersionsController(
     /// <summary>
     /// Прибирає правило доступу до періоду (фізично). Право <c>Template.Edit</c>.
     /// </summary>
-    /// <param name="id">Draft version.</param>
-    /// <param name="ruleId">Rule.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Версія-чернетка.</param>
+    /// <param name="ruleId">Правило.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpDelete("period-access-rules/{ruleId:int}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -1163,7 +1163,7 @@ public sealed class TemplateVersionsController(
     }
 
 
-    /// <summary>Current user; an anonymous one does not get here because of [Authorize].</summary>
+    /// <summary>Поточний користувач; анонім сюди не доходить через [Authorize].</summary>
     private int UserId => currentUser.UserId
         ?? throw new Application.Errors.AccessDeniedException(
             ErrorCodes.Unauthorized, "Сесія не містить користувача.",
@@ -1192,26 +1192,26 @@ public sealed record DeprecateVersionRequest(string Reason);
 /// <param name="NewVersion">Номер нової версії.</param>
 public sealed record CloneVersionRequest(string NewVersion);
 
-/// <summary>✎ R3 F2 (AC-1): body of <c>PUT …/tables/{code}/row-exclusion</c>.</summary>
-/// <param name="StatusColumnCode">Status column code (Lookup); <c>null</c> — remove the rule.</param>
-/// <param name="CountedEntryIds">Entries of the column's reference at which a row counts.</param>
-/// <param name="EmptyIsExcluded">An empty status — the row does not count (the default).</param>
-/// <param name="StatusRequired">The status is mandatory in a row with data (blocks submission).</param>
+/// <summary>✎ R3 F2 (AC-1): тіло <c>PUT …/tables/{code}/row-exclusion</c>.</summary>
+/// <param name="StatusColumnCode">Код колонки статусу (Lookup); <c>null</c> — прибрати правило.</param>
+/// <param name="CountedEntryIds">Записи довідника колонки, при яких рядок рахується.</param>
+/// <param name="EmptyIsExcluded">Порожній статус — рядок не рахується (за замовчуванням так).</param>
+/// <param name="StatusRequired">Статус обов'язковий у рядку з даними (блокує подання).</param>
 public sealed record SaveTableRowExclusionRequest(
     string? StatusColumnCode, IReadOnlyList<long>? CountedEntryIds, bool EmptyIsExcluded = true, bool StatusRequired = false);
 
-/// <summary>✎ R3 F2: response — the saved table rule.</summary>
-/// <param name="RowExclusion">The rule; <c>null</c> — there is no rule.</param>
+/// <summary>✎ R3 F2: відповідь — збережене правило таблиці.</summary>
+/// <param name="RowExclusion">Правило; <c>null</c> — правила немає.</param>
 public sealed record TableRowExclusionStateDto(TableRowExclusionDto? RowExclusion);
 
-/// <summary>Relation settings between tables (<c>FR-2.12</c>).</summary>
-/// <param name="SourceTableDefId">Source table; must belong to this version.</param>
-/// <param name="TargetTableDefId">Target table; must belong to this version.</param>
-/// <param name="RelationKind">Relation kind.</param>
-/// <param name="MatchJson">How source and target rows are matched.</param>
-/// <param name="MapJson">Which columns map to which; <c>null</c> — no transfer.</param>
-/// <param name="OnSourceChange">Reaction to a source change: 0 Recalc, 1 Warn, 2 Block.</param>
-/// <param name="IsActive">Whether the relation is in effect.</param>
+/// <summary>Налаштування зв'язку між таблицями (<c>ФВ-2.12</c>).</summary>
+/// <param name="SourceTableDefId">Таблиця-джерело; має належати цій версії.</param>
+/// <param name="TargetTableDefId">Таблиця-приймач; має належати цій версії.</param>
+/// <param name="RelationKind">Вид зв'язку.</param>
+/// <param name="MatchJson">Як зіставляються рядки джерела і приймача.</param>
+/// <param name="MapJson">Які колонки на які; <c>null</c> — перенесення немає.</param>
+/// <param name="OnSourceChange">Реакція на зміну джерела: 0 Recalc, 1 Warn, 2 Block.</param>
+/// <param name="IsActive">Чи діє зв'язок.</param>
 public sealed record SaveTableRelationRequest(
     int SourceTableDefId,
     int TargetTableDefId,
@@ -1229,17 +1229,17 @@ public sealed record PresentationRevisionResponse(int PresentationRevision);
 /// <param name="Groups">Усе дерево (плоский список); порожній список прибирає всі групи.</param>
 public sealed record ReplaceHeaderGroupsRequest(IReadOnlyList<HeaderGroupInputDto> Groups);
 
-/// <summary>Group tree after replacement and the new revision of the presentation layer.</summary>
-/// <param name="PresentationRevision">New revision (metadata cache key).</param>
-/// <param name="Groups">Table groups: <c>id</c>, <c>code</c>, <c>parentId</c>, <c>ordinal</c>, <c>labelL10n</c>.</param>
+/// <summary>Дерево груп після заміни й нова ревізія презентаційного шару.</summary>
+/// <param name="PresentationRevision">Нова ревізія (ключ кешу метаданих).</param>
+/// <param name="Groups">Групи таблиці: <c>id</c>, <c>code</c>, <c>parentId</c>, <c>ordinal</c>, <c>labelL10n</c>.</param>
 public sealed record ReplaceHeaderGroupsResponse(int PresentationRevision, IReadOnlyList<TemplateHeaderGroupDto> Groups);
 
-/// <summary>Draft sheet settings (<c>FR-2.1</c>).</summary>
-/// <param name="NameL10n">Sheet name in the catalog languages.</param>
-/// <param name="Ordinal"><c>null</c> — a new sheet becomes the last in order.</param>
-/// <param name="SheetGroup">Group for document composition rules; <c>null</c> — outside groups.</param>
-/// <param name="IsMandatory">Whether the sheet is mandatory for the document composition.</param>
-/// <param name="IsVisible">Sheet visibility.</param>
+/// <summary>Налаштування аркуша чернетки (<c>ФВ-2.1</c>).</summary>
+/// <param name="NameL10n">Назва аркуша мовами каталогу.</param>
+/// <param name="Ordinal"><c>null</c> — новий аркуш стає останнім за порядком.</param>
+/// <param name="SheetGroup">Група для правил складу документа; <c>null</c> — поза групами.</param>
+/// <param name="IsMandatory">Чи обов'язковий аркуш для складу документа.</param>
+/// <param name="IsVisible">Видимість аркуша.</param>
 /// <param name="IsCopyable">
 /// RS: аркуш можна копіювати в документі. <c>null</c> — не змінювати (новий аркуш — ні); так старий клієнт, що поля не знає,
 /// не скидає позначку при збереженні. Зняття позначки наявних копій не видаляє.
@@ -1252,20 +1252,20 @@ public sealed record SaveSheetDefRequest(
     bool IsVisible,
     bool? IsCopyable = null);
 
-/// <summary>Layout of a draft version (D-474).</summary>
-/// <param name="Layout">A document copy per month or per year with months in columns.</param>
+/// <summary>Розкладка версії-чернетки (D-474).</summary>
+/// <param name="Layout">Копія документа на місяць або рік із місяцями в колонках.</param>
 public sealed record SetTemplateLayoutRequest(Ecr.Domain.Enums.TemplateLayout Layout);
 
-/// <summary>Approval mode of a draft version (B75).</summary>
-/// <param name="WorkflowMode">With submission and approval or without them.</param>
+/// <summary>Режим погодження версії-чернетки (B75).</summary>
+/// <param name="WorkflowMode">З поданням і затвердженням або без них.</param>
 public sealed record SetTemplateWorkflowModeRequest(Ecr.Domain.Enums.WorkflowMode WorkflowMode);
 
-/// <summary>Table settings on a draft sheet (<c>W5.1</c>).</summary>
-/// <param name="NameL10n">Table name in the catalog languages.</param>
-/// <param name="Ordinal"><c>null</c> — a new table becomes the last on the sheet in order.</param>
-/// <param name="LayoutKind">Layout: how periods lay out on the structure.</param>
-/// <param name="RowMode">How rows are formed.</param>
-/// <param name="MaxDynamicRows">Ceiling on the number of rows if the table accepts user-added ones; <c>null</c> — no ceiling.</param>
+/// <summary>Налаштування таблиці на аркуші чернетки (<c>W5.1</c>).</summary>
+/// <param name="NameL10n">Назва таблиці мовами каталогу.</param>
+/// <param name="Ordinal"><c>null</c> — нова таблиця стає останньою на аркуші за порядком.</param>
+/// <param name="LayoutKind">Розкладка: як періоди лягають на структуру.</param>
+/// <param name="RowMode">Спосіб формування рядків.</param>
+/// <param name="MaxDynamicRows">Стеля кількості рядків, якщо таблиця приймає додані користувачем; <c>null</c> — без стелі.</param>
 public sealed record SaveTableDefRequest(
     IReadOnlyDictionary<string, string> NameL10n,
     int? Ordinal,
@@ -1273,24 +1273,24 @@ public sealed record SaveTableDefRequest(
     Ecr.Domain.Enums.TableRowMode RowMode,
     int? MaxDynamicRows);
 
-/// <summary>Draft table column settings (<c>W5.2</c>).</summary>
-/// <param name="HeaderL10n">Column header in the catalog languages.</param>
-/// <param name="Ordinal"><c>null</c> — a new column becomes the last in order.</param>
-/// <param name="DataType">Data type; immutable after creation.</param>
-/// <param name="IsRequired">Whether filling is mandatory.</param>
-/// <param name="IsReadOnly">Manual input forbidden.</param>
-/// <param name="IsHidden">Column visibility; a presentation field.</param>
-/// <param name="Precision">Precision for <c>Decimal</c>.</param>
-/// <param name="Scale">Scale for <c>Decimal</c>.</param>
-/// <param name="DefaultValue">Default value of an empty cell.</param>
-/// <param name="DisplayFormat">Display format; a presentation field.</param>
-/// <param name="StyleId">Display style; a presentation field.</param>
-/// <param name="LookupRegistryDefId">Reference; only for a <c>Lookup</c> column.</param>
-/// <param name="LookupFilter">Narrowing of the reference list.</param>
-/// <param name="UnitId">Unit of the column values (FR-16.1); not for the <c>Unit</c> type.</param>
-/// <param name="WidthPx">Default width, px, 40..800 (D-234); <c>null</c> — the default for the type.</param>
-/// <param name="IsMonthColumn">The column is bound to a calendar month; requires <c>MonthNumber</c>; without both fields the month does not change.</param>
-/// <param name="MonthNumber">Month 1..12; only together with <c>IsMonthColumn</c>.</param>
+/// <summary>Налаштування колонки таблиці чернетки (<c>W5.2</c>).</summary>
+/// <param name="HeaderL10n">Заголовок колонки мовами каталогу.</param>
+/// <param name="Ordinal"><c>null</c> — нова колонка стає останньою за порядком.</param>
+/// <param name="DataType">Тип даних; незмінний після створення.</param>
+/// <param name="IsRequired">Обов'язковість заповнення.</param>
+/// <param name="IsReadOnly">Заборона ручного вводу.</param>
+/// <param name="IsHidden">Видимість колонки; презентаційне поле.</param>
+/// <param name="Precision">Точність для <c>Decimal</c>.</param>
+/// <param name="Scale">Масштаб для <c>Decimal</c>.</param>
+/// <param name="DefaultValue">Значення за замовчуванням порожньої комірки.</param>
+/// <param name="DisplayFormat">Формат відображення; презентаційне поле.</param>
+/// <param name="StyleId">Стиль показу; презентаційне поле.</param>
+/// <param name="LookupRegistryDefId">Довідник; лише для колонки типу <c>Lookup</c>.</param>
+/// <param name="LookupFilter">Звуження списку довідника.</param>
+/// <param name="UnitId">Одиниця значень колонки (ФВ-16.1); не для типу <c>Unit</c>.</param>
+/// <param name="WidthPx">Типова ширина, px, 40..800 (D-234); <c>null</c> — типова за типом.</param>
+/// <param name="IsMonthColumn">Колонка прив'язана до календарного місяця; вимагає <c>MonthNumber</c>; без обох полів місяць не змінюється.</param>
+/// <param name="MonthNumber">Місяць 1..12; лише разом з <c>IsMonthColumn</c>.</param>
 public sealed record SaveColumnDefRequest(
     IReadOnlyDictionary<string, string> HeaderL10n,
     int? Ordinal,
@@ -1314,25 +1314,25 @@ public sealed record SaveColumnDefRequest(
 /// <param name="Columns">Колонки пачки; не більше 500; коди різні.</param>
 public sealed record SaveColumnsBatchRequest(IReadOnlyList<SaveColumnBatchItem> Columns);
 
-/// <summary>Batch column: code and the same settings as in <see cref="SaveColumnDefRequest"/>.</summary>
-/// <param name="Code">Column code.</param>
-/// <param name="HeaderL10n">Column header in the catalog languages.</param>
-/// <param name="Ordinal"><c>null</c> — a new column becomes the last in order.</param>
-/// <param name="DataType">Data type; immutable after creation.</param>
-/// <param name="IsRequired">Whether filling is mandatory.</param>
-/// <param name="IsReadOnly">Manual input forbidden.</param>
-/// <param name="IsHidden">Column visibility; a presentation field.</param>
-/// <param name="Precision">Precision for <c>Decimal</c>.</param>
-/// <param name="Scale">Scale for <c>Decimal</c>.</param>
-/// <param name="DefaultValue">Default value of an empty cell.</param>
-/// <param name="DisplayFormat">Display format; a presentation field.</param>
-/// <param name="StyleId">Display style; a presentation field.</param>
-/// <param name="LookupRegistryDefId">Reference; only for a <c>Lookup</c> column.</param>
-/// <param name="LookupFilter">Narrowing of the reference list.</param>
-/// <param name="UnitId">Unit of the column values (FR-16.1); not for the <c>Unit</c> type.</param>
-/// <param name="WidthPx">Default width, px, 40..800; <c>null</c> — the default for the type.</param>
-/// <param name="IsMonthColumn">The column is bound to a calendar month; requires <c>MonthNumber</c>.</param>
-/// <param name="MonthNumber">Month 1..12; only together with <c>IsMonthColumn</c>.</param>
+/// <summary>Колонка пачки: код і ті самі налаштування, що в <see cref="SaveColumnDefRequest"/>.</summary>
+/// <param name="Code">Код колонки.</param>
+/// <param name="HeaderL10n">Заголовок колонки мовами каталогу.</param>
+/// <param name="Ordinal"><c>null</c> — нова колонка стає останньою за порядком.</param>
+/// <param name="DataType">Тип даних; незмінний після створення.</param>
+/// <param name="IsRequired">Обов'язковість заповнення.</param>
+/// <param name="IsReadOnly">Заборона ручного вводу.</param>
+/// <param name="IsHidden">Видимість колонки; презентаційне поле.</param>
+/// <param name="Precision">Точність для <c>Decimal</c>.</param>
+/// <param name="Scale">Масштаб для <c>Decimal</c>.</param>
+/// <param name="DefaultValue">Значення за замовчуванням порожньої комірки.</param>
+/// <param name="DisplayFormat">Формат відображення; презентаційне поле.</param>
+/// <param name="StyleId">Стиль показу; презентаційне поле.</param>
+/// <param name="LookupRegistryDefId">Довідник; лише для колонки типу <c>Lookup</c>.</param>
+/// <param name="LookupFilter">Звуження списку довідника.</param>
+/// <param name="UnitId">Одиниця значень колонки (ФВ-16.1); не для типу <c>Unit</c>.</param>
+/// <param name="WidthPx">Типова ширина, px, 40..800; <c>null</c> — типова за типом.</param>
+/// <param name="IsMonthColumn">Колонка прив'язана до календарного місяця; вимагає <c>MonthNumber</c>.</param>
+/// <param name="MonthNumber">Місяць 1..12; лише разом з <c>IsMonthColumn</c>.</param>
 public sealed record SaveColumnBatchItem(
     string Code,
     IReadOnlyDictionary<string, string> HeaderL10n,
@@ -1353,12 +1353,12 @@ public sealed record SaveColumnBatchItem(
     bool? IsMonthColumn = null,
     byte? MonthNumber = null);
 
-/// <summary>Settings of a draft version's document header field.</summary>
-/// <param name="LabelL10n">Field label in the catalog languages.</param>
-/// <param name="Ordinal"><c>null</c> — a new field becomes the last in order.</param>
-/// <param name="DataType">Data type; immutable after creation.</param>
-/// <param name="IsRequired">Whether filling is mandatory.</param>
-/// <param name="LookupRegistryDefId">Reference; only for a <c>Lookup</c> field.</param>
+/// <summary>Налаштування поля шапки документа версії-чернетки.</summary>
+/// <param name="LabelL10n">Підпис поля мовами каталогу.</param>
+/// <param name="Ordinal"><c>null</c> — нове поле стає останнім за порядком.</param>
+/// <param name="DataType">Тип даних; незмінний після створення.</param>
+/// <param name="IsRequired">Обов'язковість заповнення.</param>
+/// <param name="LookupRegistryDefId">Довідник; лише для поля типу <c>Lookup</c>.</param>
 public sealed record SaveHeaderFieldDefRequest(
     IReadOnlyDictionary<string, string> LabelL10n,
     int? Ordinal,
@@ -1366,18 +1366,18 @@ public sealed record SaveHeaderFieldDefRequest(
     bool IsRequired,
     int? LookupRegistryDefId);
 
-/// <summary>Draft style formatting (directive registry-lookup / cell-style, Part B).</summary>
-/// <param name="FontName"><c>null</c>/empty — the theme's default font.</param>
-/// <param name="FontSize"><c>null</c> — the theme's default size.</param>
-/// <param name="IsBold">Bold.</param>
-/// <param name="IsItalic">Italic.</param>
-/// <param name="ForegroundArgb">Text color, ARGB.</param>
-/// <param name="BackgroundArgb">Fill color, ARGB.</param>
-/// <param name="BorderJson">Borders per side, thickness 0..3 (`StyleMapper.ApplyBorders`).</param>
+/// <summary>Оформлення стилю чернетки (директива registry-lookup / cell-style, Частина B).</summary>
+/// <param name="FontName"><c>null</c>/порожнє — шрифт теми за замовчуванням.</param>
+/// <param name="FontSize"><c>null</c> — розмір теми за замовчуванням.</param>
+/// <param name="IsBold">Жирний.</param>
+/// <param name="IsItalic">Курсив.</param>
+/// <param name="ForegroundArgb">Колір тексту, ARGB.</param>
+/// <param name="BackgroundArgb">Колір заливки, ARGB.</param>
+/// <param name="BorderJson">Межі за стороною, товщина 0..3 (`StyleMapper.ApplyBorders`).</param>
 /// <param name="HorizontalAlign">0 Left, 1 Center, 2 Right, 3 Justify.</param>
 /// <param name="VerticalAlign">0 Top, 1 Center, 2 Bottom.</param>
-/// <param name="WrapText">Text wrapping in the cell.</param>
-/// <param name="NumberFormat">Excel number format; <c>null</c> — the theme format.</param>
+/// <param name="WrapText">Перенос тексту в комірці.</param>
+/// <param name="NumberFormat">Формат числа Excel; <c>null</c> — формат теми.</param>
 public sealed record SaveStyleDefRequest(
     string? FontName,
     decimal? FontSize,
@@ -1391,13 +1391,13 @@ public sealed record SaveStyleDefRequest(
     bool WrapText,
     string? NumberFormat);
 
-/// <summary>Settings of a draft fixed-table row (<c>W5.2</c>).</summary>
-/// <param name="LabelL10n">Row label in the catalog languages.</param>
-/// <param name="Ordinal"><c>null</c> — a new row becomes the last in order.</param>
-/// <param name="RowKind">Row role; immutable after creation.</param>
-/// <param name="ParentRowKey">Key of the parent row in the same table; <c>null</c> — the root.</param>
-/// <param name="IsReadOnly">Manual input forbidden.</param>
-/// <param name="StyleId">Row style (<c>cfg.StyleDef</c> of this version); <c>null</c> — no style.</param>
+/// <summary>Налаштування рядка фіксованої таблиці чернетки (<c>W5.2</c>).</summary>
+/// <param name="LabelL10n">Підпис рядка мовами каталогу.</param>
+/// <param name="Ordinal"><c>null</c> — новий рядок стає останнім за порядком.</param>
+/// <param name="RowKind">Роль рядка; незмінна після створення.</param>
+/// <param name="ParentRowKey">Ключ батьківського рядка в тій самій таблиці; <c>null</c> — корінь.</param>
+/// <param name="IsReadOnly">Заборона ручного вводу.</param>
+/// <param name="StyleId">Стиль рядка (<c>cfg.StyleDef</c> цієї версії); <c>null</c> — без стилю.</param>
 /// <param name="CellDefaults">
 /// ✎ B175: значення комірок рядка за замовчуванням, код колонки → текст (Lookup — код запису; <c>""</c> — прибрати
 /// дефолт колонки). <c>null</c> — не чіпати наявні; <c>{}</c> — прибрати всі.
@@ -1427,21 +1427,21 @@ public sealed record SaveRowDefRequest(
     IReadOnlyDictionary<string, int>? ExportAliases = null,
     Ecr.Domain.Enums.RowCalculationRole? CalculationRole = null);
 
-/// <summary>Draft formula settings (<c>W5.3</c>).</summary>
-/// <param name="Dialect">Dialect in which the expression is read.</param>
-/// <param name="Expression">Expression text.</param>
+/// <summary>Налаштування формули чернетки (<c>W5.3</c>).</summary>
+/// <param name="Dialect">Діалект, за яким читається вираз.</param>
+/// <param name="Expression">Текст виразу.</param>
 public sealed record SaveFormulaDefRequest(
     Ecr.Domain.Enums.ExpressionDialect Dialect,
     string Expression);
 
 
-/// <summary>Validation rule settings (<c>FR-2.1</c>, continued onto <c>ValidationRule</c>).</summary>
-/// <param name="Severity">Level: <c>Info</c>, <c>Warning</c>, <c>Error</c>.</param>
+/// <summary>Налаштування правила валідації (<c>ФВ-2.1</c>, продовжено на <c>ValidationRule</c>).</summary>
+/// <param name="Severity">Рівень: <c>Info</c>, <c>Warning</c>, <c>Error</c>.</param>
 /// <param name="Scope">0 Cell, 1 Row, 2 Table, 3 Document.</param>
-/// <param name="Expression">Predicate in our language.</param>
-/// <param name="MessageL10n">Violation text in the catalog languages.</param>
-/// <param name="ColumnDefId">Column the rule is bound to; <c>null</c> — to all columns of the table.</param>
-/// <param name="IsActive">Whether the rule is in effect.</param>
+/// <param name="Expression">Предикат нашою мовою.</param>
+/// <param name="MessageL10n">Текст порушення мовами каталогу.</param>
+/// <param name="ColumnDefId">Колонка, до якої прив'язане правило; <c>null</c> — до всіх колонок таблиці.</param>
+/// <param name="IsActive">Чи діє правило.</param>
 public sealed record SaveValidationRuleRequest(
     ValidationSeverity Severity,
     byte Scope,
@@ -1450,18 +1450,18 @@ public sealed record SaveValidationRuleRequest(
     int? ColumnDefId,
     bool IsActive);
 
-/// <summary>Kind and settings of a new period access rule (<c>FR-2.15</c>).</summary>
-/// <param name="RuleKind">Rule kind; determines the mandatory parameter below.</param>
-/// <param name="OnOutOfWindow">Behaviour outside the window; not <c>Hide</c>.</param>
-/// <param name="SheetDefId">Sheet the rule applies to.</param>
-/// <param name="TableDefId">Table the rule applies to.</param>
-/// <param name="RoleId"><c>null</c> — the rule applies to all roles.</param>
-/// <param name="RowKind"><c>null</c> — to all row kinds.</param>
-/// <param name="FromSequence">For <c>EditablePeriodOnly</c>: from which period number.</param>
-/// <param name="ToSequence">For <c>EditablePeriodOnly</c>: up to which period number.</param>
-/// <param name="SourceColumnDefId">For <c>SourceWindow</c>: the window source column; mandatory.</param>
-/// <param name="RelativeOffset">For <c>RelativeWindow</c>: shift ±N periods; mandatory, positive.</param>
-/// <param name="ConditionExpr">For <c>Expression</c>: boolean expression; mandatory.</param>
+/// <summary>Вид і налаштування нового правила доступу до періоду (<c>ФВ-2.15</c>).</summary>
+/// <param name="RuleKind">Вид правила; визначає обов'язковий параметр нижче.</param>
+/// <param name="OnOutOfWindow">Поведінка поза вікном; не <c>Hide</c>.</param>
+/// <param name="SheetDefId">Аркуш, якого стосується правило.</param>
+/// <param name="TableDefId">Таблиця, якої стосується правило.</param>
+/// <param name="RoleId"><c>null</c> — правило діє для всіх ролей.</param>
+/// <param name="RowKind"><c>null</c> — на всі види рядків.</param>
+/// <param name="FromSequence">Для <c>EditablePeriodOnly</c>: від якого номера періоду.</param>
+/// <param name="ToSequence">Для <c>EditablePeriodOnly</c>: до якого номера періоду.</param>
+/// <param name="SourceColumnDefId">Для <c>SourceWindow</c>: колонка-джерело вікна; обов'язкова.</param>
+/// <param name="RelativeOffset">Для <c>RelativeWindow</c>: зсув ±N періодів; обов'язковий, додатний.</param>
+/// <param name="ConditionExpr">Для <c>Expression</c>: булевий вираз; обов'язковий.</param>
 public sealed record SavePeriodAccessRuleRequest(
     PeriodAccessRuleKind RuleKind,
     OutOfWindowBehavior OnOutOfWindow,
@@ -1475,12 +1475,12 @@ public sealed record SavePeriodAccessRuleRequest(
     short? RelativeOffset,
     string? ConditionExpr);
 
-/// <summary>Binding and behaviour of an existing period access rule (<c>FR-2.15</c>).</summary>
-/// <param name="OnOutOfWindow">Behaviour outside the window; not <c>Hide</c>.</param>
-/// <param name="SheetDefId">Sheet the rule applies to.</param>
-/// <param name="TableDefId">Table the rule applies to.</param>
-/// <param name="RoleId"><c>null</c> — the rule applies to all roles.</param>
-/// <param name="RowKind"><c>null</c> — to all row kinds.</param>
+/// <summary>Прив'язка й поведінка наявного правила доступу до періоду (<c>ФВ-2.15</c>).</summary>
+/// <param name="OnOutOfWindow">Поведінка поза вікном; не <c>Hide</c>.</param>
+/// <param name="SheetDefId">Аркуш, якого стосується правило.</param>
+/// <param name="TableDefId">Таблиця, якої стосується правило.</param>
+/// <param name="RoleId"><c>null</c> — правило діє для всіх ролей.</param>
+/// <param name="RowKind"><c>null</c> — на всі види рядків.</param>
 public sealed record UpdatePeriodAccessRuleRequest(
     OutOfWindowBehavior OnOutOfWindow,
     int? SheetDefId,

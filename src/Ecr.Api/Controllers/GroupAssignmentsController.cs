@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>Roles assigned to directory groups (FR-6.15). Right <c>Security.ManageUsers</c>.</summary>
+/// <summary>Ролі, призначені групам каталогу (ФВ-6.15). Право <c>Security.ManageUsers</c>.</summary>
 [ApiController]
 [Route("api/v1/security/group-assignments")]
 [Authorize]
@@ -60,12 +60,12 @@ public sealed class GroupAssignmentsController(
     }
 }
 
-/// <summary>Body of a role assignment to a group.</summary>
-/// <param name="RoleId">Role.</param>
-/// <param name="Principal">SID (<c>S-1-…</c>) or name <c>DOMAIN\Group</c>.</param>
-/// <param name="ValidFrom">Start of validity; <c>null</c> - from always.</param>
-/// <param name="ValidTo">End of validity (inclusive); <c>null</c> - indefinite.</param>
-/// <param name="ConfirmDangerous">Confirmation of granting a role with dangerous permissions.</param>
+/// <summary>Тіло призначення ролі групі.</summary>
+/// <param name="RoleId">Роль.</param>
+/// <param name="Principal">SID (<c>S-1-…</c>) або ім'я <c>ДОМЕН\Група</c>.</param>
+/// <param name="ValidFrom">Початок дії; <c>null</c> — від завжди.</param>
+/// <param name="ValidTo">Кінець дії (включно); <c>null</c> — безстроково.</param>
+/// <param name="ConfirmDangerous">Підтвердження видачі ролі з небезпечними правами.</param>
 /// <param name="Scope">
 /// Область дії (ФВ-6.14): роль діє лише в перелічених проєктах; <c>null</c> —
 /// в усіх. Неіснуючий або невидимий проєкт — <c>422 ECR-REQ-0422</c>, без

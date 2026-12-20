@@ -15,14 +15,14 @@ namespace Ecr.Api.Auth;
 /// </summary>
 /// <remarks>
 /// <para>
-/// ⚠ The adapter lives in the API, not in Infrastructure: the LDAP library (<c>System.DirectoryServices.Protocols</c>) already arrives
-/// here with <c>Microsoft.AspNetCore.Authentication.Negotiate</c> — no new package or lock-file changes needed.
+/// ⚠ Адаптер живе в API, а не в Infrastructure: бібліотека LDAP (<c>System.DirectoryServices.Protocols</c>) уже приходить
+/// сюди разом із <c>Microsoft.AspNetCore.Authentication.Negotiate</c> — нового пакета й правки lock-файлів не треба.
 /// </para>
 /// <para>
-/// ⛔ Never throws and never runs longer than <see cref="Timeout"/>: machine outside a domain (WORKGROUP), unreachable controller,
-/// timeout — <see cref="DirectoryEmailOutcome.Unavailable"/> and ONE Information line per user per cache lifetime; sign-in
-/// continues. Neither stores nor accepts AD credentials. A found address is cached for <see cref="CacheFor"/>, a miss for <see cref="MissCacheFor"/> per SID:
-/// a repeat sign-in within the session does not query the directory and does not wait for the timeout a second time.
+/// ⛔ Ніколи не кидає і не триває довше за <see cref="Timeout"/>: машина поза доменом (WORKGROUP), недоступний контролер,
+/// тайм-аут — <see cref="DirectoryEmailOutcome.Unavailable"/> і ОДИН рядок Information на користувача за час кешу, вхід
+/// іде далі. Облікових даних AD не зберігає й не приймає. Знайдену адресу кешує на <see cref="CacheFor"/>, невдачу — на <see cref="MissCacheFor"/> за SID:
+/// повторний вхід у межах сесії каталог не питає і не чекає тайм-аут удруге.
 /// </para>
 /// </remarks>
 public sealed partial class ActiveDirectoryEmailLookup : IDirectoryEmailLookup
@@ -58,12 +58,12 @@ public sealed partial class ActiveDirectoryEmailLookup : IDirectoryEmailLookup
     {
     }
 
-    /// <summary>Test seams: the LDAP query and the machine domain are substitutable (DI sees only the public constructor).</summary>
-    /// <param name="configuration">Configuration.</param>
-    /// <param name="cache">Cache.</param>
-    /// <param name="logger">Logger.</param>
-    /// <param name="query">The "SID → mail" query.</param>
-    /// <param name="domain">Machine domain; <c>null</c> — outside a domain.</param>
+    /// <summary>Шви для тестів: запит LDAP і домен машини підставні (DI бачить лише публічний конструктор).</summary>
+    /// <param name="configuration">Конфігурація.</param>
+    /// <param name="cache">Кеш.</param>
+    /// <param name="logger">Журнал.</param>
+    /// <param name="query">Запит «SID → mail».</param>
+    /// <param name="domain">Домен машини; <c>null</c> — поза доменом.</param>
     public static ActiveDirectoryEmailLookup WithSeams(
         IConfiguration configuration, IMemoryCache cache, ILogger<ActiveDirectoryEmailLookup> logger,
         Func<string, CancellationToken, Task<string?>> query, Func<string?> domain)
@@ -198,7 +198,7 @@ public sealed partial class ActiveDirectoryEmailLookup : IDirectoryEmailLookup
     /// ⚠ Manual parsing, without <c>SecurityIdentifier</c> (Windows only): binary SID format — revision, subauthority
     /// count, 6 authority bytes (big-endian), then 4 bytes per subauthority (little-endian).
     /// </remarks>
-    /// <exception cref="FormatException">The string is not a SID of the form <c>S-1-…</c>.</exception>
+    /// <exception cref="FormatException">Рядок не є SID виду <c>S-1-…</c>.</exception>
     public static string EscapedSid(string sid)
     {
         var parts = sid.Trim().Split('-');

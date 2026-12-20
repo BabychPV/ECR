@@ -20,9 +20,9 @@ public sealed class MethodologyInputSourcesController(
     /// Для кожного поля, яке читає скрипт версії, — сутності джерел (PI тощо), що його заповнюють; і потоки розрахунку
     /// методології з сутністю джерела. Лише читання; право <c>Calculation.View</c>.
     /// </summary>
-    /// <param name="id">Methodology.</param>
-    /// <param name="vid">Version.</param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="id">Методологія.</param>
+    /// <param name="vid">Версія.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpGet("{id:int}/versions/{vid:int}/input-sources")]
     [ProducesResponseType<MethodologyInputSourcesDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]

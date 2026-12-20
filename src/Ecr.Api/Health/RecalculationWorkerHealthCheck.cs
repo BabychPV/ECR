@@ -11,11 +11,11 @@ namespace Ecr.Api.Health;
 /// to the <c>EcrWorker</c> pool (<c>Jobs:Recalculation:Executor = Worker</c>, I2-2).
 /// </summary>
 /// <remarks>
-/// ⛔ With <c>Worker</c> the Api does NOT take the recalculation lane (<see cref="JobLaneMap.ApiLanes"/>):
-/// without a live service the jobs stay <c>Queued</c> forever, and from outside this is "calculating
-/// for a very long time". The mode is written by <c>deploy-ecr.ps1</c> only together with the service, but the service
-/// can be disabled or removed later (runbook §10) — so the check looks at
-/// FACTS, not at config:
+/// ⛔ За <c>Worker</c> Api лейн перерахунку НЕ бере (<see cref="JobLaneMap.ApiLanes"/>):
+/// без живої служби задачі стоять <c>Queued</c> вічно, а ззовні це «дуже довго
+/// рахує». Режим пише <c>deploy-ecr.ps1</c> лише разом зі службою, але службу
+/// можна вимкнути чи зняти пізніше (runbook §10) — тому перевірка дивиться на
+/// ФАКТИ, а не на конфіг:
 /// <list type="number">
 /// <item>the <c>EcrWorker</c> service is not on this server or its startup type is
 /// <c>Disabled</c> — yellow at once, even before the first job;</item>
@@ -29,9 +29,9 @@ namespace Ecr.Api.Health;
 /// that glows yellow all the time teaches people to ignore it (see <see cref="JobsHealthCheck"/>).
 /// A queue stall does not trigger at idle, and when there is work it always triggers.
 /// <para>
-/// ⛔ Only <c>Degraded</c>, never <c>Unhealthy</c>: the check has the <c>ready</c> tag,
-/// and a 503 would pull from the load balancer an Api that serves data entry because of
-/// the state of background recalculation — the same principle as in <see cref="JobsHealthCheck"/>.
+/// ⛔ Лише <c>Degraded</c>, ніколи <c>Unhealthy</c>: перевірка має тег <c>ready</c>,
+/// і 503 вивів би з балансувальника Api, який обслуговує введення даних, через
+/// стан фонового перерахунку — той самий принцип, що в <see cref="JobsHealthCheck"/>.
 /// </para>
 /// </remarks>
 public sealed class RecalculationWorkerHealthCheck(
