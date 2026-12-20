@@ -35,12 +35,12 @@ import {
   type SourceDeletionKind,
 } from './sourceDeletionApi';
 
-/** Скільки пунктів групи показати до «ще N». */
+/** How many group items to show before "N more". */
 const VisibleItems = 50;
 
 /**
- * Плитки лічильників — таблиці з плану стирання, які людина впізнає; решта сумується в «інші рядки». Порядок — як у макеті.
- * ⚠ Імена таблиць тут лише підписи: що саме стирається, вирішує сервер за моделлю (DESIGN §4).
+ * Counter tiles — erasure plan tables that a person recognizes; the rest is summed into "other rows". The order is as in the layout.
+ * ⚠ The table names here are only labels: what exactly is erased is decided by the server by the model (DESIGN §4).
  */
 const CountTiles = [
   ['calc.CalcSubjectSourceRow', 'sourceRows'],
@@ -51,7 +51,7 @@ const CountTiles = [
   ['ext.RawDataPoint', 'points'],
 ] as const;
 
-/** Порядок груп — як у макеті; `entities` — лише для з'єднання. */
+/** Group order — as in the layout; `entities` — only for a connection. */
 const GroupOrder = ['entities', 'streams', 'documents', 'projects', 'methodologies', 'configuration'] as const;
 
 const StatusColor: Readonly<Record<string, string>> = {
@@ -64,13 +64,13 @@ const StatusColor: Readonly<Record<string, string>> = {
 };
 
 /**
- * ✎ integ-source-delete-cascade (людина 17.12: «всі хто їх використовував мають бути зібрані в список і показані користувачу
- * до видалення»; квіз — «Кошик 30 днів + блок», підтвердження назвою): діалог-вплив за макетом
+ * ✎ integ-source-delete-cascade (human 17.12: "everyone who used them must be gathered into a list and shown to the user
+ * before deletion"; quiz — "Trash 30 days + block", confirmation by name): an impact dialog per the layout
  * `design/source-delete-1217/mockup.html`.
  *
- * ⛔ Кнопка видалення активна лише коли: немає блоку й того, що йде зараз; причина не порожня; набрана назва ТОЧНО (з
- * регістром) збігається. Сервер перевіряє те саме ще раз — і версію (`If-Match`), і хеш наслідків: змінився перелік —
- * `409 deleteImpactChanged`, діалог перечитує наслідки й показує новий перелік.
+ * ⛔ The delete button is active only when: there is no block and nothing in progress; the reason is not empty; the typed name matches EXACTLY (with
+ * case). The server checks the same once more — both the version (`If-Match`) and the consequences hash: the list changed —
+ * `409 deleteImpactChanged`, the dialog re-reads the consequences and shows the new list.
  */
 export function SourceDeleteDialog({
   kind,
@@ -84,15 +84,15 @@ export function SourceDeleteDialog({
   readonly kind: SourceDeletionKind;
   readonly id: number;
   /**
-   * Назва з рядка, з якого відкрито діалог: заголовок одразу «Delete connection “X”», а не порожні лапки, доки вантажаться
-   * наслідки (тестер b85, MED). Після відповіді — назва сервера (саме її треба набрати для підтвердження).
+   * The name from the row the dialog was opened from: the heading is at once "Delete connection “X”", not empty quotes while the
+   * consequences load (tester b85, MED). After the response — the server's name (that is what must be typed to confirm).
    */
   readonly name?: string;
   readonly opened: boolean;
   readonly onClose: () => void;
-  /** Після 202: напр., повернутись до переліку з'єднань. */
+  /** After 202: e.g. return to the connection list. */
   readonly onDeleted?: () => void;
-  /** «Лише зупинити збір?» — оборотна дія замість видалення. */
+  /** "Only stop collection?" — a reversible action instead of deleting. */
   readonly onDeactivate?: () => void;
 }): JSX.Element {
   const queryClient = useQueryClient();
@@ -108,7 +108,7 @@ export function SourceDeleteDialog({
   });
 
   const remove = useMutation({
-    // ⚠ Відмову показує `ErrorAlert` у діалозі — без `handled` додався б тост.
+    // ⚠ The refusal is shown by `ErrorAlert` in the dialog — without `handled` a toast would be added.
     meta: { handled: true },
     mutationFn: (seen: SourceDeleteImpact) =>
       deleteSourceObject(kind, id, seen.version, { confirmName: typed, reason: reason.trim(), impactHash: seen.impactHash }),
@@ -123,7 +123,7 @@ export function SourceDeleteDialog({
       onDeleted?.();
     },
     onError: (error) => {
-      // Перелік чи об'єкт змінились — показати новий перелік; рішення людина приймає знову.
+      // The list or the object changed — show the new list; the person decides again.
       if (error instanceof EcrApiError && error.problem.status === 409) {
         void impact.refetch();
       }
@@ -325,7 +325,7 @@ function ImpactGroup({
   );
 }
 
-/** Потік: сервер дає «місяців/результатів» числами — підпис мовою людини. */
+/** Stream: the server gives "months/results" as numbers — a label in the person's language. */
 function detailOf(kind: string, item: SourceDeleteImpactItem): string {
   const detail = item.detail ?? '';
   if (kind === 'streams') {
@@ -333,11 +333,11 @@ function detailOf(kind: string, item: SourceDeleteImpactItem): string {
     return t('sources.delete.streamDetail', { months: formatNumber(Number(months)), results: formatNumber(Number(results)) });
   }
 
-  // Шлях сутності, що збігається з кодом, — повтор, а не подробиця (AC-0: «FlareDailyReport_V FlareDailyReport_V»).
+  // An entity path equal to the code is a repeat, not a detail (AC-0: "FlareDailyReport_V FlareDailyReport_V").
   return detail === item.code ? '' : detail;
 }
 
-/** Підпис стану пункту (закритий набір, що його породжують збирачі наслідків на сервері). */
+/** Item state label (a closed set produced by the consequence collectors on the server). */
 function statusLabel(status: string): string {
   return t(`sources.delete.status.${status}`);
 }

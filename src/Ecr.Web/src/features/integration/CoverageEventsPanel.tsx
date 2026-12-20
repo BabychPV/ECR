@@ -17,22 +17,22 @@ import { useUrlState } from '@/shared/ui/useUrlState';
 import { t } from '@/shared/i18n';
 
 /**
- * Події журналу покриття (ФВ-5.23, ІНТ-3.3, `D-118`) — секція `/admin/sources`.
+ * Coverage log events (ФВ-5.23, ІНТ-3.3, `D-118`) — a section of `/admin/sources`.
  *
- * ⛔ Це те, що збір ЗІБРАВ, але в комірки НЕ поклав: період закрито, ручне
- * значення збережено, точок на поле забагато, рядок змінювали під час запису,
- * правило періоду вимагає підтвердження людини. Такі рядки не прив'язані до
- * прогону (`CollectionRunId = null`, Q-186), тож шухляда прогону їх не
- * показує — і до цієї секції їх не бачив ніхто. Мовчазний пропуск тут
- * найдорожчий: звіт складається, а числа за пізній інтервал у ньому немає.
+ * ⛔ This is what collection COLLECTED but did NOT put into the cells: the period is closed, a manual
+ * value is stored, too many points per field, the row was changed during the write,
+ * the period rule requires a human confirmation. Such rows are not tied to a
+ * run (`CollectionRunId = null`, Q-186), so the run drawer does not
+ * show them — and before this section nobody saw them. A silent skip here is
+ * the most expensive: the report is built, but the number for the late interval is not in it.
  *
- * ⚠ Параметр адреси фільтра — `coverageStatus`, а не `status`/`state`: на цій
- * самій сторінці `state` уже належить журналу прогонів (`CollectionRunsPanel`),
- * і спільне ім'я звужувало б обидві секції одним вибором.
+ * ⚠ The filter address parameter is `coverageStatus`, not `status`/`state`: on this
+ * same page `state` already belongs to the run log (`CollectionRunsPanel`),
+ * and a shared name would narrow both sections with one choice.
  *
- * ⚠ Період показано ключем (`YYYYMM`), як його несе адреса (`?periodKey=`):
- * спільного форматера ключа періоду в `shared/` немає, а підпис «вер. 2026»
- * залежав би від гранулярності періоду, якої подія не несе.
+ * ⚠ The period is shown as a key (`YYYYMM`), as the address carries it (`?periodKey=`):
+ * there is no shared period key formatter in `shared/`, and a label "ver. 2026"
+ * would depend on the period granularity, which the event does not carry.
  */
 const StatusParam = 'coverageStatus';
 
@@ -43,8 +43,8 @@ export function CoverageEventsPanel(): JSX.Element {
     queryKey: coverageEventsQueryKey(status),
     queryFn: ({ pageParam }: { pageParam: string | null }) => listCoverageEvents(status, pageParam),
     initialPageParam: null as string | null,
-    // ⚠ `last?.` — з тієї самої причини, що в `CollectionRunsPanel`: чужі тести
-    // сторінки відповідають `null` на адреси поза своїм інтересом.
+    // ⚠ `last?.` — for the same reason as in `CollectionRunsPanel`: other tests of the
+    // page answer `null` to addresses outside their interest.
     getNextPageParam: (last) => last?.nextCursor ?? null,
   });
 
@@ -97,10 +97,10 @@ export function CoverageEventsPanel(): JSX.Element {
             label: t('coverageEvents.details'),
             sortable: false,
             minWidth: 260,
-            // ⚠ Той самий прийом, що `errorMessage` у `CollectionRunDetailDrawer`:
-            // конверт (`SourceDataRefused` — ключ, інтервал і вкладена причина
-            // адаптера) резолвиться мовою інтерфейсу, решта — серверний текст як
-            // є, без стеків (ФВ-6.11).
+            // ⚠ The same technique as `errorMessage` in `CollectionRunDetailDrawer`:
+            // the envelope (`SourceDataRefused` — key, interval and the nested adapter
+            // reason) is resolved in the interface language, the rest — the server text as
+            // is, without stacks (ФВ-6.11).
             render: (row) => (
               <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>
                 {row.details == null ? '—' : collectionRunErrorText(row.details)}
@@ -139,8 +139,8 @@ export function CoverageEventsPanel(): JSX.Element {
 }
 
 /**
- * Підпис варіанта фільтра — ті самі рядки, що в бейджі (`status.coverage.*`),
- * але літеральними `t(...)`: ключ зі змінної вимагав би запису в
+ * The filter variant label — the same strings as in the badge (`status.coverage.*`),
+ * but with literal `t(...)`: a key from a variable would require an entry in
  * `EndpointCoverageTests.DynamicKeySites`.
  */
 function statusFilterLabel(status: CoverageEventStatus): string {

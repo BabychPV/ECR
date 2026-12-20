@@ -8,18 +8,18 @@ import { CredentialsStateKeys } from './credentialsStates';
 type Transport = SaveDataSourceBody['transport'];
 export type AuthMode = 'Windows' | 'UserPassword';
 
-/** Облікові дані джерела в чернетці форми. ⛔ `password` — лише те, що людина ввела ЦЬОГО разу. */
+/** Source credentials in the form draft. ⛔ `password` — only what the person entered THIS time. */
 export interface CredentialsDraft {
   authMode: AuthMode;
   userName: string;
   password: string;
-  /** Людина натиснула «Clear»: сервер зітре пароль і логін (разом із переходом на Windows). */
+  /** The person pressed "Clear": the server will erase the password and login (together with switching to Windows). */
   clearPassword: boolean;
-  /** Людина відкрила порожнє поле «Change password» поверх збереженого пароля. */
+  /** The person opened an empty "Change password" field on top of a stored password. */
   changingPassword: boolean;
 }
 
-/** Вхід за логіном і паролем підтримують лише PiSqlClient і Sql (сервер: `dataSourceCredentialsTransport`). */
+/** Login-and-password sign-in is supported only by PiSqlClient and Sql (server: `dataSourceCredentialsTransport`). */
 export function supportsCredentials(transport: Transport): boolean {
   return transport !== 'PiWebApi';
 }
@@ -35,8 +35,8 @@ export function credentialsDraftOf(source: DataSource | null): CredentialsDraft 
 }
 
 /**
- * Зміна адреси, транспорту чи логіна на джерелі з ЗБЕРЕЖЕНИМ паролем потребує пароля ще раз (AC-7): інакше
- * збережений пароль пішов би на чужий хост. Порівняння буквальне — ширше за серверне; остаточне слово за сервером
+ * Changing the address, transport or login on a source with a STORED password requires the password again (AC-7): otherwise
+ * the stored password would go to a foreign host. The comparison is literal — wider than the server's; the final word is the server's
  * (`dataSourcePasswordReentryRequired`).
  */
 export function needsPasswordReentry(
@@ -61,11 +61,11 @@ export function needsPasswordReentry(
 const PasswordId = 'source-password';
 
 /**
- * Блок «Authentication» форми з'єднання (PiSqlClient, Sql). PiWebApi перемикача не має.
+ * The "Authentication" block of the connection form (PiSqlClient, Sql). PiWebApi has no switch.
  *
- * ⛔ Пароль — ЛИШЕ запис: сервер віддає `hasPassword`, а не значення. Збережений пароль показується статичним
- * «•••• set» (не залежить від довжини), а поле вводу завжди починається порожнім — `value` ніколи не береться
- * з даних сервера.
+ * ⛔ The password is WRITE-ONLY: the server returns `hasPassword`, not the value. A stored password is shown as a static
+ * "•••• set" (independent of length), and the input field always starts empty — `value` is never taken
+ * from server data.
  */
 export function SourceCredentialsFields({
   source,
@@ -78,11 +78,11 @@ export function SourceCredentialsFields({
 }: {
   readonly source: DataSource | null;
   readonly draft: CredentialsDraft;
-  /** Пароль обов'язковий: нове з'єднання, зміна цілі чи логіна, стан «введіть заново». */
+  /** The password is required: a new connection, a target or login change, the "enter again" state. */
   readonly passwordRequired: boolean;
   readonly passwordError: string | undefined;
   readonly userNameError: string | undefined;
-  /** Ключ стану облікових даних із відмови (`CredentialsStateKeys`); `null` — стану немає. */
+  /** The credentials state key from a refusal (`CredentialsStateKeys`); `null` — no state. */
   readonly stateKey: string | null;
   readonly onChange: (patch: Partial<CredentialsDraft>) => void;
 }): JSX.Element {
@@ -94,7 +94,7 @@ export function SourceCredentialsFields({
   const showStored = userPassword && stored && !draft.changingPassword && !passwordRequired && !draft.clearPassword;
   const showInput = userPassword && !showStored;
 
-  // Відмова «введіть пароль заново» ставить фокус на поле.
+  // The refusal "enter the password again" puts focus on the field.
   const asked = passwordError !== undefined || stateKey !== null;
   useEffect(() => {
     if (asked || draft.changingPassword) passwordRef.current?.focus();
@@ -103,7 +103,7 @@ export function SourceCredentialsFields({
   const chooseMode = (value: string | null): void => {
     if (value === null || value === draft.authMode) return;
     if (value === 'Windows') {
-      // Збережені логін і пароль зникнуть — лише з підтвердженням.
+      // The stored login and password will disappear — only with confirmation.
       if (source !== null && source.authMode === 'UserPassword') setConfirmingWindows(true);
       else onChange({ authMode: 'Windows', password: '', userName: '', changingPassword: false });
     } else {
@@ -178,7 +178,7 @@ export function SourceCredentialsFields({
           required={passwordRequired}
           maxLength={256}
           autoComplete="new-password"
-          // ⚠ `PasswordInput` Mantine не зв'язує текст помилки з внутрішнім полем — робимо це самі, як у SMTP.
+          // ⚠ Mantine's `PasswordInput` does not link the error text to the inner field — we do it ourselves, as in SMTP.
           aria-invalid={passwordError !== undefined}
           aria-describedby={
             passwordError === undefined ? `${PasswordId}-description` : `${PasswordId}-description ${PasswordId}-error`
