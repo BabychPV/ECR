@@ -7,7 +7,7 @@ import type { AirAddedColumn, AirPreview, ImportRowChange } from '../airTypes';
 import { fieldLabel, type ColumnNames } from './fieldLabels';
 
 /*
- * D-569 (P-1123-1, людина 23.11: «загальне правило одна остання завантажена таблиця актуальна»): before the apply the user sees
+ * D-569 (P-1123-1, human 23.11: "the general rule: the one latest uploaded table is the current one"): before the apply the user sees
  * exactly what the new table replaces — every row of the permit (all regions / areas) per NAE and substance as added, changed
  * (field: old → new) or removed, the counts, and the columns this file does not have (empty after the apply: no carry-over).
  */

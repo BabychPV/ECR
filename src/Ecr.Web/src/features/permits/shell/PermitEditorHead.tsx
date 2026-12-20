@@ -8,8 +8,8 @@ import { permitStates, permitStateLabel, permitStateStep } from './permitStatus'
 import './permitsShell.css';
 
 /**
- * Лінія станів Draft → Active → Expired (`E.Stepper` макета). Поточний крок — `aria-current="step"`;
- * невідомий стан не підсвічує жодного.
+ * Status line Draft → Active → Expired (`E.Stepper` of the mockup). The current step — `aria-current="step"`;
+ * an unknown state highlights none.
  */
 export function PermitStateStepper({ state }: { readonly state: string }): JSX.Element {
   const current = permitStateStep(state);
@@ -26,26 +26,26 @@ export function PermitStateStepper({ state }: { readonly state: string }): JSX.E
 }
 
 export interface PermitEditorHeadProps {
-  /** Посилання «← Back to …» (`label` — весь напис). */
+  /** The "← Back to …" link (`label` — the whole caption). */
   readonly back: { readonly label: string; readonly href: string };
-  /** Заголовок сторінки: номер перміта, назва типу чи привʼязки. */
+  /** Page heading: permit number, type or binding name. */
   readonly title: string;
-  /** Номер/код читається як код — моноширинним шрифтом. */
+  /** A number/code is read as code — in a monospace font. */
   readonly mono?: boolean | undefined;
-  /** Рядок під заголовком: «Water discharge permit · Central processing facility». */
+  /** The line under the heading: "Water discharge permit · Central processing facility". */
   readonly subtitle?: string | undefined;
-  /** Бейдж стану поруч (наприклад, `PermitStateBadge`). */
+  /** The state badge alongside (e.g. `PermitStateBadge`). */
   readonly badge?: ReactNode;
-  /** Лінія станів або будь-який рядок стану («Saved 12:03»). */
+  /** The status line or any state row ("Saved 12:03"). */
   readonly progress?: ReactNode;
-  /** Кнопки дій праворуч. */
+  /** Action buttons on the right. */
   readonly actions?: ReactNode;
 }
 
 /**
- * Шапка редактора перміта / типу / привʼязки (макет `.editor-head`): назад, заголовок, підзаголовок,
- * бейдж, лінія станів і дії. Заголовок — єдиний `h1`; він, як і `PageHeader`, оголошується читалці
- * при відкритті екрана й приймає фокус, якщо його ще ніхто не взяв (`tabIndex={-1}` — не зупинка Tab).
+ * Header of the permit / type / binding editor (mockup `.editor-head`): back, heading, subheading,
+ * badge, status line and actions. The heading is the single `h1`; like `PageHeader`, it is announced to the screen reader
+ * on screen open and takes focus if nobody has taken it yet (`tabIndex={-1}` — not a Tab stop).
  */
 export function PermitEditorHead({
   back,
@@ -64,7 +64,7 @@ export function PermitEditorHead({
 
   useEffect(() => {
     const active = document.activeElement;
-    // Фокус, який людина вже поставила сама, не відбираємо.
+    // We do not take away the focus the person has already set themselves.
     if (active === null || active === document.body || active === document.documentElement) {
       heading.current?.focus({ preventScroll: true });
     }

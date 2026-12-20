@@ -51,29 +51,29 @@ import {
 } from './contractSection';
 
 /**
- * Шапка документа: поля версії шаблону разом із поточними значеннями
- * (контракт від серверної сесії, `schema.d.ts`).
+ * Document header: template-version fields together with the current values
+ * (contract from the server session, `schema.d.ts`).
  *
- * ⛔ Визначення полів (які саме поля є у версії шаблону) заводить і редагує
- * ІНША сесія — адмінський редактор над `GET/PUT …/template-versions/{id}
- * /header-fields` (паралельна задача). Цей файл лише СПОЖИВАЄ значення
- * КОНКРЕТНОГО документа через `GET/PATCH …/documents/{id}/header` і не знає
- * структури версії напряму.
+ * ⛔ The field definitions (which fields a template version has) are created and edited
+ * by ANOTHER session — the admin editor over `GET/PUT …/template-versions/{id}
+ * /header-fields` (parallel task). This file only CONSUMES the values of a
+ * SPECIFIC document via `GET/PATCH …/documents/{id}/header` and does not know
+ * the version structure directly.
  *
- * ✎ Поле типу `Lookup` тепер показується й редагується повноцінним picker'ом
- * (`Select`), не сирим числом `ValueRegistryEntryId`: сервер (`4f167396`)
- * почав заповнювати `DocumentHeaderFieldDto.lookupRegistryDefId`, і клієнт
- * резолвить людську назву обраного запису ТИМ САМИМ шляхом, що вже діє для
- * Lookup-КОМІРОК сітки (`DocumentGrid.tsx` + `LookupCellEditor.ts`, директива
- * registry-lookup, PR A4): `GET /api/v1/registries` (ID → код), тоді
- * `GET /api/v1/registries/{code}/entries` (код → записи), і `entry.display`
- * як підпис. `lookupCellDisplay` (той самий файл, звідси лише ЧИТАЄТЬСЯ,
- * не редагується — умова задачі) дає той самий фолбек на сирий ідентифікатор
- * для запису, якого в довіднику більше немає.
+ * ✎ A `Lookup` field is now shown and edited with a full picker
+ * (`Select`), not the raw `ValueRegistryEntryId` number: the server (`4f167396`)
+ * started filling `DocumentHeaderFieldDto.lookupRegistryDefId`, and the client
+ * resolves the human name of the selected entry the SAME way as already works for
+ * Lookup CELLS of the grid (`DocumentGrid.tsx` + `LookupCellEditor.ts`, the
+ * registry-lookup directive, PR A4): `GET /api/v1/registries` (ID → code), then
+ * `GET /api/v1/registries/{code}/entries` (code → entries), and `entry.display`
+ * as the label. `lookupCellDisplay` (same file, only READ from here,
+ * not edited — a task condition) gives the same fallback to the raw identifier
+ * for an entry that is no longer in the registry.
  *
- * ⚠ `lookupRegistryDefId` формально й далі `null`-опційний у контракті
- * (поле не Lookup, або Lookup без довідника) — захисно деградує до старого
- * поводження: сире число текстом (нижче, `HeaderFieldInput`).
+ * ⚠ `lookupRegistryDefId` is still formally `null`-optional in the contract
+ * (the field is not Lookup, or Lookup without a registry) — it degrades defensively to the old
+ * behaviour: the raw number as text (below, `HeaderFieldInput`).
  */
 
 type DocumentHeaderDto = components['schemas']['DocumentHeaderDto'];
@@ -82,10 +82,10 @@ type PatchHeaderField = components['schemas']['PatchHeaderField'];
 type HeaderRecalculationJob = components['schemas']['HeaderRecalculationJobDto'];
 
 /**
- * B35 W-2: за якою з поставлених правкою шапки задач показувати статус «перераховується / перераховано».
- * Задача періоду, який показує сторінка; без нього (чи без задачі на нього) — остання поставлена: правка шапки
- * перераховує всі відкриті періоди документа (річний HSE401 — до 12), а рядок статусу один.
- * `null` — нічого не поставлено, і статус попередньої правки гасне (як у сітці, `BE-05`).
+ * B35 W-2: which of the tasks queued by a header edit to show the status "recalculating / recalculated" for.
+ * The task of the period the page shows; without it (or without a task for it) — the last queued one: a header edit
+ * recalculates all open periods of the document (yearly HSE401 — up to 12), while there is one status row.
+ * `null` — nothing queued, and the status of the previous edit fades (as in the grid, `BE-05`).
  */
 function shownRecalculationJob(
   jobs: readonly HeaderRecalculationJob[] | null | undefined,
@@ -97,38 +97,38 @@ function shownRecalculationJob(
   return (own ?? usable.at(-1))?.jobId ?? null;
 }
 
-/** Скільки пунктів Lookup-поля шапки показується одночасно (C1-04). */
+/** /** How many items of a header Lookup field are shown at once (C1-04). */
 const LookupOptionsLimit = 50;
 
-/** Стабільне посилання на порожній перелік — поле без довідника (ще
- * завантажується/немає) не отримує новий масив на кожен рендер. */
+/** /** Stable reference to an empty list — a field without a registry (still
+ * loading / none) does not get a new array on every render. */
 const EmptyLookupEntries: readonly RegistryEntryDto[] = [];
 
-/** Поле дати — за `import()`, той самий прийом, що `pages/admin/PeriodsPage.tsx`.
+/** /** The date field is loaded via `import()`, the same technique as `pages/admin/PeriodsPage.tsx`.
  *
- * ⛔ `@mantine/dates` тягне `dayjs`; панель і без того лінива (підключена
- * `React.lazy` у `DocumentPage.tsx`), але статичний імпорт цього модуля
- * усередині неї означав би, що дата вантажиться разом із рештою панелі для
- * КОЖНОГО документа — навіть того, у якого серед полів шапки дати немає
- * взагалі. */
+ * ⛔ `@mantine/dates` pulls in `dayjs`; the panel is already lazy (loaded with
+ * `React.lazy` in `DocumentPage.tsx`), but a static import of this module
+ * inside it would mean the date is loaded together with the rest of the panel for
+ * EVERY document — even one that has no date among its header fields
+ * at all. */
 const DateInput = lazy(async () => {
   const module = await import('@/shared/dates/DateInputWithStyles');
 
   return { default: module.DateInput };
 });
 
-/** Шапка документа: `GET /api/v1/documents/{id}/header` (право `Document.View`). */
+/** /** Document header: `GET /api/v1/documents/{id}/header` (`Document.View` permission). */
 function documentHeader(documentId: number): Promise<DocumentHeaderDto> {
   return apiFetch<DocumentHeaderDto>(`/api/v1/documents/${String(documentId)}/header`);
 }
 
 /**
- * Запис шапки: `PATCH /api/v1/documents/{id}/header` — грант `Write` на
- * проєкт документа, без окремого функціонального права (як `PATCH …/cells`).
+ * Header write: `PATCH /api/v1/documents/{id}/header` — a `Write` grant on
+ * the document's project, without a separate functional permission (like `PATCH …/cells`).
  *
- * ⛔ `baseVersion` — версія з ТОГО `GET`, на якому людина правила (C2). Без неї
- * сервер відмовляє `422`, а із застарілою — `409 ECR-DOC-0409`: дві правки
- * шапки більше не затирають одна одну мовчки.
+ * ⛔ `baseVersion` — the version from THAT `GET` the person edited on (C2). Without it the
+ * server rejects with `422`, and with a stale one — `409 ECR-DOC-0409`: two header
+ * edits no longer silently overwrite each other.
  */
 function patchDocumentHeader(
   documentId: number,
@@ -145,15 +145,15 @@ function patchDocumentHeader(
 }
 
 /**
- * Чернетка одного поля: для `Bool`/`Date` — значення в домені контракту
- * (`boolean | null`, `string | null`); для решти типів — СИРИЙ ТЕКСТ поля
- * вводу, до приведення (`coerce`, `features/grid/edits.ts`, — той самий
- * приймач, що й для правки комірки сітки того самого типу).
+ * Draft of one field: for `Bool`/`Date` — the value in the contract domain
+ * (`boolean | null`, `string | null`); for the other types — the RAW TEXT of the
+ * input field, before coercion (`coerce`, `features/grid/edits.ts`, — the same
+ * sink as for editing a grid cell of the same type).
  *
- * ⚠ Текст, а не приведене значення: приведення на кожне натискання клавіші
- * означало б, що поле `Decimal` губить проміжний ввід («1.» ще не число) —
- * той самий аргумент, що для комірок сітки (`edits.ts`, `captureEdit`
- * приводить лише при ЗАХОПЛЕННІ правки, не на кожен символ).
+ * ⚠ Text, not the coerced value: coercion on every keystroke
+ * would make a `Decimal` field lose intermediate input ("1." is not a number yet) —
+ * the same argument as for grid cells (`edits.ts`, `captureEdit`
+ * coerces only when the edit is CAPTURED, not on every character).
  */
 type Draft = Record<string, unknown>;
 
@@ -173,7 +173,7 @@ function draftOf(fields: readonly DocumentHeaderField[]): Draft {
   return draft;
 }
 
-/** Чернетку поля — до значення в домені контракту (те, що йде в PATCH і в порівняння). */
+/** /** A field draft — to a value in the contract domain (what goes into PATCH and into comparison). */
 function effectiveValueOf(field: DocumentHeaderField, raw: unknown): unknown {
   if (field.dataType === 'Bool' || field.dataType === 'Date') return raw;
 
@@ -181,29 +181,29 @@ function effectiveValueOf(field: DocumentHeaderField, raw: unknown): unknown {
 }
 
 /**
- * Чи значення поля справді змінилося.
+ * Whether the field value has really changed.
  *
- * ⛔ Порожній рядок і `null` зведені НАВМИСНО: `DocumentHeaderFieldDto.value`
- * сам не розрізняє «ще не заповнили» й «явно стерли» (коментар контракту), а
- * початкова чернетка текстового поля без значення — порожній рядок
- * (`cellText(null) === ''`). Без цього зведення непорушене порожнє поле
- * вважалося б «зміненим» на кожному відкритті панелі.
+ * ⛔ The empty string and `null` are merged ON PURPOSE: `DocumentHeaderFieldDto.value`
+ * itself does not distinguish "not filled yet" from "explicitly cleared" (contract comment), and
+ * the initial draft of a text field without a value is the empty string
+ * (`cellText(null) === ''`). Without this merge an untouched empty field
+ * would count as "changed" on every opening of the panel.
  */
 function sameHeaderValue(field: DocumentHeaderField, a: unknown, b: unknown): boolean {
   const normalize = (value: unknown): unknown => (value === '' ? null : value);
 
-  // ⚠ T7-01: `Date` сервер віддає як `2026-10-07T00:00:00`, а поле повертає `2026-10-07` — та
-  // сама дата (той самий `sameDateValue`, що для комірок сітки), інакше повторний вибір того
-  // самого дня позначав би шапку зміненою.
+  // ⚠ T7-01: the server returns `Date` as `2026-10-07T00:00:00`, while the field returns `2026-10-07` — the
+  // same date (the same `sameDateValue` as for grid cells), otherwise re-selecting the
+  // same day would mark the header as changed.
   if (field.dataType === 'Date') return sameDateValue(normalize(a), normalize(b));
 
   return sameCellValue(normalize(a), normalize(b));
 }
 
 /**
- * Поле шапки, яке змінили ОБИДВА — людина в чернетці й хтось інший на сервері — і
- * по-різному (`D1-04`). Значення — у формі чернетки (`draftOf`): так їх показує
- * поле вводу й так їх повертає «Взяти чинне».
+ * A header field changed by BOTH — the person in the draft and someone else on the server — and
+ * differently (`D1-04`). Values are in the draft form (`draftOf`): that is how the input shows them
+ * and how "Take current" returns them.
  */
 interface HeaderConflict {
   readonly code: string;
@@ -212,12 +212,12 @@ interface HeaderConflict {
 }
 
 /**
- * Злиття після `409` (`D1-04`): чинні значення сервера — основа, правки людини —
- * поверх них, а поля, змінені обома по-різному, — окремим переліком.
+ * Merge after `409` (`D1-04`): the server's current values are the base, the person's edits are
+ * on top of them, and fields changed differently by both are a separate list.
  *
- * @param base Поля, з яких людина почала правити (стара точка відліку).
- * @param fresh Чинні поля сервера.
- * @param mine Чернетка людини.
+ * @param base The fields the person started editing from (the old reference point).
+ * @param fresh The server's current fields.
+ * @param mine The person's draft.
  */
 function mergeAfterConflict(
   base: readonly DocumentHeaderField[],
@@ -235,7 +235,7 @@ function mergeAfterConflict(
 
     const myValue = effectiveValueOf(field, mine[field.code]);
 
-    // Людина поля не міняла — воно йде за сервером.
+    // The person did not change the field — it follows the server.
     if (sameHeaderValue(field, myValue, was.value)) continue;
 
     draft[field.code] = mine[field.code];
@@ -249,7 +249,7 @@ function mergeAfterConflict(
   return { draft, conflicts };
 }
 
-/** Значення поля в рядку конфлікту: порожнє — словом, а не порожнім місцем. */
+/** /** A field value in a conflict row: empty — as a word, not as an empty space. */
 function conflictValueText(field: DocumentHeaderField, raw: unknown): string {
   if (field.dataType === 'Bool') {
     if (raw === true) return t('document.header.conflictYes');
@@ -261,7 +261,7 @@ function conflictValueText(field: DocumentHeaderField, raw: unknown): string {
   return typeof raw === 'string' || typeof raw === 'number' ? String(raw) : cellText(raw);
 }
 
-/** Тіло `PatchHeaderField` для одного зміненого поля. */
+/** /** Body of `PatchHeaderField` for one changed field. */
 function patchFieldOf(field: DocumentHeaderField, value: unknown): PatchHeaderField {
   return value === null
     ? { code: field.code, isEmpty: true, value: null }
@@ -269,32 +269,32 @@ function patchFieldOf(field: DocumentHeaderField, value: unknown): PatchHeaderFi
 }
 
 /**
- * Поля з відповіді — захищено від будь-якої форми, крім очікуваної.
+ * Fields from the response — guarded against any shape other than the expected one.
  *
- * ⛔ Не педантизм: у ТЕСТОВИХ заглушках клієнта URL `…/documents/{id}/header`
- * — підрядок уже наявного `url.includes('…/documents/{id}')`
- * (`DocumentPage.staleValidation.test.tsx` і, ймовірно, інші файли сторінки,
- * що мокають fetch тим самим прийомом), тож немокнутий запит шапки тихо
- * отримує тіло `DocumentSummary` — об'єкт БЕЗ `fields`. `for…of undefined`
- * ламав увесь `DocumentPage` без межі помилки (знайдено повним прогоном
- * `npm test`, не тестом самої панелі — той мокає `/header` явно). Правити
- * кожен чужий тестовий файл поза дозволеним списком заборонено умовами
- * задачі; захист тут — єдине місце, що лікує всі такі файли одразу.
+ * ⛔ Not pedantry: in the client's TEST stubs the URL `…/documents/{id}/header`
+ * is a substring of the existing `url.includes('…/documents/{id}')`
+ * (`DocumentPage.staleValidation.test.tsx` and probably other page files
+ * that mock fetch the same way), so an unmocked header request silently
+ * gets a `DocumentSummary` body — an object WITHOUT `fields`. `for…of undefined`
+ * broke the whole `DocumentPage` with no error boundary (found by a full run of
+ * `npm test`, not by the panel's own test — it mocks `/header` explicitly). Editing
+ * every foreign test file outside the allowed list is forbidden by the
+ * task conditions; the guard here is the single place that heals all such files at once.
  */
 function fieldsOf(dto: DocumentHeaderDto | null | undefined): readonly DocumentHeaderField[] {
   return dto !== null && dto !== undefined && Array.isArray(dto.fields) ? dto.fields : [];
 }
 
-/** Ідентифікатор шапки в реєстрі джерел незбережених змін (`unsavedSources.ts`). */
+/** /** Header identifier in the unsaved-changes source registry (`unsavedSources.ts`). */
 const HeaderUnsavedSourceId = 'document-header';
 
 /**
- * Зберегти змінену шапку при виході (`UnsavedGuard`) і дочекатися результату.
+ * Save a changed header on exit (`UnsavedGuard`) and wait for the result.
  *
- * ⚠ Та сама семантика, що `flush` сітки (`autosave.ts`): `true` — нічого
- * незбереженого не лишилось; `false` — лишилось (відмова сервера, зокрема
- * `422` на невалідне поле, `409`, або не встигли за `timeoutMs`). На `false`
- * сторож показує діалог «є незбережені зміни», а не йде мовчки.
+ * ⚠ The same semantics as the grid's `flush` (`autosave.ts`): `true` — nothing
+ * unsaved is left; `false` — something is left (server refusal, in particular
+ * `422` on an invalid field, `409`, or `timeoutMs` ran out). On `false`
+ * the guard shows the "unsaved changes" dialog instead of silently proceeding.
  */
 async function flushHeaderDraft(
   current: {
@@ -324,42 +324,42 @@ async function flushHeaderDraft(
 }
 
 export interface DocumentHeaderPanelProps {
-  /** Документ, чию шапку показуємо. */
+  /** /** The document whose header we show. */
   readonly documentId: number;
 
   /**
-   * Той самий грант `Write` на проєкт, яким сервер приймає `PATCH …/header` —
-   * без окремого функціонального права, дзеркало `hasProjectWriteGrant`
-   * (`BusinessKeyChangeAction.tsx`), яке рахує сервер через
-   * `IAccessDecisionService` для `PATCH …/cells`.
+   * The same `Write` grant on the project with which the server accepts `PATCH …/header` —
+   * without a separate functional permission, a mirror of `hasProjectWriteGrant`
+   * (`BusinessKeyChangeAction.tsx`), which the server computes through
+   * `IAccessDecisionService` for `PATCH …/cells`.
    */
   readonly canEdit: boolean;
 
   /**
-   * ✎ UI-16: згорнута секція з підсумком значень у заголовку (KIT §1 п.4,
-   * §6.7 `E.Collapsible`). Сторінка документа вмикає; за замовчуванням —
-   * розгорнута панель, як і раніше.
+   * ✎ UI-16: a collapsed section with a summary of values in the heading (KIT §1 item 4,
+   * §6.7 `E.Collapsible`). The document page enables it; by default the
+   * panel is expanded, as before.
    */
   readonly collapsible?: boolean;
 
   /**
-   * ✎ RC15-A: BusinessKey документа — «File Number» секції «Contract». Не поле шапки,
-   * лише для читання; без нього рядка File Number у секції немає.
+   * ✎ RC15-A: the document's BusinessKey — "File Number" of the "Contract" section. Not a header field,
+   * read-only; without it there is no File Number row in the section.
    */
   readonly businessKey?: string;
 
-  /** ✎ RC15-A: версія шаблону документа — «Version» секції «Contract», лише для читання. */
+  /** /** ✎ RC15-A: the document's template version — "Version" of the "Contract" section, read-only. */
   readonly templateVersion?: string | undefined;
 
-  /** ✎ B74 P4 (D-576): код шаблону документа — «Template» секції «Contract», лише для читання. */
+  /** /** ✎ B74 P4 (D-576): the document's template code — "Template" of the "Contract" section, read-only. */
   readonly templateCode?: string | undefined;
 
   /**
-   * ✎ RC16-Z35: людина запустила перевірку документа (Validate) — порожні обов'язкові поля
-   * підсвічуються помилкою одразу, не чекаючи, поки в кожне заглянуть.
+   * ✎ RC16-Z35: the person ran document validation (Validate) — empty required fields
+   * are highlighted with an error immediately, without waiting for each one to be visited.
    */
   readonly showRequiredErrors?: boolean;
-  /** Лічильник запитів «відкрити шапку» (клік по знахідці шапки в Issues): зростання розгортає секцію. */
+  /** /** Counter of "open the header" requests (click on a header finding in Issues): growth expands the section. */
   readonly openRequest?: number | undefined;
   /**
    * Feature (j) Ship 2 (jh1): the period the page shows (`YYYYMM`). With it, a header permit field shows its permit
@@ -369,12 +369,12 @@ export interface DocumentHeaderPanelProps {
 }
 
 /**
- * Панель шапки документа на `DocumentPage.tsx`: значення полів версії
- * шаблону (`GET …/header`) з можливістю правки (`PATCH …/header`).
+ * Document header panel on `DocumentPage.tsx`: values of the template
+ * version fields (`GET …/header`) with the ability to edit (`PATCH …/header`).
  *
- * ⛔ Порожній перелік полів — НЕ помилка (комент контракту), а «у цього
- * документа шапки немає»: панель тоді не малюється ЗОВСІМ, а не показує
- * порожню картку із заголовком і без жодного поля (`D15-06`).
+ * ⛔ An empty field list is NOT an error (contract comment), but "this
+ * document has no header": the panel is then not drawn AT ALL, rather than showing
+ * an empty card with a heading and no fields (`D15-06`).
  */
 const FieldBoxStyle = { display: 'contents' } as const;
 
@@ -390,9 +390,9 @@ export function DocumentHeaderPanel({
   periodKey,
 }: DocumentHeaderPanelProps): JSX.Element | null {
   const queryClient = useQueryClient();
-  // ✎ doc-header-redesign: згорнута «Document header» — кнопкою в ряду «Next step» шапки; тіло розгортається тут.
+  // ✎ doc-header-redesign: the collapsed "Document header" is a button in the header's "Next step" row; the body expands here.
   const toggleSlot = useHeadSlot('header');
-  // ✎ RC16-Z35: поля, з яких людина вже пішла (blur) — помилка «обов'язкове» з'являється після цього.
+  // ✎ RC16-Z35: fields the person has already left (blur) — the "required" error appears after that.
   const [touched, setTouched] = useState<ReadonlySet<string>>(() => new Set());
   const markTouched = (code: string): void =>
     setTouched((current) => (current.has(code) ? current : new Set(current).add(code)));
@@ -402,12 +402,12 @@ export function DocumentHeaderPanel({
     queryFn: () => documentHeader(documentId),
   });
 
-  // ⛔ Той самий резолв, що `DocumentGrid.tsx` для Lookup-колонок сітки
-  // (директива registry-lookup, PR A4): `lookupRegistryDefId` — це ID
-  // довідника, а записи адресуються КОДОМ (`GET …/registries/{code}/entries`),
-  // тож резолв іде у два кроки — перелік довідників (ID → код) один раз,
-  // потім по одному запиту записів НА ДОВІДНИК (кілька полів шапки можуть
-  // ділити той самий довідник).
+  // ⛔ The same resolution as `DocumentGrid.tsx` for the grid's Lookup columns
+  // (registry-lookup directive, PR A4): `lookupRegistryDefId` is the ID
+  // of a registry, while entries are addressed by CODE (`GET …/registries/{code}/entries`),
+  // so resolution takes two steps — the registry list (ID → code) once,
+  // then one entries request PER REGISTRY (several header fields may
+  // share the same registry).
   const lookupRegistryDefIds = useMemo(
     () => [
       ...new Set(
@@ -424,9 +424,9 @@ export function DocumentHeaderPanel({
     [header.data],
   );
 
-  // ⛔ Довідники читає `Registry.View`. Глобального права немає — питаємо цілі САМЕ цього документа: право з ролі на проєкт
-  // (заступник) знає лише сервер. Не дав — значення Lookup показується нейтральним текстом без id і без банера.
-  // Профіль ще в дорозі — запитів немає; профіль не прочитався — поводження як раніше (дозволено).
+  // ⛔ Registries are read via `Registry.View`. There is no global permission — we ask for the targets of THIS very document: a permission from a project role
+  // (deputy) is known only to the server. If not granted — the Lookup value is shown as neutral text without an id and without a banner.
+  // Profile still in flight — no requests; profile failed to load — behaviour as before (allowed).
   const session = useSession();
   const registryAccess: 'pending' | 'yes' | 'no' = session.isPending
     ? 'pending'
@@ -434,8 +434,8 @@ export function DocumentHeaderPanel({
       ? 'yes'
       : 'no';
 
-  // ✎ Permits: поле шапки може вказувати на шапку типу дозволу (`PRM_<TYPE>`) — звичайний перелік довідників її
-  // ховає, тож id → код резолвиться через цілі Lookup (`includePermitHeaders`).
+  // ✎ Permits: a header field may point to a permit-type header (`PRM_<TYPE>`) — the ordinary registry list
+  // hides it, so id → code is resolved through the Lookup targets (`includePermitHeaders`).
   const { query: lookupTargets, accessDocumentId } = useLookupTargetsSource(documentId);
   const registriesList = useQuery({
     ...lookupTargets,
@@ -462,33 +462,33 @@ export function DocumentHeaderPanel({
       );
   }, [lookupRegistryDefIds, registriesList.data]);
 
-  /** Без права на довідник поля (ні глобального, ні з ролі на проєкт): назви немає, id не показуємо (і доки цілі документа в дорозі). */
+  /** /** Without a permission on the field's registry (neither global nor from a project role): no name, the id is not shown (also while the document targets are in flight). */
   const lookupDenied = (field: DocumentHeaderField): boolean =>
     registryAccess === 'no' && !lookupRegistryCodes.some((registry) => registry.id === field.lookupRegistryDefId);
 
   /*
-   * ⛔ Дефект живого прогону: `GET …/entries` вимагав `asOf` БЕЗУМОВНО, і цей
-   * піцкер його не надсилав НІКОЛИ — сервер (фікс у `GetRegistryEntriesHandler.cs`,
-   * той самий PR) відмовляв `422` для КОЖНОГО довідника, включно з
-   * нетемпоральним. Тепер `asOf` іде лише для ТЕМПОРАЛЬНОГО довідника.
+   * ⛔ A live-run defect: `GET …/entries` required `asOf` UNCONDITIONALLY, and this
+   * picker NEVER sent it — the server (fix in `GetRegistryEntriesHandler.cs`,
+   * the same PR) rejected with `422` for EVERY registry, including a
+   * non-temporal one. Now `asOf` is sent only for a TEMPORAL registry.
    *
-   * ⚠ Дата — сьогоднішня КЛІЄНТА, а НЕ дата періоду документа. Різниця з
-   * `DocumentGrid.tsx` (там — кінець періоду) не смак: `DocumentHeaderPanel`
-   * отримує лише `documentId`/`canEdit` (`DocumentHeaderPanelProps` вище) —
-   * `DocumentPage.tsx` не передає `periodKey`, і сам ендпоінт шапки
-   * (`GET …/documents/{id}/header`) період не приймає: шапка належить
-   * ДОКУМЕНТУ, а не конкретному періоду (на відміну від таблиць аркушів,
-   * `ФВ-3.6`). Провести `periodKey` сюди означало б розширити
-   * `DocumentPage.tsx` — файл поза дозволеним списком цієї задачі. Якщо
-   * шапка колись отримає дату періоду — замінити тут одним рядком.
+   * ⚠ The date is the CLIENT's today, NOT the document period date. The difference from
+   * `DocumentGrid.tsx` (where it is the period end) is not a matter of taste: `DocumentHeaderPanel`
+   * receives only `documentId`/`canEdit` (`DocumentHeaderPanelProps` above) —
+   * `DocumentPage.tsx` does not pass `periodKey`, and the header endpoint itself
+   * (`GET …/documents/{id}/header`) does not accept a period: the header belongs to the
+   * DOCUMENT, not to a specific period (unlike the sheet tables,
+   * `ФВ-3.6`). Passing `periodKey` here would mean widening
+   * `DocumentPage.tsx` — a file outside this task's allowed list. If the
+   * header ever gets a period date — replace it here with one line.
    */
   const lookupAsOf = todayDateOnly();
 
   const lookupEntriesQueries = useQueries({
     queries: lookupRegistryCodes.map(({ code, isTemporal, inProjectWindow }) => {
-      // ✎ Permits: перелік дозволів — у ВІКНІ проєкту документа (сервер бере межі з документа): лише активні й чинні
-      // бодай день вікна, як і приймає збереження шапки (`ECR-HDR-4223`). Чернетки (Draft) не пропонуються ніколи.
-      // Те саме для групи типів (`PRMG_*`): її піклер — обʼєднання дозволів складу у тому ж вікні. Вид цілі — `kind` сервера.
+      // ✎ Permits: the permit list is in the WINDOW of the document's project (the server takes the bounds from the document): only active and valid
+      // for at least a day of the window, as the header save accepts (`ECR-HDR-4223`). Drafts (Draft) are never offered.
+      // The same for a type group (`PRMG_*`): its picker is the union of the permits of its composition in the same window. The target kind is the server's `kind`.
       if (inProjectWindow) {
         const permitsUrl = `/api/v1/registries/${encodeURIComponent(code)}/entries`;
 
@@ -502,10 +502,10 @@ export function DocumentHeaderPanel({
 
       const asOf = isTemporal ? lookupAsOf : null;
 
-      // ⚠ Базовий шлях — ОКРЕМИЙ шаблонний рядок, без `?asOf=` усередині:
+      // ⚠ The base path is a SEPARATE template string, without `?asOf=` inside:
       // `EndpointCoverageTests.Кожна_адреса_яку_викликає_клієнт_існує_на_сервері`
-      // бере ВЕСЬ вміст МІЖ парою лапок як адресу — рядок запиту в тому
-      // самому літералі виглядав би для неї окремим неіснуючим маршрутом.
+      // takes the WHOLE content BETWEEN a pair of quotes as the address — a query string in the same
+      // literal would look to it like a separate nonexistent route.
       const baseUrl = `/api/v1/registries/${encodeURIComponent(code)}/entries`;
       const params = new URLSearchParams();
       if (asOf !== null) params.set('asOf', asOf);
@@ -519,8 +519,8 @@ export function DocumentHeaderPanel({
           ...(accessDocumentId === null ? [] : ['access', accessDocumentId]),
         ],
         queryFn: () => apiFetch<RegistryEntryDto[]>(query === '' ? baseUrl : `${baseUrl}?${query}`),
-        // ⛔ AN-108 / P2-04: та сама свіжість, що в сітці (один ключ для нетемпорального довідника). Дефолт 30 с
-        // цього спостерігача перекачував довідник (до 50 тис. записів) на кожне повернення у вкладку.
+        // ⛔ AN-108 / P2-04: the same freshness as in the grid (one key for a non-temporal registry). The default 30 s
+        // of this observer re-downloaded the registry (up to 50k entries) on every return to the tab.
         staleTime: LookupEntriesStaleTimeMs,
       };
     }),
@@ -536,12 +536,12 @@ export function DocumentHeaderPanel({
     return map;
   }, [lookupRegistryCodes, lookupEntriesQueries]);
 
-  // ⚠ Чи довідник конкретного поля ще завантажується — окремо від глобальної
-  // `registriesList.isPending`, бо кожен запис довідника йде своїм запитом
-  // (`lookupEntriesQueries`). Реєстр, якого немає серед `lookupRegistryCodes`
-  // (перелік довідників довантажився, а САМ довідник у ньому відсутній —
-  // видалили) НЕ вважається «завантажується»: дані вже остаточні, просто
-  // порожні.
+  // ⚠ Whether a specific field's registry is still loading — separate from the global
+  // `registriesList.isPending`, because each registry's entries go in their own request
+  // (`lookupEntriesQueries`). A registry that is not among `lookupRegistryCodes`
+  // (the registry list finished loading, but the registry ITSELF is absent from it —
+  // deleted) is NOT considered "loading": the data is already final, just
+  // empty.
   const lookupPendingByRegistryId = useMemo(() => {
     const map = new Map<number, boolean>();
     lookupRegistryCodes.forEach(({ id }, index) => {
@@ -552,10 +552,10 @@ export function DocumentHeaderPanel({
   }, [lookupRegistryCodes, lookupEntriesQueries]);
 
   /*
-   * ⚠ Той самий банер, що `DocumentGrid.tsx` для Lookup-колонок сітки:
-   * відмова довідника — НЕ те саме, що «поле без довідника» і не те саме, що
-   * «довідник порожній» (`gridColumns`-коментар того файлу пояснює чому це
-   * дорожчий клас помилки — шапку бачить оператор щодня, а не адміністратор).
+   * ⚠ The same banner as `DocumentGrid.tsx` for the grid's Lookup columns:
+   * a registry refusal is NOT the same as "field without a registry" and not the same as
+   * "registry is empty" (the `gridColumns` comment in that file explains why this is a
+   * costlier class of error — the header is seen by the operator daily, not by the administrator).
    */
   const lookupTargetsDenied =
     registryAccess === 'no' && registriesList.error instanceof EcrApiError && registriesList.error.problem.status === 403;
@@ -570,10 +570,10 @@ export function DocumentHeaderPanel({
   };
 
   /*
-   * ⛔ `R-01`: поле шапки типу `Unit` було текстовим полем — `kg` набрати
-   * можна, а зберегти ні: сервер чекає ідентифікатор одиниці. Перелік одиниць
-   * — той самий запит (`['units']`), що й у сітки, і лише тоді, коли таке
-   * поле справді є.
+   * ⛔ `R-01`: a `Unit` header field was a text field — `kg` can be typed
+   * but not saved: the server expects a unit identifier. The list of units
+   * is the same query (`['units']`) as in the grid, and only when such a
+   * field really exists.
    */
   const hasUnitFields = fieldsOf(header.data).some((field) => field.dataType === 'Unit');
   const units = useQuery({
@@ -586,22 +586,22 @@ export function DocumentHeaderPanel({
   const [draft, setDraft] = useState<Draft>({});
 
   /*
-   * ⛔ Аудит U13: точка відліку чернетки — ТА відповідь сервера, на якій
-   * людина почала правити (разом із її `version`), а не будь-яка остання.
-   * Доти чернетка наповнювалась лише раз на документ, а «змінено» рахувалось
-   * проти ОСТАННЬОЇ відповіді: фоновий перезапит (фокус вікна) із чужою
-   * правкою робив непорушене поле «зміненим» — і «Зберегти» мовчки повертало
-   * старе значення, ще й із НОВОЮ `baseVersion`, тобто без `409`.
+   * ⛔ Audit U13: the draft reference point is THAT server response on which the
+   * person started editing (with its `version`), not just any latest one.
+   * Before, the draft was filled only once per document, while "changed" was computed
+   * against the LATEST response: a background refetch (window focus) with someone else's
+   * edit made an untouched field "changed" — and "Save" silently returned the
+   * old value, even with a NEW `baseVersion`, i.e. without `409`.
    */
   const [seed, setSeed] = useState<{ documentId: number; dto: DocumentHeaderDto } | null>(null);
   const seedFields = seed !== null && seed.documentId === documentId ? fieldsOf(seed.dto) : [];
 
   /*
-   * A1-02: поля дати, у яких набрано нерозібраний текст. Поле не змінює значення, доки текст не
-   * дата, тож «Зберегти» записало б СТАРУ дату поруч із відмовою під полем — збереження вимкнене.
+   * A1-02: date fields in which unparsed text was typed. The field does not change its value until the text is a
+   * date, so "Save" would write the OLD date next to a refusal under the field — saving is disabled.
    */
   const [invalidDates, setInvalidDates] = useState<ReadonlySet<string>>(() => new Set());
-  // ✎ UI-16: розгорнуто вручну; примусово — див. `mustStayOpen` нижче.
+  // ✎ UI-16: expanded manually; forced — see `mustStayOpen` below.
   const [opened, setOpened] = useState(false);
   const lastOpenRequest = useRef(openRequest);
   useEffect(() => {
@@ -623,16 +623,16 @@ export function DocumentHeaderPanel({
     (field) => !sameHeaderValue(field, effectiveValueOf(field, draft[field.code]), field.value),
   );
 
-  // ⚠ Наповнюється при зміні відповіді, а не в ефекті (той самий прийом, що
-  // `RegistryEntryEditor.tsx`): ефект дав би зайвий рендер із порожньою
-  // чернеткою, і поля на мить показали б порожні значення.
+  // ⚠ Filled on response change, not in an effect (the same technique as
+  // `RegistryEntryEditor.tsx`): an effect would give an extra render with an empty
+  // draft, and the fields would briefly show empty values.
   //
-  // ⛔ Змінену чернетку відповідь перезапиту НЕ перезаписує (той самий
-  // принцип, що `GrantsPanel.tsx`, U6): інакше незбережене зникало б мовчки.
-  // Незмінена — іде за сервером, щоб показувати чинні значення.
+  // ⛔ A changed draft is NOT overwritten by the refetch response (the same
+  // principle as `GrantsPanel.tsx`, U6): otherwise unsaved input would vanish silently.
+  // An unchanged one follows the server, to show the current values.
   //
-  // ⛔ `fieldsOf` (не сире `header.data.fields`) — захист від форми відповіді,
-  // якої компонент не очікував: коментар над `fieldsOf` описує, чому саме.
+  // ⛔ `fieldsOf` (not the raw `header.data.fields`) — a guard against a response shape
+  // the component did not expect: the comment above `fieldsOf` describes why.
   if (
     header.data !== undefined &&
     (seed === null ||
@@ -644,11 +644,11 @@ export function DocumentHeaderPanel({
   }
 
   /*
-   * ⛔ AN-104 (`D1-04`): поля, які людина змінила, а хтось інший тим часом змінив
-   * ІНАКШЕ (`409` на збереженні). Доти `409` замінював УСЮ чернетку значеннями
-   * сервера: набране зникало, порівняти «моє / чинне» ніде, а сторож переходу
-   * (`flushHeaderDraft` → `409`) бачив уже «чисту» чернетку й відпускав людину без
-   * лічильника втрати.
+   * ⛔ AN-104 (`D1-04`): fields the person changed while someone else meanwhile changed
+   * DIFFERENTLY (`409` on save). Before, `409` replaced the WHOLE draft with the server's
+   * values: what was typed vanished, there was nowhere to compare "mine / current", and the navigation guard
+   * (`flushHeaderDraft` → `409`) already saw a "clean" draft and let the person go without a
+   * loss counter.
    */
   const [headerConflict, setHeaderConflict] = useState<readonly HeaderConflict[]>([]);
 
@@ -659,11 +659,11 @@ export function DocumentHeaderPanel({
   }
 
   /*
-   * ⛔ B35 W-2: правка шапки ставить перерахунок кожного відкритого періоду (`HDR.*` читають формули), а
-   * відповідь доти про задачі мовчала — обчислені комірки на екрані лишалися старими до F9. Тепер кожну задачу
-   * веде той самий фоновий слідкувач, що й після правки комірки чи імпорту (`followRecalculation`, N-1, W-1): по
-   * завершенні він перечитує зрізи записаних періодів (`settleRecalculation`) — і переживає розмонтування панелі.
-   * Рядок статусу — `useRecalculationStatus` (ключі `grid.recalculat…`, як у сітки), без власного таймера.
+   * ⛔ B35 W-2: a header edit queues a recalculation of every open period (`HDR.*` are read by formulas), and
+   * the response used to be silent about the tasks — computed cells on screen stayed old until F9. Now each task
+   * is followed by the same background watcher as after a cell edit or import (`followRecalculation`, N-1, W-1): on
+   * completion it rereads the slices of the written periods (`settleRecalculation`) — and survives unmounting of the panel.
+   * The status row is `useRecalculationStatus` (keys `grid.recalculat…`, as in the grid), with no timer of its own.
    */
   const [recalculationJobId, setRecalculationJobId] = useState<string | null>(null);
   const recalc = useRecalculationStatus(recalculationJobId);
@@ -681,12 +681,12 @@ export function DocumentHeaderPanel({
       showDone(t('document.header.saved'));
     },
     onError: async (error) => {
-      // ⛔ Шапку змінив хтось інший (`409`): перечитати ЧИННІ значення — вони стають
-      // точкою відліку (нова `baseVersion`), — але набране людиною НЕ стирати
-      // (`D1-04`, AN-104). Поля, яких чужа правка не торкалась, лишаються з її
-      // значеннями; збіглі показуються «ваше / чинне» (`headerConflict`), і
-      // «Зберегти» вимкнене, доки людина не вирішить: перезаписати чуже мовчки
-      // повторним збереженням з новою версією не можна.
+      // ⛔ Someone else changed the header (`409`): reread the CURRENT values — they become
+      // the reference point (new `baseVersion`) — but do NOT erase what the person typed
+      // (`D1-04`, AN-104). Fields the other edit did not touch stay with the
+      // person's values; coinciding ones are shown as "yours / current" (`headerConflict`), and
+      // "Save" is disabled until the person decides: silently overwriting someone else's
+      // by re-saving with the new version is not allowed.
       if (error instanceof EcrApiError && error.problem.status === 409) {
         const fresh = await header.refetch();
         if (fresh.data === undefined) return;
@@ -701,19 +701,19 @@ export function DocumentHeaderPanel({
 
   const dirtyPatch = dirty.map((field) => patchFieldOf(field, effectiveValueOf(field, draft[field.code])));
 
-  // ⚠ Знімок для `UnsavedGuard`: він читає стан у момент виклику (перехід,
-  // закриття вкладки), а не той, що був при реєстрації.
+  // ⚠ Snapshot for `UnsavedGuard`: it reads the state at the moment of the call (navigation,
+  // tab close), not the one at registration.
   const latest = useRef({ dirtyPatch, saveAsync: save.mutateAsync });
   useEffect(() => {
     latest.current = { dirtyPatch, saveAsync: save.mutateAsync };
   });
 
   /*
-   * ⛔ Аудит U13: шапка — джерело незбережених змін для `UnsavedGuard`
-   * (`shared/ui/unsavedSources.ts`), як сітка (`autosave.ts`) і гранти
-   * (`GrantsPanel.tsx`). Доти перехід у меню зі зміненою шапкою губив
-   * правки мовчки. Джерело зареєстроване РІВНО доки чернетка змінена: після
-   * збереження, скасування чи розмонтування реєстрацію знято.
+   * ⛔ Audit U13: the header is a source of unsaved changes for `UnsavedGuard`
+   * (`shared/ui/unsavedSources.ts`), like the grid (`autosave.ts`) and grants
+   * (`GrantsPanel.tsx`). Before, navigating via the menu with a changed header lost
+   * the edits silently. The source is registered EXACTLY while the draft is changed: after
+   * saving, cancelling or unmounting the registration is removed.
    */
   const hasDirty = dirty.length > 0;
   useEffect(() => {
@@ -725,9 +725,9 @@ export function DocumentHeaderPanel({
       flush: (timeoutMs) => flushHeaderDraft(latest.current, timeoutMs),
     });
 
-    // ⚠ Закриття вкладки: автозбереження в шапки немає (на відміну від
-    // сітки, `registerUnloadFlush`), тож єдиний захист — рідне питання
-    // браузера. Невалідну чернетку keepalive-запитом усе одно не зберегти.
+    // ⚠ Tab close: the header has no autosave (unlike the
+    // grid, `registerUnloadFlush`), so the only protection is the browser's
+    // native prompt. An invalid draft cannot be saved by a keepalive request anyway.
     const onUnload = (event: BeforeUnloadEvent): void => {
       if (latest.current.dirtyPatch.length > 0) event.preventDefault();
     };
@@ -739,9 +739,9 @@ export function DocumentHeaderPanel({
     };
   }, [hasDirty]);
 
-  // ✎ PS-P2 (D-PS-6): закритого запису немає в переліку на дату — його назва
-  // добирається окремо («назва (закрито)») замість сирого id. Значення — і
-  // збережене, і чернетка: обране в шапці поле показується однаково.
+  // ✎ PS-P2 (D-PS-6): a closed entry is not in the list as of the date — its name
+  // is fetched separately ("name (closed)") instead of the raw id. The value is both
+  // saved and draft: the field selected in the header is shown the same way.
   const unlistedRequests = useMemo(
     () =>
       lookupRegistryCodes.flatMap(({ id, code }) => {
@@ -758,9 +758,9 @@ export function DocumentHeaderPanel({
   );
   const unlistedLabelsByRegistryId = useUnlistedLookupLabels(unlistedRequests, accessDocumentId);
 
-  // ✎ doc-head-a2 (макет A″, вада 2): скільки обов'язкових полів шапки порожні ЗА ЗБЕРЕЖЕНИМИ значеннями — те саме правило,
-  // що сервер застосовує при поданні (`RequiredHeaderCheck`: `IsRequired`, значення порожнє чи пробіли → `ECR-HDR-0422`).
-  // Шапка документа показує «Fill N required fields» біля «Submit», а клік розгортає цю секцію й ставить фокус на перше поле.
+  // ✎ doc-head-a2 (mockup A″, flaw 2): how many required header fields are empty BY THE SAVED values — the same rule
+  // the server applies on submission (`RequiredHeaderCheck`: `IsRequired`, value empty or whitespace → `ECR-HDR-0422`).
+  // The document header shows "Fill N required fields" next to "Submit", and a click expands this section and focuses the first field.
   const savedMissing = seedFields.filter((field) => field.isRequired && isEmptyHeaderValue(field.value));
   const savedMissingRequired = savedMissing.length;
   const firstMissingCode = savedMissing[0]?.code ?? null;
@@ -770,9 +770,9 @@ export function DocumentHeaderPanel({
       setOpened(true);
       const panel = document.querySelector<HTMLElement>('[data-testid="document-header-panel"]');
       panel?.scrollIntoView?.({ block: 'nearest' });
-      // Поле з'являється після розгортання (Collapse) — фокус у наступному кадрі.
+      // The field appears after expansion (Collapse) — focus on the next frame.
       requestAnimationFrame(() => {
-        // `CSS.escape` є не скрізь (jsdom) — код поля в лапках атрибута досить екранувати від лапок і скісних рисок.
+        // `CSS.escape` is not everywhere (jsdom) — the field code in the attribute quotes only needs escaping of quotes and backslashes.
         const code = firstMissingCode === null ? null : firstMissingCode.replace(/["\\]/g, '\\$&');
         const box = code === null ? null : panel?.querySelector<HTMLElement>(`[data-header-field-box="${code}"]`);
         box?.querySelector<HTMLElement>('input:not([type="hidden"]), textarea, button')?.focus();
@@ -785,9 +785,9 @@ export function DocumentHeaderPanel({
   }, [savedMissingRequired, stableReveal]);
   useEffect(() => () => publishRequiredHeader(null), []);
 
-  // ⚠ Поки триває перший запит — нічого: сторінка вже показує кілька
-  // одночасних завантажень (`summary`/`tables`/`validation`), і ще один
-  // скелет тут додав би шуму без інформації (той самий вибір, що
+  // ⚠ While the first request is in progress — nothing: the page already shows several
+  // simultaneous loads (`summary`/`tables`/`validation`), and one more
+  // skeleton here would add noise without information (the same choice as
   // `SheetFillSummary`).
   if (header.isPending) return null;
 
@@ -795,11 +795,11 @@ export function DocumentHeaderPanel({
     return <ErrorAlert error={header.error} onRetry={() => void header.refetch()} />;
   }
 
-  // ⚠ Поля — з точки відліку чернетки (`seed`), а не з останньої відповіді:
-  // саме з ними порівнюється «змінено», і саме їх людина бачила.
+  // ⚠ Fields — from the draft reference point (`seed`), not from the latest response:
+  // that is what "changed" is compared against, and what the person saw.
   const fields = seedFields;
 
-  // ⛔ Мутаційний доказ задачі: порожній перелік полів — панелі НЕМАЄ взагалі.
+  // ⛔ Mutation proof of the task: an empty field list — NO panel at all.
   if (fields.length === 0) return null;
 
   function setField(code: string, value: unknown): void {
@@ -807,24 +807,24 @@ export function DocumentHeaderPanel({
   }
 
   function resetDraft(): void {
-    // ⚠ Скасування — до ОСТАННЬОЇ відомої відповіді сервера, не до старої
-    // точки відліку: чужі правки, що приїхали перезапитом, стають видимими.
+    // ⚠ Cancel — to the LATEST known server response, not to the old
+    // reference point: other people's edits that arrived with a refetch become visible.
     if (header.data !== undefined) adopt(header.data);
     setHeaderConflict([]);
 
-    // ⛔ N3-10: відмова збереження тримала секцію розгорнутою (`mustStayOpen`), а «Скасувати» її не знімало -
-    // людина не могла згорнути шапку, не зберігши нічого.
+    // ⛔ N3-10: a save refusal kept the section expanded (`mustStayOpen`), but "Cancel" did not clear it -
+    // the person could not collapse the header without saving anything.
     save.reset();
   }
 
   /*
-   * ✎ UI-16: коли секцію НЕ можна тримати згорнутою — людина мусить бачити
-   * поле: обов'язкове порожнє, недійсна дата, незбережена правка (не
-   * сховати те, що ще не збережено), відмова збереження.
+   * ✎ UI-16: when the section can NOT be kept collapsed — the person must see
+   * the field: a required one empty, an invalid date, an unsaved edit (do not
+   * hide what is not yet saved), a save refusal.
    */
-  // ⛔ N3-10: лише те, що людина МОЖЕ заповнити. Без права редагування (`canEdit=false`) і для службових
-  // полів Contract (File Number, Version - лише читання) порожнє обов'язкове поле тримало б секцію
-  // розгорнутою з причини, яку не зняти.
+  // ⛔ N3-10: only what the person CAN fill in. Without edit permission (`canEdit=false`) and for Contract
+  // service fields (File Number, Version - read-only) an empty required field would keep the section
+  // expanded for a reason that cannot be removed.
   const missingRequired = fields.filter(
     (field) =>
       canEdit &&
@@ -832,10 +832,10 @@ export function DocumentHeaderPanel({
       field.isRequired &&
       isEmptyHeaderValue(draft[field.code]),
   );
-  // ⛔ AN-96 (хвіст N3-10): `409` лишав `save.error` НАЗАВЖДИ — і після «Взяти чинне» (чернетка збіглась із
-  // сервером, нічого не змінено, конфліктів немає) червоний банер про застарілу шапку висів, а секція не
-  // згортались (`mustStayOpen`). Відмова-`409` вичерпана, коли її причини немає: правок немає і рішення
-  // «ваше / чинне» вже ухвалено. Поки є що вирішувати чи зберігати, банер лишається.
+  // ⛔ AN-96 (tail of N3-10): `409` left `save.error` FOREVER — and after "Take current" (the draft matched the
+  // server, nothing changed, no conflicts) the red banner about a stale header hung there, and the section did not
+  // collapse (`mustStayOpen`). The `409` refusal is exhausted when its cause is gone: no edits and the
+  // "yours / current" decision already made. While there is something to decide or save, the banner stays.
   const staleSaveError =
     save.error instanceof EcrApiError &&
     save.error.problem.status === 409 &&
@@ -864,7 +864,7 @@ export function DocumentHeaderPanel({
           ? undefined
           : unlistedLabelsByRegistryId.get(field.lookupRegistryDefId),
         lookupDenied(field),
-        // ✎ AC-4 (submitted-months-view): поки довідник вантажиться, підсумок не показує id замість назви («Area 442»).
+        // ✎ AC-4 (submitted-months-view): while the registry loads, the summary does not show an id instead of a name ("Area 442").
         field.lookupRegistryDefId !== null &&
           field.lookupRegistryDefId !== undefined &&
           (registryAccess === 'pending' || (lookupPendingByRegistryId.get(field.lookupRegistryDefId) ?? registriesList.isPending)),
@@ -877,8 +877,8 @@ export function DocumentHeaderPanel({
 
   const { contract: contractFields, other } = splitContractFields(fields);
 
-  // File Number (BusinessKey) і Version (версія шаблону) — службові, не HeaderFieldDef: значення
-  // приходять з документа, рядок вставляється на своє місце за порядком Excel.
+  // File Number (BusinessKey) and Version (template version) are service fields, not HeaderFieldDef: values
+  // come from the document, the row is inserted into its place by Excel order.
   const serviceValues: Partial<Record<ContractKey, string | undefined>> = {
     fileNumber: businessKey,
     version: templateVersion,
@@ -901,7 +901,7 @@ export function DocumentHeaderPanel({
       : undefined;
 
   const renderField = (field: DocumentHeaderField, key: ContractKey | null): JSX.Element => {
-    // ✎ doc-head-a2: обгортка без власної розкладки (`display: contents`) — «Fill N required fields» знаходить поле за кодом.
+    // ✎ doc-head-a2: a wrapper without its own layout (`display: contents`) — "Fill N required fields" finds the field by code.
     const input = (
       <div key={field.code} style={FieldBoxStyle} data-header-field-box={field.code}>
         {renderInput(field, key)}
@@ -933,7 +933,7 @@ export function DocumentHeaderPanel({
       field={field}
       labelText={key === null ? undefined : bilingualLabel(field)}
       value={key !== null && serviceValues[key] !== undefined ? serviceValues[key] : draft[field.code]}
-      // Службові поля — readOnly без disabled: фокусуються й читаються з клавіатури.
+      // Service fields — readOnly without disabled: focusable and readable from the keyboard.
       readOnly={isContractReadOnly(key) && field.dataType === 'String'}
       disabled={isContractReadOnly(key) ? field.dataType !== 'String' : !canEdit || save.isPending}
       onChange={(value) => setField(field.code, value)}
@@ -1063,7 +1063,7 @@ export function DocumentHeaderPanel({
             </Button>
           )}
 
-          {/* B35 W-2: той самий статус-рядок перерахунку, що в сітці (`DocumentGrid`, `BE-05`). */}
+          {/* B35 W-2: the same recalculation status row as in the grid (`DocumentGrid`, `BE-05`). */}
           {recalc.outcome === 'running' && (
             <Text size="xs" c="dimmed" role="status" aria-live="polite" data-recalc-status="running">
               {t('grid.recalculating')}
@@ -1122,9 +1122,9 @@ export function DocumentHeaderPanel({
 
   return (
     <Stack gap="xs" data-testid="document-header-panel" data-expanded={expanded}>
-      {/* ⚠ Кнопка всередині заголовка (шаблон «акордеон»): читалка чує рівень
-          заголовка й стан «згорнуто/розгорнуто». Під час `mustStayOpen`
-          кнопка не згортає — `aria-disabled` і пояснення в підсумку. */}
+      {/* ⚠ A button inside the heading ("accordion" pattern): the screen reader hears the heading
+          level and the "collapsed/expanded" state. During `mustStayOpen`
+          the button does not collapse — `aria-disabled` and an explanation in the summary. */}
       {toggleSlot === null ? toggle : createPortal(toggle, toggleSlot)}
 
       <Collapse in={expanded} id={bodyId}>
@@ -1136,15 +1136,15 @@ export function DocumentHeaderPanel({
 
 const contractRank = (key: ContractKey): number => ContractOrder.findIndex((entry) => entry.key === key);
 
-/** Порожнє значення поля шапки: `null`, порожній текст. */
+/** /** Empty header field value: `null`, empty text. */
 function isEmptyHeaderValue(value: unknown): boolean {
   return value === null || value === undefined || (typeof value === 'string' && value.trim().length === 0);
 }
 
 /**
- * Значення поля для підсумку згорнутої шапки (UI-16): людська назва запису
- * довідника й код одиниці, а не ідентифікатор; `null` — нічого показувати
- * (порожнє, прапорець без підпису).
+ * Field value for the collapsed header summary (UI-16): the human name of the registry
+ * entry and the unit code, not the identifier; `null` — nothing to show
+ * (empty, a flag without a label).
  */
 function headerSummaryValue(
   field: DocumentHeaderField,
@@ -1171,7 +1171,7 @@ function headerSummaryValue(
   return typeof value === 'string' || typeof value === 'number' ? String(value) : null;
 }
 
-/** Один рядок панелі: підпис поля й компонент вводу за `dataType`. */
+/** /** One panel row: the field label and the input component by `dataType`. */
 function HeaderFieldInput({
   field,
   labelText,
@@ -1189,28 +1189,28 @@ function HeaderFieldInput({
   unlistedLabels,
 }: {
   field: DocumentHeaderField;
-  /** Підпис «EN — RU» секції Contract; без нього — локалізований підпис поля. */
+  /** The "EN — RU" label of the Contract section; without it — the localized field label. */
   labelText?: string | undefined;
-  /** Службове поле секції Contract: видно й фокусується, але не редагується. */
+  /** Contract section service field: visible and focusable, but not editable. */
   readOnly?: boolean | undefined;
   value: unknown;
   disabled: boolean;
   onChange: (value: unknown) => void;
-  /** A1-02: у полі дати набрано текст, що не є датою (`true`), або його виправили (`false`). */
+  /** A1-02: text that is not a date was typed into the date field (`true`), or it was fixed (`false`). */
   onInvalidDate: (invalid: boolean) => void;
-  /** ✎ RC16-Z35: поле втратило фокус. */
+  /** ✎ RC16-Z35: the field lost focus. */
   onBlur?: (() => void) | undefined;
-  /** ✎ RC16-Z35: текст помилки під полем (`aria-invalid` + `aria-describedby` ставить Mantine). */
+  /** ✎ RC16-Z35: error text under the field (`aria-invalid` + `aria-describedby` are set by Mantine). */
   error?: string | undefined;
-  /** Записи довідника поля (лише для `dataType === 'Lookup'` із заданим `lookupRegistryDefId`). */
+  /** The field's registry entries (only for `dataType === 'Lookup'` with a set `lookupRegistryDefId`). */
   lookupEntries: readonly RegistryEntryDto[];
-  /** Чи довідник ЦЬОГО поля ще завантажується (окремий запит на довідник). */
+  /** Whether THIS field's registry is still loading (a separate request per registry). */
   lookupPending: boolean;
-  /** Без `Registry.View` назви записів недоступні: значення — нейтральний текст, без id і без запитів. */
+  /** Without `Registry.View` the entry names are unavailable: the value is neutral text, without id and without requests. */
   lookupDenied?: boolean;
-  /** Перелік одиниць для полів `Unit`; `null` — ще не приїхав. */
+  /** The list of units for `Unit` fields; `null` — has not arrived yet. */
   units: readonly UnitRef[] | null;
-  /** PS-P2: підписи закритих записів довідника поля («назва (закрито)») — лише для показу обраного. */
+  /** PS-P2: labels of the field registry's closed entries ("name (closed)") — only for displaying the selected one. */
   unlistedLabels?: ReadonlyMap<number, string> | undefined;
 }): JSX.Element {
   const label = `${labelText ?? localized(field.label)}${field.isRequired ? ' *' : ''}`;
@@ -1238,8 +1238,8 @@ function HeaderFieldInput({
           value={typeof value === 'string' ? parseDateOnly(value) : null}
           onChange={(next) => onChange(formatDateOnly(next))}
           onInvalidChange={onInvalidDate}
-          // ⛔ Без `onBlur`: перерендер батька на blur скидає набраний нерозібраний текст (A1-02);
-          // порожня обов'язкова дата підсвічується після Validate.
+          // ⛔ No `onBlur`: a parent rerender on blur resets the typed unparsed text (A1-02);
+          // an empty required date is highlighted after Validate.
           error={error}
           data-header-field={field.code}
         />
@@ -1248,15 +1248,15 @@ function HeaderFieldInput({
   }
 
   if (field.dataType === 'Unit') {
-    // ⛔ `R-01`: одиниця — вибір зі списку за кодом, а не номер текстом.
-    // Чернетка — рядок ідентифікатора, як і в `Lookup`; числом його робить
-    // `coerce(raw, 'Unit')` при збереженні (`edits.ts`).
+    // ⛔ `R-01`: a unit is a choice from a list by code, not a number as text.
+    // The draft is an identifier string, as in `Lookup`; it is made a number by
+    // `coerce(raw, 'Unit')` on save (`edits.ts`).
     const selectedId = typeof value === 'string' && value.trim().length > 0 ? Number(value) : null;
     const selectedIdValid = selectedId !== null && Number.isFinite(selectedId);
     const known = selectedIdValid && (units ?? []).some((unit) => unit.id === selectedId);
     const options = [
       ...(units ?? []).map((unit) => ({ value: String(unit.id), label: `${unit.code} · ${unit.dimensionCode}` })),
-      // ⚠ Одиниця, якої в переліку немає, лишається видимою — дані є.
+      // ⚠ A unit that is not in the list stays visible — the data exists.
       ...(selectedIdValid && !known
         ? [{ value: String(selectedId), label: unitCellDisplay(selectedId, units ?? []) }]
         : []),
@@ -1280,10 +1280,10 @@ function HeaderFieldInput({
   }
 
   if (field.dataType === 'Lookup') {
-    // ⛔ Захисний фолбек: контракт (`4f167396`) заповнює
-    // `lookupRegistryDefId` для КОЖНОГО поля `Lookup`, але DTO лишає його
-    // `null`-опційним — поле без довідника деградує до старого поводження
-    // (сире число текстом), а не падає й не ховає дані.
+    // ⛔ Defensive fallback: the contract (`4f167396`) fills
+    // `lookupRegistryDefId` for EVERY `Lookup` field, but the DTO leaves it
+    // `null`-optional — a field without a registry degrades to the old behaviour
+    // (raw number as text), instead of crashing or hiding data.
     if (field.lookupRegistryDefId === null || field.lookupRegistryDefId === undefined) {
       return (
         <TextInput
@@ -1298,7 +1298,7 @@ function HeaderFieldInput({
     }
 
     if (lookupDenied) {
-      // readOnly без disabled: фокусується й читається з клавіатури.
+      // readOnly without disabled: focusable and readable from the keyboard.
       return (
         <TextInput
           label={label}
@@ -1309,21 +1309,21 @@ function HeaderFieldInput({
       );
     }
 
-    // ⚠ Чернетка Lookup-поля — той самий РЯДОК, що для Int/Decimal (`Draft`,
-    // коментар угорі файлу): `effectiveValueOf` уже приводить його до числа
-    // через `coerce(raw, 'Lookup')` при збереженні (`edits.ts`, той самий
-    // приймач, що й `LookupCellEditor` шле в `PatchCells`). Тут лишається
-    // лише перевести рядок ⇄ вибір `Select`.
+    // ⚠ A Lookup field draft is the same STRING as for Int/Decimal (`Draft`,
+    // comment at the top of the file): `effectiveValueOf` already coerces it to a number
+    // via `coerce(raw, 'Lookup')` on save (`edits.ts`, the same
+    // sink that `LookupCellEditor` sends to `PatchCells`). All that is left here
+    // is converting string ⇄ `Select` choice.
     const selectedId = typeof value === 'string' && value.trim().length > 0 ? Number(value) : null;
     const selectedIdValid = selectedId !== null && Number.isFinite(selectedId);
 
-    // ⛔ Той самий резолв, що `LookupCellEditor.ts` для комірки сітки: запис,
-    // якого серед завантажених `entries` немає (видалили з довідника,
-    // застарілий кеш), — фолбек на сирий ідентифікатор ТЕКСТОМ
-    // (`lookupCellDisplay`, той самий фолбек, повторений тут), а не порожнеча
-    // й не падіння. PS-P2: така опція `disabled` — показується як обране, але
-    // для нового вибору недоступна. Mantine `Select` показує підпис лише для значення, яке Є
-    // в `data` — тому такий запис і додається синтетичною опцією.
+    // ⛔ The same resolution as `LookupCellEditor.ts` for a grid cell: an entry
+    // that is not among the loaded `entries` (deleted from the registry,
+    // stale cache) — fallback to the raw identifier AS TEXT
+    // (`lookupCellDisplay`, the same fallback, repeated here), not an empty value
+    // and not a crash. PS-P2: such an option is `disabled` — shown as selected but
+    // unavailable for a new choice. Mantine `Select` shows a label only for a value that IS
+    // in `data` — so such an entry is added as a synthetic option.
     const known = selectedIdValid && lookupEntries.some((entry) => entry.id === selectedId);
     const entryLabels = entryLabelsOf(lookupEntries);
     const options = [
@@ -1338,28 +1338,28 @@ function HeaderFieldInput({
         label={label}
         disabled={disabled || lookupPending}
         searchable
-        // ⛔ C1-04: довідник — до 50 тис. записів (`LookupEntriesStaleTimeMs`), а `Select` без межі малює ВСІ
-        // пункти в DOM при відкритті. `limit` обрізає лише показане: пошук іде по всьому переліку
-        // (той самий прийом, що пояс у `CreateProjectModal`).
+        // ⛔ C1-04: the registry is up to 50k entries (`LookupEntriesStaleTimeMs`), and a `Select` without a limit draws ALL
+        // items into the DOM on open. `limit` trims only what is shown: search goes over the whole list
+        // (the same technique as the belt in `CreateProjectModal`).
         limit={LookupOptionsLimit}
-        // ⛔ Обов'язкове поле не очищається ні хрестиком, ні повторним кліком по обраному; необов'язкове — обома.
+        // ⛔ A required field is cleared neither by the cross nor by re-clicking the selected one; an optional one — by both.
         clearable={!field.isRequired}
-        // ⛔ Повторний клік/Enter по обраному значенні його не знімає (ні обов'язкове, ні необов'язкове): очищення — лише хрестиком.
+        // ⛔ Re-click/Enter on the selected value does not clear it (neither required nor optional): clearing is only via the cross.
         allowDeselect={false}
         nothingFoundMessage={
           lookupPending ? t('document.header.lookupLoading') : t('document.header.lookupEmpty')
         }
         data={options}
         value={selectedIdValid ? String(selectedId) : null}
-        // ⛔ Порожній вибір (X у `clearable`) — це «прибрати вибір», не
-        // «нічого не сталося»: `onChange('')` таки викликається (той самий
-        // аргумент, що в `LookupCellEditor.render`: `save(null)` на порожній
-        // опції), інакше очистити раз обране поле стало б неможливим.
+        // ⛔ An empty choice (X in `clearable`) means "remove the choice", not
+        // "nothing happened": `onChange('')` is indeed called (the same
+        // argument as in `LookupCellEditor.render`: `save(null)` on the empty
+        // option), otherwise clearing an already selected field would be impossible.
         onChange={(next) => onChange(next ?? '')}
         onBlur={onBlur}
         error={error}
-        // ✎ RC16-Z35: довгий пункт (Location) не обрізається мовчки: у списку переноситься, у полі —
-        // повний текст у підказці.
+        // ✎ RC16-Z35: a long item (Location) is not silently truncated: wrapped in the list, in the field —
+        // full text in the tooltip.
         title={options.find((option) => option.value === String(selectedId))?.label}
         renderOption={({ option }) => (
           <span title={option.label} style={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>

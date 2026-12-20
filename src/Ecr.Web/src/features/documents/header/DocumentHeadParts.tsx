@@ -12,14 +12,14 @@ import { monthCellOf } from './monthStatus';
 import './docHead.css';
 
 /**
- * ✎ doc-head-a2 (макет A″ `.sync-local/design/doc-head-1216`, людина 16.12: «так, реалізуй A″»): частини шапки документа.
+ * ✎ doc-head-a2 (mockup A″ `.sync-local/design/doc-head-1216`, human 16.12: "yes, implement A″"): parts of the document header.
  *
- * Рядок 1 (назва документа й ключ) — `PageHeader` сторінки; справа в ньому — смуга місяців (`MonthStrip`, порталом у місце
- * `strip`). Рядок 2 — «<аркуш> · <Місяць YYYY>» + стан + хто/коли + термін + роль, справа Issues · Discussion · History і дії.
- * Нижче — лише рядки з причиною (попередження з дією, «Waiting for you», результат рішення).
+ * Row 1 (document name and key) — the page's `PageHeader`; on its right — the month strip (`MonthStrip`, via a portal into the
+ * `strip` slot). Row 2 — "<sheet> · <Month YYYY>" + state + who/when + deadline + role, on the right Issues · Discussion · History and actions.
+ * Below — only rows with a reason (a warning with an action, "Waiting for you", the decision result).
  *
- * ⛔ «Нічого не смикається» (людина 09.12): місяць і чип мають СТАЛУ ширину (`docHead.css`), колір стану — одна палітра
- * (`monthStatus.ts` / `yearStripModel.ts`) зі словом поруч (чип, `aria-label`/`title` смуги), не лише колір (WCAG 1.4.1).
+ * ⛔ "Nothing jumps around" (human 09.12): the month and the chip have a CONSTANT width (`docHead.css`), the state colour is one palette
+ * (`monthStatus.ts` / `yearStripModel.ts`) with the word next to it (chip, strip `aria-label`/`title`), not colour alone (WCAG 1.4.1).
  */
 
 /** Readable minimum of the sheet name (up to 6 characters, never more than the name itself) for `min-width` in `docHead.css` (width derived from data, not from names). */
@@ -28,7 +28,7 @@ function sheetMinStyle(sheetName: string | undefined): CSSProperties | undefined
   return { '--ecr-sheet-min': `${String(Math.min(sheetName.length, 6))}ch` } as CSSProperties;
 }
 
-/** «March 2026» + чип стану місяця (колір = стан, слово стану — текстом). `status === null` — стан ще невідомий. */
+/** /** "March 2026" + the month state chip (colour = state, the state word — as text). `status === null` — state not known yet. */
 export function MonthHead({
   periodKey,
   status,
@@ -37,8 +37,8 @@ export function MonthHead({
   readonly periodKey: number;
   readonly status: string | null;
   /**
-   * ✎ fx-month-state-partly (людина 16.12): назва АКТИВНОГО аркуша (та сама, що на вкладці; копія — назва копії) перед місяцем:
-   * чип стану — про цей аркуш за місяць, а не про весь документ. Довга назва — з трикрапкою, повна — у `title`.
+   * ✎ fx-month-state-partly (human 16.12): the name of the ACTIVE sheet (the same as on the tab; for a copy — the copy's name) before the month:
+   * the state chip is about this sheet for the month, not about the whole document. A long name — with an ellipsis, the full one in `title`.
    */
   readonly sheetName?: string;
 }): JSX.Element {
@@ -70,16 +70,16 @@ export function MonthHead({
 
 export type WaitingKind = 'decide' | 'submit';
 
-/** Стан місяця для смуги: стан аркуша (сервер, `monthColumns`). */
+/** /** Month state for the strip: the sheet state (server, `monthColumns`). */
 export interface StripMonth {
   readonly periodKey: number;
   readonly status: string;
 }
 
 /**
- * Смуга місяців року (вада 1 A′): кожна клітинка — назва «Jan…Dec» + знак стану (✓ ● ↩ ! ↺ 🔒) + колір; вибраний — рамка,
- * жирна підкреслена назва й `aria-pressed`; `aria-label`/`title` — «May 2026 — Submitted». Клік вибирає місяць, над яким
- * діють кнопки (той самий вибір, що доти ▾ біля головної дії).
+ * Year month strip (flaw 1 A′): each cell — the name "Jan…Dec" + a state sign (✓ ● ↩ ! ↺ 🔒) + colour; the selected one — a frame,
+ * bold underlined name and `aria-pressed`; `aria-label`/`title` — "May 2026 — Submitted". A click selects the month the buttons
+ * act on (the same choice as the ▾ next to the main action before).
  */
 export function MonthStrip({
   months,
@@ -93,13 +93,13 @@ export function MonthStrip({
   readonly months: readonly StripMonth[];
   readonly selected: number | null;
   readonly onSelect: (periodKey: number) => void;
-  /** Календар проєкту (стан періоду: Grace → «Late», Closed → замок); порожньо — лише стан аркуша. */
+  /** Project calendar (period state: Grace → "Late", Closed → lock); empty — only the sheet state. */
   readonly periods?: readonly HeadPeriod[];
-  /** Місяці, відкриті для ЦЬОГО документа (`reopenedPeriods`). */
+  /** Months open for THIS document (`reopenedPeriods`). */
   readonly reopened?: readonly number[];
-  /** Місяці, що чекають ЦЮ людину: `decide` — рішення (погоджувач), `submit` — подати (виконавець). */
+  /** Months waiting for THIS person: `decide` — a decision (approver), `submit` — submit (performer). */
   readonly waiting?: ReadonlyMap<number, WaitingKind>;
-  /** «Next waiting ›» — наступний такий місяць (одна кнопка поруч зі смугою). */
+  /** "Next waiting ›" — the next such month (one button next to the strip). */
   readonly next?: number | null;
 }): JSX.Element | null {
   if (months.length === 0) return null;
@@ -110,7 +110,7 @@ export function MonthStrip({
     <div className="ecr-month-strip" role="group" aria-label={t('document.strip.label', { year })} data-testid="document-month-strip">
       {months.map((month) => {
         const cell = stripCell(month.status, periodState.get(month.periodKey) ?? null, reopened.includes(month.periodKey));
-        // Календаря ще немає (чи місяць поза ним) — стан аркуша словом, а не «Unknown».
+        // No calendar yet (or the month is outside it) — the sheet state as a word, not "Unknown".
         const word = cell === 'unknown' ? stateWord(month.status) : stripCellLabel(cell);
         const wait = waiting?.get(month.periodKey);
         const base = t('document.actionMonth.option', { period: periodLabel(month.periodKey), status: word });
@@ -154,7 +154,7 @@ export function MonthStrip({
   );
 }
 
-/** «Due 20 Dec» (≤ 2 дні або прострочено — червоний, жирний, ⏰: не лише колір). */
+/** /** "Due 20 Dec" (≤ 2 days or overdue — red, bold, ⏰: not colour alone). */
 export function DueText({ due }: { readonly due: HeadDue }): JSX.Element {
   const [y, m, d] = due.day.split('-').map(Number);
   const date = formatDate(new Date(Date.UTC(y ?? 1970, (m ?? 1) - 1, d ?? 1)), { day: 'numeric', month: 'short', timeZone: 'UTC' });
@@ -173,7 +173,7 @@ export function DueText({ due }: { readonly due: HeadDue }): JSX.Element {
   );
 }
 
-/** Рядок ролі (вада 7): «You can return this month» / «View only — approved» / «View only — waiting for approver». */
+/** /** Role row (flaw 7): "You can return this month" / "View only — approved" / "View only — waiting for approver". */
 export function RoleText({ role }: { readonly role: RoleLine }): JSX.Element {
   const text =
     role === 'canReturn'
@@ -189,7 +189,7 @@ export function RoleText({ role }: { readonly role: RoleLine }): JSX.Element {
   );
 }
 
-/** Попередження з дією (вада 3): слово-ступінь (PROBLEM / CHECK) + текст + дія. Рядок є лише тоді, коли є причина. */
+/** /** Warning with an action (flaw 3): a severity word (PROBLEM / CHECK) + text + action. The row exists only when there is a reason. */
 export function WarnRow({
   tone,
   text,
@@ -199,10 +199,10 @@ export function WarnRow({
   textTestId,
 }: {
   readonly tone: 'problem' | 'check';
-  /** Тест-ідентифікатор тексту (сталі ідентифікатори наявних підказок, напр. `submit-earlier-period`). */
+  /** Test identifier of the text (stable identifiers of existing hints, e.g. `submit-earlier-period`). */
   readonly textTestId?: string;
   readonly text: string;
-  /** Без дії (напр. раніший місяць не можна подати цій людині) — лише текст із тегом. */
+  /** Without an action (e.g. an earlier month cannot be submitted by this person) — only text with a tag. */
   readonly action?: string | undefined;
   readonly onAction?: (() => void) | undefined;
   readonly kind: string;
@@ -225,7 +225,7 @@ export function WarnRow({
   );
 }
 
-/** Короткий підсумок рішення (вада 4): «Mar 2026 approved. Opened next waiting month: May 2026.» */
+/** /** Short decision summary (flaw 4): "Mar 2026 approved. Opened next waiting month: May 2026." */
 export function ResultRow({ children }: { readonly children: ReactNode }): JSX.Element {
   return (
     <div className="ecr-head-result" role="status" data-testid="document-head-result">

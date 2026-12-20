@@ -9,23 +9,23 @@ import {
 } from '../api/permitsApi';
 import type { CreatePermitRequest, EndPermitRequest, Permit, PermitListItem } from '../api/types';
 
-/** Ключі кешу переліку дозволів. Корінь `['permits','list']`: один `invalidateQueries` скидає перелік після будь-якої дії. */
+/** /** Cache keys of the permit list. Root `['permits','list']`: a single `invalidateQueries` resets the list after any action. */
 export const permitsListKeys = {
   all: ['permits', 'list'] as const,
   list: () => ['permits', 'list', 'all'] as const,
 };
 
-/** Розмір сторінки: максимум, який дозволяє сервер (`limit` 1..500). */
+/** /** Page size: the maximum the server allows (`limit` 1..500). */
 export const PermitsPageSize = 500;
 
-/** Запобіжник від курсору, що не рухається: більше сторінок за один перегляд не читаємо. */
+/** /** A guard against a cursor that does not move: we do not read more pages in one view. */
 const MaxPages = 100;
 
 /**
- * Усі дозволи: сторінки читаються по черзі, доки сервер дає курсор.
+ * All permits: pages are read in turn while the server gives a cursor.
  *
- * ⚠ Без фільтрів: показники над таблицею рахуються по всьому переліку, а пошук і фільтри застосовуються на
- * клієнті (`permitsListModel`) — дозволів сотні, не сотні тисяч, і сервер сам радить 500 на сторінку.
+ * ⚠ Without filters: the indicators above the table are computed over the whole list, while search and filters are applied on
+ * the client (`permitsListModel`) — there are hundreds of permits, not hundreds of thousands, and the server itself advises 500 per page.
  */
 export async function fetchAllPermits(): Promise<PermitListItem[]> {
   const all: PermitListItem[] = [];
@@ -45,12 +45,12 @@ export async function fetchAllPermits(): Promise<PermitListItem[]> {
   return all;
 }
 
-/** Перелік усіх дозволів (право `Registry.View` на сервері). */
+/** /** The list of all permits (the `Registry.View` permission on the server). */
 export function useAllPermits() {
   return useQuery({ queryKey: permitsListKeys.list(), queryFn: fetchAllPermits });
 }
 
-/** Скидає перелік після дії; помилку віддає викликачу (`showApiError` у хості). */
+/** /** Resets the list after an action; passes the error to the caller (`showApiError` in the host). */
 function useInvalidateList(): () => Promise<void> {
   const client = useQueryClient();
 
