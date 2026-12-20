@@ -705,7 +705,7 @@ public sealed partial class RecalculationJob(
                         .ConfigureAwait(false);
                 }
 
-                var stepChanged = chain ? new Dictionary<int, HashSet<(int TableDefId, int ColumnDefId)>>() : null;
+                var stepChanged = chain || MarksSinglePeriod(request, chain) ? new Dictionary<int, HashSet<(int TableDefId, int ColumnDefId)>>() : null;
                 var cells = await FormulasAsync(
                         docRequest, periods, submittedChanges, ct, stepChanged, WakesLaterReaders(docRequest, chain))
                     .ConfigureAwait(false);
@@ -995,7 +995,10 @@ public sealed partial class RecalculationJob(
                                     // ✎ S1: did the step change its numbers — while the old results are still current (before the
                                     // switch). Unchanged: the run records the run whose numbers it reproduced (NumbersChangedRunId),
                                     // so the planner's "owner is newer than reader" rule does not wake readers for it.
-                                    if (chain && stepPeriod == period && request.DocumentId > 0)
+                                    // ✎ fx-s1: also the single-period reader pass (MarksSinglePeriod).
+                                    if (request.DocumentId > 0
+                                        && ((chain && stepPeriod == period)
+                                            || (MarksSinglePeriod(request, chain) && request.PeriodKey == period)))
                                     {
                                         stepNumbersChanged = stepFormulasChanged
                                             || await StepResultsChangedAsync(run.Id, guards, token).ConfigureAwait(false);
@@ -3578,6 +3581,20 @@ public sealed partial class RecalculationJob(
                                            AND c.ChangedAt >= DATEADD(second, -{SubmitMarginSeconds}, prev.Ended))))
             """,
             ct);
+
+    /// <summary>
+    /// ✎ fx-s1: the owner fan-out's reader pass (<see cref="RecalculationRequest.ForeignOwnerPass"/>, one named period) also
+    /// records unchanged numbers (S1 mark), like a chain step. Unmarked, it ran after every press and its run counted as a newer
+    /// owner for every reader, so the next press woke them all again (live b91: 10 of 12 months per press).
+    /// </summary>
+    /// <remarks>
+    /// Other single-period runs (auto, dependents) keep their own Id as the numbers: a reader whose owner was recalculated
+    /// by them is still woken (review H1, M4 branch 5).
+    /// </remarks>
+    /// <param name="request">The job request.</param>
+    /// <param name="chain">The run is a chain step.</param>
+    internal static bool MarksSinglePeriod(RecalculationRequest request, bool chain)
+        => !chain && request is { DocumentId: > 0, PeriodKey: not null, ForeignOwnerPass: true };
 
     private static int SubmitMarginSeconds => (int)NightlyInputChangeQuery.SubmitRecalculationMargin.TotalSeconds;
 

@@ -1,6 +1,7 @@
 // tests/Ecr.Infrastructure.Tests/Jobs/YearPressSkipsUnchangedMonthsTests.UnchangedScreen.cs
 using Ecr.Application.Documents;
 using Ecr.Application.Ports;
+using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Jobs;
 using Xunit;
 
@@ -140,5 +141,37 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
         var next = await PressAsync(builder, document, screen: 202601, Press.AddHours(1));
 
         Assert.Equal([202601, 202604, 202605, 202606], next.Steps);
+    }
+
+    /// <summary>
+    /// fx-s1 (live b91, 20.12): after each press, the owner fan-out ran a single-period reader pass (<c>ForeignOwnerPass</c>)
+    /// for March. That run was never marked unchanged, so its numbers counted as newer than every reader's run, and the next
+    /// press woke all the readers again (10 of 12 months, about 14 s per press). An unchanged reader pass keeps the previous
+    /// numbers.
+    /// </summary>
+    /// <remarks>
+    /// MUTATION: the S1 mark only for chain steps (drop the single-period branch in <c>RecalculationJob</c>) — red, the second
+    /// press wakes April..June.
+    /// </remarks>
+    [Fact]
+    public async Task Прохід_читача_без_змін_не_будить_пізніших_на_наступному_натисканні()
+    {
+        var (builder, document) = await ArrangeAsync();
+        await CrossReadAsync(document, kind: 5, offset: 3);
+
+        Assert.Equal([202603], (await PressAsync(builder, document, screen: 202603, Press)).Steps);
+
+        await using (var host = NewHost())
+        {
+            await Scheduler(host).EnqueueCoalescedAsync<IRecalculationJob>(
+                RecalculateDocumentHandler.TargetOf(document.DocumentId, new PeriodKey(202603)),
+                new { document.DocumentId, PeriodKey = 202603, TriggeredByUserId = Presser, ForeignOwnerPass = true },
+                CancellationToken.None, Presser);
+            var steps = new List<int>();
+            Assert.True(await StepAsync(builder, host, Press.AddMinutes(1), steps, null));
+            Assert.Equal([202603], steps);
+        }
+
+        Assert.Equal([202603], (await PressAsync(builder, document, screen: 202603, Press.AddMinutes(5))).Steps);
     }
 }
