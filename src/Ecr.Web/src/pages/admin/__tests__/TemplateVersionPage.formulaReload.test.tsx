@@ -8,21 +8,21 @@ import { loadCatalog } from '@/shared/i18n';
 import { TemplateVersionPage } from '@/pages/admin/TemplateVersionPage';
 
 /**
- * Дефект живого перегляду (2026-09-23): кнопка "Formula" на колонці чи рядку,
- * де формула вже збережена, при ПОВТОРНОМУ відкритті показувала ПОРОЖНІЙ
- * редактор — `TemplateVersionPage.tsx` завжди будувала
- * `emptyFormulaDraft(table.id, 'Column'|'Row', target)`, ніколи не питаючи,
- * чи формула вже є. Формула справді зберігалася на сервері (`PUT` працює) —
- * проблема лише клієнтська: `GET …/structure` тепер несе
- * `formulaExpression`/`formulaDialect` на кожній колонці й рядку
- * (`GetTemplateStructureHandler.cs`), і кнопка має читати їх ПЕРЕД тим, як
- * будувати чернетку.
+ * Live-view defect (2026-09-23): the "Formula" button on a column or row
+ * where a formula is already saved, on RE-opening showed an EMPTY
+ * editor - `TemplateVersionPage.tsx` always built
+ * `emptyFormulaDraft(table.id, 'Column'|'Row', target)`, never asking
+ * whether a formula already exists. The formula was in fact stored on the server (`PUT` works) -
+ * the problem is client-only: `GET …/structure` now carries
+ * `formulaExpression`/`formulaDialect` on every column and row
+ * (`GetTemplateStructureHandler.cs`), and the button must read them BEFORE
+ * building the draft.
  *
- * ⛔ Мутаційний доказ: на невиправленому коді (`onClick` завжди
- * `emptyFormulaDraft`, без перевірки `column.formulaExpression`/
- * `row.formulaExpression`) textarea редактора формули показує порожній
- * рядок замість збереженого виразу — перевірено вручну поверненням старого
- * `onClick` (RED), фікс повертає GREEN.
+ * ⛔ Mutation proof: on the unfixed code (`onClick` always
+ * `emptyFormulaDraft`, without checking `column.formulaExpression`/
+ * `row.formulaExpression`) the formula editor textarea shows an empty
+ * string instead of the saved expression - verified manually by restoring the old
+ * `onClick` (RED), the fix returns GREEN.
  */
 
 const SeededStrings: Record<string, string> = {
@@ -77,7 +77,7 @@ function structureDto(): unknown {
             ],
             columns: [
               {
-                // Колонка, на якій формула ВЖЕ збережена — головний випадок.
+                // A column on which a formula is ALREADY saved - the main case.
                 id: 42,
                 code: 'TOTAL',
                 dataType: 'Formula',
@@ -92,8 +92,8 @@ function structureDto(): unknown {
                 formulaDialect: 'Template',
               },
               {
-                // Колонка типу Formula БЕЗ формули — регресія не має ламати
-                // цей випадок: редактор має відкритися порожнім.
+                // A Formula-type column WITHOUT a formula - the regression must not break
+                // this case: the editor must open empty.
                 id: 43,
                 code: 'EMPTY',
                 dataType: 'Formula',
@@ -169,11 +169,11 @@ function stubFetch(): void {
   );
 }
 
-// ⛔ `ExpressionEditor` усередині `FormulaEditor` тягне за собою Monaco й
-// живий `POST /expressions/validate` — той самий обхід, що й
-// `FormulaEditor.placementIdentity.test.tsx`. Фейкова Monaco тримає значення
-// поля в `<textarea>`, підписаній `ariaLabel`, і саме її текст — головне
-// твердження цього тесту.
+// ⛔ `ExpressionEditor` inside `FormulaEditor` pulls in Monaco and the
+// live `POST /expressions/validate` - the same workaround as
+// `FormulaEditor.placementIdentity.test.tsx`. The fake Monaco holds the field value
+// in a `<textarea>` labeled `ariaLabel`, and its text is the main
+// assertion of this test.
 vi.mock('@/features/expressions/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/features/expressions/api')>();
   return {
@@ -239,9 +239,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** Дочекатися робочої області першої таблиці (UI-36: вибрана за замовчуванням). */
+/** Wait for the workspace of the first table (UI-36: selected by default). */
 async function openSheet(): Promise<void> {
-  // UI-36: дерево конструктора відкриває першу таблицю першого аркуша одразу (макет `ctor-columns`).
+  // UI-36: the constructor tree opens the first table of the first sheet right away (mockup `ctor-columns`).
   await screen.findByTestId('ctor-table');
 }
 
@@ -270,15 +270,15 @@ describe('TemplateVersionPage: кнопка "Formula" підвантажує н�
     renderPage();
     await openSheet();
 
-    // Перша кнопка "Formula" в DOM — колонка `TOTAL` (id 42, вираз "A + B").
+    // The first "Formula" button in the DOM - column `TOTAL` (id 42, expression "A + B").
     const formulaButtons = await screen.findAllByRole('button', { name: /formulas\.edit⟧/ });
     fireEvent.click(formulaButtons[0]!);
 
     await screen.findByRole('dialog');
 
-    // ⛔ Головне твердження. На невиправленому коді тут порожній рядок:
-    // `onClick` завжди будував `emptyFormulaDraft`, ігноруючи
-    // `column.formulaExpression`, який `GET …/structure` уже приносить.
+    // ⛔ Main assertion. On the unfixed code this is an empty string:
+    // `onClick` always built `emptyFormulaDraft`, ignoring
+    // `column.formulaExpression`, which `GET …/structure` already brings.
     await waitFor(() => {
       const field = screen.getByLabelText(/formulas\.expression⟧/) as HTMLTextAreaElement;
       expect(field.value).toBe('A + B');
@@ -293,7 +293,7 @@ describe('TemplateVersionPage: кнопка "Formula" підвантажує н�
     renderPage();
     await openSheet();
 
-    // Друга кнопка "Formula" в переліку колонок — `EMPTY` (id 43, без формули).
+    // The second "Formula" button in the column list - `EMPTY` (id 43, without a formula).
     const formulaButtons = await screen.findAllByRole('button', { name: /formulas\.edit⟧/ });
     fireEvent.click(formulaButtons[1]!);
 
@@ -313,7 +313,7 @@ describe('TemplateVersionPage: кнопка "Formula" підвантажує н�
     renderPage();
     await openSheet();
 
-    // UI-36: рядки — у вкладці «Rows»; рядок R1 (з формулою) — перший.
+    // UI-36: rows - in the "Rows" tab; row R1 (with a formula) - first.
     fireEvent.click(await screen.findByRole('tab', { name: /ctor\.tab\.rows⟧/ }));
     const formulaButtons = await screen.findAllByRole('button', { name: /formulas\.edit⟧/ });
     fireEvent.click(formulaButtons[0]!);

@@ -8,20 +8,20 @@ import { loadCatalog } from '@/shared/i18n';
 import { TemplateVersionPage } from '@/pages/admin/TemplateVersionPage';
 
 /**
- * Директива D15 §0, правило L10 — той самий клас, що #444/#446/#449/#451/#452,
+ * Directive D15 §0, rule L10 - the same class as #444/#446/#449/#451/#452,
  * #454/#455/#456/#457.
  *
- * ⛔ Стан версії рахується як `versionsList.data?.items.find(…)?.status`, тож
- * при відмові `GET /templates/{id}/versions` він `undefined` — рівно те саме
- * значення, що й «версії немає в переліку». Обидві кнопки
- * (`canPublish`/`canWithdraw`) через це ЗНИКАЛИ без жодного слова, і
- * адміністратор із правом `Template.Publish` читав екран як «версію вже
- * опубліковано» або «права немає».
+ * ⛔ The version state is computed as `versionsList.data?.items.find(…)?.status`, so
+ * when `GET /templates/{id}/versions` fails it is `undefined` - exactly the same
+ * value as "the version is not in the list". Both buttons
+ * (`canPublish`/`canWithdraw`) therefore DISAPPEARED without a word, and
+ * an administrator with the `Template.Publish` permission read the screen as "the version is already
+ * published" or "no permission".
  *
- * ⚠ Кнопки й далі сховані — коли стан невідомий, дія має деградувати в бік
- * ЗАБОРОНИ (той самий висновок, що в `PeriodsPage`, #452). Предмет цієї
- * перевірки — що замість мовчання тепер видно ПРИЧИНУ, і що банер бачить лише
- * той, хто взагалі може публікувати.
+ * ⚠ The buttons stay hidden - when the state is unknown, the action must degrade toward
+ * DENIAL (the same conclusion as in `PeriodsPage`, #452). The subject of this
+ * check is that instead of silence the CAUSE is now visible, and that the banner is seen only by
+ * someone who can publish at all.
  */
 
 const SeededStrings: Record<string, string> = {
@@ -34,7 +34,7 @@ const SeededStrings: Record<string, string> = {
   'common.retry': 'Retry',
 };
 
-/** ⚠ Без `messageKey` подробиця до екрана не доходить (рішення про мову). */
+/** ⚠ Without `messageKey` the detail does not reach the screen (language decision). */
 const Refusal = {
   type: 'about:blank',
   title: 'Internal Server Error',
@@ -151,17 +151,17 @@ describe('TemplateVersionPage: відмова переліку версій ≠ 
   it('перелік версій не приїхав — причина з кодом на екрані, а не зниклі кнопки без слів', async () => {
     await renderPage({ versionsFail: true, mayPublish: true });
 
-    // ⚠ Стеля 30 с, а не 400: банер або є одразу після відмови, або його немає
-    // зовсім, і мутація має червоніти швидко.
+    // ⚠ Ceiling 30 s, not 400: the banner is either there right after the failure or not there
+    // at all, and the mutation must go red quickly.
     const alert = await waitFor(() => screen.getByRole('alert'), { timeout: 30_000 });
 
     expect(alert.textContent ?? '').toContain('перелік версій шаблону прочитати не вдалося');
     expect(alert.textContent ?? '').toContain('ECR-SYS-0500');
 
     /*
-     * ⚠ Після приходу відмови — і лише після неї — стверджуємо про кнопки:
-     * невідомий стан і далі закриває дію (деградація в бік заборони), просто
-     * тепер про це сказано вголос.
+     * ⚠ After the failure arrives - and only after it - we assert about the buttons:
+     * the unknown state still blocks the action (degradation toward denial), it is just
+     * that now this is said out loud.
      */
     expect(screen.queryByText('Publish')).toBeNull();
     expect(screen.queryByText('Withdraw from use')).toBeNull();
@@ -170,7 +170,7 @@ describe('TemplateVersionPage: відмова переліку версій ≠ 
   it('перелік приїхав — кнопка публікації на місці, банера немає', async () => {
     await renderPage({ versionsFail: false, mayPublish: true });
 
-    // ⚠ Дзеркало: без нього «полагодити» можна було б банером, показаним завжди.
+    // ⚠ Mirror: without it "fixing" could be done with a banner shown always.
     expect(await screen.findByText('Publish')).not.toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
   });
@@ -178,8 +178,8 @@ describe('TemplateVersionPage: відмова переліку версій ≠ 
   it('без права публікувати відмова цього переліку банера НЕ дає', async () => {
     await renderPage({ versionsFail: true, mayPublish: false });
 
-    // ⚠ Ознака, що сесія й структура вже приїхали: «Clone version» від статусу
-    // версії не залежить, зате залежить від права `Template.Edit` (b4b: у меню «More»).
+    // ⚠ A sign that the session and structure have already arrived: "Clone version" does not depend on
+    // the version status, but does depend on the `Template.Edit` permission (b4b: in the "More" menu).
     fireEvent.click(await screen.findByTestId('version-more'));
     await screen.findByText('Clone version');
 

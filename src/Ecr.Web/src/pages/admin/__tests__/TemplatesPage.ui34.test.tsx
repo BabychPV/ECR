@@ -8,9 +8,9 @@ import { TemplatesPage } from '@/pages/admin/TemplatesPage';
 import { testTheme } from '@/test/render';
 
 /**
- * `UI-34`: перелік шаблонів за макетом (`screens-templates.js`, «1.
- * /admin/templates — перелік»): смуга показників, фільтр, рядок веде на
- * картку, і ЖОДНИХ колонок без даних.
+ * `UI-34`: the templates list per the mockup (`screens-templates.js`, «1.
+ * /admin/templates — list»): a metrics strip, a filter, a row leads to the
+ * card, and NO columns without data.
  */
 
 const templates = {
@@ -144,9 +144,9 @@ describe('TemplatesPage (UI-34): колонки макета — лише з д�
     expect(air).toBeDefined();
 
     const links = within(air as HTMLElement).getAllByRole('link').map((link) => link.textContent);
-    // ⛔ 1.0.0 (стара опублікована) у рядку НЕ показується — лише чинна і чернетка.
+    // ⛔ 1.0.0 (old published) is NOT shown in the row — only the current one and the draft.
     expect(links).toEqual(['Air emissions', '1.1.0', '1.2.0']);
-    // Назва — посиланням, код — другим рядком; автор чернетки — під нею.
+    // The name is a link, the code is on the second line; the draft author is under it.
     expect(air?.textContent).toContain('AIR');
     expect(air?.textContent).toContain('templates.draftBy');
   });
@@ -196,8 +196,8 @@ describe('TemplatesPage (UI-34): смуга показників і фільтр
     const strip = screen.getByRole('group', { name: /templates\.stats⟧/ });
 
     expect(strip.textContent).toMatch(/4\s*⟦templates\.stat\.all⟧/);
-    // N4-03: плитка «published» — ШАБЛОНИ з опублікованою версією (AIR і FLARE), а не версії:
-    // у AIR їх дві (1.0.0, 1.1.0), разом з FLARE це 3 версії, але 2 шаблони.
+    // N4-03: the «published» tile is TEMPLATES with a published version (AIR and FLARE), not versions:
+    // AIR has two of them (1.0.0, 1.1.0), together with FLARE that is 3 versions, but 2 templates.
     expect(strip.textContent).toMatch(/2\s*⟦templates\.stat\.published⟧/);
     expect(strip.textContent).not.toMatch(/3\s*⟦templates\.stat\.published⟧/);
     expect(strip.textContent).toMatch(/2\s*⟦templates\.stat\.drafts⟧/);
@@ -260,8 +260,8 @@ describe('TemplatesPage (UI-34): рядок веде на картку', () => {
 });
 
 describe('TemplatesPage (UI-34b): сервер без нових полів', () => {
-  // ⚠ Старий сервер: лише {id, code, versionCount}. Колонки й показника без
-  // даних немає (D15-06), а не «0».
+  // ⚠ Old server: only {id, code, versionCount}. There is no column or metric without
+  // data (D15-06), rather than «0».
   const old = {
     items: [
       { id: 1, code: 'AIR', versionCount: 3 },

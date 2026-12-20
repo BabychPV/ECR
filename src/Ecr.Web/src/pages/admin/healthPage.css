@@ -1,7 +1,7 @@
 /*
- * UI-39: подробиці секцій Health — дві колонки «підпис | значення», як у макеті
+ * UI-39: Health section details — two columns «label | value», as in the mockup
  * (`docs/design/hybrid/screens-ops.js`, `/admin/health`, `E.KeyValue(…, {wide})`).
- * Сам `KeyValue` (shared/ui) не змінюється: розкладка — лише цієї сторінки.
+ * `KeyValue` itself (shared/ui) is unchanged: the layout is only for this page.
  */
 .ecr-health-kv [data-key-value-item] {
   display: grid;
@@ -28,7 +28,7 @@
   }
 }
 
-/* Перелік повних речень (`limitations`): по одному на рядок, без маркерів і відступу браузера. */
+/* List of full sentences (`limitations`): one per line, without markers and browser indent. */
 .ecr-health-sentences {
   list-style: none;
   margin: 0;

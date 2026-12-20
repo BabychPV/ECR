@@ -2,10 +2,10 @@ import { expect } from 'vitest';
 import { waitFor } from '@testing-library/react';
 
 /**
- * Спільні локатори тестів `/admin/jobs` (UI-28).
+ * Shared locators of the `/admin/jobs` tests (UI-28).
  *
- * ⚠ Рядок переліку впізнається за значком стану (`data-status-state`), а не за
- * текстом: підпис стану береться з каталогу, а не з коду сервера.
+ * ⚠ A list row is recognized by the state icon (`data-status-state`), not by
+ * text: the state label comes from the catalog, not from the server code.
  */
 export function rowOfState(state: string): HTMLElement {
   const row = document.querySelector(`[data-status-state="${state}"]`)?.closest('tr') ?? null;
@@ -14,7 +14,7 @@ export function rowOfState(state: string): HTMLElement {
   return row as HTMLElement;
 }
 
-/** Чекає, доки в переліку з'явиться рядок у цьому стані. */
+/** Waits until a row in this state appears in the list. */
 export async function findRowOfState(state: string): Promise<HTMLElement> {
   await waitFor(() => expect(document.querySelector(`tr [data-status-state="${state}"]`)).not.toBeNull());
 
@@ -22,11 +22,11 @@ export async function findRowOfState(state: string): Promise<HTMLElement> {
 }
 
 /**
- * Шторка задачі з рядка у цьому стані.
+ * Job drawer from a row in this state.
  *
- * ✎ UI-28: дії («Cancel job», «Restart», файл результату) переїхали з рядка в
- * підвал шторки (макет `/admin/jobs`): кнопка в рядку — лише назва задачі, і
- * вона відкриває шторку (`?panel=<jobId>`).
+ * ✎ UI-28: actions («Cancel job», «Restart», result file) moved from the row to
+ * the drawer footer (mockup `/admin/jobs`): the button in the row is only the job name, and
+ * it opens the drawer (`?panel=<jobId>`).
  */
 export async function openDrawerOf(state: string): Promise<HTMLElement> {
   const row = await findRowOfState(state);

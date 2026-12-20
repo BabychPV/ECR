@@ -8,13 +8,13 @@ import { loadCatalog } from '@/shared/i18n';
 import { TemplateVersionPage } from '@/pages/admin/TemplateVersionPage';
 
 /**
- * Конструктор шаблону (`ФВ-2.6`): перестановка колонок на сторінці версії.
+ * Template constructor (`FV-2.6`): reordering columns on the version page.
  *
- * ⛔ Мутаційний доказ (перевірено руками 2026-09-30): у сторінці передати
- * `reorderColumnsMutation.mutate` позиції навпаки (`to, from`) — червоніє
- * тіло патча; AN-15: у `reorderRows` поставити `ColumnDef` замість `RowDef` —
- * червоніє тест рядків; прибрати гейт `can(…, 'Template.Edit')` з колонки порядку —
- * червоніє «без права».
+ * ⛔ Mutation proof (checked by hand 2026-09-30): in the page pass
+ * `reorderColumnsMutation.mutate` the positions reversed (`to, from`) - the patch
+ * body goes red; AN-15: in `reorderRows` put `ColumnDef` instead of `RowDef` -
+ * the rows test goes red; remove the `can(…, 'Template.Edit')` gate from the order column -
+ * "without permission" goes red.
  */
 
 const column = (id: number, code: string, ordinal: number): unknown => ({
@@ -127,7 +127,7 @@ async function renderPage(permissions: readonly string[]): Promise<void> {
     </MantineProvider>,
   );
 
-  // UI-36: перша таблиця відкрита в робочій області одразу.
+  // UI-36: the first table is open in the workspace right away.
   await screen.findByText('(AAA)');
   await waitFor(() => expect(screen.queryAllByRole('table').length).toBeGreaterThan(0));
 }
@@ -187,7 +187,7 @@ describe('TemplateVersionPage — перестановка колонок (ФВ-
 
   it('рядки: кнопки порядку активні, «нижче» шле PATCH з RowDef', async () => {
     await renderPage(['Template.View', 'Template.Edit']);
-    // UI-36: рядки — у вкладці «Rows».
+    // UI-36: rows - in the "Rows" tab.
     fireEvent.click(screen.getByRole('tab', { name: /ctor\.tab\.rows/ }));
 
     const down = (await screen.findByRole('button', { name: /reorder\.moveDown.*R1/ })) as HTMLButtonElement;

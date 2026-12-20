@@ -2,16 +2,16 @@ import type { JSX, ReactNode } from 'react';
 import { Alert, Button, Group } from '@mantine/core';
 
 /**
- * Смуга з підсумком дії або з попередженням (`KIT.md` §6.4 `Banner`/`ResultBanner`,
- * директива №15 §2, шар 2).
+ * A strip with an action summary or a warning (`KIT.md` §6.4 `Banner`/`ResultBanner`,
+ * directive №15 §2, layer 2).
  *
- * ⛔ Головне тут — НЕ колір, а РОЛЬ. `role="alert"` читалка озвучує негайно,
- * перебиваючи те, що вона читала; `role="status"` — ввічливо, у паузі. Смуга
- * «Збережено. Далі: надіслати на погодження» з роллю тривоги обриває людину
- * посеред речення заради новини, яка може почекати, — а коли так поводиться
- * КОЖНА смуга, справжню тривогу вже не чути. Тому відповідність тон → роль
- * задана таблицею в одному місці (`ToneRole` нижче), а не розсипана по
- * викликах.
+ * ⛔ What matters here is NOT color but ROLE. A screen reader announces `role="alert"` immediately,
+ * interrupting what it was reading; `role="status"` - politely, in a pause. A strip
+ * «Saved. Next: submit for approval» with the alert role cuts the person off
+ * mid-sentence for news that can wait - and when EVERY strip behaves
+ * like that, a real alarm is no longer heard. So the tone → role mapping
+ * is given by a table in one place (`ToneRole` below), not scattered across
+ * the calls.
  */
 type BannerTone = 'info' | 'warning' | 'danger' | 'success';
 
@@ -20,20 +20,20 @@ interface BannerAction {
   readonly onClick: () => void;
 
   /**
-   * ⚠ За замовчуванням `default`, а не `filled`: `L1` (§0 директиви) дозволяє
-   * рівно одну `primary`-кнопку на екран, і смуга не має права її забирати —
-   * вона повідомляє про те, що вже сталося.
+   * ⚠ Default is `default`, not `filled`: `L1` (§0 of the directive) allows
+   * exactly one `primary` button per screen, and the strip has no right to take it -
+   * it reports what has already happened.
    */
   readonly variant?: 'default' | 'subtle' | 'filled' | undefined;
 }
 
 interface BannerDismiss {
   /**
-   * ⛔ Підпис ОБОВ'ЯЗКОВИЙ, і саме тому «закривання» — об'єкт, а не пара
-   * незалежних пропсів. Mantine малює кнопку закриття самим значком; без
-   * `aria-label` читалка оголошує її просто «кнопка», і єдиний спосіб прибрати
-   * смугу стає невидимим для того, хто не бачить значка. Пара
-   * `dismissable + dismissLabel` дозволяла б забути другий проп і не помітити.
+   * ⛔ The label is REQUIRED, and that is why «dismissing» is an object, not a pair
+   * of independent props. Mantine draws the close button as just an icon; without
+   * `aria-label` the screen reader announces it simply as «button», and the only way to remove
+   * the strip becomes invisible to someone who cannot see the icon. A pair
+   * `dismissable + dismissLabel` would allow forgetting the second prop without noticing.
    */
   readonly label: string;
   readonly onDismiss: () => void;
@@ -50,12 +50,12 @@ interface BannerProps {
 }
 
 /**
- * Тон → колір теми.
+ * Tone → theme color.
  *
- * ⛔ Жодного літерала кольору: `statusError`/`statusWarning`/`statusSuccess` —
- * кортежі з `shared/theme/theme.ts`, перевірені `contrast.test.ts`. Голі
- * `red`/`orange` заборонені лінтером (`W4.2`) саме тому, що ніхто не міряв
- * їхній контраст у темній темі.
+ * ⛔ No color literal: `statusError`/`statusWarning`/`statusSuccess` -
+ * tuples from `shared/theme/theme.ts`, checked by `contrast.test.ts`. Bare
+ * `red`/`orange` are forbidden by the linter (`W4.2`) precisely because nobody measured
+ * their contrast in the dark theme.
  */
 const ToneColor: Record<BannerTone, string> = {
   info: 'brand',
@@ -65,12 +65,12 @@ const ToneColor: Record<BannerTone, string> = {
 };
 
 /**
- * Тон → роль живої області.
+ * Tone → live region role.
  *
- * ⚠ Директива називає дослівно два випадки: `status` для `success`, `alert`
- * для `danger`. Решту вирішено тут і це СУДЖЕННЯ, а не цитата: `warning` —
- * проблема, про яку треба знати зараз (перебиваємо), `info` («чекає дії») —
- * новина, яка почекає до паузи.
+ * ⚠ The directive names two cases literally: `status` for `success`, `alert`
+ * for `danger`. The rest is decided here and this is JUDGMENT, not a quote: `warning` -
+ * a problem to know about now (we interrupt), `info` («awaiting action») -
+ * news that can wait until a pause.
  */
 const ToneRole: Record<BannerTone, 'status' | 'alert'> = {
   info: 'status',
@@ -80,21 +80,21 @@ const ToneRole: Record<BannerTone, 'status' | 'alert'> = {
 };
 
 /**
- * ⛔ `renderRoot`, а не `role` пропом. Mantine `Alert` ставить `role="alert"`
- * ПІСЛЯ розгортання чужих пропсів:
+ * ⛔ `renderRoot`, not `role` as a prop. Mantine `Alert` sets `role="alert"`
+ * AFTER spreading foreign props:
  *
  *     jsx(Box, { ...getStyles('root'), variant, ref, ...others, role: 'alert', … })
  *
- * тобто `<Alert role="status">` мовчки нічого не робить — атрибут лишається
- * `alert`. Це не теорія: репозиторій уже наступав на це
- * (`features/security/UserAccessEditor.tsx:260` — «⛔ НЕ `<Alert>`: Mantine
- * ставить йому `role="alert"` за умовчанням»), і там довелося відмовитись від
- * `Alert` зовсім. `renderRoot` — штатний важіль `Box`: Mantine віддає нам
- * зібрані пропси кореня, і наш `role` стоїть ПІСЛЯ них, тож виграє він.
+ * so `<Alert role="status">` silently does nothing - the attribute stays
+ * `alert`. This is not theory: the repository has already stepped on this
+ * (`features/security/UserAccessEditor.tsx:260` - «⛔ NOT `<Alert>`: Mantine
+ * sets `role="alert"` on it by default»), and there `Alert` had to be abandoned
+ * entirely. `renderRoot` is the standard `Box` lever: Mantine hands us
+ * the assembled root props, and our `role` comes AFTER them, so it wins.
  *
- * ⚠ Тип `Alert` про `renderRoot` не знає (його оголошує `BoxProps`
- * поліморфного `Box`, а не фабрика `Alert`), тому компонент звужено
- * псевдонімом — без `any`, який заборонений лінтером у продуктивному коді.
+ * ⚠ The `Alert` type does not know about `renderRoot` (it is declared by `BoxProps`
+ * of the polymorphic `Box`, not by the `Alert` factory), so the component is narrowed
+ * by an alias - without `any`, which is forbidden by the linter in production code.
  */
 type AlertRootProps = Parameters<typeof Alert>[0] & {
   readonly renderRoot?: (props: Record<string, unknown>) => ReactNode;
@@ -115,10 +115,10 @@ export function Banner({
   const hasActions = actions !== undefined && actions.length > 0;
 
   /*
-   * ⛔ `D15-06`: елемент без даних не малюється. Смуга без заголовка, тексту й
-   * дій — це порожня кольорова стрічка, яка займає місце вгорі екрана й
-   * повідомляє рівно нічого; для читалки вона ще й жива область, що
-   * «оголосила» порожнечу.
+   * ⛔ `D15-06`: an element without data is not drawn. A strip without a heading, text and
+   * actions is an empty colored ribbon that takes up space at the top of the screen and
+   * reports exactly nothing; for a screen reader it is also a live region that
+   * «announced» emptiness.
    */
   if (title === undefined && !hasText && !hasActions) return null;
 
@@ -150,9 +150,9 @@ export function Banner({
       icon={icon}
       withCloseButton={dismiss !== undefined}
       /*
-       * ⚠ Розгортання, а не `closeButtonLabel={dismiss?.label}`:
-       * `exactOptionalPropertyTypes` (tsconfig) відрізняє «пропа немає» від
-       * «проп дорівнює undefined», і Mantine оголошує ці пропси без
+       * ⚠ Spreading, not `closeButtonLabel={dismiss?.label}`:
+       * `exactOptionalPropertyTypes` (tsconfig) distinguishes «prop absent» from
+       * «prop equals undefined», and Mantine declares these props without
        * `| undefined`.
        */
       {...(dismiss === undefined
@@ -170,12 +170,12 @@ export function Banner({
 }
 
 /**
- * Підсумок щойно виконаної дії (`KIT.md` §6.4, правило `L7`).
+ * Summary of an action just performed (`KIT.md` §6.4, rule `L7`).
  *
- * ⚠ Це той самий `Banner` із тоном `success` — окреме ім'я існує, щоб на
- * екрані було видно НАМІР («що сталося і що далі»), а не лише колір. Тон
- * зафіксований: `ResultBanner` із тоном `danger` був би просто помилкою
- * читання.
+ * ⚠ This is the same `Banner` with the `success` tone - a separate name exists so that the
+ * screen shows the INTENT («what happened and what next»), not just color. The tone
+ * is fixed: a `ResultBanner` with the `danger` tone would simply be a
+ * reading error.
  */
 export function ResultBanner(props: Omit<BannerProps, 'tone'>): JSX.Element | null {
   return <Banner {...props} tone="success" />;

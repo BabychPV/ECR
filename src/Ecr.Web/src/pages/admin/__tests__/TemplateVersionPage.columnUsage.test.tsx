@@ -8,14 +8,14 @@ import { loadCatalog } from '@/shared/i18n';
 import { TemplateVersionPage } from '@/pages/admin/TemplateVersionPage';
 
 /**
- * Афорданс «де використано» на рядку колонки в `TemplateVersionPage`
- * (ФВ-8.14) — конструктор шаблону.
+ * "Where used" affordance on the column row in `TemplateVersionPage`
+ * (FV-8.14) - the template constructor.
  *
- * ⛔ Мутаційний доказ, той самий, що й для константи методики
- * (`features/methodologies/__tests__/ConstantUsageButton.test.tsx`): кнопка
- * на рядку колонки має бути завжди (право перегляду використання —
- * `Template.View`, окреме від права редагування), і модалка при
- * `total: 0` показує «ніде не використано», а не порожньо.
+ * ⛔ Mutation proof, the same as for the methodology constant
+ * (`features/methodologies/__tests__/ConstantUsageButton.test.tsx`): the button
+ * on the column row must always be present (the permission to view usage is
+ * `Template.View`, separate from the edit permission), and the modal with
+ * `total: 0` shows "not used anywhere", not an empty view.
  */
 
 const SeededStrings: Record<string, string> = {
@@ -147,9 +147,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** Дочекатися робочої області першої таблиці (UI-36: вибрана за замовчуванням). */
+/** Wait for the workspace of the first table (UI-36: selected by default). */
 async function openSheet(): Promise<void> {
-  // UI-36: дерево конструктора відкриває першу таблицю першого аркуша одразу (макет `ctor-columns`).
+  // UI-36: the constructor tree opens the first table of the first sheet right away (mockup `ctor-columns`).
   await screen.findByTestId('ctor-table');
 }
 

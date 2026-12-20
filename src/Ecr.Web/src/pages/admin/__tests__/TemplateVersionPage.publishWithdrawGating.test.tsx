@@ -8,17 +8,17 @@ import { loadCatalog } from '@/shared/i18n';
 import { TemplateVersionPage } from '@/pages/admin/TemplateVersionPage';
 
 /**
- * UI-аудит, lane 7: `lane7-publish-withdraw-buttons-not-state-aware.md` —
- * `editable` тут БУВ зашитий у `true` назавжди: «Publish» і «Withdraw from
- * use» лишалися активними ОБИДВІ одночасно, включно з уже опублікованою чи
- * виведеною з обігу версією, хоча сервер (`ECR-TMPL-0409`) однаково відхилив
- * би обидві дії поза їхнім єдиним допустимим станом (`Publish` вимагає
- * `Draft`, `Deprecate` — саме `Published`).
+ * UI audit, lane 7: `lane7-publish-withdraw-buttons-not-state-aware.md` -
+ * `editable` here WAS hardcoded to `true` forever: "Publish" and "Withdraw from
+ * use" stayed active BOTH at once, including for an already published or
+ * withdrawn version, although the server (`ECR-TMPL-0409`) would reject
+ * both actions anyway outside their only valid state (`Publish` requires
+ * `Draft`, `Deprecate` - exactly `Published`).
  *
- * Тест доводить: на `Draft`-версії видно РІВНО «Publish», на `Published` —
- * РІВНО «Withdraw from use» — жодна кнопка не показується на обох статусах
- * одночасно (інакше «показувати завжди» пройшло б так само, як і
- * правильний фікс).
+ * The test proves: on a `Draft` version EXACTLY "Publish" is visible, on `Published` -
+ * EXACTLY "Withdraw from use" - no button is shown in both statuses
+ * at once (otherwise "show always" would pass just like the
+ * correct fix).
  */
 
 const SeededStrings: Record<string, string> = {
@@ -148,11 +148,11 @@ describe('TemplateVersionPage: Publish/Withdraw відповідають ста�
 
     renderPage();
 
-    // b4b: рідкісні дії — у меню «More» шапки (KIT §1.2).
+    // b4b: rare actions - in the header "More" menu (KIT §1.2).
     fireEvent.click(await screen.findByTestId('version-more'));
     expect(await screen.findByText('Withdraw from use')).not.toBeNull();
     expect(screen.queryByText('Publish')).toBeNull();
-    // Відкинути (DELETE версії) — лише чернетку: опубліковану не видаляють.
+    // Discard (DELETE of the version) - only a draft: a published one is not deleted.
     expect(screen.queryByText('Discard draft')).toBeNull();
   });
 
@@ -185,9 +185,9 @@ describe('TemplateVersionPage: Publish/Withdraw відповідають ста�
 
     renderPage();
 
-    // Дочекатися стабілізації запитів перш ніж стверджувати відсутність:
-    // «Clone version» не залежить від статусу версії, тож її поява доводить,
-    // що і `session`, і `versionsList` уже прийшли.
+    // Wait for the queries to settle before asserting absence:
+    // "Clone version" does not depend on the version status, so its appearance proves
+    // that both `session` and `versionsList` have already arrived.
     fireEvent.click(await screen.findByTestId('version-more'));
     await screen.findByText('Clone version');
     expect(screen.queryByText('Publish')).toBeNull();

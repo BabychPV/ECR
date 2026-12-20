@@ -8,10 +8,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SourcesPage } from '@/pages/admin/SourcesPage';
 
 /**
- * P3 живого проходу екрана джерел: тост «Collection queued» не вів до задачі —
- * людина бачила номер, але не мала шляху подивитись, чим збір скінчився.
- * Тепер у тості посилання на `/admin/jobs?id=…` (лише з `System.ViewHealth`:
- * без права екран черги — 403).
+ * P3 of the live pass of the sources screen: the «Collection queued» toast did not lead to the job —
+ * a person saw the number but had no way to look at how the collection ended.
+ * Now the toast has a link to `/admin/jobs?id=…` (only with `System.ViewHealth`:
+ * without the permission the queue screen gives 403).
  */
 const sources = [
   {

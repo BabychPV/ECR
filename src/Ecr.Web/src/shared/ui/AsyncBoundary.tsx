@@ -6,101 +6,101 @@ import { logSuppressedDetail, problemText } from './problemText';
 import { t } from '@/shared/i18n';
 
 /**
- * ⛔ Копіювання кореляції — ЗА `import()` (бюджет `D-132`).
+ * ⛔ Correlation copying lives BEHIND `import()` (budget `D-132`).
  *
- * Межа станів стоїть на КОЖНІЙ сторінці, а `CopyButton` не вживається в
- * застосунку більше ніде. Статично він додавав +0.4 КБ gzip усім 24
- * маршрутам (виміряно: `TemplateVersionPage` 250.4 → 250.8), хоча потрібен
- * лише там, де запит упав І викликач передав підпис кнопки.
+ * The state boundary sits on EVERY page, and `CopyButton` is used nowhere else in
+ * the app. Statically it added +0.4 KB gzip to all 24
+ * routes (measured: `TemplateVersionPage` 250.4 → 250.8), although it is needed
+ * only where the request failed AND the caller passed the button label.
  */
 const CorrelationCopy = lazy(() => import('./CorrelationCopy'));
 
-/** Форма скелета: що саме зараз з'явиться. */
+/** Skeleton shape: what exactly is about to appear. */
 type SkeletonShape = 'table' | 'form' | 'none';
 
 interface AsyncBoundaryProps<T> {
-  /** Чи триває завантаження. */
+  /** Whether loading is in progress. */
   readonly isPending: boolean;
 
-  /** Помилка запиту; `null` — запит удався. */
+  /** Request error; `null` - the request succeeded. */
   readonly error: unknown;
 
-  /** Дані; `undefined` доки не завантажено. */
+  /** Data; `undefined` until loaded. */
   readonly data: T | undefined;
 
   /*
-   * ⚠ Усі необов'язкові пропи явно приймають `undefined`. Під
-   * `exactOptionalPropertyTypes` «поле відсутнє» і «поле є, воно `undefined`»
-   * — різні типи, а на межі компонента це розрізнення нічого не дає: виклик
-   * виду `emptyHint={x === null ? undefined : t('…')}` природний і читабельний,
-   * і забороняти його означало б змушувати розкладати виклик на два.
+   * ⚠ All optional props explicitly accept `undefined`. Under
+   * `exactOptionalPropertyTypes` «field absent» and «field present but `undefined`»
+   * are different types, and at a component boundary this distinction gives nothing: a call
+   * like `emptyHint={x === null ? undefined : t('…')}` is natural and readable,
+   * and forbidding it would force splitting the call in two.
    */
 
-  /** Чи вважати наявні дані порожніми. */
+  /** Whether to consider the existing data empty. */
   readonly isEmpty?: ((data: T) => boolean) | undefined;
 
-  /** Заголовок порожнього стану: ЩО саме порожнє. */
+  /** Empty state heading: WHAT exactly is empty. */
   readonly emptyTitle?: string | undefined;
 
-  /** Пояснення: ЧОМУ порожньо і що з цим робити. */
+  /** Explanation: WHY it is empty and what to do about it. */
   readonly emptyHint?: string | undefined;
 
-  /** Рівень заголовка порожнього стану (за замовчуванням 4); див. `EmptyState`. */
+  /** Empty state heading level (default 4); see `EmptyState`. */
   readonly emptyHeadingOrder?: EmptyHeadingOrder | undefined;
 
-  /** Дія порожнього стану; ховається, коли права немає. */
+  /** Empty state action; hidden when the permission is missing. */
   readonly emptyAction?: ReactNode | undefined;
 
-  /** Форма скелета замість спінера. */
+  /** Skeleton shape instead of a spinner. */
   readonly skeleton?: SkeletonShape | undefined;
 
-  /** Повторити запит. */
+  /** Retry the request. */
   readonly onRetry?: (() => void) | undefined;
 
-  /** Вміст стану «дані». */
+  /** Content of the «data» state. */
   readonly children: (data: T) => ReactNode;
 }
 
 /**
- * П'ять станів подання одним місцем (`ФВ-14.21`, `D-130`, PR nav-arch №6/8,
- * розділ B3 директиви).
+ * Five view states in one place (`FV-14.21`, `D-130`, PR nav-arch №6/8,
+ * directive section B3).
  *
- * ⛔ Було ЧОТИРИ стани (`loading`/`empty`/`error`/дані); ця картка додає
- * П'ЯТИЙ — `no-permission` — розпізнаючи `403` серед помилок ОКРЕМО від
- * решти (`ForbiddenState` нижче), а не як черговий випадок `ErrorAlert`.
- * `partial` (директива, B3, п'ятий стан) НЕ додає власного коду тут: сторінки
- * з кількома незалежними запитами (`HealthPage`, `MyGroupsPage`,
- * `SecurityPage`) уже монтують по одному `<AsyncBoundary>` НА ЗАПИТ — кожен
- * незалежно показує власний стан (одна секція вантажиться, поки сусідня вже
- * показує дані чи помилку), і другого механізму це не потребує: `partial` —
- * це властивість КОМПОЗИЦІЇ кількох меж, а не нове поле однієї межі.
+ * ⛔ There used to be FOUR states (`loading`/`empty`/`error`/data); this card adds the
+ * FIFTH - `no-permission` - recognising `403` among errors SEPARATELY from
+ * the rest (`ForbiddenState` below), not as one more case of `ErrorAlert`.
+ * `partial` (directive, B3, fifth state) adds NO code of its own here: pages
+ * with several independent requests (`HealthPage`, `MyGroupsPage`,
+ * `SecurityPage`) already mount one `<AsyncBoundary>` PER REQUEST - each
+ * independently shows its own state (one section loads while the neighbour already
+ * shows data or an error), and this needs no second mechanism: `partial` is
+ * a property of the COMPOSITION of several boundaries, not a new field of one boundary.
  *
- * ⛔ І найважливіше — що **порожньо, помилка і немає-права ніколи не
- * виглядають однаково** (`ФВ-14.22`, розширено директивою на третій стан).
- * Ця вимога має ціну, і ціна вже сплачена: `A7-04` — дашборд здоров'я читав
- * `entries` замість `checks`, `Object.entries(undefined ?? {})` не падав, і
- * **порожній дашборд виглядав так само, як здорова система**. Дефект жив,
- * доки не запустили систему цілком.
+ * ⛔ And most importantly - **empty, error and no-permission never
+ * look the same** (`FV-14.22`, extended by the directive to the third state).
+ * This requirement has a price, and the price has already been paid: `A7-04` - the health dashboard read
+ * `entries` instead of `checks`, `Object.entries(undefined ?? {})` did not throw, and
+ * **an empty dashboard looked the same as a healthy system**. The defect lived
+ * until the whole system was run.
  *
- * ⚠ Обгортка потрібна саме тому, що правило легко порушити ненавмисно:
- * `data?.items ?? []` у п'ятнадцяти областях — це п'ятнадцять місць, де
- * невдалий запит перетворюється на «даних немає».
+ * ⚠ The wrapper is needed precisely because the rule is easy to violate unintentionally:
+ * `data?.items ?? []` in fifteen areas is fifteen places where a
+ * failed request turns into «no data».
  *
- * ⚠ Скелет замість спінера там, де відома розмітка (`ФВ-14.25`): він знімає
- * стрибок розмітки і показує, що саме зараз з'явиться.
+ * ⚠ Skeleton instead of a spinner where the layout is known (`FV-14.25`): it removes
+ * layout jump and shows what exactly is about to appear.
  *
- * ⚠ Стан помилки малює `<ErrorAlert>` — той самий, що й у формах. Власна
- * подача тут означала б, що на одному екрані код помилки показується, а на
- * іншому ні.
+ * ⚠ The error state is drawn by `<ErrorAlert>` - the same one as in forms. A separate
+ * presentation here would mean that on one screen the error code is shown and on
+ * another it is not.
  *
- * ⚠ Стан `no-permission` НЕ показує кнопку «повторити»: право не з'явиться
- * від повторного запиту того самого користувача, і кнопка, що нічого не
- * змінює, — це той самий тупиковий екран, якого директива (`ФВ-14.24`)
- * забороняє в іншу сторону. Текст і код помилки лишаються (директива B3:
- * «зрозуміле повідомлення, куди звернутись») — заголовок і код права беруться
- * з того самого каталогу, що вже несе відмову маршруту (`err.ECR-AUTH-0403`,
- * `AccessDeniedPage.tsx`, `Q-279`), а код помилки й кореляція — з відповіді
- * сервера (той самий `ErrorAlert`-патерн підтримки).
+ * ⚠ The `no-permission` state does NOT show a «retry» button: the permission will not appear
+ * from repeating the same user's request, and a button that changes nothing is
+ * the same dead-end screen that the directive (`FV-14.24`)
+ * forbids from the other side. The text and error code stay (directive B3:
+ * «a clear message, where to turn to») - the heading and permission code are taken
+ * from the same catalog that already carries the route denial (`err.ECR-AUTH-0403`,
+ * `AccessDeniedPage.tsx`, `Q-279`), and the error code and correlation - from the
+ * server response (the same `ErrorAlert` support pattern).
  */
 export function AsyncBoundary<T>({
   isPending,
@@ -115,14 +115,14 @@ export function AsyncBoundary<T>({
   onRetry,
   children,
 }: AsyncBoundaryProps<T>): JSX.Element {
-  // ⛔ Порядок перевірок значущий. Помилка йде ПЕРШОЮ: невдалий запит теж
-  // лишає `data` порожнім, і перевірка порожнечі раніше показала б «даних
-  // немає» там, де насправді сервер відмовив.
+  // ⛔ The order of checks matters. The error comes FIRST: a failed request also
+  // leaves `data` empty, and checking emptiness earlier would show «no data»
+  // where the server actually refused.
   if (error !== null && error !== undefined) {
-    // ⛔ `403` — ОКРЕМИЙ стан (директива B3: `no-permission`), перевіряється
-    // ПЕРШИМ серед помилок: без цього розгалуження відмова в праві падала б
-    // у загальний `ErrorAlert` — той самий текст і кнопка «повторити», що й
-    // для мережевого збою чи 500, хоча повторний запит нічого не змінить.
+    // ⛔ `403` is a SEPARATE state (directive B3: `no-permission`), checked
+    // FIRST among errors: without this branching a permission denial would fall
+    // into the general `ErrorAlert` - the same text and «retry» button as
+    // for a network failure or 500, although a repeated request changes nothing.
     if (error instanceof EcrApiError && error.problem.status === 403) {
       return <ForbiddenState error={error} />;
     }
@@ -135,7 +135,7 @@ export function AsyncBoundary<T>({
   }
 
   if (data === undefined) {
-    // Не помилка і не дані: запит іще не робили (наприклад, не обрано проєкт).
+    // Neither error nor data: the request has not been made yet (e.g. no project selected).
     return <EmptyState title={emptyTitle} hint={emptyHint} action={emptyAction} headingOrder={emptyHeadingOrder} />;
   }
 
@@ -147,24 +147,24 @@ export function AsyncBoundary<T>({
 }
 
 /**
- * Стан помилки (директива №15, §2, Шар 2) — **обгортка навколо `ErrorAlert`,
- * а не друга його редакція**.
+ * Error state (directive №15, §2, Layer 2) - **a wrapper around `ErrorAlert`,
+ * not its second edition**.
  *
- * ⛔ Ніщо тут не малює ні тексту сервера, ні коду, ні кореляції: усе це
- * малює той самий `ErrorAlert`, що й у формах. Другий показ коду помилки
- * поруч із першим — це рівно та розбіжність, заради усунення якої обгортка
- * колись і віддала свій варіант (коментар `ErrorAlert.tsx`).
+ * ⛔ Nothing here draws the server text, the code or the correlation: all of it is
+ * drawn by the same `ErrorAlert` as in forms. A second display of the error code
+ * next to the first is exactly the divergence that the wrapper
+ * once gave up its own variant to eliminate (comment in `ErrorAlert.tsx`).
  *
- * ⚠ Додається рівно ОДНЕ: кнопка «скопіювати кореляцію». Директива вимагає
- * «код + correlation id з Copy»; `ErrorAlert` ПОКАЗУЄ обидва, але скопіювати
- * їх не дає — у підтримку ідентифікатор досі переписують очима з екрана.
+ * ⚠ Exactly ONE thing is added: a «copy correlation» button. The directive requires
+ * «code + correlation id with Copy»; `ErrorAlert` SHOWS both, but does not let
+ * you copy them - for support the identifier is still retyped by eye from the screen.
  *
- * ⛔ Кнопка з'являється разом із `copyLabel` — і це не «прапорець навпаки».
- * Рядка під цей підпис у каталозі (`09-seed.sql`) немає; кнопка без імені
- * провалює `button-name` у гейті `a11y`, а `t()` на неіснуючий ключ показав
- * би читалці `⟦…⟧`. Отже підпис може дати лише викликач — і доки він його не
- * дав, малювати нічого (`D15-06`). Тому `<AsyncBoundary>`, який підпису не
- * має, рендерить рівно те саме, що й до цієї зміни.
+ * ⛔ The button appears together with `copyLabel` - and this is not a «flag in reverse».
+ * There is no string for this label in the catalog (`09-seed.sql`); a button without a name
+ * fails `button-name` in the `a11y` gate, and `t()` on a non-existent key would show
+ * the screen reader `⟦…⟧`. So the label can only come from the caller - and until it
+ * gives one, nothing is drawn (`D15-06`). Therefore an `<AsyncBoundary>` that has no
+ * label renders exactly the same as before this change.
  */
 export function ErrorState({
   error,
@@ -174,14 +174,14 @@ export function ErrorState({
   readonly error: unknown;
   readonly onRetry?: (() => void) | undefined;
 
-  /** Підпис кнопки копіювання; без нього кнопки немає. */
+  /** Copy button label; without it there is no button. */
   readonly copyLabel?: string | undefined;
 }): JSX.Element | null {
   if (error === null || error === undefined) return null;
 
-  // ⚠ Кореляція є лише у відмови, розібраної клієнтом. Мережевий збій до
-  // сервера не дійшов — копіювати там нічого, і порожня кнопка «скопіювати»
-  // обіцяла б підтримці ідентифікатор, якого не існує.
+  // ⚠ Correlation exists only for a failure parsed by the client. A network failure did not
+  // reach the server - there is nothing to copy there, and an empty «copy» button
+  // would promise support an identifier that does not exist.
   const correlationId = error instanceof EcrApiError ? error.problem.correlationId : '';
 
   if (copyLabel === undefined || correlationId === '') {
@@ -192,9 +192,9 @@ export function ErrorState({
     <Stack gap="xs">
       <ErrorAlert error={error} onRetry={onRetry} />
 
-      {/* ⚠ `fallback={null}` безпечний: текст помилки, код і кореляцію вже
-          намалював `ErrorAlert` вище — доки чанк летить, бракує рівно
-          КНОПКИ, а не відомостей, з якими йдуть у підтримку. */}
+      {/* ⚠ `fallback={null}` is safe: the error text, code and correlation were already
+          drawn by `ErrorAlert` above - while the chunk is loading, exactly the
+          BUTTON is missing, not the details one takes to support. */}
       <Suspense fallback={null}>
         <CorrelationCopy value={correlationId} label={copyLabel} />
       </Suspense>
@@ -203,17 +203,17 @@ export function ErrorState({
 }
 
 /**
- * Порожній стан: пояснює і пропонує дію (`ФВ-14.23`).
+ * Empty state: explains and offers an action (`FV-14.23`).
  *
- * ⚠ Не «Немає даних», а «у цьому проєкті ще немає документів» плюс кнопка,
- * якщо право є. Порожній екран без пояснення виглядає як несправність — і
- * половина звернень у підтримку саме про це.
+ * ⚠ Not «No data», but «there are no documents in this project yet» plus a button,
+ * if the permission exists. An empty screen without explanation looks like a malfunction - and
+ * half of the support requests are exactly about this.
  *
- * ⚠ Експортується (директива №15, §2, Шар 2): екран, який САМ знає, що
- * фільтр нічого не знайшов, не має для цього запиту — тобто `AsyncBoundary`
- * йому не підходить, а третій порожній стан (`L10`: «немає прав» ≠ «порожньо»
- * ≠ «фільтр нічого не знайшов») малювати заново означало б четверту подачу
- * того самого.
+ * ⚠ Exported (directive №15, §2, Layer 2): a screen that ITSELF knows that
+ * the filter found nothing has no request for this - so `AsyncBoundary`
+ * does not suit it, and a third empty state (`L10`: «no permission» ≠ «empty»
+ * ≠ «filter found nothing») drawn anew would be a fourth presentation
+ * of the same thing.
  */
 export type EmptyHeadingOrder = 2 | 3 | 4;
 
@@ -227,8 +227,8 @@ export function EmptyState({
   readonly hint?: string | undefined;
   readonly action?: ReactNode;
   /**
-   * Рівень заголовка. Типово 4 (екрани, де порожній стан стоїть у вкладеній секції). Сторінка з `h1` і порожнім станом без
-   * проміжних секцій передає 2 - інакше `h1` -> `h4` дає axe `heading-order`; вигляд той самий (`size="h4"`).
+   * Heading level. Default 4 (screens where the empty state sits in a nested section). A page with `h1` and an empty state without
+   * intermediate sections passes 2 - otherwise `h1` -> `h4` gives axe `heading-order`; the look is the same (`size="h4"`).
    */
   readonly headingOrder?: EmptyHeadingOrder | undefined;
 }): JSX.Element {
@@ -252,47 +252,47 @@ export function EmptyState({
 }
 
 /**
- * Стан «немає права» на РІВНІ РЕСУРСУ (директива B3, `no-permission`) —
- * відмінний від гарда МАРШРУТУ (`AccessDeniedPage.tsx`, `Q-279`): там ідеться
- * про сторінку цілком (навігація ще до рендера), тут — про ОДИН запит
- * усередині сторінки, до якої в іншому решта права є (наприклад,
- * `MyGroupsPage`: перегляд чужих груп під `Security.ManageUsers`, коли
- * власна сторінка доступна всім).
+ * The «no permission» state at RESOURCE level (directive B3, `no-permission`) -
+ * distinct from the ROUTE guard (`AccessDeniedPage.tsx`, `Q-279`): there it is about
+ * the whole page (navigation before render), here - about ONE request
+ * inside a page to which the rest of the permissions otherwise apply (for example,
+ * `MyGroupsPage`: viewing other people's groups under `Security.ManageUsers`, when
+ * the own page is available to everyone).
  *
- * ⚠ Розкладка — та сама, що в `EmptyState` (`Center`/`Stack`/`Title
- * order={4}`), СВІДОМО не `<Alert>` (`ErrorAlert`): порожньо й немає-права —
- * обидва «нічого не показано», і однакова розкладка тут — навмисний сигнал
- * РОДИННОСТІ, не помилка копіювання. Відрізняють їх: (а) `role="alert"` і
- * КОД помилки з кореляцією (`EmptyState` цього не має — там нема чого
- * показувати підтримці), (б) заголовок і текст — сервером/каталогом
- * ЗАБОРОНИ, а не «тут порожньо». Від `ErrorAlert` цей стан відрізняє
- * відсутність кольорової рамки `Alert` і кнопки «повторити» — обидва
- * навмисно відсутні (коментар компонента вище).
+ * ⚠ The layout is the same as in `EmptyState` (`Center`/`Stack`/`Title
+ * order={4}`), DELIBERATELY not `<Alert>` (`ErrorAlert`): empty and no-permission are
+ * both «nothing shown», and the identical layout here is a deliberate signal
+ * of KINSHIP, not a copy mistake. They are distinguished by: (a) `role="alert"` and
+ * the error CODE with correlation (`EmptyState` has none - there is nothing
+ * to show support), (b) the heading and text - from the server/catalog
+ * of the DENIAL, not «it is empty here». This state differs from `ErrorAlert` by
+ * the absence of the colored `Alert` frame and the «retry» button - both are
+ * deliberately absent (component comment above).
  *
- * ⚠ Ім'я — `ForbiddenState` (директива №15, §2, Шар 2), було
- * `NoPermissionState`. Перейменування, а не другий компонент поруч: два імені
- * на один стан — це рівно той спосіб, яким у застосунку заводиться друга
- * подача відмови в праві.
+ * ⚠ The name is `ForbiddenState` (directive №15, §2, Layer 2), it was
+ * `NoPermissionState`. A rename, not a second component alongside: two names
+ * for one state is exactly the way a second presentation of
+ * permission denial gets introduced into the app.
  */
 export function ForbiddenState({ error }: { readonly error: EcrApiError }): JSX.Element {
-  // ⚠ `problem.title` завжди рядок (обов'язкове поле `EcrProblem`), але коли
-  // сервер відповів БЕЗ структурованого тіла (проксі, шлюз — `problemOf()`,
-  // `client.ts`), клієнт підставляє буквально `HTTP 403` — цей рядок не
-  // «зрозуміле повідомлення» (директива B3), тому саме тут (і лише тут)
-  // підміняється каталожним, той самий текст, що вже показує гард маршруту
+  // ⚠ `problem.title` is always a string (required `EcrProblem` field), but when
+  // the server answered WITHOUT a structured body (proxy, gateway - `problemOf()`,
+  // `client.ts`), the client substitutes literally `HTTP 403` - this string is not
+  // a «clear message» (directive B3), so here (and only here)
+  // it is replaced with the catalog one, the same text the route guard already shows
   // (`err.ECR-AUTH-0403`, `AccessDeniedPage.tsx`, `Q-279`). `error.message`
-  // (`EcrApiError`: `detail ?? title`) у РАЗ фолбеку так само не несе нічого
-  // понад заголовок — показувати «HTTP 403» ДРУГИЙ раз рядком нижче не має
-  // сенсу, тому пояснення тут просто немає (як `ErrorAlert`, де `hint`
-  // необов'язковий).
-  // ✎ `R-19`: заголовок без тіла тепер приходить ключем (`err.http.forbidden`),
-  // а не `HTTP 403`, тож ознака «тіла не було» — код, складений транспортом.
+  // (`EcrApiError`: `detail ?? title`); in the fallback case it likewise carries nothing
+  // beyond the heading - showing «HTTP 403» a SECOND time on the line below makes no
+  // sense, so there is simply no explanation here (like `ErrorAlert`, where `hint`
+  // is optional).
+  // ✎ `R-19`: a heading without a body now arrives as a key (`err.http.forbidden`),
+  // not `HTTP 403`, so the «no body» marker is the code composed by the transport.
   const isRawFallback = isTransportErrorCode(error.problem.errorCode);
   const shown = problemText(error);
 
-  // ⚠ `shown.title`, а не `error.problem.title`: заголовок може прийти
-  // КЛЮЧЕМ (`401` без тіла, див. `problemText`), і тут він має бути вже
-  // текстом — як і в `ErrorAlert`.
+  // ⚠ `shown.title`, not `error.problem.title`: the heading may arrive
+  // as a KEY (`401` without a body, see `problemText`), and here it must already be
+  // text - as in `ErrorAlert`.
   const title = isRawFallback ? t('err.ECR-AUTH-0403') : shown.title;
 
   logSuppressedDetail(shown);
@@ -303,15 +303,15 @@ export function ForbiddenState({ error }: { readonly error: EcrApiError }): JSX.
         <Title order={4}>{title}</Title>
 
         {/*
-          ✎ 2026-09-20. Тут стояв `error.message` — тобто `detail ?? title`
-          без розбору мови. Тепер подробиця береться тим самим хелпером, що
-          й у `ErrorAlert`/`showApiError`: показується лише локалізований
-          сервером текст (є `messageKey`), сирий — у діагностику.
+          ✎ 2026-09-20. There used to be `error.message` here - i.e. `detail ?? title`
+          without language parsing. Now the detail is taken by the same helper as
+          in `ErrorAlert`/`showApiError`: only text localized by the
+          server (a `messageKey` exists) is shown, the raw one goes to diagnostics.
 
-          ⚠ Дві умови, а не одна: `isRawFallback` знімає ДУБЛЮВАННЯ заголовка
-          («HTTP 403» двічі), а `detail !== null` — чужу мову. Це різні
-          причини мовчати, і звести їх в одну означало б, що зникнення рядка
-          більше нічого не пояснює.
+          ⚠ Two conditions, not one: `isRawFallback` removes DUPLICATION of the heading
+          («HTTP 403» twice), and `detail !== null` - a foreign language. These are different
+          reasons to stay silent, and merging them into one would mean that the disappearance of the line
+          no longer explains anything.
         */}
         {!isRawFallback && shown.detail !== null && (
           <Text size="sm" c="dimmed" ta="center">
@@ -319,9 +319,9 @@ export function ForbiddenState({ error }: { readonly error: EcrApiError }): JSX.
           </Text>
         )}
 
-        {/* ⚠ Код і кореляція — те саме «куди звернутись», що й `ErrorAlert`
-            (директива B3): підтримка знаходить цей самий запит у серверному
-            журналі за кореляцією, навіть коли причина — брак права, а не збій. */}
+        {/* ⚠ The code and correlation are the same «where to turn to» as in `ErrorAlert`
+            (directive B3): support finds this very request in the server
+            log by correlation, even when the cause is a missing permission, not a failure. */}
         <Text size="xs">
           <Code>{error.problem.errorCode}</Code> <Code>{error.problem.correlationId}</Code>
         </Text>
@@ -331,10 +331,10 @@ export function ForbiddenState({ error }: { readonly error: EcrApiError }): JSX.
 }
 
 /**
- * Стан завантаження: скелет там, де відома розмітка (`ФВ-14.25`).
+ * Loading state: a skeleton where the layout is known (`FV-14.25`).
  *
- * ⚠ Спінер лишається для дій НЕвідомої тривалості. Скелет таблиці показує, що
- * з'явиться таблиця, і не дає розмітці стрибнути під курсором.
+ * ⚠ The spinner stays for actions of UNKNOWN duration. A table skeleton shows that
+ * a table is about to appear, and does not let the layout jump under the cursor.
  */
 function LoadingState({ shape }: { shape: SkeletonShape }): JSX.Element {
   if (shape === 'none') {
@@ -352,9 +352,9 @@ function LoadingState({ shape }: { shape: SkeletonShape }): JSX.Element {
   return (
     <Stack gap="xs" role="status" aria-busy="true">
       {/*
-       * ⚠ Скелет сам собою читалці НЕ ЧУТНИЙ: це порожні прямокутники без
-       * тексту. Прихований напис — єдине, що відрізняє «вантажиться» від
-       * «нічого немає» для того, хто не бачить екрана.
+       * ⚠ The skeleton by itself is NOT AUDIBLE to a screen reader: these are empty rectangles without
+       * text. The hidden caption is the only thing that distinguishes «loading» from
+       * «nothing here» for someone who cannot see the screen.
        */}
       <VisuallyHidden>{t('common.loading')}</VisuallyHidden>
       <Skeleton height={28} radius="sm" />

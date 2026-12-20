@@ -11,16 +11,16 @@ import { FilterDebounceMs } from '@/shared/ui/useDebouncedFilter';
 import { testTheme } from '@/test/render';
 
 /**
- * Текстові/числові фільтри: один набір — один запит.
+ * Text/numeric filters: one input — one request.
  *
- * ⛔ Живий стенд (2026-09-24): набір `R12345` у «Row key» на `/admin/audit`
- * давав шість `GET /api/v1/audit/cells?…&rowKey=R`, `R1`, … `R12345` — по
- * партиціонованому журналу. Предмет перевірки — ЛІЧИЛЬНИК запитів із
- * параметром фільтра, а не вигляд поля.
+ * ⛔ Live stand (2026-09-24): typing `R12345` in "Row key" on `/admin/audit`
+ * produced six `GET /api/v1/audit/cells?…&rowKey=R`, `R1`, … `R12345` — against a
+ * partitioned log. The subject of the check is the COUNTER of requests with the
+ * filter parameter, not the look of the field.
  *
- * ⛔ Мутаційний доказ: у `useDebouncedFilter` повернути `value` замість
- * `debounced` — кожен тест нижче бачить по запиту на КОЖНУ клавішу
- * (`['R', 'R1', …]`) і червоніє.
+ * ⛔ Mutation proof: in `useDebouncedFilter` return `value` instead of
+ * `debounced` — each test below sees a request for EVERY keystroke
+ * (`['R', 'R1', …]`) and goes red.
  */
 
 afterEach(() => {
@@ -45,7 +45,7 @@ const me = {
   userName: 'tester',
 };
 
-/** Значення `param` у кожному запиті до `path` (порожній рядок — параметра немає). */
+/** The value of `param` in each request to `path` (an empty string — no parameter). */
 function count(path: string, param: string): string[] {
   const seen: string[] = [];
 
@@ -77,19 +77,19 @@ function show(page: JSX.Element, path: string): void {
   );
 }
 
-/** Чекає, доки мине пауза з запасом, — щоб «лише один запит» не був випадковістю таймінгу. */
+/** Waits until the pause has passed with a margin, so that "only one request" is not a timing coincidence. */
 const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, FilterDebounceMs * 2));
 
-/** Набирає `text` у поле й перевіряє: поле оновилось одразу, у мережу — рівно один запит. */
+/** Types `text` into the field and checks: the field updated immediately, the network got exactly one request. */
 async function typeAndCount(label: string, text: string, seen: string[]): Promise<void> {
   const user = userEvent.setup();
   const input = await screen.findByRole('textbox', { name: label }, { timeout: SlowEnvTimeout });
 
-  // Відкриття сторінки — один запит без фільтра.
+  // Opening the page — one request without a filter.
   await waitFor(() => expect(seen).toEqual(['']));
 
   await user.type(input, text);
-  // Значення в полі — одразу, без паузи.
+  // The value in the field — immediately, without a pause.
   expect((input as HTMLInputElement).value).toBe(text);
 
   await waitFor(() => expect(seen).toEqual(['', text]));
@@ -102,7 +102,7 @@ describe('/admin/audit — журнал змін комірок', () => {
     '«Row key»: набір R12345 — один запит, а не шість',
     async () => {
       const seen = count('/api/v1/audit/cells', 'rowKey');
-      // ⚠ З документом: без нього ключ рядка в запит не йде зовсім
+      // ⚠ With a document: without it the row key does not go into the request at all
       // (`AuditPage.cellNeedsDocument.test.tsx`).
       show(<AuditPage />, '/admin/audit?documentId=7');
 
@@ -111,11 +111,11 @@ describe('/admin/audit — журнал змін комірок', () => {
     SlowEnvTimeout,
   );
 
-  // ✎ `R-18`: «By user» — більше не поле для набору номера, а вибір за іменем
-  // (`Select`): один вибір — один запит, відкладати нічого.
+  // ✎ `R-18`: "By user" is no longer a field for typing a number, but a pick by name
+  // (`Select`): one pick — one request, nothing to defer.
 
   it(
-    // ✎ audit-filters-live D2: «Document» — пошук документа за назвою/кодом; набір 12345 — один пошуковий запит.
+    // ✎ audit-filters-live D2: "Document" — document search by name/code; typing 12345 — one search request.
     '«Document» (пошук): набір 12345 — один запит пошуку',
     async () => {
       const seen = count('/api/v1/documents', 'q');
@@ -127,7 +127,7 @@ describe('/admin/audit — журнал змін комірок', () => {
   );
 
   it(
-    // ✎ audit-filters-live D3: «Column» — вибір за підписом; набраний текст не йде в журнал числом.
+    // ✎ audit-filters-live D3: "Column" — a pick by label; the typed text does not go into the log as a number.
     '«Column» (вибір): набір 12345 — жодного запиту з columnDefId',
     async () => {
       const seen = count('/api/v1/audit/cells', 'columnDefId');
@@ -145,8 +145,8 @@ describe('/admin/audit — журнал змін комірок', () => {
 });
 
 describe('/admin/audit?view=structure — журнал структурних змін', () => {
-  // ✎ P-1124-4: «Entity type» — вибір із типів вікна (`/structure/entity-types`), а не набір коду: один вибір —
-  // один запит із КОДОМ типу (сервер шукає точний збіг).
+  // ✎ P-1124-4: "Entity type" — a pick from the window types (`/structure/entity-types`), not a code input: one pick —
+  // one request with the type CODE (the server looks for an exact match).
   it(
     '«Entity type»: вибір Template — один запит із кодом',
     async () => {
@@ -175,8 +175,8 @@ describe('/admin/consistency — перелік розбіжностей', () =>
       const seen = count('/api/v1/consistency/issues', 'ruleCode');
       show(<ConsistencyIssuesPage />, '/admin/consistency');
 
-      // ✎ 24.11: «Rule» — перелік відомих правил (select), набору посимвольно немає; стережена поведінка та сама — одна
-      // зміна фільтра дає рівно один запит із ним, а не по запиту на проміжний стан.
+      // ✎ 24.11: "Rule" — a list of known rules (select), no per-character input; the guarded behavior is the same — one
+      // filter change gives exactly one request with it, not a request per intermediate state.
       const user = userEvent.setup();
       const field = await screen.findByLabelText('⟦consistency.rule⟧', undefined, { timeout: SlowEnvTimeout });
       await waitFor(() => expect(seen).toEqual(['']));

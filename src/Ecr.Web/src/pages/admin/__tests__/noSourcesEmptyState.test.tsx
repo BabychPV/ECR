@@ -10,9 +10,9 @@ import { PiDataPage } from '@/pages/admin/PiDataPage';
 import { testTheme } from '@/test/render';
 
 /**
- * ✎ DOCUX (огляд UI 27.11): без джерел Mapping preview / Data pipeline / PI data показували «No collection sources
- * configured» І другу підказку «Pick a source entity above…» з порожнім вибором. Тепер — ОДИН порожній стан з переходом до
- * Sources; вибору сутності й другої підказки немає.
+ * ✎ DOCUX (UI review 27.11): without sources, Mapping preview / Data pipeline / PI data showed "No collection sources
+ * configured" AND a second hint "Pick a source entity above…" with an empty selection. Now ONE empty state with a link to
+ * Sources; there is no entity selection and no second hint.
  */
 const json = (body: unknown): Response => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
 

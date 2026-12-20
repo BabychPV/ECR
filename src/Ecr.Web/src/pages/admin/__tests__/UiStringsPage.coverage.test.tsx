@@ -7,12 +7,12 @@ import { UiStringsPage } from '../UiStringsPage';
 import { testTheme } from '@/test/render';
 
 /**
- * `BE-13`: лічильники покриття над таблицею і перемикач «лише відсутні».
+ * `BE-13`: coverage counters above the table and the "missing only" toggle.
  *
- * ⚠ Каталог тут зібрано так, щоб клієнтський здогад «значення збігається з
- * оригіналом → не перекладено» ПОМИЛЯВСЯ: `c.ok` російською теж «OK», і це
- * справжній переклад. Відсутній насправді лише `b.key`, і знає про це тільки
- * сервер.
+ * ⚠ The catalog here is built so that the client guess "value equals the
+ * original -> not translated" would be WRONG: `c.ok` in Russian is also "OK", and this
+ * is a real translation. Only `b.key` is actually missing, and only the server
+ * knows that.
  */
 
 const SlowEnvTimeout = 400_000;
@@ -97,16 +97,16 @@ describe('UiStringsPage: покриття перекладу і «лише ві�
 
       const coverage = await screen.findByTestId('ui-strings-coverage', {}, { timeout: SlowEnvTimeout });
 
-      // ⚠ Каталог інтерфейсу в тесті не піднімається, тож `t()` віддає
-      // позначений ключ РАЗОМ із параметрами — їх і читаємо.
+      // ⚠ The interface catalog is not brought up in the test, so `t()` returns the
+      // marked key TOGETHER with the parameters - and those are what we read.
       expect(coverage.children).toHaveLength(2);
       expect(coverage.textContent).toContain('language=ru, translated=2, total=3, missing=1');
     },
     SlowEnvTimeout,
   );
 
-  // ✎ C-11 (P-1206-FULL-UI-PASS): поки покриття в дорозі — на його місці порожній рядок тієї ж висоти, і таблиця не
-  // з'їжджає вниз, коли воно приходить. Мутація (локально): прибрати заглушку — `ui-strings-coverage-pending` немає.
+  // ✎ C-11 (P-1206-FULL-UI-PASS): while coverage is in flight - an empty row of the same height is in its place, and the table does not
+  // shift down when it arrives. Mutation (local): remove the placeholder - `ui-strings-coverage-pending` is absent.
   it(
     'C-11: місце рядка покриття зарезервоване, поки запит у дорозі',
     async () => {
@@ -143,13 +143,13 @@ describe('UiStringsPage: покриття перекладу і «лише ві�
 
       fireEvent.click(screen.getByLabelText(/uiStrings\.missingOnly/));
 
-      // ⚠ Між кліком і відповіддю сервера таблиці немає зовсім (скелет), тож
-      // чекаємо саме на появу рядка, а не на зникнення сусіднього.
+      // ⚠ Between the click and the server response there is no table at all (skeleton), so
+      // we wait exactly for the row to appear, not for a neighbor to disappear.
       await screen.findByText('b.key', {}, { timeout: SlowEnvTimeout });
       expect(screen.queryByText('a.key')).toBeNull();
 
-      // ⛔ Мутаційний доказ: заміни `missingKeys.has(key)` на клієнтський
-      // здогад `strings[key] === original[key]` — `c.ok` лишиться в таблиці.
+      // ⛔ Mutation proof: replace `missingKeys.has(key)` with the client
+      // guess `strings[key] === original[key]` - `c.ok` stays in the table.
       expect(screen.queryByText('c.ok')).toBeNull();
       expect(screen.getByTestId('ui-strings-count').textContent).toBe('1 / 1');
 

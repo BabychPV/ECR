@@ -9,13 +9,13 @@ import { TemplateCardPage } from '@/pages/admin/TemplateCardPage';
 import { testTheme } from '@/test/render';
 
 /**
- * B151 / P-1129-ACCESS (AC-7): картка шаблону показує ліміт документів на проєкт і задає його числом з «More»
- * (`PUT …/document-policy`). Відмова `409 ECR-TMPL-0409` — тост, картка лишається як була.
+ * B151 / P-1129-ACCESS (AC-7): the template card shows the document limit per project and sets it by a number from «More»
+ * (`PUT …/document-policy`). A `409 ECR-TMPL-0409` failure — a toast, the card stays as it was.
  *
- * ⛔ Мутації: слати `singleDocumentPerProject` замість числа → червоний другий (тіло запиту); `'' → 0` замість `null` →
- * червоний другий; `onError: () => {}` → червоний третій.
+ * ⛔ Mutations: sending `singleDocumentPerProject` instead of the number → the second goes red (request body); `'' → 0` instead of `null` →
+ * the second goes red; `onError: () => {}` → the third goes red.
  *
- * ⚠ Підписи звіряються з КЛЮЧАМИ каталогу (`⟦templates.…⟧`): каталог у цьому наборі не завантажується.
+ * ⚠ Labels are matched against catalog KEYS (`⟦templates.…⟧`): the catalog is not loaded in this suite.
  */
 const Card = {
   code: 'TPL-HSE',
@@ -179,7 +179,7 @@ describe('TemplateCardPage: правило «один документ на пр
       await setLimit(user, '1');
 
       await waitFor(() => expect(state.policyBodies).toHaveLength(1), { timeout: SlowEnvTimeout });
-      // Тост несе відмову сервера (`showApiError`: подробиця, коли її можна показати, інакше назва з кодом).
+      // The toast carries the server failure (`showApiError`: the detail when it can be shown, otherwise the title with the code).
       expect(
         await screen.findByText(/several documents|ECR-TMPL-0409/, {}, { timeout: SlowEnvTimeout }),
       ).toBeDefined();

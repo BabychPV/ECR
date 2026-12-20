@@ -1,8 +1,8 @@
 import { vi } from 'vitest';
 
 /**
- * Таблиця місяців на вкладці Periods лежить у згорнутому «Details» (пам'ять — `ecr.note.periods-details.<user>`).
- * Тести рядків і дій над ними починають із розгорнутого вибору людини, не залежно від того, під яким користувачем.
+ * The months table on the Periods tab sits in a collapsed "Details" (memory — `ecr.note.periods-details.<user>`).
+ * Tests of rows and actions on them start from the person's expanded choice, regardless of which user.
  */
 export function openPeriodDetails(): void {
   const real = Storage.prototype.getItem;

@@ -9,12 +9,12 @@ import { UnitsPage, baseUnits } from '../UnitsPage';
 import { testTheme } from '@/test/render';
 
 /**
- * UI-21: довідник одиниць на шаблоні переліку (макет `screens-data.js`
+ * UI-21: the units reference on the list template (mockup `screens-data.js`
  * `/admin/units`, `26-units.png`).
  *
- * Що стережеться: пояснення під заголовком; смуга показників, де «зі
- * зсувом» фільтрує; пошук і розмірність у рядку фільтрів; колонка «Base
- * unit»; правка й видалення — у шторці за `?panel=`, а не в рядку.
+ * What is guarded: the explanation under the heading; the metrics strip where "with
+ * offset" filters; search and dimension in the filter row; the "Base
+ * unit" column; edit and delete — in the drawer via `?panel=`, not in the row.
  */
 
 const SeededStrings: Record<string, string> = {
@@ -58,7 +58,7 @@ const units = [
   { id: 4, code: 'degC', dimensionId: 2, factorToBase: '1.0000000000', offsetToBase: '273.1500000000', dimensionCode: 'Temperature', isBase: false, nameL10n: null, usedIn: 0 },
 ];
 
-/** Те саме, але без права `Uom.EditCatalog`: сервер не каже, де вживається. */
+/** The same, but without the `Uom.EditCatalog` permission: the server does not say where it is used. */
 const unitsWithoutUsage = units.map((unit) => ({ ...unit, usedIn: null }));
 
 let listed: readonly unknown[] = units;
@@ -147,8 +147,8 @@ afterEach(() => {
 
 describe('baseUnits: базова одиниця розмірності — прапорець сервера, інакше за значенням', () => {
   it('isBase сервера перемагає; без нього — множник 1 і зсув 0', () => {
-    // ⛔ Мутаційний доказ: приберіть перший прохід (`isBase`) — базовою маси
-    // стане `kg` (за значенням), хоча сервер назвав базовою `t`.
+    // ⛔ Mutation proof: remove the first pass (`isBase`) — the base of mass
+    // becomes `kg` (by value), although the server named `t` as the base.
     const flagged = baseUnits([
       { ...units[0]!, isBase: false },
       { ...units[1]!, isBase: true },
@@ -159,8 +159,8 @@ describe('baseUnits: базова одиниця розмірності — пр
 
     expect(bases.get(1)).toBe('kg');
 
-    // ⛔ Мутаційний доказ: приберіть умову про зсув — базовою стане `degC`
-    // (перша за кодом із множником 1), і «1 K» рахувалося б від °C.
+    // ⛔ Mutation proof: remove the offset condition — the base becomes `degC`
+    // (first by code with factor 1), and "1 K" would be computed from °C.
     expect(bases.get(2)).toBe('K');
   });
 });
@@ -169,7 +169,7 @@ describe('UnitsPage на шаблоні переліку (UI-21)', () => {
   it('пояснення під заголовком і смуга: одиниці, розмірності, зі зсувом', async () => {
     await show([]);
 
-    // Рівно одне пояснення під заголовком — у рядку пояснення, не другим `meta` (batch-2-a, дефект 3).
+    // Exactly one explanation under the heading — in the explanation row, not a second `meta` (batch-2-a, defect 3).
     expect(screen.getAllByTestId('page-description').map((node) => node.textContent)).toEqual(['Units of measure grouped by dimension.']);
 
     const strip = screen.getByRole('group', { name: 'Units at a glance' });
@@ -198,8 +198,8 @@ describe('UnitsPage на шаблоні переліку (UI-21)', () => {
 
     fireEvent.change(screen.getByLabelText('Search'), { target: { value: 'temp' } });
 
-    // ⚠ Мас + «temp» — нічого: порожнеча саме «нічого не підійшло», а не
-    // «довідник порожній».
+    // ⚠ Mass + "temp" — nothing: emptiness means exactly "nothing matched", not
+    // "the reference is empty".
     expect(await screen.findByText('No units match the filters.')).toBeDefined();
     expect(screen.queryByText('No units registered')).toBeNull();
   });
@@ -213,7 +213,7 @@ describe('UnitsPage на шаблоні переліку (UI-21)', () => {
     expect(within(tonne).getAllByText('kg')).toHaveLength(1);
     expect(within(kilo).getByText('base')).toBeDefined();
 
-    // Множник без хвостових нулів, зсув 0 — порожня клітинка, не «0».
+    // Factor without trailing zeros, offset 0 — an empty cell, not "0".
     expect(within(tonne).getByText('1,000')).toBeDefined();
     expect(within(tonne).queryByText('0')).toBeNull();
   });
@@ -228,7 +228,7 @@ describe('UnitsPage на шаблоні переліку (UI-21)', () => {
     const drawer = await screen.findByRole('dialog', { name: /t\s*Mass/ });
     expect(location).toContain('panel=unit-2');
 
-    // Деталі — з лінивого чанка.
+    // Details — from the lazy chunk.
     expect(await within(drawer).findByText('1 t = 1,000 kg')).toBeDefined();
     expect(await within(drawer).findByText('Tonne')).toBeDefined();
     expect(await within(drawer).findByText('Nothing refers to this unit.')).toBeDefined();
@@ -256,8 +256,8 @@ describe('UnitsPage на шаблоні переліку (UI-21)', () => {
   it('usedIn = null (немає Uom.EditCatalog) — ні колонки, ні показника: «не знаю» не нуль', async () => {
     await show([], '/admin/units', unitsWithoutUsage);
 
-    // ⛔ Мутаційний доказ: рахуйте `usedIn ?? 0` — з'явиться «4 not used
-    // anywhere» для людини, якій сервер нічого про вжиток не сказав.
+    // ⛔ Mutation proof: count `usedIn ?? 0` — "4 not used
+    // anywhere" appears for a person to whom the server said nothing about usage.
     expect(screen.queryByRole('columnheader', { name: /Used in/ })).toBeNull();
     expect(screen.queryByText('not used anywhere')).toBeNull();
   });
@@ -273,7 +273,7 @@ describe('UnitsPage на шаблоні переліку (UI-21)', () => {
 describe('UnitsPage: позначення замість коду (звірка batch-4 з макетом, п.19)', () => {
   const withSymbols = units.map((unit) => ({
     ...unit,
-    // ⚠ Позначення `kg` навмисно відрізняється від коду: так видно, звідки бере текст колонка «Base unit».
+    // ⚠ The symbol `kg` deliberately differs from the code: this shows where the "Base unit" column takes its text from.
     symbolL10n: { kg: { en: 'KG*' }, t: { en: 't' }, K: { en: 'K' }, degC: { en: '°C' } }[unit.code] ?? null,
   }));
 
@@ -285,7 +285,7 @@ describe('UnitsPage: позначення замість коду (звірка 
     const tonne = within(table).getByRole('button', { name: 't' }).closest('tr');
     expect(tonne?.textContent).toContain('KG*');
 
-    // Сама базова — приглушеним словом, а не капітельним бейджем.
+    // The base itself — a muted word, not a small-caps badge.
     const kilogram = within(table).getByRole('button', { name: 'KG*' }).closest('tr');
     expect(kilogram?.querySelector('[data-unit-base]')).not.toBeNull();
     expect(kilogram?.querySelector('.mantine-Badge-root')).toBeNull();

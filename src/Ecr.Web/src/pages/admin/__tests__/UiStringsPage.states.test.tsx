@@ -7,16 +7,16 @@ import { UiStringsPage } from '@/pages/admin/UiStringsPage';
 import { testTheme } from '@/test/render';
 
 /**
- * Редактор рядків інтерфейсу: стани переліку рядків і лічильників покриття
- * мов (`ФВ-14.22`).
+ * Interface strings editor: states of the string list and of the language
+ * coverage counters (`FV-14.22`).
  *
- * ⚠ Відмову переліку МОВ уже стереже `UiStringsPage.languagesError.test.tsx`.
- * Тут — перелік РЯДКІВ (каталог) і покриття (`BE-13`).
+ * ⚠ A failure of the LANGUAGE list is already guarded by `UiStringsPage.languagesError.test.tsx`.
+ * Here - the STRING list (catalog) and coverage (`BE-13`).
  *
- * ⛔ Дефект, який закрив останній випадок: відмова `GET /ui-strings/coverage`
- * не малювалася НІДЕ — лічильники просто зникали, тобто збій виглядав так
- * само, як сервер, що мов не назвав. На екрані, де перевіряють, скільки
- * перекладено, мовчазна відсутність лічильника читається як «рахувати нічого».
+ * ⛔ The defect closed by the last case: a failure of `GET /ui-strings/coverage`
+ * was drawn NOWHERE - the counters simply disappeared, i.e. the failure looked
+ * the same as a server that did not name the languages. On a screen where people check how much
+ * is translated, the silent absence of a counter reads as "nothing to count".
  */
 configure({ asyncUtilTimeout: 10_000 });
 
@@ -52,7 +52,7 @@ function serve(plan: Plan): void {
     vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
 
-      // ⚠ Порядок значущий: адреса покриття теж містить `/ui-strings/`.
+      // ⚠ Order matters: the coverage address also contains `/ui-strings/`.
       if (url.includes('/ui-strings/coverage')) {
         return (plan.coverage ?? (() => ok({ languages: [{ languageCode: 'en', total: 2, translated: 2, missing: 0 }] })))();
       }
@@ -80,7 +80,7 @@ function show(): void {
   );
 }
 
-/** Знайти банер відмови за кодом: `role="alert"` у дереві може бути не один. */
+/** Find the failure banner by code: there may be more than one `role="alert"` in the tree. */
 async function alertWithCode(code: string): Promise<HTMLElement> {
   return waitFor(() => {
     const found = screen.queryAllByRole('alert').find((node) => (node.textContent ?? '').includes(code));
@@ -143,7 +143,7 @@ describe('UiStringsPage — стани покриття мов', () => {
     serve({ coverage: () => problem(500, 'ECR-SYS-0500') });
     show();
 
-    // Редактор від покриття не залежить і лишається.
+    // The editor does not depend on coverage and stays.
     expect(await screen.findByText('a.key')).toBeTruthy();
 
     await alertWithCode('ECR-SYS-0500');

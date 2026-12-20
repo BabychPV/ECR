@@ -8,15 +8,15 @@ import { UnitsPage } from '../UnitsPage';
 import { testTheme } from '@/test/render';
 
 /**
- * `decimal` у відповідях і запитах API їде РЯДКОМ (`e470777a`): `JSON.parse`
- * проганяє число через IEEE-754 і губить 16-й знак ще до того, як до нього
- * можна дотягнутися. Цей набір стереже обидва боки цієї зміни саме на екрані
- * одиниць — там, де десяткові і показуються, і вводяться.
+ * `decimal` in API responses and requests goes as a STRING (`e470777a`): `JSON.parse`
+ * runs a number through IEEE-754 and loses the 16th digit before it
+ * can be reached. This suite guards both sides of this change precisely on the units screen -
+ * where decimals are both shown and entered.
  *
- * ⛔ Обидва твердження нижче зелені й на неправильному коді, якщо перевіряти
- * їх через `Number`: `Number('1.0000000000') === 1` і
- * `Number('0.4535923700000000') === 0.45359237` — правда. Тому фікстури тут
- * навмисно з масштабом колонки й із хвостом за 15-м знаком.
+ * ⛔ Both assertions below are green even on wrong code if checked
+ * via `Number`: `Number('1.0000000000') === 1` and
+ * `Number('0.4535923700000000') === 0.45359237` - true. So the fixtures here
+ * deliberately have the column scale and a tail beyond the 15th digit.
  */
 
 const SeededStrings: Record<string, string> = {
@@ -54,7 +54,7 @@ const SeededStrings: Record<string, string> = {
   'common.cancel': 'Cancel',
 };
 
-/** Множник, що відрізняється від базового на 17-му знаку — `Number` їх ототожнює. */
+/** A factor that differs from the base at the 17th digit - `Number` identifies them. */
 const AlmostOne = '1.0000000000000000001';
 
 const seededUnits = [
@@ -62,7 +62,7 @@ const seededUnits = [
     id: 1,
     code: 'kg',
     dimensionId: 1,
-    // ⚠ Масштаб колонки: те саме число, що й `1`, просто надруковане повністю.
+    // ⚠ Column scale: the same number as `1`, just printed in full.
     factorToBase: '1.0000000000',
     offsetToBase: '0.0000000000',
     dimensionCode: 'Mass',
@@ -163,8 +163,8 @@ function show(): void {
 }
 
 function rowOf(table: HTMLElement, code: string): HTMLElement {
-  // ⚠ За посиланням на шторку, а не за текстом: код базової одиниці стоїть
-  // ще й у колонці «Base unit» решти рядків розмірності (UI-21).
+  // ⚠ By the drawer link, not by text: the base unit code also appears
+  // in the "Base unit" column of the other dimension rows (UI-21).
   const cell = table.querySelector(`[data-unit-open="${code}"]`);
   const row = cell?.closest('tr') ?? null;
 
@@ -185,9 +185,9 @@ describe('UnitsPage: базова одиниця впізнається по З�
     const table = await screen.findByRole('table');
     await within(table).findAllByText('kg');
 
-    // ⛔ Мутаційний доказ: приберіть у `normalizeDecimal` обрізання хвостових
-    // нулів (`fraction.replace(/0+$/, '')`) — і значок зникне, бо
-    // `'1.0000000000' !== '1'` текстом.
+    // ⛔ Mutation proof: remove the trailing-zero trimming in `normalizeDecimal`
+    // (`fraction.replace(/0+$/, '')`) - and the badge disappears, because
+    // `'1.0000000000' !== '1'` as text.
     expect(within(rowOf(table, 'kg')).getByText('base')).toBeDefined();
     expect(within(rowOf(table, 'g')).queryByText('base')).toBeNull();
   });
@@ -200,9 +200,9 @@ describe('UnitsPage: базова одиниця впізнається по З�
     const table = await screen.findByRole('table');
     await within(table).findByText('kg_ish');
 
-    // ⛔ Саме цей випадок і ламає `Number(x) === 1`: перевірка через число
-    // назвала б `kg_ish` базовою одиницею, і множник, на який усе множиться,
-    // мовчки став би одиницею.
+    // ⛔ This is exactly the case that breaks `Number(x) === 1`: a check via a number
+    // would call `kg_ish` the base unit, and the factor that everything is multiplied by
+    // would silently become one.
     expect(Number(AlmostOne) === 1).toBe(true);
     expect(within(rowOf(table, 'kg_ish')).queryByText('base')).toBeNull();
   });
@@ -226,9 +226,9 @@ describe('UnitsPage: десяткові йдуть на сервер рядко�
     fireEvent.click(within(dialog).getByLabelText('Dimension'));
     fireEvent.click(await screen.findByRole('option', { name: 'Mass' }));
 
-    // ⚠ 16 знаків після коми — ширина колонки `decimal(28,16)`, заради якої
-    // контракт і перевели на рядок. У `double` таке число не вміщається: 19
-    // значущих цифр проти ~17 доступних.
+    // ⚠ 16 digits after the point - the width of the `decimal(28,16)` column, for which the
+    // contract was switched to a string. Such a number does not fit in a `double`: 19
+    // significant digits versus ~17 available.
     fireEvent.change(within(dialog).getByLabelText('Factor to base'), {
       target: { value: ' 123.4567890123456789 ' },
     });
@@ -240,12 +240,12 @@ describe('UnitsPage: десяткові йдуть на сервер рядко�
     });
 
     /*
-     * ⛔ Мутаційний доказ: поверніть на шляху відправки `Number(...)`
-     * (`factorToBase: String(Number(newFactor.trim()))`) — і на сервер піде
-     * `'123.45678901234568'`, тобто два останні знаки множника зникнуть ще в
-     * клієнті й мовчки. Літерал тут саме РЯДКОМ: очікування у вигляді числа
-     * (`toBe(123.4567890123456789)`) лишилося б зеленим після тієї ж мутації,
-     * бо обидва боки порівняння пройшли б через ту саму втрату.
+     * ⛔ Mutation proof: restore `Number(...)` on the send path
+     * (`factorToBase: String(Number(newFactor.trim()))`) — and the server will receive
+     * `'123.45678901234568'`, i.e. the last two digits of the factor vanish already in
+     * the client, silently. The literal here is deliberately a STRING: an expectation as a number
+     * (`toBe(123.4567890123456789)`) would stay green after that same mutation,
+     * because both sides of the comparison would go through the same loss.
      */
     expect(createCalls[0]?.['factorToBase']).toBe('123.4567890123456789');
     expect(createCalls[0]?.['offsetToBase']).toBe('0');
@@ -259,7 +259,7 @@ describe('UnitsPage: десяткові йдуть на сервер рядко�
     const table = await screen.findByRole('table');
     await within(table).findAllByText('kg');
 
-    // UI-21: конвертор — діалог за другою дією шапки.
+    // UI-21: converter — a dialog behind the second header action.
     fireEvent.click(await screen.findByRole('button', { name: 'Check a conversion' }));
     await screen.findByRole('dialog', { name: 'Check a conversion' });
 
@@ -281,8 +281,8 @@ describe('UnitsPage: десяткові йдуть на сервер рядко�
 
     expect(convertCalls[0]?.['value']).toBe('2.5000000000000001');
 
-    // ⚠ Поле тепер текстове, тож «не число» стало можливим станом: кнопка,
-    // яка веде у відому відмову сервера, гірша за вимкнену.
+    // ⚠ The field is now text, so "not a number" became a possible state: a button
+    // that leads to a known server rejection is worse than a disabled one.
     fireEvent.change(screen.getByLabelText('Value'), { target: { value: 'дві з половиною' } });
     expect(screen.getByRole('button', { name: 'Convert' })).toHaveProperty('disabled', true);
   });
