@@ -27,7 +27,7 @@ for (const width of [1366, 1600]) {
         .rest{flex:none;width:calc(100% - 190px)}
       </style>
       <div class="row"><div style="flex:0 1 auto;min-width:0;display:flex"><span class="ecr-head-title" data-testid="document-head-title">
-        <span class="ecr-head-sheet-wrap" title="${c.sheet}"><span class="ecr-head-sheet" data-testid="document-head-sheet" title="${c.sheet}">${c.sheet}</span><span class="ecr-head-sheet-sep"> · </span></span>
+        <span class="ecr-head-sheet-wrap" title="${c.sheet}" style="--ecr-sheet-min:${String(Math.min(c.sheet.length, 6))}ch"><span class="ecr-head-sheet" data-testid="document-head-sheet" title="${c.sheet}">${c.sheet}</span><span class="ecr-head-sheet-sep"> · </span></span>
         <span class="ecr-head-month" data-testid="document-head-month">${c.period}</span></span></div><div class="rest"></div></div>`;
       await page.setContent(html);
       const m = await page.evaluate(() => {

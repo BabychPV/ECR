@@ -48,7 +48,7 @@
 
 /* Найменша ширина заголовка — рівно «Місяць YYYY»: назва аркуша з « · » стискається до нуля (minmax(0, …)), місяць — ні. */
 .ecr-head-title:has(> .ecr-head-sheet-wrap) {
-  grid-template-columns: minmax(0, max-content) max-content;
+  grid-template-columns: minmax(auto, max-content) max-content;
 }
 
 /*
@@ -56,18 +56,28 @@
  * «Місяць YYYY» (e2e 49860262158: « · » поза стискуваною частиною давало обрізаний заголовок 129 > 126 на 1366, A++).
  */
 .ecr-head-sheet-wrap {
+  display: flex;
   flex: 0 1 auto;
-  min-width: 0;
+  min-width: calc(var(--ecr-sheet-min, 5ch) + 1.4em);
   overflow: hidden;
   color: var(--ecr-text);
   font-size: var(--mantine-font-size-sm);
   font-weight: 600;
+}
+
+/* ✎ fx-sheet-name-shrink-january: назва — читабельний мінімум (~5 символів) + трикрапка; роздільник « · » не стискається й не обрізається. */
+.ecr-head-sheet {
+  flex: 0 1 auto;
+  min-width: var(--ecr-sheet-min, 5ch);
+  overflow: hidden;
   text-overflow: ellipsis;
-  white-space: pre;
+  white-space: nowrap;
 }
 
 .ecr-head-sheet-sep {
+  flex: none;
   font-weight: 400;
+  white-space: pre;
 }
 
 .ecr-head-month {
