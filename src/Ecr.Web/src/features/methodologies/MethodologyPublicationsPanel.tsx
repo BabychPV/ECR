@@ -9,15 +9,15 @@ import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
 import { Timestamp } from '@/shared/ui/Timestamp';
 import { MethodologySection } from './MethodologySection';
 
-/** Одна публікація версії з журналу `aud.PublicationEvent`. */
+/** One version publication from the `aud.PublicationEvent` journal. */
 export type MethodologyPublicationEntry = components['schemas']['MethodologyPublicationEntry'];
 
-/** Журнал публікацій методології — `GET /api/v1/methodologies/{id}/publications`. */
+/** The methodology publication journal — `GET /api/v1/methodologies/{id}/publications`. */
 export function methodologyPublications(methodologyId: number): Promise<MethodologyPublicationEntry[]> {
   return apiFetch<MethodologyPublicationEntry[]>(`/api/v1/methodologies/${String(methodologyId)}/publications`);
 }
 
-/** Скільки змінених значень золотого набору записано в diff публікації. */
+/** How many changed values of the golden set are recorded in the publication diff. */
 function changedValues(diffJson: string | null | undefined): number | null {
   if (diffJson === null || diffJson === undefined || diffJson.length === 0) {
     return null;
@@ -34,15 +34,15 @@ function changedValues(diffJson: string | null | undefined): number | null {
 }
 
 /**
- * Журнал публікацій версій методології (F-16, четвертий раунд UX).
+ * The journal of methodology version publications (F-16, fourth UX round).
  *
- * ⛔ Публікація — найнебезпечніша операція системи (ФВ-9.6), і кожна пише
- * причину та diff РЕЗУЛЬТАТІВ у `aud.PublicationEvent`. Доти цей журнал не мав
- * ні маршруту, ні екрана: «хто, коли й навіщо змінив методологію» можна було
- * дізнатися лише запитом до бази, а автора — лише числом.
+ * ⛔ Publication is the most dangerous operation of the system (ФВ-9.6), and each one writes
+ * the reason and a diff of the RESULTS to `aud.PublicationEvent`. Until now this journal had
+ * neither a route nor a screen: "who changed the methodology, when and why" could be
+ * found out only by querying the database, and the author — only as a number.
  *
- * ⚠ Ключ запиту — під префіксом переліку версій: публікація інвалідує саме
- * його, і журнал оновлюється разом із переліком, без окремого виклику.
+ * ⚠ The query key is under the prefix of the version list: publication invalidates exactly
+ * that, and the journal refreshes together with the list, without a separate call.
  */
 export function MethodologyPublicationsPanel({ methodologyId }: { readonly methodologyId: number }): JSX.Element {
   const publications = useQuery({
@@ -51,8 +51,8 @@ export function MethodologyPublicationsPanel({ methodologyId }: { readonly metho
   });
 
   return (
-    // ⚠ Журнал — єдина секція, згорнута за замовчуванням (`KIT.md` §4, «рідкісне — у згорнутих
-    // секціях»): це історія, а не крок доведення версії до готовності, як решта панелей.
+    // ⚠ The journal is the only section collapsed by default (`KIT.md` §4, "the rare goes into collapsed
+    // sections"): it is history, not a step in bringing a version to readiness, like the other panels.
     <MethodologySection sectionId="publications" title={t('methodologies.publications')} defaultExpanded={false}>
 
       <AsyncBoundary<MethodologyPublicationEntry[]>
@@ -82,7 +82,7 @@ export function MethodologyPublicationsPanel({ methodologyId }: { readonly metho
                     <Timestamp value={entry.changedAt} />
                   </Table.Td>
                   <Table.Td>{entry.version}</Table.Td>
-                  {/* ⚠ Ім'я, а не число; облікового запису вже немає — лише тоді ідентифікатор. */}
+                  {/* ⚠ The name, not a number; if the account no longer exists — only then the identifier. */}
                   <Table.Td>{entry.changedByName ?? <Code>{entry.changedByUserId}</Code>}</Table.Td>
                   <Table.Td>{entry.changeReason ?? '—'}</Table.Td>
                   <Table.Td>{changedValues(entry.resultDiffJson) ?? '—'}</Table.Td>

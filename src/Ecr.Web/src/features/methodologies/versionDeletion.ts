@@ -1,22 +1,22 @@
 import type { MethodologyDraftVersionDto } from '@/api/types';
 
 /**
- * Рішення «видалити чернетку версії» (`BE-25`), які не є розміткою.
+ * The "delete a version draft" decisions (`BE-25`) that are not markup.
  *
- * ⚠ Заборону тримає сервер (`MethodologyVersion.EnsureDeletable`): кнопка тут
- * лише не веде у відмову, яку видно заздалегідь.
+ * ⚠ The prohibition is held by the server (`MethodologyVersion.EnsureDeletable`): the button here
+ * only does not lead into a refusal that is visible in advance.
  *
- * ⚠ Розбору відмови `409` тут більше немає: причину (`versionNotDraft` /
- * `versionUsedInCalculations`) сервер віддає в `detail`, зібраному з каталогу
- * за `messageKey`, і її показує стандартний `ErrorAlert`.
+ * ⚠ Parsing of the `409` refusal is gone from here: the reason (`versionNotDraft` /
+ * `versionUsedInCalculations`) is returned by the server in `detail`, assembled from the catalog
+ * by `messageKey`, and is shown by the standard `ErrorAlert`.
  */
 
 /**
- * Чи показувати кнопку видалення в рядку версії.
+ * Whether to show the delete button in a version row.
  *
- * ⛔ Лише `Draft`: опублікована й виведена з обігу вже рахували числа,
- * подані регуляторові. Чи рахували ЧЕРНЕТКОЮ (`UsedInCalculations`), клієнт
- * не знає — це відмова сервера, яку показуємо причиною.
+ * ⛔ Only `Draft`: a published and a retired one have already calculated numbers
+ * submitted to the regulator. Whether a DRAFT was used in calculations (`UsedInCalculations`), the client
+ * does not know - this is a server refusal, which we show as the reason.
  */
 export function mayDeleteVersion(version: MethodologyDraftVersionDto, allowed: boolean): boolean {
   return allowed && version.status === 'Draft';

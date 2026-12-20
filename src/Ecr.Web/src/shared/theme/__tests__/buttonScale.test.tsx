@@ -6,35 +6,35 @@ import { Button, MantineProvider, SegmentedControl } from '@mantine/core';
 import { theme } from '../theme';
 
 /**
- * Сторож правила кнопок (`docs/design/ui-conventions.md`, «Кнопки»;
+ * The button rule guard (`docs/design/ui-conventions.md`, "Buttons";
  * `src/shared/theme/controls.css`).
  *
- * ⛔ Чому він потрібен. Шкалу тримає CSS (`controls.css`), але CSS не бачить,
- * ЯКИЙ розмір обрав екран. До 2026-10-06 у коді жило чотири висоти кнопок
- * (`sm`, `xs`, `compact-sm`, `compact-xs`) і в одній панелі документа сусіди
- * були різні (знімок людини: «кнопка експорту виглядає більшою»). Тут —
- * заборона того, що знову розвело б їх: розмір поза шкалою і ручні висота,
- * відступ, шрифт чи радіус на самій кнопці.
+ * ⛔ Why it is needed. The scale is held by CSS (`controls.css`), but CSS does not see
+ * WHICH size a screen chose. Until 2026-10-06 the code had four button heights
+ * (`sm`, `xs`, `compact-sm`, `compact-xs`) and in one document panel the neighbours
+ * differed (a human screenshot: "the export button looks bigger"). Here is
+ * a ban on what would split them again: a size outside the scale and manual height,
+ * padding, font or radius on the button itself.
  *
- * ⚠ Розбір — не регулярним виразом «до `>`», а лічильником дужок: атрибут
- * `onClick={() => a > b}` містить `>`, і регулярка обрізала б тег на ньому,
- * мовчки пропустивши решту атрибутів (хибне «чисто»).
+ * ⚠ Parsing is not a "up to `>`" regular expression but a bracket counter: the attribute
+ * `onClick={() => a > b}` contains `>`, and a regex would cut the tag at it,
+ * silently skipping the rest of the attributes (a false "clean").
  */
 
 const SrcRoot = path.resolve(process.cwd(), 'src');
 
-/** Розміри, дозволені шкалою; відсутній `size` = `sm` (типовий у темі). */
+/** The sizes allowed by the scale; a missing `size` = `sm` (the theme default). */
 const AllowedSize: Readonly<Record<string, readonly string[]>> = {
   Button: ['"xs"', '"md"'],
   SegmentedControl: ['"xs"'],
-  // `input-*` — службовий розмір Mantine для іконок усередині поля (`PeriodPicker`).
+  // `input-*` is a Mantine service size for icons inside a field (`PeriodPicker`).
   ActionIcon: ['"sm"', '{`input-${size}`}'],
 };
 
-/** Пропи, якими екран вирізав би кнопку зі шкали. */
+/** The props by which a screen would cut a button out of the scale. */
 const ForbiddenProps = ['styles', 'h', 'mih', 'mah', 'fz', 'fw', 'px', 'py', 'p', 'radius', 'lh'];
 
-/** У `style` можна розкладку (`flexShrink`), але не розмір, відступ чи шрифт. */
+/** `style` may carry layout (`flexShrink`), but not size, padding or font. */
 const ForbiddenStyle = /\b(height|minHeight|padding\w*|font\w*|lineHeight|borderRadius)\s*:/;
 
 interface Tag {
@@ -52,7 +52,7 @@ function sourceFiles(dir: string): string[] {
   });
 }
 
-/** Атрибути відкривного тегу: до `>` або `/>` на нульовій глибині дужок і поза рядками. */
+/** The attributes of an opening tag: up to `>` or `/>` at zero bracket depth and outside strings. */
 function attrsFrom(text: string, start: number): string {
   let depth = 0;
   let quote: string | null = null;
@@ -90,10 +90,10 @@ function tagsOf(file: string, text: string): Tag[] {
 }
 
 /**
- * Пропи ВЕРХНЬОГО рівня тегу: `name` → `"…"` | `{…}` (з дужками) | `true`.
+ * The TOP-level props of a tag: `name` → `"…"` | `{…}` (with braces) | `true`.
  *
- * ⚠ Лише нульова глибина: `leftSection={<Icon size={14} />}` несе `size`
- * усередині, і він стосується іконки, а не кнопки.
+ * ⚠ Zero depth only: `leftSection={<Icon size={14} />}` carries `size`
+ * inside, and it relates to the icon, not the button.
  */
 function propsOf(attrs: string): Map<string, string> {
   const props = new Map<string, string>();
@@ -140,7 +140,7 @@ function propsOf(attrs: string): Map<string, string> {
   return props;
 }
 
-/** Порушення правила в одному тегу, людською мовою; порожньо — чисто. */
+/** A rule violation in one tag, in plain language; empty - clean. */
 function violations(tag: Tag): string[] {
   const where = `${tag.file}:${tag.line} <${tag.component}>`;
   const found: string[] = [];
@@ -160,8 +160,8 @@ function violations(tag: Tag): string[] {
     found.push(`${where}: style задає розмір/відступ/шрифт — розмір задає шкала`);
   }
 
-  // U-5 (аудит 2026-11): `variant="default"` ігнорує `color` (Mantine defaultVariantColorsResolver) — руйнівна кнопка
-  // малювалася б нейтральною, як «Cancel» поруч.
+  // U-5 (audit 2026-11): `variant="default"` ignores `color` (Mantine defaultVariantColorsResolver) - a destructive button
+  // would be drawn neutral, like the "Cancel" next to it.
   if (tag.component === 'Button' && props.get('variant') === '"default"' && props.get('color') === '"statusError"') {
     found.push(`${where}: variant="default" гасить color="statusError" — руйнівна дія: variant="outline" (ui-conventions.md)`);
   }
@@ -173,7 +173,7 @@ const AllTags = sourceFiles(SrcRoot).flatMap((file) => tagsOf(file, readFileSync
 
 describe('правило кнопок: одна шкала розмірів', () => {
   it('сторож справді бачить кнопки застосунку (не порожній обхід)', () => {
-    // ⚠ Нуль тегів зеленів би на будь-якому коді. Станом на 2026-10-06 їх ~450.
+    // ⚠ Zero tags would be green on any code. As of 2026-10-06 there are ~450.
     expect(AllTags.filter((tag) => tag.component === 'Button').length).toBeGreaterThan(300);
   });
 
@@ -198,8 +198,8 @@ describe('правило кнопок: одна шкала розмірів', ()
     ['variant="default" color="statusError"', true],
     ['variant="outline" color="statusError"', false],
   ])('розбір тегу: %s → порушення %s', (attrs, bad) => {
-    // ⛔ Сам розбір — частина гейта: без цих рядків «чисто» могло б означати
-    // «регулярка не дочитала тег».
+    // ⛔ The parsing itself is part of the gate: without these lines "clean" could mean
+    // "the regex did not read the tag to the end".
     const text = `<Button ${attrs}>Ok</Button>`;
     const [tag] = tagsOf('/x.tsx', text);
     expect(tag).toBeDefined();
@@ -235,9 +235,9 @@ describe('шкала доходить до справжніх компонент
     );
 
     const button = screen.getByRole('button', { name: 'Export' });
-    // ⚠ jsdom не підставляє `var()` (див. `density.test.tsx`), тож перевіряємо
-    // два кроки: правило долетіло до РЕАЛЬНОГО класу Mantine і вказує на ту
-    // саму змінну, що й поле вводу, а змінна — число щільності.
+    // ⚠ jsdom does not substitute `var()` (see `density.test.tsx`), so we check
+    // two steps: the rule reached the REAL Mantine class and points to the same
+    // variable as the input field, and the variable is the density number.
     expect(button.getAttribute('data-size')).toBe('sm');
     expect(getComputedStyle(button).getPropertyValue('--button-height-sm').trim()).toBe('var(--ecr-ctl-height)');
     expect(getComputedStyle(button).getPropertyValue('--button-height-xs').trim()).toBe('calc(24px * var(--ecr-fs, 1))');

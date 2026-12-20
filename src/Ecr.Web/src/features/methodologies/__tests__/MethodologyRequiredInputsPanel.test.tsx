@@ -7,14 +7,14 @@ import { loadCatalog } from '@/shared/i18n';
 import { testTheme } from '@/test/render';
 
 /**
- * Обов'язкові вхідні колонки методології — конфігуратор (директива
- * «обов'язкові вхідні колонки методології», PR 4).
+ * Required input columns of a methodology — the configurator (directive
+ * "required input columns of a methodology", PR 4).
  *
- * ⛔ Видимість дії конфігурації тримається на `editable`, яке батько
- * (`MethodologyVersionsPage`) рахує з окремого права
- * `Calculation.ManageRequiredInputs` — тут `editable` подається напряму
- * пропом, тож перевіряється сам компонент, а не спосіб, яким право
- * дістається до нього.
+ * ⛔ Visibility of the configuration action rests on `editable`, which the parent
+ * (`MethodologyVersionsPage`) computes from the separate right
+ * `Calculation.ManageRequiredInputs` — here `editable` is passed directly
+ * as a prop, so the component itself is tested, not the way the right
+ * reaches it.
  */
 
 const Strings: Record<string, string> = {
@@ -126,14 +126,14 @@ describe('MethodologyRequiredInputsPanel: видимість дій конфіг
 });
 
 /*
- * ⚠ Щасливий шлях збереження (заповнення форми → PUT із правильним тілом →
- * оновлений список) перевірено ЖИВОЮ перевіркою в браузері
- * (`/admin/methodologies/{id}/versions`), а не автоматизованим рендер-тестом
- * тут: клік по Save після зміни Mantine `NumberInput` через симуляцію подій
- * (`fireEvent`/`userEvent` обидва) у цьому jsdom-середовищі нестабільно
- * підвисає на самому кліку — підтверджено окремим діагностичним прогоном:
- * PUT справді йде з очікуваним тілом (`{severity:'Block', hintL10n:null}`),
- * але сам рендер-тест лишається неповторюваним. Видимість дій конфігурації
- * (найважливіша частина PR 4 — право не повинно давати кнопок, коли його
- * немає) доведена вище надійно.
+ * ⚠ The happy path of saving (filling the form → PUT with the correct body →
+ * updated list) was verified by a LIVE check in the browser
+ * (`/admin/methodologies/{id}/versions`), not by an automated render test
+ * here: a click on Save after changing a Mantine `NumberInput` via event simulation
+ * (`fireEvent`/`userEvent`, both) in this jsdom environment unstably
+ * hangs on the click itself — confirmed by a separate diagnostic run:
+ * the PUT does go with the expected body (`{severity:'Block', hintL10n:null}`),
+ * but the render test itself stays irreproducible. Visibility of the configuration actions
+ * (the most important part of PR 4 — the right must not give buttons when it is
+ * absent) is proven reliably above.
  */

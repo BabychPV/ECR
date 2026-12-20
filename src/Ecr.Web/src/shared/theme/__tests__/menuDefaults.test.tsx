@@ -7,11 +7,11 @@ import { theme } from '@/shared/theme/theme';
 import { useSearchSelect } from '@/shared/theme/menuDefaults';
 
 /**
- * Списки й меню (`menuDefaults.ts`, P-1206-FULL-UI-PASS G3: A-09, C-06, C-07).
+ * Lists and menus (`menuDefaults.ts`, P-1206-FULL-UI-PASS G3: A-09, C-06, C-07).
  *
- * ⛔ Закриття прокруткою перевіряється на голих `Select`/`Menu`/`Popover` Mantine — це дає ТЕМА (мутація локально:
- * прибрати `...menuDefaults` з `theme.ts` — два перші випадки червоні). Enter/Esc — лише за згодою екрана
- * (`useSearchSelect`): у темі їх немає, і список, що фільтрує сервер, Enter-ом не псується (огляд картки 07.12).
+ * ⛔ Closing on scroll is checked on bare Mantine `Select`/`Menu`/`Popover`: this is provided by the THEME (mutation locally:
+ * remove `...menuDefaults` from `theme.ts` and the first two cases go red). Enter/Esc only with the screen's consent
+ * (`useSearchSelect`): the theme does not have them, and a list filtered by the server is not spoiled by Enter (card review 07.12).
  */
 afterEach(cleanup);
 
@@ -21,7 +21,7 @@ const Roles = [
   { value: 'DataEntry', label: 'Data entry' },
 ];
 
-/** Select ролей екрана, що погодився на `useSearchSelect` (як `GroupAssignmentsPanel`). */
+/** Role Select of a screen that opted into `useSearchSelect` (like `GroupAssignmentsPanel`). */
 function RoleSelect({ onChange, onBlur }: { onChange?: (value: string | null) => void; onBlur?: () => void }): JSX.Element {
   const [value, setValue] = useState<string | null>(null);
   const search = useSearchSelect(Roles, value);
@@ -41,11 +41,11 @@ function RoleSelect({ onChange, onBlur }: { onChange?: (value: string | null) =>
   );
 }
 
-/** Список, який фільтрує сервер із затримкою (комірка-довідник, `ColumnDefPicker`) — без `useSearchSelect`. */
+/** A list filtered by the server with a delay (reference cell, `ColumnDefPicker`) without `useSearchSelect`. */
 function ServerFiltered({ onChange }: { onChange: (value: string | null) => void }): JSX.Element {
   const [value, setValue] = useState<string | null>('B');
   const [search, setSearch] = useState('Beta');
-  // Відповідь сервера на набране ще не прийшла: у списку — попередній, неувідфільтрований перелік.
+  // The server response to what was typed has not arrived yet: the list shows the previous, unfiltered list.
   const data = [
     { value: 'A', label: 'Alpha' },
     { value: 'B', label: 'Beta' },
@@ -166,9 +166,9 @@ describe('Списки й меню', () => {
     expect(onBlur).not.toHaveBeenCalled();
   });
 
-  // ⚠ Зняття чинного значення Enter-ом (активна опція = обрана, `allowDeselect`) — штатна поведінка Mantine і на main;
-  // тема її не змінює. Тут — що тема не додає «перший рядок застарілого переліку» (мутація: `selectFirstOptionOnChange`
-  // у темі — обирає «Alpha», червоне).
+  // ⚠ Clearing the current value with Enter (active option = selected, `allowDeselect`) is standard Mantine behaviour, also on main;
+  // the theme does not change it. Here: that the theme does not add "first row of a stale list" (mutation: `selectFirstOptionOnChange`
+  // in the theme selects "Alpha", red).
   it('огляд 07.12: список, що фільтрує сервер, з обраним значенням — Enter не бере застарілий перший рядок', async () => {
     const onChange = vi.fn();
     show(<ServerFiltered onChange={onChange} />);
@@ -176,7 +176,7 @@ describe('Списки й меню', () => {
 
     const field = screen.getByRole('textbox', { name: 'Lookup' });
     await user.click(field);
-    // Частина чинного підпису + Enter до відповіді сервера (перший рядок старого переліку — «Alpha»).
+    // Part of the current label + Enter before the server response (the first row of the old list is "Alpha").
     await user.clear(field);
     await user.type(field, 'Be');
     await user.keyboard('{Enter}');

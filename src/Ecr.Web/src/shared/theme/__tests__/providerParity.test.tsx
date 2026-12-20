@@ -5,26 +5,26 @@ import { mantineProviderProps } from '../provider';
 import { Shell } from '@/test/__tests__/a11yFixtures';
 
 /**
- * Гейт `a11y` має перевіряти ТОЙ САМИЙ застосунок, який їде користувачеві.
+ * The `a11y` gate must check THE SAME application that ships to the user.
  *
- * ⛔ Що сталося без цього. `UI-01` додав `cssVariablesResolver` — і додав його
- * лише в `App.tsx`. Приладдя набору a11y будувало власний
- * `<MantineProvider theme={theme}>`, тож **два з семи гейтів** проганяли
- * застосунок на дефолтних змінних Mantine: жодного `--ecr-*`, інші тло, текст
- * і межа поля. Гейти лишалися зеленими, бо перевіряли те, чого на екрані
- * немає.
+ * ⛔ What happened without this. `UI-01` added `cssVariablesResolver`, and added it
+ * only in `App.tsx`. The a11y suite's harness built its own
+ * `<MantineProvider theme={theme}>`, so **two of the seven gates** ran the
+ * application on Mantine's default variables: no `--ecr-*`, different background, text
+ * and field border. The gates stayed green because they checked what is not on
+ * the screen.
  *
- * ⚠ Сам по собі спільний об'єкт (`mantineProviderProps`) уже робить
- * розбіжність неможливою за побудовою. Цей тест стереже інше: що об'єкт
- * справді ДІЄ — що резолвер доходить до DOM, а не просто лежить у пропах.
- * Різниця та сама, що між «правило є в конфігу» і «правило спрацьовує».
+ * ⚠ The shared object (`mantineProviderProps`) on its own already makes the
+ * divergence impossible by construction. This test guards something else: that the object
+ * really TAKES EFFECT, that the resolver reaches the DOM and does not merely sit in the props.
+ * The difference is the same as between "the rule is in the config" and "the rule fires".
  */
 
 afterEach(() => {
   cleanup();
 });
 
-/** Усі змінні, які Mantine вписала в документ поточного рендера. */
+/** All variables Mantine wrote into the document of the current render. */
 function injectedCss(): string {
   return [...document.querySelectorAll('style')].map((s) => s.textContent ?? '').join('\n');
 }
@@ -34,8 +34,8 @@ describe('приладдя a11y і застосунок підіймають о�
     expect(mantineProviderProps.theme).toBeDefined();
 
     /*
-     * ⛔ Не `toBeDefined()` на всьому об'єкті: саме резолвер і був тим пропом,
-     * який дійшов лише в одне з двох місць.
+     * ⛔ Not `toBeDefined()` on the whole object: the resolver was exactly the prop
+     * that reached only one of the two places.
      */
     expect(mantineProviderProps.cssVariablesResolver).toBeTypeOf('function');
   });
@@ -50,9 +50,9 @@ describe('приладдя a11y і застосунок підіймають о�
     const css = injectedCss();
 
     /*
-     * ⚠ Перевіряються КОНКРЕТНІ змінні, а не факт «щось вписалося»: Mantine
-     * вписує свої змінні завжди, і `css.length > 0` лишився б зеленим і без
-     * резолвера — тобто доводив би рівно нічого.
+     * ⚠ SPECIFIC variables are checked, not the fact that "something was written": Mantine
+     * always writes its own variables, and `css.length > 0` would stay green even without the
+     * resolver, i.e. it would prove exactly nothing.
      */
     expect(css).toContain('--ecr-surface');
     expect(css).toContain('--ecr-ground');
@@ -67,16 +67,16 @@ describe('приладдя a11y і застосунок підіймають о�
     );
 
     /*
-     * ⚠ Перша редакція цього тесту рендерила Shell двічі й вимагала, щоб
-     * вписаний CSS відрізнявся. Він НЕ відрізняється, і це не дефект: Mantine
-     * вписує змінні обох схем одним блоком (`:root` + селектор темної), а
-     * перемикає їх атрибутом на елементі. Тобто твердження перевіряло
-     * механізм, якого немає.
+     * ⚠ The first edition of this test rendered the Shell twice and required the
+     * written CSS to differ. It does NOT differ, and this is not a defect: Mantine
+     * writes the variables of both schemes in one block (`:root` + a dark selector), and
+     * switches them by an attribute on the element. So the assertion checked
+     * a mechanism that does not exist.
      *
-     * ⛔ Перевіряти треба інше й важливіше: що резолвер віддав ДВА різні
-     * значення. Якби він віддавав однакові, набір a11y ганяв би обидві схеми
-     * на одному кольорі й однаково зеленів — а перевірка темної схеми
-     * (`W4.3`) і є половина того, заради чого гейт розділено надвоє.
+     * ⛔ What must be checked is something else and more important: that the resolver returned TWO different
+     * values. If it returned identical ones, the a11y suite would run both schemes
+     * on the same colour and equally go green, while checking the dark scheme
+     * (`W4.3`) is half of what the gate was split in two for.
      */
     const values = [...injectedCss().matchAll(/--ecr-surface:\s*([^;]+);/g)].map((m) =>
       m[1]?.trim(),
@@ -88,10 +88,10 @@ describe('приладдя a11y і застосунок підіймають о�
 
   it('провайдер БЕЗ спільного об_єкта не дає --ecr-* — тобто тест ловить саме це', () => {
     /*
-     * ⚠ Самоперевірка: відтворює ту редакцію приладдя, що була до правки.
-     * Якби `--ecr-*` вписувала не резолвер, а щось інше (глобальний CSS,
-     * `tokens.css`), твердження вище проходили б і без нього — і ця вимога
-     * впала б, показавши, що доказ порожній.
+     * ⚠ Self-check: reproduces the edition of the harness that existed before the fix.
+     * If `--ecr-*` were written not by the resolver but by something else (global CSS,
+     * `tokens.css`), the assertions above would pass even without it, and this requirement
+     * would fail, showing that the proof is empty.
      */
     render(
       <MantineProvider theme={mantineProviderProps.theme} forceColorScheme="light">

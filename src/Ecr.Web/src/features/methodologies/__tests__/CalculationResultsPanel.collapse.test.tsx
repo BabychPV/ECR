@@ -7,10 +7,10 @@ import { calculationResultsKey } from '@/features/methodologies/calculationResul
 import { testTheme } from '@/test/render';
 
 /**
- * Блок «Calculation results» (ui-sheet-bottom): ЗАВЖДИ згорнуто за замовчуванням, запит чисел — ЛІНИВИЙ (лише
- * після розгортання; на Land до 174 тис. результатів на документ), явний вибір людини пам'ятається.
+ * The "Calculation results" block (ui-sheet-bottom): ALWAYS collapsed by default, the numbers request is LAZY (only
+ * after expanding; on Land up to 174 thousand results per document), the person's explicit choice is remembered.
  *
- * ⚠ У тестах каталог рядків порожній: текст UiString видно як ключ `⟦…⟧`.
+ * ⚠ In the tests the string catalog is empty: the UiString text is seen as the key `⟦…⟧`.
  */
 function json(body: unknown): Response {
   return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
@@ -32,7 +32,7 @@ function row(code: string): Record<string, unknown> {
   };
 }
 
-/** Скільки запитів чисел пішло (лічильник викликів fetch до `…/calculation-results`). */
+/** How many numbers requests went (a counter of fetch calls to `…/calculation-results`). */
 let resultCalls = 0;
 
 function mockServer(results: unknown[]): void {
@@ -77,7 +77,7 @@ describe('CalculationResultsPanel: згортання і ліниве заван
     show();
 
     const toggle = await screen.findByTestId('calc-results-toggle');
-    // Дати черзі запитів час, якби запит усе ж стартував.
+    // Give the request queue time, in case the request did start after all.
     await new Promise((resolve) => setTimeout(resolve, 150));
 
     expect(toggle.getAttribute('aria-expanded')).toBe('false');

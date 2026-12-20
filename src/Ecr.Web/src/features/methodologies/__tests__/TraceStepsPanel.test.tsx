@@ -6,11 +6,11 @@ import { MethodologyTraceStepsPanel } from '@/features/methodologies/TraceStepsP
 import { testTheme } from '@/test/render';
 
 /**
- * `D-565` (PERF-03): прапор «трасувати проміжні кроки» — вимкнено за замовчуванням, і екран це КАЖЕ (стан видно навіть у
- * згорнутій секції, а вимкнений стан пояснює, що кроків для чисел цього часу немає й хто може ввімкнути); перемикач шле
- * `PUT …/trace-steps`; без права — лише показ.
+ * `D-565` (PERF-03): the flag "trace intermediate steps" is off by default, and the screen SAYS so (the state is visible even in a
+ * collapsed section, and the off state explains that there are no steps for numbers of this time and who can switch it on); the toggle sends
+ * `PUT …/trace-steps`; without the permission, display only.
  *
- * ⛔ Мутації: прибрати `offNote` — червоний перший тест; не блокувати перемикач без права — червоний другий.
+ * ⛔ Mutations: remove `offNote` and the first test goes red; do not block the toggle without the permission and the second goes red.
  */
 
 const puts: unknown[] = [];

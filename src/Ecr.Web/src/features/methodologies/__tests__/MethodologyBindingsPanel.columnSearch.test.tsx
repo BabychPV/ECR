@@ -6,16 +6,16 @@ import { loadCatalog } from '@/shared/i18n';
 import { testTheme } from '@/test/render';
 
 /**
- * Директива "пошук колонки за назвою замість голого ColumnDefId", панель
- * `MethodologyBindingsPanel`: те саме, що для `MethodologyRequiredInputsPanel`
- * (`MethodologyRequiredInputsPanel.columnSearch.test.tsx`) — `NumberInput` із
- * голим `ColumnDefId` замінено на `Select searchable`, наповнений `GET
+ * The directive "search a column by name instead of a bare ColumnDefId", panel
+ * `MethodologyBindingsPanel`: the same as for `MethodologyRequiredInputsPanel`
+ * (`MethodologyRequiredInputsPanel.columnSearch.test.tsx`) — the `NumberInput` with
+ * a bare `ColumnDefId` is replaced by a `Select searchable` filled by `GET
  * /api/v1/column-defs/search`.
  *
- * ✎ Тут стояв «той самий обхід зависання `Select` під jsdom» — заглушка
- * легким `<select>`. Причина зависання знайдена й усунена (рекурсія
- * jsdom ↔ nwsapi на станових псевдокласах — коментар у `src/test/setup.ts`),
- * тож тест працює зі справжнім `Select searchable`.
+ * ✎ Here "the same workaround for the `Select` hanging under jsdom" used to stand — a stub with
+ * a light `<select>`. The cause of the hang was found and eliminated (recursion
+ * jsdom ↔ nwsapi on state pseudo-classes — comment in `src/test/setup.ts`),
+ * so the test works with the real `Select searchable`.
  */
 
 const Strings: Record<string, string> = {
@@ -124,7 +124,7 @@ describe('MethodologyBindingsPanel: вибір колонки за назвою 
 
     fireEvent.click(await screen.findByRole('button', { name: 'Add binding' }));
 
-    // Колонка обирається за назвою — це і є предмет директиви.
+    // The column is chosen by name — that is the subject of the directive.
     fireEvent.click(await screen.findByLabelText('Column'));
     fireEvent.click(
       await screen.findByRole('option', { name: 'Volume extracted (VOL) · SHEET/TBL' }),

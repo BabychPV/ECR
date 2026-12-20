@@ -9,12 +9,12 @@ import { MethodologyImportDialog } from '../MethodologyImportDialog';
 import { PackageJson, appliedReport, planReport } from './methodologyPackageFixtures';
 
 /**
- * Діалог імпорту пакета методологій: файл відсіюється до запиту; перевірка нічого не пише; нічого не відмічено наперед;
- * заблоковану й уже наявну методологію позначити не можна; запис — лише після окремого підтвердження і з `planHash`
- * останньої перевірки; `409` → свіжий звіт і повторне підтвердження.
+ * The methodology package import dialog: the file is filtered out before the request; the check writes nothing; nothing is pre-selected;
+ * a blocked and an already existing methodology cannot be marked; the write happens only after a separate confirmation and with the `planHash`
+ * of the last check; `409` → a fresh report and repeated confirmation.
  *
- * ⛔ Сервер — `fetch`-стаб: іде той самий шлях `apiFetch`, що й у продукті.
- * ⛔ Мутації: відмітити все наперед у `adopt` — червоний другий тест; прибрати крок `confirm` — червоний третій.
+ * ⛔ The server is a `fetch` stub: the same `apiFetch` path as in the product is used.
+ * ⛔ Mutations: pre-selecting everything in `adopt` — the second test is red; removing the `confirm` step — the third is red.
  */
 vi.mock('@/shared/ui/notify', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/ui/notify')>()),
@@ -118,15 +118,15 @@ describe('MethodologyImportDialog', () => {
     expect(rowBox('SAME').disabled).toBe(true);
     expect(rowBox('BROKEN').disabled).toBe(true);
 
-    // Причина блокування й перенумерація версії показані в рядку.
+    // The blocking reason and the version renumbering are shown in the row.
     expect(document.querySelector('[data-mpkg-import-row="BROKEN"] [data-mpkg-blocker="scriptHashMismatch"]')).not.toBeNull();
     expect(document.querySelector('[data-mpkg-import-row="BOILER"] [data-mpkg-warning="versionRenumbered"]')).not.toBeNull();
     expect(document.querySelector('[data-mpkg-safe]')).not.toBeNull();
 
-    // Без вибору далі не пройти.
+    // Without a selection you cannot proceed.
     expect(one<HTMLButtonElement>('[data-mpkg-import-next]').disabled).toBe(true);
 
-    // «Вибрати все» бере лише те, що можна імпортувати.
+    // "Select all" takes only what can be imported.
     fireEvent.click(one('[data-mpkg-import-all]'));
     expect(rowBox('FLARE').checked).toBe(true);
     expect(rowBox('BOILER').checked).toBe(true);
@@ -144,14 +144,14 @@ describe('MethodologyImportDialog', () => {
     fireEvent.click(rowBox('FLARE'));
     fireEvent.click(one('[data-mpkg-import-next]'));
 
-    // Крок підтвердження: ще нічого не записано, «Назад» повертає вибір.
+    // The confirmation step: nothing has been written yet, "Back" returns to the selection.
     expect(one('[data-mpkg-confirm]')).not.toBeNull();
     expect(sent).toHaveLength(1);
     fireEvent.click(one('[data-mpkg-confirm-back]'));
     expect(rowBox('FLARE').checked).toBe(true);
     fireEvent.click(one('[data-mpkg-import-next]'));
 
-    // Подвійний клац пише один раз.
+    // A double click writes once.
     fireEvent.click(one('[data-mpkg-confirm-run]'));
     fireEvent.click(one('[data-mpkg-confirm-run]'));
 
@@ -172,7 +172,7 @@ describe('MethodologyImportDialog', () => {
       applies += 1;
       if (applies > 1) return json(appliedReport(entry.body.select ?? []));
 
-      // FLARE тим часом з'явилася в базі з тим самим вмістом — тепер «без змін».
+      // FLARE meanwhile appeared in the database with the same content — now "no changes".
       const fresh = planReport('hash-2');
 
       return json(

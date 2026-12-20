@@ -5,21 +5,21 @@ import { cssVariablesResolver } from '../cssVariables';
 import { surfaces, theme } from '../theme';
 
 /**
- * Текст `c="statusError|statusWarning|statusSuccess"` і `c="dimmed"` читається на кожній поверхні в обох
- * схемах (`ФВ-14.17`, WCAG 1.4.3).
+ * Text `c="statusError|statusWarning|statusSuccess"` and `c="dimmed"` is readable on every surface in both
+ * schemes (`ФВ-14.17`, WCAG 1.4.3).
  *
- * ⚠ Сліпа пляма, яку закриває файл: `contrast.test.ts` міряє статусні кольори у варіантах КОМПОНЕНТІВ
- * (`filled`, `outline`, `light`, `subtle`), а голий текст `<Text c="statusWarning">` Mantine фарбує
- * ІНШОЮ змінною — `--mantine-color-<колір>-text` (світла схема — `filled`, темна — відтінок `[4]`).
- * Нові панелі пишуть ним причини («немає гранту» у розрізі доступу), а `c="dimmed"` — підказки
- * під кожною формою SMTP, шаблонів і розкладів. axe контраст у jsdom не рахує (`test/a11y.ts`), тож
- * без цього файлу таку пару не міряло ніщо.
+ * ⚠ The blind spot this file closes: `contrast.test.ts` measures status colours in COMPONENT variants
+ * (`filled`, `outline`, `light`, `subtle`), while bare text `<Text c="statusWarning">` is painted by Mantine with
+ * ANOTHER variable — `--mantine-color-<colour>-text` (light scheme — `filled`, dark — shade `[4]`).
+ * New panels use it to write reasons ("no grant" in the access breakdown), and `c="dimmed"` — hints
+ * under every SMTP, template and schedule form. axe does not compute contrast in jsdom (`test/a11y.ts`), so
+ * without this file nothing measured such a pair.
  *
- * ⚠ Змінні — з того, що побачить браузер: дефолтний резолвер Mantine, поверх нього наш (порядок
- * `getMergedVariables`), з розгорнутими `var(...)`.
+ * ⚠ The variables are what the browser will see: the default Mantine resolver, with ours on top (the order of
+ * `getMergedVariables`), with `var(...)` expanded.
  *
- * ⛔ Мутаційний доказ (локально, 2026-10-02): `statusWarning[4]` → `#8a3008` (темний відтінок) — червоний
- * випадок «statusWarning», темна схема.
+ * ⛔ Mutation proof (local, 2026-10-02): `statusWarning[4]` → `#8a3008` (a dark shade) — the
+ * "statusWarning" dark scheme case goes red.
  */
 type Scheme = 'light' | 'dark';
 

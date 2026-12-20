@@ -1,22 +1,22 @@
 /**
- * Пам'ять «секцію згорнуто/розгорнуто» на сторінці версії методології.
+ * Memory of "section collapsed/expanded" on the methodology version page.
  *
- * ⚠ Ключ — НА КОРИСТУВАЧА (`…sections.u<userId>`), а не один на браузер: на
- * спільній робочій станції методолог і рецензент бачать сторінку по-різному, і
- * вибір одного не має згортати секції іншому. Без відомого користувача —
- * спільний ключ, як `ecr.calcResults.collapsed`.
+ * ⚠ The key is PER USER (`…sections.u<userId>`), not one per browser: on a
+ * shared workstation the methodologist and the reviewer see the page differently, and
+ * one person's choice must not collapse sections for the other. Without a known user —
+ * a shared key, like `ecr.calcResults.collapsed`.
  *
- * ⚠ Сховище недоступне (приватне вікно, заблоковані дані сайту) — вибір просто
- * не запам'ятовується; сторінка працює за замовчуванням, а не падає.
+ * ⚠ Storage unavailable (private window, blocked site data) — the choice simply
+ * is not remembered; the page works with defaults and does not crash.
  */
 const Prefix = 'ecr.methodology.sections';
 
-/** Ключ сховища для користувача. */
+/** Storage key for a user. */
 export function sectionsStorageKey(userId: number | null | undefined): string {
   return userId === null || userId === undefined ? Prefix : `${Prefix}.u${String(userId)}`;
 }
 
-/** Запам'ятований вибір: `sectionId → expanded`. Зіпсований запис — порожній вибір. */
+/** Remembered choice: `sectionId → expanded`. A corrupted record — an empty choice. */
 export function readSectionChoices(userId: number | null | undefined): Record<string, boolean> {
   try {
     const raw = window.localStorage.getItem(sectionsStorageKey(userId));
@@ -36,7 +36,7 @@ export function readSectionChoices(userId: number | null | undefined): Record<st
   }
 }
 
-/** Записує вибір однієї секції, не чіпаючи решти. */
+/** Writes the choice of one section without touching the rest. */
 export function writeSectionChoice(
   userId: number | null | undefined,
   sectionId: string,
@@ -46,6 +46,6 @@ export function writeSectionChoice(
     const next = { ...readSectionChoices(userId), [sectionId]: expanded };
     window.localStorage.setItem(sectionsStorageKey(userId), JSON.stringify(next));
   } catch {
-    // Сховище недоступне — вибір просто не запам'ятається.
+    // Storage unavailable — the choice simply will not be remembered.
   }
 }
