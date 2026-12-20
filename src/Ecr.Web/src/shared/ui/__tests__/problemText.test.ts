@@ -3,19 +3,19 @@ import { EcrApiError } from '@/api/client';
 import { problemText } from '@/shared/ui/problemText';
 
 /**
- * Рішення людини (2026-09-20): «українську прибрати — має бути залежно від
- * обраної мови».
+ * Human decision (2026-09-20): «remove Ukrainian — it must depend on the
+ * chosen language».
  *
- * ⛔ Що тут доводиться і чому саме так. Мов у продукті три (`D-95`: en, ru,
- * kz), української серед них немає — а серверні речення писалися нею. Спокуса
- * — розпізнавати мову тексту. Це неможливо зробити чесно: російський
- * каталожний текст теж кирилицею, казахський — тим паче, і перевірка «є
- * кирилиця → сховати» ховала б рівно те, що треба показати.
+ * ⛔ What is proven here and why this way. The product has three languages (`D-95`: en, ru,
+ * kz), Ukrainian is not among them — yet server sentences were written in it. The temptation
+ * is to detect the language of the text. This cannot be done honestly: Russian
+ * catalog text is also Cyrillic, Kazakh even more so, and a check «there is
+ * Cyrillic → hide» would hide exactly what must be shown.
  *
- * ⚠ Тому правило спирається на ОЗНАКУ ВІДПОВІДІ, а не на текст: `messageKey`
- * означає, що сервер зібрав `detail` із каталогу мовою користувача. Тест
- * нижче перевіряє саме це розрізнення — на тому самому тексті, лише з
- * ознакою і без неї.
+ * ⚠ So the rule relies on a RESPONSE MARKER, not on the text: `messageKey`
+ * means the server built `detail` from the catalog in the user's language. The test
+ * below checks exactly this distinction — on the same text, only with
+ * the marker and without it.
  */
 
 function problem(extra: Partial<ConstructorParameters<typeof EcrApiError>[0]>): EcrApiError {
@@ -39,9 +39,9 @@ describe('problemText: що можна показати людині', () => {
 
   it('немає messageKey — та сама подробиця НЕ показується', () => {
     /*
-     * ⛔ Головне твердження. Текст той самий, що й вище — різниця лише в
-     * ознаці. Якби правило спиралося на мову, обидва випадки поводилися б
-     * однаково, і тест був би порожній.
+     * ⛔ The main assertion. The text is the same as above — the difference is only in the
+     * marker. If the rule relied on language, both cases would behave
+     * identically, and the test would be empty.
      */
     const shown = problemText(problem({}));
 
@@ -57,12 +57,12 @@ describe('problemText: що можна показати людині', () => {
 
   it('відмову склав сам КЛІЄНТ (status 0) — подробиця показується без messageKey', () => {
     /*
-     * ⛔ Не виняток «аби проходило». `RenderErrorScreen` складає свої відмови
-     * англійським ЛІТЕРАЛОМ навмисно: саме тоді, коли екран не намалювався,
-     * каталог може бути недоступний, і звернення до нього дало б `⟦…⟧`
-     * замість пояснення. `status === 0` — єдина властивість, якою клієнтська
-     * відмова відрізняється від серверної: у неї немає коду відповіді, бо
-     * немає й самої відповіді.
+     * ⛔ Not an «as long as it passes» exception. `RenderErrorScreen` composes its failures
+     * from an English LITERAL deliberately: exactly when the screen failed to render,
+     * the catalog may be unavailable, and going to it would give `⟦…⟧`
+     * instead of an explanation. `status === 0` is the only property by which a client-side
+     * failure differs from a server one: it has no response code, because
+     * there is no response itself.
      */
     const shown = problemText(
       problem({ status: 0, detail: 'The application hit an internal error.' }),
@@ -74,10 +74,10 @@ describe('problemText: що можна показати людині', () => {
 
   it('заголовок, що прийшов КЛЮЧЕМ, перетворюється на текст', () => {
     /*
-     * ⚠ Один такий випадок є: `401` без тіла народжується на клієнті, а
-     * `shared/i18n` імпортує `apiFetchIfChanged` із того ж файлу — виклик
-     * `t()` там замкнув би цикл модулів. Тому клієнт кладе ключ, а розв'язує
-     * його шар показу.
+     * ⚠ There is one such case: a `401` without a body is born on the client, and
+     * `shared/i18n` imports `apiFetchIfChanged` from the same file — a call to
+     * `t()` there would close a module cycle. So the client puts the key, and the
+     * presentation layer resolves it.
      */
     const shown = problemText(problem({ title: 'err.ECR-AUTH-0401.signInRequired' }));
 
@@ -86,16 +86,16 @@ describe('problemText: що можна показати людині', () => {
   });
 
   it('людський заголовок ключем не вважається', () => {
-    // ⛔ Інакше будь-яка назва проблеми перетворилася б на позначений ключ
-    // `⟦…⟧` на екрані.
+    // ⛔ Otherwise any problem title would turn into a marked key
+    // `⟦…⟧` on screen.
     expect(problemText(problem({ title: 'Conflict' })).title).toBe('Conflict');
   });
 
   it('не наша відмова — жодного тексту на екран', () => {
     /*
-     * ⚠ Сюди потрапляє `TypeError`, помилка мережі, текст із чужої
-     * бібліотеки. Жодне з цього не перекладене й не призначене людині, тому
-     * на екран іде каталожна назва, а саме повідомлення — у діагностику.
+     * ⚠ `TypeError`, network errors, text from a foreign
+     * library land here. None of this is translated or meant for the user, so
+     * the catalog title goes on screen, and the message itself goes to diagnostics.
      */
     const shown = problemText(new Error('Failed to fetch'));
 

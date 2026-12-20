@@ -9,32 +9,32 @@ function show(node: ReactNode): void {
   render(<MantineProvider>{node}</MantineProvider>);
 }
 
-/** Відмова сервера у формі, у якій її бачить клієнт. */
+/** A server refusal in the form in which the client sees it. */
 function refusal(): EcrApiError {
   return new EcrApiError({
     title: 'Період закрито',
     detail: 'Період закрито: зміни потребують окремого погодження.',
     status: 409,
-    // ⚠ Плейсхолдер навмисно НЕ з каталогу: тест перевіряє, що компонент
-    // ПОКАЗУЄ код, а не що код правильний. Тут стояв `ECR-PER-0409` —
-    // вигаданий, родини `PER` не існує; сторож `ClientErrorCodeTests` таких
-    // більше не пропускає. `HTTP-409` — форма, яку `client.ts` породжує сам.
+    // ⚠ The placeholder is deliberately NOT from the catalog: the test checks that the component
+    // SHOWS the code, not that the code is correct. `ECR-PER-0409` stood here —
+    // made up, the `PER` family does not exist; the `ClientErrorCodeTests` guard no longer
+    // lets such through. `HTTP-409` is the form `client.ts` generates itself.
     errorCode: 'HTTP-409',
     correlationId: 'cid-test-1',
   });
 }
 
 /**
- * Відмова в праві у формі, у якій її бачить клієнт (`ECR-AUTH-0403`).
+ * A permission refusal in the form in which the client sees it (`ECR-AUTH-0403`).
  *
- * ✎ 2026-09-20. Додано `messageKey`, і це не косметика фікстури. Відколи діє
- * рішення людини «українську прибрати — має бути залежно від обраної мови»,
- * подробиця показується ЛИШЕ з цією ознакою: сервер ставить її тоді, коли
- * `detail` зібрано з каталогу мовою користувача. Без неї цей тест перевіряв
- * би екран, на якому подробиці навмисно немає — і не помітив би різниці.
+ * ✎ 2026-09-20. `messageKey` added, and this is not fixture cosmetics. Since the
+ * human decision «remove Ukrainian — it must depend on the selected language» took effect,
+ * the detail is shown ONLY with this flag: the server sets it when
+ * `detail` is assembled from the catalog in the user's language. Without it this test would check
+ * a screen on which the detail is deliberately absent — and would not notice the difference.
  *
- * ⚠ «Немає доступу до документа» — серед головних шляхів, які сервер уже
- * позначає, тож фікстура описує реальність, а не бажане.
+ * ⚠ «No access to the document» is among the main paths the server already
+ * marks, so the fixture describes reality, not the desired state.
  */
 function forbidden(): EcrApiError {
   return new EcrApiError({
@@ -86,21 +86,21 @@ describe('Чотири стани подання', () => {
 
     const alert = screen.getByRole('alert');
 
-    // Текст сервера, а не власне «щось пішло не так».
+    // Server text, not its own «something went wrong».
     expect(alert.textContent).toContain('Період закрито');
 
-    // Стабільний код і кореляція — те, з чим ідуть у підтримку.
+    // The stable code and correlation are what is taken to support.
     expect(alert.textContent).toContain('HTTP-409');
     expect(alert.textContent).toContain('cid-test-1');
 
-    // ⛔ Головне твердження розділу: порожній стан не показано.
+    // ⛔ The section's main assertion: the empty state is not shown.
     expect(screen.queryByText('У цьому проєкті ще немає документів')).toBeNull();
   });
 
   it('помилка перекриває застарілі дані, а не ховається за ними', () => {
-    // ⚠ `react-query` лишає попередні дані, коли повторний запит упав. Для
-    // системи введення це найгірший з можливих станів: оператор правив би
-    // числа, не знаючи, що бачить учорашній зріз.
+    // ⚠ `react-query` keeps the previous data when the repeated request failed. For
+    // an input system this is the worst possible state: the operator would edit
+    // numbers without knowing they see yesterday's slice.
     show(boundary({ isPending: false, error: refusal(), data: { items: ['Аркуш 1'] } }));
 
     expect(screen.getByRole('alert')).toBeDefined();
@@ -130,8 +130,8 @@ describe('Чотири стани подання', () => {
       </MantineProvider>,
     );
 
-    // ⚠ Кнопку створення показує ВИКЛИКАЧ і лише за наявності права: обгортка
-    // не має власного уявлення про доступ і не може його вигадати.
+    // ⚠ The create button is shown by the CALLER and only when the permission exists: the wrapper
+    // has no notion of access of its own and cannot invent one.
     expect(screen.queryByRole('button')).toBeNull();
   });
 
@@ -152,9 +152,9 @@ describe('Чотири стани подання', () => {
 });
 
 /**
- * П'ятий стан (директива B3, `PR nav-arch #6`, `Q-282`): `no-permission` —
- * `403` розпізнається ОКРЕМО від решти помилок і НЕ виглядає ні як порожньо,
- * ні як звичайна відмова сервера (`ФВ-14.22`, розширено директивою).
+ * The fifth state (directive B3, `PR nav-arch #6`, `Q-282`): `no-permission` —
+ * `403` is recognised SEPARATELY from other errors and looks neither like empty,
+ * nor like an ordinary server refusal (`FV-14.22`, extended by the directive).
  */
 describe('П\'ятий стан: no-permission (директива B3)', () => {
   it('403 показує текст сервера і код, БЕЗ кнопки «повторити» — навіть коли onRetry передано', () => {
@@ -167,10 +167,10 @@ describe('П\'ятий стан: no-permission (директива B3)', () => {
     expect(alert.textContent).toContain('ECR-AUTH-0403');
     expect(alert.textContent).toContain('cid-test-403');
 
-    // ⛔ Мутаційний доказ: якби `no-permission` мовчки перевикористав
-    // `ErrorAlert` (той самий шлях, що й для 500/мережевого збою), кнопка
-    // «повторити» з'явилася б тут, бо `onRetry` ПЕРЕДАНО. Право не з'являється
-    // від повторного запиту — кнопки нема, попри наявний колбек.
+    // ⛔ Mutation proof: if `no-permission` silently reused
+    // `ErrorAlert` (the same path as for 500/network failure), the «retry»
+    // button would appear here, because `onRetry` WAS PASSED. A permission does not appear
+    // from a repeated request — there is no button, despite the callback being present.
     expect(screen.queryByRole('button')).toBeNull();
     expect(retry).not.toHaveBeenCalled();
   });
@@ -178,9 +178,9 @@ describe('П\'ятий стан: no-permission (директива B3)', () => {
   it('403 НЕ виглядає як порожній стан: заголовок порожнечі відсутній, заголовок відмови — присутній', () => {
     show(boundary({ isPending: false, error: forbidden(), data: undefined }));
 
-    // ⛔ Головне твердження розділу, той самий клас, що й `ФВ-14.22` для
-    // error/empty: якби `no-permission` мовчки трактувався як `isEmpty`,
-    // тут стояв би заголовок порожнього стану цього тесту.
+    // ⛔ The section's main assertion, the same class as `FV-14.22` for
+    // error/empty: if `no-permission` were silently treated as `isEmpty`,
+    // the empty-state heading of this test would stand here.
     expect(screen.queryByText('У цьому проєкті ще немає документів')).toBeNull();
     expect(screen.getByText('⟦err.ECR-AUTH-0403⟧')).toBeDefined();
   });
@@ -195,18 +195,18 @@ describe('П\'ятий стан: no-permission (директива B3)', () => {
 
     show(boundary({ isPending: false, error: raw, data: undefined }));
 
-    // ⛔ «HTTP 403» — не «зрозуміле повідомлення» (директива B3): підмінене
-    // тим самим ключем, що вже показує `AccessDeniedPage.tsx` (`Q-279`) для
-    // відмови МАРШРУТУ — той самий текст для того самого класу відмови.
+    // ⛔ «HTTP 403» is not an «understandable message» (directive B3): replaced
+    // by the same key that `AccessDeniedPage.tsx` (`Q-279`) already shows for
+    // a ROUTE refusal — the same text for the same class of refusal.
     expect(screen.queryByText('HTTP 403')).toBeNull();
     expect(screen.getByText('⟦err.ECR-AUTH-0403⟧')).toBeDefined();
   });
 
   it('403 не перекривається `isEmpty`: дані відсутні (undefined), як і для порожнього стану, але рендер інший', () => {
-    // ⚠ І `no-permission`, і `empty` (без даних) проходять через ту саму гілку
-    // `data === undefined` МОДЕЛІ, якби перевірка помилки не йшла першою —
-    // цей тест доводить, що порядок перевірок (`error` до `isEmpty`/`data`) не
-    // зламано: 403 ніколи не доходить до `EmptyState`.
+    // ⚠ Both `no-permission` and `empty` (no data) pass through the same branch
+    // `data === undefined` of the MODEL, if the error check did not go first —
+    // this test proves that the order of checks (`error` before `isEmpty`/`data`) is not
+    // broken: 403 never reaches `EmptyState`.
     show(boundary({ isPending: false, error: forbidden(), data: undefined }));
 
     expect(screen.getByRole('alert')).toBeDefined();

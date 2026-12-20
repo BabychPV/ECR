@@ -6,15 +6,15 @@ import { PeriodPicker } from '@/shared/ui/PeriodPicker';
 import { renderWithMantine } from '@/test/render';
 
 /**
- * A4-02 (приймальна №4): після Enter пікер поводиться ОДНАКОВО на всіх екранах — поле віддає фокус і
- * показує назву періоду. Раніше це траплялось лише на DocumentPage (вміст перемонтовувався), а на
- * списку документів, у зрізах і кампанії поле лишалось у фокусі з ключем `202610` до Tab.
+ * A4-02 (acceptance №4): after Enter the picker behaves the SAME on all screens - the field releases focus and
+ * shows the period name. Before this happened only on DocumentPage (the content was remounted), while on
+ * the document list, in slices and in the campaign the field stayed in focus with the key `202610` until Tab.
  *
- * ⛔ Мутаційний доказ (перевірено): прибрати `onKeyDown` у `PeriodPicker` — червоніють усі «Enter»-випадки
- * (поле в фокусі й показує ключ).
+ * ⛔ Mutation proof (verified): remove `onKeyDown` in `PeriodPicker` - all "Enter" cases go red
+ * (the field is in focus and shows the key).
  *
- * Споживачі моделюються способом, яким вони тримають значення: стан у батьківському (список документів,
- * кампанія, зрізи — `useUrlNumber`), `value ?? попереднє` (DocumentPage, діалоги), і періодичність проєкту.
+ * Consumers are modelled in the way they hold the value: state in the parent (document list,
+ * campaign, slices - `useUrlNumber`), `value ?? previous` (DocumentPage, dialogs), and the project periodicity.
  */
 
 afterEach(() => {
@@ -24,7 +24,7 @@ afterEach(() => {
 const periodInput = (): HTMLInputElement =>
   screen.getByRole<HTMLInputElement>('textbox', { name: '⟦documents.period⟧' });
 
-/** Керований споживач: значення в батьківському стані (як адреса в списках). */
+/** Controlled consumer: the value is in the parent state (like the URL in lists). */
 function Controlled({ keepOnClear = false, periodKind }: { keepOnClear?: boolean; periodKind?: string }): JSX.Element {
   const [period, setPeriod] = useState<number | null>(202609);
 
@@ -85,7 +85,7 @@ describe('PeriodPicker: Enter підтверджує — blur і назва', ()
     const input = periodInput();
 
     await user.click(input);
-    // UI-13: у фокусі поле лишає назву виділеною (перша цифра замінює її ключем) — ключ не показується.
+    // UI-13: in focus the field keeps the name selected (the first digit replaces it with the key) - the key is not shown.
     expect(input.value).toBe('September 2026');
     await user.keyboard('{Enter}');
 

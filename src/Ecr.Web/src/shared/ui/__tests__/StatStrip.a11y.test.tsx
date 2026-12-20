@@ -6,18 +6,18 @@ import { describe as describeViolations, findViolations } from '@/test/a11y';
 import { Shell, Themes } from '@/test/__tests__/a11yFixtures';
 
 /**
- * Доступність смуги показників і шаблону переліку в ОБОХ темах (`ФВ-14.16`,
+ * Accessibility of the stat strip and the list template in BOTH themes (`FV-14.16`,
  * `D-127`).
  *
- * ⛔ Окремий файл із суфіксом `.a11y.`, бо `axe` живе у своєму прогоні
- * (`vitest.a11y.config.ts`): базовий конфіг такі файли виключає, щоб `npm
- * test` не тягнув `axe` на кожен запуск. Тобто ця перевірка йде в гейтах
- * `a11y (dark)` і `a11y (light)`, а не в `client`.
+ * ⛔ A separate file with the `.a11y.` suffix, because `axe` lives in its own run
+ * (`vitest.a11y.config.ts`): the base config excludes such files so that `npm
+ * test` does not pull in `axe` on every run. So this check runs in the gates
+ * `a11y (dark)` and `a11y (light)`, not in `client`.
  *
- * ⚠ Перевіряється саме шаблон із СМУГОЮ всередині, а не смуга окремо: `L4`
- * дозволяє чотири кнопки-тумблери поспіль, і питання «чи має кожна з них
- * доступне ім'я і чи не вкладені вони одна в одну» має сенс лише в тій
- * розмітці, у якій вони стоять на екрані.
+ * ⚠ What is checked is the template with the STRIP inside, not the strip alone: `L4`
+ * allows four toggle buttons in a row, and the question «does each of them have an
+ * accessible name and are they not nested in one another» makes sense only in the
+ * markup in which they stand on screen.
  */
 
 const four: StatStripItems = [

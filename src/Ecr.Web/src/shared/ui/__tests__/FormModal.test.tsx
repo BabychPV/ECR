@@ -9,11 +9,11 @@ import { withTestDefaults } from '@/test/render';
 import { DialogFooter, FormModal } from '@/shared/ui/FormModal';
 
 /**
- * Оболонка діалогу (AC-1 картки `integ-fx-ui-dialogs-fields`; тестер 06.12, G1: B-01…B-06, B-18, C-05).
+ * Dialog shell (AC-1 of card `integ-fx-ui-dialogs-fields`; tester 06.12, G1: B-01…B-06, B-18, C-05).
  *
- * ⛔ Доказ, що поведінки НЕ БУЛО: перший опис — голий `Modal` тієї ж форми (поле + Cancel + Save), як у діалогах нової
- * версії, аркуша, рядка, користувача й каналу до правки. `Enter` у полі там не робить нічого, а `Esc` після введеного
- * мовчки закриває діалог.
+ * ⛔ Proof that the behaviour did NOT EXIST: the first description is a bare `Modal` of the same shape (field + Cancel + Save), as in the dialogs of the new
+ * version, sheet, row, user and channel before the fix. `Enter` in the field does nothing there, and `Esc` after typing
+ * silently closes the dialog.
  */
 
 function Bare({ onSave, onClose }: { readonly onSave: () => void; readonly onClose: () => void }): JSX.Element {
@@ -144,7 +144,7 @@ describe('FormModal — Esc і фон із незбереженим', () => {
 
     expect(onClose).not.toHaveBeenCalled();
     expect(await screen.findByText('Discard unsaved changes?')).toBeTruthy();
-    // Фокус — на безпечній дії: Enter тут не губить введене.
+    // Focus is on the safe action: Enter here does not lose what was typed.
     await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('dialog-keep-editing')));
 
     await user.click(screen.getByTestId('dialog-keep-editing'));

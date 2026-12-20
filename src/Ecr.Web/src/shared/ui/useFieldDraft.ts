@@ -1,50 +1,50 @@
 import { useCallback, useState } from 'react';
 
 /**
- * Значення поля вводу, яке належить САМОМУ полю, доки людина в ньому друкує.
+ * The value of an input field that belongs to the field ITSELF while the user is typing in it.
  *
- * ⛔ Правило (живий стенд, 2026-09-24, `drop-repro.mjs`): введене в поле —
- * джерело правди для поля, поки воно у фокусі. Адреса сторінки, відкладений
- * фільтр, автовибір — ПОХІДНІ від поля й ніколи не пишуть у нього, поки
- * людина друкує.
+ * ⛔ Rule (live stand, 2026-09-24, `drop-repro.mjs`): what is typed into a field is
+ * the source of truth for the field while it has focus. The page address, the deferred
+ * filter, auto-selection are DERIVED from the field and never write into it while
+ * the user is typing.
  *
- * Чому це не дрібниця. Поле, КЕРОВАНЕ значенням з адреси (`value={urlValue}`),
- * губить символи: react-router застосовує навігацію переходом (`startTransition`),
- * тобто адреса оновлюється ПІЗНІШЕ за подію вводу. React тим часом повертає
- * керованому полю старий `value` — і наступна клавіша лягає поверх старого
- * значення. Набір `R12345` у «Row key» при сповільненому в 4× процесорі давав
- * у полі `"R"` чи `"5"` (5 з 5 спроб); «Rule» — `"C3"`, `"S3"`. Автовибір
- * періоду, що дописав `202609` у щойно очищене поле, дав `202608202609`.
+ * Why this is not a minor point. A field CONTROLLED by a value from the address (`value={urlValue}`)
+ * loses characters: react-router applies navigation as a transition (`startTransition`),
+ * so the address updates LATER than the input event. Meanwhile React returns the old `value`
+ * to the controlled field — and the next keystroke lands on top of the old
+ * value. Typing `R12345` into "Row key" with the CPU slowed 4× produced
+ * `"R"` or `"5"` in the field (5 of 5 attempts); "Rule" — `"C3"`, `"S3"`. The period
+ * auto-selection that appended `202609` to a just-cleared field produced `202608202609`.
  *
- * Як працює:
- *  - `value` — локальний стан поля; `setValue` змінює лише його (запис у
- *    адресу/фільтр викликач робить сам, поруч);
- *  - зовнішнє значення (`external`) приймається в поле, лише коли воно
- *    СПРАВДІ змінилося і поле НЕ у фокусі — тобто змінилося ззовні:
- *    навігація, «Назад», кнопка скидання (клік переносить фокус на кнопку);
- *  - поки поле у фокусі, зовнішнє значення ігнорується повністю: відлуння
- *    власного набору з адреси запізнюється й несе СТАРШЕ значення.
+ * How it works:
+ *  - `value` — the field's local state; `setValue` changes only it (writing to the
+ *    address/filter is done by the caller itself, alongside);
+ *  - the external value (`external`) is accepted into the field only when it has
+ *    REALLY changed and the field is NOT focused — i.e. it changed from outside:
+ *    navigation, "Back", the reset button (the click moves focus to the button);
+ *  - while the field has focus, the external value is ignored entirely: the echo
+ *    of its own typing from the address arrives late and carries an OLDER value.
  *
- * ⚠ Blur НЕ підтягує зовнішнє значення: адреса в цю мить ще може нести
- * запізніле відлуння (людина набрала й одразу натиснула Tab), і підтягнути
- * його означало б стерти останні символи рівно тим дефектом, який тут
- * виправлено. Наступна справжня зміна ззовні однаково прийметься.
+ * ⚠ Blur does NOT pull in the external value: at that moment the address may still carry
+ * a late echo (the user typed and immediately pressed Tab), and pulling
+ * it in would erase the last characters — exactly the defect fixed
+ * here. The next real change from outside will be accepted anyway.
  *
- * ⚠ Без ефекту синхронізації: зовнішнє значення порівнюється під час рендеру
- * (патерн «adjusting state when a prop changes» з документації React), тож
- * поле не малює кадр зі старим значенням.
+ * ⚠ No sync effect: the external value is compared during render
+ * (the "adjusting state when a prop changes" pattern from the React docs), so
+ * the field does not paint a frame with the old value.
  */
 interface FieldDraft<T> {
-  /** Що показує поле. */
+  /** What the field shows. */
   readonly value: T;
 
-  /** Змінити значення поля (лише поля — не адреси). */
+  /** Change the field value (the field only — not the address). */
   readonly setValue: (value: T) => void;
 
-  /** Чи поле зараз у фокусі. */
+  /** Whether the field currently has focus. */
   readonly focused: boolean;
 
-  /** Обробники фокусу — розгорнути на поле вводу. */
+  /** Focus handlers — spread onto the input field. */
   readonly onFocus: () => void;
   readonly onBlur: () => void;
 }

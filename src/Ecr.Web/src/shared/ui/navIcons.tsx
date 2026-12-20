@@ -1,39 +1,39 @@
 import type { JSX, ReactNode } from 'react';
 
 /**
- * Іконки пунктів навбару (картка «іконки навігації», продовження
+ * Navbar item icons (card «navigation icons», continuation
  * `routes.ts`/`PR nav-arch #1`, `Q-276`).
  *
- * ⚠ `RouteHandle.icon` (`routes.ts`) — рядковий КЛЮЧ (не компонент): реєстр
- * маршрутів навмисно лишався незалежним від форми рендера іконки (`Q-276`:
- * «поле лишається типізованим, щоб PR, який додасть іконки, не чіпав форму
- * запису — лише саму бібліотеку рендера»). Ця картка додає саме бібліотеку
- * рендера — `navIcons` (ключ → компонент) і `NavIcon` (ключ → елемент) — не
- * чіпаючи форму `RouteHandle`.
+ * ⚠ `RouteHandle.icon` (`routes.ts`) is a string KEY (not a component): the route
+ * registry was deliberately kept independent of the icon render form (`Q-276`:
+ * «the field stays typed so that the PR that adds icons does not touch the form of
+ * the entry - only the render library itself»). This card adds exactly the render
+ * library - `navIcons` (key → component) and `NavIcon` (key → element) - without
+ * touching the `RouteHandle` form.
  *
- * ⛔ Без нової залежності (`@tabler/icons-react`, `lucide-react` тощо):
- * `package.json`/`package-lock.json` — орендар-виключні файли цієї картки,
- * і нова npm-залежність заради 16 маленьких іконок коштувала б непропорційно
- * дорого проти рукописного inline SVG. Кожна іконка нижче — 2–4 прості
- * `<path>`, той самий візуальний вагомість (лінійний стиль, одна товщина
- * штриха, заокруглені кінці/зʼєднання, viewBox 24×24), щоб набір читався як
- * ОДНА система, а не як зібрані з різних джерел значки.
+ * ⛔ No new dependency (`@tabler/icons-react`, `lucide-react`, etc.):
+ * `package.json`/`package-lock.json` are tenant-exclusive files of this card,
+ * and a new npm dependency for 16 small icons would cost disproportionately
+ * much compared to hand-written inline SVG. Each icon below is 2-4 simple
+ * `<path>`s, the same visual weight (line style, one stroke
+ * width, rounded caps/joins, viewBox 24×24), so that the set reads as
+ * ONE system, not as icons collected from different sources.
  *
- * ⚠ `stroke="currentColor"` (не власний колір) — іконка успадковує колір
- * тексту пункту навбару (`NavLink` сам керує кольором активного/неактивного
- * стану через Mantine-токени), тож паритет світлої/темної теми не вимагає
- * окремої роботи цієї картки: колір іконки завжди той самий, що й колір
- * лейбла поруч.
+ * ⚠ `stroke="currentColor"` (not its own color) - the icon inherits the color of
+ * the navbar item text (`NavLink` itself controls the active/inactive color
+ * via Mantine tokens), so light/dark theme parity requires
+ * no separate work from this card: the icon color is always the same as the color of
+ * the label next to it.
  *
- * ⛔ Кожна іконка — `aria-hidden="true"`: вона стоїть ПОРУЧ із текстовим
- * лейблом (`NavLink label`), який уже й є доступним ім'ям пункту. Без
- * `aria-hidden` читалка озвучувала б порожній/дублюючий вміст `<svg>` перед
- * кожним лейблом навбару.
+ * ⛔ Every icon is `aria-hidden="true"`: it stands NEXT TO a text
+ * label (`NavLink label`), which already is the item's accessible name. Without
+ * `aria-hidden` a screen reader would announce the empty/duplicating `<svg>` content before
+ * every navbar label.
  */
 
 const StrokeWidth = 1.75;
 
-/** Спільна обгортка розміру/атрибутів доступності для кожної іконки нижче. */
+/** A shared wrapper for size/accessibility attributes for each icon below. */
 function Icon({ children }: { children: ReactNode }): JSX.Element {
   return (
     <svg
@@ -53,7 +53,7 @@ function Icon({ children }: { children: ReactNode }): JSX.Element {
   );
 }
 
-/** Documents — аркуш із загнутим кутом і рядками тексту. */
+/** Documents - a sheet with a folded corner and text rows. */
 function DocumentsIcon(): JSX.Element {
   return (
     <Icon>
@@ -64,7 +64,7 @@ function DocumentsIcon(): JSX.Element {
   );
 }
 
-/** Templates — макет/сітка (аркуш, поділений на секції). */
+/** Templates - a layout/grid (a sheet divided into sections). */
 function TemplatesIcon(): JSX.Element {
   return (
     <Icon>
@@ -75,7 +75,7 @@ function TemplatesIcon(): JSX.Element {
   );
 }
 
-/** Registries — база даних (стос циліндрів). */
+/** Registries - a database (a stack of cylinders). */
 function RegistriesIcon(): JSX.Element {
   return (
     <Icon>
@@ -86,7 +86,7 @@ function RegistriesIcon(): JSX.Element {
   );
 }
 
-/** Permits — дозвільний документ із печаткою (аркуш і позначка «чинний»). */
+/** Permits - a permit document with a stamp (a sheet and a «valid» mark). */
 function PermitsIcon(): JSX.Element {
   return (
     <Icon>
@@ -100,7 +100,7 @@ function PermitsIcon(): JSX.Element {
   );
 }
 
-/** Methodologies — формула (сигма). */
+/** Methodologies - a formula (sigma). */
 function MethodologiesIcon(): JSX.Element {
   return (
     <Icon>
@@ -109,7 +109,7 @@ function MethodologiesIcon(): JSX.Element {
   );
 }
 
-/** Units — вимірювальна лінійка з поділками. */
+/** Units - a measuring ruler with divisions. */
 function UnitsIcon(): JSX.Element {
   return (
     <Icon>
@@ -119,7 +119,7 @@ function UnitsIcon(): JSX.Element {
   );
 }
 
-/** Gas composition — колба з рівнем рідини й бульбашкою (склад газу, D-NEW). */
+/** Gas composition - a flask with a liquid level and a bubble (gas composition, D-NEW). */
 function GasCompositionIcon(): JSX.Element {
   return (
     <Icon>
@@ -130,7 +130,7 @@ function GasCompositionIcon(): JSX.Element {
   );
 }
 
-/** Flaring — полум'я факела над стволом. */
+/** Flaring - a flare flame above a stack. */
 function FlaringIcon(): JSX.Element {
   return (
     <Icon>
@@ -140,7 +140,7 @@ function FlaringIcon(): JSX.Element {
   );
 }
 
-/** Security — щит із позначкою. */
+/** Security - a shield with a mark. */
 function SecurityIcon(): JSX.Element {
   return (
     <Icon>
@@ -150,7 +150,7 @@ function SecurityIcon(): JSX.Element {
   );
 }
 
-/** Periods — календар. */
+/** Periods - a calendar. */
 function PeriodsIcon(): JSX.Element {
   return (
     <Icon>
@@ -161,7 +161,7 @@ function PeriodsIcon(): JSX.Element {
   );
 }
 
-/** Sources — вилка живлення/підключення. */
+/** Sources - a power/connection plug. */
 function SourcesIcon(): JSX.Element {
   return (
     <Icon>
@@ -172,7 +172,7 @@ function SourcesIcon(): JSX.Element {
   );
 }
 
-/** Mapping preview — зіставлення (протилежні стрілки). */
+/** Mapping preview - mapping (opposite arrows). */
 function MappingIcon(): JSX.Element {
   return (
     <Icon>
@@ -182,7 +182,7 @@ function MappingIcon(): JSX.Element {
   );
 }
 
-/** ✎ fx-admin-polish-2 AC-4 (C-12): звітні набори - таблиця-в'юха (сітка з шапкою), не стрілки «зіставлення» як Mapping preview. */
+/** ✎ fx-admin-polish-2 AC-4 (C-12): report sets - a table view (a grid with a header), not the «mapping» arrows like Mapping preview. */
 function ReportDatasetsIcon(): JSX.Element {
   return (
     <Icon>
@@ -192,7 +192,7 @@ function ReportDatasetsIcon(): JSX.Element {
   );
 }
 
-/** Дані з PI — лінія ряду над віссю часу (`D-463`). */
+/** Data from PI - a series line above a time axis (`D-463`). */
 function PiDataIcon(): JSX.Element {
   return (
     <Icon>
@@ -202,7 +202,7 @@ function PiDataIcon(): JSX.Element {
   );
 }
 
-/** Pipeline — три вузли, з'єднані в ланцюг (кроки конвеєра даних). */
+/** Pipeline - three nodes connected in a chain (data pipeline steps). */
 function PipelineIcon(): JSX.Element {
   return (
     <Icon>
@@ -214,7 +214,7 @@ function PipelineIcon(): JSX.Element {
   );
 }
 
-/** Jobs — шестерня (фонові процеси). */
+/** Jobs - a gear (background processes). */
 function JobsIcon(): JSX.Element {
   return (
     <Icon>
@@ -224,7 +224,7 @@ function JobsIcon(): JSX.Element {
   );
 }
 
-/** Audit trail — годинник зі стрілкою повернення (історія). */
+/** Audit trail - a clock with a return arrow (history). */
 function AuditIcon(): JSX.Element {
   return (
     <Icon>
@@ -235,7 +235,7 @@ function AuditIcon(): JSX.Element {
   );
 }
 
-/** Consistency issues — трикутник попередження з окликом. */
+/** Consistency issues - a warning triangle with an exclamation mark. */
 function ConsistencyIcon(): JSX.Element {
   return (
     <Icon>
@@ -246,7 +246,7 @@ function ConsistencyIcon(): JSX.Element {
   );
 }
 
-/** Dependency graph — три вузли, з'єднані стрілками (джерело → споживачі). */
+/** Dependency graph - three nodes connected by arrows (source → consumers). */
 function DependencyGraphIcon(): JSX.Element {
   return (
     <Icon>
@@ -258,7 +258,7 @@ function DependencyGraphIcon(): JSX.Element {
   );
 }
 
-/** Interface texts — репліка з рядками тексту (каталог рядків). */
+/** Interface texts - a speech bubble with text rows (the string catalog). */
 function UiStringsIcon(): JSX.Element {
   return (
     <Icon>
@@ -268,7 +268,7 @@ function UiStringsIcon(): JSX.Element {
   );
 }
 
-/** Health — пульс (кардіограма). */
+/** Health - a pulse (cardiogram). */
 function HealthIcon(): JSX.Element {
   return (
     <Icon>
@@ -277,7 +277,7 @@ function HealthIcon(): JSX.Element {
   );
 }
 
-/** My groups — люди (двоє). */
+/** My groups - people (two). */
 function MyGroupsIcon(): JSX.Element {
   return (
     <Icon>
@@ -289,7 +289,7 @@ function MyGroupsIcon(): JSX.Element {
   );
 }
 
-/** Notifications — дзвінок. */
+/** Notifications — bell. */
 function NotificationsIcon(): JSX.Element {
   return (
     <Icon>
@@ -299,7 +299,7 @@ function NotificationsIcon(): JSX.Element {
   );
 }
 
-/** Campaign — прапорець на древку: у кампанії є фініш, і хтось до нього ще не дійшов. */
+/** Campaign — a flag on a pole: the campaign has a finish, and someone has not reached it yet. */
 function CampaignIcon(): JSX.Element {
   return (
     <Icon>
@@ -310,8 +310,8 @@ function CampaignIcon(): JSX.Element {
 }
 
 /**
- * Ключ → компонент. Ключі відповідають рядковим значенням `handle.icon` у
- * `routes.ts` — один нав-пункт, один ключ, одна іконка.
+ * Key → component. Keys match the string values of `handle.icon` in
+ * `routes.ts` — one nav item, one key, one icon.
  */
 const navIcons: Record<string, () => JSX.Element> = {
   documents: DocumentsIcon,
@@ -341,11 +341,11 @@ const navIcons: Record<string, () => JSX.Element> = {
 };
 
 /**
- * Рендерить іконку пункту навбару за ключем `handle.icon`.
+ * Renders a navbar item icon by the `handle.icon` key.
  *
- * ⚠ Немає ключа або ключ не знайдено в `navIcons` — повертає `null`, а не
- * кидає: відсутня/помилкова іконка не має ламати рендер навбару (лейбл і
- * так лишається доступним ім'ям пункту).
+ * ⚠ No key or key not found in `navIcons` — returns `null` rather than
+ * throwing: a missing/wrong icon must not break the navbar render (the label
+ * remains the item's accessible name anyway).
  */
 export function NavIcon({ name }: { name?: string | undefined }): JSX.Element | null {
   if (name === undefined) return null;

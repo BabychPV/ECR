@@ -17,14 +17,14 @@ import {
 } from '@/shared/ui/periodStates';
 
 /**
- * Приймальна RC8 №6, P2-1: дедлайн періоду розходився між екранами. Documents
- * («Open · closes in N days · дата», `PeriodPicker`) брала `graceEndsAt` —
- * НАЧАЛО пільги (`PeriodEnd + GraceOffsetDays`, `PeriodDto`), а Periods —
- * `endsAt`, жорстке закриття (`PeriodEnd + HardCloseOffsetDays`): вересень
- * «Oct 14» проти «Nov 13». Картка UI-13, приймання 4: підпис береться з
- * `endsAt`. Тут обидва екрани дають ту саму дату й те саме число днів.
+ * Acceptance RC8 No. 6, P2-1: the period deadline differed between screens. Documents
+ * («Open · closes in N days · date», `PeriodPicker`) took `graceEndsAt` —
+ * the START of the grace period (`PeriodEnd + GraceOffsetDays`, `PeriodDto`), while Periods —
+ * `endsAt`, the hard close (`PeriodEnd + HardCloseOffsetDays`): September
+ * «Oct 14» versus «Nov 13». Card UI-13, acceptance 4: the label is taken from
+ * `endsAt`. Here both screens give the same date and the same number of days.
  *
- * Вхідні — межі проєкту на `Asia/Atyrau` (+05:00) за політикою +14/+44.
+ * Inputs — project boundaries on `Asia/Atyrau` (+05:00) under the +14/+44 policy.
  */
 const Zone = 'Asia/Atyrau';
 const Now = Date.parse('2026-10-07T09:00:00+05:00');
@@ -59,7 +59,7 @@ function periodsNote(period: CalendarPeriod): string {
   };
   const calendar = { timeZoneId: Zone, policy: { openOffsetDays: 0 }, periods: [full] };
 
-  // Так сторінка Periods віддає `siteDate` у `PeriodsOverview` (дата без часу).
+  // This is how the Periods page passes `siteDate` to `PeriodsOverview` (a date without time).
   const siteDate = (value: string, zone: string, inclusiveEnd: boolean): string | null =>
     siteMomentText(value, zone, true, inclusiveEnd);
 
@@ -103,11 +103,11 @@ describe('дедлайн періоду: Documents і Periods показують
 });
 
 /**
- * N4-06: відмова календаря одного проєкту не ховає зведення станів решти.
- * N4-08: календарі проєктів не летять усі одразу — одночасно не більше `MaxConcurrentCalendars`.
+ * N4-06: the calendar failure of one project does not hide the state summary of the rest.
+ * N4-08: project calendars are not all fired at once — no more than `MaxConcurrentCalendars` at a time.
  *
- * ⛔ Мутаційні докази: поверни `calendars.every((c) => c.data !== undefined)` — падає «збій одного»;
- * прибери `enabled: allowed` — падає «не більше межі одночасно» (обидва тести).
+ * ⛔ Mutation proofs: restore `calendars.every((c) => c.data !== undefined)` — «one failure» fails;
+ * remove `enabled: allowed` — «no more than the limit at a time» fails (both tests).
  */
 const period = {
   periodKey: 202610,
@@ -146,7 +146,7 @@ function renderWithClient(ui: ReactElement) {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
-  // Таймери збирача сміття запитів (5 хв) тримали б контекст `vmThreads` у купі воркера до кінця прогону.
+  // The query garbage collector timers (5 min) would keep the `vmThreads` context in the worker heap until the end of the run.
   for (const client of clients.splice(0)) client.clear();
 });
 
@@ -204,7 +204,7 @@ describe('одночасність календарів (N4-08)', () => {
     );
   });
 
-  /** Відповідає на все, що зараз летить, доки не отримано календарі всіх проєктів. */
+  /** Answers everything currently in flight until the calendars of all projects are received. */
   async function drainUntilAllRequested(): Promise<void> {
     for (let round = 0; round < 100 && (requested.size < ProjectCount || pending.length > 0); round += 1) {
       await waitFor(() => expect(pending.length > 0 || requested.size === ProjectCount).toBe(true));
@@ -225,6 +225,6 @@ describe('одночасність календарів (N4-08)', () => {
     expect(requested.size).toBe(ProjectCount);
     expect(maxInFlight).toBeLessThanOrEqual(MaxConcurrentCalendars);
   });
-  // ✎ Projects (08.11): огляд «All projects» (`PeriodsStatStrip`) замінив перелік `/projects`; він бере календарі
-  // тим самим `useProjectCalendars`, межу якого стереже перевірка завантажувача вище.
+  // ✎ Projects (08.11): the «All projects» overview (`PeriodsStatStrip`) replaced the `/projects` list; it takes the calendars
+  // through the same `useProjectCalendars`, whose limit is guarded by the loader check above.
 });

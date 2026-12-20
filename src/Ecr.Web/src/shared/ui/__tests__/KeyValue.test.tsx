@@ -7,15 +7,15 @@ import { theme } from '@/shared/theme/theme';
 import { KeyValue } from '@/shared/ui/KeyValue';
 
 /**
- * `UI-04`: перелік «підпис → значення» і `D15-06` — пара без даних не
- * малюється.
+ * `UI-04`: a "label → value" list and `D15-06` - a pair without data is not
+ * drawn.
  */
 
 /**
- * ⚠ Вміст монтується у власний вузол-пробу: `MantineProvider` кладе поруч
- * `<style>` із усією темою, і `container.textContent` після цього містить
- * двадцять кілобайтів CSS, а не текст компонента — саме те, що цей файл
- * перевіряє на порожнечу.
+ * ⚠ The content is mounted into its own probe node: `MantineProvider` puts next to it
+ * a `<style>` with the whole theme, and `container.textContent` then contains
+ * twenty kilobytes of CSS, not the component text - exactly what this file
+ * checks for emptiness.
  */
 function show(node: ReactNode): HTMLElement {
   const { container } = render(
@@ -43,8 +43,8 @@ describe('KeyValue малює пари', () => {
       />,
     );
 
-    // ⚠ Саме `dl`/`dt`/`dd`: скрінрідер оголошує список означень і дозволяє
-    // стрибати між парами, а однакові `div` читає суцільним текстом.
+    // ⚠ Exactly `dl`/`dt`/`dd`: a screen reader announces a definition list and allows
+    // jumping between pairs, while plain `div`s are read as continuous text.
     expect(container.querySelector('dl')).not.toBeNull();
     expect(container.querySelectorAll('dt')).toHaveLength(2);
     expect(container.querySelectorAll('dd')).toHaveLength(2);
@@ -83,10 +83,10 @@ describe('KeyValue малює пари', () => {
 
 describe('D15-06: пара без значення не малюється', () => {
   /*
-   * ⛔ Перевіряється саме ВІДСУТНІСТЬ підпису, а не «замість значення стоїть
-   * прочерк». Прочерк у шторці читається як «сервер відповів, і там
-   * порожньо», тоді як поля може не бути у відповіді взагалі — і саме цю
-   * різницю екран зобов'язаний показувати відсутністю рядка.
+   * ⛔ What is checked is the ABSENCE of the label, not "a dash stands
+   * in place of the value". A dash in a drawer reads as "the server replied, and it is
+   * empty", whereas the field may be absent from the response entirely - and the screen is obliged to show
+   * this difference by the absence of the row.
    */
   it('порожнє значення прибирає ПАРУ цілком — разом із підписом', () => {
     const container = show(
@@ -102,7 +102,7 @@ describe('D15-06: пара без значення не малюється', () 
     expect(container.querySelectorAll('dt')).toHaveLength(2);
     expect(screen.queryByText('Finished')).toBeNull();
 
-    // ⛔ І жодного прочерку замість нього.
+    // ⛔ And no dash in its place.
     expect(container.textContent).not.toContain('—');
     expect(container.textContent).not.toContain('-');
   });
@@ -158,9 +158,9 @@ describe('D15-06: пара без значення не малюється', () 
   });
 
   /*
-   * a11y (axe `definition-list` / `dlitem`): у `<dl>` — лише групи `<div>`, а в
-   * групі — лише `<dt>`/`<dd>`. До фіксу широкий рядок вкладав ще один `<div>`,
-   * а підказка була окремим `<p>` поруч із `<dd>`.
+   * a11y (axe `definition-list` / `dlitem`): in `<dl>` only `<div>` groups, and in
+   * a group only `<dt>`/`<dd>`. Before the fix a wide row nested one more `<div>`,
+   * and the hint was a separate `<p>` next to `<dd>`.
    */
   it.each([false, true])('wide=%s: dl → div → dt/dd без зайвих вузлів, підказка в dd', (wide) => {
     const root = show(<KeyValue wide={wide} items={[{ label: 'Started', value: '14:01', hint: 'у UTC' }]} />);
@@ -168,7 +168,7 @@ describe('D15-06: пара без значення не малюється', () 
     const dl = root.querySelector('dl');
     const groups = [...(dl?.children ?? [])];
     expect(groups.map((node) => node.tagName)).toEqual(['DIV']);
-    // Пачка batch-4: уточнення — окремий `dd` (batch2-defects d397464c), а не `span` у значенні.
+    // Batch batch-4: clarification - a separate `dd` (batch2-defects d397464c), not a `span` inside the value.
     expect([...(groups[0]?.children ?? [])].map((node) => node.tagName)).toEqual(['DT', 'DD', 'DD']);
     expect(screen.getByText('у UTC').closest('dd')).not.toBeNull();
   });

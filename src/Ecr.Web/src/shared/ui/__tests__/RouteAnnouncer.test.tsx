@@ -4,22 +4,22 @@ import { MantineProvider } from '@mantine/core';
 import { RouteAnnouncer, announceRoute } from '@/shared/ui/RouteAnnouncer';
 
 /**
- * `announceRoute` дедуплікує оголошення за текстом у модульній змінній
- * `last` — інакше повторний запис того самого рядка в уже наявну
- * `aria-live`-область читалка просто не озвучує.
+ * `announceRoute` deduplicates announcements by text in the module variable
+ * `last` — otherwise a repeated write of the same string into an already existing
+ * `aria-live` region is simply not voiced by the screen reader.
  *
- * ⛔ Ця пам'ять правдива рівно доти, доки жива сама область. Коли
- * `RouteAnnouncer` знімається, нова копія монтується з ПОРОЖНІМ `message` —
- * і `last`, що пережив свою область, змусив би `announceRoute` мовчки вийти
- * по дедуплікації проти тексту, якого в DOM уже немає. Користувач читалки в
- * такому разі потрапляє на екран без жодного оголошення.
+ * ⛔ This memory is truthful exactly as long as the region itself is alive. When
+ * `RouteAnnouncer` is unmounted, the new copy mounts with an EMPTY `message` —
+ * and a `last` that outlived its region would make `announceRoute` silently exit
+ * through deduplication against text that is no longer in the DOM. A screen reader user
+ * in that case lands on the screen with no announcement at all.
  *
- * ⚠ Де це буває в застосунку: цикл StrictMode «ефект → прибирання → ефект»
- * і будь-яке перемонтування кореня (наприклад, зміна мови з новим `key`).
- * Перші ж, хто на це наштовхнувся, — тести
+ * ⚠ Where this happens in the app: the StrictMode «effect → cleanup → effect» cycle
+ * and any remount of the root (for example, a language change with a new `key`).
+ * The first to run into this were the tests
  * (`ChangePasswordPage.pageHeader.test.tsx`, `RouteGuard.a11yFocus.test.tsx`),
- * які були змушені підлаштовувати під `last` свій порядок і навіть поділ на
- * файли; це наслідок дефекту, а не його причина.
+ * which had to adapt their order and even the split into
+ * files to `last`; this is a consequence of the defect, not its cause.
  */
 function show(): ReturnType<typeof render> {
   return render(
@@ -41,9 +41,9 @@ describe("RouteAnnouncer: пам'ять про вміст живої облас�
 
     first.unmount();
 
-    // ⛔ Мутаційний доказ: приберіть `if (listeners.size === 0) last = '';` у
-    // `RouteAnnouncer.tsx` — і тут лишиться порожній рядок, бо `last` усе ще
-    // дорівнює `Title`, хоча область із цим текстом уже знята.
+    // ⛔ Mutation proof: remove `if (listeners.size === 0) last = '';` in
+    // `RouteAnnouncer.tsx` — and an empty string will remain here, because `last` still
+    // equals `Title`, although the region with that text has already been removed.
     show();
     act(() => {
       announceRoute(Title);
@@ -58,8 +58,8 @@ describe("RouteAnnouncer: пам'ять про вміст живої облас�
     expect(live.getAttribute('aria-live')).toBe('polite');
     expect(live.getAttribute('aria-atomic')).toBe('true');
 
-    // ⚠ Порожня область присутня ДО першого оголошення: читалка озвучує
-    // зміну всередині вже наявного регіону, а не появу нового вузла.
+    // ⚠ An empty region is present BEFORE the first announcement: the screen reader voices
+    // a change inside an already existing region, not the appearance of a new node.
     expect(live.textContent).toBe('');
   });
 });
