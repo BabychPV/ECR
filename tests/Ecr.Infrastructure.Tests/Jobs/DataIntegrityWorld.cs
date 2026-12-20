@@ -5,6 +5,7 @@ using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
@@ -14,7 +15,7 @@ using NSubstitute;
 namespace Ecr.Infrastructure.Tests.Jobs;
 
 /// <summary>
-/// Own project, document, methodology version and helpers for the calculated-data integrity tests. Every check is scoped to the
+/// Own project, document, methodology version and helpers for the integrity invariant tests. Every check is scoped to the
 /// world's project: the test database is shared, other tests' rows must not decide these assertions.
 /// </summary>
 internal sealed class DataIntegrityWorld
@@ -126,6 +127,15 @@ internal sealed class DataIntegrityWorld
         {
             return ex;
         }
+    }
+
+    /// <summary>All findings of the integrity rules for this project at <paramref name="utcNow"/>.</summary>
+    public async Task<List<CalcFinding>> FindingsAsync(DateTime utcNow)
+    {
+        await using var db = Sql.CreateContext();
+        var outcomes = await new DataIntegrityInvariantChecks(db, utcNow)
+            .RunAllAsync(100, CancellationToken.None, projectId: Doc.ProjectId);
+        return [.. outcomes.SelectMany(o => o.Findings)];
     }
 
     public async Task<string?> StatusAsync(long runId)
