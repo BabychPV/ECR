@@ -8,7 +8,7 @@ namespace Ecr.Infrastructure.Persistence;
 /// ✎ R3 F2: likewise the row statuses of a run (<c>calc.CalculationRowStatus</c>, AC-8/AC-9).
 /// </summary>
 /// <remarks>
-/// ⛔ <c>calc.CalculationRun</c> is referenced by <c>FK_CIssue_Run</c> (NO ACTION; cascade forbidden by FV-7.6): every path that
+/// ⛔ <c>calc.CalculationRun</c> is referenced by <c>FK_CIssue_Run</c> (NO ACTION; cascade forbidden by FR-7.6): every path that
 /// deletes a run row FIRST removes its issues with this helper (EF paths) or <see cref="DeleteForRunSql"/>
 /// (raw SQL of the D-560 cleanup). A path that forgets fails with 547 instead of leaving an orphan (as it was before the FK: 323 rows on a copy of
 /// live after the Land rebuilds and the D-560/D-575 cleanup).

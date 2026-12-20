@@ -266,12 +266,12 @@ public sealed partial class CalculationResultStore(
 
     /// <summary>
     /// Row inputs are <c>calc.CalculationInput</c>: "from which numbers this number came"
-    /// (HSE301 A3b, FV-9.13, defect D-5).
+    /// (HSE301 A3b, FR-9.13, defect D-5).
     /// </summary>
     /// <remarks>
     /// ⛔ Before the step the table was only deleted (<c>DocumentDeletionStore</c>), and written nowhere:
     /// a recalculation a year later would give a different number with no way to find out why.
-    /// The value is in the SOURCE unit, as the formula saw it (FV-16.10).
+    /// The value is in the SOURCE unit, as the formula saw it (FR-16.10).
     /// <para>
     /// ⚠ The formula read the <c>Lookup</c> argument of a <c>Strict</c> version as the record id
     /// (<c>EntryId</c>, D-161) - so the input stores the id too: this is what the current
@@ -454,7 +454,7 @@ public sealed partial class CalculationResultStore(
             staleEpoch?.Invalidate(db, null);
         }
 
-        // ⚠ Both halves are in one transaction (FV-9.11; it is opened by
+        // ⚠ Both halves are in one transaction (FR-9.11; it is opened by
         // `RunCalculationHandler.CompleteAsync`). Between un-currenting the old run and
         // making the new one current there is a state in which the number of current runs is zero
         // or two; a report built at that moment has no correct answer.
