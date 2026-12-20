@@ -586,7 +586,7 @@ export function CreateDocumentModal({
         });
       }}
       onClose={requestClose}
-      // ⚠ The wizard's `dirty` never becomes `true` here (the selection lives in this component, `update` is not called),
+      // ⚠ The wizard’s `dirty` never becomes `true` here (the selection lives in this component, `update` is not called),
       // so the "Discard?" question is asked by `requestClose` above (✎ Pass2 item 5), not by this callback.
       onExitUnsaved={() => true}
     />

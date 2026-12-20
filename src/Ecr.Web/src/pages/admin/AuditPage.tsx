@@ -381,7 +381,7 @@ export function AuditPage(): JSX.Element {
           clearable
           label={t('audit.origin')}
           placeholder={t('audit.originAny')}
-          // UI-38: origin in the mockup's words ("Typed by a user", "Excel import"...), value is the server code.
+          // UI-38: origin in the mockup’s words ("Typed by a user", "Excel import"...), value is the server code.
           data={cellChangeOrigins.map((value) => ({ value, label: originLabel(value) }))}
           value={origin}
           onChange={(value) => {

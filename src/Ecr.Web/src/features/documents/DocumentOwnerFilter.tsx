@@ -111,7 +111,7 @@ export function DocumentOwnerFilter({
       searchValue={search}
       onSearchChange={setSearch}
       allowDeselect={false}
-      // ⚠ The server has already narrowed the list by `q`; Mantine's local filter stays for the first fifty before a pause in typing.
+      // ⚠ The server has already narrowed the list by `q`; Mantine’s local filter stays for the first fifty before a pause in typing.
       onDropdownOpen={() => {
         setRequested(true);
       }}

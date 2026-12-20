@@ -450,7 +450,7 @@ export function ConditionalFormatPanel({
         p="xs"
         bd="1px solid var(--mantine-color-default-border)"
         // ⛔ L9-24: the look is `cellLook`, as in the table preview (`TablePreview`) and in the grid
-        // (`cellAppearance.ts`, `X-10`): the author's text colour only when it is readable on the fill,
+        // (`cellAppearance.ts`, `X-10`): the author’s text colour only when it is readable on the fill,
         // otherwise — the theme colour with more contrast. Before that the sample painted with raw `bg`/`c` and showed
         // an unreadable combination that the document will not show.
         style={cellLook(matched, themeSurface[scheme].body)}

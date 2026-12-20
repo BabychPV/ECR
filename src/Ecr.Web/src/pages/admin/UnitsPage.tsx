@@ -454,7 +454,7 @@ export function UnitsPage(): JSX.Element {
                 <>
                   {canEdit && (
                     <Button
-                      // The panel's destructive action is outlined (`docs/design/ui-conventions.md`).
+                      // The panel’s destructive action is outlined (`docs/design/ui-conventions.md`).
                       variant="outline"
                       color="statusError"
                       mr="auto"

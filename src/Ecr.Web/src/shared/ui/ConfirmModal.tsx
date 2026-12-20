@@ -141,7 +141,7 @@ export function ConfirmModal({
       opened={opened}
       onClose={onClose}
       title={title}
-      // ⛔ Focus is returned by `useRestoreFocus` (Mantine's own `returnFocus` would steal it from the menu button, race P3-F2).
+      // ⛔ Focus is returned by `useRestoreFocus` (Mantine’s own `returnFocus` would steal it from the menu button, race P3-F2).
       returnFocus={false}
       /*
        * ⚠ The close icon DELIBERATELY keeps Mantine's own name («Close») and does not

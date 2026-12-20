@@ -178,7 +178,7 @@ export function SourceCredentialsFields({
           required={passwordRequired}
           maxLength={256}
           autoComplete="new-password"
-          // ⚠ Mantine's `PasswordInput` does not link the error text to the inner field — we do it ourselves, as in SMTP.
+          // ⚠ Mantine’s `PasswordInput` does not link the error text to the inner field — we do it ourselves, as in SMTP.
           aria-invalid={passwordError !== undefined}
           aria-describedby={
             passwordError === undefined ? `${PasswordId}-description` : `${PasswordId}-description ${PasswordId}-error`

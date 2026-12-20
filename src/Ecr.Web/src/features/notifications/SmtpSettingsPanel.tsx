@@ -255,7 +255,7 @@ export function SmtpSettingsPanel(): JSX.Element {
             ref={passwordRef}
             id={SmtpPasswordId}
             error={passwordHint}
-            // ⚠ Mantine's `PasswordInput` sets neither `aria-invalid` nor a reference to the
+            // ⚠ Mantine’s `PasswordInput` sets neither `aria-invalid` nor a reference to the
             // description and error on the inner field (`TextInput` does) — a screen reader would hear neither "saved" nor the refusal.
             aria-invalid={passwordHint !== null}
             aria-describedby={

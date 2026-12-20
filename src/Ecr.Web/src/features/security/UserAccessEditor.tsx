@@ -255,7 +255,7 @@ export function UserAccessEditor({
       // it — not the whole dialog (`Modal`'s own Escape would otherwise fire
       // before the capture handler below, see the comment above).
       closeOnEscape={!rolesOpened}
-      // fx-security-ux AC-0: the row's three fields (sheets, period from/to) fit on one line only in a wide dialog.
+      // fx-security-ux AC-0: the row’s three fields (sheets, period from/to) fit on one line only in a wide dialog.
       size="lg"
     >
       {/* ⛔ lane 1: capture handlers on the WRAPPER — to see the click/Escape

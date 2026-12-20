@@ -416,7 +416,7 @@ export function SheetTables({
             data-table-slot={id}
             data-table-mounted={isMounted}
             data-table-selected={single ? isSelected : undefined}
-            // ⛔ Specifically the inline `minHeight`, not Mantine's `mih`: the value is
+            // ⛔ Specifically the inline `minHeight`, not Mantine’s `mih`: the value is
             // a condition of the mechanism working (component comment), and it must be
             // visible and verifiable exactly where it is written.
             // ⛔ `single`: a hidden grid is `display: none`, not unmounted (edits, Undo).

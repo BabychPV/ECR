@@ -97,7 +97,7 @@ function DetailChain({
       {selected !== null && (
         <DetailChain
           // ⛔ The key is the chosen row of THIS level: otherwise the choice of the lower level would survive a parent change
-          // (case names repeat between streams), and the lower panel would edit the composition of someone else's parent.
+          // (case names repeat between streams), and the lower panel would edit the composition of someone else’s parent.
           key={`${child.definition.code}:${selected.id}`}
           node={child}
           parent={selected}

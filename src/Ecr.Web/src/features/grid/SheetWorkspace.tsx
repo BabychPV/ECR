@@ -426,7 +426,7 @@ export function SheetWorkspace({
             selectedTableInstanceId={selectedId}
             onSelectTable={select}
             titleStart={full ? undefined : toggle}
-            // `UI-41`: a visible key hint on the right of the table row (in the mockup — the grid's `aria-label`
+            // `UI-41`: a visible key hint on the right of the table row (in the mockup — the grid’s `aria-label`
             // and the status bar at the bottom; under a 70vh-high grid it would not be visible without scrolling).
             titleEnd={
               <>

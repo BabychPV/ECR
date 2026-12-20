@@ -253,7 +253,7 @@ function SelectField({
   return (
     <Select
       label={spec.label}
-      // ✎ DOCUX (UI review 27.11): an empty filter field looked unfilled — the page's "All …", otherwise the generic "All"
+      // ✎ DOCUX (UI review 27.11): an empty filter field looked unfilled — the page’s "All …", otherwise the generic "All"
       // (like "All projects / All states" in Documents).
       placeholder={spec.placeholder ?? t('filters.all')}
       data={[...spec.options]}
