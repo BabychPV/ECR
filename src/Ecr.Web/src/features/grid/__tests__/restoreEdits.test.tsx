@@ -11,7 +11,7 @@ import { LoginPage } from '@/pages/LoginPage';
 import { DocumentPage } from '@/pages/DocumentPage';
 
 /**
- * `ФВ-3.6`: edits that died with the session COME BACK, rather than just
+ * `FR-3.6`: edits that died with the session COME BACK, rather than just
  * being mourned.
  *
  * ⚠ The suite goes only through the product's public paths: `useDocumentPending` (like

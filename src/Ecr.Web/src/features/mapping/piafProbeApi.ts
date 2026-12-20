@@ -2,7 +2,7 @@ import { EcrApiError, apiFetch } from '@/api/client';
 import type { components } from '@/api/schema';
 
 /**
- * Outcome of a trial read of one mapping value (`ФВ-13.17`).
+ * Outcome of a trial read of one mapping value (`FR-13.17`).
  *
  * ⚠ An alias of the generated type, not an own declaration (`D-137`) — the same
  * technique as in `piafCatalogApi.ts`: a field the server adds tomorrow should

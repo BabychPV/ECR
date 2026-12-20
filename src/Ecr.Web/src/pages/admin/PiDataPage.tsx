@@ -55,7 +55,7 @@ const CustomRange = 'custom';
  * in pages, window coverage by collection and the events "why it did not land in documents", CSV.
  *
  * ⚠ Only what is already collected (`ext.RawDataPoint`): the screen does not go to PI live, so an unavailable source does not break the view.
- * ⚠ Entity, tag and window live in the URL (`FV-14.29`): the link can be shared with whoever is analysing the data.
+ * ⚠ Entity, tag and window live in the URL (`FR-14.29`): the link can be shared with whoever is analysing the data.
  * ✎ D-603 (tail B): `from`/`to` (dates `yyyy-MM-dd`, `to` inclusive) - an arbitrary range with which the page is opened from
  * "Where does this value come from"; it overrides the preset until the person picks a preset (then `from`/`to` are removed).
  */

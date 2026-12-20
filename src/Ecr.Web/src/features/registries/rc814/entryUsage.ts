@@ -8,7 +8,7 @@ import {
 } from '@/features/registries/rows/api';
 
 /**
- * "Where used" for ONE registry entry (ФВ-8.14) — assembled from three reads.
+ * "Where used" for ONE registry entry (FR-8.14) — assembled from three reads.
  *
  * ⛔ `GET /registries/{code}/usage` answers about the REGISTRY (which fields, columns and substances may
  * reference it); `GET /registries/{code}/entries/{id}/usage` — about the ENTRY: documents in whose cells or

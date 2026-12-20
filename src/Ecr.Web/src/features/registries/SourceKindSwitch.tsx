@@ -19,7 +19,7 @@ const SourceKindSwitchDialog = lazy(async () => ({
 }));
 
 /**
- * Switching the master source by a **set** of registries (`ФВ-13.10`, `ФВ-11.4`) — the button and the dialog
+ * Switching the master source by a **set** of registries (`FR-13.10`, `FR-11.4`) — the button and the dialog
  * (`SourceKindSwitchDialog`).
  */
 export function SourceKindSwitch({

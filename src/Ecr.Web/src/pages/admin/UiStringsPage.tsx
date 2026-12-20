@@ -16,7 +16,7 @@ import { useUrlState } from '@/shared/ui/useUrlState';
 import { DefaultLanguage, t } from '@/shared/i18n';
 
 /**
- * UI strings editor (`FV-14.9`, `D-95`).
+ * UI strings editor (`FR-14.9`, `D-95`).
  *
  * ⛔ The `PUT /ui-strings/{lang}/{key}` action had no consumer in the client at all
  * (`A7-39`). This is not a trifle: the requirement says that **the interface's own strings

@@ -10,7 +10,7 @@ import type { DataSource } from './dataSourceApi';
 import { useCollectionSchedules } from './useCollectionSchedules';
 
 /**
- * The "Schedule" tab of the connection drawer (`UI-09`, `ФВ-14.3`).
+ * The "Schedule" tab of the connection drawer (`UI-09`, `FR-14.3`).
  *
  * ⚠ A schedule belongs to a source ENTITY, not to the connection
  * (`CreateCollectionScheduleRequest.sourceEntityId`). So the tab is a list

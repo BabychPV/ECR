@@ -4,7 +4,7 @@ import { brokenMaps, hasNoGaps, windowFrom } from '@/features/mapping/api';
 import { gapsView, mappingCounts } from '@/features/mapping/paused';
 
 /**
- * Gap detection on the mapping side (`ФВ-13.14`).
+ * Gap detection on the mapping side (`FR-13.14`).
  *
  * ⛔ A pure function is tested, not a screen: it decides what ends up
  * in the gap list. If this decision lived in JSX, it would be checked only by

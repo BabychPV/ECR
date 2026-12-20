@@ -6,7 +6,7 @@ import { decide, denyText, dependentMonthsDetail, type DependentMonthsBlock } fr
 import { columnIndexOf } from './rowIndex';
 
 /**
- * What of a save failure can be shown to the person (`ФВ-14.9a`).
+ * What of a save failure can be shown to the person (`FR-14.9a`).
  *
  * ⛔ Not `error.message`: that is `detail ?? title` WITHOUT language handling, i.e. for a
  * failure without `messageKey` - a developer's sentence in Ukrainian, which the product

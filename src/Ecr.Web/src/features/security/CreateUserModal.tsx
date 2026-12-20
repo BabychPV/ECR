@@ -32,8 +32,8 @@ interface CreateUserModalProps {
  *
  * ⛔ Local users are created only here (`A7-42`). The one-time password is
  * ENTERED by the administrator (`A7-60`): the server does not generate it, returning the password in
- * an API response is forbidden (`D-11`, `ФВ-6.11`), and the mandatory change at
- * first sign-in (`ФВ-6.18`) makes it truly one-time.
+ * an API response is forbidden (`D-11`, `FR-6.11`), and the mandatory change at
+ * first sign-in (`FR-6.18`) makes it truly one-time.
  */
 export function CreateUserModal({ opened, onClose, roles, rolesError, onRetry }: CreateUserModalProps): JSX.Element {
   const generation = useOpenGeneration(opened);

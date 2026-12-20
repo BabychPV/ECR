@@ -29,7 +29,7 @@ export interface RowLocksPanelProps {
 export default function RowLocksPanel({ documentId, periodKey, locks, rowName, onClose }: RowLocksPanelProps): JSX.Element {
   const [releasing, setReleasing] = useState<number | null>(null);
   const release = useReleaseRowLock(documentId, periodKey, () => setReleasing(null));
-  // ФВ-14.26: the spinner is not immediate (a short request does not flicker).
+  // FR-14.26: the spinner is not immediate (a short request does not flicker).
   const releaseLoading = usePendingLoading(release.isPending);
 
   return (

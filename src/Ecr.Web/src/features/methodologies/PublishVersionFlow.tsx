@@ -23,11 +23,11 @@ export interface PublishVersionFlow {
  * Methodology version publication: a reason and date dialog, the call and display of the results
  * diff. Shared by the versions page and the script page.
  *
- * ⛔ The reason and date are mandatory on the server (`ECR-CALC-0422`, ФВ-14.7); the button is
+ * ⛔ The reason and date are mandatory on the server (`ECR-CALC-0422`, FR-14.7); the button is
  * disabled while they are empty — not out of politeness, but so as not to lead to a guaranteed
  * failure. The prohibition itself remains in the domain.
  *
- * ⛔ A diff of RESULTS, not of formula text (ФВ-9.6): a changed expression row says
+ * ⛔ A diff of RESULTS, not of formula text (FR-9.6): a changed expression row says
  * nothing, an emission changed by 4% says everything.
  */
 export function usePublishVersion(
@@ -62,7 +62,7 @@ export function usePublishVersion(
     },
 
     // ⚠ Publication fails with a list of specific problems — no golden
-    // test (ФВ-9.12), an unoccupied date, a formula cycle etc. (`ECR-CALC-0422`,
+    // test (FR-9.12), an unoccupied date, a formula cycle etc. (`ECR-CALC-0422`,
     // `ECR-CALC-0409`). `showPublishError` shows the server's failure TEXT, not a
     // generalized "failed". ⚠ F-15/B-12: under the title — the list of problems.
     onError: showPublishError,

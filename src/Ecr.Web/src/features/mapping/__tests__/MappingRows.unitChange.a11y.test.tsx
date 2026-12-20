@@ -6,8 +6,8 @@ import { describe as describeViolations, findViolations } from '@/test/a11y';
 import { Shell, Themes } from '@/test/__tests__/a11yFixtures';
 
 /**
- * Accessibility of the "the source changed the unit" banner (`ФВ-16.9`) in BOTH themes
- * (`ФВ-14.16`) — separately from `MappingRows.paused.a11y.test.tsx`: there is
+ * Accessibility of the "the source changed the unit" banner (`FR-16.9`) in BOTH themes
+ * (`FR-14.16`) — separately from `MappingRows.paused.a11y.test.tsx`: there is
  * no field with `pendingSourceUnitChange` there, so axe never saw either the
  * banner or the link to `/admin/units`.
  */

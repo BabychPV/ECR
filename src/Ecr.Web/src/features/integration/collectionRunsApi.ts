@@ -2,7 +2,7 @@ import { apiFetch } from '@/api/client';
 import type { components } from '@/api/schema';
 
 /**
- * Collection run log (ФВ-5.23) — `GET /api/v1/collection-runs` and
+ * Collection run log (FR-5.23) — `GET /api/v1/collection-runs` and
  * `GET /api/v1/collection-runs/{id}`.
  *
  * ⛔ The right is the same as for `/admin/sources` (`Integration.View` OR
@@ -130,7 +130,7 @@ export const CoverageEventStatuses = [
   'RegistryReactivated',
   'RegistryRuleViolation',
   'RegistryExternalKeyRelinked',
-  // Collection: a scheduled run skipped due to the schedule dependency (ФВ-13.15) — a delay, not a loss.
+  // Collection: a scheduled run skipped due to the schedule dependency (FR-13.15) — a delay, not a loss.
   'SkippedDependency',
   // Materialization of a finished period (D2-02): a number written with incomplete coverage /
   // no usable points, the cell not updated.

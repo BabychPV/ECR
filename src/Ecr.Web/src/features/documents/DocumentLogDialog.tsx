@@ -9,7 +9,7 @@ import { t } from '@/shared/i18n';
 export type DocumentLogKind = 'history' | 'compare';
 
 /**
- * Transition log and version comparison of a document (`ФВ-5.22`, `BE-11b`) in a
+ * Transition log and version comparison of a document (`FR-5.22`, `BE-11b`) in a
  * dialog from the «More» menu (mockup `screen-document.js`: there are no such blocks on the page between the header and
  * the grid; the inspector's «History» is the cell history).
  *

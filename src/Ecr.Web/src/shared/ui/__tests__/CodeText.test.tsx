@@ -161,7 +161,7 @@ describe('копіювання', () => {
       expect(vi.mocked(showApiError)).toHaveBeenCalledTimes(1);
     });
 
-    // ⚠ Exactly the browser's text, not «failed»: `FV-14.24`.
+    // ⚠ Exactly the browser's text, not «failed»: `FR-14.24`.
     expect(vi.mocked(showApiError).mock.calls[0]?.[0]).toBeInstanceOf(Error);
     expect(vi.mocked(showDone)).not.toHaveBeenCalled();
   });

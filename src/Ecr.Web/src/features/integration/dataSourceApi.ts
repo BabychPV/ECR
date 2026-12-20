@@ -1,7 +1,7 @@
 import { apiFetch } from '@/api/client';
 import type { components } from '@/api/schema';
 
-/** A data source — a connection from which collection entities are taken (ФВ-14.3). */
+/** A data source — a connection from which collection entities are taken (FR-14.3). */
 export type DataSource = components['schemas']['DataSourceView'];
 export type SaveDataSourceBody = components['schemas']['SaveDataSourceRequest'];
 export type DataSourceTestResult = components['schemas']['DataSourceTestResult'];

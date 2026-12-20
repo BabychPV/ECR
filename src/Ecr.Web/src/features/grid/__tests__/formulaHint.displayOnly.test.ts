@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { buildRequest } from '../cellPatchRequest';
 
 /**
- * `ФВ-14.5`: the client-side formula value is only a visual hint; the final one is computed by the server (`D-20`).
+ * `FR-14.5`: the client-side formula value is only a visual hint; the final one is computed by the server (`D-20`).
  *
  * ⚠ The client evaluator `shared/formula/evaluate.ts` stays - it is half the proof of client↔server
  * equivalence (`D-20`, `D-314`; the shared fixture `expression-equivalence.json`). What is pinned here is something else: no

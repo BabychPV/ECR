@@ -363,7 +363,7 @@ interface DocumentGridProps {
   tableCode?: string;
   /**
    * Last day of the document period (`PeriodDto.periodEnd`, `YYYY-MM-DD`) —
-   * `asOf` of the cells' temporal Lookup registries (ФВ-8.5). `null` — the project
+   * `asOf` of the cells' temporal Lookup registries (FR-8.5). `null` — the project
    * calendar is not loaded yet (or the grid is outside a document page): then
    * the temporal registry is not requested at all.
    *
@@ -399,7 +399,7 @@ interface DocumentGridProps {
   maxDynamicRows: number | null;
 
   /**
-   * Request to navigate to a cell of this table (`ФВ-5.6`); `null` — none.
+   * Request to navigate to a cell of this table (`FR-5.6`); `null` — none.
    *
    * ⚠ Comes from `SheetTables` only to the TARGET grid: the other grids of the sheet are
    * not redrawn by a click on a remark of another table.
@@ -752,7 +752,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     );
   }, [recalc.outcome, recalculationJobId]);
 
-  // Adding a row to a dynamic table (`ФВ-3.2`) — `useAddRow.ts` (A7-39, Y7-03).
+  // Adding a row to a dynamic table (`FR-3.2`) — `useAddRow.ts` (A7-39, Y7-03).
   const addRow = useAddRow(documentId, tableInstanceId, () => void slice.refetch(), periodKey);
   const history = useRef(new UndoStack(`${tableInstanceId}:${periodKey}`));
   const [rejected, setRejected] = useState<PasteRejection[]>([]);
@@ -784,7 +784,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
    */
   const pending = usePendingSlice(tableInstanceId, periodKey);
 
-  // ⚠ Values confirmed by the operator (`ФВ-2.16`, `#43`) that the server has not yet
+  // ⚠ Values confirmed by the operator (`FR-2.16`, `#43`) that the server has not yet
   // seen: until a fresh slice arrives, the grid shows THEM, not the saved
   // value from `data` — otherwise the confirmed input would vanish from the screen until
   // the first successful save.
@@ -801,7 +801,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     hint: string;
   } | null>(null);
 
-  // ⛔ `ФВ-2.16`: a batch edit (paste, drag) that contains
+  // ⛔ `FR-2.16`: a batch edit (paste, drag) that contains
   // `AllowWithConfirmation` cells — ONE dialog per batch. Until "Continue" is clicked the batch
   // is not applied AT ALL: neither store, nor history, nor grid (drag-fill is
   // blocked in `onBeforeRangeEdit`), so "Cancel" has nothing to roll back.
@@ -823,8 +823,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   /**
    * Requests IN FLIGHT and why a second request to the same row is not sent (the registry is `inFlightEdits.ts`).
    *
-   * ⛔ `keyboardPath.spec.ts` (`ФВ-14.16`), step 6: Ctrl+V sends the patch IMMEDIATELY
-   * (`saveThroughStore`), and the reflexive Ctrl+S right after it (`ФВ-4.1`) calls
+   * ⛔ `keyboardPath.spec.ts` (`FR-14.16`), step 6: Ctrl+V sends the patch IMMEDIATELY
+   * (`saveThroughStore`), and the reflexive Ctrl+S right after it (`FR-4.1`) calls
    * `save([...pending.values()])` — the same `onKeyDown`, which deliberately does NOT
    * look at `isPending` (`DocumentGrid.concurrentSave.test.tsx`, §10.2).
    * Both read the row version from ONE and the same slice cache
@@ -1021,7 +1021,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
             // the line the "NOT SAVED — SEE THE ERROR ABOVE" stub meant,
             // which until now had nothing to point at.
             //
-            // ✎ `ФВ-14.9a`: `refusalText`, not `error.message` — a detail without
+            // ✎ `FR-14.9a`: `refusalText`, not `error.message` — a detail without
             // `messageKey` is written in Ukrainian, which does not exist in the product; instead of
             // it — the problem name from the catalogue. The same for a refusal that is not ours
             // (network, `TypeError`): before that `String(error)` stood here.
@@ -1123,7 +1123,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     [tableInstanceId, periodKey],
   );
 
-  // ⛔ Rounded cells (D-116, ФВ-9.16c) — a list of "was → became", not
+  // ⛔ Rounded cells (D-116, FR-9.16c) — a list of "was → became", not
   // a flag for the whole slice. The mark is placed only on CHANGED cells: otherwise
   // the counter "rounded N values" would show all numbers with a fractional part
   // and nobody would look at it any more. The original is stored because
@@ -1159,7 +1159,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   // correctly but was shown nowhere — the toolbar drew only the stub
   // "NOT SAVED — SEE THE ERROR ABOVE", and the text itself was lost in an unhandled
   // promise rejection that only the developer console sees. `saveError` is
-  // the server TEXT as is (ФВ-14.24), `rejections` — the cells it
+  // the server TEXT as is (FR-14.24), `rejections` — the cells it
   // concerns (`cellsOfSaveError`, `saveErrors.ts`), for a marker over
   // the cell on the same pattern as the required input columns (Q-306).
   //
@@ -1187,7 +1187,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   // sheet has `saveStatus` `idle`, and without this "Retry save" did not appear.
   const failedSave = useFailedSave(tableInstanceId, periodKey);
 
-  // ⚠ `ФВ-2.16`: cells the server wrote under `Warn` outside the access window
+  // ⚠ `FR-2.16`: cells the server wrote under `Warn` outside the access window
   // (`PatchCellsResponse.outOfWindow`, `outOfWindowMarks.ts`), and those the server
   // remembers from the log (`TableSliceDto.outOfWindowCells`) — after F5 too.
   const outOfWindow = useOutOfWindowMarks(
@@ -1199,7 +1199,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   // ⚠ History change counter. The stack lives in a `ref` — otherwise every edit
   // would recreate it and lose depth; but then React does not know that
   // "can undo" has changed, and the buttons would stay grey forever.
-  // ⚠ Widths — per user and table DEFINITION (`ФВ-14.29`, `D-201`):
+  // ⚠ Widths — per user and table DEFINITION (`FR-14.29`, `D-201`):
   // the key is `tableDefId`, not `tableInstanceId`, otherwise widths would be lost on
   // every new period. The hook resets its state itself when the table changes.
   const { widths, onResize: saveColumnWidths, reset: resetColumnWidths } = useColumnWidths(tableDefId);
@@ -1266,7 +1266,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const data = view;
 
   /**
-   * Highlighted navigation target from a remark (`ФВ-5.6`).
+   * Highlighted navigation target from a remark (`FR-5.6`).
    *
    * ⚠ Together with the request number: a repeated navigation to the SAME cell must
    * restart both the highlight and its timer — otherwise a second click would extinguish the
@@ -1395,7 +1395,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
    * EVERY registry, including non-temporal ones. Now `asOf` goes only for a
    * TEMPORAL registry — and it is the PERIOD END date of the document
    * (`periodEnd` from the project calendar, D1-02), not "today": a cell
-   * of a March document must offer entries valid in March (ФВ-8.5),
+   * of a March document must offer entries valid in March (FR-8.5),
    * even if today is October.
    */
   const lookupAsOf = periodEnd;
@@ -1971,7 +1971,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   }, [frozenCount, tableInstanceId, periodKey]);
 
   // ⚠ `overrides` overrides the slice value only for cells confirmed
-  // JUST NOW (`ФВ-2.16`, `#43`): the server does not know about them yet, and without this layer
+  // JUST NOW (`FR-2.16`, `#43`): the server does not know about them yet, and without this layer
   // the confirmed input would vanish from the screen until the first successful save.
   //
   // ⛔ `V-01`: and the REJECTED value also lies on top of the slice. Without it the very first
@@ -2104,7 +2104,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       const versions = new Map(data.rows.map((row) => [row.rowKey, row.rowVersion]));
       const byCode = new Map(data.columns.map((column) => [column.code, column]));
 
-      // ⛔ Rounding is done HERE, before sending (ФВ-9.16c, D-116). The server
+      // ⛔ Rounding is done HERE, before sending (FR-9.16c, D-116). The server
       // rounds nothing: an extra digit in manual input is the author's mistake, and
       // in an Excel sheet it is the norm of the source. The mark is placed only on cells whose
       // value really changed.
@@ -2210,7 +2210,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         }
       };
 
-      // ⛔ `ФВ-2.16`: paste into `AllowWithConfirmation` cells bypassed the dialog of a
+      // ⛔ `FR-2.16`: paste into `AllowWithConfirmation` cells bypassed the dialog of a
       // single edit (`onBeforeEdit` sees only input into a cell).
       // One dialog for the whole batch; "Cancel" — the batch is not applied AT ALL.
       const proceed = (): void => {
@@ -2411,7 +2411,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       }
 
       if (confirmed || override?.blocked === true) {
-        // ⛔ A confirmed drag (`ФВ-2.16`) was NOT drawn by the grid:
+        // ⛔ A confirmed drag (`FR-2.16`) was NOT drawn by the grid:
         // `onBeforeRangeEdit` blocked it before the dialog. So the values are laid
         // over the slice here — as for a confirmed single edit
         // (`onConfirmEdit`), — otherwise they would appear only after saving.
@@ -2524,7 +2524,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   );
 
   /**
-   * `beforeedit`: the confirmation gate for `AllowWithConfirmation` (`ФВ-2.16`,
+   * `beforeedit`: the confirmation gate for `AllowWithConfirmation` (`FR-2.16`,
    * `#43`).
    *
    * ⛔ The value is blocked SYNCHRONOUSLY — `event.preventDefault()` before
@@ -2599,7 +2599,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           apply: (reason) => {
             markOverrideReason(tableInstanceId, periodKey, [{ rowKey, columnCode }], reason);
 
-            // The cell is also `AllowWithConfirmation` (`ФВ-2.16`) — then the usual confirmation.
+            // The cell is also `AllowWithConfirmation` (`FR-2.16`) — then the usual confirmation.
             if (confirmHint !== null) {
               setConfirmRequest({ rowKey, columnCode, value: detail?.val, hint: confirmHint });
               return;
@@ -2632,12 +2632,12 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     [data, readOnly, applyEditedValue, tableInstanceId, periodKey],
   );
 
-  /** The operator confirmed an edit outside the access window (`ФВ-2.16`, `#43`). */
+  /** The operator confirmed an edit outside the access window (`FR-2.16`, `#43`). */
   const onConfirmEdit = useCallback(() => {
     if (confirmRequest === null) return;
 
     // ⛔ The server rejects an edit of such a cell without the `confirmed` flag
-    // (`ФВ-2.16`); the mark goes BEFORE the capture, because autosave may build
+    // (`FR-2.16`); the mark goes BEFORE the capture, because autosave may build
     // the request at any time after it.
     markConfirmed(tableInstanceId, periodKey, [confirmRequest]);
 
@@ -2664,7 +2664,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
 
   /**
    * `beforerangeedit`: drag with the fill handle across
-   * `AllowWithConfirmation` cells (`ФВ-2.16`).
+   * `AllowWithConfirmation` cells (`FR-2.16`).
    *
    * ⛔ The same technique as `onBeforeEdit`: RevoGrid applies the range
    * (`setRangeData`) right after this event, and the dialog is asynchronous. So
@@ -3255,7 +3255,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const sourceRows = useHeldWhileEditing(rows, gridContainerOf);
 
   /*
-   * ⛔ `ФВ-5.6`: navigation from a validation remark to a cell. Waits for the SLICE, not
+   * ⛔ `FR-5.6`: navigation from a validation remark to a cell. Waits for the SLICE, not
    * just mounting: before it arrives there are neither rows to find the `rowKey`, nor
    * the `revo-grid` itself (it is rendered inside `AsyncBoundary`).
    *
@@ -3334,7 +3334,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     [manualIndex, data, tableInstanceId, periodKey],
   );
 
-  // ⚠ `ФВ-14.26`: the spinner on the button — only after 100 ms of the action, not from the first frame.
+  // ⚠ `FR-14.26`: the spinner on the button — only after 100 ms of the action, not from the first frame.
   const saveLoading = usePendingLoading(isPending);
   const addRowLoading = usePendingLoading(addRow.isPending);
   // ✎ D9: the grant does not allow editing any input cell — "Add row" is disabled with a reason.
@@ -3482,7 +3482,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
 
   return (
     /*
-     * ⛔ Four states here too (`ФВ-14.21`). Before, the slice had two: "loading" and
+     * ⛔ Four states here too (`FR-14.21`). Before, the slice had two: "loading" and
      * "failed", and a table with no rows at all was drawn like an ordinary empty
      * grid — i.e. "no data" instead of "the template has no rows for this
      * period". This is the most expensive screen of the system, and exactly here the difference
@@ -4060,11 +4060,11 @@ export function gridColumns(
   // ⛔ `R-01`: the unit list for `Unit` columns; `null` — not arrived yet.
   units: readonly UnitRef[] | null = null,
 
-  // ⛔ `ФВ-5.6`: the cell just navigated to from a validation remark
+  // ⛔ `FR-5.6`: the cell just navigated to from a validation remark
   // (`cellNavigation.ts`); `null` — nothing to highlight.
   navigatedCell: string | null = null,
 
-  // ⛔ `ФВ-2.16`, `D-239`: cells written under `Warn` outside the access window.
+  // ⛔ `FR-2.16`, `D-239`: cells written under `Warn` outside the access window.
   outOfWindow: ReadonlySet<string> = new Set(),
 
   // ✎ PS-P2: labels of closed registry entries (`registryId → id → label`);
@@ -4271,7 +4271,7 @@ export function gridColumns(
               ]),
           }),
 
-      // Saved width of this column for this user (ФВ-14.29, D-201).
+      // Saved width of this column for this user (FR-14.29, D-201).
       size: columnWidth(widths[column.code], column.widthPx, column.header),
 
       // ⚠ The asterisk in the header is a SIGN, not an explanation: a screen reader and
@@ -4401,7 +4401,7 @@ export function gridColumns(
 
         // ⛔ Directive "required methodology input columns": the marker
         // is ADDED to the state class and does not replace it — Block and Warn do not
-        // take part in the `cellStateOf` priority (`ФВ-14.18` counts only
+        // take part in the `cellStateOf` priority (`FR-14.18` counts only
         // the five measured states; reworking that palette for two new ones is
         // a separate task, not this one).
         // ✎ DOCUX L2 (§4.2): the word "Required" in the empty cell itself + an inner frame of the level colour (`cell-states.css`,
@@ -4427,12 +4427,12 @@ export function gridColumns(
         const saveErrorMessage = saveErrorByCell.get(key) ?? null;
         const saveErrorClass = saveErrorMessage === null ? null : 'ecr-cell-save-error';
 
-        // ⛔ `ФВ-5.6`: the navigation-target highlight is another marker ON TOP of the state,
+        // ⛔ `FR-5.6`: the navigation-target highlight is another marker ON TOP of the state,
         // not a replacement: a cell with a save error stays so after
         // navigating to it.
         const navigationClass = navigatedCell === key ? 'ecr-cell-nav-target' : null;
 
-        // ⛔ `ФВ-2.16`: the "edit outside the window" icon is also a marker ON TOP of the state.
+        // ⛔ `FR-2.16`: the "edit outside the window" icon is also a marker ON TOP of the state.
         // The reason is duplicated as text in `title`, not only by the sign.
         const isOutOfWindow = outOfWindow.has(key);
         const outOfWindowClass = isOutOfWindow ? 'ecr-cell-out-of-window' : null;
@@ -4466,7 +4466,7 @@ export function gridColumns(
         // any of the other markers fired — otherwise a bold column without a style
         // would be painted only once the cell is made `dirty`.
         //
-        // ⛔ `ФВ-2.7`: the result of the conditional formatting rules (computed by the server,
+        // ⛔ `FR-2.7`: the result of the conditional formatting rules (computed by the server,
         // `slice.cellFormats`) — a layer ON TOP of the author's style, by the same path
         // (`conditionalAppearance.ts`).
         const conditional = cellFormatOf(slice, key);
@@ -4584,7 +4584,7 @@ export function gridColumns(
             .join(' '),
 
           // ⚠ The attribute is separate from the class: the test reads exactly it and thus proves
-          // the distinction of states without depending on any colour (`ФВ-14.18`).
+          // the distinction of states without depending on any colour (`FR-14.18`).
           ...(state === null ? {} : { 'data-cell-state': state }),
           // ✎ DOCUX L2: the requirement — for the screen reader too (`aria-required`/`aria-invalid`), not only colour and a word.
           ...(needsLevel === null ? {} : needsLevel === 'info' ? { 'data-needs-input': 'info' } : { 'data-needs-input': needsLevel, 'aria-required': 'true', 'aria-invalid': 'true' }),

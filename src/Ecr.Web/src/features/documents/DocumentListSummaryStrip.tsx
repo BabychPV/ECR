@@ -40,7 +40,7 @@ interface Counter {
  * not a sheet state, there is no server filter for it, so it stays a plain number.
  *
  * ⚠ The active one is marked with `aria-pressed`, a bold and underlined label —
- * the same NON-color channels as in `shared/ui/StatStrip` (`ФВ-14.18`).
+ * the same NON-color channels as in `shared/ui/StatStrip` (`FR-14.18`).
  * `StatStrip` itself is not used: it holds ≤ 4 indicators (`L4`), and here there are up to five.
  *
  * ⚠ The state labels are the same catalog strings as in `<StatusBadge>`

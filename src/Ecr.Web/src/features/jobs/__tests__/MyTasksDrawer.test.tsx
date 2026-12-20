@@ -132,7 +132,7 @@ describe('шухляда «My tasks»', () => {
     expect(link.getAttribute('href')).toBe('/documents/42');
   });
 
-  // ⚠ Mark ФВ-14.26: NOT proven by mutation (permission classifier,
+  // ⚠ Mark FR-14.26: NOT proven by mutation (permission classifier,
   // 2026-09-27/28; human decision — hand in with a note).
   it('ФВ-14.26: смуга прогресу лише в активної задачі, і рядок несе свій jobId', () => {
     show([row({ jobId: 'a', state: 'Running', percent: 40 })]);

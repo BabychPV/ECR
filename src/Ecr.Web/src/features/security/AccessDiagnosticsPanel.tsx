@@ -10,7 +10,7 @@ const MaxInlineRoles = 3;
  * Where a person's roles came from (or did not come from) (`H-21`).
  *
  * ⛔ The panel exists against **silence**. Roles of domain users are assigned to
- * an AD group (`ФВ-6.15`), the membership comes from the sign-in ticket (`ФВ-6.15a`), and
+ * an AD group (`FR-6.15`), the membership comes from the sign-in ticket (`FR-6.15a`), and
  * while the environment is without a domain — most will get zero roles. It looks
  * exactly like a healthy system without data: the person signs in, sees empty
  * lists and thinks there are simply no documents.

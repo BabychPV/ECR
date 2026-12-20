@@ -18,7 +18,7 @@ import { testTheme } from '@/test/render';
  * 2. `GET …/versions` → the `Select` "Copy from" in the new version dialog. Zero
  *    options next to the "empty draft" placeholder reads as
  *    "nothing to copy from". A person who came here by the ONLY allowed
- *    way to change a published version (`FV-9.1` — a clone) creates an
+ *    way to change a published version (`FR-9.1` — a clone) creates an
  *    empty draft instead.
  *
  * ⚠ The page banner under the modal (`AsyncBoundary` above the versions table) does not

@@ -26,7 +26,7 @@ const Field: MappedFieldPreview = {
   pointCount: 2,
   foldedValue: '42.5',
   isActive: true,
-    // ⚠ The field is required since ФВ-16.9: `null` - the mapping does not wait for a unit
+    // ⚠ The field is required since FR-16.9: `null` - the mapping does not wait for a unit
     // decision, i.e. the row behaves the same as before this flag appeared.
   pendingSourceUnitChange: null,
 };

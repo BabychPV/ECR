@@ -7,7 +7,7 @@ import { EffectiveAccessPanel } from '@/features/security/EffectiveAccessPanel';
 import { testTheme } from '@/test/render';
 
 /**
- * The "resource → level → role grant" breakdown (`ФВ-6.16`, `D-220`).
+ * The "resource → level → role grant" breakdown (`FR-6.16`, `D-220`).
  *
  * ⛔ What is verified is how the breakdown differs from a list of roles: a contribution that was NOT counted is shown
  * on screen with the word "no", and the prohibition is named separately. A breakdown that shows only what granted access

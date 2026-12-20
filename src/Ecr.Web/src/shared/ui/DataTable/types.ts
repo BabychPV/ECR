@@ -105,7 +105,7 @@ export interface DataTableColumn<Row> {
   /** Cell content. Without it the `row[key]` field is taken. */
   readonly render?: ((row: Row) => ReactNode) | undefined;
 
-  /** Minimum width. ⚠ Exactly minimum (`FV-14.30`): a longer translation grows. */
+  /** Minimum width. ⚠ Exactly minimum (`FR-14.30`): a longer translation grows. */
   readonly minWidth?: number | string | undefined;
 
   /** Tooltip on hovering over the header. */

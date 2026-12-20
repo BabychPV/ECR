@@ -32,7 +32,7 @@ import { Timestamp } from '@/shared/ui/Timestamp';
 import { t } from '@/shared/i18n';
 
 /**
- * Collection schedule of one source entity (ФВ-14.3): view, set,
+ * Collection schedule of one source entity (FR-14.3): view, set,
  * change, remove.
  *
  * ⚠ Self-contained: it reads and writes the schedule itself, from outside only
@@ -185,7 +185,7 @@ export function CollectionScheduleTab({
 }
 
 /**
- * What the form sends: cron, state and collection window and the dependency (ФВ-13.15):
+ * What the form sends: cron, state and collection window and the dependency (FR-13.15):
  * `dependsOnScheduleId` — new, `clearDependency` — remove the existing; both absent — no change.
  */
 interface ScheduleDraft {

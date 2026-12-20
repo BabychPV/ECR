@@ -6,7 +6,7 @@ import { ChannelsPanel } from '@/features/notifications/ChannelsPanel';
 import { testTheme } from '@/test/render';
 
 /**
- * Notification channels: the "no permission" and "loading" states (`ФВ-14.22`).
+ * Notification channels: the "no permission" and "loading" states (`FR-14.22`).
  *
  * ⚠ 500 and the empty list are already guarded by `ChannelsPanel.test.tsx` (L10). Here —
  * 403 and the request in transit: neither must read as "no channels set up", because

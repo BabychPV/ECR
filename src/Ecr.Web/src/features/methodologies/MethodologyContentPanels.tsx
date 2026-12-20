@@ -187,7 +187,7 @@ export function MethodologyRequiredInputsPanel({
     onError: showApiError,
   });
 
-  // ⚠ `ФВ-14.26`: the spinner on the button — only after 100 ms of the action, not from the first frame.
+  // ⚠ `FR-14.26`: the spinner on the button — only after 100 ms of the action, not from the first frame.
   const saveLoading = usePendingLoading(save.isPending);
 
   const remove = useMutation({
@@ -469,7 +469,7 @@ export function MethodologyBindingsPanel({
     onError: showApiError,
   });
 
-  // ⚠ `ФВ-14.26`: the spinner on the button — only after 100 ms of the action, not from the first frame.
+  // ⚠ `FR-14.26`: the spinner on the button — only after 100 ms of the action, not from the first frame.
   const saveLoading = usePendingLoading(save.isPending);
 
   return (
@@ -624,12 +624,12 @@ export function MethodologyBindingsPanel({
 }
 
 /**
- * Calculation modes of a draft version (`ФВ-9.9`, `ФВ-16.11`, `ФВ-9.13`).
+ * Calculation modes of a draft version (`FR-9.9`, `FR-16.11`, `FR-9.13`).
  *
  * ⛔ The form exists because otherwise `Strict` is IMPOSSIBLE to enable: the version
  * constructor sets `Legacy`, a clone carries over the source's mode, and there was no third
  * way. That is, the mode that distinguishes `null` from a silent zero on division by zero
- * (`ФВ-9.14`) was an unreachable state of the system.
+ * (`FR-9.14`) was an unreachable state of the system.
  *
  * ⚠ Both first modes silently change ALL numbers of the version without changing any
  * formula — that is why they are mandatory in the publication diff (`D-78`).
@@ -659,7 +659,7 @@ export function MethodologyModesForm({
    * from genuine ones. "Save modes" sent them to version B at the correct
    * address — i.e. it silently overwrote B's modes with A's values. The cost is named
    * by this file's own comments: the first two modes "silently change ALL
-   * numbers of the version without changing any formula" (`ФВ-9.9`, `ФВ-16.11`).
+   * numbers of the version without changing any formula" (`FR-9.9`, `FR-16.11`).
    *
    * ⚠ Synchronization AT RENDER, not in `useEffect` — the same `loadedFor`
    * pattern already in `PresentationEditor.tsx` and
@@ -690,7 +690,7 @@ export function MethodologyModesForm({
     onError: showApiError,
   });
 
-  // ⚠ `ФВ-14.26`: the spinner on the button — only after 100 ms of the action, not from the first frame.
+  // ⚠ `FR-14.26`: the spinner on the button — only after 100 ms of the action, not from the first frame.
   const saveLoading = usePendingLoading(save.isPending);
 
   return (

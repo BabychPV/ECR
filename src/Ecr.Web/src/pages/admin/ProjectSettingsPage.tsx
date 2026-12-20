@@ -82,7 +82,7 @@ export function ProjectSettingsPage({
     await queryClient.invalidateQueries({ queryKey: ['periods', projectId] });
   };
 
-  // T6/#52: allowed while no period has left `Scheduled` (FV-1.1a); the button - only for a draft as a visible proxy.
+  // T6/#52: allowed while no period has left `Scheduled` (FR-1.1a); the button - only for a draft as a visible proxy.
   const changeTimeZone = useMutation({
     mutationFn: (target: { id: number; timeZoneId: string }) =>
       apiFetch(`/api/v1/projects/${target.id}/timezone`, {

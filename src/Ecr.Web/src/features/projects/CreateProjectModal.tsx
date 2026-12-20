@@ -77,7 +77,7 @@ export function createProjectBody(form: {
 }
 
 /**
- * Default template version — the latest PUBLISHED one (`ФВ-1.2`).
+ * Default template version — the latest PUBLISHED one (`FR-1.2`).
  *
  * ⚠ This is only the initial form value: the project pins a version, there is no following of
  * new versions, migration is an explicit migrate-version. "Latest" is by
@@ -218,7 +218,7 @@ export function createProjectIncomplete(form: {
 }
 
 /**
- * Project creation (`ФВ-1.1`, `D-5`).
+ * Project creation (`FR-1.1`, `D-5`).
  *
  * ⛔ The form was extracted from the page not for brevity. `A7-56`: it sent
  * a request **without a template version and without a period policy**, and the server rejects
@@ -249,7 +249,7 @@ export function CreateProjectModal({
   // The browser's zone used to be the initial value here — and that is the same silent
   // substitution, only one step later: the form could be submitted without ever
   // looking at the field, and the configurator's zone became an ETERNAL property
-  // of the project (`ФВ-1.1a`). Say the configurator sits in Kyiv (+02:00/+03:00),
+  // of the project (`FR-1.1a`). Say the configurator sits in Kyiv (+02:00/+03:00),
   // the site is in Atyrau (+05:00): every period would close 2–3 hours
   // later than expected on site, and it would be noticed from the complaint "could not submit in time".
   const [timeZoneId, setTimeZoneId] = useState<string | null>(null);
@@ -340,7 +340,7 @@ export function CreateProjectModal({
 
   // ⛔ The zone is in the list of required fields. Without it the form could be submitted
   // (the browser value was substituted by itself), and the server accepted it — with a foreign
-  // zone that cannot be changed after the first period opens (`ФВ-1.1a`).
+  // zone that cannot be changed after the first period opens (`FR-1.1a`).
   //
   // ⛔ Q-298: previously a `boolean` was computed here straight away, and the button became
   // `disabled` with no explanation of what is missing (the same UX

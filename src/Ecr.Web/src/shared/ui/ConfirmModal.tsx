@@ -39,7 +39,7 @@ interface TypeToConfirm {
 
   /**
    * ⛔ The field label is REQUIRED, and that is why this is an object, not a separate string prop:
-   * a field without `label` violates `FV-14.20`, which stops the linter. A placeholder
+   * a field without `label` violates `FR-14.20`, which stops the linter. A placeholder
    * does not count: it disappears at the first character.
    */
   readonly label: string;

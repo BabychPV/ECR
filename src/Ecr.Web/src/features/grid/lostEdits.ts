@@ -4,7 +4,7 @@ import type { PendingEdit } from './useCellPatch';
 
 /**
  * Unsaved edits that died along with the session - and the EDITS themselves, not
- * only the fact of loss (`ФВ-3.6` "recovery after connection loss", `D14-12`).
+ * only the fact of loss (`FR-3.6` "recovery after connection loss", `D14-12`).
  *
  * ⛔ What broke. On `401` the client does `window.location.assign('/login?…')`
  * (`api/client.ts`) - a full reload. Unsaved edits live only in

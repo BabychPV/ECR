@@ -8,7 +8,7 @@ import { RegistryConstructorPage } from '@/pages/admin/RegistryConstructorPage';
 import { testTheme } from '@/test/render';
 
 /**
- * The constructor's "Relations" tab and the `Registry.EditDefinition` permission (`FV-8.12`, portion 1).
+ * The constructor's "Relations" tab and the `Registry.EditDefinition` permission (`FR-8.12`, portion 1).
  *
  * â›” This is a PAGE-LEVEL check: the `RegistryRelations` component itself merely obediently follows
  * `canEdit`, and what exactly is passed to it is decided by the page. Without the definition permission the relation target picker

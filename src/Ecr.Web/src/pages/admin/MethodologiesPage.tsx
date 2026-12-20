@@ -112,11 +112,11 @@ export function MethodologiesPage(): JSX.Element {
     onError: showApiError,
   });
 
-  // ⚠ `FV-14.26`: spinner on the button — only after 100 ms of the action, not from the first frame.
+  // ⚠ `FR-14.26`: spinner on the button — only after 100 ms of the action, not from the first frame.
   const createLoading = usePendingLoading(create.isPending);
 
   /**
-   * Dry run of a methodology (`FV-13.5`).
+   * Dry run of a methodology (`FR-13.5`).
    *
    * ⛔ The action was not in the interface (`A7-39`), and it is the one that answers
    * the question publishing exists for: "what will change in the numbers".

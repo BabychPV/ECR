@@ -10,7 +10,7 @@ import { TemplateVersionPage } from '@/pages/admin/TemplateVersionPage';
 /**
  * Human's screenshot (2026-09-23): next to the heading "Template version 1" there was a
  * lone "r0" - the raw `presentationRevision` without a label. It is the edit counter of
- * the presentation layer (the "Appearance" button on a column, `FV-7.2`), and now it is
+ * the presentation layer (the "Appearance" button on a column, `FR-7.2`), and now it is
  * labeled with the same word as the button, and the same "revision" as
  * the notification after an edit (`version.patched`).
  *

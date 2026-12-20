@@ -78,7 +78,7 @@ describe('LocalizedInput: відмова реєстру мов не вигляд
   it('реєстр мов ПОРОЖНІЙ — теж сказано, а не мовчки нуль полів', async () => {
     /*
      * ⚠ An empty registry is not the same as a failure: the cause lies in
-     * administration (`FV-2.2`), not in the network. But staying silent about it
+     * administration (`FR-2.2`), not in the network. But staying silent about it
      * is likewise not allowed - a form without a single name field is unfillable.
      */
     respond(() => json([]));

@@ -155,7 +155,7 @@ function canonical(rules: readonly ConditionalRule[]): string {
 }
 
 /**
- * Conditional formatting of a template table (`ФВ-2.7`).
+ * Conditional formatting of a template table (`FR-2.7`).
  *
  * The rules are read and saved on the server (`conditionalFormatApi.ts`), and
  * checked on a sample value by the same `firstMatchingRule` that the document

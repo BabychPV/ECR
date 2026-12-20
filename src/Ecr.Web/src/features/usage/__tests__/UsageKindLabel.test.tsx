@@ -27,17 +27,17 @@ const Kinds = [
   'derivedUnit',
   'dimensionBase',
   'data',
-  // ФВ-8.14: "where used" of a methodology constant and a template column.
+  // FR-8.14: "where used" of a methodology constant and a template column.
   'templateFormula',
   'calculationBinding',
   'methodologyRule',
   'methodologyRequiredInput',
   // HSE301 U2: PI binding by row window — the target's or source's unit.
   'rowWindowMap',
-  // ФВ-8.14: validation rule (column) and lookup rule (lookup).
+  // FR-8.14: validation rule (column) and lookup rule (lookup).
   'validationRule',
   'registryRule',
-  // ФВ-8.14: a document where a lookup entry stands.
+  // FR-8.14: a document where a lookup entry stands.
   'document',
 ] as const;
 

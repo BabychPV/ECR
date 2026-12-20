@@ -9,7 +9,7 @@ import { t } from '@/shared/i18n';
 import { showApiError } from '@/shared/ui/notify';
 
 /**
- * "Check a conversion" (`ФВ-16.2`, mockup `screens-data.js` `/admin/units`,
+ * "Check a conversion" (`FR-16.2`, mockup `screens-data.js` `/admin/units`,
  * dialog `convert`): the second action of the units screen, not a row of fields in the header.
  *
  * ⚠ LAZY chunk: the dialog is rarely needed, while the header of the list page has one
@@ -58,7 +58,7 @@ export default function UnitConvertModal({
     onError: showApiError,
   });
 
-  // ⚠ `ФВ-14.26`: the spinner on the button — only after 100 ms of the action, not from the first frame.
+  // ⚠ `FR-14.26`: the spinner on the button — only after 100 ms of the action, not from the first frame.
   const convertLoading = usePendingLoading(convert.isPending);
 
   const options = units.map((unit) => ({ value: unit.code, label: unit.code }));

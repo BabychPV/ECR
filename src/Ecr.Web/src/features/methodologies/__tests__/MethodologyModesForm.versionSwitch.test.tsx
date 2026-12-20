@@ -23,7 +23,7 @@ import { testTheme } from '@/test/render';
  * sends `saveMethodologyModes(methodologyId, B.id, { …A's values })`, silently
  * overwriting B's modes with A's values. The cost is named in the code's own comments:
  * the first two modes "silently change ALL numbers of the version without changing
- * any formula" (`ФВ-9.9`, `ФВ-16.11`).
+ * any formula" (`FR-9.9`, `FR-16.11`).
  *
  * ✎ Here `Select` was replaced by a light `<select>` "for the same reason as in
  * `CreateMappingModal.targetKindReset`" — i.e. because of a supposed Mantine

@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { theme } from './theme';
 
 /**
- * View density (`ФВ-14.14`, `D-131`).
+ * View density (`FR-14.14`, `D-131`).
  *
  * ⚠ Two, not a "configurable scale": three values would have to be checked in
  * every table, and the benefit of a third is zero. `compact` by default —

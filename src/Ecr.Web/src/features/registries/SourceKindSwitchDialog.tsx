@@ -11,7 +11,7 @@ import { t } from '@/shared/i18n';
 /**
  * The master-source switching dialog (`SourceKindSwitch` loads it as a lazy chunk, D-132).
  *
- * Switching the master source by a **set** of registries (`ФВ-13.10`, `ФВ-11.4`).
+ * Switching the master source by a **set** of registries (`FR-13.10`, `FR-11.4`).
  *
  * ⛔ The set is composed by a person, not by the system. There is deliberately no "registry group"
  * entity: a group is a fact of one switch, not a property of a registry.

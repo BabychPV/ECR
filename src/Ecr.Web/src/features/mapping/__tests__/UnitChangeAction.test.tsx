@@ -7,7 +7,7 @@ import type { MappedFieldPreview } from '@/api/types';
 import { UnitChangeAction } from '@/features/mapping/UnitChangeAction';
 
 /**
- * Banner "the source changed the unit" (`ФВ-16.9`).
+ * Banner "the source changed the unit" (`FR-16.9`).
  *
  * ⛔ The ADDRESS, METHOD and BODY of the click on «Так, прийняти» are verified — the same class
  * of proof as `lifecycle.test.ts`/`PauseResumeAction.test.tsx`: a click to the wrong

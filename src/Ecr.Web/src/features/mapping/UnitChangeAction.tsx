@@ -14,7 +14,7 @@ import { Timestamp } from '@/shared/ui/Timestamp';
 import { t } from '@/shared/i18n';
 
 /**
- * The banner "the source changed the unit" in the mapping preview row (`ФВ-16.9`).
+ * The banner "the source changed the unit" in the mapping preview row (`FR-16.9`).
  *
  * ⛔ Replaces the ordinary "paused" row ENTIRELY while the `pendingSourceUnitChange` mark
  * is not null: the pause here is not a human decision (like a manual pause, `BE-27`), but

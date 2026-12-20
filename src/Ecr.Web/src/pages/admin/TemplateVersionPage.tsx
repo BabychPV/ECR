@@ -172,7 +172,7 @@ const PeriodAccessRuleManager = lazy(async () => ({
 }));
 
 /**
- * Conditional formatting (`FV-2.7`) — a lazy chunk, like the rest of the editors
+ * Conditional formatting (`FR-2.7`) — a lazy chunk, like the rest of the editors
  * above. Rules are read and stored on the server (`If-Match`,
  * `conditionalFormatApi.ts`).
  */
@@ -498,7 +498,7 @@ function TemplateVersionEditor(): JSX.Element {
   // addressed by `tableId` — unlike the column and row drafts above.
   const [headerFieldEdit, setHeaderFieldEdit] = useState<HeaderFieldDraft | null>(null);
 
-  // FV-8.14: id of the column for which "where used" is currently open.
+  // FR-8.14: id of the column for which "where used" is currently open.
   // ⛔ The button is shown for EVERY column always, regardless of whether it has
   // any usages (`total: 0` is also valid, not a reason to hide the affordance).
   const [columnUsageFor, setColumnUsageFor] = useState<number | null>(null);
@@ -515,11 +515,11 @@ function TemplateVersionEditor(): JSX.Element {
   // PUT and DELETE.
   const [validationRuleTable, setValidationRuleTable] = useState<number | null>(null);
 
-  // FV-2.7: the table for which conditional formatting is open.
+  // FR-2.7: the table for which conditional formatting is open.
   const [conditionalFormatTable, setConditionalFormatTable] = useState<TemplateTable | null>(null);
   const [groupsTable, setGroupsTable] = useState<TemplateTable | null>(null);
 
-  // ⛔ Period access rules (`FV-2.15`) have no code — the create form
+  // ⛔ Period access rules (`FR-2.15`) have no code — the create form
   // and the edit form of an existing one by `id` are deliberately separate, for the same
   // reason described in `PeriodAccessRuleEditor.tsx`. The drafts themselves live
   // in the dialog (`LocalDraft`); here — only the keys by which the page substitutes
@@ -574,7 +574,7 @@ function TemplateVersionEditor(): JSX.Element {
    * Version publish. Right `Template.Publish`.
    *
    * ⛔ The reason is mandatory — the same pattern as methodology publish
-   * (`MethodologiesPage.tsx`, FV-14.7) and the adjacent "withdraw from use" button
+   * (`MethodologiesPage.tsx`, FR-14.7) and the adjacent "withdraw from use" button
    * below: before that the field did not exist at all, and the publish log carried the literal
    * `"Publish"` — a string that LOOKS like a reason but is identical for every
    * call. A year later "Publish" in the log does not answer the question "why exactly was
@@ -618,7 +618,7 @@ function TemplateVersionEditor(): JSX.Element {
   });
 
   /**
-   * Version clone (`FV-2.8`).
+   * Version clone (`FR-2.8`).
    *
    * ⛔ The only way to make a STRUCTURAL change to a published version: it is
    * frozen by a trigger in the database, and an "unfreeze" button deliberately does not exist.
@@ -646,11 +646,11 @@ function TemplateVersionEditor(): JSX.Element {
     onError: showApiError,
   });
 
-  // ⚠ `FV-14.26`: the spinner on the button — only after 100 ms of the action, not from the first frame.
+  // ⚠ `FR-14.26`: the spinner on the button — only after 100 ms of the action, not from the first frame.
   const cloneLoading = usePendingLoading(clone.isPending);
 
   /**
-   * Withdraw version from use (`FV-7.8`).
+   * Withdraw version from use (`FR-7.8`).
    *
    * ⛔ This is a rollback WITHOUT deletion: the version is referenced by projects, submitted
    * forms, reporting snapshots and the audit. The `Deprecated` state has existed since Stage 1
@@ -658,7 +658,7 @@ function TemplateVersionEditor(): JSX.Element {
    * deletion remained the only "rollback".
    *
    * ⚠ Projects bound to this version keep working: otherwise the rollback
-   * would halt form filling mid-period (`FV-1.2`).
+   * would halt form filling mid-period (`FR-1.2`).
    */
   const deprecate = useMutation({
     mutationFn: (reason: string) =>
@@ -696,7 +696,7 @@ function TemplateVersionEditor(): JSX.Element {
   });
 
   /**
-   * Sheet write (`FV-2.1`) — the first vertical slice of structure authoring
+   * Sheet write (`FR-2.1`) — the first vertical slice of structure authoring
    * of a template through the API.
    */
   const saveSheetMutation = useMutation({
@@ -709,7 +709,7 @@ function TemplateVersionEditor(): JSX.Element {
     onError: showApiError,
   });
 
-  /** Sheet deletion — soft, `FV-7.6`. */
+  /** Sheet deletion — soft, `FR-7.6`. */
   const deleteSheetMutation = useMutation({
     mutationFn: (code: string) => deleteSheet(id, code),
     onSuccess: async () => {
@@ -737,7 +737,7 @@ function TemplateVersionEditor(): JSX.Element {
     onError: showApiError,
   });
 
-  /** Table deletion — soft, `FV-7.6`. */
+  /** Table deletion — soft, `FR-7.6`. */
   const deleteTableMutation = useMutation({
     mutationFn: (args: { sheetCode: string; code: string }) =>
       deleteTable(id, args.sheetCode, args.code),
@@ -765,9 +765,9 @@ function TemplateVersionEditor(): JSX.Element {
   });
 
   /**
-   * Column reordering (`FV-2.6`): drag-and-drop or "up/down" buttons.
+   * Column reordering (`FR-2.6`): drag-and-drop or "up/down" buttons.
    * Order is a presentation field, so the write is legal on a published version too
-   * (`FV-7.2`) and goes through the same `PATCH …/presentation` as "Formatting".
+   * (`FR-7.2`) and goes through the same `PATCH …/presentation` as "Formatting".
    */
   const reorderColumnsMutation = useMutation({
     mutationFn: (args: {
@@ -812,7 +812,7 @@ function TemplateVersionEditor(): JSX.Element {
     onError: showApiError,
   });
 
-  /** Column deletion — soft, `FV-7.6`. */
+  /** Column deletion — soft, `FR-7.6`. */
   const deleteColumnMutation = useMutation({
     mutationFn: ({ tableId, code }: { tableId: number; code: string }) => deleteColumn(id, tableId, code),
     onSuccess: async () => {
@@ -854,7 +854,7 @@ function TemplateVersionEditor(): JSX.Element {
     onError: showApiError,
   });
 
-  /** Row deletion — soft, `FV-7.6`. */
+  /** Row deletion — soft, `FR-7.6`. */
   const deleteRowMutation = useMutation({
     mutationFn: ({ tableId, rowKey }: { tableId: number; rowKey: string }) => deleteRow(id, tableId, rowKey),
     onSuccess: async () => {
@@ -889,7 +889,7 @@ function TemplateVersionEditor(): JSX.Element {
 
 
   /**
-   * Validation rule write for a table (W5.4, continuation of `FV-2.1` on
+   * Validation rule write for a table (W5.4, continuation of `FR-2.1` on
    * `ValidationRule`).
    */
   const saveValidationRuleMutation = useMutation({
@@ -922,7 +922,7 @@ function TemplateVersionEditor(): JSX.Element {
   });
 
   /**
-   * Creates a new period access rule (`FV-2.15`).
+   * Creates a new period access rule (`FR-2.15`).
    *
    * ⛔ `POST`, not `PUT` by code: `PeriodAccessRuleDef` has no natural
    * code (`periodAccessRule.ts`).
@@ -975,7 +975,7 @@ function TemplateVersionEditor(): JSX.Element {
   // already working on `ExpressionsPage`/`TemplateVersionsPage` — gives the status
   // without having to extend the `TemplateStructureDto` contract for a single
   // field.
-  // ⚠ `FV-14.26`: the row delete spinner — only after 100 ms of the action, not from the first frame
+  // ⚠ `FR-14.26`: the row delete spinner — only after 100 ms of the action, not from the first frame
   // (UI-36 moved these buttons into `features/templates/ctor/*`; the delay is here, where the mutations are).
   const deleteTableLoading = usePendingLoading(deleteTableMutation.isPending);
   const deleteColumnLoading = usePendingLoading(deleteColumnMutation.isPending);
@@ -1059,15 +1059,15 @@ function TemplateVersionEditor(): JSX.Element {
 
             <VersionMoreMenu
               items={[
-                // ⛔ Access matrix (`FV-2.18`) — the VIEW right.
+                // ⛔ Access matrix (`FR-2.18`) — the VIEW right.
                 can(session.data, 'Template.View')
                   ? { key: 'matrix', label: t('version.accessMatrix'), onClick: () => setAccessMatrixOpen(true) }
                   : null,
-                // ⛔ Period access rules (`FV-2.15`) — next to the matrix.
+                // ⛔ Period access rules (`FR-2.15`) — next to the matrix.
                 canEditSheets
                   ? { key: 'period-rules', label: t('periodRules.title'), onClick: () => setPeriodRulesOpen(true) }
                   : null,
-                // ⛔ Table relations (`FV-2.12`, `FV-2.13`) — a separate page.
+                // ⛔ Table relations (`FR-2.12`, `FR-2.13`) — a separate page.
                 can(session.data, 'Template.View')
                   ? {
                       key: 'relations',
@@ -1076,7 +1076,7 @@ function TemplateVersionEditor(): JSX.Element {
                         void navigate(`/admin/templates/${templateId ?? ''}/versions/${String(id)}/relations`),
                     }
                   : null,
-                // ⛔ Clone — the only way to change the structure after publication (`FV-7.1`).
+                // ⛔ Clone — the only way to change the structure after publication (`FR-7.1`).
                 can(session.data, 'Template.Edit')
                   ? { key: 'clone', label: t('version.clone'), onClick: () => setCloning(true) }
                   : null,
@@ -1766,7 +1766,7 @@ function TemplateVersionEditor(): JSX.Element {
       </ResizableModal>
 
       {/*
-       * ⛔ Period access rules (`FV-2.15`, W5.4). Two forms in one
+       * ⛔ Period access rules (`FR-2.15`, W5.4). Two forms in one
        * window — creating a new one (`POST`) and editing/deleting an existing one by
        * `id` (`PUT`/`DELETE`) — for the same reason described in
        * `PeriodAccessRuleEditor.tsx`: the entity has no code, and an existing

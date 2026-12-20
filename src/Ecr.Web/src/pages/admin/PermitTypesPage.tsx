@@ -32,7 +32,7 @@ const NewTypeWizard = lazy(async () => ({
  * ⚠ The `ListPage` structure (header → strip → filters → table), assembled without it, as in
  * `RegistriesList`: the Permits section strip sits BETWEEN the header and the stats, and `ListPage` has
  * no room for it; `data-list-*` are the same. Search, category and stat live in the URL (`?q=`, `?category=`,
- * `?stat=`, FV-14.29).
+ * `?stat=`, FR-14.29).
  */
 export function PermitTypesPage(): JSX.Element {
   const navigate = useNavigate();

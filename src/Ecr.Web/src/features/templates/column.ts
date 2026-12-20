@@ -5,7 +5,7 @@ import { type StyleDraft, whyCannotSaveStyle } from './style';
 
 /**
  * Draft of a table column in the editor (`W5.2`, the second vertical slice
- * of template structure authoring — modelled on `sheet.ts` (`ФВ-2.1`, `W5.0`)).
+ * of template structure authoring — modelled on `sheet.ts` (`FR-2.1`, `W5.0`)).
  */
 
 /**

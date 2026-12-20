@@ -47,7 +47,7 @@ export function approvalQueueItems(data: InfiniteData<ApprovalQueue, string | nu
 }
 
 /**
- * A link to a document sheet: period and sheet are in the address (ФВ-14.29), otherwise a different sheet would open.
+ * A link to a document sheet: period and sheet are in the address (FR-14.29), otherwise a different sheet would open.
  * ✎ D-449: the same link is used by the "Returned for rework" block - hence only three fields, not a queue row.
  */
 export function approvalQueueHref(

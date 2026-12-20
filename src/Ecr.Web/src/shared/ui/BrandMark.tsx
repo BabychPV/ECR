@@ -15,7 +15,7 @@ import type { JSX } from 'react';
  * ⚠ Colors are NOT literals: `currentColor` for the outer bars and
  * `--mantine-color-brand-4` for the middle one. So the mark itself becomes light in the
  * dark theme and dark in the light one, and a palette replacement will not affect it -
- * the same single-source requirement as for the rest of the theme (`FV-14.11`).
+ * the same single-source requirement as for the rest of the theme (`FR-14.11`).
  *
  * ⚠ `aria-hidden`: next to it in the header is the text «ECR Web», so for
  * a screen reader the mark is decoration. A duplicated name would be read twice.

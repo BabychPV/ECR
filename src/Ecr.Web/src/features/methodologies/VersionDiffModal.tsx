@@ -183,7 +183,7 @@ function DiffResult({ items }: { items: readonly MethodologyDiffItem[] }): JSX.E
   );
 }
 
-/** A constant is code + category + substance + date (`ФВ-16.5`); without them two variants cannot be told apart. */
+/** A constant is code + category + substance + date (`FR-16.5`); without them two variants cannot be told apart. */
 function ConstantScope({ item }: { item: MethodologyDiffItem }): JSX.Element | null {
   const parts = [
     item.category === null ? null : `${t('methodologies.category')}: ${item.category}`,

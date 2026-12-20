@@ -19,7 +19,7 @@ const RequiresOne = 1;
 
 /**
  * Live warning about `SheetGroupRule` violations (the directive "live
- * warning about SheetGroupRule violations", `ФВ-3.2`).
+ * warning about SheetGroupRule violations", `FR-3.2`).
  *
  * ⛔ Before this, composition violations were learned only after clicking "Save" —
  * `CreateDocumentModal.tsx` had no client-side check at all, and the server

@@ -9,7 +9,7 @@ import { isAllowed } from './transitions';
 /** Whether the sheet in this state must be available for editing. */
 export function isEditable(state: string): boolean {
     // A submitted and an approved sheet is not edited: to change the numbers the sheet is returned
-    // to work by a separate action with a reason (`ФВ-5.20a`).
+    // to work by a separate action with a reason (`FR-5.20a`).
   return !isAllowed('approve', state) && !isAllowed('reopen', state);
 }
 

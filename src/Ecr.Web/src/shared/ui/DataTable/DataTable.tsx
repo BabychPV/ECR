@@ -164,11 +164,11 @@ export interface DataTableProps<Row> {
   readonly defaultSort?: SortState | undefined;
 
   /**
-   * `FV-14.4`: the name of the address parameter that holds the sorting (`?sort=code:desc`).
+   * `FR-14.4`: the name of the address parameter that holds the sorting (`?sort=code:desc`).
    *
    * ⚠ Opt-in: without the prop sorting is local state, as before (and the table
    * needs no router). With the prop the user's choice survives reload, "Back", and
-   * a sent link (`useUrlState`, `FV-14.29`).
+   * a sent link (`useUrlState`, `FR-14.29`).
    *
    * ⚠ A match with `defaultSort` removes the parameter (clean address), "server order"
    * when `defaultSort` is present is written as `none`. An unknown column, a non-sortable

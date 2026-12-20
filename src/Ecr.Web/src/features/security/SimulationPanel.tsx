@@ -46,14 +46,14 @@ function rememberSession(id: string | null): void {
 }
 
 /**
- * Start of a "view with someone else's permissions" session (`ФВ-6.16`).
+ * Start of a "view with someone else's permissions" session (`FR-6.16`).
  *
  * ⛔ Before the audit this action was absent from the interface entirely, although the badge "viewing
  * with someone else's permissions" in the header was already being drawn. That is, the system could show a state
  * it could not enter (`A7-39`).
  *
  * ⛔ The session is **read only**: any write under simulation is rejected with
- * `EditDenyReason.SimulationReadOnly`, even with the `Manage` permission (`ФВ-6.16a`).
+ * `EditDenyReason.SimulationReadOnly`, even with the `Manage` permission (`FR-6.16a`).
  * This is not an interface restriction but a server rule.
  *
  * ⚠ The reason is required and is written to the audit IMMEDIATELY, before the profile is issued: without

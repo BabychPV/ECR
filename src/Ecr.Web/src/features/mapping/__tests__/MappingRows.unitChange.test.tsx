@@ -7,7 +7,7 @@ import type { MappingPreview } from '@/api/types';
 import { MappingRows } from '@/features/mapping/MappingRows';
 
 /**
- * A mapping row with a source unit change (`ФВ-16.9`) on the preview
+ * A mapping row with a source unit change (`FR-16.9`) on the preview
  * screen itself - not only in the isolation of `UnitChangeAction.test.tsx`: here
  * we check WHICH OF THE TWO rows `MappingRows` draws for a field.
  */

@@ -163,7 +163,7 @@ function TargetFields({
 }
 
 /**
- * The form of a new period access rule (`ФВ-2.15`, W5.4) — modelled on
+ * The form of a new period access rule (`FR-2.15`, W5.4) — modelled on
  * `SheetEditor`.
  *
  * ⚠ The rule kind (`RuleKind`) and its specific parameter are set ONLY here,

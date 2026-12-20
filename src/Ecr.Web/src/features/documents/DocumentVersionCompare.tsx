@@ -62,7 +62,7 @@ interface CompareRequest {
 }
 
 /**
- * Comparison of two document versions (`ФВ-5.22`).
+ * Comparison of two document versions (`FR-5.22`).
  *
  * ⚠ Collapsed by default, and makes NO request until expanded
  * (`L2`, the same approach as `WorkflowHistory`): the document page already makes
@@ -126,7 +126,7 @@ export function DocumentVersionCompare({
 
   /*
    * ⚠ Resolving the header field code into a human name (`HeaderChangesBlock` below,
-   * `ФВ-9.4`) — only when there is REALLY something to resolve: `headerChanges`
+   * `FR-9.4`) — only when there is REALLY something to resolve: `headerChanges`
    * is non-empty. The same laziness principle as the whole card (`L2`) — the document
    * header request is made neither before expanding, nor even after it, until the
    * comparison has brought changed header fields.
@@ -323,7 +323,7 @@ function TableDiffBlock({ diff }: { readonly diff: TableDiff }): JSX.Element {
 }
 
 /**
- * Document header field changes (`ФВ-9.4`) — modelled on `TableDiffBlock`, the
+ * Document header field changes (`FR-9.4`) — modelled on `TableDiffBlock`, the
  * same `CompareValue` for values (no changes: `oldType`/`newType` of header
  * fields — the same `null|date|bool|ref|unit` convention as for cells).
  *

@@ -296,7 +296,7 @@ function Swatch({
     <button
       type="button"
       className="ecr-cell-color-swatch"
-      // ⚠ The swatch colour is selection data, not theme: set directly, not via a `style` prop (ФВ-14.11).
+      // ⚠ The swatch colour is selection data, not theme: set directly, not via a `style` prop (FR-14.11).
       ref={(node) => node?.style.setProperty("background-color", hex)}
       aria-label={hex}
       // CL-23: the name (accessible name) = hex, as before; the colour name is a description, so

@@ -26,7 +26,7 @@ import { lookupCellDisplay } from '../LookupCellEditor';
  * on the machine, nor the scheduler, nor the JIT.
  *
  * ⚠ The volume stayed realistic: 30 000 cells (a 500×60 paste, the standard size
- * from `ФВ-9.16`) × 500 rows = up to 15 million comparisons in a synchronous `onPaste`.
+ * from `FR-9.16`) × 500 rows = up to 15 million comparisons in a synchronous `onPaste`.
  */
 
 /** An array that counts index accesses. */

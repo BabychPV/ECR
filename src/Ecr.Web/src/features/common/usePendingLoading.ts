@@ -2,10 +2,10 @@ import { useEffect, useState } from 'react';
 import { DurationThresholdsMs } from '@/shared/ui/useDurationIndicator';
 
 /**
- * A button's `loading` state by action duration (`ФВ-14.26`).
+ * A button's `loading` state by action duration (`FR-14.26`).
  *
  * ⛔ Not `loading={mutation.isPending}`: that turns the spinner on from the FIRST frame,
- * and an 80 ms action flashes it — exactly what `ФВ-14.26` has a lower bound against
+ * and an 80 ms action flashes it — exactly what `FR-14.26` has a lower bound against
  * ("`< 100 ms` — nothing"). Here `loading` turns on only after the threshold
  * `DurationThresholdsMs.inline` (one source of numbers with `useDurationIndicator`).
  *

@@ -159,7 +159,7 @@ function periodCaption(value: number, kind?: string): string | undefined {
 }
 
 interface PeriodPickerProps {
-  /** `periodKey` (`YYYYMM`), as in the address (`FV-14.29`); `null` — no period selected. */
+  /** `periodKey` (`YYYYMM`), as in the address (`FR-14.29`); `null` — no period selected. */
   readonly value: number | null;
   /**
    * Called only with a COMPLETE valid `periodKey` (`isCompletePeriodKey`) or

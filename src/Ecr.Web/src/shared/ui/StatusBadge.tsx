@@ -75,7 +75,7 @@ export interface ToneFill {
  * measured (`cssVariables.ts`), so the tone takes them, not the scale.
  *
  * ⛔ Values are only `var(--ecr-*)` references. A color literal must not be here
- * (`FV-14.11`), and `shared/ui/**` is not an exception in the linter config —
+ * (`FR-14.11`), and `shared/ui/**` is not an exception in the linter config —
  * the only exception is `shared/theme/**`.
  */
 export const toneFills: Readonly<Record<StatusTone, ToneFill>> = {
@@ -157,7 +157,7 @@ export const statusTable: Readonly<Record<StatusKind, Readonly<Record<string, St
     Cancelled: 'muted',
     Unknown: 'warning',
     Unavailable: 'warning',
-    // ⛔ Derived schedule states (P4 FV-9.8, `JobStatus.effectiveState`): the parent is already
+    // ⛔ Derived schedule states (P4 FR-9.8, `JobStatus.effectiveState`): the parent is already
     // `Succeeded`, while documents are still being calculated / some failed — this is not «successful».
     FannedOut: 'info',
     SucceededWithErrors: 'warning',
@@ -283,7 +283,7 @@ export const statusTable: Readonly<Record<StatusKind, Readonly<Record<string, St
     RegistryReactivated: 'warning',
     RegistryRuleViolation: 'warning',
     RegistryExternalKeyRelinked: 'warning',
-    // FV-13.15: scheduled collection skipped because the dependency schedule has not run yet. `info` (the same
+    // FR-13.15: scheduled collection skipped because the dependency schedule has not run yet. `info` (the same
     // tone and tokens as `ConflictKeptManual`): this is a delay by rule, not a failure.
     SkippedDependency: 'info',
     // D2-02: the value of a finished period was written, but coverage is below the threshold, or
@@ -333,7 +333,7 @@ export const statusTable: Readonly<Record<StatusKind, Readonly<Record<string, St
  * has fallen behind the server.
  *
  * ⚠ Visibility is carried not only by color, and that is deliberate — color is one of three
- * channels, not the only one (`FV-14.18`):
+ * channels, not the only one (`FR-14.18`):
  *   1. the `warning` tone, which cannot be read as «all is well»;
  *   2. the label: there is no `status.<kind>.<state>` string in the catalog either, so `t()`
  *      returns the marked key `⟦status.job.Superseded⟧` — `D-138` introduced
@@ -519,7 +519,7 @@ export interface StatusBadgeProps {
 /**
  * Status as a badge.
  *
- * ⚠ The second carrier of meaning is the LABEL itself (`FV-14.18`): the state is named in words, not
+ * ⚠ The second carrier of meaning is the LABEL itself (`FR-14.18`): the state is named in words, not
  * by color alone, so a dichromat and monochrome print read it the same way.
  * The third is the state icon (`UI-27`): pencil, check mark, plane, cross.
  *
@@ -548,7 +548,7 @@ export function StatusBadge({ kind, state, quiet = false, title }: StatusBadgePr
    * shrink below its own text» (UI audit, lane 8, and 2026-09-25,
    * `period/Grace`): `table-layout: auto` otherwise clipped «Grace period» to
    * «Grace…». Measurement details are in this file's history (git log -L). Via
-   * `style`, not `w=`, because `FV-14.30` forbids the `w` prop on `Badge`.
+   * `style`, not `w=`, because `FR-14.30` forbids the `w` prop on `Badge`.
    *
    * ⚠ Mantine `Badge` remains the root (tests and pages look for
    * `.mantine-Badge-root`), but everything that makes it «small caps»

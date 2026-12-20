@@ -9,7 +9,7 @@ import { TemplateVersionPage } from '@/pages/admin/TemplateVersionPage';
 
 /**
  * "Where used" affordance on the column row in `TemplateVersionPage`
- * (FV-8.14) - the template constructor.
+ * (FR-8.14) - the template constructor.
  *
  * ⛔ Mutation proof, the same as for the methodology constant
  * (`features/methodologies/__tests__/ConstantUsageButton.test.tsx`): the button

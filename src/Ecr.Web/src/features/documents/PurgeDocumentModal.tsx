@@ -61,7 +61,7 @@ export default function PurgeDocumentModal({ documentId, code, opened, onClose }
     queryClient.removeQueries({ queryKey: ['document', documentId] });
     queryClient.removeQueries({ queryKey: ['document-tables', documentId] });
   });
-  // ФВ-14.26: the spinner — only when deletion lasts longer than the threshold, not from the first frame.
+  // FR-14.26: the spinner — only when deletion lasts longer than the threshold, not from the first frame.
   const purgingBusy = usePendingLoading(purge.isPending);
   const [typed, setTyped] = useState('');
   const [reason, setReason] = useState('');

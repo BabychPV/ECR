@@ -85,7 +85,7 @@ export function RolePermissionsReview({
     },
   });
 
-    // ФВ-14.26: the "Save" spinner - with a delay, not from the first frame (pendingSpinner ratchet).
+    // FR-14.26: the "Save" spinner - with a delay, not from the first frame (pendingSpinner ratchet).
   const saving = usePendingLoading(save.isPending);
   const dangerous = preview.data?.addedDangerous ?? [];
   const blocked = changedMeanwhile || conflict !== null || (dangerous.length > 0 && !confirmed);

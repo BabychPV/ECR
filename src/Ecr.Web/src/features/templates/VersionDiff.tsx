@@ -14,7 +14,7 @@ import './versionDiff.css';
 type VersionSummary = TemplateVersionPage['items'][number];
 
 /**
- * Comparison of two template versions (`ФВ-7.3`, `ФВ-7.4`).
+ * Comparison of two template versions (`FR-7.3`, `FR-7.4`).
  *
  * ⛔ `GET /template-versions/{id}/diff/{otherId}` had no consumer in the client
  * at all. The thirteenth guard did not see this by construction: it checks
@@ -210,7 +210,7 @@ export function VersionDiffDialog({
  * The change class colour.
  *
  * ⚠ Not decoration: `Breaking` in a version with documents is an operation refusal
- * (`ФВ-7.4`), `Guarded` — a need for a migration strategy, `Presentation` —
+ * (`FR-7.4`), `Guarded` — a need for a migration strategy, `Presentation` —
  * allowed even after publication. Three different consequences must look
  * different at first glance.
  */

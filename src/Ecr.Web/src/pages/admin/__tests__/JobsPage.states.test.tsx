@@ -7,7 +7,7 @@ import { JobsPage } from '@/pages/admin/JobsPage';
 import { testTheme } from '@/test/render';
 
 /**
- * Background jobs: states of the job log and the watch card (`FV-14.22`).
+ * Background jobs: states of the job log and the watch card (`FR-14.22`).
  *
  * ⚠ The empty log is already guarded by `JobsPage.singleEmptyState.test.tsx` (U-09).
  * Here — the rest: a failure (500/403) and a request in flight do NOT look like «no jobs

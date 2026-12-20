@@ -7,7 +7,7 @@ import { MappingGaps } from '@/features/mapping/MappingGaps';
 import { MappingRows } from '@/features/mapping/MappingRows';
 
 /**
- * Mapping view presentation (`ФВ-13.14`).
+ * Mapping view presentation (`FR-13.14`).
  *
  * ⛔ **Components** are tested, not the whole page. The reason is the same as
  * in `D1-12`: rendering the Mantine `Select` in jsdom takes minutes, and a page
@@ -154,7 +154,7 @@ describe('Перегляд мапінгу: реальні рядки', () => {
 
   it('показує число, яке ляже в комірку, і обидві одиниці', () => {
     // ⚠ Both units: a mismatch between the source unit and the target one is
-    // "the most frequent source of silent discrepancies in numbers" (`ФВ-16.9`).
+    // "the most frequent source of silent discrepancies in numbers" (`FR-16.9`).
     show(<MappingRows preview={Preview} />);
 
     expect(screen.getByText('42.5')).toBeDefined();
@@ -264,7 +264,7 @@ describe('Перегляд мапінгу: розриви', () => {
   });
 
   it('без розривів каже про це прямо, а не мовчить', () => {
-    // ⚠ `ФВ-14.22`: an empty list without words would read as "the check
+    // ⚠ `FR-14.22`: an empty list without words would read as "the check
     // did not run".
     show(
       <MappingGaps

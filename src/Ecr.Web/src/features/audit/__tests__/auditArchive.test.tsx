@@ -6,7 +6,7 @@ import { ArchiveWindowDays, archiveWindow } from '@/features/audit/api';
 import { testTheme } from '@/test/render';
 
 /**
- * НФ-8.9.6 / D-247: a cell change journal row read from the audit archive is marked «Archive»;
+ * NFR-8.9.6 / D-247: a cell change journal row read from the audit archive is marked «Archive»;
  * the «Archive» button sets a 90-day window before the hot journal boundary.
  */
 

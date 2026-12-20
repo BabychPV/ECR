@@ -1,7 +1,7 @@
 import { apiFetch } from '@/api/client';
 import type { components } from '@/api/schema';
 
-/** Collection schedule for a source entity (ФВ-14.3). */
+/** Collection schedule for a source entity (FR-14.3). */
 export type CollectionSchedule = components['schemas']['CollectionScheduleView'];
 type CreateCollectionScheduleBody = components['schemas']['CreateCollectionScheduleRequest'];
 type UpdateCollectionScheduleBody = components['schemas']['UpdateCollectionScheduleRequest'];

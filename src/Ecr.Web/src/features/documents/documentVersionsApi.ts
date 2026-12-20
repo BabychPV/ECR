@@ -3,7 +3,7 @@ import { apiFetch } from '@/api/client';
 import type { components } from '@/api/schema';
 
 /**
- * Document versions and the difference between them (`ФВ-5.22`).
+ * Document versions and the difference between them (`FR-5.22`).
  *
  * ⛔ A "version" is a SUBMISSION SNAPSHOT (`calc.SubmissionSnapshot`); no other saved
  * document versions exist. So the list is empty not because something broke,
@@ -20,7 +20,7 @@ export type CellChange = components['schemas']['CellChangeDto'];
 export type RowChange = components['schemas']['RowChangeDto'];
 
 /**
- * A changed document header field (`ФВ-9.4`) — the same style as `CellChange`:
+ * A changed document header field (`FR-9.4`) — the same style as `CellChange`:
  * value as a string, type is the `null|date|bool|ref|unit` convention. Without a human-readable
  * field name (`Label`): the contract deliberately carries only the code (comment on
  * `HeaderFieldChangeDto` in `schema.d.ts`), the client resolves the name itself
@@ -132,7 +132,7 @@ function documentHeaderUrl(documentId: number): string {
 
 /**
  * Header fields of the current template version — only for RESOLVING a code into a human-readable name
- * in `HeaderChangesBlock` (`DocumentVersionCompare.tsx`, `ФВ-9.4`).
+ * in `HeaderChangesBlock` (`DocumentVersionCompare.tsx`, `FR-9.4`).
  * `HeaderFieldChangeDto` carries only the code (the same symmetry as `CellChangeDto`
  * for a column), while `GET …/header` already returns `code` together with a localized
  * `label` — the same contract as `HeaderFieldDefDto`

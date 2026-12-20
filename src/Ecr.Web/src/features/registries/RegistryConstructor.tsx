@@ -33,7 +33,7 @@ import { RegistryFieldForm } from './RegistryFieldForm';
 import './registryConstructor.css';
 
 /**
- * Registry fields (`ФВ-8.3`, `ФВ-8.12`).
+ * Registry fields (`FR-8.3`, `FR-8.12`).
  *
  * ⛔ EXISTING fields are shown, not edited, and that is a decision (`D2-202`). The code,
  * type and key-ness of an existing field reinterpret already stored values: the code is
@@ -222,7 +222,7 @@ export function RegistryFields({
 }
 
 /**
- * Registry relations (`ФВ-8.4`).
+ * Registry relations (`FR-8.4`).
  *
  * ⚠ Relations are **computed**, not declared: the table `cfg.RegistryRelationDef`
  * does not exist in the schema (`Q-027`). So the label speaks of what is in the data, not
@@ -237,13 +237,13 @@ export function RegistryRelations({
   onChangeLink,
 }: {
   readonly definition: RegistryDefinitionDto;
-  /** ФВ-8.12: whether the link target may be changed (`Registry.EditDefinition`). */
+  /** FR-8.12: whether the link target may be changed (`Registry.EditDefinition`). */
   readonly canEdit?: boolean;
   readonly registryOptions?: readonly { readonly value: string; readonly label: string }[];
   readonly linkEdits?: LinkEdits;
   readonly onChangeLink?: (fieldId: number, target: number | null) => void;
 }): JSX.Element {
-  // ФВ-8.12 (ent5 P3-6): non-key `Lookup` fields WITHOUT a link target have no relation — they are not in
+  // FR-8.12 (ent5 P3-6): non-key `Lookup` fields WITHOUT a link target have no relation — they are not in
   // `relations`, so after "remove the link" and saving there would be nowhere to bring the target back from.
   const unlinked = definition.fields.filter(
     (f) => f.dataType === 'Lookup' && f.lookupRegistryDefId === null && !f.isScopeField
@@ -525,7 +525,7 @@ export function RegistryRules({
 }
 
 /**
- * Mapping: where the field value comes from (`ФВ-8.11`).
+ * Mapping: where the field value comes from (`FR-8.11`).
  *
  * ⛔ Read-only. A mapping is created on the source screen, where a list of
  * tags is next to it; here it is needed to answer the question "where does this
@@ -533,7 +533,7 @@ export function RegistryRules({
  * and editing it is pointless.
  *
  * ⚠ BOTH units are shown: a mismatch between the source unit and the target one is
- * "the most frequent source of silent discrepancies in numbers" (`ФВ-16.9`).
+ * "the most frequent source of silent discrepancies in numbers" (`FR-16.9`).
  */
 export function RegistryMappings({
   definition,
@@ -586,7 +586,7 @@ export function RegistryMappings({
 }
 
 /**
- * Registry description history (`ФВ-8.12`).
+ * Registry description history (`FR-8.12`).
  *
  * ⛔ The REASON is shown, not a diagnostic diff. The question this screen
  * answers is "why did this field appear here", and the answer is written by the author

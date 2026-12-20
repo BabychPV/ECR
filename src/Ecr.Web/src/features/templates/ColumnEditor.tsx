@@ -40,7 +40,7 @@ const StyleEditor = lazy(async () => ({
 
 /**
  * The column form — the second vertical slice of template structure authoring
- * (`W5.2`), modelled on `SheetEditor.tsx` (`ФВ-2.1`, `W5.0`).
+ * (`W5.2`), modelled on `SheetEditor.tsx` (`FR-2.1`, `W5.0`).
  *
  * ⚠ The form decides nothing about the version state — just like `SheetEditor`:
  * `disabled` only prevents filling in what will not be saved anyway

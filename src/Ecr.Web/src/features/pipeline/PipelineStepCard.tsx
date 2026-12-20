@@ -11,7 +11,7 @@ import { t } from '@/shared/i18n';
  * editing by an existing component).
  *
  * ⛔ A step that narrowed the set to zero is highlighted by a frame AND the reason text:
- * color alone is not enough (`ФВ-14.16`, color is not the only carrier of meaning).
+ * color alone is not enough (`FR-14.16`, color is not the only carrier of meaning).
  */
 export function PipelineStepCard({
   step,

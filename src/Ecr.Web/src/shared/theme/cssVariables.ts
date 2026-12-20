@@ -9,7 +9,7 @@ import { brandTextOnDark, surfaces } from './theme';
  * it knows about: colours, spacing, text sizes. "Four surface levels",
  * `select`, `hover`, `hatch` are not in it at all, and CSS does not read
  * TypeScript. Without this bridge every new screen would write its own `#f6f7fa` — and
- * this is exactly what `ФВ-14.11` warns against.
+ * this is exactly what `FR-14.11` warns against.
  *
  * ⛔ **There is one source of values — `theme.ts`.** There is not a single colour literal here:
  * surfaces come from `surfaces`, accent and focus from `theme.colors.brand`,

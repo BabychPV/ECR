@@ -4,7 +4,7 @@ import { t } from '@/shared/i18n';
 
 /**
  * Collection run state badge — LOCAL, not `shared/ui/StatusBadge`
- * (ФВ-5.23, an explicit requirement of the statement: `Running` — info, `Succeeded` — success,
+ * (FR-5.23, an explicit requirement of the statement: `Running` — info, `Succeeded` — success,
  * `Degraded` — warning, `Failed` — danger).
  *
  * ⛔ Not the same dictionary as `statusTable.collectionRun`
@@ -13,7 +13,7 @@ import { t } from '@/shared/i18n';
  * `EndpointCoverageTests.DynamicKeySites` statically lists EVERY one of its
  * keys), and touching it outside this task's allowed file list is not allowed.
  * Besides, it deliberately has no "success" tone: `KIT.md` §1.3 forbids green
- * for "all is well" on a static state. The ФВ-5.23 statement wants exactly a
+ * for "all is well" on a static state. The FR-5.23 statement wants exactly a
  * four-colour scale — this is a deliberate decision of THIS screen, not applied retroactively
  * to the rest of the app.
  *

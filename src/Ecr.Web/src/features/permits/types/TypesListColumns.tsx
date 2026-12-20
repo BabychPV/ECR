@@ -13,7 +13,7 @@ import { categoryLabel, hasDraftChanges, tablesText, typeName, typeSubtitle } fr
 
 /**
  * Type state (mockup: `v3` for published, `Draft changes` for a type with changes). The label is a word, not
- * a colour (`ФВ-14.18`); neutral tone: colour in the table only for what is wrong.
+ * a colour (`FR-14.18`); neutral tone: colour in the table only for what is wrong.
  */
 export function TypeStateBadge({ item }: { readonly item: PermitTypeListItem }): JSX.Element {
   const draft = hasDraftChanges(item);

@@ -7,7 +7,7 @@ const listeners = new Set<Listener>();
 let last = '';
 
 /**
- * Announces a route change (`FV-14.19`).
+ * Announces a route change (`FR-14.19`).
  *
  * ⛔ Called from the page, not from the router. The router knows the path
  * (`/admin/template-versions/42`), while the user needs the screen name

@@ -7,7 +7,7 @@ import { GroupAssignmentsPanel } from '@/features/security/GroupAssignmentsPanel
 import { testTheme } from '@/test/render';
 
 /**
- * Directory group roles: states "no permission" and "loading" (`ФВ-14.22`).
+ * Directory group roles: states "no permission" and "loading" (`FR-14.22`).
  *
  * ⚠ 500 and an empty list are already guarded by `GroupAssignmentsPanel.test.tsx` (X-14).
  * Here — 403 and a request in flight: neither must look like "nothing is

@@ -6,7 +6,7 @@ import { theme } from '@/shared/theme/theme';
 import { statusTones, toneFills, type StatusTone, type ToneFill } from '@/shared/ui/StatusBadge';
 
 /**
- * `UI-04`, contrast of the status tones (`FV-14.17`).
+ * `UI-04`, contrast of the status tones (`FR-14.17`).
  *
  * ⛔ What is measured is NOT invented values but the very variables the app gives
  * to the browser: `cssVariablesResolver` is called here for real, with the real

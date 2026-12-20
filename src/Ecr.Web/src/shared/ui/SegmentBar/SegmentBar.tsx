@@ -41,7 +41,7 @@ export interface SegmentBarProps {
  * Document sheet state bar (`KIT.md` §6.7 `SegmentBar`, from mockup B
  * "Control Room"): one segment — one sheet, next to it "N of M approved".
  *
- * ⛔ Color is not the only carrier (`FV-14.18`): each segment has its own SHAPE by
+ * ⛔ Color is not the only carrier (`FR-14.18`): each segment has its own SHAPE by
  * state (`segmentBar.css`), a "name — state" tooltip and a full list for the
  * screen reader in the bar's `aria-label` (`role="img"`). The state label is the same string
  * `status.<kind>.<state>` as in `StatusBadge`: one word across the whole screen.

@@ -276,9 +276,9 @@ afterEach(() => {
 });
 
 describe('DocumentGrid: вставка йде у ВИДІЛЕНУ комірку (§10.1)', () => {
-  // ⚠ ФВ-3.3 mark: NOT mutation-proven (permissions classifier,
+  // ⚠ FR-3.3 mark: NOT mutation-proven (permissions classifier,
   // 2026-09-27/28; human decision - deliver with a note). The "RED before the fix"
-  // below is the history of the anchor fix, not a trace check against ФВ-3.3.
+  // below is the history of the anchor fix, not a trace check against FR-3.3.
   it('ФВ-3.3: вставка після кліку в рядок 3 / колонку C2 не торкається рядка 1', async () => {
     mockServer();
     show();
@@ -334,9 +334,9 @@ describe('DocumentGrid: вставка йде у ВИДІЛЕНУ комірку
 });
 
 describe('DocumentGrid: Ctrl+C віддає ВИДІЛЕНЕ (§10.1)', () => {
-  // ⚠ ФВ-3.3 mark: NOT mutation-proven (permissions classifier,
+  // ⚠ FR-3.3 mark: NOT mutation-proven (permissions classifier,
   // 2026-09-27/28; human decision - deliver with a note). The "RED before the fix"
-  // below is the history of the copy fix, not a trace check against ФВ-3.3.
+  // below is the history of the copy fix, not a trace check against FR-3.3.
   it('ФВ-3.3: копіювання після виділення діапазону віддає лише його', async () => {
     mockServer();
     show();

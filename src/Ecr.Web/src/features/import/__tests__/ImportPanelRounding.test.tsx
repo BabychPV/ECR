@@ -8,7 +8,7 @@ import { ImportPanel } from '../ImportPanel';
 import { testTheme } from '@/test/render';
 
 /**
- * ФВ-9.16b: an `.xlsx` import rounds the number to the column's `Scale` — and the review
+ * FR-9.16b: an `.xlsx` import rounds the number to the column's `Scale` — and the review
  * SAYS so: a counter, a «rounded from …» mark in the change row and a separate
  * list of rounded cells, and a precision rejection with a catalogue text.
  *

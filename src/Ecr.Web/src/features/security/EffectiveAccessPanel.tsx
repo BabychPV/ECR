@@ -36,7 +36,7 @@ function scopeLabel(scope: string): string {
 }
 
 /**
- * Breakdown "resource → resulting level → which grant of which role gave it" (`ФВ-6.16`, `D-220`).
+ * Breakdown "resource → resulting level → which grant of which role gave it" (`FR-6.16`, `D-220`).
  *
  * ⚠ The panel decides nothing: the level comes from the server with the same access profile as all
  * decisions, and the table only explains it. A contribution that was NOT counted (another project, scope, term)
@@ -45,7 +45,7 @@ function scopeLabel(scope: string): string {
  *
  * ⚠ The request goes only after "Explain": an empty form asks the server nothing.
  *
- * ⚠ Sheet, table, column (`ФВ-6.16`): a project is required, the response carries a caveat about the document state,
+ * ⚠ Sheet, table, column (`FR-6.16`): a project is required, the response carries a caveat about the document state,
  * and the contributions say "inherited from …" (`inheritedFrom`).
  */
 export function EffectiveAccessPanel({ userId }: { userId: number }): JSX.Element {

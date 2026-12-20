@@ -34,7 +34,7 @@ import {
  * ⚠ The set is saved AS A WHOLE, not record by record. Grants are the answer to the
  * question «what does this role cover», and it must be visible at a glance;
  * partial edits leave a state in which the source of access cannot be restored
- * (FV-6.6).
+ * (FR-6.6).
  *
  * ⛔ Audit U6: the draft used to be overwritten by EVERY server response
  * (role change, background refetch) — unsaved grants disappeared silently. Now the

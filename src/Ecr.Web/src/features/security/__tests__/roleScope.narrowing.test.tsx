@@ -10,7 +10,7 @@ import { formatPeriod, parsePeriod, scopeFromDto, scopeToDto, scopeValid } from 
 import { testTheme } from '@/test/render';
 
 /**
- * D-214 (ФВ-6.14): a role's scope is narrowed by sheets and a period range —
+ * D-214 (FR-6.14): a role's scope is narrowed by sheets and a period range —
  * three simple fields "Projects", "Sheets", "Periods from … to …".
  *
  * ⚠ MUTATIONS: `scopeToDto` without `sheets`/`periods` — the PUT and POST tests go red;

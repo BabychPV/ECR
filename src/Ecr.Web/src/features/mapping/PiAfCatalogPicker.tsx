@@ -32,7 +32,7 @@ import {
 } from './piafCatalogApi';
 
 /**
- * "Pick from catalogue" button next to the mapping source path field (`ФВ-13.13`).
+ * "Pick from catalogue" button next to the mapping source path field (`FR-13.13`).
  *
  * ⛔ Before it, the person typed the AF path by hand: a string of 60-120 characters with
  * backslashes and a vertical bar before the attribute. A typo
@@ -213,7 +213,7 @@ function CatalogLevel({
    * message would read as "you entered the wrong thing", and it cannot be fixed in the field.
    * So there is a separate block with the reason and "retry", while the rest of the
    * interface (search, the mapping form, manual path entry) stays
-   * working (`ФВ-14.24`: there are no dead-end screens).
+   * working (`FR-14.24`: there are no dead-end screens).
    */
   if (failure !== null && isSourceOutage(failure)) {
     const shown = problemText(failure);

@@ -80,7 +80,7 @@ export function baseUnits(units: readonly UnitRef[]): ReadonlyMap<number, string
 }
 
 /**
- * Units reference and converter (`FV-16.1`, `FV-16.2`, `FV-16.5`).
+ * Units reference and converter (`FR-16.1`, `FR-16.2`, `FR-16.5`).
  *
  * ⛔ There was neither a list nor a converter in the interface. `GET /api/v1/units` was
  * called by nobody, and `POST /api/v1/units/convert` sat in the guard's
@@ -94,7 +94,7 @@ export function baseUnits(units: readonly UnitRef[]): ReadonlyMap<number, string
  *
  * ⛔ Conversion is possible **only within a single dimension**. A switch
  * «mass ↔ volume» is not a conversion but a contextual coefficient (density), and it
- * lives in the methodology constants (`FV-16.5`, `D-75`). Therefore the choice of target
+ * lives in the methodology constants (`FR-16.5`, `D-75`). Therefore the choice of target
  * unit is narrowed to the same dimension: offering a switch that the
  * server would reject would mean promising the impossible.
  */

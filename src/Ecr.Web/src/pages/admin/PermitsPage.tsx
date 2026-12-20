@@ -44,7 +44,7 @@ const PermitLifecycleDialogs = lazy(async () => ({
  *
  * ⚠ The `ListPage` structure (header → section strip → stats → filters → table) is assembled without it, as in
  * `PermitTypesPage`: the Permits section strip sits BETWEEN the header and the stats. Search, type, state and stat live
- * in the URL (`?q=`, `?type=`, `?state=`, `?stat=`, FV-14.29).
+ * in the URL (`?q=`, `?type=`, `?state=`, `?stat=`, FR-14.29).
  */
 export function PermitsPage(): JSX.Element {
   const navigate = useNavigate();

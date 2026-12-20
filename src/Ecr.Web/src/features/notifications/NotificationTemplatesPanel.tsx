@@ -39,7 +39,7 @@ interface TemplateDraft {
 }
 
 /**
- * Message templates (`CL-6`, `D-263`, `ФВ-12.4a`): "on which event WHAT to send and TO WHOM".
+ * Message templates (`CL-6`, `D-263`, `FR-12.4a`): "on which event WHAT to send and TO WHOM".
  *
  * ⚠ L9-34: here and below `D-256` used to stand - that is the renaming of AF methodologies. Notification settings in
  * the system are `D-263`; "D256" lives only in the migration name `D256SmtpSettingsAndChannelRoles` (historically,

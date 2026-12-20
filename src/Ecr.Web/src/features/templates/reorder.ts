@@ -1,11 +1,11 @@
 /**
- * Reordering columns in the template constructor (`ФВ-2.6`): by dragging and
+ * Reordering columns in the template constructor (`FR-2.6`): by dragging and
  * by "up/down" buttons as an accessible alternative (WCAG 2.5.7, 2.1.1).
  *
  * ⚠ The column order is a presentation layer field (`ColumnDef.Ordinal`,
  * `ChangeClassifier.PresentationFields`), so the write goes by the same
  * `PATCH …/presentation` as the "Appearance" dialog (`PresentationEditor.tsx`):
- * legal both in a draft and in a published version (`ФВ-7.2`), in one batch
+ * legal both in a draft and in a published version (`FR-7.2`), in one batch
  * that the server applies in one transaction. Reordering does not require a new
  * endpoint.
  *

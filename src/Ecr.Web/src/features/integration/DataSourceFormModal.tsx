@@ -330,7 +330,7 @@ export function bodyOf(draft: Draft, base: DataSource | null): SaveDataSourceBod
 }
 
 /**
- * Create (`source === null`) or edit a connection (`ФВ-14.3`, `UI-09`).
+ * Create (`source === null`) or edit a connection (`FR-14.3`, `UI-09`).
  *
  * ⛔ There is NO "set secret" field (`Q15-06`): sources go under a service
  * account. The server rejects credentials in the address with `422

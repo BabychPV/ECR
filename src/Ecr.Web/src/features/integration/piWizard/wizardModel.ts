@@ -291,7 +291,7 @@ export function columnsBody(picked: PickedObject, columns: readonly WizardColumn
 
 /** The column with a role (first), or `null`. */
 /**
- * The role of a source COLUMN (Key, Start, Value…) is not a user role: the client makes no access decisions (ФВ-14.10).
+ * The role of a source COLUMN (Key, Start, Value…) is not a user role: the client makes no access decisions (FR-14.10).
  */
 export function hasRole(column: Pick<WizardColumn, 'role'>, role: ColumnRole): boolean {
   return column.role === role;

@@ -8,7 +8,7 @@ import { Timestamp } from '@/shared/ui/Timestamp';
 import { t } from '@/shared/i18n';
 
 /**
- * Mapping gaps — the main part of the preview (`ФВ-13.14`).
+ * Mapping gaps — the main part of the preview (`FR-13.14`).
  *
  * ⛔ Gaps stand **before** the list of successful links, not after. A preview
  * that begins with what matched answers a question nobody
@@ -17,7 +17,7 @@ import { t } from '@/shared/i18n';
  * data, and which column has nothing behind it.
  *
  * ⚠ An empty gap list also has a look: without an explicit "no gaps"
- * emptiness would read as "the check did not run" (`ФВ-14.22`).
+ * emptiness would read as "the check did not run" (`FR-14.22`).
  */
 export function MappingGaps({ preview }: { readonly preview: MappingPreview }): JSX.Element {
   // ⚠ Gaps — only for active mappings: a paused one writes nothing, and

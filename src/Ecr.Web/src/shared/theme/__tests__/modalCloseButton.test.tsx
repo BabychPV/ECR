@@ -8,7 +8,7 @@ import { theme } from '../theme';
  * the screen reader announced only "button", with no hint of the action.
  *
  * ⛔ The string is static, NOT via `t()`: `theme` is created exactly once
- * at module load (ФВ-14.11), long before the string catalog
+ * at module load (FR-14.11), long before the string catalog
  * is loaded from the server. Substitution via `t()` here would freeze forever
  * as `⟦common.close⟧` — the same class of trap that `theme.ts` itself documents.
  */

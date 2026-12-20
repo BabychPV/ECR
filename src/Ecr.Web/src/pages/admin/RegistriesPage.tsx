@@ -36,9 +36,9 @@ import { t } from '@/shared/i18n';
  * of a methodology constant (`MethodologyConstantsPanel`, `#415`). The default
  * `Timestamp` is a dash, and it reads as "no value"; an entry with an empty
  * `validTo` does not "have no end date" - it is **valid onward**, and this is exactly what
- * distinguishes it from an entry withdrawn from circulation by a date (`FV-8.5`). A dash here
+ * distinguishes it from an entry withdrawn from circulation by a date (`FR-8.5`). A dash here
  * would lie in the costliest direction: a person is looking for why a document row
- * became orphaned (`FV-8.13`), and the cell says "empty here".
+ * became orphaned (`FR-8.13`), and the cell says "empty here".
  *
  * ⚠ The symbol itself is not new here: the string concatenation that this set replaces already
  * printed `'…'` - i.e. the MEANING was right from the start, only the
@@ -69,7 +69,7 @@ export function RegistriesPage(): JSX.Element {
  *
  * ⚠ The validity window is always shown, even when empty. An entry without a window and
  * an entry valid until last month look the same in the list - and it is
- * the latter that orphans document rows (FV-8.13).
+ * the latter that orphans document rows (FR-8.13).
  */
 function RegistryOverview(): JSX.Element {
   const [code, setCode] = useUrlState('code');
@@ -85,7 +85,7 @@ function RegistryOverview(): JSX.Element {
    * adding a search parameter to the API for a list that is whole anyway.
    *
    * ⚠ The value moved from `useState` to the URL (`?q=`) together with the move to
-   * `FilterBar` - this is a requirement of the set itself (`FV-14.29`), not a preference:
+   * `FilterBar` - this is a requirement of the set itself (`FR-14.29`), not a preference:
    * the filter row otherwise cannot work, because each of its fields reads `useUrlState`
    * EXACTLY. The same parameter is read here, not via the filter row's `onChange`:
    * the page needs the value in THE SAME render as the table, and
@@ -99,7 +99,7 @@ function RegistryOverview(): JSX.Element {
   // The entry whose validity window is being edited.
   const [validity, setValidity] = useState<RegistryEntryDto | null>(null);
 
-  // The entry being confirmed before deletion (`FV-8.6`).
+  // The entry being confirmed before deletion (`FR-8.6`).
   const [deleting, setDeleting] = useState<RegistryEntryDto | null>(null);
 
   // Creating a registry from scratch (directive #11, T4): until then the system had
@@ -330,7 +330,7 @@ function RegistryOverview(): JSX.Element {
       : []),
 
     /*
-     * FV-8.14: an entry's "Where used" - a separate column (`rc814`). The permission is the same as for
+     * FR-8.14: an entry's "Where used" - a separate column (`rc814`). The permission is the same as for
      * `GET /registries/{code}/usage` (`Registry.EditDefinition`); the dialog is a lazy chunk.
      */
     ...(code !== null && can(session.data, 'Registry.EditDefinition')
@@ -373,7 +373,7 @@ function RegistryOverview(): JSX.Element {
             : undefined
         }
         secondary={[
-          // FV-8.12: the registry data table editor (`rc812`) - the main editing path.
+          // FR-8.12: the registry data table editor (`rc812`) - the main editing path.
           ...(selected !== undefined
             ? [{ label: t('registries.data.open'), href: `/admin/registries/${encodeURIComponent(selected.code)}/entries` }]
             : []),
@@ -385,7 +385,7 @@ function RegistryOverview(): JSX.Element {
         more={[
           // RT-16: export of entries valid on the same date as the list.
           ...(selected !== undefined ? [{ label: t('registries.export.button'), onClick: () => setExporting(true) }] : []),
-          // FV-8.12: registry description - fields, relations, rules, mapping.
+          // FR-8.12: registry description - fields, relations, rules, mapping.
           ...(selected !== undefined
             ? [{ label: t('registries.constructor'), href: `/admin/registries/${encodeURIComponent(selected.code)}/definition` }]
             : []),
@@ -395,7 +395,7 @@ function RegistryOverview(): JSX.Element {
             : []),
           // Directive #11, T4: creating a NEW registry.
           ...(canEditDefinition ? [{ label: t('registries.newRegistry'), onClick: () => setCreating(true) }] : []),
-          // FV-13.10: switching the master by a registry set.
+          // FR-13.10: switching the master by a registry set.
           ...(can(session.data, 'Integration.Manage') && !simulation
             ? [{ label: t('registries.sourceSwitch'), onClick: () => setSwitching(true) }]
             : []),

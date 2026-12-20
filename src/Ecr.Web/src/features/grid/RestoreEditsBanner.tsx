@@ -23,7 +23,7 @@ import {
 } from './restoreEdits';
 
 /**
- * A proposal to restore edits that died together with the session (`ФВ-3.6`,
+ * A proposal to restore edits that died together with the session (`FR-3.6`,
  * `D14-12` step 3; mockup `docs/design/hybrid/screen-document.js:342`).
  *
  * ⛔ Why this lives on the DOCUMENT, not on the login page. An edit cannot be

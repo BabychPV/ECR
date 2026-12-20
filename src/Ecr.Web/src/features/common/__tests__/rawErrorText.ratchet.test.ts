@@ -3,7 +3,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 /**
- * Ratchet of raw failure texts on the client (`ФВ-14.9a`, `Q-341`).
+ * Ratchet of raw failure texts on the client (`FR-14.9a`, `Q-341`).
  *
  * ⛔ Subject. `EcrApiError.message` is `detail ?? title` WITHOUT language handling:
  * for a failure without `messageKey` it is a developer's sentence in Ukrainian — a language that

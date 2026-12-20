@@ -256,7 +256,7 @@ describe('RulesMatrixPanel: відмова ≠ порожня матриця (L1
       expect(alert.textContent ?? '').toContain(RulesFailure.detail);
       expect(alert.textContent ?? '').toContain('corr-rules-1');
 
-      // ⛔ There are no dead-end screens (`ФВ-14.24`).
+      // ⛔ There are no dead-end screens (`FR-14.24`).
       expect(within(alert).getByRole('button', { name: '⟦common.retry⟧' })).toBeTruthy();
 
       // ⛔ The main assertion: there is NO matrix, and no button that would save an empty

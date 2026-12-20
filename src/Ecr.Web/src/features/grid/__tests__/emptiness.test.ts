@@ -3,7 +3,7 @@ import type { TableSliceDto } from '@/api/types';
 import { isMissingColumns, isSliceEmpty } from '../emptiness';
 
 /**
- * Empty state of a table slice (`ФВ-14.21`, directive no. 09 `W8` item 2, `S-13`).
+ * Empty state of a table slice (`FR-14.21`, directive no. 09 `W8` item 2, `S-13`).
  *
  * ⛔ The defect was one line: `isEmpty={(loaded) => loaded.columns.length === 0}`
  * — one condition for ALL tables. A fixed table without a single row passed

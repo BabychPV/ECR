@@ -10,7 +10,7 @@ import {
 } from '../expressionTheme';
 
 /**
- * Expression highlighting palette (`ФВ-9.15a`, `ФВ-14.17`).
+ * Expression highlighting palette (`FR-9.15a`, `FR-14.17`).
  *
  * ⛔ Computation, not the eye. An unreadable keyword in the editor is not
  * cosmetics: the person cannot see where their formula ends and edits the wrong place.

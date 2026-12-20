@@ -10,7 +10,7 @@ import { testTheme } from '@/test/render';
  * `FilterBar` (directive №15 §2, Layer 3; `KIT.md` §6.3).
  *
  * ⛔ What is checked is what the component exists for: the user's choice lives IN
- * THE URL (`FV-14.29`), not in `useState`. So every assertion looks at
+ * THE URL (`FR-14.29`), not in `useState`. So every assertion looks at
  * `location.search`, not at the field value: the field shows the right thing even when
  * nothing reached the URL (this is exactly what the `DocumentsPage` defect looked like,
  * UI audit lane 3 - the "Period" field took a value on screen, but no query

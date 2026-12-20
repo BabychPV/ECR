@@ -7,7 +7,7 @@ import { CreateMappingModal } from '@/features/mapping/CreateMappingModal';
 import { testTheme } from '@/test/render';
 
 /**
- * "Check" next to the mapping path field (`ФВ-13.17`).
+ * "Check" next to the mapping path field (`FR-13.17`).
  *
  * ⛔ What exactly is checked, and why none of it is visible from the screen:
  *  1. **Permission.** There is no button without `Integration.Manage` - the same permission that

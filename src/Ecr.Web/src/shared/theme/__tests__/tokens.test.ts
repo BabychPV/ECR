@@ -6,8 +6,8 @@ import { theme } from '../theme';
 /**
  * Theme tokens are not decoration but constraints (`D-126`).
  *
- * ⚠ The tests appeared after an audit: the traceability matrix showed that `ФВ-14.12`,
- * `ФВ-14.13`, `ФВ-14.20` and `ФВ-14.26` had no proof at all. Lint rules
+ * ⚠ The tests appeared after an audit: the traceability matrix showed that `FR-14.12`,
+ * `FR-14.13`, `FR-14.20` and `FR-14.26` had no proof at all. Lint rules
  * forbid literals in components — but nothing checked that the theme itself
  * holds the very values for the sake of which literals are forbidden.
  */
@@ -149,7 +149,7 @@ describe('Індикація за тривалістю дії (ФВ-14.26)', () 
   it('тривалість руху не перевищує межі «нічого не показуємо»', () => {
     const other = theme.other as { motionFast: string; motionBase: string };
 
-    // ⛔ The limits from `ФВ-14.26` are not arbitrary: below 100 ms an indicator only flashes and
+    // ⛔ The limits from `FR-14.26` are not arbitrary: below 100 ms an indicator only flashes and
     // distracts. So the animation must fit in this interval or slightly more,
     // but never compete with the indicator for attention.
     expect(px(other.motionFast)).toBeLessThanOrEqual(100);

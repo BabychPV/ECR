@@ -25,7 +25,7 @@ export interface BusinessKeyChangeDialogProps {
 }
 
 /**
- * Dialog "Change case number" (ФВ-3.9) — as a separate chunk (`D-132`): changing the key is a rare action with a
+ * Dialog "Change case number" (FR-3.9) — as a separate chunk (`D-132`): changing the key is a rare action with a
  * dangerous right, and an auto-height `Textarea` plus the key field would be carried by the document page in the route
  * chunk for everyone who opened it. The logic (rights, mutation, refusal parsing) — in
  * `BusinessKeyChangeAction.tsx`.

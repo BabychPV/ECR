@@ -154,7 +154,7 @@ describe('Чотири стани подання', () => {
 /**
  * The fifth state (directive B3, `PR nav-arch #6`, `Q-282`): `no-permission` —
  * `403` is recognised SEPARATELY from other errors and looks neither like empty,
- * nor like an ordinary server refusal (`FV-14.22`, extended by the directive).
+ * nor like an ordinary server refusal (`FR-14.22`, extended by the directive).
  */
 describe('П\'ятий стан: no-permission (директива B3)', () => {
   it('403 показує текст сервера і код, БЕЗ кнопки «повторити» — навіть коли onRetry передано', () => {
@@ -178,7 +178,7 @@ describe('П\'ятий стан: no-permission (директива B3)', () => {
   it('403 НЕ виглядає як порожній стан: заголовок порожнечі відсутній, заголовок відмови — присутній', () => {
     show(boundary({ isPending: false, error: forbidden(), data: undefined }));
 
-    // ⛔ The section's main assertion, the same class as `FV-14.22` for
+    // ⛔ The section's main assertion, the same class as `FR-14.22` for
     // error/empty: if `no-permission` were silently treated as `isEmpty`,
     // the empty-state heading of this test would stand here.
     expect(screen.queryByText('У цьому проєкті ще немає документів')).toBeNull();

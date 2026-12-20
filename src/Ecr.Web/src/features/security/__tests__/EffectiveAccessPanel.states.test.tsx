@@ -6,8 +6,8 @@ import { EffectiveAccessPanel } from '@/features/security/EffectiveAccessPanel';
 import { testTheme } from '@/test/render';
 
 /**
- * Effective access breakdown (`ФВ-6.16`): the "error", "no permission",
- * "loading" states (`ФВ-14.22`).
+ * Effective access breakdown (`FR-6.16`): the "error", "no permission",
+ * "loading" states (`FR-14.22`).
  *
  * ⚠ The empty breakdown (no contribution at all) is already guarded by `EffectiveAccessPanel.test.tsx`;
  * here is what it does not have: a refusal or a request in flight do NOT look like

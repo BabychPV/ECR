@@ -139,7 +139,7 @@ export interface RegistryExportFile {
  * Export of registry entries valid at `asOf` (RT-16): CSV (import accepts it back) or XLSX. References —
  * by codes. Consumer — the export menu of the data editor (RT-33).
  *
- * `includeChildren` adds the composition parts (ФВ-8.16), recursively: CSV comes as a ZIP archive
+ * `includeChildren` adds the composition parts (FR-8.16), recursively: CSV comes as a ZIP archive
  * (`01-PARENT.csv`, `02-PART.csv`… — the number sets the import order), XLSX — a sheet per registry.
  *
  * ⛔ `fetch` → blob, not a link: with a link the browser would show the refusal (`422`, `403`) as raw JSON.

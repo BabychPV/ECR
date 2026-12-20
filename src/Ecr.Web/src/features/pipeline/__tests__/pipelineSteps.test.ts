@@ -11,7 +11,7 @@ import {
 } from '@/features/pipeline/pipelineSteps';
 
 /**
- * Pipeline model of a source entity (`ФВ-14.3`, area 9; `B21` §7:
+ * Pipeline model of a source entity (`FR-14.3`, area 9; `B21` §7:
  * "view of data after each step, highlighting of the step that narrows the set to
  * zero").
  *

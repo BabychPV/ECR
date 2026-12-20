@@ -1,7 +1,7 @@
 import { apiFetch } from '@/api/client';
 import type { components } from '@/api/schema';
 
-/** A link of a registry entry to an element of an external source (`ФВ-8.10`). */
+/** A link of a registry entry to an element of an external source (`FR-8.10`). */
 export type RegistryExternalKey = components['schemas']['RegistryExternalKeyView'];
 type RegistryExternalKeyPage = components['schemas']['PagedResultOfRegistryExternalKeyView'];
 type BindRegistryExternalKeyBody = components['schemas']['BindRegistryExternalKeyCommand'];

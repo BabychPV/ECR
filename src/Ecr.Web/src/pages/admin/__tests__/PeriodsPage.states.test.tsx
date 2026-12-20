@@ -8,7 +8,7 @@ import { testTheme } from '@/test/render';
 
 /**
  * The periods page: the "error", "empty", "loading" states of the two
- * main requests — the projects list and the period calendar (`FV-14.22`).
+ * main requests — the projects list and the period calendar (`FR-14.22`).
  *
  * ⚠ There are TWO projects in the fixture: with one, the auto-select (`U-10`) would fire and
  * mix the calendar request in where only the list is checked.

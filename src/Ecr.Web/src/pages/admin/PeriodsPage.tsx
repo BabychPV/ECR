@@ -225,7 +225,7 @@ export function PeriodsPage({ projectId }: { readonly projectId: number }): JSX.
   };
 
   /**
-   * Reopening a closed period (`FV-1.10`).
+   * Reopening a closed period (`FR-1.10`).
    *
    * ⛔ Reopening a period and reopening a document are DIFFERENT operations with different
    * rights (`D-67`). The `Period.Reopen` right existed since Stage 3, but there was no button:

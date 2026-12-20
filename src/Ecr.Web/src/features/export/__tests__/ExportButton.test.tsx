@@ -41,7 +41,7 @@ interface JobBody {
 /**
  * Routes the fake `fetch` by address: queuing and polling.
  *
- * ⚠ Returns the mock itself — the format tests (ФВ-4.2) read `init.body` from it
+ * ⚠ Returns the mock itself — the format tests (FR-4.2) read `init.body` from it
  * of the queuing request, not just the response status: the body carries the
  * chosen `format`, and without this the test would only check that the button
  * went somewhere at all, not WHAT it sent.
@@ -254,7 +254,7 @@ describe('ExportButton: стеження за задачею побудови к
 });
 
 /**
- * Export format switch (ФВ-4.2).
+ * Export format switch (FR-4.2).
  *
  * ⛔ Before this change `ExportButton` did not accept a format AT ALL: the request always
  * went without `format` (the server defaulted to `xlsx`), and there was no switch in

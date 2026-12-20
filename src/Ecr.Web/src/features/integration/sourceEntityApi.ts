@@ -1,7 +1,7 @@
 import { apiFetch } from '@/api/client';
 import type { components } from '@/api/schema';
 
-/** A collection entity in the response to creation or binding (`ФВ-13.11`). */
+/** A collection entity in the response to creation or binding (`FR-13.11`). */
 type SourceEntity = components['schemas']['SourceEntityDto'];
 type CreateSourceEntityBody = components['schemas']['CreateSourceEntityRequest'];
 
@@ -31,7 +31,7 @@ export function createSourceEntity(body: CreateSourceEntityBody): Promise<Source
 }
 
 /**
- * Binds the entity to a reference; `null` — unbinds (`ФВ-8.11`).
+ * Binds the entity to a reference; `null` — unbinds (`FR-8.11`).
  *
  * ⛔ Without the binding the server does not accept a mapping to a reference field
  * (`err.ECR-REQ-0422.entityFieldMapRegistryNotBound`).

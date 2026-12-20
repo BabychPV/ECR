@@ -435,7 +435,7 @@ describe('L10: порожньо ≠ фільтр нічого не знайшо�
     expect(alert.textContent).toContain('cid-table-1');
 
     /*
-     * ⛔ This is exactly what `FV-14.22` catches: a failed request also leaves the list
+     * ⛔ This is exactly what `FR-14.22` catches: a failed request also leaves the list
      * empty, and checking emptiness before the error would show «no data»
      * where the server refused.
      */

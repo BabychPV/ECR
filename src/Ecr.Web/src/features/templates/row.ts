@@ -4,7 +4,7 @@ import type { LocalizedValue } from '@/shared/ui/LocalizedInput';
 
 /**
  * The draft of a fixed table row in the editor (`W5.2`, the third vertical
- * slice of template structure authoring — modelled on `sheet.ts` (`ФВ-2.1`, `W5.0`)
+ * slice of template structure authoring — modelled on `sheet.ts` (`FR-2.1`, `W5.0`)
  * and `column.ts`).
  */
 

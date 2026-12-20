@@ -28,7 +28,7 @@ export type UsageResponse = components['schemas']['UsageResponse'];
  * Creates a registry container — **without a single field** (directive №11, T4).
  *
  * ⛔ Fields are created by a separate action, by the same constructor that already edits
- * an existing registry (`ФВ-8.12`): the first field is almost always key, and this decision
+ * an existing registry (`FR-8.12`): the first field is almost always key, and this decision
  * nobody has decided yet.
  */
 export function createRegistry(body: CreateRegistryDto): Promise<RegistryDefDto> {
@@ -54,14 +54,14 @@ export function registryUsage(code: string): Promise<UsageResponse> {
 }
 
 /**
- * Documents in whose cells or header ONE registry entry stands (ФВ-8.14), — only those visible to the reader
+ * Documents in whose cells or header ONE registry entry stands (FR-8.14), — only those visible to the reader
  * (`Document.View` in the project). The kind of each row is `document`; `total` — all such documents.
  */
 export function registryEntryUsage(code: string, entryId: number): Promise<UsageResponse> {
   return apiFetch<UsageResponse>(`/api/v1/registries/${encodeURIComponent(code)}/entries/${entryId}/usage`);
 }
 
-/** Refusal code "data references the entry" (`ФВ-8.6`, `ФВ-8.7`). */
+/** Refusal code "data references the entry" (`FR-8.6`, `FR-8.7`). */
 const ENTRY_IN_USE = 'ECR-REG-0409';
 
 /**
@@ -140,7 +140,7 @@ export function importRegistryEntries(
 }
 
 /**
- * Deletes a registry entry (`ФВ-8.6`, directive №15 `BE-01`).
+ * Deletes a registry entry (`FR-8.6`, directive №15 `BE-01`).
  *
  * ⛔ The handler existed on the server and had no consumer in the UI:
  * an entry could be deleted only by hand in the database.

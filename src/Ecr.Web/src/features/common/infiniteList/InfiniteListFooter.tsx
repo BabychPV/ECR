@@ -21,7 +21,7 @@ export interface InfiniteListFooterProps {
  */
 export function InfiniteListFooter({ pager, shown, total }: InfiniteListFooterProps): JSX.Element {
   const { sentinelRef, pause, loadMore } = useInfiniteScroll(pager, shown);
-  // ФВ-14.26: the spinner only after the threshold (not from the first frame) — `usePendingLoading`.
+  // FR-14.26: the spinner only after the threshold (not from the first frame) — `usePendingLoading`.
   const loading = usePendingLoading(pager.isFetchingNextPage);
   const status = useRef<HTMLParagraphElement | null>(null);
   const [buttonFocused, setButtonFocused] = useState(false);

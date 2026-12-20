@@ -19,7 +19,7 @@ import { MeQueryKey } from '@/shared/session/useSession';
 const Me = 7;
 
 /**
- * Column widths per user and table definition (`ФВ-14.29`, `D-201`).
+ * Column widths per user and table definition (`FR-14.29`, `D-201`).
  *
  * ⚠ The network is a `api.ts` mock: the evidence here is the number and content of calls to
  * `putPreference`/`deletePreference`, not «did not fail».

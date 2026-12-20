@@ -64,7 +64,7 @@ describe('Дії над мапінгом', () => {
   });
 
   it('приймання зміни одиниці йде з ПОРОЖНІМ тілом — сервер бере одиницю з позначки', async () => {
-    // ⛔ Body `{}`, WITHOUT `sourceUnitId`: the contract (`ФВ-16.9`) leaves the decision
+    // ⛔ Body `{}`, WITHOUT `sourceUnitId`: the contract (`FR-16.9`) leaves the decision
     // "which unit to accept" to the server, not the client — the server knows which
     // unit the collection has just seen (`pendingSourceUnitChange.actualUnitId`).
     mockServer();

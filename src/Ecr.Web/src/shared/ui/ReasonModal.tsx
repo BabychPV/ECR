@@ -8,7 +8,7 @@ import { useRestoreFocus } from './useRestoreFocus';
  * A dialog that collects a **mandatory reason** for an action.
  *
  * ⛔ The reason is not needed for the log. A rejection without explanation returns
- * the work to someone who does not know what to fix (`FV-5.15`); returning a period without a
+ * the work to someone who does not know what to fix (`FR-5.15`); returning a period without a
  * reason will not explain in a year why the numbers for a closed month changed
  * (`D-67`). The domain requires it itself and refuses with `ECR-DOC-0422` — but learning
  * about a mandatory field from a server refusal means pressing a button, waiting and

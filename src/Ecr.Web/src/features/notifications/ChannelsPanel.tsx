@@ -113,7 +113,7 @@ export function ChannelsPanel(): JSX.Element {
     },
   });
 
-  // ⚠ `ФВ-14.26`: the spinner on the button appears only after 100 ms of the action, not from the first frame.
+  // ⚠ `FR-14.26`: the spinner on the button appears only after 100 ms of the action, not from the first frame.
   const saveLoading = usePendingLoading(save.isPending);
 
   const remove = useMutation({

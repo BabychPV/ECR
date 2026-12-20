@@ -31,7 +31,7 @@ function typeHint(dataType: FieldDataType): string {
 }
 
 /**
- * The form of a NEW registry field (`ФВ-8.3`, `ФВ-8.12`): each property is a separate labelled
+ * The form of a NEW registry field (`FR-8.3`, `FR-8.12`): each property is a separate labelled
  * control with a "what is this" hint, not a table cell.
  *
  * ⚠ Only what is in `RegistryFieldSaveDto`: code, name, type, required, key, link

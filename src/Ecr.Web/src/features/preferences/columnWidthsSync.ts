@@ -7,7 +7,7 @@ import { reportFailure } from './sync';
 import { PreferencesQueryKey } from './usePreferenceSync';
 
 /**
- * Column widths — per USER and table DEFINITION (`ФВ-14.29`, `D-201`).
+ * Column widths — per USER and table DEFINITION (`FR-14.29`, `D-201`).
  *
  * - Server (`BE-20`): key `grid.columnWidths.{tableDefId}`, value
  *   `{ [columnCode]: px }` — only deviations from the default width.

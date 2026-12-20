@@ -146,7 +146,7 @@ export function ResourcePicker({
   });
 
   // ⚠ `aria-label` is set on each field explicitly, not in shared props: that way
-  // the FV-14.20 lint sees it.
+  // the FR-14.20 lint sees it.
   const aria = (label: string): string => `${label} ${n}`;
   const common = (label: string, failed: boolean, cause?: unknown) => ({
     size: 'xs' as const,

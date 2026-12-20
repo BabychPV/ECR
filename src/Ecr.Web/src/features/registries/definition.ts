@@ -44,7 +44,7 @@ export const NumericFieldTypes: readonly FieldDataType[] = ['Int', 'Decimal'];
  *
  * ⛔ A fifth — `ValidityWindow` — is deliberately absent here, although it stands fifth
  * in `reference/design/07-data-model.md`. The validity window of an entry is its
- * **fields** `validFrom`/`validTo` (`ФВ-8.5`), not a rule: a duplicate rule would give
+ * **fields** `validFrom`/`validTo` (`FR-8.5`), not a rule: a duplicate rule would give
  * two sources of truth about validity, and they would diverge silently — exactly on
  * the window boundary, where the cost of an error is highest.
  *
@@ -197,7 +197,7 @@ export function buildSaveRequest(
     // it is the key fields that `RoleAssignment.ScopeJson` takes. Sending `false`
     // here would mean asking to remove the registry's business key.
     isKey: field.isScopeField,
-    // ФВ-8.12: the link target of an existing field — from the edit list of the "Relations" tab (`null` — remove).
+    // FR-8.12: the link target of an existing field — from the edit list of the "Relations" tab (`null` — remove).
     lookupRegistryDefId: field.id in linkEdits ? (linkEdits[field.id] ?? null) : field.lookupRegistryDefId,
     unitId: field.unitId,
     // Node types: an existing field's level changes only by an explicit edit; `null` - no change (an old client does not remove the binding).
@@ -220,7 +220,7 @@ export function buildSaveRequest(
     unitId: NumericFieldTypes.includes(draft.dataType) ? draft.unitId : null,
     // A new field without a chosen level - a field of all levels (`null`).
     ...(draft.levelCode === '' ? {} : { levelCode: draft.levelCode }),
-    // ФВ-8.16: composition (`relationKind`, `onParentDelete`; the composition field is required).
+    // FR-8.16: composition (`relationKind`, `onParentDelete`; the composition field is required).
     ...compositionSave(draft),
   }));
 

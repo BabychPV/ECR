@@ -125,7 +125,7 @@ export interface DocumentInspectorProps {
   readonly tables: readonly DocumentTableDto[];
   /** Issues of the last validation; `null` — not validated. */
   readonly messages: readonly ValidationFindingDto[] | null;
-  /** Navigate to the issue address (`ФВ-5.6`) — the same action as on the page. */
+  /** Navigate to the issue address (`FR-5.6`) — the same action as on the page. */
   readonly onSelectFinding: (finding: ValidationFindingDto) => void;
   /**
    * Counter of fresh validations: as soon as it grows and there are issues, Issues

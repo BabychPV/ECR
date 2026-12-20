@@ -5,7 +5,7 @@ import type { RegistryDefDto, RegistryDefinitionDto, UnitRef } from '@/api/types
 import { getRegistryRows, type RegistryRow } from '@/features/registries/rows/api';
 
 /**
- * Reads for the registry data editor (`ФВ-8.12`).
+ * Reads for the registry data editor (`FR-8.12`).
  *
  * ⚠ Cache keys start with `'registries'`: saving a batch resets the whole domain with one
  * `invalidateQueries({ queryKey: queryKeys.registries.all() })`, and the entry list on the registries

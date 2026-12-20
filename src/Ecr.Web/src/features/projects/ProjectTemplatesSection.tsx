@@ -197,7 +197,7 @@ export function ProjectTemplatesSection({
     },
   });
 
-  // ФВ-14.26: the spinner only if the request is delayed (no flicker on a fast response).
+  // FR-14.26: the spinner only if the request is delayed (no flicker on a fast response).
   const attachLoading = usePendingLoading(attach.isPending);
 
   const detach = useMutation({

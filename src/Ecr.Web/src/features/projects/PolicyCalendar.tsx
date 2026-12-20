@@ -74,7 +74,7 @@ function ruleOf(lane: LaneSpec, basis: CalendarBasis): LaneRule {
 
 /**
  * Phase colour variables on the calendar root — both sets; CSS picks by theme (`policyCalendar.css`). Values come from the theme,
- * there are no colour literals in the component (ФВ-14.11).
+ * there are no colour literals in the component (FR-14.11).
  */
 export function paletteVariables(): CSSProperties {
   const vars: Record<string, string> = {};

@@ -78,7 +78,7 @@ function preloadAuditTabs(): void {
 }
 
 /**
- * Cell change log (`FV-6.13`).
+ * Cell change log (`FR-6.13`).
  *
  * ⛔ There was no screen: the `Security.ViewAudit` right was granted to roles, the endpoint
  * worked - but viewing the log through the interface was impossible. That is,
@@ -186,7 +186,7 @@ export function AuditPage(): JSX.Element {
   // (`?view=structure`), because the address is what a person sends to a colleague. The cell log
   // is NOT requested on it: an extra query across partitions for an invisible table.
   const structure = view === 'structure';
-  // FV-5.24: the third tab is the security event log (`?view=security`), for the same reasons.
+  // FR-5.24: the third tab is the security event log (`?view=security`), for the same reasons.
   const security = view === 'security';
   // Approval event log (`?view=workflow`): `wf.ApprovalEvent` - submission, approval, rejection, return.
   const workflow = view === 'workflow';

@@ -3,7 +3,7 @@ import type { components } from '@/api/schema';
 import { t } from '@/shared/i18n';
 
 /**
- * Source catalog item: an AF hierarchy element or its attribute (`ФВ-13.13`).
+ * Source catalog item: an AF hierarchy element or its attribute (`FR-13.13`).
  *
  * ⚠ An alias of the generated type, not its own declaration (`D-137`): a field the
  * server adds tomorrow must appear here by itself, not diverge silently.

@@ -5,7 +5,7 @@ import { EcrApiError } from '@/api/client';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 
 /**
- * `FV-14.24`: the error state leads to a way out - it shows what happened (server
+ * `FR-14.24`: the error state leads to a way out - it shows what happened (server
  * text), a stable code, a correlation id and an action.
  *
  * ⚠ `ErrorAlert` is the ONLY place a failure is shown (comment in the component): it
@@ -31,7 +31,7 @@ function refusal(): EcrApiError {
 }
 
 describe('ErrorAlert — стан помилки веде до виходу', () => {
-  // ⚠ FV-14.24: NOT proven by mutation (permission classifier, 2026-09-27/28;
+  // ⚠ FR-14.24: NOT proven by mutation (permission classifier, 2026-09-27/28;
   // human decision - hand in with a note).
   it('ФВ-14.24: показує текст сервера, код, кореляцію і дію «повторити»', () => {
     const retry = vi.fn();

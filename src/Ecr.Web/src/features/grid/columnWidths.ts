@@ -1,5 +1,5 @@
 /**
- * Column widths are saved **per user and table** (`ФВ-14.29`).
+ * Column widths are saved **per user and table** (`FR-14.29`).
  *
  * ⚠ The operator opens the same table every morning and each time adjusts three
  * columns to taste: the name wider, the service ones narrower. Widths that do not survive

@@ -26,7 +26,7 @@ import { DocumentGrid } from '../DocumentGrid';
  * with no error, no "unsaved" marker, no recovery.
  *
  * ⚠ What is observable is the "unsaved" marker (`data-cell-state="dirty"`,
- * `ФВ-14.18`), and it is read through the REAL `cellProperties` of the column,
+ * `FR-14.18`), and it is read through the REAL `cellProperties` of the column,
  * the same callback RevoGrid calls in the app. Not via the "Save"
  * button: Mantine also disables it on `loading`, so while at least one request
  * is in flight its state does not distinguish "nothing saved" from
@@ -355,9 +355,9 @@ describe('DocumentGrid: успіх одного збереження не вик
 });
 
 /**
- * `keyboardPath.spec.ts` (`ФВ-14.16`), step 6, live on the stand: Ctrl+V sends
+ * `keyboardPath.spec.ts` (`FR-14.16`), step 6, live on the stand: Ctrl+V sends
  * the patch IMMEDIATELY (`saveThroughStore`), and a reflexive Ctrl+S right after it
- * (`ФВ-4.1`) calls `save([...pending.values()])`, the same `onKeyDown` that
+ * (`FR-4.1`) calls `save([...pending.values()])`, the same `onKeyDown` that
  * deliberately does NOT look at `isPending` (see `pressCtrlS` above, §10.2). Both
  * read the row version from ONE slice cache, which only the response to the
  * FIRST request will bump; the second goes right behind it with the same, already stale version.

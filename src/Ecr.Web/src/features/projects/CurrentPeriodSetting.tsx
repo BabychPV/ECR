@@ -110,7 +110,7 @@ export function CurrentPeriodSetting({
     onError: showApiError,
   });
 
-  // ФВ-14.26: the spinner is delayed, not on every fast request.
+  // FR-14.26: the spinner is delayed, not on every fast request.
   const pinLoading = usePendingLoading(pin.isPending);
   const backLoading = usePendingLoading(backToAuto.isPending);
 

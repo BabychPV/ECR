@@ -113,7 +113,7 @@ export function UserAdminActions({ user }: { user: UserView }): JSX.Element | nu
       showDone(t('security.sidCorrected'));
     },
   });
-  // ⚠ ФВ-14.26: spinner only after the threshold; a repeat while the request is in flight is held back by the handler.
+  // ⚠ FR-14.26: spinner only after the threshold; a repeat while the request is in flight is held back by the handler.
   const fixSidLoading = usePendingLoading(fixSid.isPending);
 
   function closeSid(): void {

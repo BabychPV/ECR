@@ -2,7 +2,7 @@ import { normalizeUserDecimal } from '@/shared/format/userDecimal';
 import type { RegistryBatchItem, RegistryBatchResult, RegistryRow } from '../rows/api';
 
 /**
- * Unsaved changes of one master-detail panel (`ФВ-8.16`): server rows plus edits,
+ * Unsaved changes of one master-detail panel (`FR-8.16`): server rows plus edits,
  * new and marked-for-deletion rows. They are saved as ONE batch (`POST …/entries/batch`) —
  * so the aggregate rule "composition Σ = 100" checks the state after the whole batch, not after each
  * row (FEATURE-REGISTRY-TABLES §6, "aggregate rules and row-by-row entry").
@@ -55,7 +55,7 @@ export function fromServer(row: RegistryRow): PendingRow {
  * A new part row.
  *
  * ⛔ The composition field is filled in EXACTLY by the parent chosen in the panel above. This is what
- * `ФВ-8.16`: "edited as one master-detail table without entering identifiers by hand".
+ * `FR-8.16`: "edited as one master-detail table without entering identifiers by hand".
  *
  * @param key The client-side row key (the batch `clientRowId`).
  * @param composition The composition field and the parent; `null` — a row of the top panel.

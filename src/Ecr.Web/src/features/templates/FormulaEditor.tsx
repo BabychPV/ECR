@@ -11,7 +11,7 @@ import { type FormulaBlocker, type FormulaDraft, whyCannotSaveFormula } from './
  * authoring (`W5.3`), modelled on `SheetEditor.tsx` (W5.0).
  *
  * ⛔ The expression editor is not a new input field but the already existing `ExpressionEditor`
- * (`ФВ-9.15a`, `D-113`): the same component that methodology formulas already use
+ * (`FR-9.15a`, `D-113`): the same component that methodology formulas already use
  * (`MethodologyVersionsPage`). Monaco, hints from the function
  * catalog and the `POST /expressions/validate` check while typing are here
  * identical — and must be identical: the rule "what a correct

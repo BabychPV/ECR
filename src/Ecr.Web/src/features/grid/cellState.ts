@@ -4,7 +4,7 @@ import { manualCellOf, overridesFormula } from './formulaOverride';
 import { rowIndexOf } from './rowIndex';
 
 /**
- * Cell state (`ФВ-14.18`, `D-128`).
+ * Cell state (`FR-14.18`, `D-128`).
  *
  * ⛔ The order of values in the type is the PRIORITY order, and it is not arbitrary.
  * A cell can be in several states at once (an unsaved edit in a rounded
@@ -16,7 +16,7 @@ export type CellStateName = 'orphaned' | 'dirty' | 'rounded' | 'calculated' | 'r
 
 /** States in descending priority order. */
 const Priority: readonly CellStateName[] = [
-  // Orphaned row first: it blocks submitting the whole document (`ФВ-8.13`),
+  // Orphaned row first: it blocks submitting the whole document (`FR-8.13`),
   // and learning about it from the `ECR-SUB-4221` refusal is learning too late.
   'orphaned',
 

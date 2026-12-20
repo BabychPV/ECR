@@ -82,7 +82,7 @@ describe('scrollIntoUpperThird (fg6 F13: рядок — у верхній тре
 });
 
 /**
- * Navigation from a validation remark to a cell (`ФВ-5.6`): the request store,
+ * Navigation from a validation remark to a cell (`FR-5.6`): the request store,
  * grid coordinates, the `revo-grid` API call.
  */
 afterEach(() => {

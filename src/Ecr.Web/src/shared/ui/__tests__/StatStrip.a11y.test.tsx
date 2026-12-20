@@ -6,7 +6,7 @@ import { describe as describeViolations, findViolations } from '@/test/a11y';
 import { Shell, Themes } from '@/test/__tests__/a11yFixtures';
 
 /**
- * Accessibility of the stat strip and the list template in BOTH themes (`FV-14.16`,
+ * Accessibility of the stat strip and the list template in BOTH themes (`FR-14.16`,
  * `D-127`).
  *
  * ⛔ A separate file with the `.a11y.` suffix, because `axe` lives in its own run

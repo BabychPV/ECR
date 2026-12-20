@@ -8,7 +8,7 @@ import { localized } from '@/shared/i18n/localized';
 import './scopeFields.css';
 
 /**
- * Scope of a role assignment by projects (ФВ-6.14) — shared by the user
+ * Scope of a role assignment by projects (FR-6.14) — shared by the user
  * roles form and group assignments.
  *
  * ⚠ An empty list here means "all projects" (no scope is sent to the server then).

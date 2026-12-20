@@ -1,7 +1,7 @@
 import { normalizeDecimal } from '@/shared/format';
 
 /**
- * Conditional formatting of cells by template rules (`ФВ-2.7`) — the client
+ * Conditional formatting of cells by template rules (`FR-2.7`) — the client
  * rule model and the check "does the rule fire on a value".
  *
  * The server stores the rules in `cfg.ConditionalFormatRule` (`GET/PUT

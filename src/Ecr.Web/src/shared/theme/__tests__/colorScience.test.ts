@@ -78,7 +78,7 @@ describe('Симуляція дихромазії (Viénot–Brettel–Mollon)',
     const normal = deltaE00('#ff0000', '#00ff00');
     const seen = deltaE00(simulate('#ff0000', 'deuteranopia'), simulate('#00ff00', 'deuteranopia'));
 
-    // ⚠ This is the essence of the `ФВ-14.18` requirement: a pair obvious to normal vision
+    // ⚠ This is the essence of the `FR-14.18` requirement: a pair obvious to normal vision
     // almost vanishes for 6 % of men.
     expect(normal).toBeGreaterThan(80);
     expect(seen).toBeLessThan(normal / 2);

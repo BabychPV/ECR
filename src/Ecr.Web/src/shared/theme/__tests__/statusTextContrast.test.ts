@@ -6,7 +6,7 @@ import { surfaces, theme } from '../theme';
 
 /**
  * Text `c="statusError|statusWarning|statusSuccess"` and `c="dimmed"` is readable on every surface in both
- * schemes (`ФВ-14.17`, WCAG 1.4.3).
+ * schemes (`FR-14.17`, WCAG 1.4.3).
  *
  * ⚠ The blind spot this file closes: `contrast.test.ts` measures status colours in COMPONENT variants
  * (`filled`, `outline`, `light`, `subtle`), while bare text `<Text c="statusWarning">` is painted by Mantine with

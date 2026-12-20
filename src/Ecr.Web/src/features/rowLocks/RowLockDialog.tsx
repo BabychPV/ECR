@@ -51,7 +51,7 @@ export default function RowLockDialog({ documentId, periodKey, table, rows, exis
   const error = lockFormError(form);
   const create = useCreateRowLocks(documentId, onClose, refresh);
 
-  // ФВ-14.26: the spinner is not immediate (a short request does not flicker).
+  // FR-14.26: the spinner is not immediate (a short request does not flicker).
 
   const createLoading = usePendingLoading(create.isPending);
 

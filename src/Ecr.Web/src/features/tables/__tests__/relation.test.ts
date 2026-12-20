@@ -9,7 +9,7 @@ import {
 } from '@/features/tables/relation';
 
 /**
- * Rules of the table relation draft (`ФВ-2.12`).
+ * Rules of the table relation draft (`FR-2.12`).
  *
  * ⚠ A module with no React and no network: what the form WILL SEND is checked, and
  * what it will not send. Rendering the same logic would cost seconds and

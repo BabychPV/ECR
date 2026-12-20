@@ -478,7 +478,7 @@ export function DocumentHeaderPanel({
    * `DocumentPage.tsx` does not pass `periodKey`, and the header endpoint itself
    * (`GET …/documents/{id}/header`) does not accept a period: the header belongs to the
    * DOCUMENT, not to a specific period (unlike the sheet tables,
-   * `ФВ-3.6`). Passing `periodKey` here would mean widening
+   * `FR-3.6`). Passing `periodKey` here would mean widening
    * `DocumentPage.tsx` — a file outside this task's allowed list. If the
    * header ever gets a period date — replace it here with one line.
    */

@@ -6,7 +6,7 @@ import { RulesMatrixPanel } from '@/features/notifications/RulesMatrixPanel';
 import { testTheme } from '@/test/render';
 
 /**
- * Notification rule matrix: the "loading" state (`ФВ-14.22`).
+ * Notification rule matrix: the "loading" state (`FR-14.22`).
  *
  * ⚠ 500, 403 and "zero channels" are already guarded by `RulesMatrixPanel.test.tsx`. Here —
  * the request in transit: an empty matrix or "no rules because there are no channels" before

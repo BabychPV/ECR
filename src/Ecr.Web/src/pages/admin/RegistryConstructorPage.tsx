@@ -72,13 +72,13 @@ function sameDraft(sent: SaveRegistryDraftBody, current: SaveRegistryDefinitionD
 }
 
 /**
- * Registry builder (`FV-8.12`): fields, relations, rules, mapping, history.
+ * Registry builder (`FR-8.12`): fields, relations, rules, mapping, history.
  *
  * ⛔ A separate route, not a tab in the registry list. The list answers the
  * question "which values can be chosen", the builder - "how this registry
  * is structured"; these are different questions and different permissions (`Registry.EditData` versus
  * `Registry.EditDefinition`). It must be possible to give a link to the second
- * (`FV-14.29`).
+ * (`FR-14.29`).
  *
  * ⛔ Rules are the area where existing entries are EDITED. Fields are the area where only
  * NEW ones are ADDED: the code and type of an EXISTING field reinterpret already saved values

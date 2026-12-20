@@ -1,5 +1,5 @@
 /**
- * `AllowWithConfirmation` cells whose edit the person CONFIRMED (`ФВ-2.16`).
+ * `AllowWithConfirmation` cells whose edit the person CONFIRMED (`FR-2.16`).
  *
  * ⛔ The server rejects a batch of the person's edits with such a cell without the flag
  * `confirmed` (`PatchCellsHandler.EnsureConfirmed`, `ECR-ACCS-0403`

@@ -7,7 +7,7 @@ import { TwoLine } from '@/shared/ui/TwoLine';
 import type { PermitGroupDto } from './groupsApi';
 import { groupDescription, groupName, typesText, usageText } from './groupsModel';
 
-/** Group state in words (`ФВ-14.18`: not only colour); neutral tone - colour is kept for what is wrong. */
+/** Group state in words (`FR-14.18`: not only colour); neutral tone - colour is kept for what is wrong. */
 export function GroupStateBadge({ group }: { readonly group: PermitGroupDto }): JSX.Element {
   return (
     <Badge

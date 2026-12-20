@@ -28,7 +28,7 @@ const BusinessKeyChangeHost = lazy(loadBusinessKeyChangeHost);
  * the server looks EXACTLY at `Project:{id}`, with no fallback levels, — and the client
  * check is narrowed just as deliberately, not to save code.
  *
- * ⚠ A deny wins at any level (ФВ-6.6), as everywhere: `denies`
+ * ⚠ A deny wins at any level (FR-6.6), as everywhere: `denies`
  * is checked FIRST.
  */
 export function hasProjectWriteGrant(me: MeDto | undefined, projectId: number): boolean {
@@ -90,7 +90,7 @@ interface BusinessKeyChangeAction {
 }
 
 /**
- * The «Change case number» action (document business key, ФВ-3.9) on the document
+ * The «Change case number» action (document business key, FR-3.9) on the document
  * page.
  *
  * ⛔ The `Document.ChangeKey` right is dangerous: the seed's template grants do not

@@ -10,7 +10,7 @@ import { Hint } from '@/shared/ui/Hint';
 import { t } from '@/shared/i18n';
 
 /**
- * The preview of the access matrix `period × sheet` (`ФВ-2.18`).
+ * The preview of the access matrix `period × sheet` (`FR-2.18`).
  *
  * ⛔ The point of the screen is to see a mistake in the rules **before publication**. After it the
  * structure is frozen, and the only way to fix a rule is to clone the version
@@ -141,7 +141,7 @@ export function AccessMatrix({
 /**
  * One matrix cell.
  *
- * ⛔ The state carries a **sign**, not only a colour (`ФВ-14.18`): about 8% of men
+ * ⛔ The state carries a **sign**, not only a colour (`FR-14.18`): about 8% of men
  * do not distinguish some colours, and a matrix of twelve columns is exactly the
  * place where the eye looks for a difference quickly and makes mistakes.
  *

@@ -9,7 +9,7 @@ import { ApprovalQueueSection } from '@/features/jobs/ApprovalQueueSection';
 import { approvalQueueHref, type ApprovalQueueItem } from '@/features/jobs/useApprovalQueue';
 
 /**
- * The "Pending approval" block (ФВ-12.5): a mock of `GET /api/v1/me/approval-queue` per the contract schema.
+ * The "Pending approval" block (FR-12.5): a mock of `GET /api/v1/me/approval-queue` per the contract schema.
  * Mutation: remove `sheet=`/`periodKey=` from `approvalQueueHref` or the cursor in the next page request - the tests go red.
  */
 

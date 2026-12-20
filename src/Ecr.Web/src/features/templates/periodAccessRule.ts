@@ -6,7 +6,7 @@ import type {
 } from '@/api/types';
 
 /**
- * Period access rules (`ФВ-2.15`, W5.4).
+ * Period access rules (`FR-2.15`, W5.4).
  *
  * ⛔ Three actions (Create/Save/Delete), not two (PUT-by-code/DELETE), as in
  * `sheet.ts`/`validationRule.ts`: `PeriodAccessRuleDef` has no `Code` field and
@@ -31,7 +31,7 @@ export const PeriodAccessRuleKinds: readonly PeriodAccessRuleKind[] = [
  *
  * ⛔ `Hide` is deliberately excluded from the list for the form, although the domain list
  * contains it (for existing rows, `H-1`): the rule constructor on the server
- * rejects it for a NEW rule (`ФВ-2.16`) — a variant shown here that the
+ * rejects it for a NEW rule (`FR-2.16`) — a variant shown here that the
  * server would reject anyway is worse than an absent one.
  */
 export const OutOfWindowBehaviors: readonly Exclude<OutOfWindowBehavior, 'Hide'>[] = [

@@ -3,7 +3,7 @@ import { ActionIcon, Box, Group } from '@mantine/core';
 import { t } from '@/shared/i18n';
 
 /**
- * Dragging of list rows (`ФВ-2.6`) and its accessible alternative.
+ * Dragging of list rows (`FR-2.6`) and its accessible alternative.
  *
  * ⛔ Dragging is NOT the only way. WCAG 2.5.7 requires for every action
  * by dragging a single-pointer alternative, and 2.1.1 — from the keyboard.

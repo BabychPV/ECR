@@ -15,7 +15,7 @@ import {
 } from './piafProbeApi';
 
 /**
- * The "Check" button next to the mapping path field (`ФВ-13.17`): a trial read
+ * The "Check" button next to the mapping path field (`FR-13.17`): a trial read
  * of ONE value in the REAL source, with the same adapter that will later be used for
  * collection, and it saves nothing.
  *
@@ -29,7 +29,7 @@ import {
  * the server check — that remains the only decision.
  *
  * ⚠ The `CatalogPermission` right (`Integration.Manage`) is deliberately the same as for
- * the catalogue (`ФВ-13.13`): the probe and the catalogue are two actions on the same resource
+ * the catalogue (`FR-13.13`): the probe and the catalogue are two actions on the same resource
  * (the connection), and different rights for them would mean that a person sees a button
  * whose click the server will refuse.
  */

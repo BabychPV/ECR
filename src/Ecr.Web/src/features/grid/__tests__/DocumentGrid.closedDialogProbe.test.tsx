@@ -9,7 +9,7 @@ import { DocumentGrid } from '../DocumentGrid';
 import { renderKeepMounted } from '@/test/closedDialogProbe';
 
 /**
- * B149, group "null guard in the handler": confirming an edit outside the access window (`ФВ-2.16`) — single
+ * B149, group "null guard in the handler": confirming an edit outside the access window (`FR-2.16`) — single
  * ("confirm edit") and batch ("batch confirm") — after closing (the dialog is still in the DOM) does not apply the edit a second time.
  *
  * The request dialog button does not send by itself: it marks the cells "confirmed" (`markConfirmed`) and applies

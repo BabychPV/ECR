@@ -8,7 +8,7 @@ import { EcrApiError } from '@/api/client';
 import { SheetActions, warningsToConfirm } from '../SheetActions';
 
 /**
- * ФВ-5.19: "Warning — with confirmation". The server refuses to submit a sheet with
+ * FR-5.19: "Warning — with confirmation". The server refuses to submit a sheet with
  * validation warnings without `acknowledgeWarnings` — `422 ECR-SUB-4221`,
  * `messageKey = err.ECR-SUB-4221.warningsNeedConfirmation`, the list is in `messages`.
  * The client shows a dialog with the list and, only after confirmation, repeats

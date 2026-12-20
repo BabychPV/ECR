@@ -52,7 +52,7 @@ export function CalcResultsExport({
     onError: showApiError,
   });
 
-  // ФВ-14.26: the spinner — only when queuing has really dragged on.
+  // FR-14.26: the spinner — only when queuing has really dragged on.
   const startLoading = usePendingLoading(start.isPending);
 
   const job = useQuery({

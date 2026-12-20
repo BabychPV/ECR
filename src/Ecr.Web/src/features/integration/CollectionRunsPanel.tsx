@@ -22,7 +22,7 @@ import { useUrlNumber, useUrlState } from '@/shared/ui/useUrlState';
 import { t } from '@/shared/i18n';
 
 /**
- * Collection run log (ФВ-5.23) — a section of the `/admin/sources` page.
+ * Collection run log (FR-5.23) — a section of the `/admin/sources` page.
  *
  * ⛔ NOT a separate route: the right is the same as already opens `/admin/sources`
  * (`Integration.View` OR `Integration.Manage`, `routes.ts:adminSources`,

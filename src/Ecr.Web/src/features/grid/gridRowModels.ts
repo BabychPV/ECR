@@ -37,7 +37,7 @@ export function rowLabelOf(row: SliceRow): string {
 }
 
 /**
- * Model of ONE grid row; empty cells are taken from the column's `defaultValue` (ФВ-3.8).
+ * Model of ONE grid row; empty cells are taken from the column's `defaultValue` (FR-3.8).
  *
  * @param overrides Values on top of the slice (confirmed, unsaved, rejected - the grid's `shownOverrides`) - for
  * this row only, by column code.

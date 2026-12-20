@@ -115,7 +115,7 @@ export function entryBody(
 }
 
 /**
- * Creating and editing a registry entry (`ФВ-8.12`).
+ * Creating and editing a registry entry (`FR-8.12`).
  *
  * ⛔ The action was not in the UI: the guard considered `POST /registries/{code}/entries`
  * reachable because the client READS the same address (`A7-42`). Registries are what
@@ -242,7 +242,7 @@ function EntryForm({
     },
   });
 
-  // ⚠ `ФВ-14.26`: the spinner on the button — only after 100 ms of the action, not from the first frame.
+  // ⚠ `FR-14.26`: the spinner on the button — only after 100 ms of the action, not from the first frame.
   const upsertLoading = usePendingLoading(upsert.isPending);
 
   // Catalog text in the user's language (`detail` by `messageKey`); without it — the problem name.
@@ -336,14 +336,14 @@ function EntryForm({
 }
 
 /**
- * The validity window of an entry (`ФВ-8.5`).
+ * The validity window of an entry (`FR-8.5`).
  *
  * ⛔ This is a replacement for deletion, not an extra property. An entry that is no longer
  * used is closed with a date: its `Id` lies in cells, and deletion
  * would make historical documents unreadable.
  *
  * ⚠ The response carries the number of affected document rows — they are what becomes
- * **orphaned** (`ФВ-8.13`) and block submission. Showing this number before
+ * **orphaned** (`FR-8.13`) and block submission. Showing this number before
  * how a person learns of the consequence from a submit refusal — and that is the point of the action.
  */
 export function ValidityEditor({
@@ -389,7 +389,7 @@ export function ValidityEditor({
     onError: showApiError,
   });
 
-  // ⚠ `ФВ-14.26`: the spinner on the button — only after 100 ms of the action, not from the first frame.
+  // ⚠ `FR-14.26`: the spinner on the button — only after 100 ms of the action, not from the first frame.
   const saveLoading = usePendingLoading(save.isPending);
 
   return (

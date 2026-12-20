@@ -6,7 +6,7 @@ import type {
 } from '@/api/types';
 
 /**
- * Relation draft between tables in the editor (`ФВ-2.12`, `ФВ-2.13`).
+ * Relation draft between tables in the editor (`FR-2.12`, `FR-2.13`).
  *
  * ⚠ A type separate from `TableRelationDto`. The DTO has `id`, `isEditable` and table
  * codes — all three are computed by the server, and the form sets none of them. Editing

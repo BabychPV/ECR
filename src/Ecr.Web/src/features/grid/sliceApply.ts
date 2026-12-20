@@ -19,7 +19,7 @@ import type { PatchCellsRequest, PatchCellsResponse, RowDto, TableSliceDto } fro
  * ⚠ Everything that must be shown at once is already in the response and in the request itself:
  * the operator's own values (what they typed) and the new `rowVersions`. Rounding
  * on paste is also already accounted for — `rounding.ts` rounds BEFORE sending, so the
- * request holds exactly the number that went to the server (`ФВ-9.16c`, `D-116`).
+ * request holds exactly the number that went to the server (`FR-9.16c`, `D-116`).
  *
  * ⚠ Computed columns are NOT updated this way, and this is stated honestly, not
  * hidden: they are brought by the recalculation, which the client can follow only

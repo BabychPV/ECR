@@ -7,10 +7,10 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { TableRelationsPage } from '@/pages/admin/TableRelationsPage';
 
 /**
- * Table relations are configured in the web interface (`ФВ-2.13`).
+ * Table relations are configured in the web interface (`FR-2.13`).
  *
  * ⛔ The **whole link** is checked, not the form separately and the request module
- * separately. `ФВ-2.13` says not «the form can build a request body», but «relations
+ * separately. `FR-2.13` says not «the form can build a request body», but «relations
  * are configured on the web»: the proof is that a person's actions on the page
  * reach the server route. A test that clicked `relationBody` or
  * `saveTableRelation` directly would prove only that they work — and be silent

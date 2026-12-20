@@ -85,7 +85,7 @@ export function MethodologyVersionsPage(): JSX.Element {
   const [newVersion, setNewVersion] = useState('');
   const [copyFrom, setCopyFrom] = useState<string | null>(null);
 
-  // ⛔ Expressiveness ladder level (`FV-9.2`) — a choice only for an EMPTY draft: a clone takes it from the source.
+  // ⛔ Expressiveness ladder level (`FR-9.2`) — a choice only for an EMPTY draft: a clone takes it from the source.
   const [level, setLevel] = useState<CalculationLevel>('Configuration');
 
   // ⛔ Publishing — a flow shared with the script page (`PublishVersionFlow`): reason and date are required.
@@ -134,7 +134,7 @@ export function MethodologyVersionsPage(): JSX.Element {
     onError: showApiError,
   });
 
-  // ⚠ `FV-14.26`: spinner on the button — only after 100 ms of the action, not from the first frame.
+  // ⚠ `FR-14.26`: spinner on the button — only after 100 ms of the action, not from the first frame.
   const createLoading = usePendingLoading(create.isPending);
 
   return (

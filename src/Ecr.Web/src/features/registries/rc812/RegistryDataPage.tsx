@@ -64,7 +64,7 @@ const EntryDrawer = lazy(async () => ({ default: (await loadEntryDrawer()).Entry
 export const LiveCheckDelayMs = 600;
 
 /**
- * Registry data — the table editor (`ФВ-8.12`, FEATURE-REGISTRY-TABLES §8.4):
+ * Registry data — the table editor (`FR-8.12`, FEATURE-REGISTRY-TABLES §8.4):
  * `/admin/registries/:code/entries`.
  *
  * ⚠ Edits live in drafts until `Ctrl+S`; one save is one batch

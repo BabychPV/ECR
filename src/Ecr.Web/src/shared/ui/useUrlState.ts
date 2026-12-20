@@ -58,7 +58,7 @@ function useApplyUrlUpdates(): (updates: Updates) => void {
 }
 
 /**
- * The user's selection lives **in the page address** (`FV-14.29`).
+ * The user's selection lives **in the page address** (`FR-14.29`).
  *
  * ⛔ Not in `useState`. The selected period, reference list, project, tab — these are what
  * a person wants to send to a colleague ("look at this") and what they

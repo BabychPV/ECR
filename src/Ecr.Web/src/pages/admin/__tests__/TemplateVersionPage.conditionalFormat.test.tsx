@@ -8,7 +8,7 @@ import { loadCatalog } from "@/shared/i18n";
 import { TemplateVersionPage } from "@/pages/admin/TemplateVersionPage";
 
 /**
- * Conditional formatting on the version page (`FV-2.7`): the page only mounts
+ * Conditional formatting on the version page (`FR-2.7`): the page only mounts
  * `ConditionalFormatPanel`, which itself reads the rules (`GET …/conditional-formats`,
  * set version in `ETag`) and saves them as a whole set (`PUT` with `If-Match`).
  * Unit coverage of the panel - `ConditionalFormatPanel.test.tsx`; here - the wiring through

@@ -21,7 +21,7 @@ import { Wizard, type WizardStep } from '@/shared/ui/Wizard';
 import { t } from '@/shared/i18n';
 
 /**
- * Document creation (`ФВ-3.1`, `ФВ-3.2`) — via a wizard (UI-31, `KIT.md` §6.9:
+ * Document creation (`FR-3.1`, `FR-3.2`) — via a wizard (UI-31, `KIT.md` §6.9:
  * "≥ 2 steps or something to review before applying (create a document…)" →
  * `Wizard`; mockup — `docs/design/hybrid/screens-work.js`, `openCreate`).
  *
@@ -37,7 +37,7 @@ import { t } from '@/shared/i18n';
  * ⛔ The action was missing from the UI: the guard considered `POST /documents` reachable because the
  * client READS `GET /documents` via the same address (`A7-42`).
  *
- * ⛔ The server validates sheet composition by `SheetGroupRule` (`ФВ-3.2`); here there is a
+ * ⛔ The server validates sheet composition by `SheetGroupRule` (`FR-3.2`); here there is a
  * live warning, and the person sees the composition in the summary BEFORE creation ("N of M").
  * By default all sheets returned by the server are included (mockup: "All are included by
  * default") — `RequiresAll`/`RequiresOne` does not violate the full composition.

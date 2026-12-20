@@ -234,7 +234,7 @@ export function RegistriesList(): JSX.Element {
         primary={
           mayCreate ? { label: t('registries.newRegistry'), onClick: () => setCreating(true) } : undefined
         }
-        // ⚠ Switching the master by a set (`ФВ-13.10`) — a node of its own with a dialog, not a `HeaderAction`.
+        // ⚠ Switching the master by a set (`FR-13.10`) — a node of its own with a dialog, not a `HeaderAction`.
         actions={can(session.data, 'Integration.Manage') ? <SourceKindSwitch registries={all} /> : undefined}
       />
 

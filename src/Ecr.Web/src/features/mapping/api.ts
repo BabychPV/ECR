@@ -100,7 +100,7 @@ export function resumeEntityFieldMap(fieldMapId: number): Promise<EntityFieldMap
 }
 
 /**
- * Accepts the unit that collection flagged instead of the declared one (`ФВ-16.9`).
+ * Accepts the unit that collection flagged instead of the declared one (`FR-16.9`).
  *
  * ⛔ A unit change in the source STOPS collection (`ECR-INT-0422`) and is not accepted
  * by code: a silent conversion gives plausible numbers whose error is found
@@ -140,14 +140,14 @@ export const MappingStateConflictCode = 'ECR-INT-0409';
 export const MappingHasCollectedDataKey = 'err.ECR-INT-0409.mappingHasCollectedData';
 
 /**
- * Catalogue key "the unit-change flag is already gone" (`ФВ-16.9`).
+ * Catalogue key "the unit-change flag is already gone" (`FR-16.9`).
  *
  * ⛔ The same code `ECR-INT-0409` as "data has already been collected under the mapping" —
  * only the `messageKey` differs, so that is what is checked, not the code itself.
  */
 const MappingUnitChangeNotPendingKey = 'err.ECR-INT-0409.mappingUnitChangeNotPending';
 
-/** Refusal code "the unit that collection saw is not in the reference list" (`ФВ-16.9`). */
+/** Refusal code "the unit that collection saw is not in the reference list" (`FR-16.9`). */
 const PendingUnitNotInCatalogCode = 'ECR-INT-0422';
 
 /** Catalogue key for the same refusal. */

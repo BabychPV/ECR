@@ -25,15 +25,15 @@ function pendingBannerKey(fieldMapId: number, detectedAtUtc: string): string {
 }
 
 /**
- * Mappings and the real rows of the source (`ФВ-13.14`).
+ * Mappings and the real rows of the source (`FR-13.14`).
  *
  * ⛔ First — what will land in the cell, then — the rows this number came from.
  * The order is not cosmetic: the question "why exactly this in the cell" cannot be closed without the folded
  * value next to the series without downloading the data by hand.
  *
  * ⚠ The values are shown **in the SOURCE unit** — that is how they are stored
- * (`ФВ-16.10`, `D-79`). So both units are shown: the discrepancy between them is the
- * most frequent source of silent divergences in numbers (`ФВ-16.9`).
+ * (`FR-16.10`, `D-79`). So both units are shown: the discrepancy between them is the
+ * most frequent source of silent divergences in numbers (`FR-16.9`).
  */
 export function MappingRows({
   preview,

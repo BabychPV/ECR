@@ -52,7 +52,7 @@ function policyOf(row: SourceEntityStatus): RegistrySyncPolicy {
 }
 
 /**
- * The "Entities" tab of the connection drawer (`ФВ-13.11`, `ФВ-8.11`).
+ * The "Entities" tab of the connection drawer (`FR-13.11`, `FR-8.11`).
  *
  * ⛔ Before it, a collection entity was not created from the web at all — only by seed or SQL.
  * Here: the list of this connection's entities, an "Add" button from the source catalog

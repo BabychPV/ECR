@@ -32,7 +32,7 @@ export type WorkflowAction = 'submit' | 'approve' | 'reject' | 'reopen' | 'recal
  */
 export const AllowedIn: Readonly<Record<WorkflowAction, readonly SheetState[]>> = {
   // A draft or a rejected sheet can be submitted: resubmitting a submitted one
-  // would overwrite the moment and author the slice rests on (ФВ-5.7).
+  // would overwrite the moment and author the slice rests on (FR-5.7).
   submit: ['Draft', 'Rejected'],
 
   // Approve and reject: only for submitted.
@@ -40,7 +40,7 @@ export const AllowedIn: Readonly<Record<WorkflowAction, readonly SheetState[]>> 
   reject: ['Submitted'],
 
   // Return to work: submitted or approved; resubmission creates a
-  // NEW slice, the old one stays forever (ФВ-9.17).
+  // NEW slice, the old one stays forever (FR-9.17).
   reopen: ['Submitted', 'Approved'],
 
   // Recall: only submitted (`BE-31`). ⚠ State is not the whole condition: "author of the submission"
@@ -58,7 +58,7 @@ export function isAllowed(action: WorkflowAction, state: string): boolean {
  *
  * ⛔ A reason is mandatory in the domain (`ECR-DOC-0422`), and the interface must ask for it,
  * not the server's refusal. A rejection without an explanation returns the work to someone who does not
- * know what to fix, and the cycle repeats (ФВ-5.15).
+ * know what to fix, and the cycle repeats (FR-5.15).
  */
 export const NeedsReason: readonly WorkflowAction[] = ['reject', 'reopen', 'recall'];
 

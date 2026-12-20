@@ -1,7 +1,7 @@
 import { apiFetch } from '@/api/client';
 import type { components } from '@/api/schema';
 
-/** Report of moving a document to a new template version (ФВ-7.5) — a type from the generated schema. */
+/** Report of moving a document to a new template version (FR-7.5) — a type from the generated schema. */
 export type VersionMigrationReport = components['schemas']['DocumentVersionMigrationDto'];
 
 /** A background move accepted into the queue: `jobId` for `GET /jobs/{jobId}` (D-2 RC15B). */
@@ -66,7 +66,7 @@ const backupField = (value: string | undefined): { backupConfirmation?: string }
 };
 
 /**
- * Moves a document to a new template version (ФВ-7.5) or, with `dryRun`,
+ * Moves a document to a new template version (FR-7.5) or, with `dryRun`,
  * only counts the consequences.
  *
  * ⚠ The template version lives on the project: the server moves all of the project's documents

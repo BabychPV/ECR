@@ -3,7 +3,7 @@ import { formatLocale } from '@/shared/format';
 import { readNumber } from './clipboard';
 
 /**
- * Rounding on paste (`ФВ-9.16c`, `D-116`).
+ * Rounding on paste (`FR-9.16c`, `D-116`).
  *
  * ⛔ Rounds **paste only**. Manual input and the API do not get
  * extra digits rounded: there it is an author error, and the server rejects it with code

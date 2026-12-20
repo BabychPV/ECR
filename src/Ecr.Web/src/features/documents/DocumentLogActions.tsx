@@ -21,7 +21,7 @@ interface DocumentLogActions {
 }
 
 /**
- * "History" (sheet transition log) and "Compare versions" (ФВ-5.22) — items of the
+ * "History" (sheet transition log) and "Compare versions" (FR-5.22) — items of the
  * "More" menu instead of two large links between the header and the grid (mockup
  * `screen-document.js`: they are not on the page).
  */

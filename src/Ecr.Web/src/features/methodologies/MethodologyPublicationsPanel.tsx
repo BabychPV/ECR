@@ -36,7 +36,7 @@ function changedValues(diffJson: string | null | undefined): number | null {
 /**
  * The journal of methodology version publications (F-16, fourth UX round).
  *
- * ⛔ Publication is the most dangerous operation of the system (ФВ-9.6), and each one writes
+ * ⛔ Publication is the most dangerous operation of the system (FR-9.6), and each one writes
  * the reason and a diff of the RESULTS to `aud.PublicationEvent`. Until now this journal had
  * neither a route nor a screen: "who changed the methodology, when and why" could be
  * found out only by querying the database, and the author — only as a number.

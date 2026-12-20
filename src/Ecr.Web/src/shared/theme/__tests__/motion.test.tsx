@@ -29,7 +29,7 @@ const routeHeadingRule = new RegExp(
 const routerSource = readFileSync(path.resolve(process.cwd(), 'src/app/router.tsx'), 'utf8');
 
 /**
- * Motion is minimal and functional (`ФВ-14.27`, `ФВ-14.28`, `D-129`).
+ * Motion is minimal and functional (`FR-14.27`, `FR-14.28`, `D-129`).
  *
  * ⛔ The operator changes route two hundred times a day. A 300 ms transition animation is
  * five minutes of waiting over a working week, and he spends those five minutes
@@ -74,10 +74,10 @@ describe('Рух (ФВ-14.27, ФВ-14.28)', () => {
       // directive (`ECR_navigation_architecture_prompt_v2.md`, section
       // B6/D) explicitly requires an animated transition between routes — an explicit,
       // newer decision of the person who commissioned this very directive,
-      // REVISES this restriction of ФВ-14.27 rather than violating it: the transition
-      // was added within the SAME budget (≤150ms) that ФВ-14.27 set
+      // REVISES this restriction of FR-14.27 rather than violating it: the transition
+      // was added within the SAME budget (≤150ms) that FR-14.27 set
       // for any other motion in the application (`Modal`/`Drawer`/`Tooltip`
-      // below) — the operator still does not wait longer than the threshold that ФВ-14.27
+      // below) — the operator still does not wait longer than the threshold that FR-14.27
       // named acceptable.
       //
       // The mechanism still lives OUTSIDE the route tree (`AppLayout.tsx`,
@@ -101,7 +101,7 @@ describe('Рух (ФВ-14.27, ФВ-14.28)', () => {
   );
 
   it('ФВ-14.19: кільце фокуса не ховається: outline: none без заміни немає', () => {
-    // `ФВ-14.19`. A keyboard user without a ring does not know where they are.
+    // `FR-14.19`. A keyboard user without a ring does not know where they are.
     // ⚠ The only exception is the route heading (`tabIndex={-1}`, not a Tab stop),
     // which is checked separately below; outside it `outline: none` is forbidden.
     expect(css).toContain(':focus-visible');
@@ -147,7 +147,7 @@ describe('Рух (ФВ-14.27, ФВ-14.28)', () => {
 });
 
 /**
- * Navigating to a new route moves focus and is announced (`ФВ-14.19`).
+ * Navigating to a new route moves focus and is announced (`FR-14.19`).
  *
  * ⚠ Without this a keyboard user after navigation ends up "nowhere": focus
  * stays on the menu item of the previous screen, and `Tab` leads them through

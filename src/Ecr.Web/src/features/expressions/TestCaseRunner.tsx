@@ -7,7 +7,7 @@ import { t } from '@/shared/i18n';
 import { showApiError } from '@/shared/ui/notify';
 
 /**
- * Running the golden set straight from the editor (`ФВ-9.15a`, `ФВ-13.7`).
+ * Running the golden set straight from the editor (`FR-9.15a`, `FR-13.7`).
  *
  * ⛔ Before this, "matched or not" could be seen only by TRYING
  * to publish: the comparison with expected numbers lived in a private method
@@ -57,7 +57,7 @@ export function TestCaseRunner(props: TestCaseRunnerProps): JSX.Element {
 
       {result !== null && result.testCases.length === 0 && (
         // ⛔ "No tests" does NOT mean "all is well". Publishing without a green
-        // set is forbidden (`ФВ-9.12`), and silent emptiness here would read
+        // set is forbidden (`FR-9.12`), and silent emptiness here would read
         // as success — exactly until the publication is refused.
         <Alert color="statusWarning" title={t('expressions.noTestCases')}>
           {t('expressions.noTestCasesHint')}

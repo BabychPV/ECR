@@ -3,7 +3,7 @@ import { registerCellNavigator } from './cellNavigationPort';
 import { viewportOfColumn } from './selection';
 
 /**
- * Navigation from a validation finding to a grid cell (`ФВ-5.6`).
+ * Navigation from a validation finding to a grid cell (`FR-5.6`).
  *
  * ⛔ The findings panel (`ValidationPanel`) lives in the PAGE chunk, while the grids live in
  * the lazy `SheetTables` chunk (`D-132`: `RevoGrid` is 79 % of the route weight,

@@ -8,7 +8,7 @@ import { resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
- * `ФВ-3.3`, the "range selection" part: the document grid ENABLES RevoGrid
+ * `FR-3.3`, the "range selection" part: the document grid ENABLES RevoGrid
  * range selection.
  *
  * ⚠ What exactly is proven here and what is not. Selection with mouse/Shift+arrows is drawn by the
@@ -70,7 +70,7 @@ afterEach(() => {
 });
 
 describe('DocumentGrid: діапазонне виділення', () => {
-  // ⚠ ФВ-3.3: NOT proven by mutation (permission classifier, 2026-09-27/28;
+  // ⚠ FR-3.3: NOT proven by mutation (permission classifier, 2026-09-27/28;
   // human decision - deliver with a note).
   it('ФВ-3.3: сітка вмикає виділення діапазону в RevoGrid (проп range)', async () => {
     vi.stubGlobal(

@@ -113,7 +113,7 @@ describe('ConsistencyIssuesPage: знахідки видно поіменно, �
 
   it('порожній журнал показує пояснення, а не порожню таблицю', async () => {
     // ⚠ The flip side: "no findings" must read as a system state, not
-    // as a broken screen (`FV-14.23`). Without it an empty table without any
+    // as a broken screen (`FR-14.23`). Without it an empty table without any
     // caption looks the same as a failed request.
     respondWith({ items: [], nextCursor: null, totalCount: null });
     show();

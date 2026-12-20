@@ -4,7 +4,7 @@ import { columnBody, type ColumnDefDto, type ColumnDraft } from './column';
 import { styleBody, type StyleDefDto } from './style';
 
 /**
- * Calls of the column editor (`W5.2`) — modelled on `sheetApi.ts` (`ФВ-2.1`,
+ * Calls of the column editor (`W5.2`) — modelled on `sheetApi.ts` (`FR-2.1`,
  * `W5.0`).
  *
  * ⚠ The table is addressed by a numeric `tableId`, not by a pair of sheet and
@@ -77,7 +77,7 @@ export function columnKey(
   return ['templates', 'column', templateVersionId, tableId, code] as const;
 }
 
-/** Removes a column from the draft (softly, `ФВ-7.6`). */
+/** Removes a column from the draft (softly, `FR-7.6`). */
 export function deleteColumn(templateVersionId: number, tableId: number, code: string): Promise<void> {
   return apiFetch<void>(
     `/api/v1/template-versions/${String(templateVersionId)}/tables/${String(tableId)}/columns/${encodeURIComponent(code)}`,
@@ -86,7 +86,7 @@ export function deleteColumn(templateVersionId: number, tableId: number, code: s
 }
 
 /**
- * Where a column is used (ФВ-8.14): template formulas and methodology
+ * Where a column is used (FR-8.14): template formulas and methodology
  * bindings that reference it. The `Template.View` right.
  *
  * ⚠ Addressed by the numeric `ColumnDefDto.id`, not by the `tableId`/`code` pair —

@@ -97,7 +97,7 @@ export function TemplatesPage(): JSX.Element {
   const versionsError = versionsBatch.error;
 
   /**
-   * Template creation (`FV-2.1`).
+   * Template creation (`FR-2.1`).
    *
    * ⛔ The action was not in the interface at all: the guard considered `POST /templates`
    * reachable only because the client reads `GET /templates` at the same address
@@ -393,7 +393,7 @@ export function TemplatesPage(): JSX.Element {
           /*
            * ⛔ The versions error is deliberately mixed into the list error: otherwise
            * templates would be shown without current versions — i.e. "not
-           * published" instead of "versions failed to load" (FV-14.22).
+           * published" instead of "versions failed to load" (FR-14.22).
            *
            * ⚠ `rows` is `undefined` until data arrives: `?? []` would turn
            * "not asked yet" into "empty" (`DataTable` holds the states itself).

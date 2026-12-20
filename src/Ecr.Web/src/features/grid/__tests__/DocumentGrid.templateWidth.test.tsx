@@ -10,7 +10,7 @@ import { DocumentGrid } from '../DocumentGrid';
 import { columnWidth } from '../columnWidths';
 
 /**
- * `D-234`, `ФВ-2.7`: the default column width `ColumnDef.WidthPx` is set by the template
+ * `D-234`, `FR-2.7`: the default column width `ColumnDef.WidthPx` is set by the template
  * author and is the initial one; the user's width (`D-201`) overrides it;
  * "Reset width" removes only the user ones.
  *

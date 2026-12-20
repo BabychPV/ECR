@@ -41,7 +41,7 @@ export function usageKey(item: PermitUsageItem): string {
 
 /**
  * Address of a place in a document. The header belongs to the document as a whole - the document only. A cell - period, sheet and table
- * in the address (`ФВ-14.29`: a link without them opens a different period and a different sheet than the one meant).
+ * in the address (`FR-14.29`: a link without them opens a different period and a different sheet than the one meant).
  * B128c: a row-history segment has no period of its own — the tab filter period is taken, and without a filter — the server `linkPeriodKey`
  * (B136: the earliest period where the row is alive, the entry is valid and the column is visible to this reader). ⛔ NOT the `validFrom` month:
  * for a reader with the "from the current period" scope it may be unavailable. Without `linkPeriodKey` — no period is set.

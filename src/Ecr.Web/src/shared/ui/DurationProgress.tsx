@@ -11,13 +11,13 @@ interface DurationProgressProps {
 }
 
 /**
- * Progress with text for `1–10 s` actions (`FV-14.26`).
+ * Progress with text for `1–10 s` actions (`FR-14.26`).
  *
  * Shown only in the `progress` phase; in `none` and `inline` it takes no space -
  * the state of the control itself is enough there.
  *
  * ⚠ There is deliberately no percentage here: a synchronous request does not report how much
- * is left, and an invented percentage lies. Real progress (`FV-14.8`) is in
+ * is left, and an invented percentage lies. Real progress (`FR-14.8`) is in
  * background tasks («My tasks»).
  *
  * ⚠ `role="status"`: the text is announced by the screen reader without stealing focus.

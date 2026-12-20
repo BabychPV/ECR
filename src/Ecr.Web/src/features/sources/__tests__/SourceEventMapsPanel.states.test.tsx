@@ -9,7 +9,7 @@ import { testTheme } from '@/test/render';
 
 /**
  * Entity event mappings: "error", "empty", "loading" states
- * (`ФВ-14.22`). The panel receives a READY query result from the tab, so
+ * (`FR-14.22`). The panel receives a READY query result from the tab, so
  * the wrapper below makes the same request as `SourceEventsTab`, and the panel
  * is checked on a real `UseQueryResult`, not on a made-up object.
  */

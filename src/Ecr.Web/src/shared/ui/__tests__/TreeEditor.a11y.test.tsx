@@ -6,7 +6,7 @@ import { describe as describeViolations, findViolations } from '@/test/a11y';
 import { Shell, Themes } from '@/test/__tests__/a11yFixtures';
 
 /**
- * Accessibility of the tree editor in BOTH themes (`FV-14.16`, `D-127`): a tree with a derived node, a search match,
+ * Accessibility of the tree editor in BOTH themes (`FR-14.16`, `D-127`): a tree with a derived node, a search match,
  * a node panel, an open move dialog.
  *
  * ⛔ A separate file with the `.a11y.` suffix - `axe` lives in its own run (`vitest.a11y.config.ts`), the gates `a11y (dark)`

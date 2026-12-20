@@ -8,7 +8,7 @@ import { loadCatalog } from '@/shared/i18n';
 import { TemplateVersionPage } from '@/pages/admin/TemplateVersionPage';
 
 /**
- * Template constructor (`FV-2.6`): reordering columns on the version page.
+ * Template constructor (`FR-2.6`): reordering columns on the version page.
  *
  * ⛔ Mutation proof (checked by hand 2026-09-30): in the page pass
  * `reorderColumnsMutation.mutate` the positions reversed (`to, from`) - the patch

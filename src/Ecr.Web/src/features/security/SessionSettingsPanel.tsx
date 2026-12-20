@@ -106,7 +106,7 @@ function SessionSettingsForm({
     },
     onError: showApiError,
   });
-  // ФВ-14.26: spinner — only when saving is really in progress, not from the first frame.
+  // FR-14.26: spinner — only when saving is really in progress, not from the first frame.
   const saving = usePendingLoading(save.isPending);
 
   const hint = t('security.session.idleHint', {

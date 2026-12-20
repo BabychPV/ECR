@@ -11,7 +11,7 @@ import {
 import { SheetTables } from '../SheetTables';
 
 /**
- * `ФВ-5.6`: a click on a finding leads to the table even if its grid is not yet
+ * `FR-5.6`: a click on a finding leads to the table even if its grid is not yet
  * mounted (behind the 90 tables below — `SheetTables.tsx`).
  *
  * ⚠ `DocumentGrid` is replaced: this checks the sheet's decision — which grid to

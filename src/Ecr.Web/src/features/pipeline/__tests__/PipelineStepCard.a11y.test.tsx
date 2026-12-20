@@ -6,8 +6,8 @@ import { describe as describeViolations, findViolations } from '@/test/a11y';
 import { Shell, Themes } from '@/test/__tests__/a11yFixtures';
 
 /**
- * Pipeline steps (`ФВ-14.3`, area 9) — axe without blocking violations in both
- * themes (`ФВ-14.16`), including the highlighted "narrows to zero" step and the badge
+ * Pipeline steps (`FR-14.3`, area 9) — axe without blocking violations in both
+ * themes (`FR-14.16`), including the highlighted "narrows to zero" step and the badge
  * of each state.
  *
  * ⚠ The cards are checked separately from the page: the `/admin/pipeline` route in the

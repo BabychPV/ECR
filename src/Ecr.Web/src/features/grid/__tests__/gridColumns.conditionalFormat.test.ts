@@ -6,7 +6,7 @@ import { NoLocalFlags, type LocalCellFlags } from '../cellState';
 import { withCellFormat } from '../conditionalAppearance';
 
 /**
- * Conditional formatting on a live grid (`ФВ-2.7`): the rule result that the
+ * Conditional formatting on a live grid (`FR-2.7`): the rule result that the
  * server returns in `TableSliceDto.cellFormats` colors its cell.
  *
  * ⛔ Mutation proof (checked by hand 2026-09-30):

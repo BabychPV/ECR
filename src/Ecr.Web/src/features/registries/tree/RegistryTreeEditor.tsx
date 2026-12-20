@@ -53,7 +53,7 @@ export function RegistryTreeEditor({
   const slow = usePendingLoading(tree.isFetching && !tree.isPending);
   const loadingLate = usePendingLoading(tree.isPending);
 
-  // An instant spinner is forbidden by the ratchet ФВ-14.26: the first ~200 ms - an empty place, then - the "loading" text.
+  // An instant spinner is forbidden by the ratchet FR-14.26: the first ~200 ms - an empty place, then - the "loading" text.
   if (tree.isPending && !loadingLate && (tree.error === null || tree.error === undefined)) {
     return <div aria-busy="true" data-testid="tree-pending" />;
   }

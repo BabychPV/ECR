@@ -8,7 +8,7 @@ import type { OverrideKind } from './piCells';
  * ✎ D-461: the reason for a "manual value instead of a formula" is mandatory (human decision 30.10).
  *
  * ⚠ Closing without "Save" (the X, `Esc`, a click outside, "Cancel") is a CANCELLATION: the value will not go into the cell
- * (`onBeforeEdit` blocked it synchronously, like the confirmation dialog `ФВ-2.16`).
+ * (`onBeforeEdit` blocked it synchronously, like the confirmation dialog `FR-2.16`).
  *
  * ⚠ "Save" is disabled until the reason passes the same check as on the server (`normalizeOverrideReason`):
  * an empty, too long or control-character reason would give `422` after the dialog is already closed.

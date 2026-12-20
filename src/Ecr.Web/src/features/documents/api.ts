@@ -269,7 +269,7 @@ export function listDocumentTemplateVersions(params: {
  */
 export { useDocumentListSummary, type DocumentListSummaryPolicy } from './listSummary';
 
-/** The right under which the server accepts a change of the document business key (ФВ-3.9). */
+/** The right under which the server accepts a change of the document business key (FR-3.9). */
 export const ChangeDocumentKeyPermission = 'Document.ChangeKey';
 
 /**
@@ -290,7 +290,7 @@ interface ChangeDocumentKeyParams {
 }
 
 /**
- * Changes the document business key (ФВ-3.9): right `Document.ChangeKey` + a Write
+ * Changes the document business key (FR-3.9): right `Document.ChangeKey` + a Write
  * grant on the project.
  *
  * ⚠ Key taken — `409` `err.ECR-DOC-0409.rekeyDuplicate`; submitted or

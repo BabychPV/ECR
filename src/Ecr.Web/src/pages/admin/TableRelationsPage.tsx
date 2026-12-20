@@ -26,9 +26,9 @@ import { PageHeader } from '@/shared/ui/PageHeader';
 import { showApiError, showDone } from '@/shared/ui/notify';
 
 /**
- * Editor of relations between version tables (`FV-2.12`, `FV-2.13`).
+ * Editor of relations between version tables (`FR-2.12`, `FR-2.13`).
  *
- * ⛔ The screen exists precisely because `FV-2.13` requires configuring relations **in the
+ * ⛔ The screen exists precisely because `FR-2.13` requires configuring relations **in the
  * web interface, not in configs or code**. Until then `cfg.TableRelationDef` had
  * a table, an entity and no path by which a person could add a relation:
  * the only way was a manual `INSERT` — exactly what the requirement
@@ -36,7 +36,7 @@ import { showApiError, showDone } from '@/shared/ui/notify';
  *
  * ⛔ Only the **draft** is edited. A relation is structure: it determines
  * where a table's numbers come from, and a change in a published version would quietly
- * change already submitted forms (`FV-7.1`). The prohibition is held by the domain, not this
+ * change already submitted forms (`FR-7.1`). The prohibition is held by the domain, not this
  * form; here it is only shown why there is no button.
  *
  * ⚠ The tables to choose from are taken from the version structure (`GET …/structure`), not

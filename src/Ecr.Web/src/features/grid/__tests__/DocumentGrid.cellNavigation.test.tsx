@@ -17,7 +17,7 @@ import {
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
- * `ФВ-5.6`: the grid, on receiving a jump request, scrolls to the cell, puts
+ * `FR-5.6`: the grid, on receiving a jump request, scrolls to the cell, puts
  * RevoGrid focus on it and highlights it.
  *
  * ⚠ RevoGrid is replaced, but so that the DOM has a real `revo-grid` element

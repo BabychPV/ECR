@@ -63,7 +63,7 @@ export function RegistryUsageList({
   dataText,
 }: {
   usage: UsageResponse;
-  /** The sentence for the `data` kind; without it — about the registry (ФВ-8.14: the column passes its own). */
+  /** The sentence for the `data` kind; without it — about the registry (FR-8.14: the column passes its own). */
   dataText?: string;
 }): JSX.Element {
   if (usage.total === 0 && usage.items.length === 0) {

@@ -6,7 +6,7 @@ import { saveBlob } from '@/shared/download/saveBlob';
 import { registryExportErrorText } from './exportError';
 
 /**
- * Whether the server already supports `?includeChildren=true` (composition parts, ФВ-8.16).
+ * Whether the server already supports `?includeChildren=true` (composition parts, FR-8.16).
  *
  * ⚠ `true`: the server `GET /registries/{code}/export?includeChildren=true` is at the tip of
  * `dev/integration` (`65f70ec0`, contract `98ae5eb8`). CSV with parts is a ZIP (`01-PARENT.csv`…),

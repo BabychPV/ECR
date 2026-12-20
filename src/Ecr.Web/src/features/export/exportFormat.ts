@@ -7,7 +7,7 @@ import { t } from '@/shared/i18n';
  */
 
 /**
- * Export format (ФВ-4.2). The same three values the server accepts
+ * Export format (FR-4.2). The same three values the server accepts
  * (`POST …/export` body `ExportRequest.format`); there is no fourth and nothing to add
  * it from — the list of valid values is defined by the SERVER (422
  * `err.ECR-REQ-0422.exportFormatUnknown` for anything else), so the client does not

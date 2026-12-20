@@ -14,7 +14,7 @@ const AllStates: readonly SheetState[] = ['Draft', 'Submitted', 'Approved', 'Rej
 describe('Погодження (ФВ-5.13, ФВ-5.14)', () => {
   it('ФВ-5.14: затвердити можна лише поданий аркуш', () => {
     // ⛔ `Approved` is the state in which the data becomes valid and enters
-    // the regulator reports (`ФВ-10.11`). It can be reached ONLY from
+    // the regulator reports (`FR-10.11`). It can be reached ONLY from
     // `Submitted`: the domain refuses with `ECR-DOC-0409` from anywhere else.
     expect(isAllowed('approve', 'Submitted')).toBe(true);
 
@@ -30,7 +30,7 @@ describe('Погодження (ФВ-5.13, ФВ-5.14)', () => {
     expect(isAllowed('submit', 'Rejected')).toBe(true);
 
     // ⛔ Resubmitting a submitted one is not "nothing changed" but an attempt
-    // to overwrite the moment and author of the submission, on which the cut rests (ФВ-5.7).
+    // to overwrite the moment and author of the submission, on which the cut rests (FR-5.7).
     expect(isAllowed('submit', 'Submitted')).toBe(false);
     expect(isAllowed('submit', 'Approved')).toBe(false);
   });
@@ -55,7 +55,7 @@ describe('Відхилення і повернення (ФВ-5.15, ФВ-5.20a)',
     expect(isAllowed('reopen', 'Rejected')).toBe(false);
 
     // The reason is mandatory here too: resubmission creates a NEW cut, and
-    // the old one stays `Submitted` forever (ФВ-9.17).
+    // the old one stays `Submitted` forever (FR-9.17).
     expect(needsReason('reopen')).toBe(true);
   });
 

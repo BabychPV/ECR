@@ -32,7 +32,7 @@ import type {
  */
 
 /**
- * Calls of the methodology configurator (`ФВ-9.15`).
+ * Calls of the methodology configurator (`FR-9.15`).
  *
  * ⛔ Reading here is **not the same** as `GET /api/v1/methodologies`. That list
  * returns only published versions, the ones used for calculation. The configurator asks about
@@ -53,7 +53,7 @@ export function methodologyVersions(
 /**
  * Creates a draft version: a clone of an existing one or an empty one.
  *
- * ⛔ A clone is **the only way to change a published version** (`ФВ-9.1`): it is
+ * ⛔ A clone is **the only way to change a published version** (`FR-9.1`): it is
  * immutable, because already submitted forms refer to its numbers.
  */
 export function createMethodologyVersion(
@@ -87,7 +87,7 @@ export function createMethodologyVersion(
  * (`PublishMethodologyHandler`).
  *
  * ⛔ The reason for the change and the effective date are mandatory on the server
- * (`ECR-CALC-0422`, ФВ-14.7): without a date it is unclear which periods to calculate with this
+ * (`ECR-CALC-0422`, FR-14.7): without a date it is unclear which periods to calculate with this
  * version and which with the previous one.
  */
 export function publishMethodologyVersion(
@@ -178,7 +178,7 @@ export function deleteMethodologyRequiredInput(
   );
 }
 
-/** Golden set of a version (`ФВ-13.7`). */
+/** Golden set of a version (`FR-13.7`). */
 export function methodologyTestCases(
   methodologyId: number,
   versionId: number,
@@ -191,7 +191,7 @@ export function methodologyTestCases(
 /**
  * Records a golden set test.
  *
- * ⛔ Not "tests for the sake of tests" but a publication condition (`ФВ-9.12`): an empty set is
+ * ⛔ Not "tests for the sake of tests" but a publication condition (`FR-9.12`): an empty set is
  * NOT green, and a version without it is not published at all.
  */
 export function saveMethodologyTestCase(
@@ -210,7 +210,7 @@ export function saveMethodologyTestCase(
  * Sets the calculation modes of a draft.
  *
  * ⛔ The first two modes silently change **all** the numbers of a version without changing a single
- * formula (`ФВ-9.9`, `ФВ-16.11`). That is why this is a separate action rather than a field when creating
+ * formula (`FR-9.9`, `FR-16.11`). That is why this is a separate action rather than a field when creating
  * a version, and why both are mandatory in the publication diff (`D-78`).
  */
 export function saveMethodologyModes(

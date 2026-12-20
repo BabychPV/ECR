@@ -8,7 +8,7 @@ import { Shell, Themes } from '@/test/__tests__/a11yFixtures';
 
 /**
  * Accessibility of the mapping view with a paused mapping (`BE-27`) in BOTH
- * themes (`ФВ-14.16`).
+ * themes (`FR-14.16`).
  *
  * ⛔ Separate from `accessibility.part3`: there the page is scanned without `?entity=`,
  * so the view is not requested at all, and axe would not see the pause marker there

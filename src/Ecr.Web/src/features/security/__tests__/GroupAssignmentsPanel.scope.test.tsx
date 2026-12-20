@@ -7,7 +7,7 @@ import { GroupAssignmentsPanel } from '@/features/security/GroupAssignmentsPanel
 import { testTheme } from '@/test/render';
 
 /**
- * ФВ-6.14: group assignments - the "Scope" column and the projects field in the form.
+ * FR-6.14: group assignments - the "Scope" column and the projects field in the form.
  *
  * ⚠ MUTATIONS: do not add `scope` to the `POST` body - the form test goes red;
  * a column without `ScopeSummary` (an empty cell) - the column test goes red;

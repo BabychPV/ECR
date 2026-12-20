@@ -86,7 +86,7 @@ export function buildRequest(
     tableInstanceId,
     periodKey,
     origin,
-    // ⛔ `ФВ-2.16`: the server rejects a batch with an `AllowWithConfirmation` cell
+    // ⛔ `FR-2.16`: the server rejects a batch with an `AllowWithConfirmation` cell
     // without this flag. Set ONLY when the batch contains an edit the person
     // actually confirmed (`confirmedEdits.ts`) - and here, not in each
     // caller: three paths build the request, and none may forget it.
@@ -191,7 +191,7 @@ export function applyPatchLocally(
     refetchType: racing ? 'all' : 'none',
   });
 
-  // ⛔ `ФВ-2.16`: the "out of window" marker is behind `import()`, not static (`D-132`,
+  // ⛔ `FR-2.16`: the "out of window" marker is behind `import()`, not static (`D-132`,
   // comment in `outOfWindowMarks.ts`); an empty module response does not pull it in.
   const outOfWindow = response.outOfWindow ?? [];
   if (outOfWindow.length > 0) {

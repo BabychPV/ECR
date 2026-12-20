@@ -3,7 +3,7 @@ import type { ExpressionMetadataDto } from '@/api/types';
 import { completionAt, completionsFor, signatureOf } from '../completion';
 
 /**
- * Autocompletion of `CST.`, `!`, `@`, `HDR.` (`ФВ-9.15a`).
+ * Autocompletion of `CST.`, `!`, `@`, `HDR.` (`FR-9.15a`).
  *
  * ⚠ Pure functions are tested, not the editor. Rendering a heavy component in
  * jsdom takes minutes (`D1-12`), and a test through Monaco would be the first to be disabled. What is

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { buildLanguageConfiguration, buildMonarchLanguage, type TokenRule } from '../language';
 
 /**
- * Expression language highlighting (`ФВ-9.15a`).
+ * Expression language highlighting (`FR-9.15a`).
  *
  * ⚠ The RULES themselves are tested, not Monaco's operation. The reason is technical and
  * stated: `monaco.editor.tokenize` in jsdom fails in the theme service before the first

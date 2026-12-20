@@ -8,7 +8,7 @@ import { testTheme } from '@/test/render';
 
 /**
  * Interface strings editor: states of the string list and of the language
- * coverage counters (`FV-14.22`).
+ * coverage counters (`FR-14.22`).
  *
  * ⚠ A failure of the LANGUAGE list is already guarded by `UiStringsPage.languagesError.test.tsx`.
  * Here - the STRING list (catalog) and coverage (`BE-13`).

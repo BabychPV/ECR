@@ -730,7 +730,7 @@ export function useDocumentPending(documentId: number, ownerUserId?: number): vo
       clearBusyRetry();
       resetFailedSaves();
       resetPending();
-      // ⚠ Together with the edit store — the confirmations for them too (`ФВ-2.16`).
+      // ⚠ Together with the edit store — the confirmations for them too (`FR-2.16`).
       resetConfirmed();
       // ✎ D-461: and the reasons for manual values instead of formulas.
       resetOverrideReasons();

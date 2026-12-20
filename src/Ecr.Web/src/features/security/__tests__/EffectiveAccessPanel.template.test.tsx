@@ -7,7 +7,7 @@ import { EffectiveAccessPanel } from '@/features/security/EffectiveAccessPanel';
 import { testTheme } from '@/test/render';
 
 /**
- * A cut on the sheet, table and column (`ФВ-6.16`): the project is required, the caveat about the document state
+ * A cut on the sheet, table and column (`FR-6.16`): the project is required, the caveat about the document state
  * stands next to the level, contributions carry "inherited from …".
  *
  * ⛔ Without the caveat a cut without a document would lie about what the person can do with the cell right now.

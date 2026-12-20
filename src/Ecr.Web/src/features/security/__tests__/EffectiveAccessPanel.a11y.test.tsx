@@ -6,7 +6,7 @@ import { describe as describeViolations, findViolations } from '@/test/a11y';
 import { Shell, Themes, createScanClient, settleQueries } from '@/test/__tests__/a11yFixtures';
 
 /**
- * The effective-access cross-section (`ФВ-6.16`, `D-220`) — axe with no blocking violations in both themes (`ФВ-14.16`).
+ * The effective-access cross-section (`FR-6.16`, `D-220`) — axe with no blocking violations in both themes (`FR-14.16`).
  *
  * ⚠ The `/admin/security` route is scanned with the access dialog closed, and the cross-section is drawn only after
  * "Explain" — i.e. no existing run has seen it. Here — the richest state: a sheet with a project,

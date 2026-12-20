@@ -3,12 +3,12 @@ import type { ExpressionDialect } from '@/api/types';
 /**
  * The expression language dialect is a **parameter**, not a hard-coded constant (`D-113`).
  *
- * ⛔ The reason is exactly as written in `ФВ-9.15a`: the editor serves three
+ * ⛔ The reason is exactly as written in `FR-9.15a`: the editor serves three
  * areas at once - methodologies, validation rules and template formulas - and
  * a C# mode will be added to them someday (`K-1`). A hard-coded dialect would mean that
  * a fourth area would start with rewriting the editor.
  *
- * ⚠ The C# mode is **absent here, not hidden by a stub**: `ФВ-9.15a` requires
+ * ⚠ The C# mode is **absent here, not hidden by a stub**: `FR-9.15a` requires
  * exactly this. A disabled item in the list promises what does not exist, and everyone who
  * sees it will ask when it will be enabled. The list of dialects itself comes from the
  * SERVER (`@/api/types`): when the C# mode is adopted, the type will extend by itself.

@@ -9,7 +9,7 @@ import { resetOutOfWindowMarks } from '../outOfWindowMarks';
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
- * `ФВ-2.16`, `D-239`: the "edit outside the window" badge survives a reload.
+ * `FR-2.16`, `D-239`: the "edit outside the window" badge survives a reload.
  *
  * ⛔ The scenario is exactly F5: no `PATCH` happened in this tab, the module
  * `outOfWindowMarks.ts` is empty, and the badge can come only from the slice

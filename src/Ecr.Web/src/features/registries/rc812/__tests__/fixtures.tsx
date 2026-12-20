@@ -9,7 +9,7 @@ import { testTheme } from '@/test/render';
 import { RegistryDataPage } from '../RegistryDataPage';
 
 /**
- * The shared stand of the registry data editor tests (`ФВ-8.12`).
+ * The shared stand of the registry data editor tests (`FR-8.12`).
  *
  * ⚠ The catalog strings are `09-seed.sql` ITSELF (`Catalog` of the availability set), not a copy here: the test sees
  * the same texts as the user, and a key forgotten in the seed gives `⟦…⟧` on screen.

@@ -8,7 +8,7 @@ import { testTheme } from '@/test/render';
 
 configure({ asyncUtilTimeout: 20_000 });
 
-/** FV-2.16 / D-239: an edit under the Warn policy outside the access window is marked in the log. */
+/** FR-2.16 / D-239: an edit under the Warn policy outside the access window is marked in the log. */
 
 const Change = {
   changedAt: '2026-09-24T10:00:00Z',

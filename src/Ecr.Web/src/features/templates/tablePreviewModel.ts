@@ -10,9 +10,9 @@ import {
 } from './conditionalFormat';
 
 /**
- * The template table preview in the constructor (`ФВ-2.6`): what the table will look like
+ * The template table preview in the constructor (`FR-2.6`): what the table will look like
  * with the current order of columns and rows, types, units and conditional
- * formatting by rules (`ФВ-2.7`). The model only — without React, so it can be
+ * formatting by rules (`FR-2.7`). The model only — without React, so it can be
  * checked without the DOM; the render is `TablePreview.tsx` (⚠ a name other than `tablePreview`: the Windows build is case-insensitive) (a lazy chunk).
  *
  * ⛔ The preview writes nothing: it reads the version structure (`GET …/structure`, already in

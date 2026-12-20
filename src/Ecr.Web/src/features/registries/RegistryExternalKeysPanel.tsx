@@ -17,7 +17,7 @@ import {
 } from './externalKeysApi';
 
 /**
- * External identifiers of a registry entry (`ФВ-8.10`, FEATURE-REGISTRY-SYNC S2):
+ * External identifiers of a registry entry (`FR-8.10`, FEATURE-REGISTRY-SYNC S2):
  * the sync (`RegistrySyncJob`) finds the entry for a source element by them.
  *
  * ⛔ Before S2 the link was created by nothing except SQL: the sync read links that nobody

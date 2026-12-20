@@ -3,7 +3,7 @@ import type { RegistryDefDto, RegistryDefinitionDto } from '@/api/types';
 import type { RegistryBatchRequest, RegistryRow } from '../../rows/api';
 
 /**
- * The master-detail editor server for tests (`ФВ-8.16`): stream cases (`STREAM_CASE`) with gas
+ * The master-detail editor server for tests (`FR-8.16`): stream cases (`STREAM_CASE`) with gas
  * composition (`GAS_COMPOSITION`, a case part) and components (`COMPONENT`, a plain composition reference).
  */
 
@@ -65,7 +65,7 @@ const Component: RegistryDefinitionDto = { ...Cases, id: 4, code: 'COMPONENT', f
 
 /**
  * The third level from the top (`STREAM → STREAM_CASE → GAS_COMPOSITION`, exactly the chain that
- * `ФВ-8.16` describes): cases become a part of the stream.
+ * `FR-8.16` describes): cases become a part of the stream.
  */
 const Streams: RegistryDefinitionDto = { ...Cases, id: 1, code: 'STREAM', nameL10n: { values: { en: 'Streams' } }, fields: [], rules: [] };
 

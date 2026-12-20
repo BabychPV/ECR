@@ -123,7 +123,7 @@ export function DocumentToolbar({
  * space, so the row under it does not jump.
  *
  * ⚠ Not buttons: no action that can be pressed "blindly" before the response (it would submit the wrong period). For
- * the screen reader — a hidden "loading" label in `role="status"`, as in `AsyncBoundary` (`ФВ-14.25`): empty
+ * the screen reader — a hidden "loading" label in `role="status"`, as in `AsyncBoundary` (`FR-14.25`): empty
  * rectangles are not audible by themselves. The shape is "Validate · More · Submit" (mockup UI-14, draft).
  */
 function ActionsPlaceholder(): JSX.Element {

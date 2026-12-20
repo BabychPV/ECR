@@ -8,7 +8,7 @@ import { securityEventsQuery } from '@/features/audit/api';
 import { testTheme } from '@/test/render';
 
 /**
- * FV-5.24: the security events tab asks for ITS OWN route `/audit/security` with the page window and shows
+ * FR-5.24: the security events tab asks for ITS OWN route `/audit/security` with the page window and shows
  * an access denial (`AccessDenied`) - a log reader that did not exist before.
  *
  * ⛔ The subject is the request address (as in `AuditPage.structure.test.tsx`): a tab that is drawn but asks

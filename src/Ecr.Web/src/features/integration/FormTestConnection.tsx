@@ -29,7 +29,7 @@ export function FormTestConnection({
   readonly onEnterPassword: () => void;
 }): JSX.Element {
   const running = useSourceTestRunning(code);
-  // ФВ-14.26: the spinner only after a threshold; a repeated press is closed by `disabled` at once (the probe goes to a foreign system).
+  // FR-14.26: the spinner only after a threshold; a repeated press is closed by `disabled` at once (the probe goes to a foreign system).
   const loading = usePendingLoading(running);
 
   return (

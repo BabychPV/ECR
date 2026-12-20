@@ -12,7 +12,7 @@ export type LocalizedValue = Record<string, string>;
  *
  * ⛔ Languages come from `GET /api/v1/languages`, not from a constant. The
  * `…L10n` column is an object exactly because «adding a language = a registry entry, not a
- * column in twenty tables» (`FV-2.2`); a hard-coded list in the form would bring back
+ * column in twenty tables» (`FR-2.2`); a hard-coded list in the form would bring back
  * the same rigidity one step earlier.
  *
  * ⚠ Empty languages **do not go into the request**: `{"en":"Water","ru":""}` does not mean
@@ -76,7 +76,7 @@ export function LocalizedInput({
   /*
    * ⛔ An EMPTY language registry is not the same as a refusal, and staying silent about it
    * is not allowed either: a form without a single name field cannot be filled in, and the cause
-   * (an empty registry `FV-2.2`) lies in administration, not in this form.
+   * (an empty registry `FR-2.2`) lies in administration, not in this form.
    *
    * ⚠ `?? []` STAYED here - and this is not an oversight. The defect was not in the fallback but in the
    * ORDER: while it stood first, it swallowed both the refusal and the waiting. After

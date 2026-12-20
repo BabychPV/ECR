@@ -10,7 +10,7 @@ import { toneFills } from '@/shared/ui/StatusBadge';
  * ⚠ The explanation is via `<Hint focusable>`, not `title`: `title` is unreachable from the
  * keyboard and by touch. The badge itself is not focusable, so `focusable` puts it
  * in the tab order; the explanation reaches the screen reader too (`aria-describedby`).
- * The label stays the carrier of meaning, colour is only the second carrier (`ФВ-14.18`).
+ * The label stays the carrier of meaning, colour is only the second carrier (`FR-14.18`).
  *
  * ⚠ The `warning` tone and the "text on background" pair come from `toneFills`, the same table as in
  * `<StatusBadge>`: this pair has already been contrast-measured in both themes.

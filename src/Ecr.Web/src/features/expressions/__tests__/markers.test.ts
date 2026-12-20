@@ -5,7 +5,7 @@ import { loadCatalog } from '@/shared/i18n';
 import { markersFor, positionAt } from '../markers';
 
 /**
- * Position of a remark in the editor (`ФВ-9.15a`).
+ * Position of a remark in the editor (`FR-9.15a`).
  *
  * ⛔ Three coordinate systems meet here: the server counts an OFFSET in characters from
  * zero, Monaco addresses by line and column from one. An off-by-one error

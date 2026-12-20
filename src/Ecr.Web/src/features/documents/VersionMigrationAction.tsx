@@ -33,7 +33,7 @@ interface VersionMigrationAction {
 }
 
 /**
- * "Migrate to a new template version" (ФВ-7.5): a menu item guarded by the right
+ * "Migrate to a new template version" (FR-7.5): a menu item guarded by the right
  * `Template.Edit` and a lazy dry-run and migration dialog
  * (`VersionMigrationDialog.tsx`).
  *

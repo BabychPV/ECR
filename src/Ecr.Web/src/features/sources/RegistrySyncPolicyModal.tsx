@@ -37,7 +37,7 @@ const MissingPolicies: readonly { value: RegistryMissingPolicy; label: () => str
  * ⛔ Mirror of `SetSourceEntityRegistryPolicyHandler`: `Integration.Manage` AND
  * (`Registry.EditData` OR a `Write`+ grant on `Registry:{id}`, `RegistryAccess`).
  * The `Deactivate` policy disables reference records on behalf of the sync: that changes
- * its data, and the integration right alone is not enough. Deny wins (ФВ-6.6).
+ * its data, and the integration right alone is not enough. Deny wins (FR-6.6).
  */
 export function canEditRegistrySyncPolicy(me: MeDto | undefined, registryDefId: number): boolean {
   if (me === undefined || !can(me, 'Integration.Manage')) return false;

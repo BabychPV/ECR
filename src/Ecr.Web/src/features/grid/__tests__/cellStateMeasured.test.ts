@@ -6,7 +6,7 @@ import { contrast } from '@/shared/theme/contrast';
 import { cellState, themeSurface } from '@/shared/theme/theme';
 
 /**
- * `ФВ-14.18` is checked by MEASUREMENT (`D-140`).
+ * `FR-14.18` is checked by MEASUREMENT (`D-140`).
  *
  * ⛔ "I looked — the states differ" is not proof: a person with normal
  * vision does not see what an operator with deuteranopia sees, and that is about

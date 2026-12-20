@@ -9,7 +9,7 @@ import { resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
- * `ФВ-14.29`, `D-201`: column widths — per USER and table DEFINITION.
+ * `FR-14.29`, `D-201`: column widths — per USER and table DEFINITION.
  *
  * ⛔ The key is `tableDefId`, not `tableInstanceId`: an instance is new for every
  * document × period, and widths bound to it would be lost every month.

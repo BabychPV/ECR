@@ -2,7 +2,7 @@ import type { MappingPreview, SourceEntityStatus } from '@/api/types';
 import type { CollectionSchedule } from '@/features/integration/scheduleApi';
 
 /**
- * Data pipeline model of one source entity (`ФВ-14.3`, area 9;
+ * Data pipeline model of one source entity (`FR-14.3`, area 9;
  * `B21` §7, `B22` §2).
  *
  * ⚠ The steps are those the system REALLY performs for an entity, not the seven

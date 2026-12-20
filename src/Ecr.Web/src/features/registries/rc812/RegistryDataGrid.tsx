@@ -54,7 +54,7 @@ interface Position {
 }
 
 /**
- * The registry data table editor (`ФВ-8.12`, §8.4, §8.8, §8.9).
+ * The registry data table editor (`FR-8.12`, §8.4, §8.8, §8.9).
  *
  * ⛔ The button hints are `title`, not Mantine `Tooltip`: `Tooltip` pulls part of `@floating-ui/react`,
  * which lives in the ENTRY chunk, and added +5 KB gzip to every route (budget `D-132`).

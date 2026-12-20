@@ -5,7 +5,7 @@ import { cssVariablesResolver } from '../cssVariables';
 import { brand, cellState, surfaces, theme } from '../theme';
 
 /**
- * Layout tokens reach the CSS, and reach it READABLE (`UI-01`, `ФВ-14.17`).
+ * Layout tokens reach the CSS, and reach it READABLE (`UI-01`, `FR-14.17`).
  *
  * ⛔ Why a separate suite when `contrast.test.ts` already exists. That one computes
  * contrast over the VALUES from `theme.ts`, i.e. proves that good numbers lie in the

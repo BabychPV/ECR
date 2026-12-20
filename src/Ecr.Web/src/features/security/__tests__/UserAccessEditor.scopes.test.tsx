@@ -8,7 +8,7 @@ import { humanizeRoleCode } from '@/features/security/roleLabel';
 import { testTheme } from '@/test/render';
 
 /**
- * ФВ-6.14: the scope of a role in the user access form.
+ * FR-6.14: the scope of a role in the user access form.
  *
  * ⛔ `PUT …/roles` with a `scopes` dictionary is a full response: a role without an entry
  * applies everywhere. The tests hold three things: (1) a changed scope is sent by the form as a full

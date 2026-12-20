@@ -240,7 +240,7 @@ export function PeriodPolicyManager({
     },
     onError: showApiError,
   });
-  // ✎ ФВ-14.26: the indicator on the button is delayed (`usePendingLoading`), not from the first frame; a double press
+  // ✎ FR-14.26: the indicator on the button is delayed (`usePendingLoading`), not from the first frame; a double press
   // is held back by `isPending` in the handler itself (B149), not by the button's look.
   const updateLoading = usePendingLoading(update.isPending);
   const createLoading = usePendingLoading(create.isPending);

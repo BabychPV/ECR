@@ -50,7 +50,7 @@ export interface ScriptEditorProps {
   readonly diagnostics: readonly ScriptDiagnosticDto[];
   /** Read at the moment completion is requested, so it can change without recreating the editor. */
   readonly completion: () => ScriptCompletionBase;
-  /** ⛔ Required: Monaco renders the field without a label (ФВ-14.16). */
+  /** ⛔ Required: Monaco renders the field without a label (FR-14.16). */
   readonly ariaLabel: string;
   readonly height?: number | string;
   readonly onSave?: () => void;

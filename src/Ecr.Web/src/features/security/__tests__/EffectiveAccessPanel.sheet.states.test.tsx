@@ -7,7 +7,7 @@ import { EffectiveAccessPanel } from '@/features/security/EffectiveAccessPanel';
 import { testTheme } from '@/test/render';
 
 /**
- * Breakdown on a sheet/table/column (`ФВ-6.16`) - states not held by `.template` and `.states`:
+ * Breakdown on a sheet/table/column (`FR-6.16`) - states not held by `.template` and `.states`:
  * a refusal for a level with a project, an empty breakdown of a level with a caveat, switching to a reference.
  *
  * Mutation proofs (local only): without `needsProject(kind) &&` in `setAsked` - the reference request carries a

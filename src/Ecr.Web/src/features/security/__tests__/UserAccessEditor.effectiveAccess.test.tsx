@@ -7,7 +7,7 @@ import { UserAccessEditor } from '@/features/security/UserAccessEditor';
 import { testTheme } from '@/test/render';
 
 /**
- * ФВ-6.16: the effective access breakdown lives in the user access dialog and is loaded LAZILY —
+ * FR-6.16: the effective access breakdown lives in the user access dialog and is loaded LAZILY —
  * only after the button, so that the security page does not pay for it in the chunk (budget `npm run budget`).
  */
 const user: UserView = {

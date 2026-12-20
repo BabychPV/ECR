@@ -8,7 +8,7 @@ import { SourcesPage } from '@/pages/admin/SourcesPage';
 /**
  * An inactive source was marked ONLY by `opacity={0.5}` on the table row — a purely
  * pixel-level sign. A screen reader does not read opacity, so the row
- * of an inactive source sounded the same as an active one (violation of FV-14,
+ * of an inactive source sounded the same as an active one (violation of FR-14,
  * accessibility).
  *
  * ⛔ Mutation proof: the test looks for an ACCESSIBLE name (`aria-label`/badge text)

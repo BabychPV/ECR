@@ -16,7 +16,7 @@ interface SourceChangedMarkProps {
  * stale. The explanation and action are in the tooltip (review / return to work / recalculate "with approved", B80 N5).
  *
  * ⚠ The same form as `LateEditsMark`: `<Hint focusable>` (keyboard, touch, screen reader), the label carries the meaning, the
- * "attention" color from `toneFills` is the second carrier (`ФВ-14.18`).
+ * "attention" color from `toneFills` is the second carrier (`FR-14.18`).
  */
 export function SourceChangedMark({ periods }: SourceChangedMarkProps): JSX.Element | null {
   if (periods.length === 0) return null;

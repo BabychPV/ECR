@@ -42,7 +42,7 @@ describe('стеження за фоновою задачею', () => {
 });
 
 /**
- * P4 ФВ-9.8: the schedule parent is `Succeeded` right after fan-out — the documents are not yet
+ * P4 FR-9.8: the schedule parent is `Succeeded` right after fan-out — the documents are not yet
  * calculated. "Completed" — only when M = N are done and errors K = 0.
  */
 describe('стеження за розкладом перерахунку проєкту', () => {

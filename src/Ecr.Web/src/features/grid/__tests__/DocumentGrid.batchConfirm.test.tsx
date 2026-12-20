@@ -10,7 +10,7 @@ import { pendingSlice, resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
- * `ФВ-2.16`, `AllowWithConfirmation` for BATCH edits.
+ * `FR-2.16`, `AllowWithConfirmation` for BATCH edits.
  *
  * ⛔ What broke. The confirmation dialog lived only in `onBeforeEdit` - i.e. on
  * input into ONE cell. Paste from the clipboard (`onPaste`) and dragging the fill

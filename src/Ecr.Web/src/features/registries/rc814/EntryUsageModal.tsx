@@ -41,7 +41,7 @@ export interface EntryUsageModalProps {
 }
 
 /**
- * "Where used" of a registry entry (ФВ-8.14).
+ * "Where used" of a registry entry (FR-8.14).
  *
  * ⚠ `export default` is a `React.lazy()` requirement: the dialog loads as a separate chunk only on click.
  */

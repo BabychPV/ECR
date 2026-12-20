@@ -15,7 +15,7 @@ import { useUrlState } from '@/shared/ui/useUrlState';
  *     overlay. So together with the overlay `trapFocus`, `lockScroll` and
  *     `closeOnClickOutside` are removed - otherwise the «drawer» would be a modal window without
  *     dimming, i.e. a worse modal window.
- *  2. **Address.** An open drawer lives in `?panel=` (`FV-14.29`), so it can be
+ *  2. **Address.** An open drawer lives in `?panel=` (`FR-14.29`), so it can be
  *     sent as a link and captured in an e2e snapshot. The state is NOT in `useState`: it
  *     survives neither a reload nor «Back».
  *

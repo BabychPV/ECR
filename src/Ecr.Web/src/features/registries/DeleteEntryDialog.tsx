@@ -27,7 +27,7 @@ export function DeleteEntryDialog({
   onClose,
   onValidity,
 }: {
-  /** The entry whose deletion is confirmed (`ФВ-8.6`); `null` — the dialog is closed. */
+  /** The entry whose deletion is confirmed (`FR-8.6`); `null` — the dialog is closed. */
   entry: RegistryEntryDto | null;
   /** Deletion error (`useDeleteRegistryEntry().error`). */
   error: unknown;
@@ -35,7 +35,7 @@ export function DeleteEntryDialog({
   isTemporal: boolean;
   onConfirm: (entry: RegistryEntryDto) => void;
   onClose: () => void;
-  /** "Validity window" instead of a retry — the entry is retired by a date (`ФВ-8.5`). */
+  /** "Validity window" instead of a retry — the entry is retired by a date (`FR-8.5`). */
   onValidity: (entry: RegistryEntryDto | null) => void;
 }): JSX.Element {
   // ⛔ Non-`null` means "refused because N cells reference the entry". It is

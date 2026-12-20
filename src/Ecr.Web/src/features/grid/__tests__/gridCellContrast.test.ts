@@ -12,7 +12,7 @@ import {
 } from './cssCascade';
 
 /**
- * Text contrast in a LIVE grid cell (`ФВ-14.17`, `ФВ-14.18`).
+ * Text contrast in a LIVE grid cell (`FR-14.17`, `FR-14.18`).
  *
  * ⛔ Why this test was missing and what exactly was overlooked. `contrast.test.ts`
  * checked the pair "state background" + `themeSurface[scheme].text` - i.e. it ASSUMED

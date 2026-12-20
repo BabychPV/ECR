@@ -57,7 +57,7 @@ interface UnmatchedRowsBannerProps {
   /** All tables of the document for the period: table and sheet names, the instance to navigate to. */
   readonly tables: readonly DocumentTableDto[];
   /**
-   * Open a row in the grid: sheet, scroll, focus and highlight (the remarks path, `ФВ-5.6`). ✎ 10.11: for a rejected
+   * Open a row in the grid: sheet, scroll, focus and highlight (the remarks path, `FR-5.6`). ✎ 10.11: for a rejected
    * row — straight to the column that must be filled (`columnCode`); `null` — the first column.
    */
   readonly onOpenRow: (tableInstanceId: number, rowKey: string, columnCode: string | null) => void;

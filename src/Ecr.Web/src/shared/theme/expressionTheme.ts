@@ -1,7 +1,7 @@
 import { themeSurface } from './theme';
 
 /**
- * Highlighting palette for the expression language (`ФВ-9.15a`).
+ * Highlighting palette for the expression language (`FR-9.15a`).
  *
  * ⛔ Lives in `shared/theme` because this is the **only** place in the application where
  * colour literals are allowed (`D-126`, the `no-restricted-syntax` gate). Monaco accepts only
@@ -11,7 +11,7 @@ import { themeSurface } from './theme';
  * ⚠ What is measured here and what is NOT measured.
  *
  * **Contrast — is measured and is a gate.** Every colour gives ≥ 4.5:1 against the background
- * of its theme (`AA.text`, `ФВ-14.17`). An unreadable keyword in the editor is
+ * of its theme (`AA.text`, `FR-14.17`). An unreadable keyword in the editor is
  * not cosmetic: a person cannot see where their formula ends.
  *
  * **Mutual distinguishability — is measured only where colour is the SOLE

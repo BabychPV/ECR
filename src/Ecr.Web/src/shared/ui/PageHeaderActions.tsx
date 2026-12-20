@@ -16,7 +16,7 @@ import type { HeaderAction } from './PageHeader';
  *
  * ⛔ The left block (title, `badge`, `count`, `meta`, `back`) cannot be extracted, and
  * this is not forgetfulness. `<Title ref>` lives in it, which takes focus
- * (`FV-14.19`). A lazy left block would give one of two bad outcomes:
+ * (`FR-14.19`). A lazy left block would give one of two bad outcomes:
  * `fallback` with a copy of the heading → the heading is REMOUNTED when the module
  * arrives, `ref` moves to the new node, and the focus effect has already run —
  * focus is lost forever; `fallback={null}` → the header is empty until the
@@ -108,7 +108,7 @@ export default function PageHeaderActions({
  * (one main action per screen) is checked by the screen test via `data-variant`,
  * and the attribute appears only when the prop is passed.
  *
- * ⚠ There is no fixed width (`FV-14.30`): labels come in three languages.
+ * ⚠ There is no fixed width (`FR-14.30`): labels come in three languages.
  */
 function actionButton(action: HeaderAction, variant: 'filled' | 'default'): JSX.Element {
   if (action.href !== undefined) {

@@ -205,7 +205,7 @@ export function JobsPage(): JSX.Element {
     }
   });
 
-  // ⚠ `FV-14.26`: the spinner on the button — only after 100 ms of the action, not from the first frame.
+  // ⚠ `FR-14.26`: the spinner on the button — only after 100 ms of the action, not from the first frame.
   const cancelLoading = usePendingLoading(cancel.isPending);
 
   /*

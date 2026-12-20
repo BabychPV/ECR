@@ -25,7 +25,7 @@ export interface SaveErrorAlertProps {
 }
 
 /**
- * ⛔ Q-30x (High): the ONLY place that says WHY it was not saved. The text is exactly what the server named (ФВ-14.24).
+ * ⛔ Q-30x (High): the ONLY place that says WHY it was not saved. The text is exactly what the server named (FR-14.24).
  * ✎ `U-17`: one rejection — one message.
  */
 export function SaveErrorAlert({ text, data, splitRefusal, splitTarget, reasons }: SaveErrorAlertProps): JSX.Element {
@@ -78,7 +78,7 @@ export interface RoundedNoticeProps {
 }
 
 /**
- * ⛔ A message, not a confirmation dialog (ФВ-9.16c): a dialog on every paste from Excel would be closed without reading.
+ * ⛔ A message, not a confirmation dialog (FR-9.16c): a dialog on every paste from Excel would be closed without reading.
  */
 export function RoundedNotice({ count, onClose, onShow }: RoundedNoticeProps): JSX.Element {
   return (

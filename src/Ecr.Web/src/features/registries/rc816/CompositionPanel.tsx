@@ -161,7 +161,7 @@ function ProblemText({ problems }: { readonly problems: readonly RowProblem[] })
 }
 
 /**
- * One panel of the master-detail editor (`ФВ-8.16`, FEATURE-REGISTRY-TABLES §8.4): registry rows
+ * One panel of the master-detail editor (`FR-8.16`, FEATURE-REGISTRY-TABLES §8.4): registry rows
  * (for a part — only the parts of the chosen parent), editing in the table, adding and deleting, checking
  * and saving as ONE batch.
  *

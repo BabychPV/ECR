@@ -17,7 +17,7 @@ import { t } from '@/shared/i18n';
 import { FilterRow } from '@/shared/ui/FilterBar';
 
 /**
- * Preview of the mapping on real source rows (`FV-13.14`).
+ * Preview of the mapping on real source rows (`FR-13.14`).
  *
  * ⛔ Before this screen, a mapping was verified by whether collection worked or not.
  * A mapping without a preview is a nightly job that one morning will bring the wrong
@@ -27,7 +27,7 @@ import { FilterRow } from '@/shared/ui/FilterBar';
  * the source live. A preview that goes into a foreign system would show a network
  * error exactly when someone is looking at it.
  *
- * ⚠ The selected entity lives **in the URL** (`FV-14.29`): a link to a specific
+ * ⚠ The selected entity lives **in the URL** (`FR-14.29`): a link to a specific
  * gap can be sent to the person who will fix it.
  */
 export function MappingPreviewPage(): JSX.Element {
@@ -99,7 +99,7 @@ export function MappingPreviewPage(): JSX.Element {
           // the page makes no separate request. Until the list arrives,
           // the prop is absent entirely (`exactOptionalPropertyTypes`: `undefined` in
           // a prop and an absent prop are different things), and the form stays without
-          // the catalog button (`FV-13.13`).
+          // the catalog button (`FR-13.13`).
           {...(dataSourceId === undefined ? {} : { dataSourceId })}
           opened={createOpened}
           onClose={() => setCreateOpened(false)}
@@ -110,7 +110,7 @@ export function MappingPreviewPage(): JSX.Element {
       {/*
        * ⛔ The entity list error is shown SEPARATELY from the preview error:
        * an unavailable list leaves the selection itself empty, and silent emptiness in
-       * it would read as "no sources configured" (`FV-14.22`).
+       * it would read as "no sources configured" (`FR-14.22`).
        */}
       <AsyncBoundary<SourceEntityStatus[]>
         isPending={sources.isPending}

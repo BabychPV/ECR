@@ -84,7 +84,7 @@ export function groupCompareByTable(compare: DocumentCompare): TableDiff[] {
  *
  * ⚠ All FOUR lists together, not just `changes`: a version in which a ROW
  * disappeared and no number changed is also not identical to the previous one — and likewise
- * a version in which ONLY the header changed (`headerChanges`, `ФВ-9.4`), while
+ * a version in which ONLY the header changed (`headerChanges`, `FR-9.4`), while
  * no cell or table row was touched.
  */
 export function isCompareEmpty(compare: DocumentCompare): boolean {

@@ -10,7 +10,7 @@ import { meetsGrant, type GrantLevelName } from '@/features/workflow/grantLevels
 /**
  * Whether the user has a grant of at least `required` on the project — a mirror of
  * `profile.LevelFor(ResourceKind.Project, id) < required` on the server.
- * A deny wins at any level (ФВ-6.6).
+ * A deny wins at any level (FR-6.6).
  */
 export function hasProjectGrant(
   me: MeDto | undefined,

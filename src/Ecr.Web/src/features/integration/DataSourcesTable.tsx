@@ -19,7 +19,7 @@ import { DataSourcesQueryKey } from './dataSourcesKey';
 export const loadDataSourcePage = () => import('./DataSourcePage');
 
 /**
- * The list of CONNECTIONS (data sources, `ФВ-14.3`) on the `/admin/sources` screen
+ * The list of CONNECTIONS (data sources, `FR-14.3`) on the `/admin/sources` screen
  * (directive №15 §3 `UI-09`).
  *
  * ⛔ Do not confuse with the table above it: that one has collection ENTITIES (`/api/v1/sources`),

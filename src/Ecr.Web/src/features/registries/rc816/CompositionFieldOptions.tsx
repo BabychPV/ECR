@@ -30,7 +30,7 @@ type Draft = CompositionDraft & { readonly dataType: string; readonly lookupRegi
 
 /**
  * The "Part of parent" switch and the parent deletion policy for a NEW `Lookup` field
- * (`ФВ-8.16`, FEATURE-REGISTRY-TABLES §8.3: "composition is set when the field is created").
+ * (`FR-8.16`, FEATURE-REGISTRY-TABLES §8.3: "composition is set when the field is created").
  *
  * ⛔ Only for a new field: the server does not change the relation of an existing one
  * (`err.ECR-REG-0422.relationKindImmutable`) — existing entries would suddenly become parts, invisible

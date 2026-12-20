@@ -8,7 +8,7 @@ import { useCatalog } from '@/shared/i18n/useCatalog';
 import { loadCatalog, setLanguage, t } from '@/shared/i18n';
 
 /**
- * Language switcher (T9 of directive №11, `FV-14.9`).
+ * Language switcher (T9 of directive №11, `FR-14.9`).
  *
  * ⛔ The dropdown has EXACTLY THREE languages - `en`/`ru`/`kz`. The registry
  * (`sys_ecr.Language`) has long had exactly these three (`09-seed.sql`), and `uk` is

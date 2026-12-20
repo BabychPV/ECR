@@ -7,7 +7,7 @@ import { testTheme } from '@/test/render';
 
 /**
  * Row-window bindings: "error", "empty", "loading" states
- * (`ФВ-14.22`). The panel branches on `isError`/`isPending`/`isSuccess`, so
+ * (`FR-14.22`). The panel branches on `isError`/`isPending`/`isSuccess`, so
  * a failure or an in-flight request must not give "no bindings".
  */
 configure({ asyncUtilTimeout: 10_000 });

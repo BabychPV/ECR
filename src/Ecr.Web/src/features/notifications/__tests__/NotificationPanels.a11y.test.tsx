@@ -6,8 +6,8 @@ import { describe as describeViolations, findViolations } from '@/test/a11y';
 import { Shell, Themes, createScanClient, settleQueries } from '@/test/__tests__/a11yFixtures';
 
 /**
- * New panels of the notifications page — SMTP (`D-263`) and message templates (`CL-6`, `ФВ-12.4a`): axe without
- * blocking violations in both themes (`ФВ-14.16`).
+ * New panels of the notifications page — SMTP (`D-263`) and message templates (`CL-6`, `FR-12.4a`): axe without
+ * blocking violations in both themes (`FR-14.16`).
  *
  * ⚠ The route `/admin/notifications` in the route set (`accessibility.part3`) scans these panels against a
  * shared network stub: SMTP there has no stored password (the sign-in fields are not drawn), templates have no

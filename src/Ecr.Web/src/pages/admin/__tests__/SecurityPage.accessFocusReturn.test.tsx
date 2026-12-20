@@ -10,7 +10,7 @@ import { SecurityPage } from '@/pages/admin/SecurityPage';
 import { withTestDefaults } from '@/test/render';
 
 /**
- * The user access dialog (with the effective-access breakdown, `FV-6.16`) is a LAZY chunk (`D-132`):
+ * The user access dialog (with the effective-access breakdown, `FR-6.16`) is a LAZY chunk (`D-132`):
  * closing it returns focus to the "Access" button that opened it (WCAG 2.4.3).
  *
  * â›” Mantine remembers the opener only when `opened` CHANGES (`useFocusReturn` â†’ `useDidUpdate`),

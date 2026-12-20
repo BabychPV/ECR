@@ -95,7 +95,7 @@ export const AuditHotMonths = 24;
 export const ArchiveWindowDays = 90;
 
 /**
- * The window «last 90 days before the archive boundary» (НФ-8.9.6): `to` — the day before the first of the month
+ * The window «last 90 days before the archive boundary» (NFR-8.9.6): `to` — the day before the first of the month
  * `AuditHotMonths` months ago; both dates are inclusive, in the browser zone, like the other journal windows.
  */
 export function archiveWindow(today: Date = new Date()): { readonly from: string; readonly to: string } {
@@ -485,7 +485,7 @@ export async function fetchWorkflowExport(filter: WorkflowEventFilter): Promise<
   };
 }
 
-/** A page of the security events journal (`aud.SecurityEvent`, ФВ-5.24). */
+/** A page of the security events journal (`aud.SecurityEvent`, FR-5.24). */
 export type SecurityEventPage = components['schemas']['PagedResultOfSecurityEventView'];
 
 /** Security events journal filter; the window is **required**, as in the other journals. */

@@ -7,7 +7,7 @@ import { SmtpSettingsPanel } from '@/features/notifications/SmtpSettingsPanel';
 import { testTheme } from '@/test/render';
 
 /**
- * SMTP settings from the keyboard (`ФВ-14.4`, WCAG 2.1.1, 2.4.3): every field is reachable by Tab, and
+ * SMTP settings from the keyboard (`FR-14.4`, WCAG 2.1.1, 2.4.3): every field is reachable by Tab, and
  * the focus order matches the order on screen — from the server to the probe.
  *
  * ⚠ Buttons unavailable in this state («Зберегти» without changes, «Надіслати тест» without an address) do not take

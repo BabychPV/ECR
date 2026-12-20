@@ -21,7 +21,7 @@ import { useRestoreFocus } from '@/shared/ui/useRestoreFocus';
  *
  * ⛔ Step state is LOCAL, not in the address (directive No. 15 §2, `Wizard` row:
  * "step state is local, NOT in URL (except `?dialog=`)"). This is a deliberate exception
- * to the cross-cutting rule `FV-14.29` ("user choice lives in the address"), and
+ * to the cross-cutting rule `FR-14.29` ("user choice lives in the address"), and
  * the reason is that the address is sent to a colleague. A link to "step 3 with
  * half the data entered" will open an empty step 3 for the colleague - the data
  * stayed in that tab - and that is worse than no link: it

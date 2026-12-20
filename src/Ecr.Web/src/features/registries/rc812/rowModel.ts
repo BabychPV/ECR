@@ -5,7 +5,7 @@ import { normalizeUserDecimal } from '@/shared/format/userDecimal';
 import { canonicalKey, type KeyPart, type KeyPartType } from '@/features/registries/keys/normalizeKey';
 
 /**
- * The registry data table editor model (`ФВ-8.12`, FEATURE-REGISTRY-TABLES §8.4).
+ * The registry data table editor model (`FR-8.12`, FEATURE-REGISTRY-TABLES §8.4).
  *
  * ⚠ Pure logic only: what changed, what of it goes into the batch (`POST …/entries/batch`), where the key duplicate
  * is and which cell a report error belongs to. Components do not compute this themselves — so every
@@ -96,7 +96,7 @@ export function cellValue(row: RegistryRow | undefined, draft: RowDraft | undefi
   return row?.values[field]?.value ?? null;
 }
 
-/** What to show in a cell: for `Lookup`/`Unit` — the target name, not the id (`ФВ-8.8`). */
+/** What to show in a cell: for `Lookup`/`Unit` — the target name, not the id (`FR-8.8`). */
 export function cellDisplay(row: RegistryRow | undefined, draft: RowDraft | undefined, field: string): string {
   if (draft !== undefined && field in draft.values) {
     return draft.displays[field] ?? draft.values[field] ?? '';

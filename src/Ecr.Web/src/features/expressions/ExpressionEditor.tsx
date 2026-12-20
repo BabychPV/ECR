@@ -17,7 +17,7 @@ import { useInResizableModal } from '@/shared/ui/resizableModalContext';
 import type { MonacoModule } from './monaco';
 
 /**
- * Expression editor (`ФВ-9.15a`, `D-113`).
+ * Expression editor (`FR-9.15a`, `D-113`).
  *
  * ⛔ Monaco is loaded via `await import()` and NEVER statically. One static
  * import would drop 782 KB gzip into the shared entry chunk and break the
@@ -61,7 +61,7 @@ interface ExpressionEditorProps {
    *
    * ⛔ Required. Monaco draws its own text field without a label, and no Mantine
    * `label` covers it: without this line a screen reader user
-   * hears "text editing" and nothing more (`ФВ-14.16`).
+   * hears "text editing" and nothing more (`FR-14.16`).
    */
   readonly ariaLabel: string;
   /** Field height; by default — sized for a one-line formula with some headroom. */

@@ -8,7 +8,7 @@ import { describe as describeViolations, findViolations } from '@/test/a11y';
 import { Wizard, type WizardStep } from '@/shared/ui/Wizard';
 
 /**
- * Accessibility of `Wizard` in both themes (`FV-14.16`, `D-127`).
+ * Accessibility of `Wizard` in both themes (`FR-14.16`, `D-127`).
  *
  * ⛔ A separate file precisely here, not a row in `accessibility.part*.a11y.test.tsx`:
  * those scan ROUTES, while the wizard does not yet sit on any - the integrator

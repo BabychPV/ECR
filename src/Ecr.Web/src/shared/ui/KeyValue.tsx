@@ -22,7 +22,7 @@ import { hasContent } from './TwoLine';
  * the spacing between pairs would be set SIMULTANEOUSLY by the scale (`gap`) and the browser - i.e.
  * two sources, of which only one lives in the tokens.
  *
- * ⚠ That is why this is not a violation of `FV-14.11` either: the theme scale has no zero (it
+ * ⚠ That is why this is not a violation of `FR-14.11` either: the theme scale has no zero (it
  * starts at `xs` = 4px) and cannot, so a token cannot express this -
  * exactly the case that the comment on the rule itself calls allowed
  * («`height: '70vh'` … are not set by tokens and are not supposed to be»).

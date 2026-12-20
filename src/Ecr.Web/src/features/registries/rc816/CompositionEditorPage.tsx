@@ -114,7 +114,7 @@ function DetailChain({
 }
 
 /**
- * The registry master-detail editor (`ФВ-8.16`, `D-155`, `D-157`; FEATURE-REGISTRY-TABLES §8.4,
+ * The registry master-detail editor (`FR-8.16`, `D-155`, `D-157`; FEATURE-REGISTRY-TABLES §8.4,
  * step RT-32): a registry and the chain of its parts (`STREAM → STREAM_CASE → GAS_COMPOSITION`)
  * are edited as one table — choose a row at the top, edit its composition on the right; the composition field
  * is filled in by the parent itself.

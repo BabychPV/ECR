@@ -17,7 +17,7 @@ import { collectionRunErrorText } from './collectionRunMessage';
 import { t } from '@/shared/i18n';
 
 /**
- * Details of one collection run (ФВ-5.23): the error (if any) and the covered
+ * Details of one collection run (FR-5.23): the error (if any) and the covered
  * intervals (up to 500, with a truncation banner).
  *
  * ⚠ The heading and the state badge come from the list row (`run`), which the parent has already

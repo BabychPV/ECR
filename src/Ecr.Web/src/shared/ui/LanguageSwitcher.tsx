@@ -126,7 +126,7 @@ export function resetLanguageCoverage(): void {
 }
 
 /**
- * UI language switcher (T9 of directive №11, `FV-14.9`).
+ * UI language switcher (T9 of directive №11, `FR-14.9`).
  *
  * ⛔ The language list comes from the registry (`useLanguages`, `GET /api/v1/languages`), not a
  * constant `['en', 'ru', 'kz']` in the bundle: exactly this is forbidden by the requirement

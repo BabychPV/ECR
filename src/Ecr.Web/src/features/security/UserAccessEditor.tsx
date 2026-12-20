@@ -36,7 +36,7 @@ import { roleLabel } from './roleLabel';
  */
 export { Select as SelectChunkAnchor } from '@mantine/core';
 
-// ⚠ The effective-access breakdown (ФВ-6.16) is a separate chunk: it is not visible in the dialog until the administrator
+// ⚠ The effective-access breakdown (FR-6.16) is a separate chunk: it is not visible in the dialog until the administrator
 // presses the button, so the security page does not pay a single byte for it.
 const EffectiveAccessPanel = lazy(async () => ({
   default: (await import('./EffectiveAccessPanel')).EffectiveAccessPanel,
@@ -59,7 +59,7 @@ const RoleAssignmentConflictKey = 'err.ECR-SEC-0409.roleAssignmentConflict';
  * but actually without rights, and there was nothing to fix it with.
  *
  * `A7-62`: `User.Email` was assigned nowhere in the system. `NotificationJob`
- * always received an empty recipient list, so notifications (`ФВ-12`)
+ * always received an empty recipient list, so notifications (`FR-12`)
  * reached nobody, and the alert toggle was permanently inactive and looked
  * like a setting that had simply been turned off.
  */
@@ -129,7 +129,7 @@ export function UserAccessEditor({
     setEmail(user?.email ?? '');
   }, [user]);
 
-  // ФВ-6.14: role scopes — a draft on top of the saved ones.
+  // FR-6.14: role scopes — a draft on top of the saved ones.
   const scopes = useUserRoleScopes(user?.id ?? null);
   const [scopeDraft, setScopeDraft] = useState<ScopeDraft>({});
   // ✎ P-1201-DEPUTY (AC-7): validity period of the selected roles; saved open-ended ones have no dates.
@@ -230,7 +230,7 @@ export function UserAccessEditor({
         setRolesError(messageOf(error));
       }
 
-      // ФВ-6.14: `403 noProjectManageGrant` / `422` about the scope — also next to
+      // FR-6.14: `403 noProjectManageGrant` / `422` about the scope — also next to
       // that role's field, so it is visible WHICH scope was rejected.
       const problem = scopeProblem(error);
       if (problem !== null) {

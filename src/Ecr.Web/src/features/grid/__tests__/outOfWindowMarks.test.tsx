@@ -19,7 +19,7 @@ import {
 } from '../outOfWindowMarks';
 
 /**
- * `ФВ-2.16`, `D-239`: the "edit outside the window" badge on a grid cell.
+ * `FR-2.16`, `D-239`: the "edit outside the window" badge on a grid cell.
  *
  * ⚠ The chain is proven from the `PATCH` response to the cell attributes: addresses from
  * `PatchCellsResponse.outOfWindow` → `outOfWindowMarks.ts` (via `import()` in
@@ -187,7 +187,7 @@ describe('useOutOfWindowMarks', () => {
   });
 
   it('позначки зрізу видно без жодного PATCH — тобто після перезавантаження', () => {
-    // ⛔ The mutation "ignore fromSlice" (the state before ФВ-2.16 in the slice) leaves the set empty.
+    // ⛔ The mutation "ignore fromSlice" (the state before FR-2.16 in the slice) leaves the set empty.
     const { result } = renderHook(() => useOutOfWindowMarks(7, 202609, ['R2:C1']));
     expect([...result.current]).toEqual(['R2:C1']);
 

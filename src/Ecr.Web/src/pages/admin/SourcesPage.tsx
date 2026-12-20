@@ -246,7 +246,7 @@ export function SourcesPage(): JSX.Element {
       )}
 
       {/*
-       * ⚠ The run log (FV-5.23) — as a section here, not its own route:
+       * ⚠ The run log (FR-5.23) — as a section here, not its own route:
        * the right is the same that already opens this page (`Integration.View` OR
        * `Integration.Manage`), and a separate route would introduce a new `labelKey` in
        * `routes.ts`, which has nowhere to be added in the guard

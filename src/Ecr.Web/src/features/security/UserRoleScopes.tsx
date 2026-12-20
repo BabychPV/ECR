@@ -20,7 +20,7 @@ import {
 } from './roleScope';
 
 /**
- * Scopes of a user's roles in the access form (ФВ-6.14, D-214).
+ * Scopes of a user's roles in the access form (FR-6.14, D-214).
  *
  * ⛔ `PUT /users/{id}/roles` with a `scopes` dictionary is the FULL answer: a role without
  * an entry in it applies in all projects. Sending it without having read the stored

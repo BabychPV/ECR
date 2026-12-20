@@ -65,7 +65,7 @@ export interface ImportPanelProps {
 }
 
 /**
- * Import with a **mandatory diff review** (`ФВ-4.3`, module 6.10).
+ * Import with a **mandatory diff review** (`FR-4.3`, module 6.10).
  *
  * ⛔ The review is not a wizard step that can be skipped but the very mechanism
  * of protection. An Excel sheet applied without review silently overwrites
@@ -202,7 +202,7 @@ export function ImportPanel({
   });
 
   /*
-   * ⚠ `ФВ-14.26`: parsing the workbook and applying take from tens of milliseconds
+   * ⚠ `FR-14.26`: parsing the workbook and applying take from tens of milliseconds
    * to several seconds — depending on file size. Before, the button turned on a spinner
    * from the first millisecond (flicker on a fast file) and said nothing on a
    * slow one. Now: up to 100 ms — nothing, then — the button state, from 1 s —
@@ -216,7 +216,7 @@ export function ImportPanel({
   /** File selection: first remember where to return focus. */
   const pick = (returnTo?: HTMLElement | null): void => {
     returnTo?.focus({ preventScroll: true });
-    // ⛔ For the first 100 ms the button is not in the `loading` state (`ФВ-14.26`), so
+    // ⛔ For the first 100 ms the button is not in the `loading` state (`FR-14.26`), so
     // a repeated press is cut off by the handler, not by the button's appearance.
     remember();
     if (!load.isPending) picker.current?.click();
@@ -444,7 +444,7 @@ export function ImportPanel({
             )}
 
             {rounded.length > 0 && (
-              // ⚠ ФВ-9.16b: the import rounds the number to the column's `Scale` (from zero) —
+              // ⚠ FR-9.16b: the import rounds the number to the column's `Scale` (from zero) —
               // what is written will not be what stands in the workbook. The person sees this BEFORE
               // apply, as a separate list: among thousands of changes a mark in
               // a row is easily lost, and exactly these cells are worth checking against the file.
@@ -680,7 +680,7 @@ function keyOf(item: ImportChange | ImportRejection): string {
 }
 
 /**
- * Whether the import rounded the number from the workbook to the column's `Scale` (ФВ-9.16b).
+ * Whether the import rounded the number from the workbook to the column's `Scale` (FR-9.16b).
  *
  * ⚠ `null`/absent field — not rounded: that is also how a plan saved before the
  * field appeared arrives.
@@ -810,7 +810,7 @@ function rejectionText(rejection: ImportRejection): string {
       return t('err.ECR-ROW-0404.importOutsideRows');
     case 'err.ECR-CELL-0422.importIntegerDigits':
       return t('err.ECR-CELL-0422.importIntegerDigits');
-    // ⛔ ФВ-9.16b: after rounding to `Scale` the number does not fit in `Precision`.
+    // ⛔ FR-9.16b: after rounding to `Scale` the number does not fit in `Precision`.
     case 'err.ECR-CELL-0422.importPrecision':
       return t('err.ECR-CELL-0422.importPrecision');
     // RC5: text longer than the storage column — in the review, not a 422 on Apply.

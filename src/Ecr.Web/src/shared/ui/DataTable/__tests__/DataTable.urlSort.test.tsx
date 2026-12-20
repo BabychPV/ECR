@@ -7,7 +7,7 @@ import { DataTable } from '@/shared/ui/DataTable/DataTable';
 import type { DataTableColumn, SortState } from '@/shared/ui/DataTable/types';
 
 /**
- * `FV-14.4`: list sorting lives in the URL (`urlSortParam`), not only in
+ * `FR-14.4`: list sorting lives in the URL (`urlSortParam`), not only in
  * local state — reload, «Back» and a shared link do not lose it.
  *
  * ⛔ Mutation proof (manual, restored): in `UrlSortTable` replace

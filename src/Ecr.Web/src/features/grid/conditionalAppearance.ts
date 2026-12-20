@@ -1,7 +1,7 @@
 import type { CellStyleDto, TableSliceDto } from '@/api/types';
 
 /**
- * Conditional formatting on the live document grid (`ФВ-2.7`).
+ * Conditional formatting on the live document grid (`FR-2.7`).
  *
  * The server computes the version's rules itself (`ConditionalFormatEvaluator`, the same
  * function as in the Excel export) and returns the READY result in the slice:

@@ -10,7 +10,7 @@ import { theme } from '@/shared/theme/theme';
 import { withTestDefaults } from '@/test/render';
 
 /**
- * The entity pipeline on screen (`ФВ-14.3`, area 9; `B21` §7).
+ * The entity pipeline on screen (`FR-14.3`, area 9; `B21` §7).
  *
  * ⛔ What the screen exists for is checked: after each step the real
  * number of points is visible, the step that narrowed the set to zero is highlighted and

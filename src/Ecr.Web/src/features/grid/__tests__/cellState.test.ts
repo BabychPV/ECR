@@ -74,7 +74,7 @@ describe('Стани комірки', () => {
     const flags = { dirty: new Set(['R1:volume']), rounded: new Set<string>() };
 
     // ⚠ The priority is not cosmetic: an orphaned row blocks the submission of the document
-    // entirely (ФВ-8.13), and learning about it from an ECR-SUB-4221 refusal is too late.
+    // entirely (FR-8.13), and learning about it from an ECR-SUB-4221 refusal is too late.
     expect(cellStateOf(s, 'R1', column(), flags)).toBe('orphaned');
   });
 

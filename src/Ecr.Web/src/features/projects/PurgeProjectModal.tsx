@@ -56,7 +56,7 @@ export function PurgeProjectModal({
 }): JSX.Element {
   const preview = usePurgePreview(projectId, opened);
   const purge = usePurgeProject(projectId, onDeleted);
-  // ФВ-14.26: the spinner only when deletion takes longer than the threshold, not from the first frame.
+  // FR-14.26: the spinner only when deletion takes longer than the threshold, not from the first frame.
   const purgingBusy = usePendingLoading(purge.isPending);
   const [typed, setTyped] = useState('');
   const [reason, setReason] = useState('');

@@ -12,7 +12,7 @@ import '@/features/security/securityRoles.css';
  * (`GrantLevel` in `Enums.cs`). The scale follows the data, not the picture.
  *
  * ⚠ A deny (`isDeny`) — the same scale in red and with the word «Deny» next to it:
- * a deny overrides any permission (FV-6.6), and a person must see that this
+ * a deny overrides any permission (FR-6.6), and a person must see that this
  * level is NOT opened but closed.
  *
  * ⛔ The ticks are `aria-hidden`: a screen reader hears the level word, not «five empty

@@ -60,7 +60,7 @@ function SecurityDetails({ raw }: { raw: string | null | undefined }): JSX.Eleme
 }
 
 /**
- * Security events journal (ФВ-5.24, ФВ-6.11) — the third tab of the audit screen: changes of rights and roles and
+ * Security events journal (FR-5.24, FR-6.11) — the third tab of the audit screen: changes of rights and roles and
  * access denials (`AccessDenied`). Before this the events lay in `aud.SecurityEvent` without a reader.
  *
  * ⚠ Structure — as in `StructureChangesPanel`: the window comes from the page (one date field for all

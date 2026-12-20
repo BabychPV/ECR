@@ -245,7 +245,7 @@ export function effectiveGrant(
   // From the widest to the narrowest - the same array as in `EditRules.Effective`.
   const scopes = [`Project:${projectId}`, `Sheet:${sheetDefId}`, 'Table:0', 'Column:0'];
 
-  // A deny wins at any level (ФВ-6.6).
+  // A deny wins at any level (FR-6.6).
   if (scopes.some((scope) => denies.includes(scope))) return 'None';
 
   /*
@@ -296,7 +296,7 @@ const RequiredGrant: Readonly<Record<'submit' | 'approve' | 'reject', GrantLevel
  * **of forty write actions, nineteen had no button in the interface**, and
  * among them `POST /documents/{id}/approve`. So the workflow broke off at
  * submission: a document could be submitted and could not be approved, and without `Approved`
- * the data does not become valid (`ФВ-5.14`) and does not reach the reports for the regulator
+ * the data does not become valid (`FR-5.14`) and does not reach the reports for the regulator
  * (`ФВ-10.11`).
  *
  * ⚠ The API tests were green and right meanwhile: they prove that the endpoint
@@ -824,7 +824,7 @@ export function useSheetActions({
   // unavailable (the buttons stay in place with `aria-disabled`, a click sends nothing).
   const statusStale = useStatusStale(documentId, periodKey);
 
-  // ФВ-5.19: warnings the server asked to confirm; `null` - the dialog is closed.
+  // FR-5.19: warnings the server asked to confirm; `null` - the dialog is closed.
   const [warnings, setWarnings] = useState<string[] | null>(null);
   // ⚠ The address of the submission the server asked to confirm the warning for: "Submit anyway" submits IT.
   const warnedAt = useRef<ActionTarget>(here);
@@ -856,7 +856,7 @@ export function useSheetActions({
     },
     // ⚠ The reason is shown as is: Submit with orphaned rows
     // (`ECR-SUB-4221`) is not a "server error" but a list of what has to be
-    // fixed. The exception is "a warning without confirmation" (ФВ-5.19): it is
+    // fixed. The exception is "a warning without confirmation" (FR-5.19): it is
     // a question, not a refusal, so instead of a toast - a dialog with the list.
     onError: (error, at) => {
       closeSubmitConfirm();
@@ -1311,7 +1311,7 @@ export function useSheetActions({
     }
   }, [pendingCount]);
   // ✎ UI-14: the actions became a model for the document panel - the spinner by the threshold
-  // `ФВ-14.26`, not from the first frame (the `pendingSpinner.ratchet`).
+  // `FR-14.26`, not from the first frame (the `pendingSpinner.ratchet`).
   const submitLoading = usePendingLoading(submit.isPending);
   const decideLoading = usePendingLoading(decide.isPending);
   const recalculateLoading = usePendingLoading(recalculate.isPending || recalculateWhole.isPending);
@@ -1497,7 +1497,7 @@ export function useSheetActions({
    * ⚠ Simulation refuses FIRST - just like on the server: `CanSubmit`,
    * `CanApprove` and `CanReopen` begin with `profile.IsSimulation` →
    * `SimulationReadOnly`. An administrator who looks with someone else's rights
-   * (`ФВ-6.16a`) does not write on behalf of someone else.
+   * (`FR-6.16a`) does not write on behalf of someone else.
    */
   /**
    * ✎ D-285 (variant B′, coordinator decision): the server allows submission with
@@ -1756,7 +1756,7 @@ export function useSheetActions({
   }, []);
 
   /*
-   * ⚠ Returning to work is a separate dangerous permission (`ФВ-6.12`): it
+   * ⚠ Returning to work is a separate dangerous permission (`FR-6.12`): it
    * allows changing already submitted numbers. So the action is separate, and the reason
    * is mandatory.
    *
@@ -2081,7 +2081,7 @@ export function useSheetActions({
 }
 
 /**
- * Warning texts from the "confirmation needed" refusal (ФВ-5.19):
+ * Warning texts from the "confirmation needed" refusal (FR-5.19):
  * `422 ECR-SUB-4221`, `messageKey = err.ECR-SUB-4221.warningsNeedConfirmation`,
  * the list in `messages[].message` (localized by the server). `null` - this is a different refusal.
  */

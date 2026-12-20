@@ -77,7 +77,7 @@ describe('Контраст токенів (ФВ-14.17)', () => {
   });
 
   /**
-   * ФВ-14.17: the label on the primary button fill is readable in both themes.
+   * FR-14.17: the label on the primary button fill is readable in both themes.
    *
    * ⛔ This check did NOT EXIST, and that came to light when replacing the placeholder
    * palette with the brand one (2026-09-17). `primaryShade: { light: 6, dark: 5 }`
@@ -758,7 +758,7 @@ describe('theme.ts і cell-states.css не розходяться', () => {
       const marker = css.includes(`.ecr-cell--${kebab(name)}::`);
 
       // ⛔ Either its own border, or hatching, or a marker in a pseudo-element.
-      // A state that has only `background` violates ФВ-14.18 — and that is exactly how
+      // A state that has only `background` violates FR-14.18 — and that is exactly how
       // `.ecr-cell-readonly` looked before this stage.
       const hasShape =
         body.includes('border-left') || body.includes('repeating-linear-gradient') || marker;

@@ -10,7 +10,7 @@ import {
 import { DurationProgress } from '../DurationProgress';
 
 /**
- * Indication by action duration (`FV-14.26`).
+ * Indication by action duration (`FR-14.26`).
  *
  * ⚠ Time is fake only: real timers would make the test both slow and
  * flaky exactly at the boundaries it checks.

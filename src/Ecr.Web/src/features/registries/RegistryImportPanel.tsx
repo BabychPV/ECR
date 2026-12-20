@@ -86,7 +86,7 @@ export function RegistryImportPanel({
     onError: showApiError,
   });
 
-  // ⚠ `ФВ-14.26`: the spinner on the button — only after 100 ms of the action, not from the first frame.
+  // ⚠ `FR-14.26`: the spinner on the button — only after 100 ms of the action, not from the first frame.
   const previewLoading = usePendingLoading(preview.isPending);
 
   const apply = useMutation({

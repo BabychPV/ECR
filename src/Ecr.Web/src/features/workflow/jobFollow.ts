@@ -12,7 +12,7 @@ export const PollMs = 1500;
 /**
  * What to show the operator when following has finished.
  *
- * `partial` — a schedule task (P4 ФВ-9.8): all children finished, but some with
+ * `partial` — a schedule task (P4 FR-9.8): all children finished, but some with
  * errors (`effectiveState = SucceededWithErrors`). This is not "done".
  */
 export type JobOutcome = 'running' | 'succeeded' | 'partial' | 'failed' | 'unknown';

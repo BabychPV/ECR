@@ -273,7 +273,7 @@ describe('ExpressionEditor: відмова складу мови ≠ «функ�
 
     await screen.findByText(RefusalCode, undefined, { timeout: 2000 });
 
-    // ⛔ There are no dead-end screens (`ФВ-14.24`): the "retry" action must
+    // ⛔ There are no dead-end screens (`FR-14.24`): the "retry" action must
     // restart EXACTLY this request, not be a label on the banner.
     await act(async () => {
       fireEvent.click(screen.getByRole('button'));

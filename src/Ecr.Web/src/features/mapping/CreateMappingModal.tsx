@@ -32,7 +32,7 @@ const AggregationOptions: readonly Exclude<AggregationKind, null>[] = [
  * ⚠ F1-02 (audit 9): without units from the form a mapping into a column with a unit does NOT remain
  * without them — the server (`CreateEntityFieldMapHandler.ApplyUnitsAsync`) sets the target and the
  * declared source to the column's unit, and the first collection compares it with the PI attribute's UOM and
- * pauses the mapping if it differs (ФВ-16.9, acceptance — `accept-unit-change`).
+ * pauses the mapping if it differs (FR-16.9, acceptance — `accept-unit-change`).
  */
 export function CreateMappingModal({
   sourceEntityId,
@@ -46,7 +46,7 @@ export function CreateMappingModal({
 
   /**
    * The connection that owns the entity — so that the path can be PICKED from
-   * the source catalog rather than typed by hand (`ФВ-13.13`).
+   * the source catalog rather than typed by hand (`FR-13.13`).
    *
    * ⚠ Optional: the form also lives where the connection is unknown (the entity
    * list has not arrived yet). Then the catalog button is simply absent, and the field

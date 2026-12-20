@@ -73,7 +73,7 @@ export function CodeText({
    * ⚠ The cause is shown in the words of the server/browser (`showApiError`), not as
    * «failed»: «Document is not focused» and «Write permission denied» are
    * two different user actions, and generalizing would throw away the only hint
-   * (`FV-14.24`).
+   * (`FR-14.24`).
    */
   async function copy(): Promise<void> {
     try {

@@ -22,7 +22,7 @@ export const DataSourceScheduleTab = lazy(() =>
 );
 
 /**
- * The collection entities tab (`ФВ-13.11`) — behind `import()` for the same reason:
+ * The collection entities tab (`FR-13.11`) — behind `import()` for the same reason:
  * the catalog form and the reference choice are needed only by whoever opened it.
  */
 export const SourceEntitiesTab = lazy(() =>

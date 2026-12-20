@@ -32,7 +32,7 @@ export function groupPermissions(catalog: readonly PermissionCatalogItem[]): Per
  * Whether the role has the permission.
  *
  * ⚠ A union of two fields, not just `permissions`: `RoleView` returns
- * dangerous permissions also as a separate list (ФВ-6.12, `D-40`), and a role for which the
+ * dangerous permissions also as a separate list (FR-6.12, `D-40`), and a role for which the
  * server named a permission only there must not be shown as "not granted".
  */
 export function roleHas(role: RoleView, code: string): boolean {

@@ -3,10 +3,10 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 /**
- * Ratchet of the instant spinner (`ФВ-14.26`).
+ * Ratchet of the instant spinner (`FR-14.26`).
  *
  * ⛔ Subject. `loading={mutation.isPending}` turns the spinner on from the first frame:
- * an 80 ms action flashes it, although `ФВ-14.26` says "`< 100 ms` — nothing".
+ * an 80 ms action flashes it, although `FR-14.26` says "`< 100 ms` — nothing".
  * The right form is `loading={usePendingLoading(x.isPending)}`
  * (`features/common/usePendingLoading.ts`, thresholds — `useDurationIndicator`).
  *

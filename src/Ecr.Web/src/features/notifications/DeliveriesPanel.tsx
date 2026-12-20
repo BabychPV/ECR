@@ -82,7 +82,7 @@ export function DeliveriesPanel(): JSX.Element {
     body = <ErrorAlert error={pages.error} onRetry={() => void pages.refetch()} />;
   } else if (pages.isPending) {
     // ⚠ 2. IN FLIGHT. A skeleton, not an empty table: the shape of the upcoming markup
-    // is visible at once, and nothing jumps under the cursor (`ФВ-14.25`).
+    // is visible at once, and nothing jumps under the cursor (`FR-14.25`).
     body = (
       <Stack gap="xs" role="status" aria-busy="true">
         {/* ⚠ The skeleton is not audible to a screen reader — these are empty rectangles. The hidden

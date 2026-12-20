@@ -64,7 +64,7 @@ export function addRowRetryDelayMs(failureCount: number, error: unknown): number
 }
 
 /**
- * Adding a row to a dynamic table (`ФВ-3.2`).
+ * Adding a row to a dynamic table (`FR-3.2`).
  *
  * ⛔ Before the audit of this action there was no UI for it at all: the endpoint existed and
  * worked, but a dynamic table stayed empty forever - nobody

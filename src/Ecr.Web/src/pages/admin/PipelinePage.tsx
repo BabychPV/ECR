@@ -22,7 +22,7 @@ const loadEntityPipeline = () => import('@/features/pipeline/EntityPipeline');
 const EntityPipeline = lazy(async () => ({ default: (await loadEntityPipeline()).EntityPipeline }));
 
 /**
- * Data pipeline editor (`FV-14.3`, area 9; `B21` §7).
+ * Data pipeline editor (`FR-14.3`, area 9; `B21` §7).
  *
  * ⚠ The pipeline is the one the system ACTUALLY executes for a source entity:
  * connection → schedule → collection → mapping → write to document. The declarative

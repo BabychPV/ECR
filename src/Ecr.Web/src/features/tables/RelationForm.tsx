@@ -21,7 +21,7 @@ import {
 import type { TableRelationKind } from '@/api/types';
 
 /**
- * Relation form between tables — what `ФВ-2.13` is implemented with.
+ * Relation form between tables — what `FR-2.13` is implemented with.
  *
  * ⛔ `NativeSelect`, not Mantine `Select`. The reason is not taste: `Select`
  * renders in jsdom for minutes (`D1-12`), so the form on it would be left without

@@ -112,7 +112,7 @@ export function cellKey(rowKey: string, columnCode: string): string {
  * simply returns the wrong row.
  *
  * ⚠ Splits on the FIRST separator: `rowKey` is a GUID in `N` format (the server
- * issues it itself, `ФВ-3.2`), it has no colons, whereas a column code
+ * issues it itself, `FR-3.2`), it has no colons, whereas a column code
  * can theoretically contain anything, and the tail must remain the tail.
  */
 export function rowKeyOfCellKey(key: string): string {
@@ -265,9 +265,9 @@ function deny(reason: DenyReason): CellDecision {
 }
 
 /**
- * Whether the cell needs explicit confirmation before editing (`ФВ-2.16`, `#43`).
+ * Whether the cell needs explicit confirmation before editing (`FR-2.16`, `#43`).
  *
- * ⛔ `AllowWithConfirmation` is the THIRD behavior of `ФВ-2.16`, separate from
+ * ⛔ `AllowWithConfirmation` is the THIRD behavior of `FR-2.16`, separate from
  * `ReadOnly`/`Hide` (the cell is denied, and here it will not be) and from `Warn`
  * (a mark after the fact, here a separate question). Before this function the client had no way
  * to learn that this particular allowed cell requires
@@ -288,7 +288,7 @@ export function confirmationOf(
 
 /**
  * Cells of the package (paste, drag) that require confirmation
- * (`ФВ-2.16`): one dialog per package names exactly their count.
+ * (`FR-2.16`): one dialog per package names exactly their count.
  */
 export function cellsNeedingConfirmation<T extends { rowKey: string; columnCode: string }>(
   slice: TableSliceDto,

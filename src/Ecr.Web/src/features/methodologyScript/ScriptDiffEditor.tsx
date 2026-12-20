@@ -17,7 +17,7 @@ export interface ScriptDiffEditorProps {
   readonly original: string;
   /** The "new" text. */
   readonly modified: string;
-  /** ⛔ Required: Monaco renders the field without a label (ФВ-14.16). */
+  /** ⛔ Required: Monaco renders the field without a label (FR-14.16). */
   readonly ariaLabel: string;
   readonly height?: number | string;
 }

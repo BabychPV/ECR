@@ -22,7 +22,7 @@ interface CreateRoleModalProps {
 }
 
 /**
- * The "New role" dialog (`ФВ-6.3`).
+ * The "New role" dialog (`FR-6.3`).
  *
  * ⛔ A live defect (2026-09-24, measured on the stand): the dialog draft (code, name
  * in three languages, rights) was `SecurityPage` state, so EVERY character

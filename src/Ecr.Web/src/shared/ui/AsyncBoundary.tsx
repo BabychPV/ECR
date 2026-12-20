@@ -62,7 +62,7 @@ interface AsyncBoundaryProps<T> {
 }
 
 /**
- * Five view states in one place (`FV-14.21`, `D-130`, PR nav-arch №6/8,
+ * Five view states in one place (`FR-14.21`, `D-130`, PR nav-arch №6/8,
  * directive section B3).
  *
  * ⛔ There used to be FOUR states (`loading`/`empty`/`error`/data); this card adds the
@@ -76,7 +76,7 @@ interface AsyncBoundaryProps<T> {
  * a property of the COMPOSITION of several boundaries, not a new field of one boundary.
  *
  * ⛔ And most importantly - **empty, error and no-permission never
- * look the same** (`FV-14.22`, extended by the directive to the third state).
+ * look the same** (`FR-14.22`, extended by the directive to the third state).
  * This requirement has a price, and the price has already been paid: `A7-04` - the health dashboard read
  * `entries` instead of `checks`, `Object.entries(undefined ?? {})` did not throw, and
  * **an empty dashboard looked the same as a healthy system**. The defect lived
@@ -86,7 +86,7 @@ interface AsyncBoundaryProps<T> {
  * `data?.items ?? []` in fifteen areas is fifteen places where a
  * failed request turns into «no data».
  *
- * ⚠ Skeleton instead of a spinner where the layout is known (`FV-14.25`): it removes
+ * ⚠ Skeleton instead of a spinner where the layout is known (`FR-14.25`): it removes
  * layout jump and shows what exactly is about to appear.
  *
  * ⚠ The error state is drawn by `<ErrorAlert>` - the same one as in forms. A separate
@@ -95,7 +95,7 @@ interface AsyncBoundaryProps<T> {
  *
  * ⚠ The `no-permission` state does NOT show a «retry» button: the permission will not appear
  * from repeating the same user's request, and a button that changes nothing is
- * the same dead-end screen that the directive (`FV-14.24`)
+ * the same dead-end screen that the directive (`FR-14.24`)
  * forbids from the other side. The text and error code stay (directive B3:
  * «a clear message, where to turn to») - the heading and permission code are taken
  * from the same catalog that already carries the route denial (`err.ECR-AUTH-0403`,
@@ -203,7 +203,7 @@ export function ErrorState({
 }
 
 /**
- * Empty state: explains and offers an action (`FV-14.23`).
+ * Empty state: explains and offers an action (`FR-14.23`).
  *
  * ⚠ Not «No data», but «there are no documents in this project yet» plus a button,
  * if the permission exists. An empty screen without explanation looks like a malfunction - and
@@ -331,7 +331,7 @@ export function ForbiddenState({ error }: { readonly error: EcrApiError }): JSX.
 }
 
 /**
- * Loading state: a skeleton where the layout is known (`FV-14.25`).
+ * Loading state: a skeleton where the layout is known (`FR-14.25`).
  *
  * ⚠ The spinner stays for actions of UNKNOWN duration. A table skeleton shows that
  * a table is about to appear, and does not let the layout jump under the cursor.

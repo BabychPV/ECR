@@ -110,7 +110,7 @@ export interface SheetTablesProps {
   readonly layout?: 'stack' | 'single';
   /** The selected table for `single`. */
   readonly selectedTableInstanceId?: number | undefined;
-  /** A jump from a remark requires another table (`single`, `ФВ-5.6`). */
+  /** A jump from a remark requires another table (`single`, `FR-5.6`). */
   readonly onSelectTable?: (tableInstanceId: number) => void;
   /** What goes before the selected table's heading (`single`): the table tree toggle. */
   readonly titleStart?: ReactNode;
@@ -334,7 +334,7 @@ export function SheetTables({
   }, [tables, mounted, single, selectedTableInstanceId]);
 
   /**
-   * A jump from a remark to a cell (`ФВ-5.6`, `cellNavigation.ts`).
+   * A jump from a remark to a cell (`FR-5.6`, `cellNavigation.ts`).
    *
    * ⚠ The target is the FIRST table instance with the needed `tableDefId` on the active
    * sheet: a server remark is addressed by the table description, not the instance.

@@ -1,5 +1,5 @@
 /**
- * Contrast per WCAG 2.1 (`ФВ-14.17`).
+ * Contrast per WCAG 2.1 (`FR-14.17`).
  *
  * ⚠ Computation, not the eye. The eye cannot tell 2.9:1 from 3.1:1, and the difference between them
  * is the difference between "the border is visible on a bad monitor" and "there is no border". The original
@@ -128,5 +128,5 @@ export function contrast(a: string, b: string): number {
   return (lighter + 0.05) / (darker + 0.05);
 }
 
-/** AA thresholds: text and controls (`ФВ-14.17`). */
+/** AA thresholds: text and controls (`FR-14.17`). */
 export const AA = { text: 4.5, nonText: 3 } as const;

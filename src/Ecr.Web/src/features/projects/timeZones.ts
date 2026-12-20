@@ -3,7 +3,7 @@
  *
  * ⛔ `supportedValuesOf('timeZone')` returns EXACTLY IANA identifiers
  * (`Asia/Atyrau`) — the server accepts no others (`ECR-CFG-4221`, directive ПК-1
- * №06 §3). There is deliberately no free input here: the zone is permanent (`ФВ-1.1a`), and
+ * №06 §3). There is deliberately no free input here: the zone is permanent (`FR-1.1a`), and
  * a typo in it would become a permanent property of the project.
  *
  * ⚠ `supportedValuesOf` is not available everywhere (and is absent in old environments). Without

@@ -95,7 +95,7 @@ export function parseStat(value: string | null): RegistryStat | null {
 }
 
 /**
- * Who the registry master is, in words (`ФВ-8.9`, D-211).
+ * Who the registry master is, in words (`FR-8.9`, D-211).
  *
  * ⚠ Keys as literals, not as the template `registries.list.sourceKind.${kind}`: this way
  * the catalog guard (`EndpointCoverageTests`) sees them without a separate entry.

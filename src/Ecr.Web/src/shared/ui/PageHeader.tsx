@@ -143,7 +143,7 @@ export interface PageHeaderProps {
 /**
  * Page title with room for actions on the right.
  *
- * ⛔ The title also **takes focus** when the screen opens (`FV-14.19`).
+ * ⛔ The title also **takes focus** when the screen opens (`FR-14.19`).
  * A keyboard user after navigating ends up "nowhere": focus stays on the
  * menu item of the previous screen, and `Tab` leads them through the navigation again —
  * i.e. every navigation costs them a dozen key presses.

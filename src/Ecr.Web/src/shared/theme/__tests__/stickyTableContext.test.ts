@@ -3,7 +3,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 /**
- * `ФВ-14.29`, first part: "header and first column are pinned while
+ * `FR-14.29`, first part: "header and first column are pinned while
  * scrolling".
  *
  * ⚠ Pinning lives in the SHARED classes of `motion.css` (`.ecr-sticky-head`,
@@ -42,7 +42,7 @@ function declaration(body: string, property: string): string {
 }
 
 describe('Таблиця тримає контекст при прокручуванні', () => {
-  // ⚠ ФВ-14.29: NOT proven by mutation (permission classifier, 2026-09-27/28;
+  // ⚠ FR-14.29: NOT proven by mutation (permission classifier, 2026-09-27/28;
   // human's decision: deliver with a note).
   it('ФВ-14.29: шапка прилипає до верху, перша колонка — до лівого краю', () => {
     const head = ruleBody('.ecr-sticky-head thead th');

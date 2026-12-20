@@ -3,7 +3,7 @@ import type { RegistryDefinitionDto, RegistryFieldSaveDto } from '@/api/types';
 import { normalizeUserDecimal } from '@/shared/format/userDecimal';
 
 /**
- * Registry composition (`ФВ-8.16`, `D-155`, FEATURE-REGISTRY-TABLES §4.8): a `Lookup` field
+ * Registry composition (`FR-8.16`, `D-155`, FEATURE-REGISTRY-TABLES §4.8): a `Lookup` field
  * of the child registry declares its row a PART of the parent.
  *
  * ⛔ Everything here only reads the description the server returns. The composition rules (one field, another

@@ -1,7 +1,7 @@
 /**
  * Colour measurement: CIEDE2000 and dichromacy simulations.
  *
- * ⛔ Needed because `ФВ-14.18` cannot be checked by eye. A person with
+ * ⛔ Needed because `FR-14.18` cannot be checked by eye. A person with
  * normal vision **does not see what an operator with deuteranopia sees** — and
  * that is about 6 % of men. Directive No. 04 §6 showed this with a number: the `calculated` and `rounded`
  * borders in the original palette differed by ΔE00 = 24.1 for

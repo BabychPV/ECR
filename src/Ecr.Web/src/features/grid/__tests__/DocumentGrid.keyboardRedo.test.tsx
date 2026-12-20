@@ -134,7 +134,7 @@ afterEach(() => {
 });
 
 describe('V-15: Ctrl+Z / Ctrl+Y з клавіатури зберігають', () => {
-  // ⚠ Mark ФВ-3.3: NOT proven by mutation (permission classifier,
+  // ⚠ Mark FR-3.3: NOT proven by mutation (permission classifier,
   // 2026-09-27/28; human decision — hand in with a note).
   it('ФВ-3.3: правка → Ctrl+Z → Ctrl+Y: кожен крок — запит з актуальною версією рядка', async () => {
     mockServer();

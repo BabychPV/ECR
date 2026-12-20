@@ -71,7 +71,7 @@ export function InfoMark({ hint, name }: { readonly hint: string; readonly name:
 }
 
 /**
- * The "Add collection entity" form (`ФВ-13.11`, `ФВ-13.13`).
+ * The "Add collection entity" form (`FR-13.11`, `FR-13.13`).
  *
  * ⛔ The name is not typed by hand: the entity is chosen from the source catalog. A code
  * typed by hand differs from the real one by one character exactly

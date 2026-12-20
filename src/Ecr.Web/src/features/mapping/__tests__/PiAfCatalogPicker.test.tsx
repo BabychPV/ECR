@@ -6,7 +6,7 @@ import { CreateMappingModal } from '@/features/mapping/CreateMappingModal';
 import { testTheme } from '@/test/render';
 
 /**
- * Name picker from the PI AF catalog for the mapping form (`ФВ-13.13`).
+ * Name picker from the PI AF catalog for the mapping form (`FR-13.13`).
  *
  * ⛔ What exactly is checked, and why none of this is visible on screen:
  *  1. **Right.** There is no button without `Integration.Manage` — the same right the

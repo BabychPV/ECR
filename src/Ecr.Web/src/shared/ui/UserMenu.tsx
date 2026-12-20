@@ -22,7 +22,7 @@ import { flushUnsaved, hasUnsavedChanges, UnsavedSettleMs, unsavedCount } from '
 
 /**
  * User profile: theme, language, density, password change, sign-out
- * (`FV-14.14`, `FV-14.15`, `FV-14.9`, `D-131`).
+ * (`FR-14.14`, `FR-14.15`, `FR-14.9`, `D-131`).
  *
  * ⚠ All toggles are here, not in "Settings": there is no separate settings
  * page in the system, and creating one for a handful of toggles
@@ -111,7 +111,7 @@ export function UserMenu({
         <Menu.Target>
           {/*
            * ⚠ A button, not a `<Text>` with `onClick`: the keyboard needs an element
-           * that can be reached with Tab and pressed with Space (`FV-14.19`), and
+           * that can be reached with Tab and pressed with Space (`FR-14.19`), and
            * a screen reader needs a role that promises an action.
            */}
           <Button variant="subtle" size="xs">

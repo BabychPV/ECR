@@ -129,7 +129,7 @@ describe('PauseResumeAction: пауза й відновлення з рядка 
 
     await waitFor(() => expect(screen.getByRole('alert')).toBeDefined());
 
-    // ⛔ The document is not locked (`ФВ-14.24`): the button stays available for
+    // ⛔ The document is not locked (`FR-14.24`): the button stays available for
     // a retry rather than vanishing together with the rest of the row.
     expect(screen.getByText('⟦mapping.pause⟧')).toBeDefined();
   });

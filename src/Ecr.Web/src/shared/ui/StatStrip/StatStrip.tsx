@@ -25,7 +25,7 @@ import { toneFills, type StatusTone } from '@/shared/ui/StatusBadge';
  *  2. **Underlining the active one in brand blue**
  *     (`.stat[aria-pressed="true"]{box-shadow:inset 0 -2px 0 var(--accent)}`).
  *     Activity is carried by `aria-pressed`, a bold label and underlining —
- *     three channels (`FV-14.18`), none of which is color. Adding color here too
+ *     three channels (`FR-14.18`), none of which is color. Adding color here too
  *     would introduce in the component a SECOND reason to color anything
  *     other than a problem — and the `L3` rule would no longer be checkable by a single
  *     condition.
@@ -136,7 +136,7 @@ export interface StatStripProps {
    *
    * ⛔ The component is CONTROLLED, unlike the prototype (`kit.js` keeps `active`
    * inside the node). The selected filter is view state, and in this
-   * app it lives in the address (`FV-14.29`, `useUrlState`): a strip with its own
+   * app it lives in the address (`FR-14.29`, `useUrlState`): a strip with its own
    * `useState` would show "running" highlighted after "Back", when the list
    * is already unfiltered, and vice versa — a link with `?stat=failed` would open a
    * filtered list with an unhighlighted number.
@@ -239,7 +239,7 @@ function Stat({ item, active, onSelect }: StatProps): JSX.Element {
   /*
    * ⛔ Color comes from `toneFills` — the same table with which
    * `StatusBadge` draws. There is deliberately no own literal (neither `#hex` nor `var(--…)`) here:
-   * `FV-14.11` forbids a literal, and a second list of tokens would
+   * `FR-14.11` forbids a literal, and a second list of tokens would
    * diverge from the first. A neutral metric takes `toneFills.neutral` —
    * that is, "no tone" is also named through the same source, not by the absence of
    * a prop.
@@ -269,7 +269,7 @@ function Stat({ item, active, onSelect }: StatProps): JSX.Element {
       {/*
        * The label is small and muted. Activity is marked by bold and
        * underline: two NON-color channels on top of `aria-pressed`
-       * (`FV-14.18`).
+       * (`FR-14.18`).
        */}
       <Text
         span

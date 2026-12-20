@@ -3,17 +3,17 @@ import type { TableRelationDto, TableRelationsDto } from '@/api/types';
 import { relationBody, type RelationDraft } from './relation';
 
 /**
- * Calls of the table relation editor (`ФВ-2.13`).
+ * Calls of the table relation editor (`FR-2.13`).
  *
  * ⛔ Relations are configured **on the web**, not in configs or code — and that is exactly why
  * this module exists. Until then the `TableRelationDef` mechanism had a table in the database,
  * an entity in the domain and no path by which a person could create a relation: it
  * would have appeared in the system only via a manual `INSERT`, exactly as
- * `ФВ-2.13` forbids.
+ * `FR-2.13` forbids.
  *
  * ⚠ Relations are read from the version, not from the template: they refer to
  * `TableDef`, and tables belong to a version. The version in the address also sets the edit
- * boundary — only a draft accepts it (`ФВ-7.1`).
+ * boundary — only a draft accepts it (`FR-7.1`).
  */
 
 /**

@@ -8,7 +8,7 @@ import { showApiError, showDone } from '@/shared/ui/notify';
 import { t } from '@/shared/i18n';
 
 /**
- * Project approval route (`ФВ-5.17`).
+ * Project approval route (`FR-5.17`).
  *
  * ⛔ The `ApprovalRoute` entity and the `wf.ApprovalStep` table have existed since Stage 3,
  * were covered by EF configuration — and had NO way of being populated:

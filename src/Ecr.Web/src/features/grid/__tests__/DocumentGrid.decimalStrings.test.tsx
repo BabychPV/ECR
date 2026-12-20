@@ -219,7 +219,7 @@ function clipboard(text: string): {
  * Cell state as the operator sees it; `null` - none.
  *
  * ⚠ Exactly `data-cell-state` is read, not a class or a colour: the rest of
- * the grid tests do the same (`ФВ-14.18`), and so the assertion does not depend on the palette.
+ * the grid tests do the same (`FR-14.18`), and so the assertion does not depend on the palette.
  */
 function cellState(testId: string): string | null {
   return screen.getByTestId(testId).getAttribute('data-cell-state');
@@ -412,7 +412,7 @@ describe('В: вставка шле на сервер РІВНО той рядо
 
     await waitFor(() => expect(patched).toHaveLength(1));
 
-    // ⚠ "Never round silently anywhere" (`ФВ-9.16c`): the operator sees
+    // ⚠ "Never round silently anywhere" (`FR-9.16c`): the operator sees
     // the list, and it must contain exactly what went out. We look for the button by
     // catalog key - in a test run the catalog is not loaded, and `t()`
     // returns the key itself.

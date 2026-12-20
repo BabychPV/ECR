@@ -7,7 +7,7 @@ import { permitStateLabel, permitStateTone } from '../shell/permitStatus';
 /**
  * Permit state badge (Draft / Active / Expired). The look is the same as in `StatusBadge`
  * (tone tokens through `badgeLook`), the label is its own (`permitStatus.ts` explains why not
- * `StatusBadge kind="version"`). The label is a word, not only a color (`ФВ-14.18`).
+ * `StatusBadge kind="version"`). The label is a word, not only a color (`FR-14.18`).
  */
 export function PermitStateBadge({ state }: { readonly state: string }): JSX.Element {
   const tone = permitStateTone(state);

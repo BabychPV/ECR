@@ -3,7 +3,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 /**
- * Grid virtualization is not disabled (`ФВ-14.29`).
+ * Grid virtualization is not disabled (`FR-14.29`).
  *
  * ⚠ The proof itself "500×60 draws only the window" is in the browser
  * (`e2e/virtualGrid.spec.ts`: 300 cells in the DOM out of 30,000; with

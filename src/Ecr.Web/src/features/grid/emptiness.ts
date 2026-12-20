@@ -1,7 +1,7 @@
 import type { TableSliceDto } from '@/api/types';
 
 /**
- * Whether to consider a table slice empty (`ФВ-14.21`, `ФВ-14.22`).
+ * Whether to consider a table slice empty (`FR-14.21`, `FR-14.22`).
  *
  * ⛔ The condition is DIFFERENT for two different tables, and that was the defect:
  * `DocumentGrid` counted emptiness with a single `columns.length === 0` for all table

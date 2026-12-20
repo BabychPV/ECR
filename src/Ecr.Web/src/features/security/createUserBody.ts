@@ -19,9 +19,9 @@ import type { CreateUserRequest } from '@/api/types';
  *
  * ⚠ The one-time password GOES in the request - just as in sign-in and password change.
  * The server neither generates nor has it: returning a password in an API response is directly
- * forbidden (`D-11`, `ФВ-6.11`), and there is nowhere to email it - a newly
+ * forbidden (`D-11`, `FR-6.11`), and there is nowhere to email it - a newly
  * created account has no address yet. The risk of the administrator knowing the password
- * is removed by a mandatory change at first sign-in (`ФВ-6.18`).
+ * is removed by a mandatory change at first sign-in (`FR-6.18`).
  */
 export function createUserBody(form: {
   userName: string;

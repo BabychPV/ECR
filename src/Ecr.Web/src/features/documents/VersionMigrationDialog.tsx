@@ -97,7 +97,7 @@ export interface VersionMigrationDialogProps {
 }
 
 /**
- * "Move to the new template version" (ФВ-7.5): an explicit operation with a preliminary
+ * "Move to the new template version" (FR-7.5): an explicit operation with a preliminary
  * preview of the consequences.
  *
  * ⛔ The move button is available ONLY after a dry run for the SAME pair

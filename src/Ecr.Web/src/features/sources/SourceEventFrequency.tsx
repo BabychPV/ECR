@@ -83,7 +83,7 @@ export function SourceEventFrequency({
     onError: () => void queryClient.invalidateQueries({ queryKey: collectionSchedulesKey(dataSource) }),
   });
 
-  // ФВ-14.26: a deferred spinner (no flicker on a fast response), not an immediate one.
+  // FR-14.26: a deferred spinner (no flicker on a fast response), not an immediate one.
   const saveLoading = usePendingLoading(save.isPending);
 
   if (schedules.isPending) return <Loader size="sm" role="status" aria-label={t('common.loading')} />;

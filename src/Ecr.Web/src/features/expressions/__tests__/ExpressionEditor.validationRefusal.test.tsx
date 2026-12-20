@@ -240,7 +240,7 @@ describe('ExpressionEditor: відмова перевірки ≠ «помило
     await pastValidateDelay();
     await screen.findByText(RefusalCode, undefined, { timeout: 2000 });
 
-    // ⛔ There are no dead-end screens (`ФВ-14.24`): "retry" must restart
+    // ⛔ There are no dead-end screens (`FR-14.24`): "retry" must restart
     // EXACTLY this request, not be a caption on the banner.
     await act(async () => {
       fireEvent.click(screen.getByRole('button'));

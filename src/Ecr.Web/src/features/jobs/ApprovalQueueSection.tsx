@@ -11,7 +11,7 @@ import { MyTasksSection } from './MyTasksSection';
 import { approvalQueueHref, approvalQueueItems, useApprovalQueue, type ApprovalQueueItem } from './useApprovalQueue';
 
 /**
- * The "Awaiting approval" block in the "My tasks" drawer (ФВ-12.5): submitted sheets that I can approve now.
+ * The "Awaiting approval" block in the "My tasks" drawer (FR-12.5): submitted sheets that I can approve now.
  *
  * Precedent - `EditAssignmentsSection`: the empty and loading states are silent, a failure is visible with a retry.
  * Approval - on the document page (the button is there); the block only leads to the needed sheet and period.

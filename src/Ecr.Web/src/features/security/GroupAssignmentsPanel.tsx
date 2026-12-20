@@ -82,7 +82,7 @@ export function GroupAssignmentsPanel({ roles }: { roles: RoleView[] }): JSX.Ele
   const [validFrom, setValidFrom] = useState<Date | null>(null);
   const [validTo, setValidTo] = useState<Date | null>(null);
 
-  // ФВ-6.14: scope; empty projects - all projects (the `scope` field is not
+  // FR-6.14: scope; empty projects - all projects (the `scope` field is not
   // sent). D-214: sheets and periods narrow the role inside projects.
   // ⚠ The scope of an existing assignment can be changed only by "revoke and
   // assign again" - the same on the server, there is no separate editing.

@@ -140,7 +140,7 @@ export const statusSuccess: MantineColorsTuple = [
 ];
 
 /**
- * Cell states: colour and SHAPE (`ФВ-14.18`, `D-128`, `D-144`).
+ * Cell states: colour and SHAPE (`FR-14.18`, `D-128`, `D-144`).
  *
  * ⛔ Colour here is the **second** carrier, not the first, and this is not rhetoric but a measured
  * fact. Directive no. 04 §6 counted the original palette, and it turned out:
@@ -199,7 +199,7 @@ export const cellState = {
     shape: 'dashed-bar-formula',
   },
 
-  /** The row lost its reference to the registry (`ФВ-8.13`). */
+  /** The row lost its reference to the registry (`FR-8.13`). */
   orphaned: {
     light: { bg: '#fdecea', line: '#7a0f08' },
     dark: { bg: '#3a2422', line: '#e85c48' },
@@ -319,7 +319,7 @@ export const surfaces = {
 
 /**
  * Surface and text of the **document grid** — what the cell contrast
- * is computed against (`ФВ-14.17`).
+ * is computed against (`FR-14.17`).
  *
  * ⛔ This is NOT the page background. Since `UI-01` the page background is set by `surfaces.*.ground`
  * (`--mantine-color-body`), and these two values were left unchanged on purpose:
@@ -341,7 +341,7 @@ export const themeSurface = {
 } as const;
 
 /**
- * The theme is the **single source** of all visual values (`ФВ-14.11`, `D-126`).
+ * The theme is the **single source** of all visual values (`FR-14.11`, `D-126`).
  *
  * ⛔ Components never contain a literal: no `#1a73e8`, no `padding: 12px`,
  * no `font-size: 13px`. The reason is not tidiness: fifteen areas were written at
@@ -409,7 +409,7 @@ export const theme = createTheme({
   lineHeights: { xs: '1.3', sm: '1.45', md: '1.5', lg: '1.5', xl: '1.5' },
 
   /**
-   * The scale is a multiple of 4 (`ФВ-14.12`). There are deliberately no intermediate values: the eye does not
+   * The scale is a multiple of 4 (`FR-14.12`). There are deliberately no intermediate values: the eye does not
    * see the difference between 13 and 14 pixels, but does see the inconsistency of two
    * neighbouring panels.
    */
@@ -443,7 +443,7 @@ export const theme = createTheme({
 
   other: {
     /**
-     * Motion ≤ 150 ms (`ФВ-14.27`, `D-129`). There are NO longer values in the theme, so that there
+     * Motion ≤ 150 ms (`FR-14.27`, `D-129`). There are NO longer values in the theme, so that there
      * are none in components either: an operator changes route two hundred times a day, and
      * 300 ms of animation is five minutes of waiting per week.
      */
@@ -459,13 +459,13 @@ export const theme = createTheme({
      * the very first new transition (this card's route fade, `routeTransition
      * .css`) would have set its own number had there been no named one to take
      * it from. `ease-out` is deliberately NOT a custom cubic-bezier: motion is already
-     * ≤150 ms (`ФВ-14.27`), and inventing a curve for an interval a person
+     * ≤150 ms (`FR-14.27`), and inventing a curve for an interval a person
      * barely has time to see is invented precision with no invented benefit.
      */
     motionEasing: 'ease-out',
 
     /**
-     * Two densities (`ФВ-14.14`, `D-131`). `compact` by default is not
+     * Two densities (`FR-14.14`, `D-131`). `compact` by default is not
      * a saving but an answer to "how many rows do I see without scrolling".
      */
     rowHeightCompact: 28,
@@ -487,7 +487,7 @@ export const theme = createTheme({
     // ⛔ Audit pass 5: the modal close button had no `aria-label`
     // (Mantine sets no default) — the screen reader announced only "button",
     // with no hint of the action. The string is static, not via `t()`:
-    // `theme` is created EXACTLY ONCE at module load (ФВ-14.11,
+    // `theme` is created EXACTLY ONCE at module load (FR-14.11,
     // `App.tsx`), long before the string catalogue is loaded from the
     // server — a substitution here would freeze forever as `⟦common.close⟧`.
     // The same compromise already accepted for `Breadcrumbs.tsx`

@@ -10,7 +10,7 @@ import { t } from '@/shared/i18n';
 const EntryUsageModal = lazy(() => import('./EntryUsageModal'));
 
 /**
- * The "Where used" button in an entry row (ФВ-8.14) together with its own dialog.
+ * The "Where used" button in an entry row (FR-8.14) together with its own dialog.
  *
  * ⚠ The open state lives here, not on the page: the page only needs to add a column with this button.
  */

@@ -9,7 +9,7 @@ import { FilterInline, FilterRow } from './FilterRow';
 /**
  * Filter row of the kit (`KIT.md` §6.3, directive No. 15 §2, Layer 3).
  *
- * ⛔ **Values live in the ADDRESS, not in `useState`** (`FV-14.29`). This is not
+ * ⛔ **Values live in the ADDRESS, not in `useState`** (`FR-14.29`). This is not
  * a preference: a filtered list is exactly what a person sends to a colleague
  * ("look at this") and returns to tomorrow. With local state
  * the link opens as an empty screen asking to choose everything anew.
@@ -41,7 +41,7 @@ export interface FilterSpec {
   /**
    * Field label.
    *
-   * ⚠ Specifically a label, not a `placeholder` (`FV-14.20`): a placeholder disappears on
+   * ⚠ Specifically a label, not a `placeholder` (`FR-14.20`): a placeholder disappears on
    * selection, and a person who looked away for a second no longer knows what exactly
    * is being narrowed. The linter requires it as a separate rule.
    */

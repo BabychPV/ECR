@@ -9,7 +9,7 @@ import { Themes } from '@/test/__tests__/a11yFixtures';
 import { describe as describeViolations, findViolations } from '@/test/a11y';
 import { DocumentId, mockServer, type Sent } from './fixture';
 
-/** Accessibility of the «Edit access» drawer (matrix, People view, wizard) in both themes (`ФВ-14.16`). */
+/** Accessibility of the «Edit access» drawer (matrix, People view, wizard) in both themes (`FR-14.16`). */
 
 afterEach(() => {
   vi.unstubAllGlobals();

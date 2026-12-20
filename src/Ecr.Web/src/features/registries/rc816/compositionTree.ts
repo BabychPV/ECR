@@ -15,7 +15,7 @@ export interface CompositionNode {
 }
 
 /**
- * The composition tree downward from the root: who is a part of whom (`ФВ-8.16`, "the chain is found by itself",
+ * The composition tree downward from the root: who is a part of whom (`FR-8.16`, "the chain is found by itself",
  * FEATURE-REGISTRY-TABLES §8.4).
  *
  * ⚠ The server does not return the incoming relations of a registry, so the part candidates are registries from the list

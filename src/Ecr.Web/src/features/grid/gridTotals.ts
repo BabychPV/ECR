@@ -18,7 +18,7 @@ import { effectiveDefault } from './rowDefaults';
  * ⛔ So the rule is one and simple: the total is the sum of exactly the values
  * VISIBLE in the grid. That is why `valueAt` below repeats verbatim the order of
  * `DocumentGrid.gridRows` (edit → confirmed value → cell →
- * column `defaultValue`, `ФВ-3.8`): diverging from it, the total would show
+ * column `defaultValue`, `FR-3.8`): diverging from it, the total would show
  * the sum of numbers that are not on the screen.
  *
  * ⛔ The arithmetic is STRING-based, via `BigInt`. `decimal(25,16)` does not fit in a
@@ -72,7 +72,7 @@ export interface TotalsEdit {
 interface TotalsOverlay {
   /** Unsaved edits of this slice (`pendingStore`), key — `rowKey:columnCode`. */
   readonly pending?: ReadonlyMap<string, TotalsEdit>;
-  /** Values confirmed by the operator (`ФВ-2.16`), key — `rowKey:columnCode`. */
+  /** Values confirmed by the operator (`FR-2.16`), key — `rowKey:columnCode`. */
   readonly overrides?: ReadonlyMap<string, unknown>;
 }
 
@@ -283,7 +283,7 @@ function totalOfColumn(slice: TableSliceDto, column: ColumnDto, overlay: TotalsO
  *
  * ⛔ A double underscore — the same convention as in `__rowKey`/`__rowLabel`
  * (`DocumentGrid.tsx`): the value must not coincide with the `RowKey` of a real
- * row. Row keys are issued by the server as GUIDs in `N` format (`ФВ-3.2`), so
+ * row. Row keys are issued by the server as GUIDs in `N` format (`FR-3.2`), so
  * there are no underscores in them.
  */
 export const TotalsRowKey = '__totals';

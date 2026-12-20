@@ -7,7 +7,7 @@ import { UserAccessEditor } from '@/features/security/UserAccessEditor';
 import { testTheme } from '@/test/render';
 
 /**
- * Roles of an existing user: the "no right" and "loading" states (`ФВ-14.22`).
+ * Roles of an existing user: the "no right" and "loading" states (`FR-14.22`).
  *
  * ⚠ 5xx and an empty list are already guarded by `user-access-editor.test.tsx` (`Q-254`).
  * Here — the rest: 403 and a request in flight do NOT look like "no roles", and

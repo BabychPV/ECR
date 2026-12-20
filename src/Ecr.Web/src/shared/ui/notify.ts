@@ -55,7 +55,7 @@ export const notificationCloseButtonProps = closeNotificationButtonProps;
  * "period closed — open the period first" (`ECR-PRD-4223`), "approval
  * rejected: the route does not contain your role" (`ECR-ACCS-0403`), "comment on
  * rejection is required" (`ECR-DOC-0422`). Replacing them with "something went
- * wrong" throws away the only hint that leads to an action (`FV-14.24`).
+ * wrong" throws away the only hint that leads to an action (`FR-14.24`).
  *
  * ⚠ The function exists because this same block was copied into every screen.
  * Copied — meaning that sooner or later one of them is left with `String(error)`
@@ -208,7 +208,7 @@ export function showUndo(
        * inconvenience of two calls.
        *
        * ⚠ Exactly `Button`, not text with `onClick`: "undo" must be reachable
-       * by Tab and trigger with Space (`FV-14.19`), and a screen reader must hear a
+       * by Tab and trigger with Space (`FR-14.19`), and a screen reader must hear a
        * role that promises an action.
        */
       message: createElement(

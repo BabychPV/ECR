@@ -19,7 +19,7 @@ interface PresentationChange {
 }
 
 /**
- * Editing the presentation layer of a **published** version (`ФВ-7.2`).
+ * Editing the presentation layer of a **published** version (`FR-7.2`).
  *
  * ⛔ This is the only change allowed after publication: labels, order, format,
  * visibility. The structure is frozen, and an attempt to change the type or precision

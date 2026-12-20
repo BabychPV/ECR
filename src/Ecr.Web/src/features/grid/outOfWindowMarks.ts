@@ -1,7 +1,7 @@
 import { useMemo, useSyncExternalStore } from 'react';
 
 /**
- * Cells written under the `Warn` policy outside the access window (`ФВ-2.16`, `D-239`).
+ * Cells written under the `Warn` policy outside the access window (`FR-2.16`, `D-239`).
  *
  * ⚠ The source is exactly `PatchCellsResponse.outOfWindow` (addresses `rowKey:columnCode`,
  * the same format as `cellKey` in `permissions.ts`); the server writes the same

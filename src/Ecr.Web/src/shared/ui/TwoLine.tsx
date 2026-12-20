@@ -10,7 +10,7 @@ import { Box, Text } from '@mantine/core';
  * line" — applies to every list table, and there are twelve such screens.
  * Twelve custom `<div>`s would drift into twelve different sizes of
  * muted text, and bringing them back costs more than creating a single
- * place (the same reason as in `FV-14.11` for color).
+ * place (the same reason as in `FR-14.11` for color).
  */
 
 /**

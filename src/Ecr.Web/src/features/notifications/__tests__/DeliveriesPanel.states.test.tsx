@@ -6,7 +6,7 @@ import { DeliveriesPanel } from '@/features/notifications/DeliveriesPanel';
 import { testTheme } from '@/test/render';
 
 /**
- * Delivery log: the "no permission" and "loading" states (`ФВ-14.22`).
+ * Delivery log: the "no permission" and "loading" states (`FR-14.22`).
  *
  * ⚠ 500 and an empty log are already guarded by `DeliveriesPanel.test.tsx`. Here — 403 and
  * a request in flight: "no notifications were sent" is a claim about the past, and neither a refusal of

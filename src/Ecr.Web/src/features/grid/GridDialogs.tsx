@@ -10,7 +10,7 @@ import { isOpaqueRowKey } from './rowKeyText';
 
 /*
  * ⛔ Grid chunk budget (`check-bundle-budget.mjs`): the grid's rare dialogs - rounded and rejected paste cells,
- * confirmation of an edit outside the access window (`ФВ-2.16`, single and batch) - are a LAZY module. `DocumentGrid` mounts
+ * confirmation of an edit outside the access window (`FR-2.16`, single and batch) - are a LAZY module. `DocumentGrid` mounts
  * it on the first opening of any of them and never unmounts it: closing remains a Mantine animation, and a closed
  * dialog behaves the same as before the extraction (`closedDialogProbe`).
  */
@@ -81,7 +81,7 @@ export default function GridDialogs({
       </Modal>
 
       {/*
-       * ⛔ `AllowWithConfirmation` (`ФВ-2.16`, `#43`). Closing without a button (cross, `Esc`, click outside) is a CANCEL:
+       * ⛔ `AllowWithConfirmation` (`FR-2.16`, `#43`). Closing without a button (cross, `Esc`, click outside) is a CANCEL:
        * the value never reached the cell (`onBeforeEdit` blocked it synchronously).
        */}
       <Modal opened={confirmHint !== null} onClose={onCancelConfirm} title={t('grid.confirmTitle')}>

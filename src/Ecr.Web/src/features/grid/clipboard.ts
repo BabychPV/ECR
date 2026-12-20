@@ -33,7 +33,7 @@ interface Separators {
 
 /**
  * Memoization of separators per locale: `readNumber` is called for every clipboard
- * cell (500×60 in ФВ-14.4), and `formatToParts` reads ICU data each time.
+ * cell (500×60 in FR-14.4), and `formatToParts` reads ICU data each time.
  */
 const separatorsByLocale = new Map<string, Separators>();
 
@@ -239,7 +239,7 @@ type CellGuard = (rowKey: string, columnCode: string) => string | null;
  */
 function ambiguityOf(value: string, locale: string): string | null {
   // ⚠ Without a comma there is no ambiguity (a dot is ambiguous only where it is
-  // grouping, so both are checked). The fast exit holds ФВ-14.4
+  // grouping, so both are checked). The fast exit holds FR-14.4
   // (500×60 in < 200 ms): in the full suite under load, full parsing of
   // every cell took 492 ms.
   if (!value.includes(',') && !value.includes('.')) return null;

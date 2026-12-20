@@ -212,7 +212,7 @@ const expected: readonly (readonly [StatusKind, string, StatusTone])[] = [
   ['coverage', 'RegistryReactivated', 'warning'],
   ['coverage', 'RegistryRuleViolation', 'warning'],
   ['coverage', 'RegistryExternalKeyRelinked', 'warning'],
-  // FV-13.15: skipping a scheduled collection by dependency — a delay by rule, `info`.
+  // FR-13.15: skipping a scheduled collection by dependency — a delay by rule, `info`.
   ['coverage', 'SkippedDependency', 'info'],
   // D2-02 (AN-105): coverage of a finished period below the threshold / without usable points — `warning`.
   ['coverage', 'PartialCoverage', 'warning'],

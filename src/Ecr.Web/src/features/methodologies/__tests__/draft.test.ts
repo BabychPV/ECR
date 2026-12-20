@@ -4,10 +4,10 @@ import { createMethodologyVersion } from '@/features/methodologies/api';
 import { mayEditContent } from '@/features/methodologies/draft';
 
 /**
- * Methodology editing on the web (`ФВ-9.15`).
+ * Methodology editing on the web (`FR-9.15`).
  *
  * ⛔ The requirement speaks exactly of the **web**, and it cannot be covered by server
- * publication checks: before `A7-53` the trait `ФВ-9.15` already stood on the
+ * publication checks: before `A7-53` the trait `FR-9.15` already stood on the
  * `MethodologyPublishChecks` tests, while the screen did not exist, and the traceability
  * matrix showed coverage. So what is checked here is what the
  * client does: where it sends the edit, what it puts in the body, and when it shows actions at all.
@@ -38,7 +38,7 @@ describe('Конфігуратор методологій', () => {
     const published = version({ id: 1, isEditable: false });
     const draft = version({ id: 2, versionNumber: '2.0', status: 'Draft', isEditable: true });
 
-    // ⛔ The main claim of the screen: a published version is immutable (`ФВ-13.2`),
+    // ⛔ The main claim of the screen: a published version is immutable (`FR-13.2`),
     // because its numbers are already in submitted forms. An edit button on it would lead to
     // `ECR-CALC-0409` - i.e. promise an action the system never performs.
     expect(mayEditContent(published, true)).toBe(false);

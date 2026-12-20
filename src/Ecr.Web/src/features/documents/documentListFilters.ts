@@ -119,7 +119,7 @@ export interface DocumentListFilters {
 }
 
 /**
- * List filters — in the ADDRESS (`ФВ-14.29`), like the period.
+ * List filters — in the ADDRESS (`FR-14.29`), like the period.
  *
  * ⚠ Every change resets `cursor` in the same transition (`useUrlParamsSetter`):
  * the cursor belongs to the previous set, and with it the first page of the new set

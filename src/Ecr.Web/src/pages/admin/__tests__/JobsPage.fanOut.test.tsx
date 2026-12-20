@@ -7,7 +7,7 @@ import { JobsPage } from '@/pages/admin/JobsPage';
 import { testTheme } from '@/test/render';
 
 /**
- * P4 FV-9.8: the parent recalculation schedule stays `Succeeded`, and the screen shows
+ * P4 FR-9.8: the parent recalculation schedule stays `Succeeded`, and the screen shows
  * the derived state of the children — otherwise the operator reads «done» on something not calculated.
  *
  * ⚠ The `data-job-fanout` attribute (derived state) is checked, not text: the text comes

@@ -372,7 +372,7 @@ export function HealthPage(): JSX.Element {
         {/*
          * ⛔ Via `<AsyncBoundary>`, not via `?? {}`. It was exactly `?? {}` that was
          * `A7-04`: a failed request gave an empty dashboard, and an empty dashboard and
-         * a healthy system looked the same. Here empty ≠ error (`FV-14.22`).
+         * a healthy system looked the same. Here empty ≠ error (`FR-14.22`).
          */}
         {/* ⚠ First visit: the `/health/ready` report gathers all server checks and may take seconds. While
             it runs, the page already stands in place — header, database section and section skeletons shaped like
@@ -688,7 +688,7 @@ export function checkLabel(name: string): string {
  * ⛔ An empty cell reads TWO ways: «there are no missing filegroups» and «this
  * row failed to load». This is the same class as `A7-04` above on this same
  * page, only one row smaller: empty ≠ error must be
- * visible, not guessed (`FV-14.22`).
+ * visible, not guessed (`FR-14.22`).
  *
  * ⚠ A dash, not `t('…')`: strings of this application come from the server catalog
  * (`09-seed.sql`), there is no key for «none» there, and a bare `t()` without a string would show

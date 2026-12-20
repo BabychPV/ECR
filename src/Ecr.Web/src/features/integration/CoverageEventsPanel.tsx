@@ -17,7 +17,7 @@ import { useUrlState } from '@/shared/ui/useUrlState';
 import { t } from '@/shared/i18n';
 
 /**
- * Coverage log events (ФВ-5.23, ІНТ-3.3, `D-118`) — a section of `/admin/sources`.
+ * Coverage log events (FR-5.23, ІНТ-3.3, `D-118`) — a section of `/admin/sources`.
  *
  * ⛔ This is what collection COLLECTED but did NOT put into the cells: the period is closed, a manual
  * value is stored, too many points per field, the row was changed during the write,
@@ -100,7 +100,7 @@ export function CoverageEventsPanel(): JSX.Element {
             // ⚠ The same technique as `errorMessage` in `CollectionRunDetailDrawer`:
             // the envelope (`SourceDataRefused` — key, interval and the nested adapter
             // reason) is resolved in the interface language, the rest — the server text as
-            // is, without stacks (ФВ-6.11).
+            // is, without stacks (FR-6.11).
             render: (row) => (
               <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>
                 {row.details == null ? '—' : collectionRunErrorText(row.details)}

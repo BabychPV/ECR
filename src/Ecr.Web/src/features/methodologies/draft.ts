@@ -1,7 +1,7 @@
 import type { MethodologyDraftVersionDto } from '@/api/types';
 
 /**
- * Methodology configurator decisions that are **not markup** (`ФВ-9.15`).
+ * Methodology configurator decisions that are **not markup** (`FR-9.15`).
  *
  * ✎ 24.11 (human decision "there must be only our new editor"): the formula editor was removed from the interface -
  * the formula draft (`FormulaDraft`, `formulaBody`) and the choice of the "default version" among formula versions
@@ -12,7 +12,7 @@ import type { MethodologyDraftVersionDto } from '@/api/types';
  * Whether the version content can be edited from the screen.
  *
  * ⛔ Two conditions, and neither replaces the other. `isEditable` is stated by the SERVER - it is the state
- * of the version (`ФВ-13.2`: a published one is immutable); the permission is stated by the profile
+ * of the version (`FR-13.2`: a published one is immutable); the permission is stated by the profile
  * (`Calculation.EditFormula`). Showing edit actions without the first condition means
  * leading the user into an `ECR-CALC-0409` refusal; without the second - into `403`.
  *
