@@ -83,7 +83,7 @@ describe('форма тесту', () => {
     expect(validateTestForm({ ...valid, code: ' ' })).toContain('codeMissing');
     expect(validateTestForm({ ...valid, code: '1A' })).toContain('codeInvalid');
     expect(validateTestForm({ ...valid, code: 'test_1', existingCodes: ['TEST_1'] })).toContain('codeDuplicate');
-    // Для наявного тесту код не змінюється — дубль не рахується.
+    // For an existing test the code does not change: the duplicate is not counted.
     expect(validateTestForm({ ...valid, isNew: false, existingCodes: ['TEST_1'] })).toEqual([]);
     expect(validateTestForm({ ...valid, period: 0 })).toContain('periodMissing');
     expect(validateTestForm({ ...valid, expectedRows: [] })).toContain('noExpected');

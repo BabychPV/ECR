@@ -3,8 +3,8 @@ import { isHumanCellChange } from '@/features/audit/api';
 import { cellAuthorHint, cellAuthorName } from '@/features/audit/authorOptions';
 
 /**
- * ✎ D-461 (рішення людини 30.10): повернення формули, яке записав ПЕРЕНОС ВЕРСІЇ, — дія системи: автор «Система»,
- * а того, хто запустив перенос, видно в підказці (збережений `changedByUserId` не переписується).
+ * ✎ D-461 (human's decision 30.10): a formula return recorded by a VERSION TRANSFER is a system action: the author is «System»,
+ * and whoever launched the transfer is visible in the tooltip (the stored `changedByUserId` is not rewritten).
  */
 const base = { changedByUserId: 7, changedByDisplayName: 'Olena' };
 

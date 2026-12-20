@@ -6,18 +6,18 @@ import type { MonacoModule } from '../expressions/monaco';
 import { registerScriptLanguage, ScriptLanguageId } from './scriptLanguage';
 
 /**
- * Порівняння двох текстів скрипта (Monaco diff, лише читання).
+ * Compares two script texts (Monaco diff, read-only).
  *
- * ⛔ Monaco — лише динамічним `import()`, як у `ScriptEditor`: чанк не повинен
- * потрапляти в чанк маршруту (`D-132`).
+ * ⛔ Monaco only via dynamic `import()`, as in `ScriptEditor`: the chunk must not
+ * end up in the route chunk (`D-132`).
  */
 
 export interface ScriptDiffEditorProps {
-  /** Текст «було». */
+  /** The "old" text. */
   readonly original: string;
-  /** Текст «стало». */
+  /** The "new" text. */
   readonly modified: string;
-  /** ⛔ Обов'язковий: Monaco малює поле без підпису (ФВ-14.16). */
+  /** ⛔ Required: Monaco renders the field without a label (ФВ-14.16). */
   readonly ariaLabel: string;
   readonly height?: number | string;
 }
@@ -89,7 +89,7 @@ export function ScriptDiffEditor(props: ScriptDiffEditorProps): JSX.Element {
       api.current = null;
       setReady(false);
     };
-    // Редактор створюється один раз; тексти й тема оновлюються нижче.
+    // The editor is created once; texts and theme are updated below.
   }, []);
 
   useEffect(() => {
@@ -111,9 +111,9 @@ export function ScriptDiffEditor(props: ScriptDiffEditorProps): JSX.Element {
     );
   }
 
-  // ✎ ux-typing-1366: у вікні, що змінює розмір, `height` — нижня межа, решту добирає flex (`data-rm-grow`,
-  // FormModal.css): порівняння займає всю висоту діалогу і в звичайному, і в розгорнутому вигляді.
-  // `automaticLayout` Monaco перекладає редактор при зміні розміру (розгортання/повернення).
+  // ✎ ux-typing-1366: in a resizable dialog `height` is the lower bound and flex takes up the rest (`data-rm-grow`,
+  // FormModal.css): the comparison fills the full dialog height in both normal and expanded views.
+  // Monaco `automaticLayout` re-lays out the editor on resize (expand/restore).
   if (grow) {
     return (
       <Box

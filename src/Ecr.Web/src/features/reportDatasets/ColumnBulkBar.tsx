@@ -21,9 +21,9 @@ interface Props {
 
 
 /**
- * Панель масових дій над колонками набору: лічильник вибраних, «вибрати всі / зняти вибір», перемістити, видалити (з
- * одним підтвердженням) і «Скасувати» після видалення. Підписана лише на кількість вибраних і колонок, тому зміна вибору
- * не малює матрицю.
+ * Bulk actions panel over dataset columns: a counter of selected, «select all / clear selection», move, delete (with
+ * one confirmation) and «Undo» after deletion. Subscribed only to the number of selected items and columns, so a selection change
+ * does not redraw the matrix.
  */
 export const ColumnBulkBar = memo(function ColumnBulkBar({ checks, spec, onRemove, onMove, removed }: Props): JSX.Element {
   const count = useStoreValue(checks, (value) => value.size);

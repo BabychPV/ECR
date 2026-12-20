@@ -4,14 +4,14 @@ import { useAuditSort } from '@/features/audit/auditSort';
 import { AuditExportButton } from '@/features/audit/AuditExportButton';
 import { useUrlNumber, useUrlState } from '@/shared/ui/useUrlState';
 
-/** Ім'я файлу, коли сервер не надіслав `Content-Disposition`. */
+/** File name when the server did not send `Content-Disposition`. */
 const FallbackExportFileName = 'audit-structure.csv';
 
 /**
- * «Експорт CSV» журналу структурних змін (`BE-16`).
+ * «Export CSV» of the structure changes journal (`BE-16`).
  *
- * ⛔ Фільтри й порядок — ті самі, що бачить людина: вікно приходить від сторінки, `entityType`/`changedBy`/`sort`
- * читаються з адреси тими самими ключами, що й у `StructureChangesPanel`.
+ * ⛔ Filters and order are the same as the person sees: the window comes from the page, `entityType`/`changedBy`/`sort`
+ * are read from the address with the same keys as in `StructureChangesPanel`.
  */
 export function StructureExportButton({ from, to }: { from: string; to: string }): JSX.Element | null {
   const [entityType] = useUrlState('entityType');

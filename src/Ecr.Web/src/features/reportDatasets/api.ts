@@ -4,12 +4,12 @@ import { queryKeys } from '@/api/queryKeys';
 import type { components } from '@/api/schema';
 import type { DatasetCalcSubject, DatasetJoinKind, DatasetJoinSpec, DatasetSourceSchema, DatasetSpec, SourceRef } from './draftModel';
 
-/** Рядок переліку звітних наборів. */
+/** A row of the report datasets list. */
 export type ReportDatasetListItem = components['schemas']['ReportDatasetListItem'];
 
 /**
- * Перелік звітних наборів (`GET /api/v1/report-datasets`, право `ReportDataset.View`). Архівні набори приходять усі
- * (`includeArchived`): сторінка ховає їх за фільтром «архівні», а не окремим запитом.
+ * The report datasets list (`GET /api/v1/report-datasets`, right `ReportDataset.View`). Archived datasets all come
+ * (`includeArchived`): the page hides them behind the «archived» filter, not a separate request.
  */
 export function listReportDatasets(): Promise<ReportDatasetListItem[]> {
   return apiFetch<ReportDatasetListItem[]>('/api/v1/report-datasets?includeArchived=true');
@@ -17,14 +17,14 @@ export function listReportDatasets(): Promise<ReportDatasetListItem[]> {
 
 export type ReportDatasetArchived = components['schemas']['ReportDatasetArchivedDto'];
 
-/** Видаляє набір, який ніколи не публікувався (`DELETE`, право `ReportDataset.Edit`). Опублікований — 409. */
+/** Deletes a dataset that was never published (`DELETE`, right `ReportDataset.Edit`). A published one — 409. */
 export function deleteReportDataset(datasetId: number): Promise<void> {
   return apiFetch<void>(`/api/v1/report-datasets/${String(datasetId)}`, { method: 'DELETE' });
 }
 
 /**
- * Архівує опублікований набір: вʼюха зникає, редакції лишаються. 409 `inUse` — вʼюху читають інші обʼєкти бази, у
- * розширенні `dependants` їхній перелік.
+ * Archives a published dataset: the view disappears, revisions remain. 409 `inUse` — the view is read by other database objects, in
+ * the `dependants` extension is their list.
  */
 export function archiveReportDataset(datasetId: number, reason: string): Promise<ReportDatasetArchived> {
   return apiFetch<ReportDatasetArchived>(`/api/v1/report-datasets/${String(datasetId)}/archive`, {
@@ -33,12 +33,12 @@ export function archiveReportDataset(datasetId: number, reason: string): Promise
   });
 }
 
-/** Перелік наборів для сторінки `/admin/report-datasets`. */
+/** The dataset list for the page `/admin/report-datasets`. */
 export function useReportDatasets(): UseQueryResult<ReportDatasetListItem[]> {
   return useQuery({ queryKey: queryKeys.reportDatasets.all(), queryFn: listReportDatasets });
 }
 
-/** Опис набору для редактора: чернетка, а без неї — діюча редакція. */
+/** Dataset description for the editor: the draft, and without it — the active revision. */
 export type ReportDatasetEditor = components['schemas']['ReportDatasetEditorDto'];
 export type ReportDatasetSaved = components['schemas']['ReportDatasetSavedDto'];
 export type ReportDatasetCheck = components['schemas']['ReportDatasetCheckDto'];
@@ -47,25 +47,25 @@ export type ReportDatasetAutoMap = components['schemas']['ReportDatasetAutoMapDt
 type SaveDraftRequest = components['schemas']['SaveReportDatasetDraftRequest'];
 type AutoMapRequest = components['schemas']['ReportDatasetAutoMapRequest'];
 
-/** Код помилки «чернетку змінив хтось інший» або «код набору зайнятий» (409). */
+/** Error code «someone else changed the draft» or «the dataset code is taken» (409). */
 export const DatasetConflictCode = 'ECR-RDS-0409';
 
-/** Створює набір із першою чернеткою (право `ReportDataset.Edit`). Тіло — опис; файл обміну має ту саму форму. */
+/** Creates a dataset with a first draft (right `ReportDataset.Edit`). The body is the description; the exchange file has the same shape. */
 export function createReportDataset(spec: DatasetSpec): Promise<ReportDatasetSaved> {
   return apiFetch<ReportDatasetSaved>('/api/v1/report-datasets', { method: 'POST', body: JSON.stringify(spec) });
 }
 
-/** Опис для редактора. */
+/** Description for the editor. */
 export function fetchDatasetEditor(datasetId: number): Promise<ReportDatasetEditor> {
   return apiFetch<ReportDatasetEditor>(`/api/v1/report-datasets/${String(datasetId)}/draft`);
 }
 
 /**
- * Опис набору для сторінки редактора.
+ * Dataset description for the editor page.
  *
- * ⛔ Без кешу між відвідинами (`gcTime: 0`) і без фонових перечитувань: редактор бере опис у локальний стан один раз, на
- * відкритті. Із кешу він піднявся б зі старого опису (до власного ж збереження), а свіжа відповідь уже нічого б не
- * змінила — і наступне збереження пішло б зі старою `rowVersion`.
+ * ⛔ No cache between visits (`gcTime: 0`) and no background refetches: the editor takes the description into local state once, on
+ * opening. From the cache it would come up from an old description (before its own save), and a fresh response would no
+ * longer change anything — and the next save would go with the old `rowVersion`.
  */
 export function useReportDatasetEditor(datasetId: number): UseQueryResult<ReportDatasetEditor> {
   return useQuery({
@@ -78,7 +78,7 @@ export function useReportDatasetEditor(datasetId: number): UseQueryResult<Report
   });
 }
 
-/** Зберігає чернетку цілком; `rowVersion` — та, з якою опис читали (`null` — чернетки ще немає). */
+/** Saves the whole draft; `rowVersion` — the one the description was read with (`null` — there is no draft yet). */
 export function saveDatasetDraft(datasetId: number, spec: DatasetSpec, rowVersion: string | null): Promise<ReportDatasetSaved> {
   return apiFetch<ReportDatasetSaved>(`/api/v1/report-datasets/${String(datasetId)}/draft`, {
     method: 'PUT',
@@ -86,7 +86,7 @@ export function saveDatasetDraft(datasetId: number, spec: DatasetSpec, rowVersio
   });
 }
 
-/** Перевіряє опис правилами публікації, нічого не зберігаючи. */
+/** Checks the description by publication rules, saving nothing. */
 export function validateDatasetDraft(datasetId: number, spec: DatasetSpec): Promise<ReportDatasetCheck> {
   return apiFetch<ReportDatasetCheck>(`/api/v1/report-datasets/${String(datasetId)}/draft/validate`, {
     method: 'POST',
@@ -94,7 +94,7 @@ export function validateDatasetDraft(datasetId: number, spec: DatasetSpec): Prom
   });
 }
 
-/** Колонки стабільної вʼюхи таблиці шаблону, а для «Зовнішнього розрахунку» — вʼюхи потоку `rpt.cs_<Код>`. Лише метадані. */
+/** Columns of the stable template table view, and for «External calculation» — of the flow view `rpt.cs_<Code>`. Metadata only. */
 export function fetchSourceColumns(ref: SourceRef): Promise<DatasetSourceSchema> {
   const query =
     ref.shape === 'CalcSubject'
@@ -108,7 +108,7 @@ export function fetchSourceColumns(ref: SourceRef): Promise<DatasetSourceSchema>
   return apiFetch<DatasetSourceSchema>(`/api/v1/report-datasets/source-columns?${query.toString()}`);
 }
 
-/** Запит колонок джерела — спільний для створення набору й матриці редактора. Потік — у ключі замість таблиці. */
+/** Source columns request — shared by dataset creation and the editor matrix. The flow is in the key instead of the table. */
 export function sourceColumnsQuery(ref: SourceRef): { queryKey: readonly unknown[]; queryFn: () => Promise<DatasetSourceSchema> } {
   const calc = ref.shape === 'CalcSubject';
   return {
@@ -122,18 +122,18 @@ export function sourceColumnsQuery(ref: SourceRef): { queryKey: readonly unknown
   };
 }
 
-/** Потоки розрахунку для джерела «Зовнішній розрахунок» (`GET /api/v1/report-datasets/calc-subjects`, право `ReportDataset.View`). */
+/** Calculation flows for the «External calculation» source (`GET /api/v1/report-datasets/calc-subjects`, right `ReportDataset.View`). */
 export function fetchCalcSubjects(): Promise<DatasetCalcSubject[]> {
   return apiFetch<DatasetCalcSubject[]>('/api/v1/report-datasets/calc-subjects');
 }
 
-/** Запит переліку потоків розрахунку. */
+/** Calculation flows list request. */
 export const calcSubjectsQuery = {
   queryKey: queryKeys.reportDatasets.calcSubjects(),
   queryFn: fetchCalcSubjects,
 };
 
-/** Автомапінг нового джерела: пропозиція колонки джерела на кожну колонку набору. */
+/** Auto-mapping of a new source: a source column suggestion for each dataset column. */
 export function automapSource(request: AutoMapRequest): Promise<ReportDatasetAutoMap> {
   return apiFetch<ReportDatasetAutoMap>('/api/v1/report-datasets/source-columns/automap', {
     method: 'POST',
@@ -141,7 +141,7 @@ export function automapSource(request: AutoMapRequest): Promise<ReportDatasetAut
   });
 }
 
-/** Файл опису набору (`ecr-report-dataset.json`): чернетка, а без неї — діюча редакція. */
+/** Dataset description file (`ecr-report-dataset.json`): the draft, and without it — the active revision. */
 export async function fetchDatasetExport(datasetId: number): Promise<Blob> {
   const response = await apiFetchResponse(`/api/v1/report-datasets/${String(datasetId)}/export`, { method: 'GET' });
   return response.blob();
@@ -151,10 +151,10 @@ export type ReportDatasetPublished = components['schemas']['ReportDatasetPublish
 export type ReportDatasetRevision = components['schemas']['ReportDatasetRevisionInfo'];
 type PublishRequest = components['schemas']['PublishReportDatasetRequest'];
 
-/** Код відмови «опис не проходить перевірку» (422); зауваження — у розширенні `diagnostics`. */
+/** Refusal code «the description does not pass the check» (422); remarks are in the `diagnostics` extension. */
 export const DatasetInvalidCode = 'ECR-RDS-0422';
 
-/** Публікує збережену чернетку й перегенеровує вʼюху набору (право `ReportDataset.Publish`). Причина обовʼязкова. */
+/** Publishes the saved draft and regenerates the dataset view (right `ReportDataset.Publish`). The reason is mandatory. */
 export function publishDatasetDraft(datasetId: number, rowVersion: string, reason: string): Promise<ReportDatasetPublished> {
   return apiFetch<ReportDatasetPublished>(`/api/v1/report-datasets/${String(datasetId)}/draft/publish`, {
     method: 'POST',
@@ -162,7 +162,7 @@ export function publishDatasetDraft(datasetId: number, rowVersion: string, reaso
   });
 }
 
-/** Історія редакцій набору. */
+/** Dataset revision history. */
 export function useDatasetRevisions(datasetId: number): UseQueryResult<ReportDatasetRevision[]> {
   return useQuery({
     queryKey: queryKeys.reportDatasets.revisions(datasetId),
@@ -177,8 +177,8 @@ export type DatasetOutOfRangeRows = components['schemas']['DatasetOutOfRangeRows
 export type DatasetRangeCheck = components['schemas']['DatasetRangeCheck'];
 
 /**
- * Перші рядки даних збереженої чернетки (без неї — діючої редакції) для одного проєкту. Окреме право
- * `ReportDataset.PreviewData`; кожен виклик сервер пише в журнал безпеки.
+ * The first data rows of the saved draft (without it — the active revision) for one project. A separate right
+ * `ReportDataset.PreviewData`; the server writes each call to the security journal.
  */
 export function previewDatasetDraft(datasetId: number, request: DatasetPreviewRequest): Promise<DatasetPreview> {
   return apiFetch<DatasetPreview>(`/api/v1/report-datasets/${String(datasetId)}/draft/preview`, {
@@ -187,7 +187,7 @@ export function previewDatasetDraft(datasetId: number, request: DatasetPreviewRe
   });
 }
 
-/** Покриття діючої редакції набору чинними версіями шаблонів: що в шаблоні змінилось повз набір. */
+/** Coverage of the active dataset revision by the current template versions: what changed in the template bypassing the dataset. */
 export function useDatasetCoverage(datasetId: number, enabled: boolean): UseQueryResult<DatasetCoverageItem[]> {
   return useQuery({
     queryKey: queryKeys.reportDatasets.coverage(datasetId),
@@ -197,8 +197,8 @@ export function useDatasetCoverage(datasetId: number, enabled: boolean): UseQuer
 }
 
 /**
- * Що публікація версії шаблону зробить зі звітними наборами (право `Template.Publish`, прав на набори не треба).
- * Питається щоразу, коли відкривається діалог публікації: структура версії могла змінитись.
+ * What publishing a template version will do to report datasets (right `Template.Publish`, no dataset rights needed).
+ * It is asked every time the publish dialog opens: the version structure could have changed.
  */
 export function useTemplateVersionImpact(templateVersionId: number, enabled: boolean): UseQueryResult<DatasetCoverageItem[]> {
   return useQuery({
@@ -212,8 +212,8 @@ export function useTemplateVersionImpact(templateVersionId: number, enabled: boo
   });
 }
 
-/** Рядки з даними поза межами джерел діючої редакції, кількості за місяцями. Читає дані — лише на вимогу. */
-/** Підсумок останньої нічної перевірки «рядки поза межею»: читає журнал, а не дані — можна питати при відкритті. */
+/** Rows with data outside the active revision source bounds, counts by month. Reads data — only on demand. */
+/** Summary of the last nightly «rows outside bound» check: it reads the journal, not data — it can be asked on opening. */
 export function useDatasetRangeCheck(datasetId: number): UseQueryResult<DatasetRangeCheck> {
   return useQuery({
     queryKey: queryKeys.reportDatasets.rangeCheck(datasetId),
@@ -226,8 +226,8 @@ export function fetchOutOfRangeRows(datasetId: number): Promise<DatasetOutOfRang
 }
 
 /**
- * Колонки цілі описаного приєднання. «Інша таблиця документа» — стабільна вʼюха таблиці ТОГО САМОГО шаблону, тож її
- * колонки віддає запит колонок джерела; решта видів — `join-columns`. Без повної цілі запит не йде.
+ * Target columns of a described join. «Another document table» is the stable table view of the SAME template, so its
+ * columns are returned by the source columns request; the other kinds — `join-columns`. Without a complete target the request does not go.
  */
 export function useJoinTargetColumns(join: DatasetJoinSpec | undefined, templateCode: string): UseQueryResult<DatasetSourceSchema> {
   const sibling = join?.kind === 'TemplateTable';
@@ -269,8 +269,8 @@ export type DatasetJoinCardinality = components['schemas']['DatasetJoinCardinali
 type CheckJoinRequest = components['schemas']['CheckReportDatasetJoinRequest'];
 
 /**
- * Колонки вʼюхи приєднання: шапка чи таблиця дозволу, реєстр; `kind` `null` — шапка документа шаблону `code`. Лише
- * метадані. Без коду (і без таблиці для таблиці дозволу) запит не йде.
+ * Join view columns: a permit header or table, a register; `kind` `null` — the source template document header `code`. Metadata
+ * only. Without a code (and without a table for a permit table) the request does not go.
  */
 export function useJoinColumns(kind: DatasetJoinKind | null, code: string, table: string | null): UseQueryResult<DatasetSourceSchema> {
   const codeText = code.trim();
@@ -294,7 +294,7 @@ export function useJoinColumns(kind: DatasetJoinKind | null, code: string, table
   });
 }
 
-/** Кратність приєднання ЗБЕРЕЖЕНОЇ чернетки: рядків джерела, без пари, розмножених. Читає дані — лише на вимогу. */
+/** Cardinality of a SAVED draft join: source rows, unpaired, multiplied. Reads data — only on demand. */
 export function checkDatasetJoin(datasetId: number, sourceOrdinal: number, alias: string): Promise<DatasetJoinCardinality> {
   return apiFetch<DatasetJoinCardinality>(`/api/v1/report-datasets/${String(datasetId)}/draft/check-join`, {
     method: 'POST',
@@ -302,18 +302,18 @@ export function checkDatasetJoin(datasetId: number, sourceOrdinal: number, alias
   });
 }
 
-/** PI-FLOW-B (`D-600`): ланцюг колонки набору — від колонки до методології, її входів, сутності збору й джерела. */
+/** PI-FLOW-B (`D-600`): the dataset column chain — from the column to the methodology, its inputs, the collection entity and the source. */
 export type ColumnChain = components['schemas']['ReportDatasetColumnChainDto'];
 export type ColumnChainBranch = components['schemas']['ColumnChainBranchDto'];
 export type ColumnChainCollector = components['schemas']['ColumnChainCollectorDto'];
 
 /**
- * «Показати ланцюг» (`GET /api/v1/report-datasets/{id}/column-chain`, право `ReportDataset.View`): за ЗБЕРЕЖЕНОЮ чернеткою
- * (без неї — за діючою редакцією). Лише метадані.
+ * «Show chain» (`GET /api/v1/report-datasets/{id}/column-chain`, right `ReportDataset.View`): by the SAVED draft
+ * (without it — by the active revision). Metadata only.
  */
 export function useColumnChain(datasetId: number, column: string, enabled: boolean): UseQueryResult<ColumnChain> {
   return useQuery({
-    // Під префіксом набору (`queryKeys.reportDatasets`): збереження чернетки, що скидає `['reportDatasets', id]`, скидає й ланцюг.
+    // Under the dataset prefix (`queryKeys.reportDatasets`): saving a draft, which resets `['reportDatasets', id]`, resets the chain too.
     queryKey: ['reportDatasets', datasetId, 'columnChain', column] as const,
     queryFn: () =>
       apiFetch<ColumnChain>(

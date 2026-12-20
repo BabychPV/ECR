@@ -12,8 +12,8 @@ import { SourcesPanel } from '../SourcesPanel';
 import { useDatasetEditor, type DatasetCheckState } from '../useDatasetEditor';
 
 /**
- * integ-rds-ux: результат перевірки (застарілий не читається як «можна публікувати»), діалог нового джерела (що ще потрібно),
- * правка підпису джерела робить чернетку «зміненою». Тексти — справжні, із сідів.
+ * integ-rds-ux: the check result (a stale one is not read as «can publish»), the new source dialog (what is still needed),
+ * editing a source label makes the draft «changed». The texts are real, from the seeds.
  */
 vi.mock('@/shared/i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/i18n')>()),

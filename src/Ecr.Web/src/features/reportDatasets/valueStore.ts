@@ -1,13 +1,13 @@
 import { useSyncExternalStore } from 'react';
 
 /**
- * Мінімальне сховище значення поза деревом React. Матриця на п'ять сотень рядків тримає в такому сховищі те, що міняється
- * найчастіше (виділення, вибір колонок, опис), — тоді змінюється лише підписаний на зміну рядок, а не вся таблиця.
+ * A minimal value store outside the React tree. A matrix of five hundred rows keeps in such a store what changes
+ * most often (selection, column choice, description), — then only the row subscribed to the change changes, not the whole table.
  */
 export interface ValueStore<T> {
   readonly subscribe: (listener: () => void) => () => void;
   readonly get: () => T;
-  /** Нове значення; те саме посилання підписників не будить. */
+  /** A new value; the same reference does not wake subscribers. */
   readonly set: (next: T) => void;
 }
 

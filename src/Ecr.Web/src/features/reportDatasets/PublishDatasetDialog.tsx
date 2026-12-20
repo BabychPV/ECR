@@ -9,7 +9,7 @@ import { DatasetConflictCode, DatasetInvalidCode, publishDatasetDraft, validateD
 import { diagnosticPlace, diagnosticText } from './diagnosticText';
 import { contractDiff, type ContractDiff, type DatasetSpec } from './draftModel';
 
-/** Чи змінює чернетка те, що бачить автор звіту (склад, типи чи порядок колонок). */
+/** Whether the draft changes what the report author sees (the composition, types or order of columns). */
 export function contractChanged(diff: ContractDiff): boolean {
   return diff.added.length > 0 || diff.removed.length > 0 || diff.retyped.length > 0 || diff.reordered;
 }
@@ -24,11 +24,11 @@ function diagnosticsOf(error: unknown): DatasetDiagnostic[] {
 }
 
 /**
- * Публікація чернетки (PLAN.md 7.6): що зміниться у вʼюсі для автора звіту — додані, прибрані й перетиповані колонки,
- * порядок, кількість джерел, — і обовʼязкова причина. Публікація перегенеровує вʼюху `rpt.ds_<Код>` одразу.
+ * Publishing a draft (PLAN.md 7.6): what will change in the view for the report author — added, removed and retyped columns,
+ * the order, the number of sources — and a mandatory reason. Publication regenerates the view `rpt.ds_<Code>` at once.
  *
- * ⛔ Відмову перевірки (422) діалог показує зауваженнями на місці, а не загальним повідомленням: людина має бачити, яку
- * клітинку виправити. 409 — чернетку змінив хтось інший: публікувати не можна, лише закрити й перечитати.
+ * ⛔ The dialog shows a check refusal (422) as remarks in place, not as a general message: a person must see which
+ * cell to fix. 409 — someone else changed the draft: publishing is not possible, only close and re-read.
  */
 export function PublishDatasetDialog({
   datasetId,
@@ -43,7 +43,7 @@ export function PublishDatasetDialog({
   readonly datasetId: number;
   readonly viewName: string;
   readonly draft: DatasetSpec;
-  /** Діюча редакція; `null` — перша публікація. */
+  /** The active revision; `null` — the first publication. */
   readonly published: DatasetSpec | null;
   readonly rowVersion: string;
   readonly opened: boolean;
@@ -78,8 +78,8 @@ export function PublishDatasetDialog({
   });
   const publishLoading = usePendingLoading(publish.isPending);
 
-  // Диалог сам перевіряє збережену чернетку при відкритті: ті самі правила, що в кнопці «Перевірити», і той самий вердикт,
-  // що дасть публікація, — а не результат давнішої перевірки, застарілий після правок.
+  // The dialog itself checks the saved draft on opening: the same rules as the «Check» button, and the same verdict
+  // that publication would give — not the result of an older check, stale after edits.
   const validate = useMutation({ mutationFn: () => validateDatasetDraft(datasetId, draft), onError: showApiError });
   const { mutate: runValidate } = validate;
   useEffect(() => {

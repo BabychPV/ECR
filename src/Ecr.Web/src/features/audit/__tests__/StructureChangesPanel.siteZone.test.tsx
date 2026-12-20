@@ -7,16 +7,16 @@ import { StructureChangesPanel } from '@/features/audit/StructureChangesPanel';
 import { testTheme } from '@/test/render';
 
 /**
- * ✎ P-1124-4 (слово людини 24.11: «показуй у місцевому часі»): журнал структурних змін і «Reopen» — стовпець часу
- * в поясі ЧИТАЧА, 24-годинним записом. Пояс майданчика з конверта (`zone`) — у підказці до часу; строк «до …»
- * лишається часом майданчика (це строк, а не момент запису) і несе назву поясу, щоб два часи в рядку не плутались.
- * Замінює debt-1109 F13 (час запису в поясі майданчика без позначки).
+ * ✎ P-1124-4 (human's word 24.11: «show it in local time»): structure changes journal and «Reopen» — the time column
+ * in the READER's zone, 24-hour format. The site zone from the envelope (`zone`) — in the time tooltip; the «until …» deadline
+ * stays in site time (it is a deadline, not a record moment) and carries the zone name so that two times in a row are not confused.
+ * Replaces debt-1109 F13 (record time in the site zone without a marker).
  *
- * Мутація (локально): у панелі знову `SiteChangedAt` — перший тест червоніє.
+ * Mutation (local): bring back `SiteChangedAt` in the panel — the first test goes red.
  */
 const ChangedAt = '2026-11-09T19:00:00Z';
 
-/** Місцевий час читача: пояс середовища тесту (CI — UTC, машина розробника — будь-який), 24 год, без AM/PM. */
+/** The reader's local time: the test environment zone (CI — UTC, a developer machine — anything), 24 h, no AM/PM. */
 const Local = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'short', hourCycle: 'h23' }).format(new Date(ChangedAt));
 
 function respond(reason: string | null): void {

@@ -13,20 +13,20 @@ import {
 } from './api';
 
 /*
- * ✎ W-3 (рішення PO 11.11): журнали аудиту — нескінченною прокруткою. Окремий модуль, а не `api.ts`: `api.ts` статично
- * в графі `DocumentPage` (`DocumentInspector` → `useCellChanges`), і `useInfiniteQuery` важив би на бюджеті D-132
- * сторінки, якій журналу не треба (той самий прийом, що винесений `shared/download/fileName.ts`).
- * ⛔ Адреса — літералом поруч із `apiFetch` (сторож `EndpointCoverageTests`, `api.ts:8-13`).
- * ⚠ Ключі — `[…, 'pages', запит]`: `DocumentInspector` читає `['audit-cells', запит]` звичайним `useQuery`, і спільний
- * ключ дав би запис кешу двох форм.
- * ⚠ `refetchOnWindowFocus: false`: журнал — історія; повернення у вкладку перечитувало б ВСІ довантажені сторінки підряд.
- * ⛔ `retry: false` (audit-filters-live AC-6): запит журналу, що впав тайм-аутом (`503 ECR-SYS-0503`), НЕ повторюється сам —
- *   на live кожен повтор тримав сесію SQL ~30 с, а екран ~100 с показував скелет. Відмову видно одразу, з кнопкою «Retry».
+ * ✎ W-3 (PO decision 11.11): audit journals — infinite scroll. A separate module, not `api.ts`: `api.ts` is statically
+ * in the `DocumentPage` graph (`DocumentInspector` → `useCellChanges`), and `useInfiniteQuery` would weigh on the D-132 budget
+ * of a page that does not need the journal (the same approach as the extracted `shared/download/fileName.ts`).
+ * ⛔ The address is a literal next to `apiFetch` (guard `EndpointCoverageTests`, `api.ts:8-13`).
+ * ⚠ Keys — `[…, 'pages', request]`: `DocumentInspector` reads `['audit-cells', request]` with a plain `useQuery`, and a shared
+ * key would produce a cache entry of two shapes.
+ * ⚠ `refetchOnWindowFocus: false`: the journal is history; returning to the tab would re-read ALL loaded pages in a row.
+ * ⛔ `retry: false` (audit-filters-live AC-6): a journal request that failed by timeout (`503 ECR-SYS-0503`) is NOT retried by itself —
+ *   on live every retry held a SQL session ~30 s, and the screen showed a skeleton for ~100 s. The failure is visible at once, with a «Retry» button.
  */
 
 type CellChangeFilter = Omit<Parameters<typeof cellChangesQuery>[0], 'cursor'>;
 
-/** Журнал змін комірок сторінками (W-3b). */
+/** Cell change journal in pages (W-3b). */
 export function useCellChangePages(
   filter: CellChangeFilter,
   enabled = true,
@@ -49,7 +49,7 @@ export function useCellChangePages(
 
 type SecurityEventFilter = Omit<Parameters<typeof securityEventsQuery>[0], 'cursor'>;
 
-/** Журнал подій безпеки сторінками (W-3d). */
+/** Security events journal in pages (W-3d). */
 export function useSecurityEventPages(
   filter: SecurityEventFilter,
 ): UseInfiniteQueryResult<InfiniteData<SecurityEventPage, string | null>> {
@@ -70,7 +70,7 @@ export function useSecurityEventPages(
 
 type StructureChangeFilter = Omit<Parameters<typeof structureChangesQuery>[0], 'cursor'>;
 
-/** Журнал структурних змін сторінками (W-3e). */
+/** Structure changes journal in pages (W-3e). */
 export function useStructureChangePages(
   filter: StructureChangeFilter,
 ): UseInfiniteQueryResult<InfiniteData<StructureChangePage, string | null>> {
@@ -91,7 +91,7 @@ export function useStructureChangePages(
 
 type WorkflowEventFilter = Omit<Parameters<typeof workflowEventsQuery>[0], 'cursor'>;
 
-/** Журнал подій погодження сторінками (W-3f). */
+/** Approval events journal in pages (W-3f). */
 export function useWorkflowEventPages(
   filter: WorkflowEventFilter,
 ): UseInfiniteQueryResult<InfiniteData<WorkflowEventPage, string | null>> {

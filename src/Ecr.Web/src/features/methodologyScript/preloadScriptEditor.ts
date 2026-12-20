@@ -1,15 +1,15 @@
 /**
- * Завантаження Monaco для редактора скрипта — ОДНЕ на сесію вкладки (✎ P-1124-1, замір 25.11).
+ * Monaco loading for the script editor: ONE per tab session (✎ P-1124-1, measured 25.11).
  *
- * ⛔ Раніше `ScriptEditor` вантажив два чанки ПОСЛІДОВНО (`expressions/monaco`, потім `editor.api`) і лише після
- * монтування — водоспад на першому відкритті. Тепер обидва йдуть паралельно, а сторінка версій методології
- * (звідки людина йде в редактор) прогріває їх у вільний час браузера (`requestIdleCallback`).
+ * ⛔ Previously `ScriptEditor` loaded two chunks SEQUENTIALLY (`expressions/monaco`, then `editor.api`) and only after
+ * mounting: a waterfall on first open. Now both go in parallel, and the methodology versions page
+ * (from which the person goes to the editor) warms them up in the browser's idle time (`requestIdleCallback`).
  */
 type Loaded = readonly [typeof import('../expressions/monaco'), typeof import('monaco-editor/editor/editor.api')];
 
 let pending: Promise<Loaded> | null = null;
 
-/** Чанки Monaco і тем; повторний виклик повертає той самий запит. Відмова скидає кеш — наступний виклик повторить. */
+/** Monaco and theme chunks; a repeated call returns the same request. A failure resets the cache; the next call retries. */
 export function loadScriptEditorModules(): Promise<Loaded> {
   pending ??= Promise.all([import('../expressions/monaco'), import('monaco-editor/editor/editor.api')]).catch(
     (error: unknown) => {
@@ -22,8 +22,8 @@ export function loadScriptEditorModules(): Promise<Loaded> {
 }
 
 /**
- * Прогрів у вільний час браузера. Без `requestIdleCallback` (jsdom, старі рушії) — нічого: прогрів не повинен
- * конкурувати з першим кадром сторінки, а редактор однаково завантажить сам.
+ * Warm-up in browser idle time. Without `requestIdleCallback` (jsdom, old engines) it does nothing: warm-up must not
+ * compete with the page's first frame, and the editor will load itself anyway.
  */
 export function preloadScriptEditorWhenIdle(): () => void {
   if (typeof window === 'undefined' || typeof window.requestIdleCallback !== 'function') return () => undefined;

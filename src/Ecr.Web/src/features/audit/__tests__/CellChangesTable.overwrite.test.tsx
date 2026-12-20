@@ -5,9 +5,9 @@ import { CellChangesTable, showsOverwriteMark, type CellChange } from '@/feature
 import { testTheme } from '@/test/render';
 
 /**
- * ✎ D-447: «перезаписав чужу правку» — окремий прапорець журналу (`isOverwrite`). Позначка стоїть поруч із
- * походженням, коли воно інше (правка погоджувача); звичайний перезапис і так читається з `ImportOverwrite`,
- * тож другої такої самої позначки в рядку немає.
+ * ✎ D-447: «overwrote someone else's edit» — a separate journal flag (`isOverwrite`). The marker stands next to
+ * the origin when it is different (approver's edit); an ordinary overwrite is already read from `ImportOverwrite`,
+ * so there is no second identical marker in the row.
  */
 
 const Base: CellChange = {
@@ -50,7 +50,7 @@ describe('CellChangesTable: позначка «перезаписав чужу �
       { ...Base, rowKey: 'B', isOverwrite: false },
     ]);
 
-    // Мутація «прибрати OriginCell / гілку isOverwrite» лишає перший рядок без позначки.
+    // Mutation «remove OriginCell / the isOverwrite branch» leaves the first row without a marker.
     const mark = (overwritten as HTMLElement).querySelector('[data-audit-overwrite]') as HTMLElement;
     expect(mark).not.toBeNull();
     expect(mark.textContent).toBe('⟦audit.overwriteMark⟧');
@@ -63,7 +63,7 @@ describe('CellChangesTable: позначка «перезаписав чужу �
   it('звичайний перезапис (ImportOverwrite) не дублює позначку', () => {
     const [row] = rows([{ ...Base, origin: 'ImportOverwrite', isOverwrite: true }]);
 
-    // Мутація «прибрати умову origin !== ImportOverwrite» дає тут другу позначку.
+    // Mutation «remove the condition origin !== ImportOverwrite» gives a second marker here.
     expect((row as HTMLElement).querySelector('[data-audit-overwrite]')).toBeNull();
     expect((row as HTMLElement).querySelector('[data-audit-origin="ImportOverwrite"]')).not.toBeNull();
   });

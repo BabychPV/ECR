@@ -13,11 +13,11 @@ import {
 import type { MapColumn } from '../sourceEventMapForm';
 
 /**
- * Модель форми прив'язки вікна рядка (HSE301 A1): перевірки до надсилання збігаються з відмовами сервера
+ * Row-window binding form model (HSE301 A1): pre-submit checks match the server's refusals
  * (`windowColumnsNotDate`, `targetNotDecimal`, `rowWindowSelectorWithoutColumn`, `rowWindowSelectorTaken`,
- * `rowWindowPolicyOutOfRange`), а тіло `POST`/`PUT` несе рівно те, що в формі.
+ * `rowWindowPolicyOutOfRange`), and the `POST`/`PUT` body carries exactly what is in the form.
  *
- * Мутація: прибрати в `validateForm` перевірку `duplicateSelector` — червоніє «два джерела з тим самим селектором».
+ * Mutation: remove the `duplicateSelector` check in `validateForm`: "two sources with the same selector" turns red.
  */
 
 const columns: MapColumn[] = [
@@ -91,7 +91,7 @@ describe('features/sources/rowWindowForm', () => {
     const twins = [newSourceRow({ ...full, selectorValue: 'A' }), newSourceRow({ ...full, selectorValue: ' a ' })];
     expect(validateForm(valid({ selectorColumnDefId: 4, sources: twins }), columns)).toEqual(['duplicateSelector']);
 
-    // Два джерела «для всіх рядків» — теж дубль (NULL у базі рівні).
+    // Two sources "for all rows" are also a duplicate (NULLs are equal in the database).
     expect(validateForm(valid({ sources: [newSourceRow(full), newSourceRow(full)] }), columns)).toEqual(['duplicateSelector']);
   });
 

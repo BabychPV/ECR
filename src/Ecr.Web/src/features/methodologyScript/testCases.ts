@@ -6,8 +6,8 @@ import type {
 } from './types';
 
 /**
- * Структурована форма тесту методології ↔ наявні `inputJson` / `expectedJson`
- * (`calc.TestCase`). Чисті функції, без UI.
+ * Structured methodology test form ↔ existing `inputJson` / `expectedJson`
+ * (`calc.TestCase`). Pure functions, no UI.
  */
 
 export interface TestInputField {
@@ -60,7 +60,7 @@ function numberOrNull(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
-/** Розбирає JSON тесту у форму; `null` — JSON не має очікуваної структури. */
+/** Parses test JSON into a form; `null` means the JSON lacks the expected structure. */
 export function parseTestCase(
   inputJson: string,
   expectedJson: string,
@@ -116,7 +116,7 @@ export function parseTestCase(
   };
 }
 
-/** Форма → поля тесту для збереження. */
+/** Form → test fields for saving. */
 export function serializeTestCase(form: TestCaseForm): TestCaseJson {
   const input: JsonObject = {};
   if (form.documentId !== null) input['documentId'] = form.documentId;
@@ -150,12 +150,12 @@ export interface PreviewTestContext {
   readonly documentId: number | null;
   readonly periodKey: number;
   readonly tableInstanceId: number | null;
-  /** Код речовини → Id запису довідника речовин (для `OUT@<id>`). */
+  /** Substance code → substance reference record Id (for `OUT@<id>`). */
   readonly substanceEntryIds?: Readonly<Record<string, number>>;
   readonly tolerance?: string;
 }
 
-/** Значення рядка перегляду → значення тестового входу. */
+/** Preview row value → test input value. */
 export function previewValueToInput(value: ScriptPreviewValueDto): number | string | null {
   if (value.error !== undefined && value.error !== null && value.error !== '') return null;
   const text = value.text.trim();
@@ -167,7 +167,7 @@ export function previewValueToInput(value: ScriptPreviewValueDto): number | stri
   return text;
 }
 
-/** Вхід рядка перегляду → вхід тесту: текст, якщо є; інакше число (сервер віддає decimal рядком чи числом). */
+/** Preview row input → test input: text if present; otherwise a number (the server returns decimal as a string or a number). */
 export function testInputFromPreviewInput(input: ScriptPreviewInputDto): TestInputField {
   const unitId = input.unitId ?? null;
   const text = input.text ?? null;
@@ -182,8 +182,8 @@ export function testInputFromPreviewInput(input: ScriptPreviewInputDto): TestInp
 }
 
 /**
- * Тест із рядка перегляду: входи — `row.inputs` сервера (а за їх відсутності — контур `outline.inputs` зі значеннями
- * рядка за іменем); очікування — числові значення виходів.
+ * Test from a preview row: inputs are the server's `row.inputs` (and in their absence, the `outline.inputs` outline with the row's
+ * values by name); expectations are the numeric values of outputs.
  */
 export function testFromPreviewRow(
   row: ScriptPreviewRowDto,
@@ -194,8 +194,8 @@ export function testFromPreviewRow(
     if (value.substance === undefined || value.substance === null) byName.set(value.name, value);
   }
 
-  // Сервер віддає входи вибраного рядка (`inputs`): саме з них складається тест; значення величин рядка
-  // (`values`) — лише запасний шлях для відповіді без входів.
+  // The server returns the selected row's inputs (`inputs`): the test is built from them; the row's quantity values
+  // (`values`) are only a fallback for a response without inputs.
   const inputs: TestInputField[] =
     row.inputs !== undefined && row.inputs !== null && row.inputs.length > 0
       ? row.inputs.map(testInputFromPreviewInput)

@@ -23,8 +23,8 @@ describe('features/sources/registrySyncPolicyApi', () => {
     const [path, init] = apiFetch.mock.calls[0]!;
     expect(`${init?.method ?? 'GET'} ${path}`).toBe('PUT /api/v1/sources/42/registry/policy');
 
-    // ⛔ «Не синхронізувати» — ЯВНИЙ null у тілі: PUT замінює політику цілком,
-    // і відсутнє поле сервер прочитав би так само, але клієнт мусить казати це прямо.
+    // ⛔ "Do not synchronize" is an EXPLICIT null in the body: PUT replaces the policy as a whole,
+    // and the server would read a missing field the same way, but the client must say it directly.
     expect(JSON.parse(String(init?.body))).toEqual({
       onMissingInSource: 'Deactivate',
       validFromAttribute: 'StartDate',

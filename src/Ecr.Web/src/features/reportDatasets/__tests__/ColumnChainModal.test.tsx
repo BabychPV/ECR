@@ -8,10 +8,10 @@ import { ColumnChainModal } from '../ColumnChainModal';
 import type { ColumnChain } from '../api';
 
 /**
- * PI-FLOW-B (`D-600`, AC-4): «Показати ланцюг» — колонка набору → колонка шаблону → методологія → її вхід → сутність PI →
- * джерело; стале значення й приєднання пояснені словами; запит — на ендпоінт ланцюга з кодом колонки.
+ * PI-FLOW-B (`D-600`, AC-4): «Show chain» — dataset column → template column → methodology → its input → PI entity →
+ * source; a constant and a join are explained in words; the request goes to the chain endpoint with the column code.
  *
- * ⚠ Мутація: у `ColumnChainModal` не показувати `input.collectedBy` (завжди «вводиться в документі») — тест червоний.
+ * ⚠ Mutation: in `ColumnChainModal` do not show `input.collectedBy` (always «entered in the document») — the test is red.
  */
 vi.mock('@/api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/client')>()),
@@ -80,7 +80,7 @@ describe('PI-FLOW-B: ColumnChainModal', () => {
     expect(constant?.querySelector('[data-chain-column]')).toBeNull();
   });
 
-  // fx-low-followups-1312 (огляд #1101 LOW): «*» (скрипт не проаналізовано) — «читає всі поля», а не «Reads *».
+  // fx-low-followups-1312 (review #1101 LOW): «*» (the script was not analyzed) — «reads all fields», not «Reads *».
   it('вхід «*» показується як «читає всі поля»', async () => {
     fetchMock.mockResolvedValue({
       ...chain,
@@ -104,7 +104,7 @@ describe('PI-FLOW-B: ColumnChainModal', () => {
     expect(all?.textContent).not.toMatch(/chainReads|chainInputEntered|Reads \*/);
   });
 
-  // integ-calc-pi-3 AC-4: гілка джерела «Зовнішній розрахунок» — потік, його методологія і звідки колонка вʼюхи потоку.
+  // integ-calc-pi-3 AC-4: the «External calculation» source branch — the flow, its methodology and where the flow view column comes from.
   it('гілка потоку розрахунку: потік, методологія і вид колонки вʼюхи', async () => {
     fetchMock.mockResolvedValue({
       ...chain,

@@ -7,11 +7,11 @@ import { SourcesPage } from '@/pages/admin/SourcesPage';
 import { findConnectionPage } from '@/features/integration/__tests__/connectionPage';
 
 /**
- * Політика синку довідника з AF (`D-212` PR-8): кнопка у вкладці Entities
- * шухляди з'єднання → форма → `PUT /api/v1/sources/{id}/registry/policy`.
+ * Reference sync policy from AF (`D-212` PR-8): a button in the Entities tab
+ * of the connection drawer → form → `PUT /api/v1/sources/{id}/registry/policy`.
  *
- * ⛔ Запити ловляться на рівні `fetch` з методом і тілом: доказ у тому, що
- * на сервер пішла саме обрана політика, а не що форма щось показала.
+ * ⛔ Requests are caught at the `fetch` level with method and body: the proof is that
+ * exactly the chosen policy went to the server, not that the form showed something.
  */
 
 interface Sent {
@@ -45,7 +45,7 @@ const Connection = {
   transport: 'PiSqlClient',
 };
 
-/** Типова політика, з якою сервер заводить сутність. */
+/** Default policy with which the server creates an entity. */
 const Typical = {
   onMissingInSource: 'MarkOrphaned',
   validFromAttribute: null,
@@ -53,7 +53,7 @@ const Typical = {
   validToInclusive: false,
 };
 
-/** Рядок переліку `GET /api/v1/sources` — з чинною політикою, як віддає сервер. */
+/** Row of the `GET /api/v1/sources` list with the current policy, as the server returns it. */
 function row(
   id: number,
   code: string,
@@ -76,7 +76,7 @@ function row(
   };
 }
 
-/** `SourceEntityDto` — відповідь на прив'язку й на збереження політики. */
+/** `SourceEntityDto`: the response to binding and to saving the policy. */
 function dto(id: number, registryDefId: number | null, policy: Record<string, unknown>): Record<string, unknown> {
   return {
     id,
@@ -103,7 +103,7 @@ const Stored = {
   validToInclusive: true,
 };
 
-/** Політика, що лежить «у базі» для STACK-1: її й віддає перелік, її міняє `PUT`. */
+/** The policy that lies "in the database" for STACK-1: the list returns it, `PUT` changes it. */
 let current: Record<string, unknown> = Typical;
 
 function respond({
@@ -182,7 +182,7 @@ async function openEntitiesTab(): Promise<HTMLElement> {
   return drawer;
 }
 
-/** Кнопка політики сутності `code` або `null`, коли її немає. */
+/** Policy button of entity `code`, or `null` when there is none. */
 function policyButton(drawer: HTMLElement, code: string): HTMLElement | null {
   return drawer.querySelector<HTMLElement>(`[data-entity-sync-policy="${code}"]`);
 }
@@ -205,11 +205,11 @@ function input(form: HTMLElement, selector: string): HTMLInputElement {
 }
 
 /**
- * ⛔ Прогрів спільного модуля дат — та сама причина зависання гейта `client`, що й у
- * `SourceEventsTab.lazy.test.tsx`: шухляда джерела тягне поля дат через
- * `lazy(import('@/shared/dates/DateInputWithStyles'))`, і клік по вкладці (синхронний `act`), що застає цей
- * `import()` незавершеним, крутить рендер без кінця (A1-02, 2026-10-06: воркер на 100 % CPU на цьому файлі,
- * гейт падав кодом 134). Модулі під перевіркою не прогріваються.
+ * ⛔ Warm-up of the shared date module: the same cause of the `client` gate hang as in
+ * `SourceEventsTab.lazy.test.tsx`: the source drawer pulls date fields via
+ * `lazy(import('@/shared/dates/DateInputWithStyles'))`, and a click on the tab (a synchronous `act`) that catches this
+ * `import()` unfinished spins the render endlessly (A1-02, 2026-10-06: worker at 100 % CPU on this file,
+ * the gate failed with code 134). The modules under test are not warmed up.
  */
 beforeAll(async () => {
   await import('@/shared/dates/DateInputWithStyles');
@@ -227,7 +227,7 @@ describe('D-212: політика синку довідника з AF', () => {
     show();
 
     let drawer = await openEntitiesTab();
-    // ⛔ Грант на ІНШИЙ довідник не дає права на політику прив'язаного.
+    // ⛔ A grant on ANOTHER reference does not give the right to the bound one's policy.
     expect(policyButton(drawer, 'STACK-1')).toBeNull();
 
     cleanup();
@@ -237,7 +237,7 @@ describe('D-212: політика синку довідника з AF', () => {
 
     drawer = await openEntitiesTab();
     await waitFor(() => expect(policyButton(drawer, 'STACK-1')).not.toBeNull());
-    // Неприв'язаній сутності політика не має до чого застосуватися.
+    // For an unbound entity there is nothing to apply the policy to.
     expect(policyButton(drawer, 'LOOSE-1')).toBeNull();
   });
 
@@ -275,7 +275,7 @@ describe('D-212: політика синку довідника з AF', () => {
   });
 
   it('після перезавантаження форма показує ЧИННУ політику з рядка переліку; порожній атрибут — null, «включно» без кінця — false', async () => {
-    // ⛔ Жодної відповіді прив'язки в сеансі: політику знає лише `GET /api/v1/sources`.
+    // ⛔ No binding response in the session: the policy is known only from `GET /api/v1/sources`.
     respond({ stored: Stored });
     show();
 

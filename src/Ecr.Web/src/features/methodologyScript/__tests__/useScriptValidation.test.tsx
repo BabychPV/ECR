@@ -14,11 +14,11 @@ const validate = vi.hoisted(() => vi.fn());
 vi.mock('@/features/methodologyScript/api', () => ({ validateMethodologyScript: validate }));
 
 /**
- * PSS-21 (рецензія, п. 6): `429` живої перевірки скрипта — не тиша, а пауза на `Retry-After` і САМ повтор поточного
- * тексту; під час паузи запитів немає.
+ * PSS-21 (review, item 6): `429` of live script validation is not silence but a pause for `Retry-After` and a SELF retry of the current
+ * text; during the pause there are no requests.
  *
- * Мутаційний доказ: `enabled` без `pause === null` — під час паузи новий текст іде в мережу («немає запитів»
- * червоніє); прибрати таймер паузи — повтору немає («сама перевіряє»).
+ * Mutation proof: `enabled` without `pause === null`: during the pause new text goes to the network ("no requests"
+ * turns red); remove the pause timer: no retry ("validates by itself").
  */
 let client: QueryClient;
 const wrapper = ({ children }: { children: ReactNode }): JSX.Element => (
@@ -59,7 +59,7 @@ describe('useScriptValidation', () => {
     });
     expect(validate).toHaveBeenCalledTimes(1);
 
-    // Набір під час паузи мережу не чіпає.
+    // Typing during the pause does not touch the network.
     rerender({ text: 'var a = 2;' });
     await act(async () => {
       await new Promise((done) => setTimeout(done, 300));
@@ -67,7 +67,7 @@ describe('useScriptValidation', () => {
     expect(validate).toHaveBeenCalledTimes(1);
     expect(result.current.pausedSeconds).toBe(1);
 
-    // Пауза минула — рівно один запит, ПОТОЧНИМ текстом; пауза знята.
+    // The pause passed: exactly one request, with the CURRENT text; the pause is cleared.
     await waitFor(
       () => {
         expect(result.current.validation.isSuccess).toBe(true);

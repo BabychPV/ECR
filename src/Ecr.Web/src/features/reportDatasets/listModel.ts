@@ -1,10 +1,10 @@
 import { localized } from '@/shared/i18n/localized';
 import type { ReportDatasetListItem } from './api';
 
-/** Стан набору в переліку: що зараз читають звіти і чи є неопублікована правка. */
+/** Dataset state in the list: what reports read now and whether there is an unpublished edit. */
 export type DatasetListState = 'inactive' | 'draftOnly' | 'publishedWithDraft' | 'published';
 
-/** Стан рядка переліку. Вимкнений набір — насамперед: його вʼюху звіти вже не мають читати. */
+/** List row state. A disabled dataset — first: reports must no longer read its view. */
 export function datasetState(item: ReportDatasetListItem): DatasetListState {
   if (!item.isActive) {
     return 'inactive';
@@ -18,11 +18,11 @@ export function datasetState(item: ReportDatasetListItem): DatasetListState {
 }
 
 /**
- * Назва набору мовою користувача; порожня — показуємо код.
+ * Dataset name in the user's language; empty — we show the code.
  *
- * ⛔ Назва набору приходить ПЛОСКИМ словником `{ en: "…" }`, а не `{ values: … }`, як колонки
- * `…L10n`. `localized(name)` напряму тихо давав порожній рядок, і перелік із заголовком
- * редактора показували код замість назви (знайшов `reportDatasetsLive.spec.ts`).
+ * ⛔ The dataset name comes as a FLAT dictionary `{ en: "…" }`, not `{ values: … }` like the columns
+ * `…L10n`. `localized(name)` directly silently gave an empty string, and the list with the editor
+ * heading showed the code instead of the name (found by `reportDatasetsLive.spec.ts`).
  */
 export function datasetTitle(name: Readonly<Record<string, string>> | null | undefined, code: string): string {
   const text = localized({ values: name ?? null });
@@ -30,7 +30,7 @@ export function datasetTitle(name: Readonly<Record<string, string>> | null | und
 }
 
 /**
- * Дія над рядком: набір, що ніколи не публікувався, — видалити; опублікований — в архів; архівний — нічого.
+ * Row action: a dataset that was never published — delete; a published one — to archive; an archived one — nothing.
  */
 export function lifecycleAction(item: ReportDatasetListItem): 'delete' | 'archive' | null {
   if (!item.isActive) {
@@ -40,18 +40,18 @@ export function lifecycleAction(item: ReportDatasetListItem): 'delete' | 'archiv
   return item.publishedRevision === null ? 'delete' : 'archive';
 }
 
-/** Імʼя вʼюхи набору — те, що пише автор звіту в `SELECT`. */
+/** Dataset view name — what the report author writes in `SELECT`. */
 export function datasetViewName(item: ReportDatasetListItem): string {
   return `rpt.ds_${item.code}`;
 }
 
-/** Відбір переліку за рядком пошуку: код, назва будь-якою мовою, споживач, шаблони джерел. Порожній рядок — усі. */
+/** List filter by the search string: code, name in any language, consumer, source templates. An empty string — all. */
 export function filterDatasets(
   all: readonly ReportDatasetListItem[],
   needle: string,
   showArchived = true,
 ): ReportDatasetListItem[] {
-  // Архівні (виведені з ужитку) приховані, доки не ввімкнено фільтр «архівні».
+  // Archived (retired) ones are hidden until the «archived» filter is enabled.
   const items = showArchived ? all : all.filter((item) => item.isActive);
   const wanted = needle.trim().toLocaleLowerCase();
   if (wanted.length === 0) {

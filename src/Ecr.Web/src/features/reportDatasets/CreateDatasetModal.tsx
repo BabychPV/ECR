@@ -15,13 +15,13 @@ import { EmptySourcePick, pickMissing, pickRef, SourceTablePicker, type SourcePi
 
 type CreateMode = 'table' | 'empty' | 'file';
 
-/** Найбільший файл опису, який форма читає. */
+/** The largest description file the form reads. */
 const MaxFileBytes = 2 * 1024 * 1024;
 
 /**
- * Створення набору (PLAN.md 7.2), три входи: з таблиці шаблону (усі її колонки, змаплені один до одного — основний
- * шлях), порожній (колонки й джерела додають у редакторі), файл опису `ecr-report-dataset.json`. Створюється набір із
- * чернеткою; вʼюха зʼявиться після публікації.
+ * Dataset creation (PLAN.md 7.2), three inputs: from a template table (all its columns, mapped one to one — the main
+ * path), empty (columns and sources are added in the editor), the description file `ecr-report-dataset.json`. The dataset is created with a
+ * draft; the view appears after publication.
  */
 export function CreateDatasetModal({
   opened,
@@ -30,7 +30,7 @@ export function CreateDatasetModal({
   initialCalcSubject,
 }: {
   readonly opened: boolean;
-  /** ✎ integ-calc-pi-4: код потоку розрахунку, обраного джерелом наперед (посилання з «Зовнішніх розрахунків»). */
+  /** ✎ integ-calc-pi-4: code of the calculation flow chosen as a source in advance (a link from «External calculations»). */
   readonly initialCalcSubject?: string | null;
   readonly onClose: () => void;
   readonly onCreated: (datasetId: number) => void;
@@ -40,7 +40,7 @@ export function CreateDatasetModal({
   const [code, setCode] = useState('');
   const [name, setName] = useState<LocalizedValue>({});
   const [consumer, setConsumer] = useState('');
-  // Діалог монтується вже відкритим і зникає з дерева при закритті: фокус повертає цей хук, не `returnFocus` Mantine.
+  // The dialog is mounted already open and disappears from the tree on close: focus is returned by this hook, not Mantine's `returnFocus`.
   useRestoreFocus(opened);
   const [pick, setPick] = useState<SourcePick>(
     initialCalcSubject !== undefined && initialCalcSubject !== null && initialCalcSubject !== ''
@@ -134,7 +134,7 @@ export function CreateDatasetModal({
     if (mode === 'table' && ref === null) {
       needed.push(t('reportDatasets.create.table'));
     } else if (mode === 'table' && pickMissing(pick).length > 0) {
-      // Потік вибрано, але тип його дозволу ще не завантажено (див. `pickMissing`): чекаємо, не створюємо без шапки дозволу.
+      // The flow is chosen but its permit type is not yet loaded (see `pickMissing`): we wait, we do not create without the permit header.
       needed.push(t('reportDatasets.create.table'));
     }
   }

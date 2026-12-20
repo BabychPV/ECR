@@ -5,7 +5,7 @@ import type { DatasetSpec, TimelineIssue } from './draftModel';
 import { sourceTitle } from './MappingMatrix';
 import { monthAtShare, monthIndex, timelineLayout, yearMonthAt, type TimelineAxis } from './timelineLayout';
 
-/** `202607` → `2026-07`; межі немає — тире. */
+/** `202607` → `2026-07`; no bound — a dash. */
 function monthText(yearMonth: number | null | undefined): string {
   if (yearMonth === null || yearMonth === undefined) {
     return '—';
@@ -21,9 +21,9 @@ function percent(share: number): string {
 type Edge = 'from' | 'to';
 
 /**
- * Смуга часу джерел: кожне джерело — відрізок на спільній осі місяців, тож дірку чи перетин меж видно оком. Клік по
- * відрізку виділяє стовпець джерела в матриці. Названу межу можна тягнути мишею за край відрізка; з клавіатури межі
- * правляться полями таблиці джерел поруч, і текст зауважень лишається в її рядках (смуга — не єдиний носій).
+ * Sources timeline: each source is a segment on a shared month axis, so a gap or an overlap of bounds is visible to the eye. A click on a
+ * segment selects the source column in the matrix. A named bound can be dragged by the mouse at the segment edge; from the keyboard the bounds
+ * are edited by the fields of the source table nearby, and the text of remarks stays in its rows (the timeline is not the only carrier).
  */
 export function SourceTimeline({
   spec,
@@ -36,13 +36,13 @@ export function SourceTimeline({
   readonly spec: DatasetSpec;
   readonly issues: readonly TimelineIssue[];
   readonly readOnly?: boolean;
-  /** Джерело, виділене кліком по відрізку. */
+  /** The source selected by a click on a segment. */
   readonly picked?: number | null;
   readonly onPick?: (ordinal: number) => void;
-  /** Нова межа після перетягування краю відрізка. */
+  /** The new bound after dragging a segment edge. */
   readonly onBoundary?: (ordinal: number, edge: Edge, yearMonth: number) => void;
 }): JSX.Element | null {
-  // Вісь на час перетягування стоїть: інакше вона стискалась би під курсором разом із межею.
+  // The axis stands still during dragging: otherwise it would shrink under the cursor together with the bound.
   const [axis, setAxis] = useState<TimelineAxis | null>(null);
   const tracks = useRef(new Map<number, HTMLDivElement>());
   const layout = timelineLayout(spec, axis ?? undefined);
@@ -67,7 +67,7 @@ export function SourceTimeline({
     }
 
     const month = monthAtShare(axis, (event.clientX - box.left) / box.width);
-    // Місяць «до» входить у межу: край відрізка — початок наступного місяця.
+    // The «to» month is inside the bound: the segment edge is the start of the next month.
     let next = edge === 'from' ? month : month - 1;
     const other = edge === 'from' ? source.toYearMonth : source.fromYearMonth;
     if (other !== null && other !== undefined) {
@@ -149,7 +149,7 @@ export function SourceTimeline({
                 bg={fill}
                 style={{
                   pointerEvents: 'none',
-                  // Відкритий бік — без заокруглення: відрізок «йде далі» за край осі.
+                  // An open side has no rounding: the segment «goes on» past the axis edge.
                   borderRadius: `${bar.openStart ? '0' : '6px'} ${bar.openEnd ? '0' : '6px'} ${bar.openEnd ? '0' : '6px'} ${bar.openStart ? '0' : '6px'}`,
                 }}
               />

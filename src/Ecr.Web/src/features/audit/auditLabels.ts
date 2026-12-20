@@ -1,17 +1,17 @@
 import { hasText, t } from '@/shared/i18n';
 
 /**
- * Підписи журналу Audit (RC19, «мова на сторінці Audit»): операція, сутність і тип події безпеки
- * приходять із сервера сирими ідентифікаторами (`Update`, `cfg.RegistryDef`, `JobRestarted`), і на
- * ru/kz інтерфейсі вони стояли англійськими посеред перекладеного рядка.
+ * Audit journal labels (RC19, «language on the Audit page»): the operation, entity and security event type
+ * come from the server as raw identifiers (`Update`, `cfg.RegistryDef`, `JobRestarted`), and in the
+ * ru/kz interface they stood in English in the middle of a translated string.
  *
- * ⚠ Ключі — `audit.operationLabel.*`, `audit.entityLabel.*`, `audit.eventLabel.*`. Невідоме значення
- * (нову подію ще не додали в каталог) не ховається і не вгадується: показується читабельна форма
- * самого ідентифікатора (`SaveCollectionSchedule` → «Save collection schedule»), а точне значення
- * лишається в `title` комірки — журнал є доказом, і сирий код мусить бути доступним.
+ * ⚠ Keys — `audit.operationLabel.*`, `audit.entityLabel.*`, `audit.eventLabel.*`. An unknown value
+ * (a new event not yet added to the catalog) is neither hidden nor guessed: a readable form of the
+ * identifier itself is shown (`SaveCollectionSchedule` → «Save collection schedule»), and the exact value
+ * stays in the cell `title` — the journal is evidence, and the raw code must be available.
  */
 
-/** `SaveCollectionSchedule` → `Save collection schedule`; схема й крапки (`cfg.TableDef`) розбираються по словах. */
+/** `SaveCollectionSchedule` → `Save collection schedule`; the schema and dots (`cfg.TableDef`) are split into words. */
 export function humanizeIdentifier(raw: string): string {
   const words = raw
     .replace(/^[a-z]+\./, '')
