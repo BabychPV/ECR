@@ -14,32 +14,32 @@ import { TemplateExportButton } from './TemplateExportButton';
 import { versionLabel } from './versionLabel';
 import './templateVersionsTimeline.css';
 
-/** Адреса сторінки структури версії — та сама, що й у переліку шаблонів. */
+/** The version structure page address — the same as in the template list. */
 function templateVersionHref(templateId: number, versionId: number): string {
   return `/admin/templates/${String(templateId)}/versions/${String(versionId)}`;
 }
 
 /**
- * Версії шаблону на його картці (`U-19`).
+ * Template versions on its card (`U-19`).
  *
- * ⛔ Сторінка шаблону знала МЕНШЕ, ніж рядок переліку, з якого на неї
- * прийшли: у переліку — версії з посиланнями і «New version», на картці —
- * лише код і число залежних. Єдиний шлях до редактора структури був назад
- * через перелік.
+ * ⛔ The template page knew LESS than the list row it was reached
+ * from: the list has versions with links and "New version", the card has
+ * only the code and the number of dependants. The only way to the structure editor was back
+ * through the list.
  *
- * ⚠ Запит — ТОЙ САМИЙ, що на інших екранах (`templateVersionsQuery`, ключ `versionsOf`, усі сторінки — PSS-19c):
- * перехід на картку бере версії з кешу, а створення версії звідси оновлює всі екрани однією інвалідацією.
+ * ⚠ The request is THE SAME as on other screens (`templateVersionsQuery`, key `versionsOf`, all pages — PSS-19c):
+ * going to the card takes the versions from the cache, and creating a version from here refreshes all screens with one invalidation.
  *
- * ⛔ «New version» — лише з `editable`, і це та сама перевірка
- * `can(session, 'Template.Edit')`, що й у переліку; вирішує її сторінка, а не
- * цей компонент, щоб правило жило в одному місці на екран.
+ * ⛔ "New version" — only with `editable`, and this is the same check
+ * `can(session, 'Template.Edit')` as in the list; it is decided by the page, not by
+ * this component, so that the rule lives in one place per screen.
  *
- * ⚠ Кнопка `variant="default"`: головна дія картки — «Rename template» у
- * шапці, а `L1` дозволяє на екрані рівно одну `filled`.
+ * ⚠ The button is `variant="default"`: the main card action is "Rename template" in the
+ * header, and `L1` allows exactly one `filled` on a screen.
  */
 /**
- * Усі версії шаблону — один запит на картку: його читають і стрічка версій,
- * і шапка картки (бейдж стану, «Continue draft», b4b).
+ * All template versions — one request per card: it is read by both the version timeline
+ * and the card header (the state badge, "Continue draft", b4b).
  */
 export function useTemplateVersions(templateId: number) {
   return useQuery(templateVersionsQuery(templateId));
@@ -53,12 +53,12 @@ export function TemplateVersionsSection({
 }: {
   templateId: number;
   editable: boolean;
-  /** Код шаблону — лише для запасного імені файлу експорту (основне називає сервер). */
+  /** The template code — only for the fallback export file name (the main one is named by the server). */
   templateCode?: string;
   /**
-   * b4b (макет: «New draft from vX» — головна дія картки, коли чернетки немає):
-   * тоді «New version» — заповнена кнопка; коли чернетка є, головна —
-   * «Continue draft» у шапці, а ця лишається другорядною (одна filled, L1).
+   * b4b (mockup: "New draft from vX" — the main card action when there is no draft):
+   * then "New version" is a filled button; when a draft exists, the main one is
+   * "Continue draft" in the header, and this one stays secondary (one filled, L1).
    */
   newVersionIsPrimary?: boolean;
 }): JSX.Element {
@@ -68,20 +68,20 @@ export function TemplateVersionsSection({
 
   const items = versions.data?.items;
 
-  /** Остання версія — від неї клонується наступна (правило `TemplatesPage`). */
+  /** The latest version — the next one is cloned from it (the `TemplatesPage` rule). */
   const latest = items === undefined || items.length === 0 ? null : (items[items.length - 1]?.id ?? null);
 
   /*
-   * ✎ b4b (макет `screens-templates.js`, `timeline`): стрічка версій від новішої до
-   * старішої замість таблиці. «Поточна» — остання опублікована: з неї створюються
-   * нові документи. Опису зміни й автора контракт не віддає (D15-06) — їх немає.
+   * ✎ b4b (mockup `screens-templates.js`, `timeline`): a version timeline from newest to
+   * oldest instead of a table. "Current" — the latest published: new
+   * documents are created from it. The contract gives no change description or author (D15-06) — they do not exist.
    */
   const newestFirst = items === undefined ? undefined : [...items].reverse();
   const current = newestFirst?.find((version) => version.status === 'Published')?.id ?? null;
   return (
     <Stack gap="xs" data-template-versions>
       <Group justify="space-between">
-        {/* ⚠ h2 під h1 картки шаблону (axe `heading-order`, прохід a11y batch-4); вигляд h4. */}
+        {/* ⚠ h2 under the template card h1 (axe `heading-order`, a11y batch-4 pass); the look of h4. */}
         <Title order={2} size="h4">{t('templates.versions')}</Title>
 
         {editable && (
@@ -127,13 +127,13 @@ export function TemplateVersionsSection({
                           {t('templates.currentVersion')}
                         </Text>
                       )}
-                      {/* Експорт пакета версії (`Template.View`, кнопку ховає сам компонент). */}
+                      {/* The version package export (`Template.View`, the component hides the button itself). */}
                       <TemplateExportButton
                         templateVersionId={version.id}
                         templateCode={templateCode}
                         version={version.version}
                       />
-                      {/* ✎ AC-14: лічильник правок вигляду — технічний, у переліку його немає (лишається в деталях версії). */}
+                      {/* ✎ AC-14: the look edits counter is technical, it is not in the list (it stays in the version details). */}
                     </Group>
                     {version.publishedAt !== null && (
                       <Text size="xs" c="dimmed">
@@ -147,7 +147,7 @@ export function TemplateVersionsSection({
           </ol>
         )}
       </AsyncBoundary>
-      {/* PSS-19c / L4: версії дочитано лише до запобіжника — сказано прямо (новіші — у кінці переліку). */}
+      {/* PSS-19c / L4: the versions were read only up to the safeguard — said directly (newer ones — at the end of the list). */}
       <TruncatedListNote list={versions.data} />
       <NewTemplateVersionModal
         templateId={creating ? templateId : null}

@@ -1,28 +1,28 @@
 import { normalizeDecimal } from '@/shared/format';
 
 /**
- * Умовне форматування комірок за правилами шаблону (`ФВ-2.7`) — клієнтська
- * модель правила й перевірка «чи спрацьовує правило на значенні».
+ * Conditional formatting of cells by template rules (`ФВ-2.7`) — the client
+ * rule model and the check "does the rule fire on a value".
  *
- * Сервер зберігає правила в `cfg.ConditionalFormatRule` (`GET/PUT
- * …/template-versions/{id}/conditional-formats`, `D-234`) і сам рахує їх для
- * сітки документа й Excel (`ConditionalFormatEvaluator`, `TableSliceDto.cellFormats`).
- * Тут — модель редактора (`ConditionalFormatPanel.tsx`) і перевірка правила на
- * значенні-прикладі, узгоджені з серверною: ті самі оператори, межі включно,
- * перше спрацьоване правило виграє.
+ * The server stores the rules in `cfg.ConditionalFormatRule` (`GET/PUT
+ * …/template-versions/{id}/conditional-formats`, `D-234`) and computes them itself for
+ * the document grid and Excel (`ConditionalFormatEvaluator`, `TableSliceDto.cellFormats`).
+ * Here — the editor model and the rule check on a sample value, aligned with the
+ * server one: the same operators, bounds inclusive, the first rule
+ * that fires wins.
  *
- * ⛔ Семантика ОДНА з сервером, і перевіряє її спільна фікстура
- * `tests/Ecr.TestKit/Fixtures/conditional-format-parity.json` (читають і
- * `conditionalFormatParity.test.ts`, і `ConditionalFormatParityTests.cs`):
- * усі оператори з операндом — числові, включно з `eq`/`ne`; значення, що не
- * є числом (текст — навіть «5», дата, булеве), жодного з них не задовольняє.
- * «Не дорівнює 100» для тексту «abc» — не привід фарбувати: правило про
- * число, а числа в комірці немає. До 2026-10-01 тут `eq`/`ne` порівнювали
- * ще й текст, і панель фарбувала те, чого не фарбували сітка й Excel.
+ * ⛔ The semantics are ONE with the server, and the shared fixture checks it
+ * `tests/Ecr.TestKit/Fixtures/conditional-format-parity.json` (read by both
+ * `conditionalFormatParity.test.ts` and `ConditionalFormatParityTests.cs`):
+ * all operators with an operand are numeric, including `eq`/`ne`; a value that is
+ * not a number (text — even "5", a date, a boolean) satisfies none of them.
+ * "Not equal to 100" for the text "abc" is no reason to colour: the rule is about
+ * a number, and there is no number in the cell. Until 2026-10-01 `eq`/`ne` here also compared
+ * text, and the panel coloured what the grid and Excel did not.
  *
- * ⚠ Порівняння — точне, на канонічних десяткових рядках (`normalizeDecimal`),
- * без `Number`: сервер рахує в `decimal`, і `double` розійшовся б із ним на
- * 16-му знаку.
+ * ⚠ The comparison is exact, on canonical decimal strings (`normalizeDecimal`),
+ * without `Number`: the server counts in `decimal`, and `double` would diverge from it at
+ * the 16th digit.
  */
 
 export type ConditionOperator =
@@ -49,13 +49,13 @@ export const ConditionOperators: readonly ConditionOperator[] = [
 ];
 
 export interface ConditionalRule {
-  /** Код колонки, до якої правило застосовується. */
+  /** The code of the column the rule applies to. */
   readonly columnCode: string;
   readonly operator: ConditionOperator;
   readonly value: string;
-  /** Верхня межа — лише для `between`. */
+  /** The upper bound — only for `between`. */
   readonly valueTo: string;
-  /** `#rrggbb` або порожньо (колір теми). */
+  /** `#rrggbb` or empty (the theme colour). */
   readonly backgroundHex: string;
   readonly foregroundHex: string;
   readonly isBold: boolean;
@@ -73,7 +73,7 @@ export function emptyRule(columnCode = ''): ConditionalRule {
   };
 }
 
-/** Чи потрібне операторові значення (і скільки). */
+/** Whether the operator needs a value (and how many). */
 export function operandCount(operator: ConditionOperator): 0 | 1 | 2 {
   if (operator === 'empty' || operator === 'notEmpty') return 0;
   return operator === 'between' ? 2 : 1;
@@ -81,17 +81,17 @@ export function operandCount(operator: ConditionOperator): 0 | 1 | 2 {
 
 export type RuleBlocker = 'Column' | 'Value' | 'ValueTo' | 'Color' | 'Style';
 
-/** Межа довжини операнда — `ConditionalFormatRule.MaxOperandLength` на сервері. */
+/** The operand length limit — `ConditionalFormatRule.MaxOperandLength` on the server. */
 export const MaxOperandLength = 64;
 
 const HexColor = /^#[0-9a-fA-F]{6}$/;
 
-/** Найбільше `decimal` .NET (`decimal.MaxValue`) — ціла частина. */
+/** The largest .NET `decimal` (`decimal.MaxValue`) — the integer part. */
 const DecimalMaxInteger = '79228162514264337593543950335';
 
 /**
- * Канонічне десяткове число, як його розбирає сервер (`decimal.TryParse` після
- * заміни коми крапкою); `null` — не число або не вміщається в `decimal`.
+ * A canonical decimal number as the server parses it (`decimal.TryParse` after
+ * replacing the comma with a point); `null` — not a number or does not fit in `decimal`.
  */
 function decimalOf(text: string): string | null {
   const normalized = normalizeDecimal(text.replace(/,/g, '.'));
@@ -109,7 +109,7 @@ function isOperandNumber(text: string): boolean {
   return text.trim().length <= MaxOperandLength && decimalOf(text) !== null;
 }
 
-/** Точне порівняння двох канонічних десяткових рядків: від'ємне, 0 або додатне. */
+/** An exact comparison of two canonical decimal strings: negative, 0 or positive. */
 function compareDecimal(left: string, right: string): number {
   const negativeLeft = left.startsWith('-');
   const negativeRight = right.startsWith('-');
@@ -133,20 +133,20 @@ function compareMagnitude(left: string, right: string): number {
 }
 
 /**
- * Чому правило ще не повне; `null` — повне.
+ * Why the rule is not complete yet; `null` — complete.
  *
- * ⛔ Ті самі умови, що перевіряє сервер (`ConditionalFormatRule.Validate`):
- * операнд — число для КОЖНОГО оператора з операндом, включно з «дорівнює»
- * (сервер текстового операнда не прийме — `condFormatOperand`), колір —
- * рівно `#rrggbb`. Правило, яке редактор назвав повним, не може отримати
- * відмову `422` при збереженні.
+ * ⛔ The same conditions the server checks (`ConditionalFormatRule.Validate`):
+ * the operand is a number for EVERY operator with an operand, including "equals"
+ * (the server will not accept a text operand — `condFormatOperand`), the colour is
+ * exactly `#rrggbb`. A rule the editor called complete cannot get
+ * a `422` refusal on save.
  *
- * ⛔ L9-25: і НІЧОГО понад сервер. `between` із межами навпаки (`5…1`) сервер
- * приймає й застосовує як `1…5` (`ConditionalFormatEvaluator`: `Math.Min`/
- * `Math.Max`; вектор «between: межі навпаки» спільної фікстури). Доти тут була
- * своя перевірка «верхня не менша за нижню»: таке правило, збережене раніше чи
- * прийшле з сервера, панель вважала неповним — пропускала в прикладі (сітка ж
- * його фарбує) і блокувала «Зберегти» для ВСЬОГО набору таблиці.
+ * ⛔ L9-25: and NOTHING beyond the server. `between` with reversed bounds (`5…1`) the server
+ * accepts and applies as `1…5` (`ConditionalFormatEvaluator`: `Math.Min`/
+ * `Math.Max`; the "between: reversed bounds" vector of the shared fixture). Until then there was
+ * its own check "the upper is not less than the lower" here: such a rule, saved earlier or
+ * arriving from the server, was considered incomplete by the panel — skipped in the example (while the grid
+ * colours it) and blocked "Save" for the WHOLE table set.
  */
 export function whyRuleIncomplete(rule: ConditionalRule): RuleBlocker | null {
   if (rule.columnCode.trim().length === 0) return 'Column';
@@ -167,10 +167,10 @@ export function whyRuleIncomplete(rule: ConditionalRule): RuleBlocker | null {
 }
 
 /**
- * Значення комірки для правила — те саме розгортання, що на сервері
- * (`CellValueMapping.ToRuleValue`): число — десятковим рядком (як його шле
- * API), усе інше (текст, дата, булеве, елемент довідника) — `other` зі своїм
- * текстом; `null` — комірка порожня.
+ * The cell value for a rule — the same expansion as on the server
+ * (`CellValueMapping.ToRuleValue`): a number — a decimal string (as the
+ * API sends it), everything else (text, date, boolean, a registry element) — `other` with its
+ * own text; `null` — the cell is empty.
  */
 export type RuleCellValue =
   | { readonly kind: 'number'; readonly value: string }
@@ -178,22 +178,22 @@ export type RuleCellValue =
   | null;
 
 /**
- * Порожньо — `null` або текст із самих пробілів, як `string.IsNullOrWhiteSpace`.
- * ⚠ `trim()` у JS знімає ще й U+FEFF, якого .NET пробілом не вважає.
+ * Empty — `null` or text of only spaces, like `string.IsNullOrWhiteSpace`.
+ * ⚠ `trim()` in JS also strips U+FEFF, which .NET does not consider whitespace.
  */
 function isBlank(value: RuleCellValue): boolean {
   if (value === null) return true;
   return value.kind === 'other' && value.value.trim().length === 0 && !value.value.includes('\uFEFF');
 }
 
-/** Чи спрацьовує правило на значенні комірки — дзеркало `ConditionalFormatEvaluator.Matches`. */
+/** Whether the rule fires on the cell value — a mirror of `ConditionalFormatEvaluator.Matches`. */
 export function ruleMatchesValue(rule: ConditionalRule, cell: RuleCellValue): boolean {
   const empty = isBlank(cell);
 
   if (rule.operator === 'empty') return empty;
   if (rule.operator === 'notEmpty') return !empty;
 
-  // ⛔ Нечислове значення не задовольняє ЖОДНОГО оператора з операндом — і `ne` теж.
+  // ⛔ A non-numeric value satisfies NO operator with an operand — `ne` too.
   const value = cell?.kind === 'number' ? normalizeDecimal(cell.value) : null;
   const operand = decimalOf(rule.value);
   if (value === null || operand === null) return false;
@@ -214,7 +214,7 @@ export function ruleMatchesValue(rule: ConditionalRule, cell: RuleCellValue): bo
     case 'ne':
       return order !== 0;
     case 'between': {
-      // Межі — включно, і порядок операндів не важливий, як на сервері.
+      // The bounds are inclusive, and the operand order does not matter, as on the server.
       const upper = decimalOf(rule.valueTo);
       if (upper === null) return false;
       const [low, high] = compareDecimal(operand, upper) <= 0 ? [operand, upper] : [upper, operand];
@@ -224,13 +224,13 @@ export function ruleMatchesValue(rule: ConditionalRule, cell: RuleCellValue): bo
 }
 
 /**
- * Значення-приклад, яке людина ввела в панелі: число — числом (кома
- * дозволена, як в операнді), решта — текстом; `null` — порожньо.
+ * A sample value the person entered in the panel: a number — as a number (a comma
+ * is allowed, as in the operand), the rest — as text; `null` — empty.
  *
- * ⚠ Тип колонки приклад не несе, тож текст «5» у текстовій колонці тут
- * виглядає числом; сервер його числом не вважає. Сітка й Excel беруть
- * результат лише з сервера (`TableSliceDto.cellFormats`), тому розбіжність
- * обмежена прикладом у конструкторі.
+ * ⚠ The column type is not carried by the sample, so the text "5" in a text column here
+ * looks like a number; the server does not consider it a number. The grid and Excel take
+ * the result only from the server (`TableSliceDto.cellFormats`), so the discrepancy is
+ * limited to the sample in the constructor.
  */
 export function sampleValue(sample: string | null): RuleCellValue {
   if (sample === null) return null;
@@ -239,17 +239,17 @@ export function sampleValue(sample: string | null): RuleCellValue {
   return number === null ? { kind: 'other', value: sample } : { kind: 'number', value: number };
 }
 
-/** Чи спрацьовує правило на значенні-прикладі (`null` — порожня комірка). */
+/** Whether the rule fires on the sample value (`null` — an empty cell). */
 export function ruleMatches(rule: ConditionalRule, cell: string | null): boolean {
   return ruleMatchesValue(rule, sampleValue(cell));
 }
 
 /**
- * Перше повне правило колонки, що спрацьовує на значенні; `null` — жодне.
+ * The first complete rule of the column that fires on the value; `null` — none.
  *
- * ⚠ Перше, а не всі разом: порядок правил — їхній пріоритет, як у Excel зі
- * «зупинитися, якщо істина». Змішування кольорів двох правил дало б колір,
- * якого не задавав ніхто.
+ * ⚠ The first, not all together: the rule order is their priority, as in Excel with
+ * "stop if true". Mixing the colours of two rules would give a colour
+ * nobody set.
  */
 export function firstMatchingRule(
   rules: readonly ConditionalRule[],
@@ -264,8 +264,8 @@ export function firstMatchingRule(
 }
 
 /**
- * Форма правила на дроті (`ConditionalFormatRuleDto`). ⚠ Своя, а не з
- * `schema.d.ts`: модулю досить опису полів, без залежності від контракту.
+ * The rule shape on the wire (`ConditionalFormatRuleDto`). ⚠ Its own, not from
+ * `schema.d.ts`: the module needs only a field description, without a dependency on the contract.
  */
 export interface ConditionalRuleWire {
   readonly columnCode: string;
@@ -282,8 +282,8 @@ function isOperator(value: string): value is ConditionOperator {
 }
 
 /**
- * Поля області правила (CELL-STYLE L6): таблиця, рядки, колонка-джерело («статус рядка»), штрих. Колонковий
- * редактор їх не вміє показувати й зберегти без втрат.
+ * The rule scope fields (CELL-STYLE L6): table, rows, source column ("row status"), stroke. The column
+ * editor cannot show and save them without loss.
  */
 export interface ScopedWireFields {
   readonly scope?: string | null;
@@ -293,7 +293,7 @@ export interface ScopedWireFields {
   readonly pattern?: string | null;
 }
 
-/** Чи правило виходить за межі колонкової форми (область, таблиця, рядки, «усі колонки», штрих). */
+/** Whether the rule goes beyond the column form (scope, table, rows, "all columns", stroke). */
 export function isScopedWire(wire: ConditionalRuleWire & ScopedWireFields): boolean {
   return (
     (wire.scope ?? 'column') !== 'column' ||
@@ -306,14 +306,14 @@ export function isScopedWire(wire: ConditionalRuleWire & ScopedWireFields): bool
 }
 
 /**
- * Правило з відповіді сервера. `null` у полях — порожньо (колір теми, немає
- * операнда). Невідомий оператор — `null`: сервер такого не збереже
- * (`ECR-CFG-0422`), а вгадати, що він означав, клієнт не може.
+ * A rule from the server response. `null` in the fields — empty (theme colour, no
+ * operand). An unknown operator — `null`: the server will not store it
+ * (`ECR-CFG-0422`), and the client cannot guess what it meant.
  *
- * ⛔ L6: правило з областю (`isScopedWire`) — теж `null`. Інакше редактор прочитав би його як звичайне колонкове,
- * збереження (`PUT` замінює набір цілком) відіслало б без області — і правило «лише рядки 7a/8» фарбувало б
- * усю колонку в усіх таблицях. `null` тут означає «не моє»: панель повертає такі правила на сервер як були
- * (`seedOf` → `others`), прев'ю їх не малює.
+ * ⛔ L6: a rule with a scope (`isScopedWire`) is `null` too. Otherwise the editor would read it as an ordinary column one,
+ * saving (`PUT` replaces the set entirely) would send it without the scope — and a rule "only rows 7a/8" would colour
+ * the whole column in all tables. `null` here means "not mine": the panel returns such rules to the server as they were
+ * (`seedOf` → `others`), the preview does not draw them.
  */
 export function ruleFromWire(wire: ConditionalRuleWire & ScopedWireFields): ConditionalRule | null {
   if (!isOperator(wire.operator) || isScopedWire(wire)) return null;
@@ -330,9 +330,9 @@ export function ruleFromWire(wire: ConditionalRuleWire & ScopedWireFields): Cond
 }
 
 /**
- * Правило для `PUT`. Порожні поля — `null`; операнд, якого оператор не бере
- * (`valueTo` поза `between`, будь-який для `empty`), не шлеться: сервер
- * відхилив би зайве (`condFormatOperand`), а людина його вже не бачить.
+ * A rule for `PUT`. Empty fields — `null`; an operand the operator does not take
+ * (`valueTo` outside `between`, any for `empty`) is not sent: the server
+ * would reject the extra (`condFormatOperand`), and the person no longer sees it.
  */
 export function ruleToWire(rule: ConditionalRule): Required<ConditionalRuleWire> {
   const count = operandCount(rule.operator);

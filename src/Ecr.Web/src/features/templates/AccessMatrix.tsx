@@ -10,16 +10,16 @@ import { Hint } from '@/shared/ui/Hint';
 import { t } from '@/shared/i18n';
 
 /**
- * Попередній перегляд матриці доступу `період × аркуш` (`ФВ-2.18`).
+ * The preview of the access matrix `period × sheet` (`ФВ-2.18`).
  *
- * ⛔ Сенс екрана — побачити помилку в правилах **до публікації**. Після неї
- * структура заморожена, і єдиний спосіб виправити правило — клонувати версію
- * і перевести на неї проєкти. Тому матриця показує не «як задумано», а те,
- * що поверне сервер: обидва боки рахує один і той самий обчислювач.
+ * ⛔ The point of the screen is to see a mistake in the rules **before publication**. After it the
+ * structure is frozen, and the only way to fix a rule is to clone the version
+ * and move the projects to it. So the matrix shows not "as intended" but what
+ * the server will return: both sides are computed by the same calculator.
  *
- * ⚠ Два види правил залежать від даних документа, яких у шаблоні ще немає
- * (`SourceWindow`, `Expression`). Такий аркуш позначається прямо — мовчазне
- * «доступно» на місці майбутнього замка гірше за відсутність перегляду.
+ * ⚠ Two kinds of rules depend on document data that the template does not have yet
+ * (`SourceWindow`, `Expression`). Such a sheet is marked directly — a silent
+ * "available" in place of a future lock is worse than no preview.
  */
 export function AccessMatrix({
   templateVersionId,
@@ -28,9 +28,9 @@ export function AccessMatrix({
 }: {
   templateVersionId: number;
   /**
-   * ✎ b4b (макет `screens-templates.js`, KIT §1.2): у шапці конструктора матриця —
-   * пункт меню «More», а не окрема кнопка. Задано `opened` — власної кнопки немає,
-   * діалог відкриває викликач; без нього поведінка та сама, що була.
+   * ✎ b4b (mockup `screens-templates.js`, KIT §1.2): in the constructor header the matrix is
+   * a "More" menu item, not a separate button. `opened` is set — there is no own button,
+   * the dialog is opened by the caller; without it the behaviour is the same as it was.
    */
   opened?: boolean;
   onClose?: () => void;
@@ -99,13 +99,13 @@ export function AccessMatrix({
                         <Text span c="dimmed" size="xs">
                           ({sheet.code})
                         </Text>
-                        {/* ⛔ Позначка стоїть на АРКУШІ, а не на клітинці:
-                            правило залежить від даних у кожному періоді
-                            однаково, і дванадцять однакових значків читалися б
-                            як дванадцять різних застережень.
-                            ⚠ `Hint` із `focusable`: бейдж не в порядку
-                            табуляції, і під `Tooltip` застереження бачила
-                            лише миша. */}
+                        {/* ⛔ The mark is on the SHEET, not on the cell:
+                            the rule depends on the data in each period
+                            equally, and twelve identical icons would read
+                            as twelve different caveats.
+                            ⚠ `Hint` with `focusable`: the badge is not in the
+                            tab order, and under a `Tooltip` the caveat was seen
+                            only by the mouse. */}
                         {sheet.dependsOnData && (
                           <Hint label={t('version.accessMatrixDataHint')} focusable>
                             <Badge ml="xs" size="xs" variant="outline" color="statusWarning">
@@ -128,7 +128,7 @@ export function AccessMatrix({
         </AsyncBoundary>
 
         <Group justify="flex-end" mt="md">
-          {/* ⛔ X-18: діалог лише для читання — скасовувати нічого, тож «Close». */}
+          {/* ⛔ X-18: a read-only dialog — there is nothing to cancel, so "Close". */}
           <Button variant="default" onClick={() => setOpened(false)}>
             {t('common.close')}
           </Button>
@@ -139,18 +139,18 @@ export function AccessMatrix({
 }
 
 /**
- * Одна клітинка матриці.
+ * One matrix cell.
  *
- * ⛔ Стан несе **знак**, а не лише колір (`ФВ-14.18`): близько 8 % чоловіків
- * не розрізняють частину кольорів, а матриця з дванадцяти стовпців — саме те
- * місце, де око шукає різницю швидко й помиляється.
+ * ⛔ The state carries a **sign**, not only a colour (`ФВ-14.18`): about 8% of men
+ * do not distinguish some colours, and a matrix of twelve columns is exactly the
+ * place where the eye looks for a difference quickly and makes mistakes.
  *
- * ⚠ Знак — `role="img"` з назвою стану: `aria-label` на голому `<span>`
- * (роль `generic`) читачі ігнорують. Причина (`detail`) — через `Hint` із
- * фокусом, бо під `Tooltip` її бачила лише миша. Клітинка без причини
- * зупинки табуляції НЕ отримує: назва стану вже є в `aria-label`, легенда —
- * над таблицею, а двісті однакових зупинок у матриці `аркуш × 12` зробили б
- * її непрохідною з клавіатури.
+ * ⚠ The sign is `role="img"` with a state name: `aria-label` on a bare `<span>`
+ * (role `generic`) is ignored by readers. The reason (`detail`) — via a `Hint` with
+ * focus, because under a `Tooltip` only the mouse saw it. A cell without a reason
+ * does NOT get a tab stop: the state name is already in `aria-label`, the legend is
+ * above the table, and two hundred identical stops in a `sheet × 12` matrix would make
+ * it impassable from the keyboard.
  */
 function Cell({ cell }: { cell: AccessMatrixCellDto }): JSX.Element {
   const label =
