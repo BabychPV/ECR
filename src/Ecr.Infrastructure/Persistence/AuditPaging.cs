@@ -8,20 +8,20 @@ using Microsoft.Data.SqlClient;
 
 namespace Ecr.Infrastructure.Persistence;
 
-/// <summary>Позиція курсора журналу аудиту: повний ключ порядку, а не лише <c>Id</c>.</summary>
-/// <param name="At">Момент <c>ChangedAt</c> останнього рядка сторінки (UTC).</param>
-/// <param name="Id">Його <c>Id</c> — завершальний складник будь-якого порядку.</param>
-/// <param name="UserId">Автор (0 — система/немає); використовується порядками «За користувачем».</param>
-/// <param name="Name">Ключ імені автора (порожній рядок — імені немає); порядки «За користувачем».</param>
+/// <summary>Audit log cursor position: the full ordering key, not just <c>Id</c>.</summary>
+/// <param name="At">The <c>ChangedAt</c> moment of the last page row (UTC).</param>
+/// <param name="Id">Its <c>Id</c> — the final component of any ordering.</param>
+/// <param name="UserId">Author (0 — system/none); used by the "By user" orderings.</param>
+/// <param name="Name">The author name key (empty string — no name); the "By user" orderings.</param>
 internal readonly record struct AuditPosition(DateTime At, long Id, int UserId, string Name);
 
 /// <summary>
-/// Читання курсора журналів аудиту (формат — <see cref="AuditCursorCodec"/>): курсор іншого порядку відхиляється.
+/// Reading the audit log cursor (format — <see cref="AuditCursorCodec"/>): a cursor of another ordering is rejected.
 /// </summary>
 /// <remarks>
-/// ⛔ Курсор іншого порядку — не «початок списку», а відмова <c>422 auditCursorSortMismatch</c>: сторінка 3
-/// порядку А не є сторінкою 3 порядку Б, і мовчазне читання з чужої позиції дало б пропуски й дублі.
-/// ⚠ Зіпсований або старий курсор — як і раніше початок списку.
+/// ⛔ A cursor of another ordering is not "the start of the list" but a <c>422 auditCursorSortMismatch</c> refusal: page 3
+/// of ordering A is not page 3 of ordering B, and silently reading from a foreign position would give gaps and duplicates.
+/// ⚠ A corrupted or old cursor is, as before, the start of the list.
 /// </remarks>
 internal static class AuditCursor
 {
@@ -47,13 +47,13 @@ internal static class AuditCursor
     }
 }
 /// <summary>
-/// Порядок і курсорний предикат сторінок журналів аудиту (один код для всіх вкладок).
+/// Ordering and cursor predicate of the audit log pages (one code for all tabs).
 /// </summary>
 /// <remarks>
-/// ⚠ «За часом» іде за кластерним ключем <c>(ChangedAt, Id)</c> таблиці — прямий/зворотний обхід індексу без
-/// сортування вікна. «За користувачем» сортує вікно (Top-N sort): ключ — ім'я автора з <c>sec.User</c> (скалярний
-/// підзапит по PK, відсутній автор — порожній рядок), далі <c>UserId</c>, момент і <c>Id</c>; вартість — читання
-/// вікна (до 92 діб), а не розміру журналу.
+/// ⚠ "By time" follows the table's clustered key <c>(ChangedAt, Id)</c> — a forward/backward index walk without
+/// sorting the window. "By user" sorts the window (Top-N sort): the key is the author name from <c>sec.User</c> (a scalar
+/// subquery by PK, a missing author — an empty string), then <c>UserId</c>, the moment and <c>Id</c>; the cost is reading the
+/// window (up to 92 days), not the size of the log.
 /// </remarks>
 internal static class AuditPaging
 {
@@ -61,11 +61,11 @@ internal static class AuditPaging
 
     internal static bool Descending(AuditSort sort) => sort is AuditSort.ChangedAtDesc or AuditSort.UserDesc;
 
-    /// <summary>Ключ імені автора для таблиці, де колонка автора називається <paramref name="userColumn"/>.</summary>
+    /// <summary>The author name key for a table where the author column is called <paramref name="userColumn"/>.</summary>
     internal static string NameExpr(string userColumn)
         => $"ISNULL((SELECT usr.DisplayName FROM sec.[User] AS usr WHERE usr.Id = {userColumn}), N'')";
 
-    /// <summary>Предикат «строго після позиції» у порядку <paramref name="sort"/>; починається з <c>AND</c>.</summary>
+    /// <summary>The "strictly after the position" predicate in the <paramref name="sort"/> ordering; starts with <c>AND</c>.</summary>
     internal static string Keyset(AuditSort sort, string at, string id, string userColumn, string userKey)
     {
         var cmp = Descending(sort) ? "<" : ">";
@@ -80,7 +80,7 @@ internal static class AuditPaging
                + $" OR ({userKey} = @afterUser AND ({at} {cmp} @afterAt OR ({at} = @afterAt AND {id} {cmp} @afterId))))))";
     }
 
-    /// <summary>Додає параметри курсора (<c>@afterAt/@afterId/@afterUser/@afterName</c>) у команду.</summary>
+    /// <summary>Adds the cursor parameters (<c>@afterAt/@afterId/@afterUser/@afterName</c>) to the command.</summary>
     internal static void AddPosition(SqlCommand command, AuditSort sort, AuditPosition position)
     {
         var moment = command.Parameters.Add("@afterAt", SqlDbType.DateTime2);
@@ -95,7 +95,7 @@ internal static class AuditPaging
         }
     }
 
-    /// <summary>ORDER BY над самою таблицею (без псевдоніма).</summary>
+    /// <summary>ORDER BY over the table itself (without an alias).</summary>
     internal static string Order(AuditSort sort, string at, string id, string userColumn, string userKey)
     {
         var dir = Descending(sort) ? " DESC" : string.Empty;
@@ -105,7 +105,7 @@ internal static class AuditPaging
             : $"{at}{dir}, {id}{dir}";
     }
 
-    /// <summary>ORDER BY зовнішнього запиту: рядки сторінки з псевдонімом <paramref name="alias"/> і приєднаним <c>u</c>.</summary>
+    /// <summary>ORDER BY of the outer query: page rows with the alias <paramref name="alias"/> and the joined <c>u</c>.</summary>
     internal static string OuterOrder(AuditSort sort, string alias, string at, string id, string userColumn, string userKey)
     {
         var dir = Descending(sort) ? " DESC" : string.Empty;
@@ -116,24 +116,24 @@ internal static class AuditPaging
     }
 
     /// <summary>
-    /// Підказка запиту сторінки: для порядків «за користувачем» — `OPTION (RECOMPILE)`.
+    /// Page query hint: for the "by user" orderings — `OPTION (RECOMPILE)`.
     /// </summary>
     /// <remarks>
-    /// ⛔ З параметричним `TOP (@take)` рушій не вбачає Top-N сортування й сортує вікно повністю: виміряно ~14,7 с CPU
-    /// на 3 млн рядків проти ~1,4 с з літералом `TOP (101)`. `RECOMPILE` вбудовує значення `@take` у план. Для порядків
-    /// «за часом» (seek по кластерному ключу) підказка не потрібна, і вони лишаються з кешованим планом.
+    /// ⛔ With a parametric `TOP (@take)` the engine does not see a Top-N sort and sorts the whole window: measured ~14.7 s CPU
+    /// on 3 million rows versus ~1.4 s with a literal `TOP (101)`. `RECOMPILE` embeds the `@take` value into the plan. For the "by time"
+    /// orderings (a seek on the clustered key) the hint is not needed, and they stay with the cached plan.
     /// </remarks>
     internal static string Hint(string outerOrder)
         => outerOrder.Contains("DisplayName", StringComparison.Ordinal) ? "\n OPTION (RECOMPILE)" : string.Empty;
 
     /// <summary>
-    /// Текст `SELECT TOP (@take)` сторінки над таблицею журналу.
+    /// The text of a page's `SELECT TOP (@take)` over the log table.
     /// </summary>
     /// <remarks>
-    /// ⚠ «За часом» — звичайний `TOP` по кластерному ключу (як і було). «За користувачем» сортує ВІКНО, і сортувати
-    /// широкі рядки (значення до 1000 знаків, JSON) дорого — виміряно ~20 с CPU на 3 млн рядків проти ~1,4 с для
-    /// вузького ключа. Тому внутрішній `TOP` сортує лише ключ `(момент, Id)`, а колонки добираються приєднанням
-    /// по первинному ключу — тільки для `@take` рядків.
+    /// ⚠ "By time" — an ordinary `TOP` on the clustered key (as it was). "By user" sorts the WINDOW, and sorting
+    /// wide rows (values up to 1000 characters, JSON) is expensive — measured ~20 s CPU on 3 million rows versus ~1.4 s for
+    /// a narrow key. So the inner `TOP` sorts only the key `(moment, Id)`, and the columns are fetched by a join
+    /// on the primary key — only for `@take` rows.
     /// </remarks>
     internal static string TopPage(
         string columns, string table, string where, string order,
@@ -145,8 +145,8 @@ internal static class AuditPaging
             return $"SELECT TOP (@take) {columns}\n  FROM {table}\n WHERE {where}\n ORDER BY {order}";
         }
 
-        // ⚠ Ім'я автора рахується ОДИН раз на рядок (CROSS APPLY), а не в кожному місці курсорного предиката: тричі
-        // обчислений скалярний підзапит на 3 млн рядків давав ~22 с CPU на глибокій сторінці.
+        // ⚠ The author name is computed ONCE per row (CROSS APPLY), not in every place of the cursor predicate: a scalar
+        // subquery computed three times on 3 million rows gave ~22 s CPU on a deep page.
         return $"SELECT TOP (@take) {columns}\n"
                + $"  FROM {table} AS t\n"
                + $" INNER JOIN (SELECT TOP (@take) i.{at} AS KAt, i.{id} AS KId FROM {table} AS i\n"
@@ -156,14 +156,14 @@ internal static class AuditPaging
                + $" ORDER BY {order}";
     }
     /// <summary>
-    /// Вікно запиту, стиснуте позицією курсора (лише порядки «за часом»).
+    /// The query window narrowed by the cursor position (only the "by time" orderings).
     /// </summary>
     /// <remarks>
-    /// ⛔ Дві нижні (чи верхні) межі в одному WHERE — `ChangedAt &gt;= @from AND ChangedAt &gt;= @afterAt` — рушій не
-    /// зводить в одну: seek іде за першою, друга стає залишковим предикатом, і глибока сторінка читала весь журнал від
-    /// початку вікна до курсора (виміряно: 17 тис. читань сторінок проти 37 на 3 млн рядків). Тому вікно СТИСКАЄТЬСЯ в
-    /// параметрах: у зростанні нижня межа — не раніше за курсор, у спаданні верхня — не пізніше за момент курсора
-    /// (+1 мс, бо верхня межа виключна, а курсорний предикат `&lt;=`). Рядки поза стисненим вікном курсор і так відсікав би.
+    /// ⛔ Two lower (or upper) bounds in one WHERE — `ChangedAt &gt;= @from AND ChangedAt &gt;= @afterAt` — the engine does not
+    /// merge into one: the seek goes by the first, the second becomes a residual predicate, and a deep page read the whole log from
+    /// the window start to the cursor (measured: 17 thousand page reads versus 37 on 3 million rows). So the window is NARROWED in the
+    /// parameters: ascending, the lower bound is no earlier than the cursor, descending, the upper bound is no later than the cursor moment
+    /// (+1 ms, because the upper bound is exclusive and the cursor predicate is `&lt;=`). Rows outside the narrowed window the cursor would cut off anyway.
     /// </remarks>
     internal static (DateTime From, DateTime To) Window(AuditSort sort, DateTime from, DateTime to, AuditPosition? after)
     {
@@ -177,7 +177,7 @@ internal static class AuditPaging
             : (position.At > from ? position.At : from, to);
     }
 
-    /// <summary>Складає WHERE з вікна й курсорного предиката.</summary>
+    /// <summary>Composes the WHERE from the window and the cursor predicate.</summary>
     internal static void AppendKeyset(
         StringBuilder where, AuditSort sort, AuditPosition? after, SqlCommand command,
         string at, string id, string userColumn, string userKey)

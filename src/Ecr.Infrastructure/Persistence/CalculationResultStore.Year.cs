@@ -7,34 +7,34 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Persistence;
 
-/// <summary>Читання фактів огляду «Calculation results — усі місяці року» (<see cref="ICalculationYearReader"/>).</summary>
+/// <summary>Reading the facts of the "Calculation results - all months of the year" overview (<see cref="ICalculationYearReader"/>).</summary>
 /// <remarks>
-/// ⛔ Набір запитів не залежить від числа рядків і місяців: ключі чисел (агрегат на
-/// <c>IX_CalculationResult_DocRun (PeriodKey, DocumentId, CalculationRunId, Kind, TableInstanceId)</c> по ≤ 12 партиціях;
-/// ключ CRY01) — один на набір
-/// прогонів, числа — один на набір прогонів, комірки формул, рядки й підписи — по одному, довідники й версії — по
-/// одному. Кожен запит до партиційованих таблиць несе <c>PeriodKey IN (…)</c> на ведучій таблиці; вкладені пошуки
-/// (рядки екземпляра, комірки рядка) — рівністю PeriodKey з ведучим рядком.
+/// ⛔ The set of queries does not depend on the number of rows and months: number keys (an aggregate on
+/// <c>IX_CalculationResult_DocRun (PeriodKey, DocumentId, CalculationRunId, Kind, TableInstanceId)</c> over ≤ 12 partitions;
+/// key CRY01) - one per set of
+/// runs, numbers - one per set of runs, formula cells, rows and captions - one each, registries and versions - one
+/// each. Every query to partitioned tables carries <c>PeriodKey IN (…)</c> on the leading table; nested seeks
+/// (instance rows, row cells) - by PeriodKey equality with the leading row.
 /// <para>
-/// ⚠ Заміри (CalculationYearPerfTests, 20 таблиць × 1 000 рядків × 12 місяців): матеріалізація ~840 тис. фактів (числа,
-/// формули, рядки, підписи) займала 4.4–4.6 с із ~5.8 с відповіді. Тому зведення (<see cref="CalculationYearReadRequest.Aggregate"/>)
-/// просить у SQL лише маску місяців на вихід, без рядків і підписів, а сторінка таблиці
-/// (<see cref="CalculationYearReadRequest.SliceResults"/>) читає лише свої екземпляри.
+/// ⚠ Measurements (CalculationYearPerfTests, 20 tables × 1 000 rows × 12 months): materializing ~840 thousand facts (numbers,
+/// formulas, rows, captions) took 4.4-4.6 s of the ~5.8 s response. So the summary (<see cref="CalculationYearReadRequest.Aggregate"/>)
+/// asks SQL only for the month mask per output, without rows and captions, and the table page
+/// (<see cref="CalculationYearReadRequest.SliceResults"/>) reads only its own instances.
 /// </para>
 /// <para>
-/// ✎ project-window §10.4 (P6): заархівовані періоди (<c>itg.ArchiveRun</c>) читають рядки, підписи й комірки формул з
-/// <c>arc.TableRow</c>/<c>arc.CellValue</c>/<c>arc.TableInstance</c>, а періоди з маркером знімка — прогони й числа знімка
-/// (<c>arc.CalcSnapshotRun</c>, <c>arc.CalculationResult</c>); стан архіву періодів — один запит
-/// (<see cref="ArchivedCalculationSnapshotStore.PeriodStatesAsync"/>). Лише читання <c>arc.*</c>.
+/// ✎ project-window §10.4 (P6): archived periods (<c>itg.ArchiveRun</c>) read rows, captions and formula cells from
+/// <c>arc.TableRow</c>/<c>arc.CellValue</c>/<c>arc.TableInstance</c>, and periods with a snapshot marker - the snapshot runs and numbers
+/// (<c>arc.CalcSnapshotRun</c>, <c>arc.CalculationResult</c>); the archive state of the periods is one query
+/// (<see cref="ArchivedCalculationSnapshotStore.PeriodStatesAsync"/>). Read-only on <c>arc.*</c>.
 /// </para>
 /// </remarks>
 public sealed partial class CalculationResultStore : ICalculationYearReader
 {
     /// <inheritdoc />
     /// <remarks>
-    /// ⛔ D-560 (прибирання витіснених прогонів одразу після перемикання): прогони й числа читаються КІЛЬКОМА запитами;
-    /// між ними перемикання + прибирання могли б лишити огляду неповну множину чисел. Тому актуальні прогони
-    /// перечитуються ПІСЛЯ читання: збіглися — факти узгоджені; ні — повтор (до <see cref="ReadAttempts"/>), як у
+    /// ⛔ D-560 (cleanup of displaced runs right after the switch): runs and numbers are read by SEVERAL queries;
+    /// between them a switch + cleanup could leave the overview an incomplete set of numbers. So the current runs
+    /// are re-read AFTER the read: they matched - the facts are consistent; not - a retry (up to <see cref="ReadAttempts"/>), as in
     /// <see cref="ReadCurrentCoreAsync"/>.
     /// </remarks>
     public async Task<CalculationYearFacts> ReadYearAsync(CalculationYearReadRequest request, CancellationToken ct)
@@ -60,7 +60,7 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
         return facts;
     }
 
-    /// <summary>Чи та сама множина актуальних прогонів (порядок не важить).</summary>
+    /// <summary>Whether it is the same set of current runs (the order does not matter).</summary>
     private static bool SameRunIds(IEnumerable<CurrentRunRow> before, IEnumerable<CurrentRunRow> after)
         => before.Select(r => r.Id).Order().SequenceEqual(after.Select(r => r.Id).Order());
 
@@ -70,22 +70,22 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
         var documentId = request.DocumentId;
         var keys = request.PeriodKeys.Distinct().Order().ToList();
 
-        // ✎ P6: заархівовані періоди й періоди зі знімком — один запит; прогони знімка — лише коли знімок є.
+        // ✎ P6: archived periods and periods with a snapshot - one query; snapshot runs - only when there is a snapshot.
         var (archived, snapshotKeys) = await ArchivedCalculationSnapshotStore.PeriodStatesAsync(db, keys, ct).ConfigureAwait(false);
         var snapshotRuns = snapshotKeys.Count == 0
             ? []
             : await ArchivedCalculationSnapshotStore.SnapshotRunsAsync(db, documentId, snapshotKeys, ct).ConfigureAwait(false);
 
-        // Прогін кожного періоду — тим самим правилом, що й ReadCurrentAsync; рядок числа належить періоду лише тоді,
-        // коли його прогін у наборі саме цього періоду (проєктний прогін іншого періоду тут не рахується).
-        // ✎ P6: період зі знімком — прогони знімка (тим самим правилом), а не живі.
+        // The run of each period - by the same rule as ReadCurrentAsync; a number row belongs to a period only when
+        // its run is in the set of exactly this period (a project run of another period is not counted here).
+        // ✎ P6: a period with a snapshot - the snapshot runs (by the same rule), not the live ones.
         var effective = keys.ToDictionary(k => k, k => (snapshotKeys.Contains(k)
                 ? EffectiveRuns([.. snapshotRuns.Where(r => r.PeriodKey == k)], documentId, k)
                 : EffectiveRuns(current, documentId, k))
             .Select(r => r.Id).ToHashSet());
 
-        // Місяці з однаковим набором прогонів — один запит (набори двох видів: документні прогони, або документні +
-        // проєктні), тож запитів ≤ 2 на практиці і ніколи не на місяць понад число різних наборів.
+        // Months with the same set of runs - one query (sets of two kinds: document runs, or document +
+        // project ones), so in practice ≤ 2 queries and never more than the number of different sets per month.
         var limit = Ceiling * keys.Count;
         var groups = effective
             .Where(kv => kv.Value.Count > 0)
@@ -93,8 +93,8 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
             .Select(g => new RunGroup(g.Select(kv => kv.Key).ToList(), g.First().Value.ToList(), snapshotKeys.Contains(g.First().Key)))
             .ToList();
 
-        // CRY03: числова частина зведення (ключі, агрегат виходів, числа без екземпляра) — з кешу, якщо актуальні прогони
-        // й екземпляри документа ті самі. Сторінка й експорт (значення) читають наживо.
+        // CRY03: the numeric part of the summary (keys, outputs aggregate, numbers without an instance) - from the cache if the current runs
+        // and the document instances are the same. The page and the export (values) read live.
         YearResultsEntry? cached = null;
         string? cacheKey = null;
         if (request.Aggregate && yearCache is not null)
@@ -103,11 +103,11 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
             cached = yearCache.Get(cacheKey);
         }
 
-        // 1. Ключі чисел УСЬОГО документа (агрегат, без значень): прогін місяця, стеля і звуження для вузького читача
-        //    не залежать від того, яку таблицю читає запит.
+        // 1. Number keys of the WHOLE document (aggregate, without values): the month's run, the ceiling and the narrowing for a narrow reader
+        //    do not depend on which table the query reads.
         var keyRows = cached?.Keys ?? await KeyRowsAsync(documentId, groups, ct).ConfigureAwait(false);
 
-        // ⛔ Стеля рахує лише рядки (період, прогін цього періоду) — як і раніше, до читання значень.
+        // ⛔ The ceiling counts only rows (period, run of this period) - as before, before reading values.
         ThrowIfOverCeiling(keyRows.Sum(k => (long)k.Count), limit, documentId, keys[0]);
 
         if (request.Aggregate && cached is null)
@@ -127,7 +127,7 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
             .ToList();
 
         var instanceIds = request.TableInstanceIds.Distinct().ToList();
-        // CRY04: зведення — маски місяців без розгортання (будівник розгортає сам); Results — лише числа без екземпляра.
+        // CRY04: the summary - month masks without expansion (the builder expands itself); Results - only numbers without an instance.
         var resultMonths = request.Aggregate ? AggregateResultMonths(cached!, instanceIds) : [];
         var results = request.Aggregate
             ? [.. cached!.Legacy.OrderBy(r => r.PeriodKey)]
@@ -157,9 +157,9 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
             {
                 foreach (var (part, archive) in Parts(keys, archived))
                 {
-                    // ⚠ «ColumnDefId + 0»: колонка — залишковий фільтр, а не частина пошуку. Інакше перелік колонок (по одній
-                    // на таблицю) множив пошуки на рядок: DMV — 10.6 млн читань і 6.5 с на 240 тис. рядків огляду для експорту.
-                    // ✎ P6: заархівовані періоди — ті самі підписи з arc.TableRow/arc.CellValue.
+                    // ⚠ "ColumnDefId + 0": the column is a residual filter, not part of the seek. Otherwise the column list (one
+                    // per table) multiplied the seeks per row: DMV - 10.6 million reads and 6.5 s for 240 thousand overview rows for the export.
+                    // ✎ P6: archived periods - the same captions from arc.TableRow/arc.CellValue.
                     var t = Tables(archive);
                     var sql = $"""
                         SELECT row.PeriodKey, row.TableInstanceId, row.RowKey, c.ColumnDefId, c.ValueString,
@@ -219,7 +219,7 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
     }
 
     /// <inheritdoc />
-    /// <remarks>✎ P6: заархівовані періоди — рядки з <c>arc.TableRow</c> (стан архіву — один запит).</remarks>
+    /// <remarks>✎ P6: archived periods - rows from <c>arc.TableRow</c> (archive state - one query).</remarks>
     public async Task<IReadOnlyList<YearRow>> ReadRowsAsync(
         IReadOnlyList<int> periodKeys, IReadOnlyCollection<long> tableInstanceIds, CancellationToken ct)
     {
@@ -253,8 +253,8 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
     }
 
     /// <summary>
-    /// ✎ P6: періоди запиту, поділені на гарячі й заархівовані (<c>itg.ArchiveRun</c>); порожня частина не дає запиту.
-    /// Рік переноситься цілком, тож на практиці частина одна.
+    /// ✎ P6: the request periods, split into hot and archived (<c>itg.ArchiveRun</c>); an empty part produces no query.
+    /// A year is moved as a whole, so in practice there is one part.
     /// </summary>
     private static IEnumerable<(List<int> Keys, bool Archive)> Parts(List<int> keys, HashSet<int> archived)
     {
@@ -272,8 +272,8 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
     }
 
     /// <summary>
-    /// ✎ P6: таблиці рядків/комірок/екземплярів для частини запиту. Гаряча — з підказками пошуку (CRY01); архівна —
-    /// columnstore <c>arc.*</c> без індексів пошуку (тож і без підказок та LOOP).
+    /// ✎ P6: row/cell/instance tables for a part of the request. Hot - with seek hints (CRY01); archive -
+    /// columnstore <c>arc.*</c> without seek indexes (so without hints and LOOP too).
     /// </summary>
     private static (string Rows, string LiveRows, string Cells, string Instances, string Join) Tables(bool archive)
         => archive
@@ -282,25 +282,25 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
                $"doc.TableInstance AS ti {InstanceSeek}", "INNER LOOP JOIN");
 
     /// <summary>
-    /// Набір актуальних прогонів для групи місяців; <paramref name="Snapshot"/> — прогони й числа знімка
-    /// (<c>arc.CalculationResult</c>), інакше — живі <c>calc.CalculationResult</c>.
+    /// The set of current runs for a group of months; <paramref name="Snapshot"/> - snapshot runs and numbers
+    /// (<c>arc.CalculationResult</c>), otherwise - the live <c>calc.CalculationResult</c>.
     /// </summary>
     private sealed record RunGroup(List<int> Keys, List<long> Runs, bool Snapshot);
 
-    /// <summary>✎ P6: таблиця чисел групи — живе (з пошуком CRY01) або знімок (columnstore, без підказок).</summary>
+    /// <summary>✎ P6: the numbers table of a group - live (with the CRY01 seek) or a snapshot (columnstore, without hints).</summary>
     private static string ResultsOf(RunGroup group, bool seek = false)
         => group.Snapshot ? "arc.CalculationResult AS r" : seek ? $"calc.CalculationResult AS r {ResultSeek}" : "calc.CalculationResult AS r";
 
-    /// <summary>Стеля екземплярів на період — та сама, що в <c>RowStore.GetTableInstancesAsync</c>.</summary>
+    /// <summary>Ceiling of instances per period - the same as in <c>RowStore.GetTableInstancesAsync</c>.</summary>
     private const int MaxTableInstancesPerPeriod = 1000;
 
     /// <inheritdoc />
     /// <remarks>
-    /// ⚠ Доти будівник огляду кликав <c>IRowStore.GetTableInstancesAsync</c> на кожен із 12 місяців: 12 гарячих пошуків
-    /// і ще по одному <c>arc.TableInstance</c> на кожен місяць без екземплярів (майбутні місяці року) — до 23 звернень
-    /// на кожне зведення й сторінку. Тут — одне: гарячі екземпляри всіх періодів пошуком <c>UQ_TableInstance</c> і
-    /// архівні лише тих періодів, де гарячих немає (<c>NOT EXISTS</c>) — те саме правило F-13, що й у
-    /// <c>RowStore</c>, застосоване до кожного періоду окремо. Порядок і стеля на період — як у поштучному читанні.
+    /// ⚠ Before that the overview builder called <c>IRowStore.GetTableInstancesAsync</c> for each of the 12 months: 12 hot seeks
+    /// and one more <c>arc.TableInstance</c> for each month without instances (future months of the year) - up to 23 round trips
+    /// per summary and page. Here - one: hot instances of all periods by a <c>UQ_TableInstance</c> seek and
+    /// archive ones only for periods where there are no hot ones (<c>NOT EXISTS</c>) - the same F-13 rule as in
+    /// <c>RowStore</c>, applied to each period separately. Order and ceiling per period - as in per-item reading.
     /// </remarks>
     public async Task<IReadOnlyList<TableInstanceRef>> ReadTableInstancesAsync(
         long documentId, IReadOnlyList<int> periodKeys, CancellationToken ct)
@@ -313,8 +313,8 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
 
         var keys = List(periodKeys.Distinct().Order());
 
-        // ✎ B74 P2: версія — шкали ШАБЛОНУ документа напряму (без вкладеної UDF doc.fn_VersionOf, R1: +10.6 мс без
-        // inlining); NULL TemplateId (рядок старої збірки до ремонту) — той самий виклик, що й досі (основний шаблон).
+        // ✎ B74 P2: the version - directly from the scales of the document's TEMPLATE (without the nested UDF doc.fn_VersionOf, R1: +10.6 ms without
+        // inlining); a NULL TemplateId (a row of an old build before the repair) - the same call as before (the main template).
         var sql = $"""
             SELECT x.TableInstanceId, x.DocumentId, x.TableDefId,
                    CASE WHEN d.TemplateId IS NULL THEN doc.fn_VersionOf(d.ProjectId, x.PeriodKey)
@@ -350,47 +350,47 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
     }
 
     /// <summary>
-    /// Предикат рядків екземплярів: <c>PeriodKey IN (…)</c> (партиції) і <c>TableInstanceId IN (…)</c> — разом із
-    /// <see cref="RowSeek"/> це пошук по <c>UQ_TableRow_Key</c> (PeriodKey, TableInstanceId), а не перегляд рядків
-    /// УСІХ документів партиції.
+    /// Predicate of instance rows: <c>PeriodKey IN (…)</c> (partitions) and <c>TableInstanceId IN (…)</c> - together with
+    /// <see cref="RowSeek"/> this is a seek on <c>UQ_TableRow_Key</c> (PeriodKey, TableInstanceId), not a scan of the rows of
+    /// ALL documents of the partition.
     /// </summary>
     /// <remarks>
-    /// ⚠ Заміри (CalculationYearPerfTests, DMV): без підказки оптимізатор обирав перегляд кластерного індексу (рядкам
-    /// бракує <c>Ordinal</c>/значень у некластерному індексі), а з голим <c>FORCESEEK</c> — пошук лише за PeriodKey; в
-    /// обох випадках сторінка ОДНІЄЇ таблиці читала всі 240 тис. рядків документа (3 216 сторінок), на живій базі — ще й
-    /// рядки інших 95 документів. Перелік — цілі числа сервера (періоди, екземпляри з бази), тож він іде текстом.
+    /// ⚠ Measurements (CalculationYearPerfTests, DMV): without a hint the optimizer chose a clustered index scan (the rows
+    /// lack <c>Ordinal</c>/values in the nonclustered index), and with a bare <c>FORCESEEK</c> - a seek by PeriodKey only; in
+    /// both cases the page of ONE table read all 240 thousand rows of the document (3 216 pages), and on a live database also the
+    /// rows of another 95 documents. The list is server-side integers (periods, instances from the database), so it goes as text.
     /// </remarks>
-    /// <summary>Пошук рядків за (PeriodKey, TableInstanceId) — <c>UQ_TableRow_Key</c> (ім'я з міграції InitialCreate).</summary>
+    /// <summary>Row seek by (PeriodKey, TableInstanceId) - <c>UQ_TableRow_Key</c> (the name from the InitialCreate migration).</summary>
     /// <remarks>
-    /// ⚠ Саме <c>FORCESEEK, INDEX(…)</c>, а не <c>FORCESEEK (індекс (колонки))</c>: друга форма на партиційованому
-    /// індексі з переліком у предикаті дає Msg 8622 «could not produce a query plan» (перевірено на тестовій базі).
+    /// ⚠ Exactly <c>FORCESEEK, INDEX(…)</c>, not <c>FORCESEEK (index (columns))</c>: the second form on a partitioned
+    /// index with a list in the predicate gives Msg 8622 "could not produce a query plan" (verified on the test database).
     /// </remarks>
     private const string RowSeek = "WITH (FORCESEEK, INDEX(UQ_TableRow_Key))";
 
     /// <summary>
-    /// Пошук комірок рядка за (PeriodKey, TableRowId) — <c>PK_CellValue</c>. ⚠ Без <c>c.PeriodKey IN (…)</c>: період
-    /// комірки задає рівність із рядком (зовнішній запит несе <c>IN</c>), а список у предикаті перетворював пошук на 12
-    /// пошуків на рядок (DMV: 10 млн читань на 240 тис. рядків).
+    /// Seek of the row cells by (PeriodKey, TableRowId) - <c>PK_CellValue</c>. ⚠ Without <c>c.PeriodKey IN (…)</c>: the cell's period
+    /// is set by equality with the row (the outer query carries <c>IN</c>), and a list in the predicate turned the seek into 12
+    /// seeks per row (DMV: 10 million reads for 240 thousand rows).
     /// </summary>
     private const string CellSeek = "WITH (FORCESEEK, INDEX(PK_CellValue))";
 
-    /// <summary>Пошук екземплярів документа за (PeriodKey, DocumentId) — <c>UQ_TableInstance</c>.</summary>
+    /// <summary>Seek of the document instances by (PeriodKey, DocumentId) - <c>UQ_TableInstance</c>.</summary>
     private const string InstanceSeek = "WITH (FORCESEEK, INDEX(UQ_TableInstance))";
 
     /// <summary>
-    /// Пошук ЖИВИХ рядків за (PeriodKey, TableInstanceId) — <c>IX_TableRow_Live</c> (B-18): <c>RowKey</c> в INCLUDE,
-    /// <c>Id</c> — ключ кластера, фільтр <c>IsDeleted = 0</c>. Запит мусить нести <c>row.IsDeleted = 0</c> літералом.
+    /// Seek of LIVE rows by (PeriodKey, TableInstanceId) - <c>IX_TableRow_Live</c> (B-18): <c>RowKey</c> in INCLUDE,
+    /// <c>Id</c> is the cluster key, filter <c>IsDeleted = 0</c>. The query must carry <c>row.IsDeleted = 0</c> as a literal.
     /// </summary>
     /// <remarks>
-    /// ⚠ CRY01, заміри: <see cref="RowSeek"/> (<c>UQ_TableRow_Key</c>) не має <c>IsDeleted</c>, і кожен рядок платив key
-    /// lookup — 498 тис. читань <c>doc.TableRow</c> у зведенні на 240 тис. рядків проти 2.7 тис. тут. Для читання з
-    /// <c>RowDefId</c>/<c>Ordinal</c> (<c>ReadRowsAsync</c> рядків екземплярів) лишається <see cref="RowSeek"/>: їх немає в жодному.
+    /// ⚠ CRY01, measurements: <see cref="RowSeek"/> (<c>UQ_TableRow_Key</c>) has no <c>IsDeleted</c>, and every row paid a key
+    /// lookup - 498 thousand reads of <c>doc.TableRow</c> in a summary of 240 thousand rows versus 2.7 thousand here. For reading with
+    /// <c>RowDefId</c>/<c>Ordinal</c> (<c>ReadRowsAsync</c> of instance rows) <see cref="RowSeek"/> remains: neither is in the live index.
     /// </remarks>
     private const string LiveRowSeek = "WITH (FORCESEEK, INDEX(IX_TableRow_Live))";
 
     /// <summary>
-    /// Пошук чисел за (PeriodKey, DocumentId, CalculationRunId, Kind, TableInstanceId) — <c>IX_CalculationResult_DocRun</c>
-    /// (ключ CRY01, <c>07-partition-tables.sql</c>).
+    /// Seek of numbers by (PeriodKey, DocumentId, CalculationRunId, Kind, TableInstanceId) - <c>IX_CalculationResult_DocRun</c>
+    /// (key CRY01, <c>07-partition-tables.sql</c>).
     /// </summary>
     private const string ResultSeek = "WITH (FORCESEEK, INDEX(IX_CalculationResult_DocRun))";
 
@@ -398,20 +398,20 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
         => $"row.PeriodKey IN ({List(keys)}) AND row.TableInstanceId IN ({List(instanceIds)}) AND row.IsDeleted = 0";
 
     /// <summary>
-    /// Виходи документа в прогонах групи: періоди й прогони — літералами (цілі числа сервера), документ — параметром
-    /// <c>@documentId</c>. Пошук <c>IX_CalculationResult_DocRun</c> на кожну пару (період, прогін).
+    /// Outputs of the document in the runs of the group: periods and runs as literals (server-side integers), the document as the parameter
+    /// <c>@documentId</c>. A <c>IX_CalculationResult_DocRun</c> seek for each (period, run) pair.
     /// </summary>
     private static string OutputsOf(List<int> keys, List<long> runs)
         => $"r.PeriodKey IN ({List(keys)}) AND r.DocumentId = @documentId AND r.CalculationRunId IN ({List(runs)}) "
            + $"AND r.Kind = {((int)CalculationResultKind.Output).ToString(CultureInfo.InvariantCulture)}";
 
-    /// <summary>Пари (період, прогін) групи як <c>VALUES</c> — ведуча множина пошуку чисел сторінки.</summary>
+    /// <summary>The (period, run) pairs of the group as <c>VALUES</c> - the leading set of the page's number seek.</summary>
     private static string RunPairs(List<int> keys, List<long> runs)
         => "(VALUES " + string.Join(", ", keys.SelectMany(k => runs.Select(r =>
                $"({k.ToString(CultureInfo.InvariantCulture)}, {r.ToString(CultureInfo.InvariantCulture)})")))
            + ") AS k (PeriodKey, RunId)";
 
-    /// <summary>Прогін місяця, що справді дав числа документа: документний перед проєктним, новіший перед старішим.</summary>
+    /// <summary>The month's run that really gave the document numbers: a document one before a project one, newer before older.</summary>
     private static List<YearRun> RunsOf(List<YearKeyRow> keyRows, List<CurrentRunRow> current)
         => [.. keyRows
             .GroupBy(r => r.PeriodKey)
@@ -427,15 +427,15 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
             })];
 
     /// <summary>
-    /// Числа методологій зі значеннями (огляд для експорту або сторінка таблиці); <c>slice</c> — екземпляри таблиці
-    /// сторінки (плюс числа без екземпляра), <c>null</c> — увесь документ.
+    /// Methodology numbers with values (the overview for export or a table page); <c>slice</c> - the instances of the page's table
+    /// (plus numbers without an instance), <c>null</c> - the whole document.
     /// </summary>
     private async Task<List<YearResult>> ResultValuesAsync(
         long documentId, List<RunGroup> groups, List<long>? slice, CancellationToken ct)
     {
-        // ⚠ CRY01: сирим SQL, а не LINQ — параметризовані переліки EF давали пошук лише за PeriodKey (див. ключі вище).
-        // Сторінка: пари (період, прогін) ведуть LOOP-пошук по ключу DocRun до Kind і TableInstanceId — читаються лише
-        // числа екземплярів сторінки (синтетика: 3 671 → 768 читань), а не всі числа документа за рік.
+        // ⚠ CRY01: raw SQL, not LINQ - EF's parameterized lists gave a seek by PeriodKey only (see the keys above).
+        // Page: the (period, run) pairs drive a LOOP seek by the DocRun key down to Kind and TableInstanceId - only the
+        // numbers of the page's instances are read (synthetic: 3 671 → 768 reads), not all numbers of the document for the year.
         const string Projection = """
             r.PeriodKey, r.MethodologyVersionId, r.TableInstanceId, r.SourceRowKey, r.OutputCode,
                    CAST(r.SubstanceEntryId AS bigint) AS SubstanceEntryId, r.UnitId, r.Value
@@ -467,13 +467,13 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
                 .ConfigureAwait(false));
         }
 
-        // Місяць цілком належить одній групі, тож стійке впорядкування за місяцем зберігає порядок Id усередині.
+        // A month wholly belongs to one group, so a stable ordering by month preserves the Id order inside.
         return [.. kept.OrderBy(r => r.PeriodKey)];
     }
 
     /// <summary>
-    /// Ключі чисел документа (агрегат, без значень). ⚠ Сирим SQL з переліками-літералами, а не LINQ: параметризовані
-    /// <c>IN (@p…)</c> EF давали пошук лише за PeriodKey по ВСІХ партиціях, а DocumentId — залишковим фільтром (CRY01).
+    /// Number keys of the document (aggregate, without values). ⚠ Raw SQL with literal lists, not LINQ: EF's parameterized
+    /// <c>IN (@p…)</c> gave a seek by PeriodKey only over ALL partitions, with DocumentId as a residual filter (CRY01).
     /// </summary>
     private async Task<List<YearKeyRow>> KeyRowsAsync(
         long documentId, List<RunGroup> groups, CancellationToken ct)
@@ -497,15 +497,15 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
     }
 
     /// <summary>
-    /// Ключ запису <see cref="CalculationYearResultsCache"/> (CRY03): документ, періоди, актуальні прогони КОЖНОГО періоду
-    /// і відбиток екземплярів документа за ці періоди (PeriodKey, Id, TableDefId, SheetCopyId).
+    /// Cache entry key of <see cref="CalculationYearResultsCache"/> (CRY03): the document, the periods, the current runs of EACH period
+    /// and the fingerprint of the document instances for those periods (PeriodKey, Id, TableDefId, SheetCopyId).
     /// </summary>
     /// <remarks>
-    /// ⛔ Від чого залежить числова частина зведення: рядки <c>calc.CalculationResult</c> актуальних прогонів (незмінні
-    /// після того, як прогін став актуальним — нові числа дає новий прогін з новим Id) і з'єднання з
-    /// <c>doc.TableInstance</c> (група = таблиця + копія аркуша; перелік відомих екземплярів). Перенесення версії міняє
-    /// TableDefId екземпляра, склад аркушів — екземпляри; обидва — у відбитку. Відбиток — один пошук
-    /// <c>UQ_TableInstance</c> (сотні рядків), SHA-256 замість тексту ключа на кілобайти.
+    /// ⛔ What the numeric part of the summary depends on: the <c>calc.CalculationResult</c> rows of the current runs (unchanged
+    /// after the run became current - new numbers come from a new run with a new Id) and the join with
+    /// <c>doc.TableInstance</c> (group = table + sheet copy; the list of known instances). A version transfer changes the instance's
+    /// TableDefId, the composition of sheets - the instances; both are in the fingerprint. The fingerprint is one
+    /// <c>UQ_TableInstance</c> seek (hundreds of rows), SHA-256 instead of kilobytes of key text.
     /// </remarks>
     private async Task<string> YearResultsKeyAsync(
         long documentId, List<int> keys, Dictionary<int, HashSet<long>> effective, CancellationToken ct)
@@ -537,9 +537,9 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
     }
 
     /// <summary>
-    /// Зведення: числа методологій, згруповані в SQL до виходу таблиці (визначення + копія аркуша) з маскою місяців, і
-    /// числа без екземпляра (до D-401) — сирими: їхній господар залежить від місяця. Без звуження й без переліку
-    /// екземплярів читача — це те, що кешується (CRY03).
+    /// Summary: methodology numbers grouped in SQL to the table output (definition + sheet copy) with a month mask, and
+    /// numbers without an instance (before D-401) - raw: their owner depends on the month. Without narrowing and without the reader's
+    /// instance list - this is what is cached (CRY03).
     /// </summary>
     private async Task<(List<AggregateResultRow> Lines, List<YearResult> Legacy)> LoadAggregateResultsAsync(
         long documentId, List<RunGroup> groups, CancellationToken ct)
@@ -549,8 +549,8 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
         foreach (var group in groups)
         {
             var (groupKeys, groupRuns) = (group.Keys, group.Runs);
-            // ⚠ Лише цілі числа сервера (періоди, прогони) — у тексті запиту, щоб партиції відсікалися статично;
-            // документ — параметром.
+            // ⚠ Only server-side integers (periods, runs) - in the query text, so that partitions are eliminated statically;
+            // the document - as a parameter.
             var sql = $"""
                 SELECT MIN(r.TableInstanceId) AS TableInstanceId, r.MethodologyVersionId, r.SourceRowKey, r.OutputCode,
                        CAST(r.SubstanceEntryId AS bigint) AS SubstanceEntryId, r.UnitId,
@@ -572,7 +572,7 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
                 .ToListAsync(ct)
                 .ConfigureAwait(false));
 
-            // Числа без екземпляра: пошук по ключу DocRun до TableInstanceId IS NULL (CRY01) — літералами, як ключі вище.
+            // Numbers without an instance: a seek by the DocRun key down to TableInstanceId IS NULL (CRY01) - literals, like the keys above.
             var legacySql = $"""
                 SELECT r.PeriodKey, r.MethodologyVersionId, r.TableInstanceId, r.SourceRowKey, r.OutputCode,
                        CAST(r.SubstanceEntryId AS bigint) AS SubstanceEntryId, r.UnitId, CAST(0 AS decimal(34,16)) AS Value
@@ -590,9 +590,9 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
     }
 
     /// <summary>
-    /// Агрегат зведення — виходи з маскою місяців, злиті за (екземпляр-представник, версія, рядок, вихід, речовина,
-    /// одиниця) у порядку першої появи; екземпляр поза переліком запиту (видалений) — <c>-1</c>, як і в сирому читанні:
-    /// таблиця не встановлюється. Живе, не кешується: залежить від переліку екземплярів запиту.
+    /// The summary aggregate - outputs with a month mask, merged by (representative instance, version, row, output, substance,
+    /// unit) in order of first appearance; an instance outside the query list (deleted) is <c>-1</c>, as in the raw read:
+    /// the table is not set. Live, not cached: depends on the query's instance list.
     /// </summary>
     private static List<YearResultMonths> AggregateResultMonths(YearResultsEntry entry, List<long> instanceIds)
     {
@@ -609,7 +609,7 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
             kv.Key.Substance, kv.Key.Unit))];
     }
 
-    /// <summary>Розраховані комірки формул шаблону зі значеннями (екземпляри сторінки або увесь документ).</summary>
+    /// <summary>Calculated formula cells of the template with values (page instances or the whole document).</summary>
     private async Task<List<YearFormulaCell>> FormulaCellValuesAsync(
         long documentId, List<int> keys, HashSet<int> archived, List<long> instanceIds, int limit, CancellationToken ct)
     {
@@ -617,10 +617,10 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
         foreach (var (part, archive) in Parts(keys, archived))
         {
             var t = Tables(archive);
-        // ⚠ Рядки — пошуком по екземплярах, комірки — пошуком по (PeriodKey, TableRowId) кожного рядка: ціна залежить від
-        // розміру таблиці (документа), а не від усієї партиції. IsCalculated у предикаті, але не в ключі індексу —
-        // рядок читає всі свої комірки (див. 02-contracts.md, «Calculation results за рік», про відфільтрований індекс).
-        // Рядки — IX_TableRow_Live (CRY01): без key lookup за IsDeleted на кожен рядок.
+        // ⚠ Rows - by a seek over instances, cells - by a seek on (PeriodKey, TableRowId) of each row: the cost depends on
+        // the size of the table (document), not of the whole partition. IsCalculated is in the predicate but not in the index key -
+        // a row reads all its cells (see 02-contracts.md, "Calculation results for the year", on the filtered index).
+        // Rows - IX_TableRow_Live (CRY01): without a key lookup for IsDeleted on each row.
             var sql = $"""
                 SELECT TOP ({limit + 1}) row.PeriodKey, row.TableInstanceId, row.RowKey, c.ColumnDefId, c.ValueNumeric
                   FROM {t.LiveRows}
@@ -636,7 +636,7 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
         return cells.ConvertAll(c => new YearFormulaCell(c.PeriodKey, c.TableInstanceId, c.RowKey, c.ColumnDefId, c.ValueNumeric));
     }
 
-    /// <summary>Зведення: комірки формул, згруповані в SQL до (таблиця, рядок, колонка) з маскою місяців.</summary>
+    /// <summary>Summary: formula cells grouped in SQL to (table, row, column) with a month mask.</summary>
     private async Task<List<YearFormulaCellMonths>> AggregateFormulaCellsAsync(
         long documentId, List<int> keys, HashSet<int> archived, List<long> instanceIds, int limit, CancellationToken ct)
     {
@@ -644,10 +644,10 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
         foreach (var (part, archive) in Parts(keys, archived))
         {
             var t = Tables(archive);
-        // ⚠ CRY01, заміри (синтетика 20 × 1 000 × 12): рядки — IX_TableRow_Live, а не UQ_TableRow_Key, бо в тому немає
-        // IsDeleted і кожен із 240 тис. рядків платив key lookup — читання doc.TableRow 498 тис. → 2.7 тис. Комірки й
-        // далі — пошук у PK_CellValue на рядок (513 тис. читань): відфільтрований індекс за IsCalculated — окреме рішення
-        // (ціна запису розрахованих комірок +21–25 %, заміри CRY01).
+        // ⚠ CRY01, measurements (synthetic 20 × 1 000 × 12): rows - IX_TableRow_Live, not UQ_TableRow_Key, because the latter has no
+        // IsDeleted and each of the 240 thousand rows paid a key lookup - doc.TableRow reads 498 thousand → 2.7 thousand. Cells are
+        // still a seek in PK_CellValue per row (513 thousand reads): a filtered index by IsCalculated is a separate decision
+        // (write cost of calculated cells +21-25 %, CRY01 measurements).
             var sql = $"""
                 SELECT MIN(ti.Id) AS TableInstanceId, row.RowKey, c.ColumnDefId,
                        {MonthMask("c.PeriodKey")} AS Months,
@@ -663,9 +663,9 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
                    AND c.IsCalculated = 1 AND c.IsEmpty = 0 AND c.ValueNumeric IS NOT NULL
                  GROUP BY ti.TableDefId, ti.SheetCopyId, row.RowKey, c.ColumnDefId
                 """;
-            // ⚠ Без переліку екземплярів у тексті запиту: OPENJSON у напівз'єднанні оптимізатор ставив ПІСЛЯ з'єднання з
-            // комірками (розбір JSON на кожну комірку — 1.8–2.0 с проти ~0.5 с). Екземпляри документа за рік — це й так
-            // усі його екземпляри цих періодів; групи поза переліком будівника (стеля екземплярів) відкидаються тут.
+            // ⚠ Without the instance list in the query text: the optimizer placed OPENJSON in a semi-join AFTER the join with
+            // cells (JSON parsing per cell - 1.8-2.0 s versus ~0.5 s). The document's instances for the year are anyway
+            // all its instances of these periods; groups outside the builder's list (instance ceiling) are dropped here.
             rows.AddRange(await db.Database
                 .SqlQueryRaw<AggregateFormulaRow>(sql, new SqlParameter("@documentId", documentId))
                 .ToListAsync(ct)
@@ -680,8 +680,8 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
     }
 
     /// <summary>
-    /// Маска місяців групи: біт місяця — <c>MAX(CASE …)</c> на кожен із 12 місяців. Не <c>SUM(DISTINCT POWER(…))</c>:
-    /// DISTINCT-агрегат змушував SQL сортувати кожну групу (заміри: ~1 с CPU на 240 тис. чисел).
+    /// Month mask of the group: the month bit is <c>MAX(CASE …)</c> for each of the 12 months. Not <c>SUM(DISTINCT POWER(…))</c>:
+    /// a DISTINCT aggregate forced SQL to sort every group (measurements: ~1 s CPU for 240 thousand numbers).
     /// </summary>
     private static string MonthMask(string periodKey)
         => "(" + string.Join(" + ", Enumerable.Range(1, 12).Select(m =>
@@ -691,39 +691,39 @@ public sealed partial class CalculationResultStore : ICalculationYearReader
 
     private static string List(IEnumerable<long> values) => string.Join(',', values.Select(v => v.ToString(CultureInfo.InvariantCulture)));
 
-    /// <summary>Запис <see cref="CalculationYearResultsCache"/>: сирі (до звуження) числові факти зведення документа.</summary>
+    /// <summary>Entry of <see cref="CalculationYearResultsCache"/>: raw (before narrowing) numeric facts of the document summary.</summary>
     internal sealed record YearResultsEntry(List<YearKeyRow> Keys, List<AggregateResultRow> Lines, List<YearResult> Legacy)
     {
-        /// <summary>Розмір запису для стелі кешу — число рядків фактів.</summary>
+        /// <summary>Entry size for the cache ceiling - the number of fact rows.</summary>
         public long Size => (long)Keys.Count + Lines.Count + Legacy.Count;
     }
 
-    /// <summary>Екземпляр документа для відбитка ключа кешу.</summary>
+    /// <summary>Document instance for the cache key fingerprint.</summary>
     private sealed record InstanceFingerprintRow(int PeriodKey, long Id, int TableDefId, long? SheetCopyId);
 
-    /// <summary>Ключ чисел (агрегат).</summary>
+    /// <summary>Number key (aggregate).</summary>
     internal sealed record YearKeyRow(
         int PeriodKey, long CalculationRunId, long? TableInstanceId, int MethodologyVersionId, string OutputCode, int Count);
 
-    /// <summary>Вихід методології з маскою місяців (агрегат зведення).</summary>
+    /// <summary>Methodology output with a month mask (summary aggregate).</summary>
     internal sealed record AggregateResultRow(
         long TableInstanceId, int MethodologyVersionId, string? SourceRowKey, string OutputCode, long? SubstanceEntryId,
         int UnitId, int Months);
 
-    /// <summary>Значення колонки-підпису (проєкція запиту).</summary>
+    /// <summary>Value of a caption column (query projection).</summary>
     private sealed record LabelCellRow(
         int PeriodKey, long TableInstanceId, string RowKey, int ColumnDefId, string? ValueString, long? EntryId, decimal? ValueNumeric);
 
-    /// <summary>Розрахована комірка формули (проєкція запиту).</summary>
+    /// <summary>Calculated formula cell (query projection).</summary>
     private sealed record FormulaCellRow(int PeriodKey, long TableInstanceId, string RowKey, int ColumnDefId, decimal ValueNumeric);
 
-    /// <summary>Комірка формули з маскою місяців (агрегат зведення).</summary>
+    /// <summary>Formula cell with a month mask (summary aggregate).</summary>
     private sealed record AggregateFormulaRow(long TableInstanceId, string RowKey, int ColumnDefId, int Months, long Cells);
 
     private static DateTime? Utc(DateTime? value)
         => value is { } v ? DateTime.SpecifyKind(v, DateTimeKind.Utc) : null;
 
-    /// <summary>Понад стелю — відмова тим самим кодом, що й читання одного періоду (D2-05), а не обрізання.</summary>
+    /// <summary>Above the ceiling - a refusal with the same code as reading a single period (D2-05), not a truncation.</summary>
     private static void ThrowIfOverCeiling(long count, int limit, long documentId, int periodKey)
     {
         if (count <= limit)

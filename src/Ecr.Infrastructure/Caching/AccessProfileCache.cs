@@ -7,9 +7,9 @@ using Microsoft.Extensions.Primitives;
 namespace Ecr.Infrastructure.Caching;
 
 /// <summary>
-/// Кеш профілів доступу. Профіль будується **раз на сесію**: резолвити права
-/// на кожну комірку — гарантована смерть продуктивності, бо бюджет відкриття
-/// таблиці дає на права 50 мс на весь запит (ФВ-6.10).
+/// Access profile cache. The profile is built **once per session**: resolving permissions
+/// per cell is guaranteed to kill performance, because the table-open budget
+/// gives permissions 50 ms for the whole request (FR-6.10).
 /// </summary>
 public sealed class AccessProfileCache(IMemoryCache memory, CacheLifetimes? lifetimes = null) : IAccessProfileInvalidator, IDisposable
 {
@@ -23,61 +23,61 @@ public sealed class AccessProfileCache(IMemoryCache memory, CacheLifetimes? life
         }
     }
 
-    /// <summary>Токени записів по користувачу: скасування прибирає ВСІ його записи за будь-якого відбитку груп.</summary>
+    /// <summary>Per-user write tokens: cancellation removes ALL of the user's entries regardless of the group fingerprint.</summary>
     private readonly ConcurrentDictionary<int, CancellationTokenSource> _userTokens = new();
 
-    /// <summary>Токен «усе»: скасування скидає весь кеш профілів.</summary>
+    /// <summary>"All" token: cancellation resets the entire profile cache.</summary>
     private CancellationTokenSource _all = new();
 
-    /// <summary>Лічильник скидань: профіль, побудований ПІД ЧАС скидання, не кладеться в кеш застарілим.</summary>
+    /// <summary>Reset counter: a profile built DURING a reset is not put into the cache stale.</summary>
     private long _epoch;
 
     /// <summary>
-    /// Один політ на ключ (`RD-05`).
+    /// One flight per key (`RD-05`).
     /// </summary>
     /// <remarks>
-    /// ⚠ Поле, а не параметр: сам кеш — <c>Singleton</c> (див.
-    /// <c>DependencyInjection</c>), тож словник і так спільний на процес.
+    /// ⚠ A field, not a parameter: the cache itself is a <c>Singleton</c> (see
+    /// <c>DependencyInjection</c>), so the dictionary is shared per process anyway.
     ///
-    /// ⛔ Чому ділити ПОБУДОВУ профілю безпечно. Ключ складається з
-    /// (користувач, штамп, відбиток груп), а фабрика в єдиного викликача —
-    /// <c>AccessDecisionService.BuildProfileAsync</c> — будує профіль рівно з
-    /// цих самих трьох величин. Отже два одночасні промахи на один ключ
-    /// будують ТОТОЖНІ профілі, і віддати їм спільний результат — не те саме,
-    /// що сплутати профілі (`Q-187`). Профіль симуляції сюди не приходить
-    /// узагалі: <c>SimulationService</c> будує його поза кешем і з іншим
-    /// <c>CacheKey</c>; перевірка нижче лишається другим рубежем.
+    /// ⛔ Why sharing the profile BUILD is safe. The key consists of
+    /// (user, stamp, group fingerprint), and the factory of the only caller —
+    /// <c>AccessDecisionService.BuildProfileAsync</c> — builds the profile from exactly
+    /// these same three values. So two simultaneous misses on one key
+    /// build IDENTICAL profiles, and giving them a shared result is not the same
+    /// as mixing up profiles (`Q-187`). A simulation profile never comes here
+    /// at all: <c>SimulationService</c> builds it outside the cache and with a different
+    /// <c>CacheKey</c>; the check below remains a second line of defence.
     /// </remarks>
     private readonly SingleFlight<Built> _flight = new();
 
     /// <summary>
-    /// Стеля життя запису.
+    /// Entry lifetime ceiling.
     /// </summary>
     /// <remarks>
-    /// Інвалідація тут не потрібна — її робить <c>SecurityStamp</c> у ключі, —
-    /// але без стелі запис вимкненого користувача жив би в пам'яті до
-    /// перезапуску процесу. Це не про доступ (штамп змінюється), а про пам'ять.
+    /// Invalidation is not needed here — <c>SecurityStamp</c> in the key does it —
+    /// but without a ceiling a disabled user's entry would live in memory until
+    /// the process restarts. This is not about access (the stamp changes), but about memory.
     ///
-    /// ⚠ 60 хв — це ДЕФОЛТ (<see cref="CacheLifetimes.DefaultAccessProfileMinutes"/>),
-    /// а не константа: значення береться з <c>Cache:AccessProfileSlidingMinutes</c>
-    /// (`S-13`; <c>appsettings.json</c> теж 60). Колишні «30 хв» у коментарях застаріли.
+    /// ⚠ 60 min is a DEFAULT (<see cref="CacheLifetimes.DefaultAccessProfileMinutes"/>),
+    /// not a constant: the value is taken from <c>Cache:AccessProfileSlidingMinutes</c>
+    /// (`S-13`; <c>appsettings.json</c> is 60 too). The former "30 min" in comments is outdated.
     /// </remarks>
     private TimeSpan Lifetime => (lifetimes ?? CacheLifetimes.Default).AccessProfile;
 
-    /// <summary>Повертає профіль із кешу або будує його.</summary>
-    /// <param name="userId">Користувач.</param>
-    /// <param name="securityStamp">Штамп безпеки — частина ключа.</param>
+    /// <summary>Returns the profile from the cache or builds it.</summary>
+    /// <param name="userId">User.</param>
+    /// <param name="securityStamp">Security stamp — part of the key.</param>
     /// <param name="groupsFingerprint">
-    /// Відбиток груп, з якими буде побудований профіль при промаху
-    /// (<see cref="Key"/>) — ОБОВ'ЯЗКОВИЙ параметр, а не з дефолтом
-    /// (`Q-187`): саме забутий тут третій аргумент дав змогу профілю
-    /// власної сесії (з групами) і профілю перегляду адміністратором /
-    /// симуляції (без груп) того самого користувача лягати в ОДИН запис
-    /// `IMemoryCache`, хоча значення `AccessProfile.CacheKey` вже рахувало
-    /// цей відбиток — просто не як реальний ключ пошуку.
+    /// Fingerprint of the groups the profile will be built with on a miss
+    /// (<see cref="Key"/>) — a REQUIRED parameter, not one with a default
+    /// (`Q-187`): it was a forgotten third argument here that allowed the profile of
+    /// the user's own session (with groups) and the admin-view / simulation profile
+    /// (without groups) of the same user to land in ONE `IMemoryCache` entry, even though
+    /// `AccessProfile.CacheKey` already computed this fingerprint
+    /// — just not as the real lookup key.
     /// </param>
-    /// <param name="factory">Побудова профілю при промаху.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="factory">Profile construction on a miss.</param>
+    /// <param name="ct">Cancellation token.</param>
     public async Task<AccessProfile> GetOrCreateAsync(
         int userId, string securityStamp, string groupsFingerprint,
         Func<CancellationToken, Task<AccessProfile>> factory, CancellationToken ct)
@@ -86,12 +86,12 @@ public sealed class AccessProfileCache(IMemoryCache memory, CacheLifetimes? life
         ArgumentNullException.ThrowIfNull(groupsFingerprint);
         ArgumentNullException.ThrowIfNull(factory);
 
-        // Зміна ролей або пароля змінює SecurityStamp, тому старий запис просто
-        // перестає використовуватися — явна інвалідація не потрібна.
+        // A change of roles or password changes SecurityStamp, so the old entry simply
+        // stops being used — explicit invalidation is not needed.
         var key = Key(userId, securityStamp, groupsFingerprint);
 
-        // ⛔ fail-closed: скидання не вдалося — кеш міг лишити застарілі профілі, тож
-        // їх не читаємо й нових не кладемо, поки InvalidateAll не пройде успішно.
+        // ⛔ fail-closed: if the reset failed, the cache may have kept stale profiles, so
+        // we neither read them nor store new ones until InvalidateAll succeeds.
         if (IsDirty)
         {
             Observability.InfrastructureMetrics.RecordCache(Observability.InfrastructureMetrics.AccessProfileCacheName, hit: false);
@@ -106,13 +106,13 @@ public sealed class AccessProfileCache(IMemoryCache memory, CacheLifetimes? life
 
         Observability.InfrastructureMetrics.RecordCache(Observability.InfrastructureMetrics.AccessProfileCacheName, hit: false);
 
-        // ⛔ Вхід у систему сотні людей о 9:00 — це сотня промахів на РІЗНИХ
-        // ключах, але одна людина з десятком вкладок дає десяток промахів на
-        // ОДНОМУ, і кожен будував профіль окремо (`RD-05`).
+        // ⛔ A hundred people signing in at 9:00 is a hundred misses on DIFFERENT
+        // keys, but one person with ten tabs produces ten misses on ONE key, and each
+        // built the profile separately (`RD-05`).
         //
-        // ⚠ Той, хто приєднався до вже запущеного польоту, міг би отримати профіль,
-        // побудований ДО скидання (до коміту гранта). Тому профіль несе епоху, під
-        // якою будувався; якщо скидання сталося — одна перебудова (друга спроба — остання).
+        // ⚠ Someone who joined an already running flight could get a profile
+        // built BEFORE the reset (before the grant commit). So the profile carries the epoch
+        // under which it was built; if a reset happened — one rebuild (the second attempt is the last).
         for (var attempt = 0; attempt < 2; attempt++)
         {
             var built = await _flight.RunAsync(key, token => BuildAsync(userId, key, factory, token), ct)
@@ -123,15 +123,15 @@ public sealed class AccessProfileCache(IMemoryCache memory, CacheLifetimes? life
             }
         }
 
-        // ⛔ ent7 P3-5: скидання сталося й під час другого польоту — приєднаний міг би отримати профіль
-        // без нової заборони. Будуємо поза польотом (у кеш не кладемо), а не повертаємо «останній» політ.
+        // ⛔ ent7 P3-5: a reset happened during the second flight as well — the joiner could get a profile
+        // without the new deny. We build outside the flight (not stored in the cache) rather than returning the "last" flight.
         return await factory(ct).ConfigureAwait(false);
     }
 
-    /// <summary>Профіль разом з епохою скидань, під якою його побудовано.</summary>
+    /// <summary>A profile together with the reset epoch under which it was built.</summary>
     private readonly record struct Built(AccessProfile Profile, long Epoch);
 
-    /// <summary>Будує профіль і кладе його в кеш — усередині одного польоту.</summary>
+    /// <summary>Builds the profile and puts it into the cache — inside a single flight.</summary>
     private async Task<Built> BuildAsync(
         int userId, string key, Func<CancellationToken, Task<AccessProfile>> factory, CancellationToken ct)
     {
@@ -148,11 +148,11 @@ public sealed class AccessProfileCache(IMemoryCache memory, CacheLifetimes? life
         Observability.InfrastructureMetrics.RecordAccessProfileBuild(
             System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalSeconds);
 
-        // ⛔ Профіль симуляції в кеш не потрапляє НІКОЛИ (ФВ-6.16a п. 4).
-        // Ключ складається з користувача і штампа — тобто профіль суб'єкта ліг
-        // би під ключ, за яким справжній користувач дістав би чужі права разом
-        // із прапорцем IsSimulation. Симуляція рідкісна, перебудова дешева.
-        // Скидання, що сталося, поки профіль будувався, робить його можливо застарілим: віддаємо, але не кешуємо.
+        // ⛔ A simulation profile NEVER gets into the cache (FR-6.16a item 4).
+        // The key consists of user and stamp — so the subject's profile would sit
+        // under a key by which the real user would get someone else's permissions together
+        // with the IsSimulation flag. Simulation is rare, rebuilding is cheap.
+        // A reset that happened while the profile was being built makes it possibly stale: we return it but do not cache it.
         if (!profile.IsSimulation && Interlocked.Read(ref _epoch) == epoch && !IsDirty)
         {
             var options = new MemoryCacheEntryOptions { AbsoluteExpirationRelativeToNow = Lifetime };
@@ -171,13 +171,13 @@ public sealed class AccessProfileCache(IMemoryCache memory, CacheLifetimes? life
         Observability.InfrastructureMetrics.RecordAccessProfileInvalidationFailure();
     }
 
-    /// <summary>Лічильник збоїв скидання; кеш «брудний», поки <see cref="_cleanGen"/> його не наздогнав.</summary>
+    /// <summary>Reset failure counter; the cache is "dirty" until <see cref="_cleanGen"/> catches up.</summary>
     private long _failGen;
 
-    /// <summary>Найбільший <see cref="_failGen"/>, прочитаний на СТАРТІ успішного <see cref="InvalidateAll"/>.</summary>
+    /// <summary>The largest <see cref="_failGen"/> read at the START of a successful <see cref="InvalidateAll"/>.</summary>
     private long _cleanGen;
 
-    /// <summary>Скидання не вдалося: кеш не читається й не наповнюється до успішного <see cref="InvalidateAll"/>.</summary>
+    /// <summary>Reset failed: the cache is neither read nor filled until a successful <see cref="InvalidateAll"/>.</summary>
     private bool IsDirty => Volatile.Read(ref _failGen) != Volatile.Read(ref _cleanGen);
 
     /// <inheritdoc />
@@ -186,15 +186,15 @@ public sealed class AccessProfileCache(IMemoryCache memory, CacheLifetimes? life
         Interlocked.Increment(ref _epoch);
         if (_userTokens.TryRemove(userId, out var source))
         {
-            source.Cancel(); // не Dispose: паралельна побудова ще може взяти source.Token
+            source.Cancel(); // not Dispose: a parallel build may still take source.Token
         }
     }
 
     /// <inheritdoc />
     public void InvalidateAll()
     {
-        // Збій, зареєстрований ПІСЛЯ старту цього скидання, не знімається ним: знімаємо лише
-        // збої, що були до старту (скидання, яке почалося раніше, могло їх не покрити).
+        // A failure registered AFTER this reset started is not cleared by it: we clear only
+        // failures that happened before the start (a reset that started earlier may not have covered them).
         var gen = Volatile.Read(ref _failGen);
         Interlocked.Increment(ref _epoch);
         var old = Interlocked.Exchange(ref _all, new CancellationTokenSource());
@@ -203,54 +203,54 @@ public sealed class AccessProfileCache(IMemoryCache memory, CacheLifetimes? life
         while ((seen = Volatile.Read(ref _cleanGen)) < gen
                && Interlocked.CompareExchange(ref _cleanGen, gen, seen) != seen)
         {
-        } // лише повне скидання знімає прапорець
+        } // only a full reset clears the flag
     }
 
     /// <summary>
-    /// Точково видаляє запис профілю для конкретного (користувач, штамп), НЕ
-    /// чіпаючи сам штамп.
+    /// Removes the profile entry for a specific (user, stamp), WITHOUT
+    /// touching the stamp itself.
     /// </summary>
     /// <remarks>
-    /// ⛔ На відміну від зміни ролі (де штамп крутиться навмисно й негайно
-    /// розлоговує сесію — ФВ-6.7), тут мета протилежна: дати ЦІЙ ЖЕ сесії
-    /// побачити свіжий грант, не чіпаючи автентифікацію. Ключ сесії й ключ
-    /// кешу профілю — обидва «користувач + штамп», але сесія звіряє штамп у
-    /// cookie, а кеш — лише в <see cref="IMemoryCache"/>; видалення другого
-    /// без зміни першого не зачіпає сесію взагалі.
+    /// ⛔ Unlike a role change (where the stamp is rotated deliberately and immediately
+    /// logs the session out — FR-6.7), the goal here is the opposite: let THIS SAME session
+    /// see a fresh grant without touching authentication. The session key and the profile
+    /// cache key are both "user + stamp", but the session checks the stamp in the
+    /// cookie, while the cache only in <see cref="IMemoryCache"/>; removing the second
+    /// without changing the first does not affect the session at all.
     /// </remarks>
-    /// <param name="userId">Користувач, чий профіль застарів.</param>
-    /// <param name="securityStamp">Поточний штамп користувача.</param>
+    /// <param name="userId">User whose profile is stale.</param>
+    /// <param name="securityStamp">The user's current stamp.</param>
     /// <param name="groupsFingerprint">
-    /// Відбиток груп ТОГО САМОГО запису, що клав <see cref="GetOrCreateAsync"/>
-    /// (`Q-187`) — без нього скидання цілило б у порожній варіант ключа,
-    /// а реальний запис (із групами) лишався б неторканим до сплину TTL.
+    /// Group fingerprint of the SAME entry that <see cref="GetOrCreateAsync"/> stored
+    /// (`Q-187`) — without it the reset would target an empty variant of the key,
+    /// while the real entry (with groups) would stay untouched until the TTL expires.
     /// </param>
     public void Evict(int userId, string securityStamp, string groupsFingerprint)
         => memory.Remove(Key(userId, securityStamp, groupsFingerprint));
 
-    /// <summary>Ключ запису; виділений, щоб форма ключа була в одному місці.</summary>
+    /// <summary>Entry key; extracted so the key shape lives in one place.</summary>
     /// <summary>
-    /// Ключ профілю.
+    /// Profile key.
     /// </summary>
-    /// <param name="userId">Користувач.</param>
-    /// <param name="securityStamp">Штамп безпеки: зміна ролей робить сесію недійсною негайно.</param>
+    /// <param name="userId">User.</param>
+    /// <param name="securityStamp">Security stamp: a role change invalidates the session immediately.</param>
     /// <param name="groupsFingerprint">
-    /// Відбиток груп із токена; порожньо — профіль будувався без групових
-    /// призначень.
+    /// Group fingerprint from the token; empty — the profile was built without group
+    /// assignments.
     /// </param>
     /// <remarks>
-    /// ⚠ Відбиток груп входить у ключ обов'язково (`P-02`). Той самий
-    /// користувач має РІЗНІ профілі залежно від того, чи є в нас його токен:
-    /// власна сесія бачить ролі, призначені на AD-групу, а перегляд
-    /// адміністратором і симуляція — ні. Спільний ключ віддав би одному з них
-    /// профіль другого.
+    /// ⚠ The group fingerprint must be part of the key (`P-02`). The same
+    /// user has DIFFERENT profiles depending on whether we have their token:
+    /// their own session sees roles assigned to an AD group, while an admin view
+    /// and simulation do not. A shared key would give one of them
+    /// the other's profile.
     /// </remarks>
-    // ⛔ Q-222 (аудит): без параметра за замовчуванням — коментар вище прямо
-    // каже "ОБОВ'ЯЗКОВО" (P-02, той самий інваріант, що Q-187 уже виправляв
-    // як безпековий дефект), а необов'язковий параметр дозволяв БУДЬ-ЯКОМУ
-    // майбутньому виклику мовчки його пропустити й отримати чужий профіль із
-    // кешу. Усі три чинні виклики й так передають його явно — це нічого не
-    // ламає, лише закриває шлях для нового виклику, що забув.
+    // ⛔ Q-222 (audit): no default parameter value — the comment above directly
+    // says "REQUIRED" (P-02, the same invariant that Q-187 already fixed
+    // as a security defect), and an optional parameter allowed ANY
+    // future call to silently omit it and get someone else's profile from the
+    // cache. All three current calls pass it explicitly anyway — this breaks nothing,
+    // it only closes the path for a new call that forgets.
     public static string Key(int userId, string securityStamp, string groupsFingerprint)
         => $"access:{userId}:{securityStamp}:{groupsFingerprint}";
 }

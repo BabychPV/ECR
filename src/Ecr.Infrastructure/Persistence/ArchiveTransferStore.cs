@@ -4,14 +4,14 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Persistence;
 
-/// <summary>✎ project-window (етап 7, порція 2, P7a): <see cref="IArchiveTransferStore"/> — лише читання.</summary>
-/// <param name="db">Контекст.</param>
+/// <summary>✎ project-window (stage 7, portion 2, P7a): <see cref="IArchiveTransferStore"/> — read-only.</summary>
+/// <param name="db">Context.</param>
 public sealed class ArchiveTransferStore(EcrDbContext db) : IArchiveTransferStore
 {
-    /// <summary>Стеля вибірки проєктів (правило 6): тисячі проєктів з періодами — уже не майданчик, а помилка імпорту.</summary>
+    /// <summary>Project selection ceiling (rule 6): thousands of projects with periods is no longer a playground but an import error.</summary>
     public const int MaxProjects = 5_000;
 
-    /// <summary>Стеля вибірки меж: рік — 13 меж.</summary>
+    /// <summary>Boundary selection ceiling: a year has 13 boundaries.</summary>
     private const int MaxBounds = 400;
 
     /// <inheritdoc />

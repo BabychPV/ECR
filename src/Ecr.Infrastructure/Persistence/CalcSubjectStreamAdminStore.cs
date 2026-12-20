@@ -6,10 +6,10 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Persistence;
 
-/// <summary>✎ integ-calc-pi-1 (AC-6): адміністрування конфігурації потоку.</summary>
+/// <summary>✎ integ-calc-pi-1 (AC-6): administration of the stream configuration.</summary>
 /// <remarks>
-/// Запис — одна транзакція: суб'єкт, далі частини (слоти, правила, колонки вигляду, звʼязки з проєктами й фільтри) заміщуються
-/// цілком. Рядки й стан синку не чіпаються: інший діапазон чи правило зміняться на наступному синку (підпис діапазону).
+/// A write is one transaction: the subject, then the parts (slots, rules, view columns, project links and filters) are replaced
+/// entirely. Rows and the sync state are not touched: another range or rule will change on the next sync (range signature).
 /// </remarks>
 public sealed class CalcSubjectStreamAdminStore(EcrDbContext db, CalcSubjectSyncStore sync) : ICalcSubjectStreamAdminStore
 {
@@ -60,7 +60,7 @@ public sealed class CalcSubjectStreamAdminStore(EcrDbContext db, CalcSubjectSync
             config.UnpackDropWithoutSeparator, config.UnpackKeySlots);
         var keys = string.Join(';', config.KeyColumns.Select(k => k.Trim()));
 
-        // ✎ fx-calc-streams-live-ready (AC-1): запит потоку — у SourceQuery суб'єкта (для потоку порожньо = типовий запит вʼюхи).
+        // ✎ fx-calc-streams-live-ready (AC-1): the stream query is in the subject's SourceQuery (for a stream empty = the view's default query).
         var query = string.IsNullOrWhiteSpace(config.Query) ? string.Empty : config.Query.Trim();
 
         return db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
@@ -137,7 +137,7 @@ public sealed class CalcSubjectStreamAdminStore(EcrDbContext db, CalcSubjectSync
                 from e in db.SourceEntities.AsNoTracking()
                 where e.Id == sourceEntityId && e.DataSourceId == dataSourceId && e.DeletedAt == null
                 join d in db.DataSources.AsNoTracking() on e.DataSourceId equals d.Id
-                where d.DeletedAt == null // ✎ L-рев'ю #1300: потік не створюється й не перев'язується на об'єкт у кошику
+                where d.DeletedAt == null // ✎ L-review #1300: a stream is not created and not re-bound to an object in the trash
                 select new { d.Transport, e.Code })
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
@@ -176,8 +176,8 @@ public sealed class CalcSubjectStreamAdminStore(EcrDbContext db, CalcSubjectSync
     /// <inheritdoc />
     public async Task<IReadOnlyList<StreamEnforcementBinding>> EnforcementBindingsAsync(int projectId, CancellationToken ct)
     {
-        // Те саме, що CTE Bound звіту перед-перевірки: потоки (SourceEntityId), крім довідкових — без методології потоку
-        // і без жодного правила методології рядка.
+        // The same as the Bound CTE of the pre-check report: streams (SourceEntityId), except reference ones - without a stream methodology
+        // and without any methodology rule of the row.
         var rows = await (
                 from mine in db.CalcSubjectProjects.AsNoTracking()
                 where mine.ProjectId == projectId
@@ -200,8 +200,8 @@ public sealed class CalcSubjectStreamAdminStore(EcrDbContext db, CalcSubjectSync
     /// <inheritdoc />
     public async Task<StreamOwnerlessMonths> OwnerlessMonthsAsync(int projectId, CancellationToken ct)
     {
-        // Набір 4 звіту перед-перевірки, звужений до потоків цього проєкту: власник — тим самим правилом (StreamOwner),
-        // що й calc.fn_StreamOwner.
+        // Set 4 of the pre-check report, narrowed to the streams of this project: the owner by the same rule (StreamOwner)
+        // as calc.fn_StreamOwner.
         var months = await (
                 from mine in db.CalcSubjectProjects.AsNoTracking()
                 where mine.ProjectId == projectId

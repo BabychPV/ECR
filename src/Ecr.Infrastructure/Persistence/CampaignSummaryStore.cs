@@ -6,39 +6,39 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Persistence;
 
-/// <summary>Реалізація <see cref="ICampaignSummaryStore"/> (<c>BE-22</c>).</summary>
+/// <summary>Implementation of <see cref="ICampaignSummaryStore"/> (<c>BE-22</c>).</summary>
 /// <remarks>
-/// ⚠ Перелік проєктів LINQ дає точно, а от «стан документа
-/// — найгірший зі станів його аркушів» лишається агрегатом по агрегату, якого
-/// SQL Server не бере без похідної таблиці (той самий привід до сирого SQL, що
-/// й у <see cref="DocumentListSummaryStore"/>). Рядки йдуть по щонайбільше
-/// <c>limit</c> проєктах; підсумки — одним агрегатом по всіх проєктах періоду.
+/// ⚠ The list of projects is given precisely by LINQ, but "the document state
+/// is the worst of the states of its sheets" remains an aggregate over an aggregate, which
+/// SQL Server does not accept without a derived table (the same reason for raw SQL as
+/// in <see cref="DocumentListSummaryStore"/>). Rows go for at most
+/// <c>limit</c> projects; totals - one aggregate over all projects of the period.
 /// </remarks>
 public sealed class CampaignSummaryStore(EcrDbContext db, IProjectWindowDefaults? windowDefaults = null) : ICampaignSummaryStore
 {
     /// <summary>
-    /// Лічильники етапів по проєктах; <c>/*projects*/</c> — підзапит ідентифікаторів проєктів.
+    /// Stage counters per project; <c>/*projects*/</c> is a subquery of project identifiers.
     /// </summary>
     /// <remarks>
-    /// ⛔ ОДИН текст для рядків і для підсумків: дві копії правила «найгірший
-    /// стан аркуша» розійшлися б, і підсумок перестав би дорівнювати сумі рядків.
+    /// ⛔ ONE text for the rows and for the totals: two copies of the "worst
+    /// sheet state" rule would diverge, and the total would stop equalling the sum of the rows.
     ///
-    /// ⚠ Аркуш складу БЕЗ рядка <c>wf.ApprovalState</c> — чернетка: рядок
-    /// стану з'являється лише з першим поданням (<c>S-17</c>). Статуси —
-    /// значення <c>DocumentStatus</c>: 0 Draft, 1 Submitted, 2 Approved,
-    /// 3 Rejected. <c>PeriodKey</c> стоїть у предикаті партиційованої
-    /// <c>wf.ApprovalState</c> (урок <c>WR-05</c>).
+    /// ⚠ A sheet of the composition WITHOUT a <c>wf.ApprovalState</c> row is a draft: the state
+    /// row appears only with the first submission (<c>S-17</c>). Statuses are
+    /// <c>DocumentStatus</c> values: 0 Draft, 1 Submitted, 2 Approved,
+    /// 3 Rejected. <c>PeriodKey</c> is in the predicate of the partitioned
+    /// <c>wf.ApprovalState</c> (lesson <c>WR-05</c>).
     ///
-    /// ✎ B144 (B75): аркуш документа, чия версія шаблону за період — без подання й затвердження
-    /// (<c>cfg.TemplateVersion.WorkflowMode = 1</c>, None), ФІНАЛЬНИЙ
-    /// (B138): рахується затвердженим, а не чернеткою, і в
-    /// <c>NotSubmittedSheets</c> не входить; старий стан (перенос версії) не враховується. Версія — за правилом
-    /// <c>SheetEditGate</c>: без шаблону — <c>doc.fn_VersionOf</c>, із шаблоном — <c>doc.fn_TemplateVersionOf</c>.
-    /// Приєднання <c>nv</c> — у тому самому запиті (щонайбільше один рядок на документ: <c>Id</c> — ключ).
+    /// ✎ B144 (B75): a document sheet whose template version for the period is without submission and approval
+    /// (<c>cfg.TemplateVersion.WorkflowMode = 1</c>, None), FINAL
+    /// (B138): is counted as approved, not as a draft, and is not included in
+    /// <c>NotSubmittedSheets</c>; the old state (version transfer) is not taken into account. The version follows the
+    /// <c>SheetEditGate</c> rule: without a template - <c>doc.fn_VersionOf</c>, with a template - <c>doc.fn_TemplateVersionOf</c>.
+    /// The <c>nv</c> join is in the same query (at most one row per document: <c>Id</c> is the key).
     ///
-    /// ✎ project-window (етап 7, §10.2): не поданий аркуш, знятий з очікування («не подається»,
-    /// <see cref="SheetWaiverSql"/>), — не чернетка й не відхилений, а <c>WaivedSheets</c>; документ, усі аркуші якого
-    /// погоджено або знято, рахується затвердженим (проєкт — «готово», а не «прострочено»).
+    /// ✎ project-window (stage 7, §10.2): a not-submitted sheet waived from expectation ("not submitted",
+    /// <see cref="SheetWaiverSql"/>) is neither a draft nor rejected, but <c>WaivedSheets</c>; a document all of whose sheets
+    /// are approved or waived is counted as approved (the project is "done", not "overdue").
     /// </remarks>
     private const string ProjectStagesTemplate = """
         SELECT x.ProjectId,
@@ -77,25 +77,25 @@ public sealed class CampaignSummaryStore(EcrDbContext db, IProjectWindowDefaults
         """;
 
     /// <summary>
-    /// <see cref="ProjectStagesTemplate"/> з правилом <see cref="PeriodSheetScope"/> (✎ B2 L1, знахідка 14): склад — у періоді
-    /// <c>@periodKey</c> (аркуш, якого немає у версії періоду, не рахується), стан рядка — під аркушем версії ПЕРІОДУ: після
-    /// переносу «з місяця» стани старих періодів лежать на аркушах старої версії, а рядок складу вже на чинній.
+    /// <see cref="ProjectStagesTemplate"/> with the <see cref="PeriodSheetScope"/> rule (✎ B2 L1, finding 14): the composition is in the period
+    /// <c>@periodKey</c> (a sheet that is not in the period's version is not counted), the row state is under the sheet of the PERIOD's version: after
+    /// a "from month" transfer the states of old periods lie on sheets of the old version, while the composition row is already on the current one.
     /// </summary>
     private static readonly string ProjectStagesSql = ProjectStagesTemplate
         .Replace("/*pss*/", PeriodSheetScope.SqlStateSheetDefId("s", "d", "@periodKey"), StringComparison.Ordinal)
         .Replace("/*waiver*/", SheetWaiverSql.OuterApply("wv", "s", "d", "@periodKey"), StringComparison.Ordinal);
 
     /// <summary>
-    /// Підсумки по ВСІХ проєктах періоду, згруповані за строком, поясом і готовністю.
+    /// Totals over ALL projects of the period, grouped by term, time zone and readiness.
     /// </summary>
     /// <remarks>
-    /// ✎ P-1124-3 (D-NEW): лічильник зрізів звітності і умову «є зріз» прибрано разом зі зрізами —
-    /// «готово» = усі документи затверджено.
+    /// ✎ P-1124-3 (D-NEW): the reporting slice counter and the "slice exists" condition were removed together with the slices -
+    /// "done" = all documents approved.
     ///
-    /// ⚠ Групи, а не одне число на кожен клас: «прострочено/під ризиком»
-    /// залежить від поясу проєкту й поточного моменту, і рахує їх
-    /// <c>CampaignProgressRule</c> у застосунку. Груп стільки, скільки різних
-    /// строків і поясів, — одиниці, а не тисячі рядків.
+    /// ⚠ Groups, not one number per class: "overdue/at risk"
+    /// depends on the project's time zone and the current moment, and is computed
+    /// by <c>CampaignProgressRule</c> in the application. There are as many groups as there are different
+    /// terms and time zones - a handful, not thousands of rows.
     /// </remarks>
     private const string BucketsSql = """
         SELECT b.DeadlineUtc, b.TimeZoneId, b.AllApproved, b.ProjectStart, b.ProjectEnd, b.WindowOffsetDays,
@@ -121,11 +121,11 @@ public sealed class CampaignSummaryStore(EcrDbContext db, IProjectWindowDefaults
         GROUP BY b.DeadlineUtc, b.TimeZoneId, b.AllApproved, b.ProjectStart, b.ProjectEnd, b.WindowOffsetDays
         """;
 
-    /// <summary>Етапи проєктів переліку (ідентифікатори — JSON-параметром).</summary>
+    /// <summary>Stages of the projects in the list (identifiers - as a JSON parameter).</summary>
     private static readonly string RowsSql = ProjectStagesSql.Replace(
         "/*projects*/", "SELECT CAST(j.value AS int) FROM OPENJSON(@projects) j", StringComparison.Ordinal);
 
-    /// <summary>Підсумки: ті самі етапи, але по всіх проєктах періоду.</summary>
+    /// <summary>Totals: the same stages, but over all projects of the period.</summary>
     private static readonly string TotalsSql = BucketsSql.Replace(
         "/*stages*/",
         ProjectStagesSql.Replace(
@@ -135,9 +135,9 @@ public sealed class CampaignSummaryStore(EcrDbContext db, IProjectWindowDefaults
     /// <inheritdoc />
     public async Task<CampaignProjectPage> ListAsync(int periodKey, int limit, CancellationToken ct)
     {
-        // ⛔ Кампанія — це проєкти, у яких цей період ВЗАГАЛІ Є. Перелік усіх
-        // проєктів системи показав би торішні разом із наступними, і питання
-        // «хто затримує» потонуло б у рядках, яких воно не стосується.
+        // ⛔ The campaign is the projects in which this period EXISTS AT ALL. A list of all
+        // projects of the system would show last year's ones together with the upcoming ones, and the question
+        // "who is holding things up" would drown in rows it does not concern.
         var inCampaign = db.Periods
             .Where(p => p.PeriodKeyValue == periodKey)
             .Select(p => p.ProjectId)
@@ -179,8 +179,8 @@ public sealed class CampaignSummaryStore(EcrDbContext db, IProjectWindowDefaults
 
         var rows = projects.ConvertAll(p =>
         {
-            // Проєкт без жодного документа не має рядка в агрегаті — і це не
-            // те саме, що нулі «все в чернетках»: кампанія тут не починалася.
+            // A project without a single document has no row in the aggregate - and this is not
+            // the same as zeros "everything in drafts": the campaign has not started here.
             var stage = stages.GetValueOrDefault(p.Id);
 
             return new CampaignProjectFacts(
@@ -203,24 +203,24 @@ public sealed class CampaignSummaryStore(EcrDbContext db, IProjectWindowDefaults
     }
 
     /// <summary>
-    /// Строк із колонки; незаповнена межа (<c>0001-01-01</c>) — «ще не пораховано».
+    /// A term from the column; an unfilled bound (<c>0001-01-01</c>) means "not computed yet".
     /// </summary>
     /// <remarks>
-    /// ⚠ Не «прострочено з першого року нашої ери»: межі пише
-    /// <c>RecomputeBoundaries</c> при побудові календаря, і період, для якого
-    /// цього ще не сталося, строку просто не має.
+    /// ⚠ Not "overdue since the first year AD": the bounds are written by
+    /// <c>RecomputeBoundaries</c> when the calendar is built, and a period for which
+    /// that has not happened yet simply has no term.
     /// </remarks>
     private static DateTime? Deadline(DateTime value)
         => value == default ? null : DateTime.SpecifyKind(value, DateTimeKind.Utc);
 
     /// <summary>
-    /// ✎ F-1 (рішення власника 17.12, «шаблон не може бути ширшим за проєкт»): строк подання — не пізніше кінця вікна
-    /// проєкту, <c>min(політика, вікно)</c>; коротша політика — як є. Те саме, що стан періоду (<c>YearGraceWindow.Clip</c>).
+    /// ✎ F-1 (owner decision 17.12, "a template cannot be wider than the project"): the submission term is no later than the end of the project
+    /// window, <c>min(policy, window)</c>; a shorter policy stays as is. The same as the period state (<c>YearGraceWindow.Clip</c>).
     /// </summary>
     private static DateTime? Clip(DateTime? deadline, ProjectWindowFacts project, int systemOffset)
         => deadline is { } own ? ProjectWindowResolver.Instance.Resolve(project, systemOffset).Grace.Clip(own) : null;
 
-    /// <summary>Лічильники етапів по кожному проєкту переліку.</summary>
+    /// <summary>Stage counters per each project in the list.</summary>
     private async Task<Dictionary<int, StageRow>> StagesAsync(
         int periodKey, IReadOnlyList<int> projectIds, CancellationToken ct)
     {
@@ -235,16 +235,16 @@ public sealed class CampaignSummaryStore(EcrDbContext db, IProjectWindowDefaults
         return rows.ToDictionary(r => r.ProjectId);
     }
 
-    /// <summary>Не подані аркуші проєкту по періодах — один агрегат (<c>UI-33</c>, D1).</summary>
+    /// <summary>Not-submitted sheets of the project by period - one aggregate (<c>UI-33</c>, D1).</summary>
     /// <remarks>
-    /// ⚠ <c>PeriodKey</c> стоїть у предикаті приєднання партиційованої <c>wf.ApprovalState</c> (урок <c>WR-05</c>);
-    /// «подано» — статуси 1 (Submitted) і 2 (Approved), решта (немає рядка, 0, 3) — не подано.
-    /// ✎ B144 (B75): аркуш версії без подання й затвердження (None, версія — ЗА ЦЕЙ період) не подається взагалі,
-    /// тож «не поданим» не є — те саме правило й те саме приєднання <c>nv</c>, що в <see cref="ProjectStagesSql"/>.
-    /// ✎ fx-campaign-summary-perf: версія періоду — раз на (шаблон, період) проєкту в <c>@pssVerY</c>
-    /// (<see cref="PeriodSheetScope.SqlProjectVersionTable"/>), правило аркуша стану — раз на рядок (<c>CROSS APPLY st</c>):
-    /// доти SQL Server вбудовував <c>doc.fn_TemplateVersionOf</c> у п'ять місць, і на копії live (10 документів, 12 періодів)
-    /// запит ішов ~64 с CPU. Правило й результат ті самі.
+    /// ⚠ <c>PeriodKey</c> is in the join predicate of the partitioned <c>wf.ApprovalState</c> (lesson <c>WR-05</c>);
+    /// "submitted" - statuses 1 (Submitted) and 2 (Approved), the rest (no row, 0, 3) - not submitted.
+    /// ✎ B144 (B75): a version sheet without submission and approval (None, the version is FOR THIS period) is not submitted at all,
+    /// so it is not "not submitted" - the same rule and the same <c>nv</c> join as in <see cref="ProjectStagesSql"/>.
+    /// ✎ fx-campaign-summary-perf: the period version - once per (template, period) of the project in <c>@pssVerY</c>
+    /// (<see cref="PeriodSheetScope.SqlProjectVersionTable"/>), the state sheet rule - once per row (<c>CROSS APPLY st</c>):
+    /// before that SQL Server inlined <c>doc.fn_TemplateVersionOf</c> in five places, and on a live copy (10 documents, 12 periods)
+    /// the query ran ~64 s of CPU. The rule and the result are the same.
     /// </remarks>
     private const string NotSubmittedByPeriodTemplate = """
         SET NOCOUNT ON;
@@ -268,8 +268,8 @@ public sealed class CampaignSummaryStore(EcrDbContext db, IProjectWindowDefaults
         """;
 
     /// <summary>
-    /// <see cref="NotSubmittedByPeriodTemplate"/> з правилом <see cref="PeriodSheetScope"/> (✎ B2 L1, знахідка 14) на кожен
-    /// період <c>p.PeriodKey</c>: склад періоду й стан під аркушем версії цього періоду.
+    /// <see cref="NotSubmittedByPeriodTemplate"/> with the <see cref="PeriodSheetScope"/> rule (✎ B2 L1, finding 14) for each
+    /// period <c>p.PeriodKey</c>: the period composition and the state under the sheet of this period's version.
     /// </summary>
     private static readonly string NotSubmittedByPeriodSql = NotSubmittedByPeriodTemplate
         .Replace("/*ver*/", PeriodSheetScope.SqlProjectVersionTable("@projectId"), StringComparison.Ordinal)
@@ -288,10 +288,10 @@ public sealed class CampaignSummaryStore(EcrDbContext db, IProjectWindowDefaults
         return rows.ToDictionary(r => r.PeriodKey, r => r.NotSubmitted);
     }
 
-    /// <summary>Рядок агрегату не поданих аркушів; імена колонок — імена властивостей.</summary>
+    /// <summary>Row of the not-submitted sheets aggregate; column names are property names.</summary>
     public sealed record PeriodSheetRow(int PeriodKey, int NotSubmitted);
 
-    /// <summary>Підсумкові групи по всіх проєктах періоду — один агрегатний запит без стелі.</summary>
+    /// <summary>Totals groups over all projects of the period - one aggregate query without a ceiling.</summary>
     private async Task<IReadOnlyList<CampaignBucket>> BucketsAsync(int periodKey, int systemOffset, CancellationToken ct)
     {
         var rows = await db.Database
@@ -299,8 +299,8 @@ public sealed class CampaignSummaryStore(EcrDbContext db, IProjectWindowDefaults
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        // ✎ F-1: строк обрізано вікном проєкту (межі проєкту — у ключі групи SQL); групи з однаковим обрізаним строком
-        // зливаються назад — класифікація залежить лише від строку, поясу й готовності.
+        // ✎ F-1: the term is clipped by the project window (project bounds are in the SQL group key); groups with the same clipped term
+        // are merged back - the classification depends only on the term, time zone and readiness.
         return rows
             .Select(r => (Row: r, Deadline: Clip(
                 Deadline(r.DeadlineUtc),
@@ -315,12 +315,12 @@ public sealed class CampaignSummaryStore(EcrDbContext db, IProjectWindowDefaults
             .ToList();
     }
 
-    /// <summary>Рядок агрегату етапів; імена колонок — імена властивостей.</summary>
+    /// <summary>Row of the stages aggregate; column names are property names.</summary>
     public sealed record StageRow(
         int ProjectId, int Documents, int Draft, int Submitted, int Approved, int Rejected, int Sheets, int NotSubmittedSheets,
         int WaivedSheets);
 
-    /// <summary>Рядок підсумкового агрегату; імена колонок — імена властивостей.</summary>
+    /// <summary>Row of the totals aggregate; column names are property names.</summary>
     public sealed record BucketRow(
         DateTime DeadlineUtc, string TimeZoneId, bool AllApproved, int Projects,
         int Documents, int Draft, int Submitted, int Approved, int Rejected, int Sheets, int NotSubmittedSheets,

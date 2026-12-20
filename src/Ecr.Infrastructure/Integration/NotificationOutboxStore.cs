@@ -6,11 +6,11 @@ using Ecr.Infrastructure.Persistence;
 
 namespace Ecr.Infrastructure.Integration;
 
-/// <summary>Черга сповіщень поверх <c>itg.NotificationOutbox</c>.</summary>
+/// <summary>Notification queue on top of <c>itg.NotificationOutbox</c>.</summary>
 /// <remarks>
-/// ⚠ Власного <c>SaveChanges</c> тут НЕМАЄ навмисно: подія має лягти тим самим
-/// комітом, що й зміна, яка її породила. Інакше система пише лист про
-/// подання, якого не відбулося.
+/// ⚠ There is deliberately NO own <c>SaveChanges</c> here: the event must land in the same
+/// commit as the change that produced it. Otherwise the system sends an email about
+/// a submission that did not happen.
 /// </remarks>
 public sealed class NotificationOutboxStore(EcrDbContext db, IClock clock) : INotificationOutbox
 {

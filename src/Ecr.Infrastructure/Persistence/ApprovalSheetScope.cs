@@ -4,52 +4,52 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Persistence;
 
-/// <summary>Рядок складу документа, що входить до «усіх аркушів» періоду.</summary>
-/// <param name="Id">Рядок складу (для копії — <c>SheetCopyId</c> її стану).</param>
-/// <param name="DocumentId">Документ.</param>
-/// <param name="SheetDefId">Аркуш шаблону.</param>
-/// <param name="SheetCode">Код аркуша.</param>
-/// <param name="CopyOfId">Оригінал, копією якого є рядок; <c>null</c> — оригінал.</param>
+/// <summary>A document composition row that belongs to "all sheets" of the period.</summary>
+/// <param name="Id">Composition row (for a copy — the <c>SheetCopyId</c> of its state).</param>
+/// <param name="DocumentId">Document.</param>
+/// <param name="SheetDefId">Template sheet.</param>
+/// <param name="SheetCode">Sheet code.</param>
+/// <param name="CopyOfId">The original this row is a copy of; <c>null</c> — an original.</param>
 internal sealed record ApprovalSheetRow(long Id, long DocumentId, int SheetDefId, string SheetCode, long? CopyOfId);
 
 /// <summary>
-/// D-1: ЄДИНЕ правило «які аркуші документа затверджує процес затвердження» — склад документа (<c>doc.DocumentSheet</c>,
-/// <c>IsIncluded</c>), як у <c>WorkflowStore.AllSheetsApprovedAsync</c>, переліку станів аркушів і смузі документа. Видимість аркуша
-/// (<c>SheetDef.IsVisible</c>) — презентаційна й затвердження не обмежує: прихований аркуш затверджують так само, тож він
-/// входить. Логічно видалений аркуш шаблону (<c>IsDeleted</c>) затвердити вже не можна — він не блокує «усі затверджені».
+/// D-1: the SINGLE rule "which sheets of a document the approval process approves" — the document composition (<c>doc.DocumentSheet</c>,
+/// <c>IsIncluded</c>), as in <c>WorkflowStore.AllSheetsApprovedAsync</c>, the sheet state list and the document band. Sheet visibility
+/// (<c>SheetDef.IsVisible</c>) is presentational and does not limit approval: a hidden sheet is approved the same way, so it
+/// is included. A logically deleted template sheet (<c>IsDeleted</c>) can no longer be approved — it does not block "all approved".
 /// </summary>
 internal static class ApprovalSheetScope
 {
     /// <summary>
-    /// Рядки складу, що входять до «усіх аркушів»: включені, аркуш шаблону не видалений логічно. ЄДИНЕ місце правила —
-    /// його беруть оцінка впливу, <c>WorkflowStore.AllSheetsApprovedAsync</c>, перелік станів аркушів і фільтр/смуга стану документа.
+    /// Composition rows that belong to "all sheets": included, the template sheet is not logically deleted. The SINGLE place of the rule —
+    /// it is used by the impact assessment, <c>WorkflowStore.AllSheetsApprovedAsync</c>, the sheet state list and the document state filter/band.
     /// </summary>
-    /// <param name="db">Контекст (підзапит до <c>cfg.SheetDef</c> перекладається в SQL).</param>
+    /// <param name="db">Context (the subquery to <c>cfg.SheetDef</c> is translated into SQL).</param>
     public static IQueryable<DocumentSheet> InScope(EcrDbContext db)
         => db.DocumentSheets.Where(s => s.IsIncluded && !db.SheetDefs.Any(sd => sd.Id == s.SheetDefId && sd.IsDeleted));
 
     /// <summary>
-    /// ✎ B2 L1 (знахідка 14): <see cref="InScope(EcrDbContext)"/> У ПЕРІОДІ <paramref name="periodKey"/> — лише рядки складу,
-    /// аркуш яких є у версії документа за цей період (<see cref="PeriodSheetScope"/>): аркуш, прибраний новою версією, не
-    /// рахується в періодах ≥ X, доданий — у періодах &lt; X. Без переносу версії результат дорівнює
+    /// ✎ B2 L1 (finding 14): <see cref="InScope(EcrDbContext)"/> IN THE PERIOD <paramref name="periodKey"/> — only composition rows
+    /// whose sheet is in the document's version for that period (<see cref="PeriodSheetScope"/>): a sheet removed by a new version is not
+    /// counted in periods ≥ X, an added one — in periods &lt; X. Without a version move the result equals
     /// <see cref="InScope(EcrDbContext)"/>.
     /// </summary>
     /// <remarks>
-    /// Стан рядка шукають за <c>a.SheetDefId == PeriodSheetRule.StateOf(s, periodKey)</c> (не за <c>s.SheetDefId</c>: у старому
-    /// періоді стан лежить на аркуші СТАРОЇ версії); запит із <see cref="PeriodSheetRule.StateOf"/> мусить пройти
-    /// <c>PeriodSheetRule.Expand(db)</c> перед виконанням.
+    /// The row's state is looked up by <c>a.SheetDefId == PeriodSheetRule.StateOf(s, periodKey)</c> (not by <c>s.SheetDefId</c>: in an old
+    /// period the state lies on the sheet of the OLD version); a query with <see cref="PeriodSheetRule.StateOf"/> must go through
+    /// <c>PeriodSheetRule.Expand(db)</c> before execution.
     /// </remarks>
-    /// <param name="db">Контекст.</param>
-    /// <param name="periodKey">Період (<c>Рік*100+№</c>); у запиті — параметр.</param>
+    /// <param name="db">Context.</param>
+    /// <param name="periodKey">Period (<c>Year*100+No</c>); a parameter in the query.</param>
     public static IQueryable<DocumentSheet> InScope(EcrDbContext db, int periodKey)
         => InScope(db)
             .Where(s => PeriodSheetRule.StateOf(s, periodKey) != null)
             .Expand(db);
 
-    /// <summary>Склад документів за правилом затвердження; за зростанням документа, порядку аркуша, ідентифікатора.</summary>
-    /// <param name="db">Контекст.</param>
-    /// <param name="documentIds">Документи.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <summary>Document composition by the approval rule; ascending by document, sheet order, identifier.</summary>
+    /// <param name="db">Context.</param>
+    /// <param name="documentIds">Documents.</param>
+    /// <param name="ct">Cancellation token.</param>
     public static async Task<List<ApprovalSheetRow>> RowsAsync(EcrDbContext db, IReadOnlyCollection<long> documentIds, CancellationToken ct)
     {
         var ids = documentIds.ToList();

@@ -11,16 +11,16 @@ using Microsoft.EntityFrameworkCore;
 namespace Ecr.Infrastructure.Integration;
 
 /// <summary>
-/// Облікові дані джерела під DataProtection (P-1126-SRCCRED, R-23): власне призначення, кільце ключів — те саме, що в
-/// застосунку (<c>sec.DataProtectionKey</c>).
+/// Source credentials under DataProtection (P-1126-SRCCRED, R-23): its own purpose, the key ring is the same as in
+/// the application (<c>sec.DataProtectionKey</c>).
 /// </summary>
 /// <remarks>
-/// ⛔ <see cref="Purpose"/> не перейменовувати: блоби, зашифровані під старим призначенням, перестали б читатися, і
-/// всі UserPassword-джерела стали б <c>credentialsUnreadable</c>.
+/// ⛔ Do not rename <see cref="Purpose"/>: blobs encrypted under the old purpose would stop being readable, and
+/// all UserPassword sources would become <c>credentialsUnreadable</c>.
 /// </remarks>
 public sealed class DataSourceCredentialResolver(IDataProtectionProvider provider) : IDataSourceCredentialResolver
 {
-    /// <summary>Призначення DataProtection — окреме від SMTP і секретів каналів.</summary>
+    /// <summary>DataProtection purpose — separate from SMTP and channel secrets.</summary>
     public const string Purpose = "Ecr.DataSource.Credential.v1";
 
     private readonly IDataProtector _protector = provider.CreateProtector(Purpose);
@@ -38,7 +38,7 @@ public sealed class DataSourceCredentialResolver(IDataProtectionProvider provide
     {
         ArgumentNullException.ThrowIfNull(source);
 
-        // ⛔ Windows (і наявні до міграції рядки) — жодного Unprotect (AC-R).
+        // ⛔ Windows (and rows existing before the migration) — no Unprotect at all (AC-R).
         if (source.AuthMode != SourceAuthMode.UserPassword)
         {
             return null;
@@ -55,16 +55,16 @@ public sealed class DataSourceCredentialResolver(IDataProtectionProvider provide
         }
         catch (CryptographicException)
         {
-            // ⛔ Ні блоба, ні тексту винятку DataProtection назовні: лише «введіть пароль заново» (R-03).
+            // ⛔ Neither the blob nor the DataProtection exception text goes outside: only "re-enter the password" (R-03).
             throw new CredentialsUnreadableException(source.Code);
         }
     }
 }
 
 /// <summary>
-/// Мітка відмови автентифікації збереженим паролем (R-03): одним <c>UPDATE</c>, лише для UserPassword-джерела.
+/// Marker of authentication failure with a stored password (R-03): a single <c>UPDATE</c>, only for a UserPassword source.
 /// </summary>
-/// <remarks>⚠ Поза відстежуванням EF: адаптер ставить мітку посеред збору, а не в транзакції збереження джерела.</remarks>
+/// <remarks>⚠ Outside EF tracking: the adapter sets the marker in the middle of a collection, not in the source save transaction.</remarks>
 public sealed class DataSourceCredentialRejections(Persistence.EcrDbContext db, Domain.Abstractions.IClock clock)
     : IDataSourceCredentialRejections
 {
@@ -77,7 +77,7 @@ public sealed class DataSourceCredentialRejections(Persistence.EcrDbContext db, 
         var id = source.Id;
         var version = source.RowVersion;
 
-        // ⛔ L3: і версія рядка — пароль, замінений поки прогін ішов, мітки не отримує.
+        // ⛔ L3: and the row version — a password replaced while the run was in progress does not get the marker.
         await db.DataSources
             .Where(s => s.Id == id && s.RowVersion == version && s.AuthMode == SourceAuthMode.UserPassword)
             .ExecuteUpdateAsync(setters => setters.SetProperty(s => s.CredentialsRejectedAt, now), ct)

@@ -9,12 +9,12 @@ using Microsoft.EntityFrameworkCore;
 namespace Ecr.Infrastructure.DocumentDependencies;
 
 /// <summary>
-/// B179 L1: адаптер <see cref="IMethodologyRegistryEdges"/> — єдине місце графа, що читає таблиці методологій
-/// (лише читання; схеми, публікації й UI методологій не змінює — дизайн §8).
+/// B179 L1: the <see cref="IMethodologyRegistryEdges"/> adapter — the only place of the graph that reads methodology tables
+/// (read-only; does not change schemas, publications or the methodology UI — design §8).
 /// </summary>
 public sealed class MethodologyRegistryEdges(EcrDbContext db) : IMethodologyRegistryEdges
 {
-    /// <summary>Стеля ребер «читає результати» (правило 6: не «віддати все»); ребер у рази менше, ніж методологій у квадраті.</summary>
+    /// <summary>Ceiling of "reads results" edges (rule 6: not "return everything"); there are many times fewer edges than methodologies squared.</summary>
     private const int MaxResultReads = 50_000;
 
     /// <inheritdoc />
@@ -27,16 +27,16 @@ public sealed class MethodologyRegistryEdges(EcrDbContext db) : IMethodologyRegi
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
 
-        // Прив'язка не має відмітки часу: склад і активність — контрольною сумою (видалення, нова, вимкнення).
+        // A binding has no timestamp: composition and activity are taken by checksum (deletion, a new one, disabling).
         var bindings = await db.CalculationBindings.AsNoTracking()
             .GroupBy(_ => 1)
             .Select(g => new { Count = g.Count(), Sum = g.Sum(b => (long)b.Id * (b.IsActive ? 1 : 2)) })
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
 
-        // Перемикання рушія опублікованої версії (Formulas ↔ Script, script-migration) НЕ чіпає ні її статусу, ні
-        // PublishedAt, але переписує ребра довідників і залежності методологій: ревізія бачить їх окремо — без цього
-        // граф лишався б зі старими ребрами до стелі життя запису.
+        // Switching the engine of a published version (Formulas ↔ Script, script-migration) does NOT touch its status or
+        // PublishedAt, but rewrites the registry edges and methodology dependencies: the revision sees them separately — without this the
+        // graph would keep the old edges until the entry lifetime ceiling.
         var engines = await db.MethodologyVersions.AsNoTracking()
             .Where(v => v.Status == TemplateVersionStatus.Published)
             .GroupBy(_ => 1)
@@ -102,11 +102,11 @@ public sealed class MethodologyRegistryEdges(EcrDbContext db) : IMethodologyRegi
             .ConfigureAwait(false);
 
     /// <summary>
-    /// Колація текстової ознаки <c>DOCVALUE</c>: <c>UPPER(текст)</c> у двійковій — без регістру незалежно від колації бази.
+    /// Collation of the text marker <c>DOCVALUE</c>: <c>UPPER(text)</c> in binary — case-insensitive regardless of the database collation.
     /// </summary>
     /// <remarks>
-    /// ⚠ b25: мовний <c>LIKE '%…%'</c> (<c>CI_AS</c>) — 35 мкс на формулу (105 тис. формул копії live: 3,6 с CPU), двійковий над
-    /// <c>UPPER</c> — 2,5 мкс (0,27 с). Назва функції — лише ASCII, тож відповідь та сама.
+    /// ⚠ b25: a linguistic <c>LIKE '%…%'</c> (<c>CI_AS</c>) — 35 µs per formula (105 thousand formulas of the live copy: 3.6 s CPU), binary over
+    /// <c>UPPER</c> — 2.5 µs (0.27 s). The function name is ASCII only, so the answer is the same.
     /// </remarks>
     internal const string BinaryCollation = "Latin1_General_BIN2";
 

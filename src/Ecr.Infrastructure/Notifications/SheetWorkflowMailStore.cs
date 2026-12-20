@@ -13,21 +13,21 @@ using Microsoft.Extensions.Configuration;
 namespace Ecr.Infrastructure.Notifications;
 
 /// <summary>
-/// ✎ D-451: факти й кандидати в адресати листів «Аркуш подано» / «Аркуш повернуто» над <see cref="EcrDbContext"/>.
+/// ✎ D-451: facts and candidate recipients of the "Sheet submitted" / "Sheet returned" emails over <see cref="EcrDbContext"/>.
 /// </summary>
 /// <remarks>
-/// ⚠ Лише передфільтр: хто з кандидатів справді отримає лист, вирішує <c>SheetWorkflowNotifier</c> рішенням про
-/// доступ кожного (<see cref="ISheetWorkflowMailStore"/>). Тому тут немає ні областей ролей, ні заборон — лише «хто
-/// взагалі може бути адресатом», з запасом.
-/// ✎ b27: строки дії призначень тут УЖЕ враховано (<c>RoleValidityCalendar</c>): людина, чия роль ще/вже не діє, не
-/// адресат і не займає місця в переліку.
-/// ✎ fx-workflow-mail-silent (16.12): кандидати — БЕЗ фільтра пошти; адресу перевіряє лише <see cref="MailboxesAsync"/>.
-/// Інакше «у жодного погоджувача немає пошти» виглядало як «погоджувачів немає», і журнал не міг назвати причину.
+/// ⚠ Only a pre-filter: who of the candidates will actually receive the email is decided by <c>SheetWorkflowNotifier</c> by an
+/// access decision for each (<see cref="ISheetWorkflowMailStore"/>). So there are neither role scopes nor denies here — only "who
+/// can be a recipient at all", with a margin.
+/// ✎ b27: assignment validity periods are ALREADY accounted for here (<c>RoleValidityCalendar</c>): a person whose role is not yet/no longer in effect is not
+/// a recipient and does not take a place in the list.
+/// ✎ fx-workflow-mail-silent (16.12): candidates are WITHOUT the mail filter; the address is checked only by <see cref="MailboxesAsync"/>.
+/// Otherwise "no approver has an email" looked like "there are no approvers", and the log could not name the reason.
 /// </remarks>
 public sealed class SheetWorkflowMailStore(EcrDbContext db, IClock clock, IConfiguration configuration)
     : ISheetWorkflowMailStore
 {
-    /// <summary>Ключ конфігурації: зовнішня адреса застосунку для посилань у листах (порожньо — шлях без хоста).</summary>
+    /// <summary>Configuration key: the application's external address for links in emails (empty — a path without a host).</summary>
     public const string PublicBaseUrlKey = "Notifications:PublicBaseUrl";
 
     /// <inheritdoc />
@@ -57,7 +57,7 @@ public sealed class SheetWorkflowMailStore(EcrDbContext db, IClock clock, IConfi
             .Select(p => new { p.PeriodStart, p.PeriodEnd })
             .FirstOrDefaultAsync(ct).ConfigureAwait(false);
 
-        // ⚠ Той самий вигляд періоду, що й у листах подій періоду (`PeriodStateJob.NotifyAsync`).
+        // ⚠ The same period representation as in period event emails (`PeriodStateJob.NotifyAsync`).
         var label = period is null
             ? periodKey.ToString()
             : string.Create(
@@ -83,8 +83,8 @@ public sealed class SheetWorkflowMailStore(EcrDbContext db, IClock clock, IConfi
     /// <inheritdoc />
     public async Task<IReadOnlyList<int>> RoleHoldersAsync(int roleId, CancellationToken ct)
     {
-        // ✎ b27 (role-dates-mail): призначення, що ще/вже не діє, адресата не дає — те саме правило, що в профілі доступу
-        // (`RoleValidityCalendar`: доба в поясі проєкту області, межі включні). Правило в пам'яті: пояс — не SQL.
+        // ✎ b27 (role-dates-mail): an assignment that is not yet/no longer in effect does not yield a recipient — the same rule as in the access profile
+        // (`RoleValidityCalendar`: a day in the project time zone of the scope, bounds inclusive). The rule is in memory: the time zone is not SQL.
         var rows = await (
                 from a in db.RoleAssignments.AsNoTracking()
                 join u in db.Users.AsNoTracking() on a.UserId equals u.Id
@@ -114,7 +114,7 @@ public sealed class SheetWorkflowMailStore(EcrDbContext db, IClock clock, IConfi
 
     private sealed record Holder(int UserId, RoleAssignment Assignment);
 
-    /// <summary>Носії, чиє призначення діє зараз (у проєкті, якщо відомий); без повторів, за Id.</summary>
+    /// <summary>Holders whose assignment is in effect now (in the project, if known); without repeats, by Id.</summary>
     private async Task<IReadOnlyList<int>> EffectiveAsync(IReadOnlyList<Holder> rows, int? projectId, CancellationToken ct)
     {
         if (rows.Count == 0)
@@ -154,7 +154,7 @@ public sealed class SheetWorkflowMailStore(EcrDbContext db, IClock clock, IConfi
             .Where(u => u.IsActive && u.Id == owner)
             .Select(u => (int?)u.Id).FirstOrDefaultAsync(ct).ConfigureAwait(false);
 
-        // ✎ b27 (role-dates-mail): суперкористувач — лише з призначенням, що діє зараз у проєкті документа.
+        // ✎ b27 (role-dates-mail): a superuser — only with an assignment in effect now in the document's project.
         var supervisors = await (
                 from a in db.RoleAssignments.AsNoTracking()
                 join u in db.Users.AsNoTracking() on a.UserId equals u.Id
@@ -175,7 +175,7 @@ public sealed class SheetWorkflowMailStore(EcrDbContext db, IClock clock, IConfi
     public Task<IReadOnlyList<int>> CurrentSupervisorsAsync(long documentId, CancellationToken ct)
         => OwnerModeRoleHoldersAsync(documentId, "DocumentSupervisor", ct);
 
-    /// <summary>Носії вбудованої ролі документа, чиє призначення діє зараз у проєкті; лише режим власника.</summary>
+    /// <summary>Holders of the document's built-in role whose assignment is in effect now in the project; owner mode only.</summary>
     private async Task<IReadOnlyList<int>> OwnerModeRoleHoldersAsync(long documentId, string roleCode, CancellationToken ct)
     {
         var document = await (
@@ -214,8 +214,8 @@ public sealed class SheetWorkflowMailStore(EcrDbContext db, IClock clock, IConfi
         var wanted = levels.Distinct().ToList();
         var now = clock.UtcNow;
 
-        // ⚠ Область: надання на документ (аркуш не задано) або на ЦЕЙ аркуш (з таблицею чи без), період не задано
-        // або збігається; прострочене — не кандидат. Делегатор і заборони — справа рішення про доступ.
+        // ⚠ Scope: a grant on the document (no sheet set) or on THIS sheet (with or without a table), period not set
+        // or matching; expired — not a candidate. The delegator and denies are a matter of the access decision.
         return await (
                 from a in db.EditAssignments.AsNoTracking()
                 join r in db.EditAssignmentRecipients.AsNoTracking() on a.Id equals r.AssignmentId
@@ -261,7 +261,7 @@ public sealed class SheetWorkflowMailStore(EcrDbContext db, IClock clock, IConfi
     /// <inheritdoc />
     public string SheetLink(long documentId, PeriodKey periodKey, string sheetCode)
     {
-        // ⚠ Той самий маршрут, що й посилання черги погодження (`useApprovalQueue.ts`).
+        // ⚠ The same route as the approval queue link (`useApprovalQueue.ts`).
         var path = string.Create(
             CultureInfo.InvariantCulture,
             $"/documents/{documentId}?periodKey={periodKey.Value}&sheet={Uri.EscapeDataString(sheetCode)}");

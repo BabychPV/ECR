@@ -6,26 +6,26 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Ecr.Infrastructure.Caching;
 
 /// <summary>
-/// ✎ project-window (етап 2): системне типове зміщення вікна проєкту (<c>Projects.WindowOffsetDays</c>,
-/// <c>sys_ecr.SystemSetting</c>) з коротким кешем на вузол — той самий прийом, що <c>IdleTimeoutPolicy</c>.
+/// ✎ project-window (stage 2): the system default project window offset (<c>Projects.WindowOffsetDays</c>,
+/// <c>sys_ecr.SystemSetting</c>) with a short per-node cache — the same technique as <c>IdleTimeoutPolicy</c>.
 /// </summary>
 /// <remarks>
-/// ⛔ Значення читається на шляху КОЖНОЇ правки комірки (стан періоду проєкту, що успадковує типове), а храповик
-/// <c>PatchCellsQueryCountTests</c> не дозволяє ні додаткового звернення, ні розкиду між теплими запитами. Тому кеш
-/// оновлюється У ФОНІ: прострочене значення віддається одразу, а перечитування йде окремою задачею без контексту
-/// виконання запиту (<see cref="ExecutionContext.SuppressFlow"/>), тож не потрапляє ні в його час, ні в його лічильник
-/// звернень. Синхронно читає лише найперший запит вузла (кешу ще немає).
+/// ⛔ The value is read on the path of EVERY cell edit (the state of a project period that inherits the default), and the
+/// <c>PatchCellsQueryCountTests</c> ratchet allows neither an extra round trip nor a spread between warm requests. So the cache
+/// is refreshed IN THE BACKGROUND: a stale value is returned immediately, and the re-read runs as a separate task outside the request
+/// execution context (<see cref="ExecutionContext.SuppressFlow"/>), so it falls into neither its time nor its round-trip
+/// counter. Only the very first request of a node (no cache yet) reads synchronously.
 /// <para>
-/// ⚠ Строк кешу — 60 с: зміна на іншому вузлі діє не пізніше ніж за хвилину (і ще один запит), без перезапуску;
-/// збереження на цьому вузлі скидає кеш одразу (<see cref="Invalidate"/>).
+/// ⚠ Cache lifetime is 60 s: a change on another node takes effect within a minute at most (plus one more request), without a restart;
+/// a save on this node resets the cache immediately (<see cref="Invalidate"/>).
 /// </para>
 /// <para>
-/// ⛔ Збій читання бази не ламає рішення: діє останнє відоме значення, а без нього — типове (90 днів; було 45, те саме число, що доти
-/// стояло DEFAULT-ом колонки проєкту).
+/// ⛔ A database read failure does not break the decision: the last known value applies, and without it — the default (90 days; it was 45, the same number that was
+/// previously the DEFAULT of the project column).
 /// </para>
 /// </remarks>
-/// <param name="scopes">Фабрика областей: одиночка не тримає контекст бази.</param>
-/// <param name="clock">Годинник.</param>
+/// <param name="scopes">Scope factory: the singleton does not hold a database context.</param>
+/// <param name="clock">Clock.</param>
 public sealed class ProjectWindowDefaults(IServiceScopeFactory scopes, Domain.Abstractions.IClock clock) : IProjectWindowDefaults
 {
     private static readonly TimeSpan CacheLifetime = TimeSpan.FromSeconds(60);
@@ -41,7 +41,7 @@ public sealed class ProjectWindowDefaults(IServiceScopeFactory scopes, Domain.Ab
         => (await GetAsync(ct).ConfigureAwait(false)).Offset;
 
     /// <inheritdoc />
-    /// <remarks>✎ project-window (етап 2): той самий кеш і те саме читання, що й зміщення (одним запитом).</remarks>
+    /// <remarks>✎ project-window (stage 2): the same cache and the same read as the offset (in one query).</remarks>
     public async ValueTask<bool> GetYearEndAutoReopenAsync(CancellationToken ct)
         => (await GetAsync(ct).ConfigureAwait(false)).AutoReopen;
 
@@ -90,14 +90,14 @@ public sealed class ProjectWindowDefaults(IServiceScopeFactory scopes, Domain.Ab
         }
     }
 
-    /// <summary>Сире значення з бази → чинне (<see cref="ProjectWindowSettings.Parse"/>).</summary>
-    /// <param name="db">Контекст.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <summary>Raw database value → effective (<see cref="ProjectWindowSettings.Parse"/>).</summary>
+    /// <param name="db">Context.</param>
+    /// <param name="ct">Cancellation token.</param>
     public static async Task<int> ReadAsync(EcrDbContext db, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(db);
 
-        // ⚠ Таблиця поза моделлю EF (08-system-tables.sql), як і налаштування сеансу (SessionSettingsStore).
+        // ⚠ The table is outside the EF model (08-system-tables.sql), like the session settings (SessionSettingsStore).
         var raw = await db.Database
             .SqlQuery<string?>($"SELECT Value AS [Value] FROM sys_ecr.SystemSetting WHERE [Key] = {ProjectWindowSettings.OffsetDaysKey}")
             .FirstOrDefaultAsync(ct)
@@ -107,16 +107,16 @@ public sealed class ProjectWindowDefaults(IServiceScopeFactory scopes, Domain.Ab
     }
 
     /// <summary>
-    /// ✎ project-window (етап 2): обидва налаштування вікна одним запитом — зміщення й перемикач автоповернення.
+    /// ✎ project-window (stage 2): both window settings in one query — the offset and the auto-return switch.
     /// </summary>
-    /// <param name="db">Контекст.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="db">Context.</param>
+    /// <param name="ct">Cancellation token.</param>
     public static async Task<(int Offset, bool AutoReopen)> ReadSettingsAsync(EcrDbContext db, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(db);
 
-        // ⚠ Take — правило 6 (ToList лише з межею); OrderBy перед ним обов'язковий: Take без OrderBy — попередження EF, яке
-        // тестовий хост робить збоєм (EfWarningGuard), а збій читання тихо давав вбудоване типове зміщення.
+        // ⚠ Take — rule 6 (ToList only with a bound); OrderBy before it is mandatory: Take without OrderBy is an EF warning that
+        // the test host turns into a failure (EfWarningGuard), and a read failure quietly yielded the built-in default offset.
         var rows = await db.Database
             .SqlQuery<SettingRow>(
                 $"SELECT [Key] AS [Key], Value AS [Value] FROM sys_ecr.SystemSetting WHERE [Key] IN ({ProjectWindowSettings.OffsetDaysKey}, {ProjectWindowSettings.YearEndAutoReopenKey})")
@@ -141,7 +141,7 @@ public sealed class ProjectWindowDefaults(IServiceScopeFactory scopes, Domain.Ab
     {
         lock (_gate)
         {
-            // Значення, прочитане ДО скидання кешу, не перекриває скидання.
+            // A value read BEFORE the cache reset does not override the reset.
             if (generation != _generation)
             {
                 return;
@@ -155,8 +155,8 @@ public sealed class ProjectWindowDefaults(IServiceScopeFactory scopes, Domain.Ab
 
     private void StartBackgroundRefresh(long generation)
     {
-        // ⛔ Без потоку контексту виконання: AsyncLocal запиту (кореляція, лічильники звернень тестів) не переходить у
-        // фонове читання.
+        // ⛔ Without the execution context flow: the request's AsyncLocal (correlation, tests' round-trip counters) does not pass into
+        // the background read.
         using (ExecutionContext.SuppressFlow())
         {
             _ = Task.Run(async () =>
@@ -167,7 +167,7 @@ public sealed class ProjectWindowDefaults(IServiceScopeFactory scopes, Domain.Ab
                 }
                 catch (Exception failure) when (failure is not OperationCanceledException)
                 {
-                    // Наступний запит спробує знову; доти — останнє відоме значення.
+                    // The next request will try again; until then — the last known value.
                 }
                 finally
                 {
@@ -180,7 +180,7 @@ public sealed class ProjectWindowDefaults(IServiceScopeFactory scopes, Domain.Ab
         }
     }
 
-    /// <summary>Рядок налаштування для читання двох ключів одним запитом.</summary>
+    /// <summary>Setting row for reading two keys in one query.</summary>
     public sealed class SettingRow
     {
         public string Key { get; set; } = string.Empty;

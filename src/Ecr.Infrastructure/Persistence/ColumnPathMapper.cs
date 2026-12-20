@@ -7,11 +7,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Persistence;
 
-/// <summary>Реалізація <see cref="IColumnPathMapper"/> (C1): шлях «аркуш → таблиця → колонка» за кодами.</summary>
+/// <summary>Implementation of <see cref="IColumnPathMapper"/> (C1): the "sheet → table → column" path by codes.</summary>
 /// <remarks>
-/// Два запити: шляхи вихідних колонок і колонки цільової версії з тими самими кодами. Якщо всі вихідні колонки вже
-/// належать цільовій версії (документ на тій самій версії, що й правила), другий запит не потрібен — це найчастіший
-/// випадок, і він не додає навантаження до гарячого читання зрізу.
+/// Two queries: the paths of the source columns and the columns of the target version with the same codes. If all source columns already
+/// belong to the target version (the document is on the same version as the rules), the second query is not needed: this is the most frequent
+/// case, and it adds no load to the hot slice read.
 /// </remarks>
 public sealed class ColumnPathMapper(EcrDbContext db) : IColumnPathMapper
 {
@@ -59,7 +59,7 @@ public sealed class ColumnPathMapper(EcrDbContext db) : IColumnPathMapper
 
         var result = new Dictionary<int, int>();
 
-        // Колонка цільової версії відображається сама на себе (навіть вилучена: правило, що її згадує, — її власне).
+        // A column of the target version maps to itself (even a removed one: a rule that mentions it is its own).
         foreach (var own in sources.Where(s => s.TemplateVersionId == targetTemplateVersionId))
         {
             result[own.Id] = own.Id;
@@ -97,33 +97,33 @@ public sealed class ColumnPathMapper(EcrDbContext db) : IColumnPathMapper
         return result;
     }
 
-    /// <summary>Найбільше раундів розгортання ланцюжка перейменувань (A@v1 → B@v2 → C@v3 …).</summary>
-    /// <remarks>Ланцюжок обмежений кількістю версій шаблону; межа — запобіжник від циклу в даних, а не бізнес-правило.</remarks>
+    /// <summary>The maximum number of rounds of expanding the rename chain (A@v1 → B@v2 → C@v3 …).</summary>
+    /// <remarks>The chain is bounded by the number of template versions; the limit is a guard against a cycle in the data, not a business rule.</remarks>
     internal const int MaxLineageRounds = 8;
 
     /// <summary>
-    /// ✎ B127: пара <c>cfg.ColumnRename</c> <c>r</c> діє для документа, лише якщо її застосував перенос ПРОЄКТУ документа
-    /// (<c>cfg.ColumnRenameProject</c>, пошук за PK) або вона застаріла глобальна (записана до B127, проєкт невідомий).
-    /// <c>@projectId</c> = NULL — усі пари (родовід без документа).
+    /// ✎ B127: a <c>cfg.ColumnRename</c> pair <c>r</c> applies to a document only if it was applied by the transfer of the document's PROJECT
+    /// (<c>cfg.ColumnRenameProject</c>, a lookup by PK) or it is an obsolete global one (written before B127, the project is unknown).
+    /// <c>@projectId</c> = NULL means all pairs (a lineage without a document).
     /// </summary>
     private const string RenameInScope =
         "(@projectId IS NULL OR r.IsLegacyGlobal = 1 OR EXISTS (SELECT 1 FROM cfg.ColumnRenameProject AS rp "
         + "WHERE rp.FromColumnDefId = r.FromColumnDefId AND rp.ToColumnDefId = r.ToColumnDefId AND rp.ProjectId = @projectId))";
 
     /// <summary>
-    /// V-4: ОДИН запит на раунд — шлях кожної названої колонки й Id того самого шляху в усіх версіях її шаблону,
-    /// разом із джерелом перейменування (<c>cfg.ColumnRename</c>), що веде в будь-який із них.
+    /// V-4: ONE query per round: the path of each named column and the Ids of the same path in all versions of its template,
+    /// together with the rename source (<c>cfg.ColumnRename</c>) leading to any of them.
     /// </summary>
     /// <remarks>
-    /// ⚠ Перелік Id — ОДИН JSON-параметр (<c>OPENJSON</c>), як <c>@visibleColumns</c> в <c>AuditReader</c>: видимих колонок
-    /// документа Land тисячі, а окремий параметр на кожен Id упирається в стелю 2100 параметрів SQL Server.
-    /// Усі з'єднання — пошуки за унікальними індексами: <c>UQ_SheetDef (TemplateVersionId, Code)</c>,
+    /// ⚠ The list of Ids is ONE JSON parameter (<c>OPENJSON</c>), like <c>@visibleColumns</c> in <c>AuditReader</c>: a Land document has thousands
+    /// of visible columns, and a separate parameter for each Id hits the SQL Server ceiling of 2100 parameters.
+    /// All joins are lookups on unique indexes: <c>UQ_SheetDef (TemplateVersionId, Code)</c>,
     /// <c>UQ_TableDef (SheetDefId, Code)</c>, <c>UQ_ColumnDef (TableDefId, Code)</c>, <c>IX_ColumnRename_To</c>,
-    /// версії шаблону — за <c>(TemplateId, Version)</c>. Розмір виходу — колонки × версії шаблону.
+    /// template versions by <c>(TemplateId, Version)</c>. The output size is columns × template versions.
     /// </remarks>
-    // ✎ audit-filters-live D1: Id розбираються ОДИН раз у табличну змінну з PK — оцінка кардинальності OPENJSON (50 рядків)
-    // давала план, що на документі Land (15 147 видимих колонок × 8+ версій шаблону = 125 263 рядки виходу) займав 1,7 с
-    // на копії live; зі змінною — 0,8–1,0 с. ⚠ SqlQueryRaw без подальшої композиції LINQ — пакет іде як є.
+    // ✎ audit-filters-live D1: the Ids are parsed ONCE into a table variable with a PK; the OPENJSON cardinality estimate (50 rows)
+    // gave a plan that on the Land document (15 147 visible columns × 8+ template versions = 125 263 output rows) took 1.7 s
+    // on a live copy; with a variable it takes 0.8–1.0 s. ⚠ SqlQueryRaw without further LINQ composition: the batch goes as is.
     internal const string LineageSql = $"""
         DECLARE @src TABLE (Id int NOT NULL PRIMARY KEY);
         INSERT INTO @src (Id) SELECT DISTINCT CAST([value] AS int) FROM OPENJSON(@ids);
@@ -141,21 +141,21 @@ public sealed class ColumnPathMapper(EcrDbContext db) : IColumnPathMapper
                AND {RenameInScope}
         """;
 
-    /// <summary>Від скількох Id родовід рахується хеш-з'єднаннями (документ Land), а не пошуками за індексами.</summary>
+    /// <summary>From how many Ids the lineage is computed with hash joins (the Land document) rather than index lookups.</summary>
     internal const int HashJoinThreshold = 1_000;
 
     /// <summary>
-    /// ✎ audit-filters-live D1: текст запиту родоводу для <paramref name="count"/> Id. Понад <see cref="HashJoinThreshold"/> —
-    /// <c>OPTION (HASH JOIN)</c>: копія live, документ 96 (15 147 Id → 125 263 рядки) — 0,52 с проти 1,03 с вкладених циклів.
-    /// Малий перелік (інспектор однієї комірки) лишається пошуками — хеш читав би довідники цілком.
+    /// ✎ audit-filters-live D1: the lineage query text for <paramref name="count"/> Ids. Above <see cref="HashJoinThreshold"/> it is
+    /// <c>OPTION (HASH JOIN)</c>: a live copy, document 96 (15 147 Ids → 125 263 rows) takes 0.52 s versus 1.03 s with nested loops.
+    /// A small list (a single cell inspector) stays with lookups: a hash would read the catalogs in full.
     /// </summary>
     internal static string LineageSqlFor(int count)
         => count > HashJoinThreshold ? LineageSql + "\nOPTION (HASH JOIN)" : LineageSql;
 
     /// <inheritdoc />
     /// <remarks>
-    /// Звичайний випадок (перейменувань немає) — один запит. Кожна пара перейменування додає раунд для джерела пари:
-    /// його власний шлях у інших версіях і перейменування, що ведуть у нього.
+    /// The ordinary case (no renames) is one query. Each rename pair adds a round for the pair's source:
+    /// its own path in other versions and the renames leading into it.
     /// </remarks>
     public async Task<IReadOnlyDictionary<int, IReadOnlyList<int>>> LineageAsync(
         IReadOnlyCollection<int> columnIds, long? documentId, CancellationToken ct)
@@ -169,7 +169,7 @@ public sealed class ColumnPathMapper(EcrDbContext db) : IColumnPathMapper
             result.TryAdd(id, [id]);
         }
 
-        // Межа розгортання: Id, які ще треба розгорнути, → колонки-запитувачі, до чиїх родоводів вони належать.
+        // The expansion boundary: the Ids still to be expanded → the requesting columns whose lineages they belong to.
         var frontier = result.Keys.ToDictionary(id => id, id => new HashSet<int> { id });
         for (var round = 0; round < MaxLineageRounds && frontier.Count > 0; round++)
         {
@@ -204,14 +204,14 @@ public sealed class ColumnPathMapper(EcrDbContext db) : IColumnPathMapper
     }
 
     /// <summary>
-    /// ✎ B102: ОДИН запит на раунд — шлях «аркуш → таблиця» кожної названої таблиці й Id того самого шляху в усіх версіях
-    /// її шаблону, разом із таблицями-джерелами пар <c>cfg.ColumnRename</c>, що ведуть у колонки будь-якої з них.
+    /// ✎ B102: ONE query per round: the "sheet → table" path of each named table and the Ids of the same path in all versions
+    /// of its template, together with the source tables of the <c>cfg.ColumnRename</c> pairs leading into the columns of any of them.
     /// </summary>
     /// <remarks>
-    /// Те саме джерело ідентичності, що <see cref="LineageSql"/>: код аркуша + код таблиці в межах шаблону, а
-    /// перейменування таблиці при переносі збережене лише як пари колонок (<c>VersionMigrationRenames</c> → <c>ColumnRename</c>),
-    /// тож джерело — таблиця колонки <c>FromColumnDefId</c>. Пошуки за <c>UQ_SheetDef</c>, <c>UQ_TableDef</c>,
-    /// <c>UQ_ColumnDef</c> (за <c>TableDefId</c>) і <c>IX_ColumnRename_To</c>.
+    /// The same identity source as <see cref="LineageSql"/>: the sheet code + the table code within the template, while
+    /// a table rename during a transfer is stored only as column pairs (<c>VersionMigrationRenames</c> → <c>ColumnRename</c>),
+    /// so the source is the table of the <c>FromColumnDefId</c> column. Lookups on <c>UQ_SheetDef</c>, <c>UQ_TableDef</c>,
+    /// <c>UQ_ColumnDef</c> (by <c>TableDefId</c>) and <c>IX_ColumnRename_To</c>.
     /// </remarks>
     private const string TableLineageSql = $"""
         SELECT t.Id AS SourceId, t2.Id AS LinkedId, rf.FromTableId AS RenamedFromId
@@ -232,8 +232,8 @@ public sealed class ColumnPathMapper(EcrDbContext db) : IColumnPathMapper
 
     /// <inheritdoc />
     /// <remarks>
-    /// Як <see cref="LineageAsync"/>: без перейменувань — один запит; кожна таблиця-джерело перейменування додає раунд
-    /// (її власний шлях у інших версіях і перейменування, що ведуть у неї).
+    /// Like <see cref="LineageAsync"/>: without renames it is one query; each rename source table adds a round
+    /// (its own path in other versions and the renames leading into it).
     /// </remarks>
     public async Task<IReadOnlyDictionary<int, IReadOnlyList<int>>> TableLineageAsync(
         IReadOnlyCollection<int> tableIds, long? documentId, CancellationToken ct)
@@ -281,8 +281,8 @@ public sealed class ColumnPathMapper(EcrDbContext db) : IColumnPathMapper
     }
 
     /// <summary>
-    /// ✎ B127: проєкт документа для <see cref="RenameInScope"/>; <c>null</c> — без документа (усі пари). Невідомий документ —
-    /// <c>0</c> (лише застарілі глобальні пари), а не «усі»: межа не розширюється через помилку викликача.
+    /// ✎ B127: the document's project for <see cref="RenameInScope"/>; <c>null</c> means without a document (all pairs). An unknown document is
+    /// <c>0</c> (only obsolete global pairs), not "all": the boundary is not widened by a caller's error.
     /// </summary>
     private async Task<int?> ProjectOfAsync(long? documentId, CancellationToken ct)
     {
@@ -304,9 +304,9 @@ public sealed class ColumnPathMapper(EcrDbContext db) : IColumnPathMapper
     private static SqlParameter ProjectParameter(int? projectId)
         => new("@projectId", SqlDbType.Int) { Value = projectId is { } p ? p : DBNull.Value };
 
-    /// <summary>Рядок <see cref="LineageSql"/>; імена колонок — імена властивостей.</summary>
-    /// <param name="SourceId">Названа (або розгортувана) колонка.</param>
-    /// <param name="LinkedId">Колонка того самого шляху в одній з версій шаблону (включно з нею самою).</param>
-    /// <param name="RenamedFromId">Джерело перейменування, що веде в <paramref name="LinkedId"/>; <c>null</c> — немає.</param>
+    /// <summary>A row of <see cref="LineageSql"/>; the column names are the property names.</summary>
+    /// <param name="SourceId">The named (or expanded) column.</param>
+    /// <param name="LinkedId">The column of the same path in one of the template versions (including itself).</param>
+    /// <param name="RenamedFromId">The rename source leading into <paramref name="LinkedId"/>; <c>null</c> means none.</param>
     public sealed record LineageRow(int SourceId, int LinkedId, int? RenamedFromId);
 }

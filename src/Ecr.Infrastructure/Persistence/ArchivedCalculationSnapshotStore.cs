@@ -9,22 +9,22 @@ using Microsoft.Extensions.Caching.Memory;
 namespace Ecr.Infrastructure.Persistence;
 
 /// <summary>
-/// ✎ project-window етап 7, §10.4 (P6): читання знімка обчислених значень заархівованого періоду
-/// (<see cref="IArchivedCalculationSnapshot"/>). Знімок пише лише <c>arc.usp_ArchiveYear</c> (P4); тут — тільки
-/// <c>SELECT</c> (служба читає <c>arc.*</c> через <c>db_datareader</c>, нового <c>GRANT</c> не треба).
+/// ✎ project-window stage 7, §10.4 (P6): reading the snapshot of calculated values of an archived period
+/// (<see cref="IArchivedCalculationSnapshot"/>). The snapshot is written only by <c>arc.usp_ArchiveYear</c> (P4); here — only
+/// <c>SELECT</c> (the service reads <c>arc.*</c> via <c>db_datareader</c>, no new <c>GRANT</c> needed).
 /// </summary>
 /// <remarks>
-/// ⚠ Маркери періодів (<c>arc.CalcSnapshotPeriod</c>, рядок на заархівований місяць) кешуються на
-/// <see cref="MarkerLifetime"/>: питання «чи період зі знімком» ставить кожен зріз таблиці з обчислюваними колонками —
-/// найгарячіше читання системи. Маркер з'являється й зникає лише разом із перенесенням/поверненням року (нічне вікно):
-/// одразу після перенесення живі й знімкові числа однакові, тож коротка затримка нічого не показує інакше.
+/// ⚠ Period markers (<c>arc.CalcSnapshotPeriod</c>, a row per archived month) are cached for
+/// <see cref="MarkerLifetime"/>: the question "does the period have a snapshot" is asked by every table slice with calculated columns —
+/// the hottest read of the system. A marker appears and disappears only together with moving/restoring a year (the nightly window):
+/// right after the move the live and snapshot numbers are the same, so a short delay shows nothing different.
 /// </remarks>
 public sealed class ArchivedCalculationSnapshotStore(EcrDbContext db, IMemoryCache? memory = null) : IArchivedCalculationSnapshot
 {
-    /// <summary>Скільки живе в пам'яті перелік періодів із маркером знімка.</summary>
+    /// <summary>How long the list of periods with a snapshot marker lives in memory.</summary>
     public static readonly TimeSpan MarkerLifetime = TimeSpan.FromSeconds(30);
 
-    /// <summary>Стеля чисел документа за період — та сама, що в живому читанні (<see cref="CalculationResultStore.MaxResults"/>).</summary>
+    /// <summary>The document numbers ceiling per period — the same as in the live read (<see cref="CalculationResultStore.MaxResults"/>).</summary>
     private const int Ceiling = CalculationResultStore.MaxResults;
 
     private const string MarkerCacheKey = "arc-calc-snapshot-periods";
@@ -77,7 +77,7 @@ public sealed class ArchivedCalculationSnapshotStore(EcrDbContext db, IMemoryCac
             return [];
         }
 
-        // Версії методологій — довідник, не дані періоду: та сама вибірка, що й у живих прив'язок (MethodologyStore).
+        // Methodology versions are a reference, not period data: the same selection as for live bindings (MethodologyStore).
         var methodologyIds = bindings.Select(b => b.MethodologyId).Distinct().ToList();
         var versions = await db.MethodologyVersions
             .AsNoTracking()
@@ -146,7 +146,7 @@ public sealed class ArchivedCalculationSnapshotStore(EcrDbContext db, IMemoryCac
 
         if (rows.Count > Ceiling)
         {
-            // ⛔ D2-05, як і живе читання: частина чисел — хибні суми.
+            // ⛔ D2-05, like the live read: some numbers are false sums.
             throw new BusinessRuleException(
                 "ECR-CALC-0422",
                 $"Результатів документа {documentId} за період {periodKey} більше за {Ceiling}: показати їх частково означало б показати хибні суми.",
@@ -163,9 +163,9 @@ public sealed class ArchivedCalculationSnapshotStore(EcrDbContext db, IMemoryCac
     }
 
     /// <summary>
-    /// Прогони знімка проєкту документа за періоди (<c>arc.CalcSnapshotRun</c> — лише ті, що були <c>Current</c> на момент
-    /// перенесення): власні документні й прогони всього проєкту. Час завершення — з живого <c>calc.CalculationRun</c>
-    /// (прогони не переносяться), щоб огляд року показував той самий «розраховано», що й до перенесення.
+    /// Snapshot runs of the document's project by period (<c>arc.CalcSnapshotRun</c> — only those that were <c>Current</c> at the time of
+    /// the move): the document's own and whole-project runs. The completion time — from the live <c>calc.CalculationRun</c>
+    /// (runs are not moved), so that the year overview shows the same "calculated" as before the move.
     /// </summary>
     internal static async Task<List<CurrentRunRow>> SnapshotRunsAsync(
         EcrDbContext db, long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
@@ -190,9 +190,9 @@ public sealed class ArchivedCalculationSnapshotStore(EcrDbContext db, IMemoryCac
     }
 
     /// <summary>
-    /// Стан архіву періодів огляду року — одним запитом: <c>HasSnapshot</c> — маркер знімка; <c>IsArchived</c> — останній
-    /// завершений прогін журналу, що покрив період, — перенесення (<c>IArchivedYearCheck</c>: партиція спільна, повернення
-    /// скасовує перенесення).
+    /// The archive state of the year-overview periods — in one query: <c>HasSnapshot</c> — the snapshot marker; <c>IsArchived</c> — the last
+    /// completed run of the log that covered the period — a move (<c>IArchivedYearCheck</c>: the partition is shared, a restore
+    /// cancels the move).
     /// </summary>
     internal static async Task<(HashSet<int> Archived, HashSet<int> Snapshot)> PeriodStatesAsync(
         EcrDbContext db, IReadOnlyCollection<int> periodKeys, CancellationToken ct)

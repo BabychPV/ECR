@@ -5,14 +5,14 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Persistence;
 
-/// <content>✎ B79: чи змінив новий прогін числа методологій (підстава позначки «перераховано після подання»).</content>
+/// <content>✎ B79: whether the new run changed the numbers of the methodologies (the basis of the "recalculated after submission" marker).</content>
 public sealed partial class CalculationResultStore
 {
     /// <summary>
-    /// Пари «методологія : екземпляр таблиці», де множина чисел нового прогону (<c>@newRun</c>) і актуальних прогонів
-    /// (<c>@current</c>, JSON-масив) різна: симетрична різниця двома <c>EXCEPT</c>. Обидва боки — seek по
-    /// <c>(PeriodKey, DocumentId, CalculationRunId)</c>, як читання актуального. Один стовпець-рядок
-    /// (<c>методологія:екземпляр</c>, екземпляр порожній для результату без нього), щоб не заводити тип під запит.
+    /// Pairs "methodology : table instance" where the set of numbers of the new run (<c>@newRun</c>) and of the current runs
+    /// (<c>@current</c>, JSON array) differs: a symmetric difference by two <c>EXCEPT</c>. Both sides are a seek on
+    /// <c>(PeriodKey, DocumentId, CalculationRunId)</c>, like reading the current one. One string column
+    /// (<c>methodology:instance</c>, the instance is empty for a result without one), so as not to introduce a type for the query.
     /// </summary>
     private const string ChangedResultsSql = """
         WITH fresh AS (
@@ -51,11 +51,11 @@ public sealed partial class CalculationResultStore
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false) ?? 0;
 
-        // Та сама вибірка «що зараз актуальне», що й у ReadCurrentAsync і переносі; сам новий прогін ще не актуальний.
-        // Актуального немає — порожній масив: кожне число нового прогону тоді «додалося».
-        // ⛔ D-560: прогони й числа — двома запитами; перемикання + прибирання між ними дали б порівняння з уже
-        // видаленими числами (хибне «змінено»). Тому актуальні прогони перечитуються після порівняння і, якщо змінились,
-        // порівняння повторюється (до ReadAttempts), як у ReadCurrentCoreAsync.
+        // The same "what is current now" selection as in ReadCurrentAsync and the carry-over; the new run itself is not current yet.
+        // No current one - an empty array: every number of the new run then "was added".
+        // ⛔ D-560: runs and numbers are two queries; a switch + cleanup between them would give a comparison with already
+        // deleted numbers (a false "changed"). So the current runs are re-read after the comparison and, if they changed,
+        // the comparison is repeated (up to ReadAttempts), as in ReadCurrentCoreAsync.
         List<string> changed = [];
         for (var attempt = 1; attempt <= ReadAttempts; attempt++)
         {
@@ -82,7 +82,7 @@ public sealed partial class CalculationResultStore
         return [.. changed.Select(ParseChangedScope)];
     }
 
-    /// <summary>Розбирає рядок <c>методологія:екземпляр</c> запиту <see cref="ChangedResultsSql"/>.</summary>
+    /// <summary>Parses the <c>methodology:instance</c> row of the <see cref="ChangedResultsSql"/> query.</summary>
     private static ChangedResultScope ParseChangedScope(string value)
     {
         var separator = value.IndexOf(':', StringComparison.Ordinal);

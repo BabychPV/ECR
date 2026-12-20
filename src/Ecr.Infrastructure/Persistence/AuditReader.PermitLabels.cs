@@ -6,10 +6,10 @@ using Microsoft.Data.SqlClient;
 
 namespace Ecr.Infrastructure.Persistence;
 
-/// <summary>(j6) Підписи записів журналу структури про історію дозволу (<c>PermitSegment</c>) і поділ місяця (<c>CellPermitPart</c>).</summary>
+/// <summary>(j6) Captions of structure log records about permit history (<c>PermitSegment</c>) and month split (<c>CellPermitPart</c>).</summary>
 public sealed partial class AuditReader
 {
-    /// <summary>Типи записів, чий підпис будується з JSON самого запису, а не з чинної таблиці.</summary>
+    /// <summary>Record types whose caption is built from the record's own JSON, not from the current table.</summary>
     private static readonly HashSet<string> PermitHistoryEntityTypes = new(StringComparer.OrdinalIgnoreCase)
     {
         "PermitSegment",
@@ -17,11 +17,11 @@ public sealed partial class AuditReader
     };
 
     /// <summary>
-    /// «номер документа · таблиця/рядок · дозволи · дата/місяць» замість сирого JSON. Сегмент після «Undo last» видалено з
-    /// <c>doc.PermitSegment</c>, а поділ має ключем колонку місяця (кілька записів на один <c>EntityId</c>) — тому підпис
-    /// будується з <c>NewJson</c>/<c>OldJson</c> КОЖНОГО запису; з бази — лише номер документа (один запит по сторінці).
+    /// "document number · table/row · permits · date/month" instead of raw JSON. After "Undo last" the segment is deleted from
+    /// <c>doc.PermitSegment</c>, and the split is keyed by the month column (several records per one <c>EntityId</c>) — so the caption
+    /// is built from the <c>NewJson</c>/<c>OldJson</c> of EACH record; from the database — only the document number (one query per page).
     /// </summary>
-    /// <remarks>Нечитабельний або старіший JSON — без підпису (клієнт покаже ідентифікатор), читання не падає.</remarks>
+    /// <remarks>Unreadable or older JSON — no caption (the client will show the identifier), reading does not fail.</remarks>
     private static async Task<IReadOnlyList<StructureChangeView>> WithPermitHistoryLabelsAsync(
         SqlConnection connection, List<StructureChangeView> items, CancellationToken ct)
     {
@@ -99,7 +99,7 @@ public sealed partial class AuditReader
             : item)];
     }
 
-    /// <summary>Поля JSON запису, потрібні підпису.</summary>
+    /// <summary>The JSON fields of a record needed by the caption.</summary>
     private sealed record PermitAuditState(
         long DocumentId, string? Table, string? RowKey, string? Column, string? HeaderField, string? ValidFrom, string? Permit,
         string? PreviousPermit, string? Month, IReadOnlyList<string> PartPermits, long? SheetCopyId,
@@ -145,8 +145,8 @@ public sealed partial class AuditReader
         }
 
         /// <summary>
-        /// Зміна дозволу: <c>DOC-1 · Sea Water Intake · A → B · 2026-03-15</c> (рядок без назви — <c>T/R1</c>; поле шапки —
-        /// <c>DOC-1 · PERMIT_H · …</c>); поділ: <c>DOC-1 · Sea Water Intake · M03 · 2026-03 · A + B</c>.
+        /// Permit change: <c>DOC-1 · Sea Water Intake · A → B · 2026-03-15</c> (a row without a name — <c>T/R1</c>; a header field —
+        /// <c>DOC-1 · PERMIT_H · …</c>); split: <c>DOC-1 · Sea Water Intake · M03 · 2026-03 · A + B</c>.
         /// </summary>
         public string Label(string? documentKey, string? rowName)
         {

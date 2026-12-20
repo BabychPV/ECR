@@ -7,18 +7,18 @@ using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Ecr.Infrastructure.Persistence;
 
-/// <summary>Реалізація <see cref="ICellSourceStore"/> над <see cref="EcrDbContext"/> (<c>D-463</c>).</summary>
+/// <summary>Implementation of <see cref="ICellSourceStore"/> over <see cref="EcrDbContext"/> (<c>D-463</c>).</summary>
 /// <remarks>
-/// ⚠ Кожен запит — seek: мапінги за <c>IX_EntityFieldMap_TargetCell</c>, період за
-/// <c>(ProjectId, PeriodKeyValue)</c>, події за <c>IX_CollectionCoverage_PeriodEvents</c> (обидва індекси —
-/// міграція <c>D463RawDataReadIndexes</c>). Комірковий вхід відкривають усі користувачі документів, тож
-/// скан журналу покриття (мільйони інтервалів за рік) на кожне відкриття інспектора неприпустимий.
+/// ⚠ Every query is a seek: mappings by <c>IX_EntityFieldMap_TargetCell</c>, the period by
+/// <c>(ProjectId, PeriodKeyValue)</c>, events by <c>IX_CollectionCoverage_PeriodEvents</c> (both indexes - the
+/// migration <c>D463RawDataReadIndexes</c>). The cell entry is opened by all document users, so
+/// a scan of the coverage journal (millions of intervals per year) on every inspector open is unacceptable.
 /// </remarks>
 public sealed class CellSourceStore(EcrDbContext db, Ecr.Application.Ports.IUnitCatalog units) : ICellSourceStore
 {
-    /// <summary>Події журналу покриття сутності за період, новіші першими.</summary>
-    /// <remarks>⚠ <c>PeriodKey IS NOT NULL</c> — дослівно фільтр <c>IX_CollectionCoverage_PeriodEvents</c>: з параметром
-    /// оптимізатор сам не виводить його з <c>PeriodKey = @period</c> для фільтрованого індексу.</remarks>
+    /// <summary>Coverage journal events of the entity for the period, newest first.</summary>
+    /// <remarks>⚠ <c>PeriodKey IS NOT NULL</c> is verbatim the filter of <c>IX_CollectionCoverage_PeriodEvents</c>: with a parameter
+    /// the optimizer does not infer it from <c>PeriodKey = @period</c> for a filtered index.</remarks>
     public const string PeriodEventsSql = """
         SELECT TOP (@take) c.Id, c.[Status], c.Details, c.CoveredFrom
         FROM itg.CollectionCoverage AS c
@@ -27,11 +27,11 @@ public sealed class CellSourceStore(EcrDbContext db, Ecr.Application.Ports.IUnit
         ORDER BY c.Id DESC;
         """;
 
-    /// <summary>Останній запис журналу змін комірки в екземплярах таблиці документа за названі періоди.</summary>
+    /// <summary>The last cell change log record in the document table instances for the named periods.</summary>
     /// <remarks>
-    /// ⚠ Seek-и: <c>UQ_TableInstance (PeriodKey, DocumentId, TableDefId)</c>, рядок за
-    /// <c>(PeriodKey, TableInstanceId, RowKey)</c>, журнал за <c>IX_CellChange_Cell (DocumentId, TableRowId,
-    /// ColumnDefId, ChangedAt DESC)</c>. Періодів — один або два (Q-17: фізична адреса — у періоді-власнику).
+    /// ⚠ Seeks: <c>UQ_TableInstance (PeriodKey, DocumentId, TableDefId)</c>, the row by
+    /// <c>(PeriodKey, TableInstanceId, RowKey)</c>, the log by <c>IX_CellChange_Cell (DocumentId, TableRowId,
+    /// ColumnDefId, ChangedAt DESC)</c>. One or two periods (Q-17: the physical address is in the owner period).
     /// </remarks>
     public const string LastWriteSql = """
         SELECT TOP (1) c.Origin, c.NewValue, c.ChangedAt
@@ -47,10 +47,10 @@ public sealed class CellSourceStore(EcrDbContext db, Ecr.Application.Ports.IUnit
         """;
 
     /// <summary>
-    /// B49 (борг V-4): <see cref="LastWriteSql"/> по всіх Id родоводу колонки (<c>@columns</c> — JSON-масив,
-    /// <see cref="ColumnPathMapper.LineageAsync"/>): після переносу версії журнал до переносу лежить на Id старої версії.
+    /// B49 (debt V-4): <see cref="LastWriteSql"/> over all Ids of the column lineage (<c>@columns</c> is a JSON array,
+    /// <see cref="ColumnPathMapper.LineageAsync"/>): after a version transfer, the log before the transfer sits on the Id of the old version.
     /// </summary>
-    /// <remarks>Решта — дослівно <see cref="LastWriteSql"/>; засічка <c>IX_CellChange_Cell</c> на кожен Id родоводу.</remarks>
+    /// <remarks>The rest is verbatim <see cref="LastWriteSql"/>; a <c>IX_CellChange_Cell</c> seek for each lineage Id.</remarks>
     public const string LastWriteLineageSql = """
         SELECT TOP (1) c.Origin, c.NewValue, c.ChangedAt
         FROM doc.TableInstance AS i
@@ -79,8 +79,8 @@ public sealed class CellSourceStore(EcrDbContext db, Ecr.Application.Ports.IUnit
         var range = new Domain.Entities.Documents.Period.UtcRange(window.FromUtc, window.ToUtc);
         var needsTime = Jobs.CollectedFold.IsTimeFold(kind);
 
-        // ⛔ Стеля в пам'яті — `maxPoints` (+1 — ознака «довше»): понад неї числа НЕ показуємо, бо часткова сума —
-        // хибне число, а не «приблизне» (той самий принцип, що в стелі матеріалізації, D16-03).
+        // ⛔ The in-memory ceiling is `maxPoints` (+1 is the "longer" flag): above it we do NOT show numbers, because a partial sum is
+        // a wrong number, not an "approximate" one (the same principle as the materialization ceiling, D16-03).
         var inside = await Jobs.CollectedFold
             .LoadInsideAsync(db, map.SourceEntityId, map.SourcePath, range, needsTime, maxPoints + 1, ct)
             .ConfigureAwait(false);
@@ -100,7 +100,7 @@ public sealed class CellSourceStore(EcrDbContext db, Ecr.Application.Ports.IUnit
             catalog = await units.GetAsync(ct).ConfigureAwait(false);
         }
 
-        // ✎ Аудит 31.10 (G4): «очищено» — лише коли точки вікна справді видаляли (те саме правило, що в матеріалізації).
+        // ✎ Audit 31.10 (G4): "cleared" only when window points were actually deleted (the same rule as in materialization).
         var removed = inside.Count == 0
             && await Jobs.CollectedFold.RemovedInWindowAsync(db, map.SourceEntityId, map.SourcePath, range, ct).ConfigureAwait(false);
 
@@ -131,7 +131,7 @@ public sealed class CellSourceStore(EcrDbContext db, Ecr.Application.Ports.IUnit
     {
         ArgumentNullException.ThrowIfNull(periodKeys);
 
-        // B49: родовід колонки — та сама логіка, що в History інспектора (V-4). Інших версій немає — запит як доти.
+        // B49: the column lineage is the same logic as in the inspector History (V-4). There are no other versions, so the query is as before.
         var lineage = (await new ColumnPathMapper(db).LineageAsync([columnDefId], documentId, ct).ConfigureAwait(false))
             .GetValueOrDefault(columnDefId) ?? [columnDefId];
 
@@ -203,10 +203,10 @@ public sealed class CellSourceStore(EcrDbContext db, Ecr.Application.Ports.IUnit
 
     /// <inheritdoc />
     /// <remarks>
-    /// ⚠ ОДИН запит (<c>D-603</c>, вимога продуктивності): прив'язка — seek за фільтрованим унікальним індексом
-    /// (колонка, рядок) серед активних; мапінг-якір і одиниці — за PK; значення PI — за PK
-    /// <c>(TableInstanceId, PeriodKey, BindingId)</c>; рядок — <c>(PeriodKey, TableInstanceId, RowKey)</c>; значення
-    /// комірки й позначка — за PK <c>(PeriodKey, TableRowId, ColumnDefId)</c>. Без прив'язки — порожній результат.
+    /// ⚠ ONE query (<c>D-603</c>, a performance requirement): the binding is a seek over the filtered unique index
+    /// (column, row) among active ones; the anchor mapping and units by PK; the PI value by PK
+    /// <c>(TableInstanceId, PeriodKey, BindingId)</c>; the row by <c>(PeriodKey, TableInstanceId, RowKey)</c>; the cell
+    /// value and the mark by PK <c>(PeriodKey, TableRowId, ColumnDefId)</c>. Without a binding the result is empty.
     /// </remarks>
     public async Task<CellBindingState?> BindingAsync(
         long tableInstanceId, int periodKey, int tableDefId, int columnDefId, string rowKey, CancellationToken ct)

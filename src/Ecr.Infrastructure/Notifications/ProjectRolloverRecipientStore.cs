@@ -12,17 +12,17 @@ using Microsoft.Extensions.Configuration;
 namespace Ecr.Infrastructure.Notifications;
 
 /// <summary>
-/// ✎ project-window (етап 6): перелік отримувачів переходу року над <c>sys_ecr.ProjectRolloverRecipient</c> (таблиця поза
-/// моделлю EF, <c>08-system-tables.sql</c>) і факти для розв'язувача над <see cref="EcrDbContext"/>.
+/// ✎ project-window (stage 6): the year-rollover recipient list over <c>sys_ecr.ProjectRolloverRecipient</c> (a table outside the
+/// EF model, <c>08-system-tables.sql</c>) and facts for the resolver over <see cref="EcrDbContext"/>.
 /// </summary>
 /// <remarks>
-/// ⚠ Сирий SQL іде через <c>EcrDbContext.Database</c>: у транзакції викликача, якщо вона відкрита
-/// (<c>IUnitOfWork.ExecuteInTransactionAsync</c>). Власного коміту немає.
+/// ⚠ Raw SQL goes through <c>EcrDbContext.Database</c>: in the caller's transaction, if it is open
+/// (<c>IUnitOfWork.ExecuteInTransactionAsync</c>). There is no commit of its own.
 /// </remarks>
 public sealed class ProjectRolloverRecipientStore(EcrDbContext db, IClock clock, IConfiguration configuration)
     : IProjectRolloverRecipientStore
 {
-    /// <summary>Найбільше рядків переліку, що читаються (запис обмежено 100).</summary>
+    /// <summary>The maximum number of list rows read (the write is limited to 100).</summary>
     private const int MaxRows = 1000;
 
     /// <inheritdoc />
@@ -33,12 +33,12 @@ public sealed class ProjectRolloverRecipientStore(EcrDbContext db, IClock clock,
                     $"SELECT UserId, RoleId, Email, MyTasks FROM sys_ecr.ProjectRolloverRecipient WHERE ProjectId = {id}")
                 : db.Database.SqlQuery<Row>(
                     $"SELECT UserId, RoleId, Email, MyTasks FROM sys_ecr.ProjectRolloverRecipient WHERE ProjectId IS NULL"))
-            // Перелік обмежено на записі (100 рядків); межа тут — запобіжник від рядків, вставлених повз застосунок.
+            // The list is limited on write (100 rows); the bound here is a safeguard against rows inserted bypassing the application.
             .OrderBy(r => r.UserId).ThenBy(r => r.RoleId)
             .Take(MaxRows)
             .ToListAsync(ct).ConfigureAwait(false);
 
-        // FK на користувача й роль немає (08-system-tables.sql): рядок зниклого — пропускається.
+        // There is no FK to user and role (08-system-tables.sql): the row of a vanished one is skipped.
         var userIds = rows.Where(r => r.UserId is not null).Select(r => r.UserId!.Value).Distinct().ToList();
         var roleIds = rows.Where(r => r.RoleId is not null).Select(r => r.RoleId!.Value).Distinct().ToList();
         var users = userIds.Count == 0
@@ -162,8 +162,8 @@ public sealed class ProjectRolloverRecipientStore(EcrDbContext db, IClock clock,
             return [];
         }
 
-        // ⚠ Строки дії — у поясі проєкту (той самий календар, що профіль доступу); область — призначення без
-        // переліку проєктів діє скрізь, з переліком — лише в них.
+        // ⚠ Validity periods are in the project time zone (the same calendar as the access profile); scope — an assignment without a
+        // project list applies everywhere, with a list — only in those.
         var calendar = await RoleValidityZones.LoadAsync(db, clock.UtcNow, ct).ConfigureAwait(false);
         return [.. rows
             .Where(r => RoleAssignment.ScopedProjectIdsOf(r.Assignment.ScopeJson) is not { Count: > 0 } scoped
@@ -198,7 +198,7 @@ public sealed class ProjectRolloverRecipientStore(EcrDbContext db, IClock clock,
     /// <inheritdoc />
     public string ProjectLink(int projectId)
     {
-        // ⚠ Вкладка життєвого циклу проєкту (`projectTabPath(id, 'lifecycle')`, клієнт).
+        // ⚠ The project lifecycle tab (`projectTabPath(id, 'lifecycle')`, client).
         var path = string.Create(CultureInfo.InvariantCulture, $"/projects/{projectId}/lifecycle");
         var baseUrl = configuration[SheetWorkflowMailStore.PublicBaseUrlKey];
         return string.IsNullOrWhiteSpace(baseUrl) ? path : baseUrl.Trim().TrimEnd('/') + path;
@@ -228,7 +228,7 @@ public sealed class ProjectRolloverRecipientStore(EcrDbContext db, IClock clock,
             .ToListAsync(ct).ConfigureAwait(false);
     }
 
-    /// <summary>Рядок таблиці (для <c>SqlQuery</c>).</summary>
+    /// <summary>Table row (for <c>SqlQuery</c>).</summary>
     private sealed class Row
     {
         public int? UserId { get; set; }
