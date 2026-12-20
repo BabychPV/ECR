@@ -18,7 +18,7 @@ public sealed class DocumentPermitBindingsController(
     Ecr.Api.Auth.CurrentUser currentUser) : ControllerBase
 {
     /// <summary>
-    /// Adds new permit rows to the document table and updates limits and reference values, without deleting rows.
+    /// Додає в таблицю документа нові рядки дозволу й оновлює ліміти та довідкові значення, не видаляючи рядків.
     /// </summary>
     /// <param name="documentId">Document.</param>
     /// <param name="code">Binding code.</param>

@@ -18,7 +18,7 @@ public sealed class DependencyGraphController(GetDependencyGraphHandler graph) :
     /// calculation order levels, cycles and build remarks; <c>revision</c> — the input data revision. Permission
     /// <c>Calculation.ManageSourceBinding</c>.
     /// </summary>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpGet]
     [ProducesResponseType<DependencyGraphDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]

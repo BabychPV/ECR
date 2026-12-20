@@ -47,7 +47,7 @@ public sealed class DataSourcesController(
     /// <c>true</c> — the reverse move: every non-<c>Element</c> row returns to <c>Element</c> without an owner (reason
     /// <c>revert</c>); an occupied (<c>Element</c>, code) pair — <c>conflict</c>. Likewise a dry run until <c>apply</c>.
     /// </param>
-    /// <param name="ct">Cancellation.</param>
+    /// <param name="ct">Скасування.</param>
     /// <remarks>
     /// ⚠ Touches only rows of kind <c>Element</c>; does not change already classified ones, does not create new rows. If the PI catalog was not
     /// read — <c>x|y</c> rows remain with the reason <c>catalogUnavailable</c>; an occupied target pair —
@@ -128,8 +128,8 @@ public sealed class DataSourcesController(
 
     /// <summary>List of sources. Permission <c>Integration.View</c> or <c>Integration.Manage</c>.</summary>
     /// <remarks>
-    /// ⚠ Disabled sources are returned too: the screen from which a source is re-enabled
-    /// would show an empty space instead of the reason without them.
+    /// ⚠ Віддаються і вимкнені джерела: екран, з якого джерело вмикають назад,
+    /// без них показував би порожнє місце замість причини.
     /// </remarks>
     [HttpGet]
     [ProducesResponseType<IReadOnlyList<DataSourceView>>(StatusCodes.Status200OK)]
@@ -162,9 +162,9 @@ public sealed class DataSourcesController(
 
     /// <summary>Changes a source. Permission <c>Integration.Manage</c>.</summary>
     /// <remarks>
-    /// ⚠ The code does not change: collection entities rely on it, and
-    /// renaming the key would look like a label edit but would be a move of
-    /// the whole collection configuration.
+    /// ⚠ Код не змінюється: на нього спираються сутності збору, і
+    /// перейменування ключа виглядало б як правка підпису, а було б переїздом
+    /// усієї конфігурації збору.
     ///
     /// ⛔ A new address (transport, primary or secondary address — the rule is in
     /// <c>DataSourceAddress</c>) of a source for which the environment supplies a secret, without
@@ -267,7 +267,7 @@ public sealed class DataSourcesController(
     }
 }
 
-/// <summary>Body for creating and changing a source.</summary>
+/// <summary>Тіло створення і зміни джерела.</summary>
 /// <remarks>
 /// ⛔ There is deliberately no "set secret" field here (<c>Q15-06</c>).
 /// <c>SecretConfirmation</c> is different: proof of knowing the secret set in
@@ -282,10 +282,10 @@ public sealed class DataSourcesController(
 /// <param name="MaxParallel">Ceiling on parallel calls; <c>null</c> — default.</param>
 /// <param name="IsActive">Whether to collect from the source; ignored on create.</param>
 /// <param name="SecretConfirmation">
-/// Re-entered source secret. Mandatory only when the environment
-/// has a secret for this source and the address is new (create or change of
-/// transport, primary or secondary address); otherwise ignored. Not
-/// stored and not returned.
+/// Повторно введений секрет джерела. Обов'язковий, лише коли в середовищі
+/// заданий секрет під це джерело і адреса нова (створення або зміна
+/// транспорту, основної чи запасної адреси); інакше ігнорується. Не
+/// зберігається й не повертається.
 /// </param>
 /// <param name="ConfirmEndpointChange">
 /// Explicit confirmation of a source address change for Windows authentication (no secret
@@ -319,10 +319,10 @@ public sealed record SaveDataSourceRequest(
     SecretString? Password = null,
     bool ClearPassword = false);
 
-/// <summary>Connection check body.</summary>
+/// <summary>Тіло перевірки з'єднання.</summary>
 /// <param name="Reason">
-/// ⚠ Deprecated (source-test-hang, 2026-12-09): the reason is no longer entered and not written to the security log. The field
-/// stays optional so that an old client does not get a 400; the value is ignored. Will be removed from the contract.
+/// ⚠ Застаріле (source-test-hang, 2026-12-09): причина більше не вводиться і не пишеться в журнал безпеки. Поле
+/// лишається необов'язковим, щоб старий клієнт не отримав 400; значення ігнорується. Буде прибране з контракту.
 /// </param>
 public sealed record TestDataSourceRequest(string? Reason = null);
 

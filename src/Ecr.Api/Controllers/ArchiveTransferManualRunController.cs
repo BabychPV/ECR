@@ -33,7 +33,7 @@ public sealed class ArchiveTransferManualRunController(ArchiveTransferManualRunH
     /// (<c>ECR-JOB-0409</c>) — the conductor is already running (maintenance window announced or pause, or a job is queued/running).
     /// </para>
     /// </remarks>
-    /// <param name="ct">Cancellation.</param>
+    /// <param name="ct">Скасування.</param>
     [HttpPost("run-now")]
     [ProducesResponseType<Contracts.JobAcceptedResponse>(StatusCodes.Status202Accepted)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]

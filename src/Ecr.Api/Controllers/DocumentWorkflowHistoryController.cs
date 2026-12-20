@@ -128,7 +128,7 @@ public sealed class DocumentWorkflowHistoryController(
         return NoContent();
     }
 
-    /// <summary>Whether the current user can recall the sheet right now — the server's decision for the button.</summary>
+    /// <summary>Чи може поточний користувач відкликати аркуш саме зараз — рішення сервера для кнопки.</summary>
     [HttpGet("{id:long}/recall")]
     [ProducesResponseType<RecallAvailabilityDto>(StatusCodes.Status200OK)]
     public async Task<IActionResult> CanRecall(

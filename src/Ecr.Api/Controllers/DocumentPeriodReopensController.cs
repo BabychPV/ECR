@@ -23,8 +23,8 @@ public sealed class DocumentPeriodReopensController(
     CloseDocumentPeriodReopenHandler close) : ControllerBase
 {
     /// <summary>
-    /// Month state for a document: the active exception (if any), whether the current user can open the month and why not,
-    /// the default term (end of the site's day).
+    /// Стан місяця для документа: діючий виняток (якщо є), чи може поточний користувач відкрити місяць і чому ні,
+    /// строк за замовчуванням (кінець доби майданчика).
     /// </summary>
     [HttpGet]
     [ProducesResponseType<DocumentPeriodReopenState>(StatusCodes.Status200OK)]
@@ -59,8 +59,8 @@ public sealed class DocumentPeriodReopensController(
     }
 
     /// <summary>
-    /// Closes an active exception before its term ("Close now" on the Periods tab, acceptance i4): the month is closed again for
-    /// this document too. Nothing open — does nothing.
+    /// Закриває діючий виняток до строку («Close now» на вкладці Periods, приймальна i4): місяць знову закритий і для
+    /// цього документа. Нічого відкритого — нічого не робить.
     /// </summary>
     /// <remarks>
     /// <c>403</c> — no <c>Period.Reopen</c> permission in the project; <c>404</c> — the document is invisible. The log

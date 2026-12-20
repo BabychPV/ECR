@@ -29,7 +29,7 @@ public sealed class DocumentEditAssignmentsController(
     RecallEditAssignmentHandler recall,
     ReassignEditAssignmentIssuerHandler reassignIssuer) : ControllerBase
 {
-    /// <summary>Document assignments (for the author and the project manager).</summary>
+    /// <summary>Передачі документа (для автора й менеджера проєкту).</summary>
     [HttpGet]
     [ProducesResponseType<EditAssignmentListDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -37,7 +37,7 @@ public sealed class DocumentEditAssignmentsController(
     public async Task<IActionResult> List(long documentId, CancellationToken ct)
         => Ok(await list.HandleAsync(documentId, ct).ConfigureAwait(false));
 
-    /// <summary>Creates or changes a slice assignment (upsert by slice; a repeat is idempotent).</summary>
+    /// <summary>Створює або змінює передачу зрізу (upsert за зрізом; повтор ідемпотентний).</summary>
     /// <remarks>
     /// <c>422</c> — exceeding one's own permissions, an assignee without access to the document, an invalid slice;
     /// <c>409</c> — stale <c>baseVersion</c>.
@@ -52,7 +52,7 @@ public sealed class DocumentEditAssignmentsController(
         long documentId, [FromBody] UpsertEditAssignmentRequest request, CancellationToken ct)
         => Ok(await upsert.HandleAsync(documentId, request, ct).ConfigureAwait(false));
 
-    /// <summary>Removes an assignment.</summary>
+    /// <summary>Знімає передачу.</summary>
     [HttpDelete("{assignmentId:long}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -63,7 +63,7 @@ public sealed class DocumentEditAssignmentsController(
         return NoContent();
     }
 
-    /// <summary>"Filled" — only the assignee themselves; a repeat — 200 without changes.</summary>
+    /// <summary>«Заповнено» — лише сам виконавець; повтор — 200 без змін.</summary>
     [HttpPost("{assignmentId:long}/fill")]
     [ProducesResponseType<EditAssignmentDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -80,7 +80,7 @@ public sealed class DocumentEditAssignmentsController(
     public async Task<IActionResult> Recall(long documentId, long assignmentId, CancellationToken ct)
         => Ok(await recall.HandleAsync(documentId, assignmentId, ct).ConfigureAwait(false));
 
-    /// <summary>Validation by the owner: all assignees must be "Filled".</summary>
+    /// <summary>Валідація власником: усі виконавці мають бути «Заповнено».</summary>
     /// <summary>
     /// ✎ access-gaps AC-19: rebind an assignment whose issuer is disabled (R7 — it does not apply) to the document owner
     /// (owner mode) or to oneself (Legacy). The issuer is active — 409 <c>IssuerActive</c>; the owner is disabled — 409
@@ -107,7 +107,7 @@ public sealed class DocumentEditAssignmentsController(
         long documentId, long assignmentId, [FromBody] ValidateEditAssignmentRequest request, CancellationToken ct)
         => Ok(await validate.HandleAsync(documentId, assignmentId, request, ct).ConfigureAwait(false));
 
-    /// <summary>Return for rework with a mandatory reason (also allowed after validation).</summary>
+    /// <summary>Повернення на доопрацювання з обов'язковою причиною (допустимо й після валідації).</summary>
     [HttpPost("{assignmentId:long}/return")]
     [ProducesResponseType<EditAssignmentDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -118,7 +118,7 @@ public sealed class DocumentEditAssignmentsController(
         long documentId, long assignmentId, [FromBody] ReturnEditAssignmentRequest request, CancellationToken ct)
         => Ok(await returnBack.HandleAsync(documentId, assignmentId, request, ct).ConfigureAwait(false));
 
-    /// <summary>Applies the owner's set of assignees to 1..12 slices (for example, to months).</summary>
+    /// <summary>Застосовує набір виконавців власника до 1..12 зрізів (наприклад, до місяців).</summary>
     [HttpPost("apply-set")]
     [ProducesResponseType<EditAssignmentBatchDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -128,7 +128,7 @@ public sealed class DocumentEditAssignmentsController(
         long documentId, [FromBody] ApplyEditorSetRequest request, CancellationToken ct)
         => Ok(await batch.ApplySetAsync(documentId, request, ct).ConfigureAwait(false));
 
-    /// <summary>Copies the composition and flags of an existing assignment to 1..12 other slices ("to the next month").</summary>
+    /// <summary>Копіює склад і ознаки наявної передачі на 1..12 інших зрізів («на наступний місяць»).</summary>
     [HttpPost("copy")]
     [ProducesResponseType<EditAssignmentBatchDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -137,7 +137,7 @@ public sealed class DocumentEditAssignmentsController(
     public async Task<IActionResult> Copy(
         long documentId, [FromBody] CopyEditAssignmentRequest request, CancellationToken ct)
         => Ok(await batch.CopyAsync(documentId, request, ct).ConfigureAwait(false));
-    /// <summary>Search for assignee candidates (≥ 2 characters, ≤ 20; without email and SID).</summary>
+    /// <summary>Пошук кандидатів у виконавці (≥ 2 символи, ≤ 20; без email і SID).</summary>
     [HttpGet("candidates")]
     [EnableRateLimiting(SearchRateLimitPolicy.PolicyName)] // T8: per-user limit, 429
     [ProducesResponseType<IReadOnlyList<EditAssignmentCandidateDto>>(StatusCodes.Status200OK)]

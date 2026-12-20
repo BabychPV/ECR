@@ -168,7 +168,7 @@ public sealed class ApprovalRoutesController(
     /// Roles for route steps (identifier, code, name). Permission <c>Security.ManageRoles</c>, <c>Template.Edit</c> or
     /// <c>Project.Manage</c>.
     /// </summary>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpGet("roles/approvers")]
     [ProducesResponseType<IReadOnlyList<ApproverRoleDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]

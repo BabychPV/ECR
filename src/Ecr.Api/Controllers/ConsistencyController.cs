@@ -53,8 +53,8 @@ public sealed class ConsistencyController(
     /// (the <c>ecr.consistency.issues</c> counter), i.e. "there are 12 findings
     /// <c>BROKEN_FK</c>" with no way to find out where exactly.
     ///
-    /// ⚠ Pagination is cursor-based: the table grows with every nightly run, and
-    /// the ceiling of one pass is a thousand findings.
+    /// ⚠ Пагінація курсорна: таблиця росте від кожного нічного прогону, і
+    /// стеля одного проходу — тисяча знахідок.
     ///
     /// ⚠ <c>message</c> in the response is Ukrainian text written by the
     /// job itself. It is NOT localized: the string catalog exists for API denials
@@ -122,7 +122,7 @@ public sealed class ConsistencyController(
     }
 }
 
-/// <summary>Request to run the consistency check.</summary>
+/// <summary>Запит на прогін перевірки узгодженості.</summary>
 /// <param name="Reason">
 /// Reason; mandatory, goes to the security log (<c>aud.SecurityEvent</c>).
 /// </param>

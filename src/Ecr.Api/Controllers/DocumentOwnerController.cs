@@ -17,7 +17,7 @@ namespace Ecr.Api.Controllers;
 [Authorize]
 public sealed class DocumentOwnerController(TransferDocumentOwnerHandler transfer) : ControllerBase
 {
-    /// <summary>Transfers document ownership.</summary>
+    /// <summary>Передає власність документа.</summary>
     /// <remarks>
     /// <c>403</c> — the caller is neither the owner nor a project manager; <c>409</c> — the owner was changed concurrently;
     /// <c>422</c> — the new owner cannot be assigned.

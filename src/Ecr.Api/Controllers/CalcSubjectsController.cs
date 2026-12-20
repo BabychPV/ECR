@@ -216,8 +216,8 @@ public sealed class CalcSubjectsController(
         => Ok(await service.ListSourceYearsAsync(id, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// ✎ project-window: projects that can be set as the source for a year — visible to the caller, not in the archive and matching
-    /// the year (permissions — as when changing a stream). 422 — year out of range.
+    /// ✎ project-window: проєкти, які можна поставити джерелом на рік, — видимі викликачеві, не в архіві й відповідають
+    /// рокові (права — як у зміни потоку). 422 — рік поза межами.
     /// </summary>
     /// <param name="id">Subject.</param>
     /// <param name="year">Period year.</param>
@@ -274,7 +274,7 @@ public sealed class CalcSubjectsController(
         => Ok(await service.RemoveSourceYearAsync(id, year, request?.Reason, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// ✎ integ-flert-ui: Excel workbook of subject results for a period ("Flaring" filter: all subjects or one), with
+    /// ✎ integ-flert-ui: книга Excel результатів суб'єктів за період (фільтр «Flaring»: усі суб'єкти або один), з
     /// <c>rpt.v_FlaringResults</c>.
     /// </summary>
     /// <param name="periodKey">Period YYYYMM.</param>

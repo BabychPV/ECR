@@ -1,7 +1,7 @@
 namespace Ecr.Api.Contracts;
 
 /// <summary>
-/// Response bodies shared by several controllers.
+/// Тіла відповідей, спільні для кількох контролерів.
 /// </summary>
 /// <remarks>
 /// ⚠ The file is not in the <c>05-skeleton.md</c> §1 tree: it appeared from the audit
@@ -19,7 +19,7 @@ namespace Ecr.Api.Contracts;
 /// ⚠ Named records, not <c>record struct</c>: in the schema they must be
 /// objects with named fields, and the client reads them by exactly those names.
 /// </remarks>
-/// <param name="JobId">Background job identifier for polling its state.</param>
+/// <param name="JobId">Ідентифікатор фонової задачі для опитування стану.</param>
 public sealed record JobAcceptedResponse(string JobId);
 
 /// <summary>
@@ -61,7 +61,7 @@ public sealed record DocumentIdResponse(long DocumentId);
 public sealed record RoleIdResponse(int RoleId);
 
 /// <summary>
-/// Created user.
+/// Створений користувач.
 /// </summary>
 /// <remarks>⛔ Neither the password nor its hash is here and must never be (FR-6.11).</remarks>
 /// <param name="UserId">Identifier.</param>
@@ -80,7 +80,7 @@ public sealed record RowKeyResponse(string RowKey, string? RecalculationJobId = 
 public sealed record DeleteRowResponse(string? RecalculationJobId);
 
 /// <summary>
-/// Started simulation session.
+/// Розпочатий сеанс симуляції.
 /// </summary>
 /// <remarks>
 /// ⚠ Carries both the subject and the "read only" flag: the client must
@@ -93,16 +93,16 @@ public sealed record DeleteRowResponse(string? RecalculationJobId);
 public sealed record SimulationSessionResponse(long SessionId, int SimulatedForUserId, bool ReadOnly);
 
 /// <summary>
-/// Recalculation accepted into the queue.
+/// Прийнятий у чергу перерахунок.
 /// </summary>
 /// <param name="JobId">Job.</param>
 /// <param name="DocumentId">Document.</param>
 /// <param name="PeriodKey">Period; a recalculation always addresses a document × period pair.</param>
 /// <param name="Skipped">
-/// ✎ UAT-recalc-ux: APPROVED sheets that the recalculation skips (their data and results do not change,
-/// FR-9.17); submitted ones are recalculated and marked. Empty — nothing was skipped.
+/// ✎ UAT-recalc-ux: ЗАТВЕРДЖЕНІ аркуші, які перерахунок пропускає (їхні дані й результати не змінюються,
+/// ФВ-9.17); подані перераховуються й позначаються. Порожньо — пропусків немає.
 /// </param>
-/// <param name="SkippedTruncated">More were skipped than listed in <paramref name="Skipped"/> (ceiling 200).</param>
+/// <param name="SkippedTruncated">Пропущених більше, ніж у <paramref name="Skipped"/> (стеля 200).</param>
 /// <param name="NothingToRecalculate">
 /// Everything requested for recalculation is approved: the job is NOT queued (<paramref name="JobId"/> is
 /// <c>null</c>, response <c>200</c>), the list is in <paramref name="Skipped"/>.
@@ -114,23 +114,23 @@ public sealed record RecalculationAcceptedResponse(
     bool NothingToRecalculate);
 
 /// <summary>
-/// Project transfer to a new template version accepted into the queue (D-2 RC15B).
+/// Прийнятий у чергу перенос проєкту на нову версію шаблону (D-2 RC15B).
 /// </summary>
 /// <param name="JobId">Job: <c>GET /jobs/{jobId}</c> gives progress and the summary.</param>
 /// <param name="DocumentId">Document the transfer was opened from (its whole project is transferred).</param>
 public sealed record MigrationAcceptedResponse(string JobId, long DocumentId);
 
 /// <summary>
-/// Recalculation of the WHOLE project accepted into the queue (Q-151).
+/// Прийнятий у чергу перерахунок УСЬОГО проєкту (Q-151).
 /// </summary>
 /// <param name="JobId">Job.</param>
 /// <param name="ProjectId">Project.</param>
 /// <param name="PeriodKey">Period; <c>null</c> — the full year, all project documents.</param>
 /// <param name="Skipped">
-/// ✎ UAT-recalc-ux: APPROVED sheets that the recalculation skips (visible to the reader only); empty — nothing
-/// skipped.
+/// ✎ UAT-recalc-ux: ЗАТВЕРДЖЕНІ аркуші, які перерахунок пропускає (лише видимі читачеві); порожньо — пропусків
+/// немає.
 /// </param>
-/// <param name="SkippedTruncated">More were skipped than listed in <paramref name="Skipped"/> (ceiling 200).</param>
+/// <param name="SkippedTruncated">Пропущених більше, ніж у <paramref name="Skipped"/> (стеля 200).</param>
 /// <param name="NothingToRecalculate">
 /// In the named period everything is approved: the job is NOT queued (<paramref name="JobId"/> — <c>null</c>,
 /// response <c>200</c>).

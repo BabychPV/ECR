@@ -22,12 +22,12 @@ public sealed class AuthController(
     Ecr.Api.Security.ForwardedClientAddress clientAddress,
     Ecr.Api.Security.LoginFailureThrottle failureThrottle) : ControllerBase
 {
-    /// <summary>Sign-in of a domain user.</summary>
+    /// <summary>Вхід доменного користувача.</summary>
     /// <remarks>
-    /// The **only** endpoint where Negotiate is applied: on the rest IIS has
-    /// anonymous access, otherwise local users will not be able to sign in at all.
+    /// **Єдиний** endpoint, де застосовується Negotiate: на решті IIS має
+    /// анонімний доступ, інакше локальні користувачі не увійдуть узагалі.
     /// </remarks>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpPost("login/windows")]
     [Authorize(AuthenticationSchemes = NegotiateDefaults.AuthenticationScheme)]
     public async Task<IActionResult> LoginWindows(CancellationToken ct)
@@ -156,10 +156,10 @@ public sealed class AuthController(
         return NoContent();
     }
 
-    /// <summary>"Person is acting" signal — clicks and keys that did not reach the server (D-471).</summary>
+    /// <summary>Сигнал «людина діє» — клацання й клавіші, що не дійшли до сервера (D-471).</summary>
     /// <remarks>
-    /// There is no body: the server itself sets the action moment (<see cref="IdleSession"/>) while checking the cookie, and
-    /// the response carries the reissued cookie. Polling (GET) never does this.
+    /// Тіла немає: момент дії ставить сам сервер (<see cref="IdleSession"/>) під час перевірки cookie, і
+    /// відповідь несе перевидану cookie. Опитування (GET) цього не роблять ніколи.
     /// </remarks>
     [HttpPost("session/activity")]
     [Authorize]
@@ -169,8 +169,8 @@ public sealed class AuthController(
     /// <summary>Current user and their permissions for the UI.</summary>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// The client must know the permissions in advance so as not to show buttons that would
-    /// give 403 anyway.
+    /// Клієнт має знати права наперед, щоб не показувати кнопки, які все одно
+    /// дадуть 403.
     /// </remarks>
     [HttpGet("me")]
     [Authorize]
@@ -303,7 +303,7 @@ public sealed class AuthController(
         };
 }
 
-/// <summary>Local sign-in request.</summary>
+/// <summary>Запит локального входу.</summary>
 public sealed record LocalLoginRequest(string UserName, string Password);
 
 /// <summary>Current user profile for the client.</summary>

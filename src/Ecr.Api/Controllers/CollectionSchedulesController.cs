@@ -26,7 +26,7 @@ public sealed class CollectionSchedulesController(
     SaveCollectionScheduleHandler save,
     DeleteCollectionScheduleHandler delete) : ControllerBase
 {
-    /// <summary>Schedules together with the source entity code, connection and queueing state.</summary>
+    /// <summary>Розклади разом із кодом сутності джерела, з'єднання і станом постановки.</summary>
     /// <remarks>
     /// <c>dataSource</c> — connection code: only schedules of its entities
     /// (the schedule tab in the connection drawer). Unknown code — an empty list.
@@ -36,7 +36,7 @@ public sealed class CollectionSchedulesController(
     public async Task<IActionResult> List([FromQuery] string? dataSource, CancellationToken ct)
         => Ok(await list.HandleAsync(dataSource, ct).ConfigureAwait(false));
 
-    /// <summary>Creates a schedule for a source entity that does not have one yet.</summary>
+    /// <summary>Заводить розклад для сутності джерела, у якої його ще немає.</summary>
     /// <remarks>
     /// ⚠ <c>If-Match</c> is not needed here: creation overwrites nothing.
     /// An invalid cron, a window outside 1–366 days or an entity — ECR's own form

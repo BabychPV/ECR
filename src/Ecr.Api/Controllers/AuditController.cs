@@ -263,7 +263,7 @@ public sealed class AuditController(
         => Ok(await structureChanges.EntityTypesAsync(from, to, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Security event types present in the window — options of the "Event type" filter (✎ P-1124-4). Permission and window — as in
+    /// Типи подій безпеки, що є у вікні, — варіанти фільтра «Event type» (✎ P-1124-4). Право й вікно — як у
     /// <c>security</c>.
     /// </summary>
     /// <param name="from">Window start in UTC, inclusive.</param>
@@ -283,7 +283,7 @@ public sealed class AuditController(
     /// author (✎ AC-7), SID and e-mail — never. Permission
     /// <c>Security.ViewAudit</c> — the same that opens the logs; <c>GET /users</c> requires <c>Security.ManageUsers</c>.
     /// </summary>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="ct">Токен скасування.</param>
     [HttpGet("authors")]
     [ProducesResponseType<IReadOnlyList<Ecr.Application.Ports.AuditAuthorView>>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]

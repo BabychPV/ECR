@@ -51,7 +51,7 @@ public sealed class CellsController(
     }
 
     /// <summary>
-    /// ✎ perf-doc93: the same slice in compact form (<see cref="CompactTableSliceDto"/>) — for the document grid.
+    /// ✎ perf-doc93: той самий зріз у компактній формі (<see cref="CompactTableSliceDto"/>) — для сітки документа.
     /// </summary>
     /// <remarks>
     /// The same permissions, visibility and data as <see cref="GetSlice"/> (the same handler); only rows are collapsed: column codes —
@@ -119,7 +119,7 @@ public sealed class CellsController(
         return CompactTableSliceDto.From(slice);
     }
 
-    /// <summary>Batch cell change.</summary>
+    /// <summary>Пакетна зміна комірок.</summary>
     /// <remarks>
     /// Partial application is forbidden: a conflict in any row rejects
     /// the whole batch with a list of discrepancies (409 <c>ECR-CELL-0409</c>).
@@ -175,7 +175,7 @@ public sealed class CellsController(
         return response;
     }
 
-    /// <summary>User cell formatting: fill, text color, boldness.</summary>
+    /// <summary>Користувацьке оформлення комірок: заливка, колір тексту, жирність.</summary>
     /// <remarks>
     /// Not data: the value, row version and recalculation are not touched. Non-disclosure — as in
     /// <c>PATCH …/cells</c>: a foreign/invisible instance and document — the same 404.
@@ -208,7 +208,7 @@ public sealed class CellsController(
         return response;
     }
 
-    /// <summary>Adds a row to a dynamic table.</summary>
+    /// <summary>Додає рядок у динамічну таблицю.</summary>
     [HttpPost("rows")]
     [ProducesResponseType<Contracts.RowKeyResponse>(StatusCodes.Status201Created)]
     public async Task<IActionResult> CreateRow(
@@ -230,10 +230,10 @@ public sealed class CellsController(
             new Contracts.RowKeyResponse(created.RowKey.Value, created.RecalculationJobId));
     }
 
-    /// <summary>Soft-deletes a dynamic table row (D3).</summary>
+    /// <summary>М'яко видаляє динамічний рядок таблиці (D3).</summary>
     /// <remarks>
-    /// Only user-added rows; only while the sheet is in Draft/Rejected; permission — the same as for creating a row.
-    /// A missing or already deleted row — the same 404 (non-disclosure).
+    /// Лише рядки, додані користувачем; лише поки аркуш у Draft/Rejected; право — те саме, що на створення рядка.
+    /// Рядка немає або його вже видалено — однакова 404 (нерозкриття).
     /// </remarks>
     [HttpDelete("tables/{tableInstanceId:long}/rows/{rowKey}")]
     [ProducesResponseType<Contracts.DeleteRowResponse>(StatusCodes.Status200OK)]
