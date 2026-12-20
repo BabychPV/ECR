@@ -3,16 +3,16 @@ import { apiFetch } from '@/api/client';
 import type { components } from '@/api/schema';
 
 /**
- * Версії документа й різниця між ними (`ФВ-5.22`).
+ * Document versions and the difference between them (`ФВ-5.22`).
  *
- * ⛔ «Версія» — це ЗРІЗ ПОДАННЯ (`calc.SubmissionSnapshot`), інших збережених
- * версій документа не існує. Тому перелік порожній не тому, що щось зламалося,
- * а тому, що документ ще жодного разу не подавали, — і сказати це треба словами
- * (`DocumentVersionCompare`), а не порожнім списком.
+ * ⛔ A "version" is a SUBMISSION SNAPSHOT (`calc.SubmissionSnapshot`); no other saved
+ * document versions exist. So the list is empty not because something broke,
+ * but because the document has never been submitted — and this must be said in words
+ * (`DocumentVersionCompare`), not with an empty list.
  *
- * ⚠ Типи — зі згенерованої схеми (`D-137`). Рукописна копія форми відповіді
- * розійшлася б із сервером мовчки: поле, якого сервер не віддає, дало б
- * `undefined` там, де компілятор обіцяв рядок.
+ * ⚠ Types come from the generated schema (`D-137`). A handwritten copy of the response shape
+ * would silently diverge from the server: a field the server does not return would give
+ * `undefined` where the compiler promised a string.
  */
 export type DocumentVersion = components['schemas']['DocumentVersionDto'];
 export type DocumentCompare = components['schemas']['DocumentCompareDto'];
@@ -20,47 +20,47 @@ export type CellChange = components['schemas']['CellChangeDto'];
 export type RowChange = components['schemas']['RowChangeDto'];
 
 /**
- * Змінене поле шапки документа (`ФВ-9.4`) — той самий стиль, що `CellChange`:
- * значення рядком, тип — конвенція `null|date|bool|ref|unit`. Без людської
- * назви поля (`Label`): контракт навмисно несе лише код (коментар
- * `HeaderFieldChangeDto` у `schema.d.ts`), клієнт резолвить назву сам
+ * A changed document header field (`ФВ-9.4`) — the same style as `CellChange`:
+ * value as a string, type is the `null|date|bool|ref|unit` convention. Without a human-readable
+ * field name (`Label`): the contract deliberately carries only the code (comment on
+ * `HeaderFieldChangeDto` in `schema.d.ts`), the client resolves the name itself
  * (`HeaderChangesBlock`, `DocumentVersionCompare.tsx`).
  */
 export type HeaderFieldChange = components['schemas']['HeaderFieldChangeDto'];
 
 /**
- * Значення `to`, що означає «поточний стан документа», а не збережений зріз.
+ * The `to` value meaning "current document state", rather than a saved snapshot.
  *
- * ⛔ Рядок, а не `null` чи `0`: так його приймає сервер
- * (`?to=current`), і будь-яке інше значення він відхиляє
- * `ECR-DOC-0422 .compareVersion`. Друге уявлення про те саме («порожньо
- * означає поточний») розійшлося б із сервером на першій же зміні.
+ * ⛔ A string, not `null` or `0`: that is how the server accepts it
+ * (`?to=current`), and it rejects any other value with
+ * `ECR-DOC-0422 .compareVersion`. A second representation of the same thing ("empty
+ * means current") would diverge from the server at the first change.
  */
 export const CurrentState = 'current';
 
-/** З чим порівнюємо: збережена версія або поточний стан. */
+/** What we compare with: a saved version or the current state. */
 export type CompareTarget = number | typeof CurrentState;
 
 /**
- * Адреса переліку версій за період.
+ * Address of the version list for a period.
  *
- * ⛔ Параметр рівно один — `periodKey`. Стелю (200) ставить СЕРВЕР, і клієнт не
- * має права ані просити більше, ані просити менше: `?limit=…`, доданий тут,
- * мовчки змінив би поведінку, яку описує контракт, а перевірити її можна було б
- * лише на сервері.
+ * ⛔ Exactly one parameter — `periodKey`. The ceiling (200) is set by the SERVER, and the client
+ * has no right to ask for more or for less: a `?limit=…` added here would
+ * silently change the behaviour described by the contract, and it could be verified
+ * only on the server.
  *
- * ⚠ Окрема функція, а не рядок на місці виклику, саме щоб тест міг перевірити
- * адресу ПОБУКВЕНО — інакше «зайвий параметр» ловився б лише оком рецензента.
+ * ⚠ A separate function, not a string at the call site, precisely so a test can verify
+ * the address CHARACTER BY CHARACTER — otherwise an "extra parameter" would be caught only by a reviewer's eye.
  */
 export function documentVersionsUrl(documentId: number, periodKey: number): string {
   return `/api/v1/documents/${String(documentId)}/versions?periodKey=${String(periodKey)}`;
 }
 
 /**
- * Адреса різниці двох версій.
+ * Address of the difference between two versions.
  *
- * ⚠ Та сама причина, що й вище: стелю кожного переліку (1000 записів) і
- * прапорець `truncated` рахує сервер. Клієнт лише називає дві версії.
+ * ⚠ The same reason as above: the ceiling of each list (1000 entries) and the
+ * `truncated` flag are computed by the server. The client only names the two versions.
  */
 export function documentCompareUrl(
   documentId: number,
@@ -71,14 +71,14 @@ export function documentCompareUrl(
 }
 
 /**
- * Зрізи подання документа за період, найновіші перші (стеля 200 — на сервері).
+ * Document submission snapshots for a period, newest first (the ceiling of 200 is on the server).
  *
- * ⚠ Ключ під префіксом `['document', id, period]` — як у журналу переходів
- * (`features/workflow/api.ts`): будь-яка дія робочого процесу скидає цей
- * префікс, тож щойно зроблене подання з'являється в переліку без окремого
- * зв'язку між компонентами.
+ * ⚠ The key is under the `['document', id, period]` prefix — as in the transition log
+ * (`features/workflow/api.ts`): any workflow action resets this
+ * prefix, so a just-made submission appears in the list without a separate
+ * link between components.
  *
- * @param enabled запит іде лише тоді, коли блок розгорнуто (`L2`).
+ * @param enabled the request runs only when the block is expanded (`L2`).
  */
 export function useDocumentVersions(
   documentId: number,
@@ -93,13 +93,13 @@ export function useDocumentVersions(
 }
 
 /**
- * Різниця двох версій.
+ * Difference between two versions.
  *
- * ⛔ `from` окремим станом, а не «перша з переліку»: порівняння запускає людина,
- * і мовчазний вибір за неї означав би, що екран показує різницю, про яку ніхто
- * не просив.
+ * ⛔ `from` as a separate state, not "the first of the list": the comparison is started by a person,
+ * and a silent choice on their behalf would mean the screen shows a difference nobody
+ * asked for.
  *
- * @param from версія-джерело; `null` — порівняння ще не замовляли.
+ * @param from source version; `null` — the comparison has not been requested yet.
  */
 export function useDocumentCompare(
   documentId: number,
@@ -112,45 +112,45 @@ export function useDocumentCompare(
     enabled: from !== null,
 
     /*
-     * ⛔ Повтор вимкнено навмисно. Відмови цього ендпоінта — це `404`
-     * (`ECR-DOC-0404`, версії немає) і `422` (`ECR-DOC-0422`, версії різних
-     * періодів або нерозбірливе значення); жодна з них від повтору не
-     * зміниться, а три спроби перетворюють миттєву відповідь на очікування,
-     * після якого людина бачить той самий текст.
+     * ⛔ Retry is disabled deliberately. Failures of this endpoint are `404`
+     * (`ECR-DOC-0404`, no such version) and `422` (`ECR-DOC-0422`, versions of different
+     * periods or an unparsable value); neither of them will change on
+     * retry, and three attempts turn an instant response into a wait,
+     * after which the person sees the same text.
      */
     retry: false,
   });
 }
 
-/** Поле шапки документа разом із поточним значенням (`GET …/documents/{id}/header`). */
+/** A document header field together with its current value (`GET …/documents/{id}/header`). */
 export type DocumentHeaderField = components['schemas']['DocumentHeaderFieldDto'];
 
-/** Адреса шапки документа (`DocumentHeaderPanel.tsx` — та сама, тут лише читання). */
+/** Address of the document header (`DocumentHeaderPanel.tsx` — the same one, here read-only). */
 function documentHeaderUrl(documentId: number): string {
   return `/api/v1/documents/${String(documentId)}/header`;
 }
 
 /**
- * Поля шапки поточної версії шаблону — лише для РЕЗОЛВУ коду в людську назву
- * у `HeaderChangesBlock` (`DocumentVersionCompare.tsx`, `ФВ-9.4`).
- * `HeaderFieldChangeDto` несе тільки код (та сама симетрія, що `CellChangeDto`
- * для колонки), а `GET …/header` уже віддає `code` разом із локалізованою
- * `label` — той самий контракт, що `HeaderFieldDefDto`
- * (`GET …/template-versions/{id}/header-fields`, `headerFieldApi.ts`), яким
- * керує ІНША сесія (адмінський редактор); тут його резолвити НЕ можна: цього
- * документа `templateVersionId` ніде на клієнті не проходить (`DocumentPage`,
- * `DocumentSummary` контракту), а живі поля поточної версії — найкраще
- * доступне наближення. Поле, прибране з версії шаблону, природно відсутнє
- * тут — виклик фолбекає на сирий код (`HeaderChangesBlock`).
+ * Header fields of the current template version — only for RESOLVING a code into a human-readable name
+ * in `HeaderChangesBlock` (`DocumentVersionCompare.tsx`, `ФВ-9.4`).
+ * `HeaderFieldChangeDto` carries only the code (the same symmetry as `CellChangeDto`
+ * for a column), while `GET …/header` already returns `code` together with a localized
+ * `label` — the same contract as `HeaderFieldDefDto`
+ * (`GET …/template-versions/{id}/header-fields`, `headerFieldApi.ts`), which is
+ * managed by ANOTHER session (the admin editor); it must NOT be resolved here: this
+ * document's `templateVersionId` never passes through the client anywhere (`DocumentPage`,
+ * `DocumentSummary` of the contract), and the live fields of the current version are the best
+ * available approximation. A field removed from the template version is naturally absent
+ * here — the caller falls back to the raw code (`HeaderChangesBlock`).
  *
- * ⚠ Окремий запит від `DocumentHeaderPanel.tsx` (інший ключ кешу, а не той
- * самий `['document-header', documentId]`): спільний ключ означав би, що два
- * незалежних файли мовчки узгоджують МІЖ СОБОЮ форму відповіді під одним і
- * тим самим ключем `useQuery` — розійдися вона колись, і жоден з них про це
- * не дізнається.
+ * ⚠ A separate query from `DocumentHeaderPanel.tsx` (a different cache key, not the same
+ * `['document-header', documentId]`): a shared key would mean two
+ * independent files silently agree BETWEEN THEMSELVES on the response shape under the same
+ * `useQuery` key — should it ever diverge,
+ * neither of them would know about it.
  *
- * @param enabled запит іде лише тоді, коли `headerChanges` порівняння
- * непорожній (`L2`) — резолв назви не потрібен, доки нема що резолвити.
+ * @param enabled the request runs only when the comparison's `headerChanges` is
+ * non-empty (`L2`) — resolving the name is not needed while there is nothing to resolve.
  */
 export function useDocumentHeaderFields(
   documentId: number,

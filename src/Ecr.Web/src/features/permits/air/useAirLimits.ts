@@ -30,8 +30,8 @@ import type {
 } from './airTypes';
 
 /*
- * Ключі кешу — під `['permits', …]`: будь-яка дія над дозволом (`permitScope`) скидає й картку. Локальні, не в
- * `api/queryKeys.ts`: ключі ніхто поза `features/permits/air` не читає.
+ * Cache keys — under `['permits', …]`: any action on a permit (`permitScope`) resets the card too. Local, not in
+ * `api/queryKeys.ts`: nobody outside `features/permits/air` reads the keys.
  */
 export const airKeys = {
   card: (permitId: number) => ['permits', 'air', 'card', permitId] as const,
@@ -43,9 +43,9 @@ export const airKeys = {
 };
 
 /**
- * Картка дозволу. ⚠ `structuralSharing: false`: у дозволі сотні джерел і тисячі речовин; зіставлення нового зрізу зі
- * старим по вузлах коштує більше, ніж заміна цілком (урок `features/grid/sliceCache.ts`), а посилальна
- * стабільність частин тут нікому не потрібна.
+ * Permit card. ⚠ `structuralSharing: false`: a permit has hundreds of sources and thousands of substances; matching a new slice against the
+ * old one node by node costs more than replacing it whole (lesson of `features/grid/sliceCache.ts`), and reference
+ * stability of the parts is not needed by anyone here.
  */
 export function useAirLimits(permitId: number) {
   return useQuery<AirLimitsPermit>({
@@ -68,7 +68,7 @@ export function useImportProfile(code: string | undefined) {
   });
 }
 
-/** Стан дерева НАЕ для кроку «відсутні НАЕ» (те, що читає `PreviewStep`). */
+/** State of the NAE tree for the "missing NAE" step (what `PreviewStep` reads). */
 export interface NaeTreeState {
   readonly data: NaeTree | undefined;
   readonly isSuccess: boolean;
@@ -78,9 +78,9 @@ export interface NaeTreeState {
 }
 
 /**
- * Дерево НАЕ для вибору вузла «створити під». Вантажиться, лише коли є що розв'язувати.
- * ✎ #1243 огляд: коди системних довідників не прийшли — помилка (з повтором), а не вічно порожній вибір; ролі `nae.tree`
- * немає — дерево порожнє (підказка «створіть вузли»).
+ * NAE tree for choosing the "create under" node. Loaded only when there is something to resolve.
+ * ✎ #1243 review: system registry codes did not arrive — an error (with retry), not an eternally empty choice; no role `nae.tree`
+ * — the tree is empty (hint "create nodes").
  */
 export function useNaeTree(enabled: boolean): NaeTreeState {
   const systemCodes = useSystemRegistryCodes();
@@ -109,13 +109,13 @@ export function useNaeTree(enabled: boolean): NaeTreeState {
 export interface AirImportCall {
   readonly file: File;
   readonly options: AirImportOptions;
-  /** Поля області імпорту (лише preview/apply). */
+  /** Import scope fields (preview/apply only). */
   readonly scope?: AirScopeForm;
 }
 
 /**
- * Розкладка файлу. ⚠ `handled`: відмову показує сам крок майстра (банер кроку), глобальна сітка тоста не кидає —
- * інакше одна відмова дала б два сповіщення (L9-01).
+ * File layout. ⚠ `handled`: the refusal is shown by the wizard step itself (step banner), the global grid does not throw a toast —
+ * otherwise one refusal would give two notifications (L9-01).
  */
 export function useAnalyseAirImport() {
   return useMutation<AirAnalysis, Error, AirImportCall>({
@@ -131,7 +131,7 @@ export function usePreviewAirImport(permitId: number) {
   });
 }
 
-/** Застосування; після успіху скидає весь піддомен `['permits']` (картка, шапка, лічильники рядків таблиць). */
+/** Apply; after success resets the whole `['permits']` subdomain (card, header, table row counters). */
 export function useApplyAirImport(permitId: number) {
   const client = useQueryClient();
 
@@ -169,20 +169,20 @@ export function useDeleteImportProfile() {
   });
 }
 
-/** Запис одного рядка картки (джерело чи речовина) загальним пакетним записом довідника. */
+/** Write of one card row (source or substance) by the shared registry batch write. */
 export interface AirRowSave {
-  /** Довідник таблиці (`sourcesRegistryCode` / `substancesRegistryCode` картки). */
+  /** Table registry (`sourcesRegistryCode` / `substancesRegistryCode` of the card). */
   readonly registryCode: string;
   readonly id: number;
-  /** `version` рядка з картки — `baseVersion` пакета; застарілий дає помилку рядка `entryChanged`. */
+  /** `version` of the row from the card — the batch `baseVersion`; a stale one gives the row error `entryChanged`. */
   readonly version: string | null;
   readonly values: Readonly<Record<string, string | number | null>>;
 }
 
 /**
- * P1 07.11: правка рядка на картці — тим самим `POST /registries/{code}/entries/batch`, що й сітка таблиці дозволу (нового
- * шляху запису немає). Звіт завжди 200: `applied: false` — нічого не записано, причина в `rows[].errors`. Після будь-якого
- * результату картка перечитується (свіжа версія рядка; після `entryChanged` — чужі значення).
+ * P1 07.11: editing a row on the card — through the same `POST /registries/{code}/entries/batch` as the permit table grid (there is no new
+ * write path). The report is always 200: `applied: false` — nothing written, the reason is in `rows[].errors`. After any
+ * result the card is re-read (fresh row version; after `entryChanged` — someone else's values).
  */
 export function useSaveAirRow(permitId: number) {
   const client = useQueryClient();

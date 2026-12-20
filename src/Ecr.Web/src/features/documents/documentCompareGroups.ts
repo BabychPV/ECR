@@ -5,14 +5,14 @@ import type {
 } from '@/features/documents/documentVersionsApi';
 
 /**
- * Різниця однієї таблиці: змінені комірки й окремо — рядки, що з'явилися та
- * зникли.
+ * Difference of one table: changed cells and, separately, rows that appeared and
+ * disappeared.
  *
- * ⛔ Три переліки, а не один злитий. Додавання рядка й зміна комірки — різні
- * події з різними наслідками: змінене число можна звірити «було → стало», а
- * доданий рядок порівнювати НЕМА З ЧИМ. Звести їх в одну таблицю означало б
- * показати нові рядки як зміни з порожнього значення — тобто повідомити, що
- * там раніше стояла порожня комірка, хоча раніше там не було рядка.
+ * ⛔ Three lists, not one merged list. Adding a row and changing a cell are different
+ * events with different consequences: a changed number can be checked as "was → became", while
+ * an added row has NOTHING to compare against. Merging them into one table would
+ * show new rows as changes from an empty value — i.e. claim that
+ * an empty cell used to be there, when there was no row at all.
  */
 export interface TableDiff {
   readonly tableCode: string;
@@ -22,24 +22,24 @@ export interface TableDiff {
 }
 
 /**
- * Розкладає різницю по таблицях.
+ * Splits the difference by table.
  *
- * ⚠ Порядок таблиць — за кодом, і це рішення клієнта: сервер віддає три
- * незалежні переліки, у кожному свій порядок, і «як прийшло» означало б, що та
- * сама таблиця стоїть у різних місцях залежно від того, у якому переліку вона
- * трапилася першою.
+ * ⚠ Table order is by code, and this is a client decision: the server returns three
+ * independent lists, each with its own order, and "as it arrived" would mean the
+ * same table sits in different places depending on which list it
+ * appeared in first.
  *
- * ⚠ Усередині таблиці порядок записів НЕ чіпається: сортувати рядки за
- * `rowKey` означало б вигадати впорядкованість, якої в даних немає (ключ рядка
- * — це бізнес-ключ, а не номер), і розійтися з порядком, у якому ті самі рядки
- * показує сітка.
+ * ⚠ Inside a table the order of entries is NOT touched: sorting rows by
+ * `rowKey` would invent an ordering that does not exist in the data (the row key
+ * is a business key, not a number), and would diverge from the order in which the grid
+ * shows the same rows.
  *
- * ⚠ Таблиця, у якій є ЛИШЕ додані (або лише видалені) рядки, потрапляє в
- * перелік нарівні з рештою: інакше цілком нова таблиця документа зникла б із
- * порівняння зовсім.
+ * ⚠ A table that has ONLY added (or only deleted) rows gets into the
+ * list on a par with the rest: otherwise an entirely new document table would vanish from
+ * the comparison altogether.
  */
 export function groupCompareByTable(compare: DocumentCompare): TableDiff[] {
-  /** Та сама різниця, поки її ще наповнюють. */
+  /** The same difference while it is still being filled. */
   interface Slot {
     tableCode: string;
     changes: CellChange[];
@@ -75,17 +75,17 @@ export function groupCompareByTable(compare: DocumentCompare): TableDiff[] {
 }
 
 /**
- * Чи однакові версії.
+ * Whether the versions are identical.
  *
- * ⛔ Це НЕ те саме, що «відповіді немає» (`L10`). Відмова запиту й порожня
- * різниця — два різні твердження: перше означає «невідомо», друге — «звірено,
- * розбіжностей немає». Показати друге замість першого означало б запевнити
- * людину, що подання не змінювалося, хоча насправді його не порівнювали.
+ * ⛔ This is NOT the same as "no answer" (`L10`). A failed request and an empty
+ * difference are two different statements: the first means "unknown", the second means "compared,
+ * no differences". Showing the second instead of the first would assure
+ * the person that the submission did not change, when in fact it was not compared.
  *
- * ⚠ Усі ЧОТИРИ переліки разом, а не лише `changes`: версія, у якій РЯДОК
- * зник, а жодне число не змінилося, теж не однакова з попередньою — і так
- * само версія, у якій змінилась ЛИШЕ шапка (`headerChanges`, `ФВ-9.4`), а
- * жодна клітинка чи рядок таблиці не чіпалися.
+ * ⚠ All FOUR lists together, not just `changes`: a version in which a ROW
+ * disappeared and no number changed is also not identical to the previous one — and likewise
+ * a version in which ONLY the header changed (`headerChanges`, `ФВ-9.4`), while
+ * no cell or table row was touched.
  */
 export function isCompareEmpty(compare: DocumentCompare): boolean {
   return (
@@ -97,13 +97,13 @@ export function isCompareEmpty(compare: DocumentCompare): boolean {
 }
 
 /**
- * Людська назва поля шапки за кодом; сам код, якщо резолв ще не прийшов або
- * поле прибрали з версії шаблону (`HeaderChangesBlock`, `DocumentVersionCompare.tsx`).
+ * Human-readable header field name by code; the code itself if the resolve has not arrived yet or the
+ * field was removed from the template version (`HeaderChangesBlock`, `DocumentVersionCompare.tsx`).
  *
- * ⚠ Мапа приходить ГОТОВОЮ (код → вже локалізована назва): сама `localized()`
- * потребує контексту застосунку (мову), якого цей чистий модуль навмисно не
- * має (той самий принцип, що тримає форматування дати/bool поза ним, —
- * коментар `CompareValue` у `DocumentVersionCompare.tsx`).
+ * ⚠ The map arrives READY (code → already localized name): `localized()` itself
+ * needs the application context (language), which this pure module deliberately does not
+ * have (the same principle that keeps date/bool formatting out of it is in the
+ * `CompareValue` comment in `DocumentVersionCompare.tsx`).
  */
 export function headerFieldLabel(
   labelByCode: ReadonlyMap<string, string>,
@@ -112,40 +112,40 @@ export function headerFieldLabel(
   return labelByCode.get(code) ?? code;
 }
 
-/** Що показуємо замість значення, якого немає. */
+/** What we show instead of a value that is absent. */
 const NoValue = '—';
 
 /**
- * Значення комірки на екрані — ЯК ПРИЙШЛО.
+ * Cell value on screen — AS IT ARRIVED.
  *
- * ⛔ Жодного форматування числа. Сервер порівнює комірки як `decimal`
- * (`1.5` дорівнює `1.50`) і віддає обидва значення РЯДКОМ саме тому, що через
- * `number` їх вести не можна: `decimal(28,16)` не вміщається в IEEE-754. Будь-яке
- * приведення тут — `Number(value)`, `formatDecimal`, обрізання хвостових нулів —
- * зробило б із `1.50` на екрані `1.5`, тобто показало б МАСШТАБ, якого в
- * документі немає, і при цьому виглядало б як покращення.
+ * ⛔ No number formatting whatsoever. The server compares cells as `decimal`
+ * (`1.5` equals `1.50`) and returns both values as a STRING precisely because they cannot be passed through
+ * `number`: `decimal(28,16)` does not fit into IEEE-754. Any
+ * conversion here — `Number(value)`, `formatDecimal`, trimming trailing zeros —
+ * would turn `1.50` into `1.5` on screen, i.e. show a SCALE that is not in
+ * the document, while looking like an improvement.
  *
- * ⛔ І жодного власного порівняння: рішення «це зміна» ухвалив сервер. Клієнт,
- * що додасть сюди «якщо числа рівні — не показувати», заведе другу копію
- * правила порівняння decimal, і розійдеться вона мовчки.
+ * ⛔ And no comparison of our own: the "this is a change" decision was made by the server. A client
+ * that adds "if the numbers are equal, do not show" here would create a second copy of the
+ * decimal comparison rule, and it would diverge silently.
  *
- * ⚠ Порожнє значення й `null` — одне й те саме тире: сервер прямо називає
- * відсутню й порожню комірку однаковими, тож показувати їх по-різному означало
- * б обіцяти різницю, якої немає.
+ * ⚠ An empty value and `null` are the same dash: the server explicitly treats
+ * a missing and an empty cell as equal, so showing them differently would
+ * promise a difference that does not exist.
  */
 export function compareCellText(value: string | null): string {
   return value === null || value === '' ? NoValue : value;
 }
 
 /**
- * Як показати значення комірки: тип із зрізу подання (`oldType`/`newType`,
- * `CellChangeDto`) визначає форматування, а не сам факт наявності тексту.
+ * How to show a cell value: the type from the submission snapshot (`oldType`/`newType`,
+ * `CellChangeDto`) determines formatting, not the mere presence of text.
  *
- * ⚠ Рішення про ФОРМАТУВАННЯ (дата, булеве) винесено з цього чистого модуля —
- * `formatDate` і переклад «так»/«ні» потребують контексту застосунку (мову,
- * локаль), якого тут немає й бути не повинно (той самий принцип, що вже
- * тримає `compareCellText` без `Intl`). Ця функція лише КЛАСИФІКУЄ значення;
- * саме форматування — на виклику, в екрані.
+ * ⚠ The decision about FORMATTING (date, boolean) is moved out of this pure module —
+ * `formatDate` and the "yes"/"no" translation need the application context (language,
+ * locale), which is not here and must not be (the same principle that already
+ * keeps `compareCellText` free of `Intl`). This function only CLASSIFIES the value;
+ * the formatting itself is at the call site, in the screen.
  */
 type CompareCellDisplay =
   | { readonly kind: 'text'; readonly text: string }
@@ -153,21 +153,21 @@ type CompareCellDisplay =
   | { readonly kind: 'bool'; readonly value: boolean };
 
 /**
- * Класифікує значення комірки за типом.
+ * Classifies a cell value by type.
  *
- * ⛔ `ref` і `unit` НЕ несуть коду запису довідника чи символу одиниці — у
- * зрізі подання лежить сирий ідентифікатор (`SubmissionPayload.Encode`:
- * `ValueRegistryEntryId`/`ValueUnitId` рядком, перевірено
- * `DocumentCompareTests.Між_версіями_тип_входить_у_порівняння…`, де запис
- * рахується змінами `"5"` → `"6"`). Показ КОДУ вимагав би окремого
- * довідникового пошуку за ідентифікатором, якого в контракті порівняння
- * версій немає, — тому обидва типи йдуть як звичайний текст, тим самим
- * шляхом, що й число/текст без типу (`null`).
+ * ⛔ `ref` and `unit` do NOT carry the reference-entry code or the unit symbol — the
+ * submission snapshot holds a raw identifier (`SubmissionPayload.Encode`:
+ * `ValueRegistryEntryId`/`ValueUnitId` as a string, verified by
+ * `DocumentCompareTests.Між_версіями_тип_входить_у_порівняння…`, where the entry
+ * counts as a change `"5"` → `"6"`). Showing the CODE would require a separate
+ * reference lookup by identifier, which the version comparison contract
+ * does not have — so both types go as plain text, by the same
+ * path as a number/text without a type (`null`).
  *
- * ⚠ Зрізи, подані до `9e494c44`, мають `oldType`/`newType` = null для ВСІХ
- * типів: старі дати/bool/ref/unit пройдуть тут як звичайний текст. Маркера
- * покоління в зрізі немає — це відомий і прийнятний факт, не дефект цієї
- * функції.
+ * ⚠ Snapshots made before `9e494c44` have `oldType`/`newType` = null for ALL
+ * types: old dates/bool/ref/unit will pass here as plain text. There is no
+ * generation marker in the snapshot — this is a known and acceptable fact, not a defect of this
+ * function.
  */
 export function compareCellDisplay(value: string | null, type: string | null): CompareCellDisplay {
   if (value === null || value === '') return { kind: 'text', text: compareCellText(value) };

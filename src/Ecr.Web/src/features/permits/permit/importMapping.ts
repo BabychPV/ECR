@@ -1,29 +1,29 @@
 import type { PermitField } from './model';
 
 /*
- * Зіставлення стовпців файлу зі стовпцями таблиці дозволу («Paste from Excel…» / «Import file…», людина 06.11: макети файлів
- * різні). Без React і запитів.
+ * Mapping file columns to the permit table's columns ("Paste from Excel…" / "Import file…", human 06.11: file layouts
+ * differ). Without React and requests.
  *
- * - Із заголовком: спершу збережене зіставлення таблиці (сервер, спільне для всіх: нормалізований заголовок → код стовпця), потім
- *   автозіставлення за заголовком (назва стовпця будь-якою мовою каталогу АБО код). Кожен стовпець таблиці - щонайбільше одному
- *   стовпцю файлу (перший виграє); решта - «ignore».
- * - Без заголовка: за порядком (стовпець файлу N → стовпець таблиці N), зайві праворуч - «ignore». Обидва варіанти людина
- *   змінює в діалозі.
- * - Незіставлений стовпець таблиці лишається порожнім.
+ * - With a header: first the table's saved mapping (server, shared by all: normalized header → column code), then
+ *   auto-mapping by header (column name in any catalog language OR code). Each table column - to at most one
+ *   file column (the first wins); the rest - "ignore".
+ * - Without a header: by order (file column N → table column N), extras on the right - "ignore". The person changes both variants
+ *   in the dialog.
+ * - An unmapped table column stays empty.
  */
 
-/** Зіставлення: на кожен стовпець файлу - код стовпця таблиці або `null` («ignore»). */
+/** Mapping: for each file column - the table column code or `null` ("ignore"). */
 export type ColumnMapping = readonly (string | null)[];
 
 /**
- * Заголовок як ключ зіставлення: NFKC, нижній регістр, лише літери й цифри. Сервер нормалізує так само
- * (`PermitImportTables.NormalizeHeader`), тож збережене зіставлення знаходиться за будь-якого написання.
+ * Header as a mapping key: NFKC, lower case, only letters and digits. The server normalizes the same way
+ * (`PermitImportTables.NormalizeHeader`), so the saved mapping is found for any spelling.
  */
 export function normalizeHeader(text: string): string {
   return text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 }
 
-/** Ключі, за якими стовпець таблиці впізнається в заголовку: назва кожною мовою, підпис екрана й код. */
+/** Keys by which a table column is recognized in a header: the name in each language, the screen label and the code. */
 function fieldKeys(field: PermitField): Set<string> {
   const keys = new Set<string>();
   for (const name of [...Object.values(field.source.nameL10n), field.column.label, field.column.code]) {
@@ -33,7 +33,7 @@ function fieldKeys(field: PermitField): Set<string> {
   return keys;
 }
 
-/** Стовпець таблиці для заголовка: збережене зіставлення, потім назва/код; `null` - не впізнано. */
+/** Table column for a header: saved mapping, then name/code; `null` - not recognized. */
 function matchHeader(
   header: string,
   fields: readonly PermitField[],
@@ -48,7 +48,7 @@ function matchHeader(
   return index < 0 ? null : (fields[index]?.column.code ?? null);
 }
 
-/** Автозіставлення за заголовком (збережене → назва/код); стовпець таблиці береться один раз - першим стовпцем файлу. */
+/** Auto-mapping by header (saved → name/code); a table column is taken once - by the first file column. */
 export function autoMapping(
   headers: readonly string[],
   fields: readonly PermitField[],
@@ -64,14 +64,14 @@ export function autoMapping(
   });
 }
 
-/** Без заголовка: стовпець файлу N → стовпець таблиці N; зайві праворуч - «ignore». */
+/** Without a header: file column N → table column N; extras on the right - "ignore". */
 export function orderMapping(width: number, fields: readonly PermitField[]): ColumnMapping {
   return Array.from({ length: width }, (_, index) => fields[index]?.column.code ?? null);
 }
 
 /**
- * Чи схожий перший рядок на заголовок: щонайменше половина непорожніх клітинок (і хоч одна) впізнається як назва чи код
- * стовпця таблиці або як збережений заголовок. Дані («Outfall C», «5,5») не впізнаються.
+ * Whether the first row looks like a header: at least half of the non-empty cells (and at least one) are recognized as a name or code
+ * of a table column or as a saved header. Data ("Outfall C", "5,5") is not recognized.
  */
 export function looksLikeHeader(
   first: readonly string[],
@@ -85,17 +85,17 @@ export function looksLikeHeader(
   return hits > 0 && hits * 2 >= cells.length;
 }
 
-/** Що заважає застосувати зіставлення: обов'язкові незіставлені стовпці й стовпці, зіставлені двічі. */
+/** What prevents applying the mapping: required unmapped columns and columns mapped twice. */
 export interface MappingProblems {
-  /** Обов'язкові стовпці таблиці, яким не дісталось жодного стовпця файлу (окрім тих, що виводяться з НАЕ). */
+  /** Required table columns that got no file column (except those derived from NAE). */
   readonly missingRequired: readonly string[];
-  /** Стовпці таблиці, зіставлені з кількома стовпцями файлу. */
+  /** Table columns mapped to several file columns. */
   readonly duplicated: readonly string[];
 }
 
 /**
- * Перевірка зіставлення. `derivable` - стовпці Region/Area, які сервер виводить із джерела НАЕ: вони не «відсутні», якщо
- * зіставлено хоч один стовпець НАЕ (`naeColumns`).
+ * Mapping validation. `derivable` - Region/Area columns that the server derives from the NAE source: they are not "missing" if
+ * at least one NAE column (`naeColumns`) is mapped.
  */
 export function mappingProblems(
   mapping: ColumnMapping,
@@ -113,7 +113,7 @@ export function mappingProblems(
   return { missingRequired, duplicated };
 }
 
-/** Рядки файлу → рядки в порядку стовпців таблиці (незіставлений стовпець - порожня клітинка). */
+/** File rows → rows in the table's column order (an unmapped column - an empty cell). */
 export function mappedLines(
   lines: readonly (readonly string[])[],
   mapping: ColumnMapping,
@@ -124,8 +124,8 @@ export function mappedLines(
 }
 
 /**
- * Зіставлення для збереження: нормалізований заголовок → код стовпця (лише зіставлені й непорожні заголовки). Сервер нормалізує
- * ключі ще раз.
+ * Mapping for saving: normalized header → column code (only mapped and non-empty headers). The server normalizes
+ * the keys once more.
  */
 export function mappingToSave(headers: readonly string[], mapping: ColumnMapping): Record<string, string> {
   const result: Record<string, string> = {};

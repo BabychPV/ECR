@@ -7,42 +7,42 @@ import { listDocumentOwners } from './api';
 import type { OwnerFilterValue } from './documentListFilters';
 
 interface DocumentOwnerFilterProps {
-  /** Обрана людина (`owner=` в адресі); `null` — не обрано. */
+  /** The selected person (`owner=` in the address); `null` — not selected. */
   readonly owner: number | null;
 
-  /** «Лише мої» (`mine=true`). */
+  /** "Only mine" (`mine=true`). */
   readonly mine: boolean;
 
   readonly onChange: (next: OwnerFilterValue) => void;
 
-  /** Ті самі проєкт і період, що в переліку: вибір рахує людей серед тих самих документів. */
+  /** The same project and period as in the list: the choice counts people among the same documents. */
   readonly projectId: number | null;
   readonly periodKey: number | null;
 
   /**
-   * Ім'я обраної людини з уже завантаженої сторінки переліку (рядок, де `ownerUserId` = `owner`). Є — підпис поля
-   * готовий без запиту; немає (посилання з `owner=` на порожню сторінку) — поле дочитує перелік людей саме.
+   * Name of the selected person from the already loaded list page (a row where `ownerUserId` = `owner`). If present — the field label
+   * is ready without a request; if not (a link with `owner=` to an empty page) — the field reads the list of people itself.
    */
   readonly ownerName?: string | undefined;
 }
 
-/** Значення пунктів, що не є людьми; людина — її `userId` рядком. */
+/** Values of items that are not people; a person is their `userId` as a string. */
 const AllValue = 'all';
 const MineValue = 'mine';
 
 /**
- * ✎ D-450 (рішення людини 24.10): фільтр переліку «Власник» — «Усі», «Лише мої», далі люди з кількістю документів.
+ * ✎ D-450 (human decision 24.10): the list filter "Owner" — "All", "Only mine", then people with document counts.
  *
- * ⚠ `Select` з пошуком, а не `NativeSelect`: людей десятки, і шукати серед них треба за іменем. Перелік людей
- * читається, лише коли список ВІДКРИЛИ (`onDropdownOpen`), а не з відкриттям сторінки: більшість відкриттів переліку
- * фільтром за людиною не користується, а запит — агрегат по всіх видимих документах.
+ * ⚠ `Select` with search, not `NativeSelect`: there are dozens of people, and they must be searched by name. The list of people
+ * is read only when the list is OPENED (`onDropdownOpen`), not on opening the page: most list openings
+ * do not use the filter by person, and the request is an aggregate over all visible documents.
  *
- * ⚠ Сервер віддає до 50 людей (за кількістю документів); набране в пошуку після паузи йде на сервер як `q`, тож
- * людина поза першою півсотнею теж знаходиться. Набране, що дорівнює підпису обраного пункту, — не пошук (Mantine
- * ставить підпис у поле після вибору).
+ * ⚠ The server returns up to 50 people (by document count); what is typed in search goes to the server as `q` after a pause, so a
+ * person outside the first fifty is found too. Typed text equal to the label of the selected item is not a search (Mantine
+ * puts the label into the field after selection).
  *
- * ⛔ Люди — лише з відповіді сервера, тією самою межею видимості, що й перелік: клієнт не складає їх із рядків
- * сторінки (там не всі документи) і не вигадує.
+ * ⛔ People come only from the server response, with the same visibility boundary as the list: the client does not assemble them from the page
+ * rows (not all documents are there) and does not invent them.
  */
 export function DocumentOwnerFilter({
   owner,
@@ -57,7 +57,7 @@ export function DocumentOwnerFilter({
 
   const value = owner !== null ? String(owner) : mine ? MineValue : AllValue;
 
-  // Підпис обраної людини: зі сторінки переліку, інакше — з відповіді сервера (нижче).
+  // Label of the selected person: from the list page, otherwise from the server response (below).
   const people = useQuery({
     queryKey: ['documents', 'owners', projectId, periodKey, ''],
     queryFn: () => listDocumentOwners({ projectId, periodKey, q: '' }),
@@ -85,7 +85,7 @@ export function DocumentOwnerFilter({
   const counts = new Map((list ?? []).map((person) => [String(person.userId), person.documentCount]));
   const items = (list ?? []).map((person) => ({ value: String(person.userId), label: person.displayName }));
 
-  // Обрана людина лишається в переліку, навіть коли її немає серед знайдених: інакше поле втратило б підпис.
+  // The selected person stays in the list even when not among those found: otherwise the field would lose its label.
   if (owner !== null && !items.some((item) => item.value === String(owner))) {
     items.unshift({ value: String(owner), label: selectedLabel });
   }
@@ -111,7 +111,7 @@ export function DocumentOwnerFilter({
       searchValue={search}
       onSearchChange={setSearch}
       allowDeselect={false}
-      // ⚠ Сервер уже звузив перелік за `q`; локальний фільтр Mantine лишається для першої півсотні до паузи в наборі.
+      // ⚠ The server has already narrowed the list by `q`; Mantine's local filter stays for the first fifty before a pause in typing.
       onDropdownOpen={() => {
         setRequested(true);
       }}

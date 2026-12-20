@@ -1,18 +1,18 @@
 import { useSyncExternalStore } from 'react';
 
 /**
- * ✎ issue-recalc-action: дія «Перерахувати» для пункту Issues «результати застаріли» — ТА САМА, що в рядку дій сторінки
- * (`useSheetActions().recalculate`: право, блокування затвердженого/закритого, підтвердження, задача). Хук дій живе в
- * `DocumentActionBar`, а Issues — у сусідньому `DocumentInspector`, тож рядок дій лише ПУБЛІКУЄ дію сюди, а перелік
- * читає. Другої мутації і другого ендпоінта немає.
+ * ✎ issue-recalc-action: the "Recalculate" action for the Issues item "results are stale" — THE SAME as in the page action row
+ * (`useSheetActions().recalculate`: right, lock of approved/closed, confirmation, task). The action hook lives in
+ * `DocumentActionBar`, while Issues is in the neighbouring `DocumentInspector`, so the action row only PUBLISHES the action here, and the list
+ * reads it. There is no second mutation or second endpoint.
  *
- * ⚠ `run` стабільний (читає останній обробник з `latest`), а знімок змінюється лише коли змінилося видиме: інспектор
- * рендериться на кожен рух курсора (C1-02), зайві оновлення йому ні до чого.
+ * ⚠ `run` is stable (reads the latest handler from `latest`), while the snapshot changes only when the visible changed: the inspector
+ * renders on every cursor move (C1-02), extra updates are of no use to it.
  */
 export interface IssueRecalcAction {
   readonly loading: boolean;
   readonly running: boolean;
-  /** Чому дію зараз не можна виконати (затверджено, закрито); `null` — можна. */
+  /** Why the action cannot be performed now (approved, closed); `null` — it can. */
   readonly blockedReason: string | null;
   readonly run: () => void;
 }
@@ -30,7 +30,7 @@ const listeners = new Set<() => void>();
 
 const stableRun = (): void => latest?.();
 
-/** Рядок дій публікує дію аркуша; `null` — ролі її не дано (немає права/гранта) або рядка дій немає. */
+/** The action row publishes the sheet action; `null` — the role does not have it (no right/grant) or there is no action row. */
 export function publishIssueRecalcAction(source: IssueRecalcSource | null): void {
   latest = source === null ? null : source.run;
   const next: IssueRecalcAction | null =
@@ -52,7 +52,7 @@ function subscribe(listener: () => void): () => void {
   };
 }
 
-/** Дія перерахунку аркуша для Issues; `null` — немає (немає права чи рядок дій не змонтовано). */
+/** Sheet recalculation action for Issues; `null` — none (no right or the action row is not mounted). */
 export function useIssueRecalcAction(): IssueRecalcAction | null {
   return useSyncExternalStore(subscribe, () => snapshot, () => null);
 }

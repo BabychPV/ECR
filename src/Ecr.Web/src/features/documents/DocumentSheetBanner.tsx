@@ -12,63 +12,63 @@ import type { DocumentLock } from './documentLock';
 interface DocumentSheetBannerProps {
   readonly documentId: number;
   readonly periodKey: number;
-  /** Код активного (видимого цій ролі) аркуша. */
+  /** Code of the active sheet (visible to this role). */
   readonly sheetCode: string;
-  /** ✎ RS: Id копії активного аркуша; `null`/не задано — оригінал. */
+  /** ✎ RS: Id of the active sheet's copy; `null`/unset — the original. */
   readonly sheetCopyId?: number | null;
-  /** Стан активного аркуша за період. */
+  /** State of the active sheet for the period. */
   readonly state: string;
   readonly lock: DocumentLock | null;
-  /** Ця людина може затвердити чи відхилити поданий аркуш. */
+  /** This person can approve or reject the submitted sheet. */
   readonly canDecide: boolean;
   /**
-   * ✎ UAT-recalc-ux: поданий аркуш перераховано ПІСЛЯ подання. ✎ doc-head-a2: позначку малює шапка рядком «CHECK ·
-   * Recalculated after submit · Compare with submitted» (`DocumentActionBar`); тут проп лише приймається.
+   * ✎ UAT-recalc-ux: the submitted sheet was recalculated AFTER submission. ✎ doc-head-a2: the mark is drawn by the header as a "CHECK ·
+   * Recalculated after submit · Compare with submitted" line (`DocumentActionBar`); here the prop is only accepted.
    */
   readonly recalculatedAfterSubmission?: boolean;
   /**
-   * ✎ recalc-window (рішення людини 12.12): чернетку перераховано в місяці, ЗАКРИТОМУ для вводу (GET /documents/{id} →
-   * sheets[].recalculatedAfterInputClosed): числа закритого місяця зрушили — позначка є слідом. Зникає з поданням аркуша.
+   * ✎ recalc-window (human decision 12.12): a draft was recalculated in a month CLOSED for input (GET /documents/{id} →
+   * sheets[].recalculatedAfterInputClosed): numbers of the closed month shifted — the mark is the trace. Disappears when the sheet is submitted.
    */
   readonly recalculatedAfterInputClosed?: boolean;
-  /** Приймальна 08.11 (i1): дія закритого періоду для `DocumentLockBanner`. */
+  /** Acceptance 08.11 (i1): the closed-period action for `DocumentLockBanner`. */
   readonly periodAction?: JSX.Element | null;
-  /** ✎ LAND-YEAR L7a: документ «рік» — ширші причини банера називають «Year YYYY» (`DocumentLockBanner`). */
+  /** ✎ LAND-YEAR L7a: "year" document — wider banner reasons are named "Year YYYY" (`DocumentLockBanner`). */
   readonly yearLayout?: boolean;
   /**
-   * ✎ D-6: документ «рік» — поданий чи затверджений МІСЯЦЬ, про який банер (ціль рішення людини, інакше найраніший
-   * поданий / затверджений); `canDecide` — ця людина його вирішує. `null` — такого місяця немає (чи ще невідомо).
-   * `undefined` — не річна розкладка: банер про аркуш за період сторінки, як було.
+   * ✎ D-6: "year" document — the submitted or approved MONTH the banner is about (the human decision target, otherwise the earliest
+   * submitted / approved); `canDecide` — this person decides it. `null` — there is no such month (or not known yet).
+   * `undefined` — not a year layout: the banner is about the sheet for the page period, as before.
    */
   readonly monthTarget?:
     | { readonly periodKey: number; readonly state: 'Submitted' | 'Approved'; readonly canDecide: boolean }
     | null
     | undefined;
   /**
-   * ✎ DOCUX L8 (рішення людини Q7): постійні стани «Submitted / Approved … by …» — ЧИП у рядку стану (`chips`), а не банер;
-   * банери, що потребують дії (ширші блокування, «Rejected» з причиною), — під рядком дій (`alerts`). `all` — обидва.
+   * ✎ DOCUX L8 (human decision Q7): the permanent states "Submitted / Approved … by …" — a CHIP in the status row (`chips`), not a banner;
+   * banners that require action (wider locks, "Rejected" with a reason) — under the action row (`alerts`). `all` — both.
    */
   readonly part?: 'all' | 'chips' | 'alerts';
 }
 
 /**
- * Банер стану аркуша з контекстом «хто, коли, що далі» (UI-26; макет
- * `docs/design/hybrid/screen-document.js`, `renderBanner`): «Submitted
- * 17 Sep 2026 by D. Akhmetova» і наступний крок для цієї ролі.
+ * Sheet state banner with the "who, when, what next" context (UI-26; mockup
+ * `docs/design/hybrid/screen-document.js`, `renderBanner`): "Submitted
+ * 17 Sep 2026 by D. Akhmetova" and the next step for this role.
  *
- * ⚠ Ширші причини (`F-18`: архівний проєкт, закритий чи не відкритий період)
- * і аркуші без контексту — як і раніше `DocumentLockBanner`: вони важливіші
- * за стан аркуша. Текст поданого й затвердженого аркуша лишається тим самим
- * реченням із посібника (розділ 5.3), до нього лише додано заголовок і крок.
+ * ⚠ Wider reasons (`F-18`: archived project, closed or not-open period)
+ * and sheets without context — as before `DocumentLockBanner`: they matter more
+ * than the sheet state. The text of a submitted and approved sheet stays the same
+ * sentence from the manual (section 5.3), with only a heading and a step added.
  *
- * ⛔ Хто й коли — лише з журналу переходів (`BE-11`) ЦЬОГО аркуша: найновіша
- * подія з `toState === state`. Журналу немає (вантажиться, відмова, порожній)
- * — заголовок без «хто/коли», а не вигадане ім'я. Код — лише активного
- * видимого аркуша, тож аркуш, прихований від ролі, сюди не потрапляє.
+ * ⛔ Who and when — only from the transition log (`BE-11`) of THIS sheet: the newest
+ * event with `toState === state`. No log (loading, failure, empty)
+ * — a heading without "who/when", not an invented name. The code is only of the active
+ * visible sheet, so a sheet hidden from the role does not get here.
  */
 export function DocumentSheetBanner(props: DocumentSheetBannerProps): JSX.Element | null {
   const banner = <SheetBannerBody {...props} />;
-  // Позначка чернетки — у частині «чипи» (рядок стану), поруч із будь-яким банером чи без нього.
+  // The draft mark — in the "chips" part (status row), next to any banner or without one.
   if (props.recalculatedAfterInputClosed !== true || props.part === 'alerts') return banner;
 
   const warn = badgeLook('warning');
@@ -107,12 +107,12 @@ function SheetBannerBody({
 }: DocumentSheetBannerProps): JSX.Element | null {
   const chips = part !== 'alerts';
   const alerts = part !== 'chips';
-  // ✎ fx-doc-workflow-ux AC-0 (A-06): чернетка, повернена в роботу («Return for edits»), — банер із причиною, як при Reject.
+  // ✎ fx-doc-workflow-ux AC-0 (A-06): a draft returned to work ("Return for edits") — a banner with the reason, as with Reject.
   const returned =
     alerts && state === 'Draft' && !widerLock(lock) ? (
       <ReturnedBanner documentId={documentId} periodKey={periodKey} sheetCode={sheetCode} sheetCopyId={sheetCopyId} />
     ) : null;
-  // ✎ D-6: річна розкладка — стан свій у кожного місяця: банер каже про МІСЯЦЬ, а не «аркуш поданий, правка закрита».
+  // ✎ D-6: year layout — each month has its own state: the banner speaks about a MONTH, not "sheet submitted, editing closed".
   if (monthTarget !== undefined && !widerLock(lock)) {
     const rejected = state === 'Rejected';
     if (!rejected && monthTarget === null) return returned;
@@ -120,7 +120,7 @@ function SheetBannerBody({
     return (
       <>
         {returned}
-        {/* Відхилений якір лишається видимим разом із причиною — навіть коли інший місяць поданий. */}
+        {/* A rejected anchor stays visible together with the reason — even when another month is submitted. */}
         {rejected && alerts && (
           <SheetStateBanner
             documentId={documentId}
@@ -177,8 +177,8 @@ function SheetBannerBody({
 }
 
 /**
- * Банер одного стану аркуша за період: хто й коли (журнал переходів цього періоду), що далі цій ролі.
- * ✎ D-6: `month` — річна розкладка: заголовок називає місяць, а текст каже про колонку місяця, а не про весь аркуш.
+ * Banner of one sheet state for a period: who and when (the transition log of this period), what next for this role.
+ * ✎ D-6: `month` — year layout: the heading names the month, and the text speaks about the month column, not the whole sheet.
  */
 function SheetStateBanner({
   documentId,
@@ -199,15 +199,15 @@ function SheetStateBanner({
 }): JSX.Element {
   const history = useWorkflowHistory(documentId, periodKey, true, sheetCopyId);
   const period = periodLabel(periodKey);
-  // ✎ D-6: «Submitted 17 Sep by D. Akhmetova · April 2026» — місяць у заголовку, щоб не читалося як про якір.
+  // ✎ D-6: "Submitted 17 Sep by D. Akhmetova · April 2026" — the month in the heading, so it does not read as about the anchor.
   const monthSuffix = month ? ` · ${period}` : '';
 
   const event = latestInto(history.data, sheetCode, sheetCopyId, state);
   const who = event === null ? null : { name: event.byDisplayName, date: formatDate(event.at) };
   const lock = state === 'Submitted' ? 'sheetSubmitted' : state === 'Approved' ? 'sheetApproved' : undefined;
 
-  // ✎ doc-head-a2 (макет A″): стан місяця вже каже чип шапки (`MonthHead`), тож тут — лише «хто · коли» («D. Akhmetova ·
-  // 15 Dec»), без пояснення-речення (воно повторювало кнопки). Журналу немає — нічого не вигадуємо (лише прихований стан).
+  // ✎ doc-head-a2 (mockup A″): the month state is already told by the header chip (`MonthHead`), so here — only "who · when" ("D. Akhmetova ·
+  // 15 Dec"), without an explanatory sentence (it repeated the buttons). No log — we invent nothing (only the hidden state).
   if (state === 'Submitted' || state === 'Approved') {
     const title =
       state === 'Submitted'
@@ -229,7 +229,7 @@ function SheetStateBanner({
     );
   }
 
-  // Rejected: аркуш знову редагується — банер каже причину й що робити далі.
+  // Rejected: the sheet is editable again — the banner states the reason and what to do next.
   const reason = event?.reason ?? '';
 
   return (
@@ -243,8 +243,8 @@ function SheetStateBanner({
 }
 
 /**
- * ✎ doc-head-a2 (макет A″, вада 5): повернення — ОДИН рядок «<хто/коли>: «причина»» + «Reply», що відкриває Discussion
- * (там і відповідь, і історія). Причини немає — наступний крок словами. Довгий текст — з трикрапкою, повний — у `title`.
+ * ✎ doc-head-a2 (mockup A″, defect 5): return — ONE line "<who/when>: "reason"" + "Reply", which opens the Discussion
+ * (both the reply and the history are there). No reason — the next step in words. Long text — with an ellipsis, full — in `title`.
  */
 function ReturnCallout({
   title,
@@ -280,8 +280,8 @@ function ReturnCallout({
 }
 
 /**
- * ✎ fx-doc-workflow-ux AC-0 (A-06): «Return for edits» лишав автору звичайну чернетку без причини (вона була лише в History).
- * Банер — коли НАЙНОВІША подія цього аркуша — `Reopen` у `Draft` (будь-яка пізніша подія, зокрема нове подання, його знімає).
+ * ✎ fx-doc-workflow-ux AC-0 (A-06): "Return for edits" left the author a plain draft without a reason (it was only in History).
+ * The banner — when the NEWEST event of this sheet is `Reopen` into `Draft` (any later event, including a new submission, removes it).
  */
 function ReturnedBanner({
   documentId,
@@ -310,19 +310,19 @@ function ReturnedBanner({
   );
 }
 
-/** Причина ширша за стан аркуша (`F-18`). */
+/** A reason wider than the sheet state (`F-18`). */
 function widerLock(lock: DocumentLock | null): boolean {
   return lock === 'projectArchived' || lock === 'periodClosed' || lock === 'periodNotOpen';
 }
 
-/** Найновіша подія переходу аркуша в цей стан (журнал — найновіші перші). */
+/** The newest transition event of the sheet into this state (the log — newest first). */
 function latestInto(
   events: readonly WorkflowEvent[] | undefined,
   sheetCode: string,
   sheetCopyId: number | null,
   state: string,
 ): WorkflowEvent | null {
-  // ⚠ Відповідь не масив (старіший сервер, заглушка) — журналу немає.
+  // ⚠ The response is not an array (older server, stub) — there is no log.
   if (!Array.isArray(events)) return null;
 
   return events.find((event) => isEventOfSheet(event, sheetCode, sheetCopyId) && event.toState === state) ?? null;
