@@ -12,16 +12,16 @@ import { t } from '@/shared/i18n';
 import { testTheme } from '@/test/render';
 
 /**
- * Зміна фільтра ПІСЛЯ гортання «More» — рівно один запит.
+ * Changing the filter AFTER paging with "More" — exactly one request.
  *
- * ⛔ До виправлення курсор скидався від СИРОГО значення поля (`setCursor(null)`
- * в `onChange`), а фільтр застосовувався від відкладеного. Перша ж клавіша
- * давала запит «старий фільтр, перша сторінка», і лише після паузи — запит
- * із новим фільтром: два запити на один набір.
+ * ⛔ Before the fix the cursor was reset from the RAW field value (`setCursor(null)`
+ * in `onChange`), while the filter was applied from the deferred one. The very first keystroke
+ * produced a request "old filter, first page", and only after a pause a request
+ * with the new filter: two requests for one input.
  *
- * ⛔ Мутаційний доказ (✎ W-3): у ключ `useInfiniteQuery` (`journalPages.ts` / `ConsistencyIssuesPage`) покласти
- * СИРЕ значення поля замість застосованого — з'являється зайвий запит «старий фільтр» до паузи; прибрати фільтр
- * із ключа — запит із новим фільтром не йде зовсім (тести червоніють).
+ * ⛔ Mutation proof (✎ W-3): put the RAW field value instead of the applied one into the `useInfiniteQuery` key (`journalPages.ts` / `ConsistencyIssuesPage`) —
+ * an extra "old filter" request appears before the pause; remove the filter
+ * from the key — the request with the new filter does not go at all (the tests go red).
  */
 
 afterEach(() => {
@@ -54,8 +54,8 @@ const issueRow = {
 };
 
 /**
- * Кожен запит до `path`; перша сторінка (без курсора) віддає `nextCursor`,
- * тож кнопка «More» з'являється.
+ * Every request to `path`; the first page (without a cursor) returns `nextCursor`,
+ * so the "More" button appears.
  */
 function serve(path: string, row: unknown): URLSearchParams[] {
   const seen: URLSearchParams[] = [];
@@ -95,7 +95,7 @@ function show(page: JSX.Element, path: string): void {
 
 const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, FilterDebounceMs * 2));
 
-/** Гортає на другу сторінку, обирає варіант `option` у переліку `label` і повертає запити ПІСЛЯ гортання. */
+/** Pages to the second page, picks the `option` variant in the `label` list and returns the requests AFTER paging. */
 async function pageThenSelect(seen: URLSearchParams[], label: string, option: string): Promise<URLSearchParams[]> {
   const user = userEvent.setup();
   const more = await screen.findByRole('button', { name: t('documents.more') }, { timeout: SlowEnvTimeout });
@@ -113,8 +113,8 @@ async function pageThenSelect(seen: URLSearchParams[], label: string, option: st
 }
 
 describe('скидання курсора разом із відкладеним фільтром', () => {
-  // ✎ `R-18`: «By user» став вибором за іменем (`Select`) — набору, який треба
-  // відкладати, у нього більше немає; скидання курсора стережуть поля нижче.
+  // ✎ `R-18`: "By user" became a pick by name (`Select`) — an input that has to be
+  // deferred no longer exists for it; the cursor reset is guarded by the fields below.
 
   it(
     '/admin/audit?view=structure: «Entity type» після «More» — один запит',
@@ -122,7 +122,7 @@ describe('скидання курсора разом із відкладеним
       const seen = serve('/api/v1/audit/structure', structureRow);
       show(<AuditPage />, '/admin/audit?view=structure');
 
-      // ✎ P-1124-4: «Entity type» — вибір (код типу), не набір; скидання курсора — те саме.
+      // ✎ P-1124-4: "Entity type" is a pick (type code), not an input; the cursor reset is the same.
       const user = userEvent.setup();
       const more = await screen.findByRole('button', { name: t('documents.more') }, { timeout: SlowEnvTimeout });
       await user.click(more);
@@ -145,8 +145,8 @@ describe('скидання курсора разом із відкладеним
       const seen = serve('/api/v1/consistency/issues', issueRow);
       show(<ConsistencyIssuesPage />, '/admin/consistency');
 
-      // ✎ 24.11: «Rule» — перелік відомих правил (select), а не поле набору; поведінка та сама — зміна фільтра після
-      // «More» дає рівно один запит із новим правилом і БЕЗ курсора (перша сторінка).
+      // ✎ 24.11: "Rule" is a list of known rules (select), not an input field; same behavior — changing the filter after
+      // "More" gives exactly one request with the new rule and WITHOUT a cursor (first page).
       const after = await pageThenSelect(seen, '⟦consistency.rule⟧', '⟦consistency.rule.BROKEN_FK⟧');
 
       expect(after.map((query) => [query.get('ruleCode'), query.get('cursor')])).toEqual([['BROKEN_FK', null]]);

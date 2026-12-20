@@ -8,18 +8,18 @@ import { UnitsPage } from '../UnitsPage';
 import { testTheme } from '@/test/render';
 
 /**
- * UI-аудит, lane 4: «Units page is entirely read-only — no way to create,
+ * UI audit, lane 4: "Units page is entirely read-only - no way to create,
  * edit, or delete a unit of measure»
  * (`docs/build/audit-drafts/lane4-units-page-no-create-control.md`, severity
- * High): жоден обліковий запис, включно з повноправним адміністратором, не
- * мав шляху додати одиницю виміру — той самий клас дефекту, що вже
- * виправлений для довідників (`Q-200`).
+ * High): no account, including a full-rights administrator, had
+ * a way to add a unit of measure - the same defect class as the one already
+ * fixed for reference lists (`Q-200`).
  *
- * ✎ Тут стояла заглушка всього `@mantine/core`, що підміняла `Select`
- * саморобним `<select>` — нібито через «зависання `Select` під jsdom»
- * (`Q-299`). Причина була інша й уже усунена: рекурсія jsdom ↔ nwsapi на
- * станових псевдокласах (коментар у `src/test/setup.ts`). Тест працює з
- * тим самим `Select`, яким користується людина.
+ * ✎ There used to be a stub of the whole `@mantine/core` here, replacing `Select`
+ * with a homemade `<select>` - supposedly because of "`Select` hanging under jsdom"
+ * (`Q-299`). The cause was different and is already eliminated: jsdom <-> nwsapi recursion on
+ * stateful pseudo-classes (comment in `src/test/setup.ts`). The test works with
+ * the same `Select` that a human uses.
  */
 
 const SeededStrings: Record<string, string> = {
@@ -58,9 +58,9 @@ const SeededStrings: Record<string, string> = {
 };
 
 /**
- * ⚠ Множники — РЯДКИ з масштабом колонки, бо саме так їх і віддає сервер
- * (`decimal` у відповідях їде рядком, `e470777a`). Фікстура з числами
- * перевіряла б форму, якої на дроті більше немає.
+ * ⚠ Factors are STRINGS with the column scale, because that is how the server returns them
+ * (`decimal` in responses goes as a string, `e470777a`). A fixture with numbers
+ * would check a shape that no longer exists on the wire.
  */
 const seededUnits = [
   {
@@ -193,9 +193,9 @@ describe('UnitsPage: заведення нової одиниці виміру (
       dimensionId: 1,
     });
 
-    // ⛔ Мутаційний доказ (RED на невиправленому коді до цієї картки): до
-    // фіксу форми заведення не існувало взагалі — цей запит не знайшов би
-    // ані кнопки «New unit», ані щойно заведеної одиниці в списку.
+    // ⛔ Mutation proof (RED on the unfixed code before this card): before
+    // the fix the creation form did not exist at all - this query would find
+    // neither the "New unit" button nor the newly created unit in the list.
     await waitFor(() => {
       expect(within(table).getByText('g')).toBeDefined();
     });
