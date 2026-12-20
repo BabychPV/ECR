@@ -266,6 +266,8 @@ import { GridStatusBar } from './GridStatusBar';
 import { useOutOfWindowMarks } from './outOfWindowMarks';
 import {
   columnTotals,
+  isTotalableColumn,
+  totalOfColumn,
   isTotalsRow,
   totalsRow,
   type ColumnTotal,
@@ -337,6 +339,10 @@ import { gridBindingTargetOf, PiBindPermission } from '@/features/piBinding/grid
 import type { GridBindingRequest } from '@/features/piBinding/GridBindingHost';
 import { can, MeQueryKey, type MeDto } from '@/shared/session/useSession';
 import { GridHeight } from '@/features/grid/gridFitHeight';
+import { TableQueryBar } from './TableQueryBar';
+import { useTableQueryState } from './tableQueryState';
+import { useTableQueryView } from './useTableQueryView';
+import { countNonMatching, nextSort, type QueryContext } from './tableQuery';
 
 /** Властивості grid. */
 interface DocumentGridProps {
@@ -622,13 +628,19 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const fullSlice = slice.data;
   const manualIndex = useMemo(() => manualIndexOf(fullSlice), [fullSlice]);
   const filteringManual = manualOnly && manualIndex.rowKeys.size > 0;
-  const view = useMemo(
+  const baseView = useMemo(
     () =>
       fullSlice === undefined || !filteringManual
         ? fullSlice
         : { ...fullSlice, rows: fullSlice.rows.filter((row) => manualIndex.rowKeys.has(row.rowKey)) },
     [fullSlice, filteringManual, manualIndex],
   );
+  // ✎ integ-table-filter-sort: фільтри/сортування колонок — ще один ПОГЛЯД поверх `baseView` (0 запитів до сервера,
+  // ключ запиту таблиці не змінюється; збережене, `Ordinal`, `RowKey` не чіпаються). Значення правок — з `queryContextRef`.
+  const [tableQuery, setTableQuery] = useTableQueryState(tableDefId);
+  const queryContextRef = useRef<QueryContext>({});
+  const queryView = useTableQueryView(baseView, tableQuery, queryContextRef);
+  const view = queryView.view;
 
   // AN-142: поданий аркуш із редаговною (за рішенням сервера) коміркою - текстом якоря - не замикається цілком.
   const readOnly = useMemo(
@@ -1660,7 +1672,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   // ⛔ `P2`: підсумки рахуються від ВІДКЛАДЕНОГО `data` — перший малюнок сітки (перша
   // видима комірка) не чекає на суму 232 колонок; рядок підсумків дозаповнюється
   // наступним рендером, ще до першої прокрутки.
-  const totalsData = useDeferredValue(data);
+  // ✎ integ-table-filter-sort Q1: рядок підсумків — за ВСІМА рядками таблиці (значення документа), а не за показаними.
+  const totalsData = useDeferredValue(baseView);
   const totals = useMemo(
     () =>
       totalsData === undefined ? new Map<string, ColumnTotal>() : columnTotals(totalsData, { pending, overrides }),
@@ -1671,6 +1684,45 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   // комірки підсумків, а нова мапа (відкладений розрахунок, кожна правка) перебудовувала б
   // 232 визначення колонок і змушувала RevoGrid обробити їх знову. Підказку читаємо в момент
   // малювання з `ref`; сама комірка підсумків перемальовується зі зміною `pinnedTotals`.
+  // ✎ integ-table-filter-sort: клік по заголовку — сортування, Shift — наступний рівень (лише колонки зрізу).
+  const headerShift = useRef(false);
+  const onHeaderSort = useCallback(
+    (event: { detail?: { prop?: unknown } }) => {
+      const prop = event.detail?.prop;
+      if (typeof prop !== 'string' || fullSlice?.columns.some((column) => column.code === prop) !== true) return;
+      setTableQuery({ ...tableQuery, sort: nextSort(tableQuery.sort, prop, headerShift.current) });
+    },
+    [fullSlice, tableQuery, setTableQuery],
+  );
+  const focusGrid = useCallback(() => {
+    document.activeElement?.closest('[data-table-query-bar]')?.parentElement?.querySelector<HTMLElement>('revo-grid')?.focus();
+  }, []);
+  // Скільки показаних рядків після правок більше не відповідають умовам (лише при активних фільтрах).
+  const deferredPending = useDeferredValue(pending);
+  const staleCount = useMemo(
+    () =>
+      baseView === undefined || tableQuery.filters.length === 0 || view === undefined
+        ? 0
+        : countNonMatching(baseView, view.rows.map((row) => row.rowKey), tableQuery, { ...queryContextRef.current, pending: deferredPending }),
+    [baseView, view, tableQuery, deferredPending],
+  );
+  const shownSum = useMemo(() => {
+    if (view === undefined || queryView.result === null) return null;
+    const code = [...tableQuery.filters.map((f) => f.col), ...tableQuery.sort.map((x) => x.col)].find((c) =>
+      view.columns.some((column) => column.code === c && isTotalableColumn(column)),
+    );
+    const column = view.columns.find((item) => item.code === code);
+    if (column === undefined) return null;
+    const total = totalOfColumn(view, column, { pending: deferredPending, overrides });
+
+    return { header: column.header, sum: total?.sum ?? '0', shown: queryView.result.matched, total: queryView.result.total };
+  }, [view, queryView.result, tableQuery, deferredPending, overrides]);
+  queryContextRef.current = {
+    pending,
+    overrides,
+    labelOf: (column, value) =>
+      column.lookupRegistryDefId === null ? value : (lookupLabel(column.lookupRegistryDefId, Number(value)) ?? value),
+  };
   const totalsRef = useRef(totals);
   totalsRef.current = totals;
   const totalsView = useMemo<Pick<ReadonlyMap<string, ColumnTotal>, 'get'>>(
@@ -3749,6 +3801,19 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           де око шукає «що в комірці, на якій я стою». Під сіткою його
           закривав би закріплений рядок підсумків. */}
       {/* ✎ fx-live-b64-meds AC-3: підказка й рядок стану — в ОДНОМУ ряду (стан праворуч), без окремої смуги 28 px між підказкою й заголовками колонок. */}
+      {baseView !== undefined && (
+        <TableQueryBar
+          slice={baseView}
+          query={tableQuery}
+          onChange={setTableQuery}
+          shown={queryView.result?.matched ?? 0}
+          total={queryView.result?.total ?? 0}
+          staleCount={staleCount}
+          onRefresh={queryView.refresh}
+          onEscape={focusGrid}
+          context={queryContextRef.current}
+        />
+      )}
       <div className="ecr-grid-hintrow">
       {data !== undefined && (
         <GridFormulaBar
@@ -3921,6 +3986,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         // ✎ AC-A12b: RevoGrid гасить mousedown, тож фокус лишався на кнопці поза сіткою (лічильник «required cells» після
         // Escape), і Enter після кліку по комірці відкривав перелік замість редактора. Клік по сітці знімає фокус з елемента поза нею.
         onPointerDownCapture={(event) => {
+          headerShift.current = event.shiftKey;
           const active = document.activeElement;
           if (active instanceof HTMLElement && active !== document.body && !event.currentTarget.contains(active)) {
             active.blur();
@@ -3951,6 +4017,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           onBeforerangeedit={onBeforeRangeEdit}
           onAfteredit={onAfterEdit}
           onAftercolumnresize={onColumnResize}
+          onHeaderclick={onHeaderSort}
           style={{ height: GridHeight }}
         />
       </div>
@@ -3964,6 +4031,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           columns={columns}
           rows={rows}
           pending={pending}
+          shownSum={shownSum}
         />
       )}
 
