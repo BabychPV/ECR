@@ -1555,6 +1555,57 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// One batch under the row's UPDLOCK, the same checks <see cref="ContinueAsync"/> acts on: a cancel request, a queued
+    /// job on the target (absorption), parked jobs on done periods (they would be restored) and a waiting cell edit of the
+    /// document (<see cref="EditFirstExclusion"/>) — any of them means "yield". Otherwise only the payload changes; the
+    /// claim, lease and FIFO place stay.
+    /// </remarks>
+    public Task<bool> TryContinueInPlaceAsync(
+        JobClaimToken claim, string payloadJson, int stepPeriod, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(claim);
+        ArgumentException.ThrowIfNullOrWhiteSpace(payloadJson);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(payloadJson.Length, JobQueueLimits.MaxPayloadLength, nameof(payloadJson));
+
+        return RunAsync(
+            $"""
+            SET XACT_ABORT ON;
+            BEGIN TRANSACTION;
+            DECLARE @target nvarchar(200), @doc bigint, @cancel datetime2(3), @ok int = 0;
+            SELECT @target = TargetKey, @doc = DocumentId, @cancel = CancelRequestedAt, @ok = 1
+            FROM itg.JobProgress WITH (UPDLOCK) {OwnedBy};
+            IF @ok = 1 AND (@cancel IS NOT NULL
+                OR (@target IS NOT NULL AND EXISTS (
+                    SELECT 1 FROM itg.JobProgress WITH (INDEX(UX_JobProgress_Target_Queued))
+                    WHERE TargetKey = @target AND TargetKey IS NOT NULL AND [State] = 'Queued'))
+                OR (@doc > 0 AND EXISTS (
+                    SELECT 1 FROM itg.JobProgress AS e WITH (INDEX(IX_JobProgress_Document_Active))
+                    WHERE e.DocumentId = @doc AND e.DocumentId IS NOT NULL AND e.[State] = 'Queued'
+                      AND e.Lane = @editLane AND e.AvailableAt <= CAST(SYSUTCDATETIME() AS datetime2(3))))
+                OR EXISTS (
+                    SELECT 1 FROM itg.JobProgress AS p WITH (INDEX(IX_JobProgress_Claim))
+                    WHERE {ParkedBy} AND TRY_CAST(JSON_VALUE(p.[Message], '$.p.period') AS int) <= @restoreThrough))
+                SET @ok = 0;
+            IF @ok = 1
+                UPDATE itg.JobProgress SET Payload = @nextPayload, UpdatedAt = @shown, HeartbeatAt = @shown {OwnedBy};
+            COMMIT TRANSACTION;
+            SELECT @ok;
+            """,
+            p =>
+            {
+                BindClaim(p, claim);
+                BindPark(p);
+                p.Add("@restoreThrough", SqlDbType.Int).Value = stepPeriod;
+                p.Add("@nextPayload", SqlDbType.NVarChar, -1).Value = payloadJson;
+                p.Add("@editLane", SqlDbType.VarChar, JobLanes.MaxLength).Value = JobLanes.Interactive;
+                AddShown(p);
+            },
+            async r => await r.ReadAsync(ct).ConfigureAwait(false) && r.GetInt32(0) == 1,
+            ct);
+    }
+
+    /// <inheritdoc />
     public Task<int> SettleParkedAsync(JobClaimToken coverer, int periodKey, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(coverer);

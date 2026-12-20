@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using Ecr.Application.Calculations;
@@ -231,9 +232,54 @@ public sealed partial class RecalculationJob(
     private static partial void LogDocumentDeleted(ILogger logger, long documentId);
 
     /// <inheritdoc />
+    /// <remarks>
+    /// ✎ integ-recalc-whole-doc-onejob (PR5, D-561 budget step): a chain step that ends inside the step budget
+    /// (<see cref="StepBudgetMs"/>) continues with the next step in the SAME execution — one claim, one job cache (shared
+    /// reads once per press, not once per month) and no queue transition — as long as the queue sees nothing waiting for the
+    /// document (<see cref="IJobQueue.TryContinueInPlaceAsync"/>). Over budget, or something waits: the queue continuation
+    /// as before. <see cref="StepBudgetMs"/> = 0 — one month per step, as before.
+    /// </remarks>
     public async Task ExecuteAsync(object? payload, IJobProgress progress, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(progress);
+        if (StepBudgetMs <= 0 || queue is not { SupportsContinuation: true } || lease?.Current is not { } claim)
+        {
+            await ExecuteStepAsync(payload, progress, null, ct).ConfigureAwait(false);
+            return;
+        }
+
+        var first = Parse(payload);
+        using var shared = CalculationJobCache.Begin(first.DocumentId > 0 ? first.DocumentId : null);
+        var started = Stopwatch.GetTimestamp();
+        while (true)
+        {
+            try
+            {
+                await ExecuteStepAsync(payload, progress, shared, ct).ConfigureAwait(false);
+                return;
+            }
+            catch (JobContinuedException next)
+            {
+                if (next.Delay > TimeSpan.Zero
+                    || Stopwatch.GetElapsedTime(started).TotalMilliseconds >= StepBudgetMs
+                    || !await queue.TryContinueInPlaceAsync(claim, next.PayloadJson, next.SettleThrough, ct).ConfigureAwait(false))
+                {
+                    throw;
+                }
+
+                payload = next.PayloadJson;
+                InPlaceSteps++;
+            }
+        }
+    }
+
+    /// <summary>Steps this instance ran in place (<see cref="ExecuteAsync"/>, PR5) — for tests and the progress log.</summary>
+    internal int InPlaceSteps { get; private set; }
+
+    /// <summary>One step (or the whole job outside a chain); <paramref name="shared"/> — the job cache of the press (PR5).</summary>
+    private async Task ExecuteStepAsync(
+        object? payload, IJobProgress progress, CalculationJobCache.Scope? shared, CancellationToken ct)
+    {
 
         // PR4 (W1): the reads of this execution get the recalculation MAXDOP hint (RecalcQueryHintInterceptor).
         using var recalcQueries = Persistence.RecalcQueryScope.Enter();
@@ -491,7 +537,8 @@ public sealed partial class RecalculationJob(
         // довідників, програми версій) — раз на ЦЕ виконання задачі, а не на кожну прив'язку × період. Не на процес.
         // ✎ integ-recalc-stamp: a document job writes only its own document - data of OTHER documents (the HSE400 source stamp) is within its bounds
         // read once.
-        using var jobCache = CalculationJobCache.Begin(request.DocumentId > 0 ? request.DocumentId : null);
+        using var ownCache = shared is null ? CalculationJobCache.Begin(request.DocumentId > 0 ? request.DocumentId : null) : null;
+        var jobCache = shared ?? ownCache!;
 
         // ✎ P6b (project-window §7a #5): архівований проєкт / перенесений в архів період — відмова ДО першого запису прогону
         // (названий період нижче створює `calc.CalculationRun` одразу); гейт стану періодів нижче цей запит не повторює.
@@ -3518,6 +3565,34 @@ public sealed partial class RecalculationJob(
     /// the lower <c>ChangedAt</c> bound of the "written after the previous run" check. Set once at startup.
     /// </summary>
     public static int CellChangeSkewSeconds { get; private set; } = DefaultCellChangeSkewSeconds;
+
+    /// <summary>Configuration key of <see cref="StepBudgetMs"/> (PR5).</summary>
+    public const string StepBudgetMsKey = "Jobs:Recalculation:StepBudgetMs";
+
+    /// <summary>
+    /// Value of <see cref="StepBudgetMsKey"/> for new instances (absent — 0, one month per chain step as before;
+    /// appsettings sets the shipped value).
+    /// </summary>
+    public static int ConfiguredStepBudgetMs { get; private set; }
+
+    /// <summary>
+    /// ✎ PR5: how long one chain step may keep running further months in place (ms); 0 — one month per step.
+    /// </summary>
+    public int StepBudgetMs { get; init; } = ConfiguredStepBudgetMs;
+
+    /// <summary>Applies <see cref="StepBudgetMsKey"/> (absent — 0).</summary>
+    /// <param name="configuration">Application configuration.</param>
+    public static void ConfigureStepBudget(Microsoft.Extensions.Configuration.IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        var ms = int.TryParse(
+            configuration[StepBudgetMsKey], System.Globalization.NumberStyles.Integer,
+            System.Globalization.CultureInfo.InvariantCulture, out var value)
+            ? value
+            : 0;
+        ArgumentOutOfRangeException.ThrowIfNegative(ms);
+        ConfiguredStepBudgetMs = ms;
+    }
 
     /// <summary>Applies <see cref="CellChangeSkewSecondsKey"/> (absent — <see cref="DefaultCellChangeSkewSeconds"/>).</summary>
     /// <param name="configuration">Application configuration.</param>
