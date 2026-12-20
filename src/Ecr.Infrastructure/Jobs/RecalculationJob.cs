@@ -705,7 +705,7 @@ public sealed partial class RecalculationJob(
                         .ConfigureAwait(false);
                 }
 
-                var stepChanged = chain ? new Dictionary<int, HashSet<(int TableDefId, int ColumnDefId)>>() : null;
+                var stepChanged = chain || MarksSinglePeriod(request, chain) ? new Dictionary<int, HashSet<(int TableDefId, int ColumnDefId)>>() : null;
                 var cells = await FormulasAsync(
                         docRequest, periods, submittedChanges, ct, stepChanged, WakesLaterReaders(docRequest, chain))
                     .ConfigureAwait(false);
@@ -967,6 +967,7 @@ public sealed partial class RecalculationJob(
                 }
             }
 
+            var unchangedPeriods = new HashSet<int>();
             foreach (var (period, (run, profile)) in periodRuns)
             {
                 var guards = completionGuards.GetValueOrDefault(period) ?? [];
@@ -978,11 +979,16 @@ public sealed partial class RecalculationJob(
                         // яку відкочено (повтор транзакції, скасування посеред неї), набору не чіпає: інакше аварійний запис
                         // позначок (FlushSubmittedMarksAsync) позначив би аркуш, чиї числа так і не змінилися.
                         var periodResultChanges = new SubmittedSheetChanges();
+
+                        // ✎ fx-s1 review MED: the period's run reproduced the previous numbers (S1 mark written) — its readers
+                        // need no pass. Reset per attempt: a rolled-back attempt's mark is gone.
+                        var periodUnchanged = false;
                         await runs
                             .CompleteAsync(
                                 run.Id, profile, ct, carryOvers.GetValueOrDefault(period),
                                 async token =>
                                 {
+                                    periodUnchanged = false;
                                     await GuardCompletionAsync(projectId, period, guards, request, token).ConfigureAwait(false);
 
                                     // ✎ B79: після воріт (стан аркушів уже під блокуванням) і ДО переносу й перемикання —
@@ -995,20 +1001,26 @@ public sealed partial class RecalculationJob(
                                     // ✎ S1: did the step change its numbers — while the old results are still current (before the
                                     // switch). Unchanged: the run records the run whose numbers it reproduced (NumbersChangedRunId),
                                     // so the planner's "owner is newer than reader" rule does not wake readers for it.
-                                    if (chain && stepPeriod == period && request.DocumentId > 0)
+                                    // ✎ fx-s1: also the single-period reader pass (MarksSinglePeriod).
+                                    if (request.DocumentId > 0
+                                        && ((chain && stepPeriod == period)
+                                            || (MarksSinglePeriod(request, chain) && request.PeriodKey == period)))
                                     {
                                         stepNumbersChanged = stepFormulasChanged
                                             || await StepResultsChangedAsync(run.Id, guards, token).ConfigureAwait(false);
-                                        if (stepNumbersChanged == false)
-                                        {
-                                            await MarkNumbersUnchangedAsync(run.Id, request.DocumentId, period, token)
-                                                .ConfigureAwait(false);
-                                        }
+                                        periodUnchanged = stepNumbersChanged == false
+                                            && await MarkNumbersUnchangedAsync(run.Id, request.DocumentId, period, token)
+                                                .ConfigureAwait(false) > 0;
                                     }
                                 },
                                 purgeLater: supersededRuns)
                             .ConfigureAwait(false);
                         submittedChanges.UnionWith(periodResultChanges);
+                        if (periodUnchanged)
+                        {
+                            unchangedPeriods.Add(period);
+                        }
+
                         break;
                     }
                     catch (ConcurrencyConflictException busy)
@@ -1079,7 +1091,12 @@ public sealed partial class RecalculationJob(
             // лишилися б зі старими числами власника. Читачів визначають матеріалізовані дані (calc.MethodologyReadTable,
             // прив'язки, роутер місяців), нової таблиці-індексу немає. У ланцюжку — без читачів із РЕШТИ ланцюжка: їх
             // порахують пізніші кроки вже з новими числами власника.
-            await EnqueueOwnerPeriodReadersAsync(request, scopeByDocument, ct, chain ? remaining : null).ConfigureAwait(false);
+            // ✎ fx-s1 review MED (1000 users): a period whose run reproduced the previous numbers (S1 mark) wakes no readers —
+            // before, every press queued up to 11 reader passes for an unchanged owner.
+            await EnqueueOwnerPeriodReadersAsync(
+                    request, ChangedOwnerScope(scopeByDocument, request.DocumentId, unchangedPeriods), ct,
+                    chain ? remaining : null)
+                .ConfigureAwait(false);
 
             // ✎ UAT-recalc-ux: журнал аркушів — пропущені затверджені й перераховані подані (журнал змін + повідомлення
             // задачі). Після перемикання: записується лише те, що справді стало актуальним.
@@ -1756,6 +1773,25 @@ public sealed partial class RecalculationJob(
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// ✎ fx-s1 review MED: the owner scope without the document's periods whose run reproduced the previous numbers (S1 mark
+    /// written in the completion transaction). Other documents and unmarked periods stay — their change is unknown.
+    /// </summary>
+    /// <param name="scopeByDocument">Periods the run recalculated, by document.</param>
+    /// <param name="documentId">The job's document.</param>
+    /// <param name="unchangedPeriods">Its periods marked unchanged.</param>
+    internal static Dictionary<long, int[]> ChangedOwnerScope(
+        Dictionary<long, int[]> scopeByDocument, long documentId, IReadOnlySet<int> unchangedPeriods)
+    {
+        if (unchangedPeriods.Count == 0 || !scopeByDocument.TryGetValue(documentId, out var own))
+        {
+            return scopeByDocument;
+        }
+
+        var scope = new Dictionary<long, int[]>(scopeByDocument) { [documentId] = [.. own.Where(p => !unchangedPeriods.Contains(p))] };
+        return scope;
     }
 
     /// <summary>Чи ставити прохід читача: <see cref="RecalculationWriteDenial.None"/> — так.</summary>
@@ -3578,6 +3614,20 @@ public sealed partial class RecalculationJob(
                                            AND c.ChangedAt >= DATEADD(second, -{SubmitMarginSeconds}, prev.Ended))))
             """,
             ct);
+
+    /// <summary>
+    /// ✎ fx-s1: the owner fan-out's reader pass (<see cref="RecalculationRequest.ForeignOwnerPass"/>, one named period) also
+    /// records unchanged numbers (S1 mark), like a chain step. Unmarked, it ran after every press and its run counted as a newer
+    /// owner for every reader, so the next press woke them all again (live b91: 10 of 12 months per press).
+    /// </summary>
+    /// <remarks>
+    /// Other single-period runs (auto, dependents) keep their own Id as the numbers: a reader whose owner was recalculated
+    /// by them is still woken (review H1, M4 branch 5).
+    /// </remarks>
+    /// <param name="request">The job request.</param>
+    /// <param name="chain">The run is a chain step.</param>
+    internal static bool MarksSinglePeriod(RecalculationRequest request, bool chain)
+        => !chain && request is { DocumentId: > 0, PeriodKey: not null, ForeignOwnerPass: true };
 
     private static int SubmitMarginSeconds => (int)NightlyInputChangeQuery.SubmitRecalculationMargin.TotalSeconds;
 
