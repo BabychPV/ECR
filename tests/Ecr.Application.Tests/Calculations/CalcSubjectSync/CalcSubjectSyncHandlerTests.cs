@@ -309,6 +309,9 @@ public sealed partial class CalcSubjectSyncHandlerTests
 
         await handler.SyncAsync(SubjectId, null, default);
 
+        // fx-pisql-timezone-utc: pre-12.12 forms (E1 raw client time, E2 its local form) are recognised through the client
+        // zone even when the driver session is UTC — neither is reported as changed after approval.
+        Assert.DoesNotContain(writes.SelectMany(w => w.Conflicts), c => c.RowKey is "E1" or "E2");
         Assert.Equal("E3", Assert.Single(writes.SelectMany(w => w.Conflicts)).RowKey);
         Assert.Empty(writes.SelectMany(w => w.Upserts));
     }
