@@ -4,19 +4,19 @@ using Ecr.Domain.ValueObjects;
 namespace Ecr.Application.Ports;
 
 /// <summary>
-/// Одна знахідка пошуку колонки (директива "пошук колонки за назвою
-/// замість голого ColumnDefId").
+/// One result of a column search (the directive "search a column by name
+/// instead of a bare ColumnDefId").
 /// </summary>
-/// <param name="Id">Ідентифікатор колонки — те саме значення, що йде у
-/// <c>ColumnDefId</c> обов'язкових вхідних колонок і прив'язок методології.</param>
-/// <param name="Code">Код колонки. Унікальний У МЕЖАХ ТАБЛИЦІ, не глобально —
-/// тому в підписі результату йде РАЗОМ із кодом таблиці й аркуша.</param>
-/// <param name="HeaderL10n">Заголовок колонки мовами каталогу.</param>
-/// <param name="TableDefId">Таблиця колонки.</param>
-/// <param name="TableCode">Код таблиці — для підпису результату.</param>
-/// <param name="SheetDefId">Аркуш таблиці.</param>
-/// <param name="SheetCode">Код аркуша — для підпису результату.</param>
-/// <param name="TemplateVersionId">Версія шаблону, якій належить аркуш.</param>
+/// <param name="Id">Column identifier — the same value that goes into
+/// <c>ColumnDefId</c> of mandatory input columns and methodology bindings.</param>
+/// <param name="Code">Column code. Unique WITHIN A TABLE, not globally —
+/// so in the result label it goes TOGETHER with the table and sheet code.</param>
+/// <param name="HeaderL10n">Column header in the catalog languages.</param>
+/// <param name="TableDefId">Column table.</param>
+/// <param name="TableCode">Table code — for the result label.</param>
+/// <param name="SheetDefId">Table sheet.</param>
+/// <param name="SheetCode">Sheet code — for the result label.</param>
+/// <param name="TemplateVersionId">Template version the sheet belongs to.</param>
 public sealed record ColumnDefSearchResult(
     int Id,
     string Code,
@@ -28,25 +28,25 @@ public sealed record ColumnDefSearchResult(
     int TemplateVersionId);
 
 /// <summary>
-/// Пошук колонок за назвою чи кодом — поза межами однієї таблиці (директива
-/// "пошук колонки за назвою замість голого ColumnDefId").
+/// Search of columns by name or code — beyond a single table (the directive
+/// "search a column by name instead of a bare ColumnDefId").
 /// </summary>
 /// <remarks>
-/// ⛔ З'явився тому, що <c>MethodologyRequiredInputsPanel</c> і
-/// <c>MethodologyBindingsPanel</c> приймали <c>ColumnDefId</c> голим числом
-/// у <c>NumberInput</c> — адміністратор мав пам'ятати внутрішній ідентифікатор
-/// напам'ять, на відміну від решти полів методології (наприклад, вибір
-/// одиниці виміру в Constants — searchable). Прив'язка методології не
-/// прив'язана до ОДНІЄЇ таблиці (<c>TableDefId</c> виводиться із самої
-/// колонки — <c>SaveCalculationBindingHandler</c>), тому пошук — наскрізний
-/// по всіх версіях шаблонів, а не по одній таблиці.
+/// ⛔ It appeared because <c>MethodologyRequiredInputsPanel</c> and
+/// <c>MethodologyBindingsPanel</c> accepted <c>ColumnDefId</c> as a bare number
+/// in a <c>NumberInput</c> — the administrator had to remember the internal identifier
+/// by heart, unlike the other methodology fields (for example, choosing a
+/// unit of measure in Constants — searchable). A methodology binding is not
+/// tied to ONE table (<c>TableDefId</c> is derived from the column
+/// itself — <c>SaveCalculationBindingHandler</c>), so the search is cross-cutting
+/// across all template versions, not within one table.
 /// </remarks>
 public interface IColumnDefSearchStore
 {
-    /// <summary>Шукає колонки за підрядком коду чи будь-якого перекладу заголовка.</summary>
-    /// <param name="query"><c>null</c> або порожній — без фільтра, перші за кодом.</param>
-    /// <param name="limit">Стеля кількості результатів.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <summary>Searches columns by a substring of the code or of any header translation.</summary>
+    /// <param name="query"><c>null</c> or empty — no filter, the first ones by code.</param>
+    /// <param name="limit">Ceiling on the number of results.</param>
+    /// <param name="ct">Cancellation token.</param>
     public Task<IReadOnlyList<ColumnDefSearchResult>> SearchAsync(
         string? query, int limit, CancellationToken ct);
 }

@@ -4,105 +4,105 @@ using Ecr.Domain.Entities.External;
 
 namespace Ecr.Application.Ports;
 
-/// <summary>Логін і пароль джерела в момент з'єднання (P-1126-SRCCRED, AC-3).</summary>
-/// <remarks>⛔ Пароль — <see cref="SecretString"/>: друк запису дає <c>***</c>, а не значення.</remarks>
-/// <param name="UserName">Логін.</param>
-/// <param name="Password">Пароль.</param>
+/// <summary>Source login and password at connection time (P-1126-SRCCRED, AC-3).</summary>
+/// <remarks>⛔ The password is a <see cref="SecretString"/>: printing the record gives <c>***</c>, not the value.</remarks>
+/// <param name="UserName">Login.</param>
+/// <param name="Password">Password.</param>
 public sealed record ResolvedCredentials(string UserName, SecretString Password);
 
 /// <summary>
-/// Облікові дані джерела: шифрування пароля перед записом і розшифрування в момент з'єднання (P-1126-SRCCRED, R-23).
+/// Source credentials: encrypting the password before writing and decrypting at connection time (P-1126-SRCCRED, R-23).
 /// </summary>
 /// <remarks>
-/// ⛔ Порт, а не DataProtection в адаптерах: адаптери (<c>Ecr.Adapters.*</c>) не знають ASP.NET DataProtection, як
-/// сьогодні не знають, звідки <see cref="ISecretProvider"/> бере значення. Реалізація — в Infrastructure, з окремим
-/// призначенням (<c>Ecr.DataSource.Credential.v1</c>), не тим, що в SMTP чи каналів.
+/// ⛔ A port, not DataProtection in adapters: adapters (<c>Ecr.Adapters.*</c>) do not know ASP.NET DataProtection, just as
+/// today they do not know where <see cref="ISecretProvider"/> gets values. The implementation is in Infrastructure, with a separate
+/// purpose (<c>Ecr.DataSource.Credential.v1</c>), not the one used for SMTP or channels.
 /// <para>
-/// ⛔ Розшифрування — лише в момент з'єднання (адаптер, перевірка з'єднання). API ніколи не розшифровує: йому досить
+/// ⛔ Decryption only at connection time (adapter, connection check). The API never decrypts: it only needs
 /// <see cref="DataSource.HasPassword"/>.
 /// </para>
 /// </remarks>
 public interface IDataSourceCredentialResolver
 {
-    /// <summary>Шифрує пароль перед записом у <c>ext.DataSource.PasswordProtected</c>.</summary>
-    /// <param name="password">Пароль.</param>
+    /// <summary>Encrypts the password before writing to <c>ext.DataSource.PasswordProtected</c>.</summary>
+    /// <param name="password">Password.</param>
     public byte[] Protect(SecretString password);
 
     /// <summary>
-    /// Облікові дані для з'єднання: <c>null</c> — джерело ходить Windows-входом (облікові дані не потрібні).
+    /// Credentials for the connection: <c>null</c> — the source uses Windows login (no credentials needed).
     /// </summary>
-    /// <param name="source">Джерело.</param>
+    /// <param name="source">Source.</param>
     /// <exception cref="CredentialsUnreadableException">
-    /// UserPassword, а пароля немає або його не розшифрувати (кільце ключів після відновлення бази).
+    /// UserPassword, and there is no password or it cannot be decrypted (key ring after a database restore).
     /// </exception>
     public ResolvedCredentials? Resolve(DataSource source);
 }
 
 /// <summary>
-/// Збережений пароль джерела не читається: блоба немає або DataProtection його не розшифровує (R-03,
-/// <c>credentialsUnreadable</c>). Не 500 і не «інше»: людині треба ввести пароль заново.
+/// The stored source password cannot be read: there is no blob or DataProtection cannot decrypt it (R-03,
+/// <c>credentialsUnreadable</c>). Not a 500 and not "other": the person must enter the password again.
 /// </summary>
-/// <param name="code">Код джерела.</param>
+/// <param name="code">Source code.</param>
 public sealed class CredentialsUnreadableException(string code)
     : Errors.SourceAuthenticationException(
         Domain.Errors.ErrorCodes.SourceAuthenticationRefused,
         $"Збережений пароль джерела «{code}» не читається: введіть його заново.",
         new Dictionary<string, object?> { ["messageKey"] = MessageKey, ["code"] = code })
 {
-    /// <summary>Ключ каталогу.</summary>
+    /// <summary>Catalog key.</summary>
     public const string MessageKey = "err.ECR-INT-0502.credentialsUnreadable";
 }
 
 /// <summary>
-/// Джерело вже відмовило в автентифікації збереженим паролем (<c>CredentialsRejectedAt</c>, R-03,
-/// <c>credentialsRejected</c>): збір і перевірка за id не відкривають з'єднання, доки пароль не замінено — захист облікового
-/// запису від блокування.
+/// The source has already refused authentication with the stored password (<c>CredentialsRejectedAt</c>, R-03,
+/// <c>credentialsRejected</c>): collection and check by id do not open a connection until the password is replaced — protecting the
+/// account from lockout.
 /// </summary>
-/// <param name="code">Код джерела.</param>
+/// <param name="code">Source code.</param>
 public sealed class CredentialsRejectedException(string code)
     : Errors.SourceAuthenticationException(
         Domain.Errors.ErrorCodes.SourceAuthenticationRefused,
         $"Джерело «{code}» уже відхилило збережений пароль: до заміни пароля з'єднання не відкривається.",
         new Dictionary<string, object?> { ["messageKey"] = MessageKey, ["code"] = code })
 {
-    /// <summary>Ключ каталогу.</summary>
+    /// <summary>Catalog key.</summary>
     public const string MessageKey = "err.ECR-INT-0502.credentialsRejected";
 }
 
-/// <summary>Позначає відмову автентифікації збереженим паролем (<c>CredentialsRejectedAt</c>, R-03).</summary>
+/// <summary>Marks an authentication refusal with the stored password (<c>CredentialsRejectedAt</c>, R-03).</summary>
 public interface IDataSourceCredentialRejections
 {
     /// <summary>
-    /// Ставить мітку відмови джерелу в режимі UserPassword — лише якщо рядок ТОЙ САМИЙ, що завантажив прогін (L3):
-    /// прогін у польоті не позначає щойно замінений пароль.
+    /// Sets the refusal mark on a source in UserPassword mode — only if the row is THE SAME one the run loaded (L3):
+    /// an in-flight run does not mark a password that was just replaced.
     /// </summary>
-    /// <param name="source">Джерело, яким відкривали з'єднання (його <c>Id</c> і <c>RowVersion</c>).</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="source">Source the connection was opened with (its <c>Id</c> and <c>RowVersion</c>).</param>
+    /// <param name="ct">Cancellation.</param>
     public Task ReportRejectedAsync(DataSource source, CancellationToken ct);
 }
 
 /// <summary>
-/// Скидає пули з'єднань драйвера після заміни чи стирання облікових даних (R-20): відкрите з'єднання зі старим паролем
-/// не має жити далі в пулі процесу.
+/// Resets the driver's connection pools after credentials are replaced or erased (R-20): an open connection with the old password
+/// must not live on in the process pool.
 /// </summary>
 public interface IConnectionPoolReset
 {
-    /// <summary>Скидає пул.</summary>
+    /// <summary>Resets the pool.</summary>
     public void Reset();
 }
 
 /// <summary>
-/// Перевірка з'єднання з НЕЗБЕРЕЖЕНОЇ конфігурації (P-1126-SRCCRED §13.1): адаптер відкриває з'єднання за ефемерною
-/// сутністю й обліковими даними з тіла — тією самою точкою підстановки, що й збір.
+/// Connection check from an UNSAVED configuration (P-1126-SRCCRED §13.1): the adapter opens a connection by an ephemeral
+/// entity and credentials from the body — through the same substitution point as collection.
 /// </summary>
 public interface IExternalConnectionProbe
 {
-    /// <summary>Транспорт адаптера.</summary>
+    /// <summary>Adapter transport.</summary>
     public Domain.Enums.ExternalTransport Transport { get; }
 
-    /// <summary>Відкриває й закриває з'єднання; відмова — виняток, як у збору.</summary>
-    /// <param name="spec">Ефемерна (не збережена) сутність.</param>
-    /// <param name="credentials">Облікові дані; <c>null</c> — Windows.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <summary>Opens and closes a connection; a refusal is an exception, as in collection.</summary>
+    /// <param name="spec">Ephemeral (unsaved) entity.</param>
+    /// <param name="credentials">Credentials; <c>null</c> — Windows.</param>
+    /// <param name="ct">Cancellation.</param>
     public Task ProbeAsync(DataSource spec, ResolvedCredentials? credentials, CancellationToken ct);
 }

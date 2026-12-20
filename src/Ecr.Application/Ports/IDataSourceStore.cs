@@ -5,52 +5,52 @@ using Ecr.Domain.Entities.External;
 namespace Ecr.Application.Ports;
 
 /// <summary>
-/// Читання і запис самих ДЖЕРЕЛ (<c>ext.DataSource</c>) — конфігурації
-/// підключення, а не зібраних даних (<c>BE-21</c>, ФВ-14.3).
+/// Reading and writing the SOURCES themselves (<c>ext.DataSource</c>) — connection
+/// configuration, not collected data (<c>BE-21</c>, FR-14.3).
 /// </summary>
 /// <remarks>
-/// ⚠ Окремий порт, а не метод у <see cref="ICollectionStore"/>. Той порт
-/// обслуговує ЗБІР і бачить лише чинні джерела
-/// (<see cref="ICollectionStore.FindDataSourceAsync"/> відсіює
-/// <c>IsActive = 0</c>) — для збирача це правильно, а для конфігуратора
-/// згубно: вимкнене джерело зникло б з екрана, на якому його вмикають назад.
+/// ⚠ A separate port, not a method in <see cref="ICollectionStore"/>. That port
+/// serves COLLECTION and sees only active sources
+/// (<see cref="ICollectionStore.FindDataSourceAsync"/> filters out
+/// <c>IsActive = 0</c>) — correct for the collector, but fatal for the configurator:
+/// a disabled source would vanish from the screen on which it is turned back on.
 /// </remarks>
 public interface IDataSourceStore
 {
-    /// <summary>Усі джерела за кодом, разом із тим, скільки на них спирається.</summary>
+    /// <summary>All sources by code, together with how much relies on them.</summary>
     public Task<IReadOnlyList<DataSourceRow>> ListAsync(CancellationToken ct);
 
-    /// <summary>Джерело для правки; <c>null</c> — немає. Вимкнені теж віддаються.</summary>
+    /// <summary>Source for editing; <c>null</c> — none. Disabled ones are returned too.</summary>
     public Task<DataSource?> FindAsync(int dataSourceId, CancellationToken ct);
 
-    /// <summary>Чи зайнятий код іншим джерелом.</summary>
-    /// <param name="code">Код джерела.</param>
-    /// <param name="exceptId">Джерело, яке саме себе не блокує; <c>null</c> — створення.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <summary>Whether the code is taken by another source.</summary>
+    /// <param name="code">Source code.</param>
+    /// <param name="exceptId">Source that does not block itself; <c>null</c> — creation.</param>
+    /// <param name="ct">Cancellation.</param>
     public Task<bool> IsCodeTakenAsync(string code, int? exceptId, CancellationToken ct);
 
-    /// <summary>Скільки сутностей збору і розкладів спирається на джерело.</summary>
+    /// <summary>How many collection entities and schedules rely on the source.</summary>
     public Task<DataSourceUsage> CountUsageAsync(int dataSourceId, CancellationToken ct);
 
-    /// <summary>Додає джерело.</summary>
+    /// <summary>Adds a source.</summary>
     public void Add(DataSource source);
 
     /// <summary>
-    /// Забуває стан джерела в одиниці роботи (не видаляє з бази): повтор транзакції після
-    /// транзієнтного збою має будувати чи перечитувати джерело наново (ent4 P2-2).
+    /// Forgets the source state in the unit of work (does not delete from the database): retrying a transaction after a
+    /// transient failure must build or re-read the source anew (ent4 P2-2).
     /// </summary>
     public void Forget(DataSource source);
 }
 
-/// <summary>Джерело разом із тим, що на нього спирається.</summary>
-/// <param name="Source">Саме джерело.</param>
-/// <param name="Usage">Скільки сутностей збору і розкладів на ньому висить.</param>
+/// <summary>Source together with what relies on it.</summary>
+/// <param name="Source">The source itself.</param>
+/// <param name="Usage">How many collection entities and schedules hang on it.</param>
 public sealed record DataSourceRow(DataSource Source, DataSourceUsage Usage);
 
 /// <summary>
-/// Скільки конфігурації спирається на джерело — рівно те, що робить видалення
-/// небезпечним.
+/// How much configuration relies on the source — exactly what makes deletion
+/// dangerous.
 /// </summary>
-/// <param name="SourceEntities">Сутності збору <c>ext.SourceEntity</c>.</param>
-/// <param name="CollectionSchedules">Розклади збору цих сутностей.</param>
+/// <param name="SourceEntities">Collection entities <c>ext.SourceEntity</c>.</param>
+/// <param name="CollectionSchedules">Collection schedules of these entities.</param>
 public sealed record DataSourceUsage(int SourceEntities, int CollectionSchedules);

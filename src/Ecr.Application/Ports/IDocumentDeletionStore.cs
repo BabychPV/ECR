@@ -4,99 +4,99 @@ using Ecr.Domain.Enums;
 
 namespace Ecr.Application.Ports;
 
-/// <summary>Видалення документа-чернетки (право <c>Document.Delete</c>).</summary>
+/// <summary>Deleting a draft document (right <c>Document.Delete</c>).</summary>
 /// <remarks>
-/// Окремий порт, а не два методи в <see cref="IDocumentStore"/>: у того десяток
-/// тестових підробок, і кожна мусила б реалізувати видалення, якого не торкається.
-/// Усі методи кличуться всередині <see cref="IUnitOfWork.ExecuteInTransactionAsync"/>.
+/// A separate port, not two methods in <see cref="IDocumentStore"/>: that one has about a dozen
+/// test fakes, and each would have to implement a deletion it does not touch.
+/// All methods are called inside <see cref="IUnitOfWork.ExecuteInTransactionAsync"/>.
 /// </remarks>
 public interface IDocumentDeletionStore
 {
     /// <summary>
-    /// Читає стани аркушів документа під блокуванням діапазону до кінця транзакції,
-    /// щоб паралельне подання не встигло між перевіркою «чернетка» і видаленням.
+    /// Reads the document's sheet states under a range lock until the end of the transaction,
+    /// so that a parallel submission cannot slip in between the "draft" check and the deletion.
     /// </summary>
     public Task<DocumentWorkflowFacts> LockWorkflowFactsAsync(long documentId, CancellationToken ct);
 
     /// <summary>
-    /// Стан проєкту документа і періоди, у яких документ має дані (комірки чи значення PI за
-    /// вікном рядка), — періоди під <c>UPDLOCK</c> до кінця транзакції.
+    /// Project state of the document and periods in which the document has data (cells or PI values beyond
+    /// the row window) — periods under <c>UPDLOCK</c> until the end of the transaction.
     /// </summary>
     /// <remarks>
-    /// ⛔ R9-F3 / F3-01: видалення стирає дані за ВСІМА періодами документа, тож «закритий період
-    /// блокує всіх» (02c A7) і архів проєкту діють і тут. Блокування — той самий <c>UPDLOCK</c>,
-    /// що бере <c>ClosedPeriodGuard</c>: паралельне закриття періоду не проскочить між
-    /// перевіркою й видаленням. Кличеться ДО <see cref="LockWorkflowFactsAsync"/> — порядок
-    /// «період → стан аркуша», як у <c>Recall</c>/<c>Reopen</c>.
+    /// ⛔ R9-F3 / F3-01: deletion erases data across ALL periods of the document, so "a closed period
+    /// blocks everyone" (02c A7) and the project archive apply here too. The lock is the same <c>UPDLOCK</c>
+    /// that <c>ClosedPeriodGuard</c> takes: a parallel period closing does not slip between
+    /// the check and the deletion. Called BEFORE <see cref="LockWorkflowFactsAsync"/> — the order
+    /// "period → sheet state", as in <c>Recall</c>/<c>Reopen</c>.
     /// </remarks>
     public Task<DocumentFreezeFacts> LockFreezeFactsAsync(long documentId, CancellationToken ct);
 
     /// <summary>
-    /// ✎ P-1129-ACCESS (3c, AC-5): те саме для режиму власника — «дані» періоду лише ЛЮДСЬКІ (журнал правок
-    /// <c>aud</c> ∪ <c>arc</c>, зокрема перенесене міграцією); перерахунок і збір відтворюються й видалення не блокують.
+    /// ✎ P-1129-ACCESS (3c, AC-5): the same for owner mode — the period's "data" is only HUMAN (the <c>aud</c> ∪ <c>arc</c>
+    /// edit log, including what was carried over by migration); recalculation and collection are reproducible and do not block deletion.
     /// </summary>
-    /// <param name="documentId">Документ.</param>
-    /// <param name="ct">Токен скасування (транзакції).</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="ct">Cancellation token (of the transaction).</param>
     public Task<DocumentFreezeFacts> LockHumanFreezeFactsAsync(long documentId, CancellationToken ct);
 
     /// <summary>
-    /// ✎ P-1129-ACCESS (3c, R1): людські правки документа, зроблені НЕ <paramref name="exceptUserId"/>, — чиї дані втратяться
-    /// (людина × аркуш × таблиця × період), за всі періоди.
+    /// ✎ P-1129-ACCESS (3c, R1): human edits of the document made by someone OTHER than <paramref name="exceptUserId"/> — whose data will be lost
+    /// (person × sheet × table × period), across all periods.
     /// </summary>
-    /// <param name="documentId">Документ.</param>
-    /// <param name="exceptUserId">Хто видаляє (власні правки не рахуються).</param>
-    /// <param name="ct">Токен скасування (транзакції).</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="exceptUserId">Who is deleting (their own edits are not counted).</param>
+    /// <param name="ct">Cancellation token (of the transaction).</param>
     public Task<DocumentLostData> FindLostDataAsync(long documentId, int exceptUserId, CancellationToken ct);
 
-    /// <summary>Видаляє документ і всі його робочі дані.</summary>
-    /// <returns>Скільки комірок видалено — для сліду в журналі безпеки.</returns>
+    /// <summary>Deletes the document and all its working data.</summary>
+    /// <returns>How many cells were deleted — for the trace in the security log.</returns>
     public Task<int> DeleteAsync(long documentId, CancellationToken ct);
 
     /// <summary>
-    /// ✎ PSS-15 (огляд L-new-1, D-562): якщо документ — ДЖЕРЕЛО прямого посилання (✎ P4: шаблон-джерело <c>DOCVALUE</c>; зв'язку
-    /// <c>cfg.DocumentSourceBinding</c> знято), торкається документів-споживачів (<c>doc.Document.ModifiedAt</c>): після видалення джерела
-    /// нічний перерахунок інакше не бачить зміни входу споживача (документа-джерела вже немає, щоб у ньому шукати зміни).
+    /// ✎ PSS-15 (review L-new-1, D-562): if the document is the SOURCE of a direct reference (✎ P4: the <c>DOCVALUE</c> source template; the
+    /// <c>cfg.DocumentSourceBinding</c> link was removed), touches the consumer documents (<c>doc.Document.ModifiedAt</c>): after the source is deleted
+    /// the nightly recalculation would otherwise not see the change of the consumer's input (the source document no longer exists to look for changes in).
     /// </summary>
-    /// <param name="documentId">Документ, що видаляється (кличеться ДО <see cref="DeleteAsync"/>: шаблон — за екземплярами).</param>
-    /// <param name="userId">Хто видаляє.</param>
-    /// <param name="utcNow">Момент.</param>
-    /// <param name="ct">Токен скасування (транзакції).</param>
-    /// <returns>Скільки споживачів позначено; 0 — документ не джерело.</returns>
+    /// <param name="documentId">Document being deleted (called BEFORE <see cref="DeleteAsync"/>: the template — by instances).</param>
+    /// <param name="userId">Who is deleting.</param>
+    /// <param name="utcNow">Moment.</param>
+    /// <param name="ct">Cancellation token (of the transaction).</param>
+    /// <returns>How many consumers were marked; 0 — the document is not a source.</returns>
     public Task<int> TouchSourceConsumersAsync(long documentId, int userId, DateTime utcNow, CancellationToken ct);
 }
 
-/// <summary>✎ 3c (R1): дані інших людей, що зникнуть із документом.</summary>
-/// <param name="TotalEdits">Скільки правок усього.</param>
-/// <param name="Rows">Рядки (не більше <see cref="MaxRows"/>).</param>
-/// <param name="Truncated">Рядків більше, ніж віддано.</param>
+/// <summary>✎ 3c (R1): other people's data that will disappear with the document.</summary>
+/// <param name="TotalEdits">How many edits in total.</param>
+/// <param name="Rows">Rows (no more than <see cref="MaxRows"/>).</param>
+/// <param name="Truncated">There are more rows than were returned.</param>
 public sealed record DocumentLostData(long TotalEdits, IReadOnlyList<DocumentLostDataRow> Rows, bool Truncated)
 {
-    /// <summary>Стеля рядків у відмові.</summary>
+    /// <summary>Row ceiling in the refusal.</summary>
     public const int MaxRows = 50;
 
-    /// <summary>Нічиїх чужих даних немає.</summary>
+    /// <summary>No one else's data.</summary>
     public static readonly DocumentLostData None = new(0, [], false);
 }
 
-/// <summary>Правки однієї людини в таблиці за період.</summary>
-/// <param name="UserId">Хто вносив.</param>
-/// <param name="DisplayName">Ім'я; <c>null</c> — користувача немає.</param>
-/// <param name="SheetCode">Аркуш; <c>null</c> — рядка таблиці вже немає.</param>
-/// <param name="TableCode">Таблиця; <c>null</c> — рядка таблиці вже немає.</param>
-/// <param name="PeriodKey">Період.</param>
-/// <param name="Edits">Скільки правок.</param>
+/// <summary>Edits of one person in a table for a period.</summary>
+/// <param name="UserId">Who made them.</param>
+/// <param name="DisplayName">Name; <c>null</c> — the user does not exist.</param>
+/// <param name="SheetCode">Sheet; <c>null</c> — the table row no longer exists.</param>
+/// <param name="TableCode">Table; <c>null</c> — the table row no longer exists.</param>
+/// <param name="PeriodKey">Period.</param>
+/// <param name="Edits">How many edits.</param>
 public sealed record DocumentLostDataRow(
     int UserId, string? DisplayName, string? SheetCode, string? TableCode, int PeriodKey, long Edits);
 
-/// <summary>Усе, з чого домен вирішує, чи документ — чернетка.</summary>
-/// <param name="SheetStates">Стани аркуш × період.</param>
-/// <param name="HasWorkflowHistory">Є події погодження або зрізи подання.</param>
+/// <summary>Everything from which the domain decides whether the document is a draft.</summary>
+/// <param name="SheetStates">Sheet × period states.</param>
+/// <param name="HasWorkflowHistory">There are approval events or submission snapshots.</param>
 public sealed record DocumentWorkflowFacts(
     IReadOnlyCollection<ApprovalState> SheetStates, bool HasWorkflowHistory);
 
-/// <summary>Усе, з чого обробник вирішує, чи дані документа ще не заморожено.</summary>
-/// <param name="ProjectStatus">Стан проєкту документа.</param>
-/// <param name="IsArchiving">Чи триває архівація проєкту.</param>
-/// <param name="PeriodsWithData">Періоди проєкту, у яких документ має дані.</param>
+/// <summary>Everything from which the handler decides whether the document's data is not yet frozen.</summary>
+/// <param name="ProjectStatus">State of the document's project.</param>
+/// <param name="IsArchiving">Whether the project archiving is in progress.</param>
+/// <param name="PeriodsWithData">Project periods in which the document has data.</param>
 public sealed record DocumentFreezeFacts(
     ProjectStatus ProjectStatus, bool IsArchiving, IReadOnlyList<Period> PeriodsWithData);

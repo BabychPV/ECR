@@ -5,22 +5,22 @@ using Ecr.Domain.Entities.Calculations;
 namespace Ecr.Application.Ports;
 
 /// <summary>
-/// Читання констант методології зі сховища.
+/// Reading methodology constants from the store.
 /// </summary>
 /// <remarks>
-/// ⚠ <b>Порт уведений за рішенням Q-018 (варіант B).</b>
-/// Порт віддає <b>кандидатів</b>, а не готове значення: звуження за категорією
-/// і речовиною та вибір темпорального інтервалу — це правила предметної
-/// області (ФВ-16.5), і живуть вони в
-/// <c>Ecr.Calculations.ConstantResolver</c>. Зокрема правило «кілька кандидатів
-/// на одну дату — помилка конфігурації, а не привід узяти перший» неможливо
-/// перевірити, якщо сховище вже вибрало один запис.
+/// ⚠ <b>The port was introduced by decision Q-018 (option B).</b>
+/// The port returns <b>candidates</b>, not a ready value: narrowing by category
+/// and substance and choosing a temporal interval are domain
+/// rules (FR-16.5), and they live in
+/// <c>Ecr.Calculations.ConstantResolver</c>. In particular the rule "several candidates
+/// for one date is a configuration error, not a reason to take the first" cannot be
+/// verified if the store has already chosen one record.
 /// </remarks>
 public interface IConstantStore
 {
     /// <summary>
-    /// Усі константи версії з цим кодом — разом із темпоральними варіантами
-    /// та варіантами за категорією і речовиною.
+    /// All constants of a version with this code — together with temporal variants
+    /// and variants by category and substance.
     /// </summary>
     public Task<IReadOnlyList<MethodologyConstant>> GetCandidatesAsync(
         int methodologyVersionId, string code, CancellationToken ct);
