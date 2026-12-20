@@ -215,7 +215,7 @@ public sealed class ImportRegistryEntriesHandler(
         }
         catch (FormatException)
         {
-            throw Invalid(UnterminatedQuoteKey, "У файлі CSV є незакрита лапка.", registryCode);
+            throw Invalid(UnterminatedQuoteKey, "The CSV file has an unclosed quote.", registryCode);
         }
 
         var header = records.Count > 0 ? records[0] : [];

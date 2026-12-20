@@ -90,7 +90,7 @@ public sealed class CreateUnitHandler(
         if (!await units.DimensionExistsAsync(dimensionId, ct).ConfigureAwait(false))
         {
             throw new NotFoundException(
-                ErrorCodes.UnitDimensionNotFound, $"Розмірності з ідентифікатором {dimensionId} немає в довіднику.",
+                ErrorCodes.UnitDimensionNotFound, $"Dimension {dimensionId} is not in the registry.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-UOM-4041.dimensionId",

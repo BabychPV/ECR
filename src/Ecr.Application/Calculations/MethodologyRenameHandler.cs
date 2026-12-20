@@ -60,7 +60,7 @@ public sealed class RenameMethodologyHandler(
 
         var userId = currentUser.UserId
                      ?? throw new AccessDeniedException(
-                         ErrorCodes.Unauthorized, "Потрібна автентифікація.",
+                         ErrorCodes.Unauthorized, "Authentication required.",
                          new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.signInRequired" });
 
         // ✎ ms-rename-lows (AC-1): мови — з реєстру sys_ecr.Language (D-95), а не зашитий перелік.

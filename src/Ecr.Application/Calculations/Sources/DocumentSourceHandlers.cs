@@ -176,7 +176,7 @@ public sealed class SwitchDocumentSourceStateHandler(
         await PermissionCheck.RequireAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
         var userId = currentUser.UserId
                      ?? throw new AccessDeniedException(
-                         ErrorCodes.Unauthorized, "Потрібна автентифікація.",
+                         ErrorCodes.Unauthorized, "Authentication required.",
                          new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.signInRequired" });
 
         var target = DocumentSources.ParseState(request.SourceState)
@@ -347,7 +347,7 @@ public sealed class SwitchDocumentSourceFlagsHandler(
 
         var userId = currentUser.UserId
                      ?? throw new AccessDeniedException(
-                         ErrorCodes.Unauthorized, "Потрібна автентифікація.",
+                         ErrorCodes.Unauthorized, "Authentication required.",
                          new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.signInRequired" });
 
         if (request.RecalculateDependents is not { } wanted)

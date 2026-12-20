@@ -110,7 +110,7 @@ public static class GasCompositionRules
         if (from.Day != 1)
         {
             throw Rule(ErrorCodes.RegistrySwitchInOpenPeriod, NotMonthStartKey,
-                $"Версія складу діє з 1-го числа місяця, а не з {Iso(from)}.", ("validFrom", Iso(from)));
+                $"A composition version takes effect on the 1st of a month, not on {Iso(from)}.", ("validFrom", Iso(from)));
         }
     }
 
@@ -130,7 +130,7 @@ public static class GasCompositionRules
         if (ordered.Exists(v => v.From == from))
         {
             throw Rule(ErrorCodes.RegistryEntryInUse, DateTakenKey,
-                $"Версія з {Iso(from)} уже є: змініть її, а не додавайте другу.", ("validFrom", Iso(from)));
+                $"A version from {Iso(from)} already exists: change it instead of adding a second one.", ("validFrom", Iso(from)));
         }
 
         if (ordered.Count == 0)
@@ -197,7 +197,7 @@ public static class GasCompositionRules
             || (self.To is { } selfTo && newFrom >= selfTo))
         {
             throw Rule(ErrorCodes.RegistrySwitchInOpenPeriod, DateOutOfRangeKey,
-                $"Нова дата {Iso(newFrom)} мусить лежати між сусідніми версіями.",
+                $"The new date {Iso(newFrom)} must lie between the neighboring versions.",
                 ("validFrom", Iso(newFrom)),
                 ("after", previous is null ? string.Empty : Iso(previous.From)),
                 ("before", next is null ? string.Empty : Iso(next.From)));
@@ -265,8 +265,8 @@ public static class GasCompositionRules
         var periods = string.Join(", ", hits.Select(p => p.Label).Distinct(StringComparer.Ordinal));
         var firstFree = hits.Max(p => p.EndExclusive);
         throw Rule(ErrorCodes.RegistryEntryInUse, LockedKey,
-            $"Склад газу в періодах {periods} уже використано закритим або затвердженим розрахунком — він незмінний. "
-            + $"Додайте нову версію з {Iso(firstFree)}.",
+            $"The gas composition in periods {periods} was already used by a closed or approved calculation - it is immutable. "
+            + $"Add a new version from {Iso(firstFree)}.",
             ("periods", periods),
             ("firstOpen", Iso(firstFree)));
     }

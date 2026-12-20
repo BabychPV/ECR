@@ -51,7 +51,7 @@ public static class PermissionCheck
 
         var userId = currentUser.UserId
                      ?? throw new AccessDeniedException(
-                         "ECR-AUTH-0401", "Потрібна автентифікація.",
+                         "ECR-AUTH-0401", "Authentication required.",
                          new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.signInRequired" });
 
         var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
@@ -84,7 +84,7 @@ public static class PermissionCheck
             // рішення: старий запис застарів, ключ додано для узгодженості.
             throw new AccessDeniedException(
                 "ECR-AUTH-0403",
-                $"Потрібне право {permission}.",
+                $"Permission {permission} required.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-AUTH-0403.permission",
@@ -117,7 +117,7 @@ public static class PermissionCheck
 
         var userId = currentUser.UserId
                      ?? throw new AccessDeniedException(
-                         "ECR-AUTH-0401", "Потрібна автентифікація.",
+                         "ECR-AUTH-0401", "Authentication required.",
                          new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.signInRequired" });
 
         var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
@@ -172,7 +172,7 @@ public static class PermissionCheck
     internal static AccessDeniedException Denied(string permission)
         => new(
             "ECR-AUTH-0403",
-            $"Потрібне право {permission}.",
+            $"Permission {permission} required.",
             new Dictionary<string, object?>
             {
                 ["messageKey"] = "err.ECR-AUTH-0403.permission",

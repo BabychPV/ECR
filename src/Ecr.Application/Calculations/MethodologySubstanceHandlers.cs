@@ -164,7 +164,7 @@ public sealed class SaveMethodologySubstancesHandler(
         if (ids is null)
         {
             throw Rule(
-                "Перелік речовин не подано: порожній склад записується порожнім переліком, а не відсутнім.",
+                "No substance list provided: an empty composition is written as an empty list, not an absent one.",
                 "err.ECR-CALC-0422.substancesRequired",
                 "ECR-CALC-0422");
         }
@@ -172,7 +172,7 @@ public sealed class SaveMethodologySubstancesHandler(
         if (ids.Count > MaxSubstances)
         {
             throw Rule(
-                $"У версії не може бути більше {MaxSubstances} речовин.",
+                $"A version cannot have more than {MaxSubstances} substances.",
                 "err.ECR-CALC-0422.substancesTooMany",
                 "ECR-CALC-0422",
                 ("max", MaxSubstances.ToString(CultureInfo.InvariantCulture)),
@@ -185,7 +185,7 @@ public sealed class SaveMethodologySubstancesHandler(
             if (!seen.Add(id))
             {
                 throw Rule(
-                    $"Речовина {id} вказана двічі.",
+                    $"Substance {id} is listed twice.",
                     "err.ECR-CALC-0422.substanceDuplicate",
                     "ECR-CALC-0422",
                     ("substanceEntryId", id.ToString(CultureInfo.InvariantCulture)));
@@ -210,7 +210,7 @@ public sealed class SaveMethodologySubstancesHandler(
             if (!alive.Contains(id))
             {
                 throw Rule(
-                    $"Речовини (запису довідника) {id} не існує.",
+                    $"Substance (registry record) {id} does not exist.",
                     "err.ECR-CALC-0422.substanceNotFound",
                     "ECR-CALC-0422",
                     ("substanceEntryId", id.ToString(CultureInfo.InvariantCulture)));
@@ -242,7 +242,7 @@ public sealed class SaveMethodologySubstancesHandler(
         }
 
         throw Rule(
-            $"Речовину не можна прибрати зі складу: на неї звужені константи {string.Join(", ", blocking.Take(5))}.",
+            $"The substance cannot be removed from the composition: constants {string.Join(", ", blocking.Take(5))} are narrowed to it.",
             "err.ECR-CALC-0409.substanceInUse",
             "ECR-CALC-0409",
             ("constantCodes", string.Join(", ", blocking.Take(5))),

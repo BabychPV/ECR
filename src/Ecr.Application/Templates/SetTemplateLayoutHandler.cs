@@ -51,7 +51,7 @@ public sealed class SetTemplateLayoutHandler(
         var userId = currentUser.UserId
             ?? throw new AccessDeniedException(
                 ErrorCodes.Unauthorized,
-                "Сесія не містить користувача.",
+                "The session contains no user.",
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.anonymousWrite" });
 
         if (!Enum.IsDefined(layout))

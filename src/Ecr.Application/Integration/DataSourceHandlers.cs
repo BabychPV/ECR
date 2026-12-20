@@ -187,7 +187,7 @@ public sealed class ListDataSourcesHandler(
     internal static async Task<DataSource> FindAsync(IDataSourceStore store, int id, CancellationToken ct)
         => await store.FindAsync(id, ct).ConfigureAwait(false)
            ?? throw new NotFoundException(
-               ErrorCodes.SourceEntityNotFound, $"Джерела даних {id} не існує.",
+               ErrorCodes.SourceEntityNotFound, $"Data source {id} does not exist.",
                new Dictionary<string, object?>
                {
                    ["messageKey"] = "err.ECR-INT-0404.dataSource",
@@ -628,7 +628,7 @@ public sealed partial class SaveDataSourceHandler(
         if (!Enum.IsDefined(transport) || address is not { Length: > 0 and <= 400 } || spare is { Length: > 400 })
         {
             throw ListDataSourcesHandler.Invalid(
-                "err.ECR-REQ-0422.dataSourceInvalid", "Перевірка потребує відомого транспорту й адреси до 400 символів.", code);
+                "err.ECR-REQ-0422.dataSourceInvalid", "The check needs a known transport and an address of up to 400 characters.", code);
         }
 
         await ValidateAddressAsync(code, transport, address, spare, catalog, ct).ConfigureAwait(false);
@@ -677,7 +677,7 @@ public sealed partial class SaveDataSourceHandler(
         if (await store.IsCodeTakenAsync(code, exceptId, ct).ConfigureAwait(false))
         {
             throw ListDataSourcesHandler.Invalid(
-                "err.ECR-REQ-0422.dataSourceCodeTaken", $"Джерело з кодом «{code}» уже є.", code);
+                "err.ECR-REQ-0422.dataSourceCodeTaken", $"A source with code '{code}' already exists.", code);
         }
 
         return new Parsed(new LocalizedText(named), address, spare, parallel);

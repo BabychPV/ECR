@@ -190,7 +190,7 @@ public sealed class PurgeProjectHandler(
 
         var userId = currentUser.UserId
                      ?? throw new AccessDeniedException(
-                         "ECR-AUTH-0401", "Анонімний запит не може видаляти проєкт.",
+                         "ECR-AUTH-0401", "An anonymous request cannot delete a project.",
                          new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.anonymousWrite" });
 
         var reason = request.Reason?.Trim() ?? string.Empty;
@@ -198,7 +198,7 @@ public sealed class PurgeProjectHandler(
         {
             throw new DomainException(
                 "ECR-PRD-0422",
-                reason.Length == 0 ? "Причина видалення проєкту обов'язкова." : $"Причина довша за {MaxReasonLength} символів.",
+                reason.Length == 0 ? "Причина видалення проєкту обов'язкова." : $"The reason is longer than {MaxReasonLength} characters.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-PRD-0422.purgeReasonRequired",

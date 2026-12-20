@@ -49,7 +49,7 @@ public sealed class SetCurrentPeriodHandler(
 
         var userId = currentUser.UserId
                      ?? throw new AccessDeniedException(
-                         "ECR-AUTH-0401", "Анонімний запит не може змінювати поточний період.",
+                         "ECR-AUTH-0401", "An anonymous request cannot change the current period.",
                          new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.signInRequired" });
 
         // ⛔ S17: невидимий проєкт — та сама відповідь, що й неіснуючий
@@ -71,7 +71,7 @@ public sealed class SetCurrentPeriodHandler(
         if (profile.LevelFor(ResourceKind.Project, projectId) < GrantLevel.Manage)
         {
             throw new AccessDeniedException(
-                "ECR-AUTH-0403", $"Немає гранта Manage на проєкт {projectId}.",
+                "ECR-AUTH-0403", $"No Manage grant on project {projectId}.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-AUTH-0403.noProjectManageGrant",

@@ -128,7 +128,7 @@ public static class ProjectVisibility
     public static NotFoundException NotFound(int projectId)
         => new(
             ErrorCodes.ProjectNotFound,
-            $"Проєкт {projectId} не знайдено.",
+            $"Project {projectId} not found.",
             new Dictionary<string, object?>(StringComparer.Ordinal)
             {
                 ["messageKey"] = "err.ECR-PRJ-0404.project",

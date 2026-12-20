@@ -180,7 +180,7 @@ public sealed class SubmitSheetHandler(
     {
         var userId = currentUser.UserId
                      ?? throw new AccessDeniedException(
-                         "ECR-AUTH-0401", "Анонімний запит не може подавати аркуші.",
+                         "ECR-AUTH-0401", "An anonymous request cannot submit sheets.",
                          new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.signInRequired" });
 
         // B-16 (UX-аудит, четвертий раунд): було `new PeriodKey(periodKey)` —

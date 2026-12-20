@@ -377,7 +377,7 @@ public sealed class DocumentSheetCopyHandler(
 
         var userId = currentUser.UserId
                      ?? throw new AccessDeniedException(
-                         "ECR-AUTH-0401", "Анонімний запит не може змінювати склад документа.",
+                         "ECR-AUTH-0401", "An anonymous request cannot change the document composition.",
                          new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.signInRequired" });
 
         // Чужий документ = неіснуючий: 403 сам по собі видав би, що такий документ є.
@@ -394,7 +394,7 @@ public sealed class DocumentSheetCopyHandler(
         if (profile.ProjectLevelForDocument(document.ProjectId, document.OwnerUserId) < GrantLevel.Write)
         {
             throw new AccessDeniedException(
-                "ECR-AUTH-0403", $"Немає гранта на запис у проєкт {document.ProjectId}.",
+                "ECR-AUTH-0403", $"No write grant on project {document.ProjectId}.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-AUTH-0403.noProjectWriteGrant",
@@ -474,7 +474,7 @@ public sealed class DocumentSheetCopyHandler(
 
     private static NotFoundException DocumentNotFound(long documentId)
         => new(
-            "ECR-DOC-0404", $"Документ {documentId} не знайдено.",
+            "ECR-DOC-0404", $"Document {documentId} not found.",
             new Dictionary<string, object?>(StringComparer.Ordinal)
             {
                 ["messageKey"] = "err.ECR-DOC-0404.document",

@@ -55,12 +55,12 @@ public sealed class ChangeDocumentKeyHandler(
         var why = reason?.Trim() ?? string.Empty;
         if (why.Length == 0 || why.Length > MaxReasonLength)
         {
-            throw Invalid("Зміна ключа потребує причини.", "err.ECR-DOC-0422.rekeyReasonRequired");
+            throw Invalid("A key change needs a reason.", "err.ECR-DOC-0422.rekeyReasonRequired");
         }
 
         if (key.Length == 0 || key.Length > MaxKeyLength)
         {
-            throw Invalid($"Новий ключ — від 1 до {MaxKeyLength} символів.", "err.ECR-DOC-0422.rekeyKeyInvalid");
+            throw Invalid($"The new key must be 1 to {MaxKeyLength} characters.", "err.ECR-DOC-0422.rekeyKeyInvalid");
         }
 
         string oldKey = string.Empty;
@@ -81,7 +81,7 @@ public sealed class ChangeDocumentKeyHandler(
                 || profile.ProjectLevelForDocument(document.ProjectId, document.CreatedByUserId) < GrantLevel.Read)
             {
                 throw new NotFoundException(
-                    "ECR-DOC-0404", $"Документ {documentId} не знайдено.",
+                    "ECR-DOC-0404", $"Document {documentId} not found.",
                     new Dictionary<string, object?>(StringComparer.Ordinal)
                     {
                         ["messageKey"] = "err.ECR-DOC-0404.document",
@@ -95,7 +95,7 @@ public sealed class ChangeDocumentKeyHandler(
             if (profile.ProjectLevelForDocument(document.ProjectId, document.CreatedByUserId) < GrantLevel.Write)
             {
                 throw new AccessDeniedException(
-                    "ECR-AUTH-0403", $"Немає гранта на запис у проєкт {document.ProjectId}.",
+                    "ECR-AUTH-0403", $"No write grant on project {document.ProjectId}.",
                     new Dictionary<string, object?>
                     {
                         ["messageKey"] = "err.ECR-AUTH-0403.noProjectWriteGrant",
@@ -106,13 +106,13 @@ public sealed class ChangeDocumentKeyHandler(
             if (!string.Equals(document.BusinessKey, expectedKey, StringComparison.Ordinal))
             {
                 throw Conflict(
-                    $"Ключ документа {documentId} змінили після того, як його прочитали.",
+                    $"The key of document {documentId} was changed after it was read.",
                     "err.ECR-DOC-0409.rekeyStale", document.BusinessKey);
             }
 
             if (string.Equals(document.BusinessKey, key, StringComparison.Ordinal))
             {
-                throw Invalid("Новий ключ збігається з чинним.", "err.ECR-DOC-0422.rekeyKeyInvalid");
+                throw Invalid("The new key equals the current one.", "err.ECR-DOC-0422.rekeyKeyInvalid");
             }
 
             // ⛔ Відмова не називає код і стан схованого від читача аркуша (власний ключ повідомлення без
@@ -130,7 +130,7 @@ public sealed class ChangeDocumentKeyHandler(
 
             if (await keys.IsKeyTakenAsync(document.ProjectId, key, documentId, innerCt).ConfigureAwait(false))
             {
-                throw Conflict($"Ключ «{key}» уже має інший документ проєкту.", "err.ECR-DOC-0409.rekeyDuplicate", key);
+                throw Conflict($"Key '{key}' already belongs to another document of the project.", "err.ECR-DOC-0409.rekeyDuplicate", key);
             }
 
             oldKey = document.BusinessKey;

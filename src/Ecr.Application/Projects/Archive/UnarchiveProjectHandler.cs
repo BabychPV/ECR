@@ -548,7 +548,7 @@ public sealed class UnarchiveProjectHandler(
         if (!profile.SeesDocumentsOf(projectId))
         {
             throw new AccessDeniedException(
-                "ECR-AUTH-0403", $"Повернути проєкт {projectId} з архіву може лише той, хто бачить усі його документи.",
+                "ECR-AUTH-0403", $"Only someone who sees all documents of project {projectId} can restore it from the archive.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-AUTH-0403.unarchiveNeedsViewAll",

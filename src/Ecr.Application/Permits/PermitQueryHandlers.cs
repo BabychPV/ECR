@@ -76,7 +76,7 @@ public sealed class ListPermitsHandler(
 
         var userId = currentUser.UserId
             ?? throw new AccessDeniedException(
-                "ECR-AUTH-0401", "Потрібна автентифікація.",
+                "ECR-AUTH-0401", "Authentication required.",
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.signInRequired" });
         var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
 
@@ -84,7 +84,7 @@ public sealed class ListPermitsHandler(
         {
             throw new BusinessRuleException(
                 ErrorCodes.RequestInvalid,
-                $"Розмір сторінки поза межами 1..{CursorRequest.MaxLimit}.",
+                $"Page size is outside 1..{CursorRequest.MaxLimit}.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-REQ-0422.pageSizeOutOfRange",

@@ -139,7 +139,7 @@ public sealed class GetEffectiveAccessHandler(
         var user = await users.FindByIdAsync(userId, ct).ConfigureAwait(false)
                    ?? throw new NotFoundException(
                        ErrorCodes.SecurityPrincipalNotFound,
-                       $"Користувача {userId} не знайдено.",
+                       $"User {userId} not found.",
                        new Dictionary<string, object?>
                        {
                            ["messageKey"] = "err.ECR-SEC-0404.userNotFound",
@@ -236,7 +236,7 @@ public sealed class GetEffectiveAccessHandler(
         var user = await users.FindByIdAsync(userId, ct).ConfigureAwait(false)
                    ?? throw new NotFoundException(
                        ErrorCodes.SecurityPrincipalNotFound,
-                       $"Користувача {userId} не знайдено.",
+                       $"User {userId} not found.",
                        new Dictionary<string, object?>
                        {
                            ["messageKey"] = "err.ECR-SEC-0404.userNotFound",

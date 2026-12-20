@@ -200,7 +200,7 @@ public static class RecalculationWritePolicy
         RecalculationWriteDenial.WindowClosed => "err.ECR-CALC-4221.windowClosed",
         RecalculationWriteDenial.SheetsSubmitted => "err.ECR-CALC-4221.sheetsSubmitted",
         RecalculationWriteDenial.ProjectArchived => "err.ECR-CALC-4221.projectArchived",
-        _ => throw new ArgumentOutOfRangeException(nameof(denial), denial, "Відмови немає."),
+        _ => throw new ArgumentOutOfRangeException(nameof(denial), denial, "There is no denial."),
     };
 
     /// <summary>

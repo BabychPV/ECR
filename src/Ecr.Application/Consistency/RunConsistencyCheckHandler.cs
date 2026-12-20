@@ -113,7 +113,7 @@ public sealed class RunConsistencyCheckHandler(
         // бути «невідомо хто».
         var userId = currentUser.UserId
                      ?? throw new AccessDeniedException(
-                         "ECR-AUTH-0401", "Потрібна автентифікація.",
+                         "ECR-AUTH-0401", "Authentication required.",
                          new Dictionary<string, object?>
                          {
                              ["messageKey"] = "err.ECR-AUTH-0401.signInRequired",
@@ -138,7 +138,7 @@ public sealed class RunConsistencyCheckHandler(
         {
             throw new BusinessRuleException(
                 ErrorCodes.RequestInvalid,
-                $"Причина довша за {MaxReasonLength} символів.",
+                $"The reason is longer than {MaxReasonLength} characters.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-REQ-0422.consistencyRunReasonTooLong",

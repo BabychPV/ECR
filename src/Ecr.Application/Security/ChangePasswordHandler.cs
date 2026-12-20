@@ -30,12 +30,12 @@ public sealed class ChangePasswordHandler(
     {
         var userId = currentUser.UserId
                      ?? throw new AccessDeniedException(
-                         "ECR-AUTH-0401", "Анонімний запит не може змінювати пароль.",
+                         "ECR-AUTH-0401", "An anonymous request cannot change the password.",
                          new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.signInRequired" });
 
         var user = await users.FindByIdAsync(userId, ct).ConfigureAwait(false)
                    ?? throw new NotFoundException(
-                       "ECR-AUTH-0401", "Обліковий запис не знайдено.",
+                       "ECR-AUTH-0401", "Account not found.",
                        new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.accountMissing" });
 
         // Доменний пароль живе в каталозі, і міняти його звідси означало б
@@ -43,7 +43,7 @@ public sealed class ChangePasswordHandler(
         if (user.Provider != AuthProvider.Local)
         {
             throw new AccessDeniedException(
-                "ECR-AUTH-0403", "Пароль доменного облікового запису змінюється засобами домену.",
+                "ECR-AUTH-0403", "A domain account password is changed with domain tools.",
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0403.domainPassword" });
         }
 
@@ -86,7 +86,7 @@ public sealed class ChangePasswordHandler(
                 ct).ConfigureAwait(false);
 
             throw new AccessDeniedException(
-                "ECR-AUTH-0401", "Чинний пароль не підходить.",
+                "ECR-AUTH-0401", "The current password is incorrect.",
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.currentPasswordWrong" });
         }
         // ⚠ Код ОКРЕМИЙ від «пароль треба змінити» (`P-01`). Спільний код

@@ -228,7 +228,7 @@ public sealed class ListDocumentsHandler(
         if (!page.IsValid)
         {
             throw new BusinessRuleException(
-                ErrorCodes.RequestInvalid, $"Розмір сторінки поза межами 1..{CursorRequest.MaxLimit}.",
+                ErrorCodes.RequestInvalid, $"Page size is outside 1..{CursorRequest.MaxLimit}.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-REQ-0422.pageSizeOutOfRange",

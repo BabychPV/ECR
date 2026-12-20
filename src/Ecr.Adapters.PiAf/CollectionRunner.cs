@@ -126,7 +126,7 @@ public sealed partial class CollectionRunner(
 
         var entity = await store.FindSourceEntityAsync(sourceEntityId, ct).ConfigureAwait(false)
                      ?? throw Unavailable(
-                         $"Сутність джерела {sourceEntityId} не існує або вимкнена: збирати нічого.",
+                         $"Source entity {sourceEntityId} does not exist or is disabled: nothing to collect.",
                          sourceEntityId,
                          "err.ECR-INT-0503.sourceEntityUnavailable");
 

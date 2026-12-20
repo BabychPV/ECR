@@ -270,7 +270,7 @@ public sealed class GetRegistryHistoryHandler(
             .ReadRegistrySetSwitchesAsync(definition.Code, Limit, ct)
             .ConfigureAwait(false);
 
-        // ⛔ S18: запис набору називає й СУСІДІВ по набору; довідник під забороною для
+        // ⛔ S18: запис набору називає й СУСІДІВ по набору; registry is forbidden для
         // викликача — невидимий, тож його код із запису прибирається.
         var hidden = await HiddenCodesAsync(profile, ct).ConfigureAwait(false);
 

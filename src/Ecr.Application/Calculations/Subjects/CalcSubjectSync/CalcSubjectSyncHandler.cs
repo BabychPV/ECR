@@ -151,7 +151,7 @@ public sealed partial class CalcSubjectSyncHandler(
         {
             throw new BusinessRuleException(
                 ErrorCodes.MethodologyConflict,
-                $"Розрахунок {subject.Code} вимкнено.",
+                $"Calculation {subject.Code} is disabled.",
                 new Dictionary<string, object?> { ["messageKey"] = RunCalcSubjectHandler.InactiveKey, ["code"] = subject.Code });
         }
 

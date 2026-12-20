@@ -43,7 +43,7 @@ public sealed class ListTableRelationsHandler(
         var version = await versions.FindAsync(templateVersionId, ct).ConfigureAwait(false)
             ?? throw new NotFoundException(
                 ErrorCodes.TemplateNotFound,
-                $"Версії шаблону {templateVersionId} не існує.",
+                $"Template version {templateVersionId} does not exist.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-TMPL-0404.templateVersion",
@@ -160,13 +160,13 @@ public sealed class SaveTableRelationHandler(
         var userId = currentUser.UserId
             ?? throw new AccessDeniedException(
                 ErrorCodes.Unauthorized,
-                "Сесія не містить користувача.",
+                "The session contains no user.",
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.anonymousWrite" });
 
         var version = await versions.FindAsync(templateVersionId, ct).ConfigureAwait(false)
             ?? throw new NotFoundException(
                 ErrorCodes.TemplateNotFound,
-                $"Версії шаблону {templateVersionId} не існує.",
+                $"Template version {templateVersionId} does not exist.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-TMPL-0404.templateVersion",
@@ -430,13 +430,13 @@ public sealed class DeleteTableRelationHandler(
         var userId = currentUser.UserId
             ?? throw new AccessDeniedException(
                 ErrorCodes.Unauthorized,
-                "Сесія не містить користувача.",
+                "The session contains no user.",
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.anonymousWrite" });
 
         var version = await versions.FindAsync(templateVersionId, ct).ConfigureAwait(false)
             ?? throw new NotFoundException(
                 ErrorCodes.TemplateNotFound,
-                $"Версії шаблону {templateVersionId} не існує.",
+                $"Template version {templateVersionId} does not exist.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-TMPL-0404.templateVersion",

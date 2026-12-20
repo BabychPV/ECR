@@ -255,7 +255,7 @@ public sealed class CellsController(
     private Task<AccessProfile> ProfileAsync(CancellationToken ct)
         => access.BuildProfileAsync(
             currentUser.UserId ?? throw new Application.Errors.AccessDeniedException(
-                ErrorCodes.Unauthorized, "Сесія не містить користувача.",
+                ErrorCodes.Unauthorized, "The session contains no user.",
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.anonymousWrite" }),
             ct);
 }

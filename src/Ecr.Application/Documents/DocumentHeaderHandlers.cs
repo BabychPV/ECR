@@ -214,7 +214,7 @@ public sealed class PatchDocumentHeaderHandler(
 
         var userId = currentUser.UserId
             ?? throw new AccessDeniedException(
-                "ECR-AUTH-0401", "Потрібна автентифікація.",
+                "ECR-AUTH-0401", "Authentication required.",
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.signInRequired" });
 
         var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
@@ -223,7 +223,7 @@ public sealed class PatchDocumentHeaderHandler(
         if (document is null || !profile.SeesDocument(document.ProjectId, document.OwnerUserId))
         {
             throw new NotFoundException(
-                ErrorCodes.DocumentNotFound, $"Документ {documentId} не знайдено.",
+                ErrorCodes.DocumentNotFound, $"Document {documentId} not found.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-DOC-0404.document",
@@ -235,7 +235,7 @@ public sealed class PatchDocumentHeaderHandler(
         if (profile.FillLevelForDocument(document.ProjectId, document.OwnerUserId) < GrantLevel.Write)
         {
             throw new AccessDeniedException(
-                "ECR-AUTH-0403", $"Немає гранта на запис у проєкт {document.ProjectId}.",
+                "ECR-AUTH-0403", $"No write grant on project {document.ProjectId}.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-AUTH-0403.noProjectWriteGrant",
@@ -253,7 +253,7 @@ public sealed class PatchDocumentHeaderHandler(
 
         var project = await periods.FindProjectAsync(document.ProjectId, ct).ConfigureAwait(false)
             ?? throw new NotFoundException(
-                ErrorCodes.DocumentNotFound, $"Документ {documentId} не знайдено.",
+                ErrorCodes.DocumentNotFound, $"Document {documentId} not found.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-DOC-0404.document",
@@ -762,7 +762,7 @@ public sealed class PatchDocumentHeaderHandler(
             // ⚠ Той самий код і ключ, що й перевірка гранта вище: для
             // користувача «немає гранта» — одна відмова, хоч би хто її спіймав.
             throw new AccessDeniedException(
-                "ECR-AUTH-0403", $"Немає гранта на запис у проєкт {project.Id}.",
+                "ECR-AUTH-0403", $"No write grant on project {project.Id}.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-AUTH-0403.noProjectWriteGrant",

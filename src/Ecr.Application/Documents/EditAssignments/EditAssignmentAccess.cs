@@ -121,7 +121,7 @@ internal static class EditAssignmentAccess
         }
 
         throw new AccessDeniedException(
-            ErrorCodes.AccessDenied, "Набори виконавців доступні користувачам із правом запису.",
+            ErrorCodes.AccessDenied, "Executor sets are available to users with write permission.",
             new Dictionary<string, object?> { ["messageKey"] = "err.ECR-ACCS-0403.editorSetsForbidden" });
     }
     /// <summary>Чи виняток — порушення унікального індексу бази (2601/2627) у ланцюгу внутрішніх.</summary>
@@ -195,7 +195,7 @@ internal static class EditAssignmentAccess
 
         return currentUser.UserId
             ?? throw new AccessDeniedException(
-                "ECR-AUTH-0401", "Потрібна автентифікація.",
+                "ECR-AUTH-0401", "Authentication required.",
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.signInRequired" });
     }
 
@@ -336,7 +336,7 @@ internal static class EditAssignmentAccess
 
         if (!matched)
         {
-            throw Invalid("err.ECR-REQ-0422.editAssignmentUnknownSlice", "Зрізу з такими параметрами в документі немає.");
+            throw Invalid("err.ECR-REQ-0422.editAssignmentUnknownSlice", "The document has no slice with these parameters.");
         }
 
         return own;
@@ -533,7 +533,7 @@ internal static class EditAssignmentAccess
     private static AccessDeniedException NotManager(EditAssignmentDocumentRef document)
     {
         return new AccessDeniedException(
-            ErrorCodes.AccessDenied, "Керувати передачами місяця може автор документа або менеджер проєкту.",
+            ErrorCodes.AccessDenied, "Month handovers can be managed by the document author or the project manager.",
             new Dictionary<string, object?>
             {
                 ["messageKey"] = "err.ECR-ACCS-0403.notEditAssignmentManager",
@@ -600,7 +600,7 @@ internal static class EditAssignmentAccess
     {
         if (string.IsNullOrWhiteSpace(baseVersion))
         {
-            throw Invalid("err.ECR-REQ-0422.editAssignmentBaseVersion", "Запит має нести baseVersion — версію передачі, яку бачив власник.");
+            throw Invalid("err.ECR-REQ-0422.editAssignmentBaseVersion", "The request must carry baseVersion - the handover version the owner saw.");
         }
 
         var actual = EditAssignmentVersion.Of(assignment);
@@ -615,7 +615,7 @@ internal static class EditAssignmentAccess
     {
         if (dto is null)
         {
-            throw Invalid("err.ECR-REQ-0422.editAssignmentSliceInvalid", "Не вказано зріз передачі.");
+            throw Invalid("err.ECR-REQ-0422.editAssignmentSliceInvalid", "The handover slice is not specified.");
         }
 
         try
@@ -624,7 +624,7 @@ internal static class EditAssignmentAccess
         }
         catch (Exception ex) when (ex is ArgumentException)
         {
-            throw Invalid("err.ECR-REQ-0422.editAssignmentSliceInvalid", "Зріз передачі задано некоректно.");
+            throw Invalid("err.ECR-REQ-0422.editAssignmentSliceInvalid", "The handover slice is invalid.");
         }
     }
 
@@ -733,7 +733,7 @@ internal static class EditAssignmentAccess
 
         if (!matchedVisibleSheet || !matchedAnyColumn)
         {
-            throw Invalid("err.ECR-REQ-0422.editAssignmentUnknownSlice", "Зрізу з такими параметрами в документі немає.");
+            throw Invalid("err.ECR-REQ-0422.editAssignmentUnknownSlice", "The document has no slice with these parameters.");
         }
 
         return new OwnRightsCheck([.. beyond], hiddenBeyond);

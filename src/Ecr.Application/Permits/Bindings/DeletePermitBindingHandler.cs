@@ -52,7 +52,7 @@ public sealed class DeletePermitBindingHandler(
         var userId = currentUser.UserId
             ?? throw new AccessDeniedException(
                 ErrorCodes.Unauthorized,
-                "Сесія не містить користувача.",
+                "The session contains no user.",
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.anonymousWrite" });
 
         var version = await versions.FindAsync(templateVersionId, ct).ConfigureAwait(false)

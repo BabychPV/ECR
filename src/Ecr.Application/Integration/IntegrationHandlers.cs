@@ -209,7 +209,7 @@ public sealed class GetJobStatusHandler(
 
         var userId = currentUser.UserId
                      ?? throw new AccessDeniedException(
-                         "ECR-AUTH-0401", "Потрібна автентифікація.",
+                         "ECR-AUTH-0401", "Authentication required.",
                          new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.anonymous" });
 
         var status = await jobs.GetStatusAsync(jobId, ct).ConfigureAwait(false);
@@ -232,7 +232,7 @@ public sealed class GetJobStatusHandler(
             if (createdByUserId != userId)
             {
                 throw new AccessDeniedException(
-                    "ECR-AUTH-0403", $"Потрібне право {Permission}.",
+                    "ECR-AUTH-0403", $"Permission {Permission} required.",
                     new Dictionary<string, object?>
                     {
                         ["messageKey"] = "err.ECR-AUTH-0403.jobNotYours",
@@ -435,7 +435,7 @@ public sealed class ListJobsHandler(
         // порожній перелік, тобто відповідь замість запиту на вхід.
         var userId = currentUser.UserId
                      ?? throw new AccessDeniedException(
-                         "ECR-AUTH-0401", "Потрібна автентифікація.",
+                         "ECR-AUTH-0401", "Authentication required.",
                          new Dictionary<string, object?>
                          {
                              ["messageKey"] = "err.ECR-AUTH-0401.anonymous",
@@ -585,7 +585,7 @@ public sealed class RestartJobHandler(
 
         var userId = currentUser.UserId
                      ?? throw new AccessDeniedException(
-                         "ECR-AUTH-0401", "Потрібна автентифікація.",
+                         "ECR-AUTH-0401", "Authentication required.",
                          new Dictionary<string, object?>
                          {
                              ["messageKey"] = "err.ECR-AUTH-0401.anonymousWrite",
@@ -597,7 +597,7 @@ public sealed class RestartJobHandler(
         if (string.Equals(status.State, "Unknown", StringComparison.Ordinal))
         {
             throw new NotFoundException(
-                ErrorCodes.JobNotFound, $"Задачі {jobId} не існує.",
+                ErrorCodes.JobNotFound, $"Job {jobId} does not exist.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-JOB-0404.job",
@@ -623,7 +623,7 @@ public sealed class RestartJobHandler(
             // L1-19: відмова автору — та сама, що для чужої задачі: нічого про цільовий документ чи право на дію.
             var required = own ? GetJobStatusHandler.Permission : CancelJobHandler.ForeignJobPermission;
             throw new AccessDeniedException(
-                "ECR-AUTH-0403", $"Потрібне право {required}.",
+                "ECR-AUTH-0403", $"Permission {required} required.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-AUTH-0403.jobNotYours",
@@ -636,7 +636,7 @@ public sealed class RestartJobHandler(
         if (DangerousActionPermission(jobId) is { } action && !PermissionCheck.IsGranted(profile, action))
         {
             throw new AccessDeniedException(
-                "ECR-AUTH-0403", $"Потрібне право {action}.",
+                "ECR-AUTH-0403", $"Permission {action} required.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-AUTH-0403.permission",
@@ -651,7 +651,7 @@ public sealed class RestartJobHandler(
             && !PermissionCheck.IsGranted(profile, Workflow.SourceImpactCheck.RecalculateApprovedPermission))
         {
             throw new AccessDeniedException(
-                "ECR-AUTH-0403", $"Потрібне право {Workflow.SourceImpactCheck.RecalculateApprovedPermission}.",
+                "ECR-AUTH-0403", $"Permission {Workflow.SourceImpactCheck.RecalculateApprovedPermission} required.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-AUTH-0403.permission",
@@ -915,7 +915,7 @@ public sealed class CancelJobHandler(
         // вклеєними в текст, — інакше локалізувати нічого.
         var userId = currentUser.UserId
                      ?? throw new AccessDeniedException(
-                         "ECR-AUTH-0401", "Потрібна автентифікація.",
+                         "ECR-AUTH-0401", "Authentication required.",
                          new Dictionary<string, object?>
                          {
                              ["messageKey"] = "err.ECR-AUTH-0401.anonymousWrite",
@@ -929,7 +929,7 @@ public sealed class CancelJobHandler(
         if (string.Equals(status.State, "Unknown", StringComparison.Ordinal))
         {
             throw new NotFoundException(
-                ErrorCodes.JobNotFound, $"Задачі {jobId} не існує.",
+                ErrorCodes.JobNotFound, $"Job {jobId} does not exist.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-JOB-0404.job",
@@ -947,7 +947,7 @@ public sealed class CancelJobHandler(
         if (!own && !PermissionCheck.IsGranted(profile, ForeignJobPermission))
         {
             throw new AccessDeniedException(
-                "ECR-AUTH-0403", $"Потрібне право {ForeignJobPermission}.",
+                "ECR-AUTH-0403", $"Permission {ForeignJobPermission} required.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-AUTH-0403.jobNotYours",

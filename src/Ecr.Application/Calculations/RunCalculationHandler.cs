@@ -101,7 +101,7 @@ public sealed class RunCalculationHandler(
 
         var userId = currentUser.UserId
             ?? throw new AccessDeniedException(
-                "ECR-AUTH-0401", "Анонімний запит не запускає розрахунок.",
+                "ECR-AUTH-0401", "An anonymous request does not run a calculation.",
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.anonymousWrite" });
 
         var targets = await periods
@@ -111,7 +111,7 @@ public sealed class RunCalculationHandler(
         if (targets.Count == 0)
         {
             throw new NotFoundException(
-                "ECR-PRD-0404", $"Періоду {periodKey} у проєкті {projectId} немає.",
+                "ECR-PRD-0404", $"Period {periodKey} does not exist in project {projectId}.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-PRD-0404.periodForProject",

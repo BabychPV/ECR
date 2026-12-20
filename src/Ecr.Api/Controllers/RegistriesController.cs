@@ -50,7 +50,7 @@ public sealed class RegistriesController(
     /// в переліку (<c>unlisted</c>). Право <c>Registry.View</c> або грант <c>Read</c> на цей довідник.
     /// </summary>
     /// <remarks>
-    /// ⛔ S18: неіснуючий Id і довідник під забороною дають ОДНУ <c>404 ECR-REG-0404</c> (у відповіді лише переданий Id);
+    /// ⛔ S18: неіснуючий Id і registry is forbidden дають ОДНУ <c>404 ECR-REG-0404</c> (у відповіді лише переданий Id);
     /// без права й без гранта - <c>403</c> однаково для існуючого й неіснуючого Id.
     /// </remarks>
     /// <param name="id">Ідентифікатор довідника (<c>lookupRegistryDefId</c> колонки чи поля).</param>

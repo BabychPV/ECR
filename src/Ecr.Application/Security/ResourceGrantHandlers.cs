@@ -125,7 +125,7 @@ public sealed class ListResourceGrantsHandler(
             {
                 throw new NotFoundException(
                     ErrorCodes.SecurityPrincipalNotFound,
-                    $"Ролі {roleId} не існує.",
+                    $"Role {roleId} does not exist.",
                     new Dictionary<string, object?>
                     {
                         ["messageKey"] = "err.ECR-SEC-0404.roleNotFound",
@@ -170,14 +170,14 @@ public sealed class ListResourceGrantsHandler(
         // перелік однаково не відкриває.
         var userId = currentUser.UserId
             ?? throw new AccessDeniedException(
-                "ECR-AUTH-0401", "Потрібна автентифікація.",
+                "ECR-AUTH-0401", "Authentication required.",
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.signInRequired" });
 
         var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
         if (!PermissionCheck.IsGranted(profile, Permission) && !PermissionCheck.IsGranted(profile, ProjectCatalogAltPermission))
         {
             throw new AccessDeniedException(
-                "ECR-AUTH-0403", $"Потрібне право {Permission} або {ProjectCatalogAltPermission}.",
+                "ECR-AUTH-0403", $"Permission {Permission} or {ProjectCatalogAltPermission} required.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-AUTH-0403.permission",
@@ -203,14 +203,14 @@ public sealed class ListResourceGrantsHandler(
     {
         var userId = currentUser.UserId
             ?? throw new AccessDeniedException(
-                "ECR-AUTH-0401", "Потрібна автентифікація.",
+                "ECR-AUTH-0401", "Authentication required.",
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.signInRequired" });
 
         var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
         if (!PermissionCheck.IsGranted(profile, Permission) && !PermissionCheck.IsGranted(profile, ProjectCatalogAltPermission))
         {
             throw new AccessDeniedException(
-                "ECR-AUTH-0403", $"Потрібне право {Permission} або {ProjectCatalogAltPermission}.",
+                "ECR-AUTH-0403", $"Permission {Permission} or {ProjectCatalogAltPermission} required.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-AUTH-0403.permission",
@@ -233,7 +233,7 @@ public sealed class ListResourceGrantsHandler(
     {
         var userId = currentUser.UserId
             ?? throw new AccessDeniedException(
-                "ECR-AUTH-0401", "Потрібна автентифікація.",
+                "ECR-AUTH-0401", "Authentication required.",
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.signInRequired" });
 
         var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
@@ -241,7 +241,7 @@ public sealed class ListResourceGrantsHandler(
         return PermissionCheck.IsGranted(profile, Permission)
             ? userId
             : throw new AccessDeniedException(
-                "ECR-AUTH-0403", $"Потрібне право {Permission}.",
+                "ECR-AUTH-0403", $"Permission {Permission} required.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-AUTH-0403.permission",
@@ -323,7 +323,7 @@ public sealed class ReplaceResourceGrantsHandler(
             // запис каталогу безпеки, а `ROW` маршрутизує на клієнті в
             // обробник помилок рядка таблиці документа.
             ?? throw new NotFoundException(
-                ErrorCodes.SecurityPrincipalNotFound, $"Ролі {roleId} не існує.",
+                ErrorCodes.SecurityPrincipalNotFound, $"Role {roleId} does not exist.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-SEC-0404.roleNotFound",
@@ -386,7 +386,7 @@ public sealed class ReplaceResourceGrantsHandler(
         if (!await users.LockRoleForUpdateAsync(roleId, ct).ConfigureAwait(false))
         {
             throw new NotFoundException(
-                ErrorCodes.SecurityPrincipalNotFound, $"Ролі {roleId} не існує.",
+                ErrorCodes.SecurityPrincipalNotFound, $"Role {roleId} does not exist.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-SEC-0404.roleNotFound",

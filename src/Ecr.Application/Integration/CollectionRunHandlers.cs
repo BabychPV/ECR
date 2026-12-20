@@ -48,11 +48,11 @@ public sealed class ListCollectionRunsHandler(
             ? null
             : KnownStates.FirstOrDefault(s => string.Equals(s, filter.Status.Trim(), StringComparison.OrdinalIgnoreCase))
               ?? throw Invalid(
-                  "err.ECR-REQ-0422.collectionRunState", $"Стану прогону «{filter.Status}» не існує.", "state", filter.Status);
+                  "err.ECR-REQ-0422.collectionRunState", $"Run state '{filter.Status}' does not exist.", "state", filter.Status);
 
         if (filter.FromUtc is { } from && filter.ToUtc is { } to && from >= to)
         {
-            throw Invalid("err.ECR-REQ-0422.collectionRunRange", "Початок проміжку має бути раніше за кінець.", "from", from);
+            throw Invalid("err.ECR-REQ-0422.collectionRunRange", "The range start must be before its end.", "from", from);
         }
 
         return await runs.ListAsync(filter with { Status = state }, page, ct).ConfigureAwait(false);

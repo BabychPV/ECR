@@ -110,7 +110,7 @@ public sealed class GetAccessDiagnosticsHandler(
     {
         var actorId = currentUser.UserId
                       ?? throw new AccessDeniedException(
-                          "ECR-AUTH-0401", "Потрібна автентифікація.",
+                          "ECR-AUTH-0401", "Authentication required.",
                           new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.signInRequired" });
 
         var subjectId = subjectUserId ?? actorId;
@@ -126,7 +126,7 @@ public sealed class GetAccessDiagnosticsHandler(
 
         var user = await users.FindByIdAsync(subjectId, ct).ConfigureAwait(false)
                    ?? throw new NotFoundException(
-                       "ECR-SEC-0404", $"Користувача {subjectId} не знайдено.",
+                       "ECR-SEC-0404", $"User {subjectId} not found.",
                        new Dictionary<string, object?>
                        {
                            ["messageKey"] = "err.ECR-SEC-0404.userNotFound",

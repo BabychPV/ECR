@@ -461,7 +461,7 @@ public sealed class RegistryDeletionHandler(
     private int RequireUser()
         => currentUser.UserId
            ?? throw new AccessDeniedException(
-               "ECR-AUTH-0401", "Анонімний запит не може змінювати довідник.",
+               "ECR-AUTH-0401", "An anonymous request cannot change a registry.",
                new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.anonymousWrite" });
 
     private static string RequireReason(string? raw)
@@ -474,7 +474,7 @@ public sealed class RegistryDeletionHandler(
 
         throw new DomainException(
             "ECR-REG-0422",
-            reason.Length == 0 ? "Причина обов'язкова." : $"Причина довша за {MaxReasonLength} символів.",
+            reason.Length == 0 ? "Причина обов'язкова." : $"The reason is longer than {MaxReasonLength} characters.",
             new Dictionary<string, object?>
             {
                 ["messageKey"] = ReasonRequiredKey,

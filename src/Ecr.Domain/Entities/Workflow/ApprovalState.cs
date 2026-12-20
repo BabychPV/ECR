@@ -82,7 +82,7 @@ public sealed class ApprovalState : Entity<long>
         if (string.IsNullOrWhiteSpace(reason))
         {
             throw new DomainException(
-                "ECR-DOC-0422", "Причина повернення в роботу обов'язкова.",
+                "ECR-DOC-0422", "The return-to-work reason is required.",
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-DOC-0422.reopenReasonRequired" });
         }
 
@@ -252,7 +252,7 @@ public sealed class ApprovalState : Entity<long>
         if (string.IsNullOrWhiteSpace(comment))
         {
             throw new DomainException(
-                "ECR-DOC-0422", "Коментар при відхиленні обов'язковий.",
+                "ECR-DOC-0422", "A rejection comment is required.",
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-DOC-0422.rejectCommentRequired" });
         }
 
@@ -317,14 +317,14 @@ public sealed class ApprovalState : Entity<long>
         if (!IsRecallable(firstStepId))
         {
             throw new DomainException(
-                "ECR-DOC-0409", "Відкликати вже не можна: погодження почалося.",
+                "ECR-DOC-0409", "Recall is no longer possible: approval has started.",
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-DOC-0409.recallStepSigned" });
         }
 
         if (string.IsNullOrWhiteSpace(reason))
         {
             throw new DomainException(
-                "ECR-DOC-0422", "Причина відкликання обов'язкова.",
+                "ECR-DOC-0422", "The recall reason is required.",
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-DOC-0422.recallReasonRequired" });
         }
 

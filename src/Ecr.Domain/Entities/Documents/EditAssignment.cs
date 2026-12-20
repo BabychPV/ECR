@@ -475,7 +475,7 @@ public sealed class EditAssignment : Entity<long>
     {
         if (!IsAssignableLevel(level))
         {
-            throw new ArgumentOutOfRangeException(nameof(level), level, "Рівень учасника — Read, Write, Submit або Approve.");
+            throw new ArgumentOutOfRangeException(nameof(level), level, "The participant level is Read, Write, Submit or Approve.");
         }
 
         if (level != GrantLevel.Write && (slice.MonthNumber is not null || slice.PeriodKey is not null || isExclusive))

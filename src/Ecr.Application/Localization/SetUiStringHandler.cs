@@ -54,7 +54,7 @@ public sealed class SetUiStringHandler(
 
         var userId = currentUser.UserId
                      ?? throw new AccessDeniedException(
-                         "ECR-AUTH-0401", "Анонімний запит не може змінювати каталог.",
+                         "ECR-AUTH-0401", "An anonymous request cannot change the catalog.",
                          new Dictionary<string, object?>
                          {
                              // Наявний ключ: той самий факт «сесія без користувача».
@@ -68,7 +68,7 @@ public sealed class SetUiStringHandler(
         if (!PermissionCheck.IsGranted(profile, Permission))
         {
             throw new AccessDeniedException(
-                "ECR-AUTH-0403", $"Потрібне право {Permission}.",
+                "ECR-AUTH-0403", $"Permission {Permission} required.",
                 new Dictionary<string, object?>
                 {
                     // Наявний ключ: той самий шаблон перевірки права, що вже
@@ -87,7 +87,7 @@ public sealed class SetUiStringHandler(
             && !PermissionCheck.IsGranted(profile, UiStringMailKeys.Permission))
         {
             throw new AccessDeniedException(
-                "ECR-AUTH-0403", $"Текст листа {key} змінює лише власник права {UiStringMailKeys.Permission}.",
+                "ECR-AUTH-0403", $"The text of email {key} can be changed only by the holder of permission {UiStringMailKeys.Permission}.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-AUTH-0403.permission",

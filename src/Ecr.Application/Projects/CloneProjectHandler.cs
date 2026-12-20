@@ -48,7 +48,7 @@ public sealed class CloneProjectHandler(
 
         var userId = currentUser.UserId
                      ?? throw new AccessDeniedException(
-                         "ECR-AUTH-0401", "Анонімний запит не може створювати проєкти.",
+                         "ECR-AUTH-0401", "An anonymous request cannot create projects.",
                          new Dictionary<string, object?>
                          {
                              // Наявний ключ: той самий факт «сесія без користувача»,
@@ -76,7 +76,7 @@ public sealed class CloneProjectHandler(
             < Ecr.Domain.Enums.GrantLevel.Manage)
         {
             throw new AccessDeniedException(
-                "ECR-AUTH-0403", $"Немає гранта Manage на проєкт {sourceProjectId}.",
+                "ECR-AUTH-0403", $"No Manage grant on project {sourceProjectId}.",
                 new Dictionary<string, object?>
                 {
                     // Наявний ключ: той самий факт «немає гранта Manage на
