@@ -19,7 +19,7 @@ public interface IDocumentPurgeStore
     /// <c>true</c> — in the deletion transaction: project and document rows under <c>UPDLOCK</c>, so that a parallel
     /// archiving or a new event map does not slip in between the check and the deletion.
     /// </param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="ct">Токен скасування.</param>
     public Task<DocumentPurgeFacts?> ReadFactsAsync(long documentId, bool lockForDelete, CancellationToken ct);
 
     /// <summary>

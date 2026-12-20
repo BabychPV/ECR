@@ -250,7 +250,7 @@ public interface ICollectionStore
     /// <summary>
     /// List of collection entities with health indicators.
     /// </summary>
-    /// <param name="ct">Cancellation.</param>
+    /// <param name="ct">Скасування.</param>
     /// <remarks>
     /// ⚠ The list is needed by the configurator: source entity names are <b>chosen
     /// from a list</b>, not typed by hand (FR-13.13). A typo in an AF

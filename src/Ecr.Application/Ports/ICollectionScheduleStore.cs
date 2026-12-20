@@ -27,7 +27,7 @@ public interface ICollectionScheduleStore
     /// Only schedules of this connection's entities; <c>null</c> — all. ⚠ The filter is in the
     /// query itself: applied after the list ceiling it would give an incomplete selection.
     /// </param>
-    /// <param name="ct">Cancellation.</param>
+    /// <param name="ct">Скасування.</param>
     public Task<IReadOnlyList<ScheduledSourceEntity>> ListAsync(string? dataSourceCode, CancellationToken ct);
 
     /// <summary>

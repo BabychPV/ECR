@@ -24,6 +24,6 @@ public interface IDependencyGraphProvider
     /// has just written edges (MS x B179: refusing the publication of a methodology that closed a cycle) — an ordinary <see cref="GetAsync"/>
     /// within 5 s would return the graph from before the write.
     /// </summary>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="ct">Токен скасування.</param>
     public Task<DependencyGraphSnapshot> GetFreshAsync(CancellationToken ct);
 }

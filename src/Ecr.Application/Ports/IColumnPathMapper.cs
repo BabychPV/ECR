@@ -43,7 +43,7 @@ public interface IColumnPathMapper
     /// ✎ B127: the document the lineage is read for — only renames applied by the transfer of ITS project are taken
     /// (plus stale global ones written before B127). <c>null</c> — all template pairs (without a document).
     /// </param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <returns>
     /// For each named column — a non-empty list that includes the column itself (an unknown Id — only itself).
     /// A column with the same code in ANOTHER table or sheet is not part of the lineage.

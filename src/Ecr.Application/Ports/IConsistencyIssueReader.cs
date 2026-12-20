@@ -20,7 +20,7 @@ namespace Ecr.Application.Ports;
 /// <param name="EntityType">Type of the affected entity: <c>doc.CellValue</c>, <c>doc.TableRow</c>…</param>
 /// <param name="EntityId">Identifier of the affected entity.</param>
 /// <param name="Message">
-/// Finding text as the job recorded it.
+/// Текст знахідки, як його записала задача.
 /// </param>
 /// <param name="ResolvedAt">
 /// Moment when the finding was closed; <c>null</c> — it is still current.
@@ -141,7 +141,7 @@ public interface IConsistencyIssueReader
     /// <c>doc.TableRow</c>, with it the row lookup reads one partition, not all; <c>null</c> (a finding recorded before N1-05)
     /// — a safe fallback path: lookup by <c>Id</c> alone.
     /// </param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <returns>
     /// Only the resolved pairs. <c>doc.CellValue</c> (row id) → document/sheet/table/row
     /// (the column cannot be determined: the finding records only the row id); <c>cfg.ColumnDef</c> → sheet/table/column.

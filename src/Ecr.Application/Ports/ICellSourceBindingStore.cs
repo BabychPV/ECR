@@ -94,7 +94,7 @@ public interface ICellSourceBindingStore
     /// Distinct "time zone, state" pairs of the installation's projects — for the site time zone
     /// (<see cref="Ecr.Application.Security.RoleValidityCalendar.SiteZoneOf"/>).
     /// </summary>
-    /// <param name="ct">Cancellation.</param>
+    /// <param name="ct">Скасування.</param>
     public Task<IReadOnlyList<(string Zone, ProjectStatus Status)>> ProjectZonesAsync(CancellationToken ct);
 
     /// <summary>

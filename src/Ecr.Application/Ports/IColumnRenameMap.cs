@@ -12,7 +12,7 @@ public interface IColumnRenameMap
     /// ✎ B127: the document the map is read for — only pairs applied by the transfer of ITS project (plus stale
     /// global ones written before B127). <c>null</c> — all pairs.
     /// </param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="ct">Токен скасування.</param>
     public Task<(IReadOnlyDictionary<int, int> Forward, IReadOnlyDictionary<int, int> Backward)> GetAsync(
         long? documentId, CancellationToken ct);
 }

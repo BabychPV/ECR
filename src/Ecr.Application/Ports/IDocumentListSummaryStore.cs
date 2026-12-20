@@ -42,7 +42,7 @@ public interface IDocumentListSummaryStore
     /// ✎ g4: user for the year's <c>StaleResultsMineCount</c> (stale due to their edits in at least one period of the year);
     /// <c>null</c> — no "mine".
     /// </param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="ct">Токен скасування.</param>
     public Task<DocumentListSummaryResponse> SummarizeYearAsync(
         int? projectId, int year, IReadOnlyCollection<int>? visibleProjectIds,
         SummaryRestrictions? restrictions, int? currentUserId, CancellationToken ct);

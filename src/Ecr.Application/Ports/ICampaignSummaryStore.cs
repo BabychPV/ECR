@@ -20,7 +20,7 @@ public interface ICampaignSummaryStore
     /// <see cref="CampaignProjectPage.Total"/> stays the FULL
     /// number — otherwise a truncated list cannot be told from an exhausted one.
     /// </param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="ct">Токен скасування.</param>
     public Task<CampaignProjectPage> ListAsync(int periodKey, int limit, CancellationToken ct);
 
     /// <summary>

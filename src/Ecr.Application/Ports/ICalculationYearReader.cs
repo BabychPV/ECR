@@ -158,9 +158,9 @@ public sealed record YearRow(long TableInstanceId, string RowKey, int? RowDefId,
 public sealed record YearLabelCell(
     int PeriodKey, long TableInstanceId, string RowKey, int ColumnDefId, string? Text, long? EntryId, decimal? Number);
 
-/// <summary>Registry entry.</summary>
+/// <summary>Запис довідника.</summary>
 public sealed record YearEntry(long Id, string Code, LocalizedText DisplayL10n);
 
-/// <summary>Methodology version.</summary>
+/// <summary>Версія методології.</summary>
 public sealed record YearMethodologyVersion(
     int MethodologyVersionId, int MethodologyId, string MethodologyCode, LocalizedText NameL10n, string Version);

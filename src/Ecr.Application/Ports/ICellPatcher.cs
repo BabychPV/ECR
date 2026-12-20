@@ -143,7 +143,7 @@ public sealed record IntegrationRowUpsert(string RowKey, IReadOnlyList<Integrati
     /// Event row key: <c>EF-</c> + event ID, if together they pass
     /// <see cref="Ecr.Domain.ValueObjects.RowKey.Pattern"/>, otherwise <c>EF-</c> + 32 hex SHA-256 of the ID (§4.7.4 item 2).
     /// </summary>
-    /// <param name="eventId">Event ID in the source.</param>
+    /// <param name="eventId">ID події в джерелі.</param>
     /// <remarks>
     /// ⛔ The key is deterministic: the same ID gives the same row, so a repeated
     /// sync updates rather than duplicates. Manual rows have a GUID key without

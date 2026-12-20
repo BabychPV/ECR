@@ -42,7 +42,7 @@ public interface IDataSourceCredentialResolver
 /// The stored source password cannot be read: there is no blob or DataProtection cannot decrypt it (R-03,
 /// <c>credentialsUnreadable</c>). Not a 500 and not "other": the person must enter the password again.
 /// </summary>
-/// <param name="code">Source code.</param>
+/// <param name="code">Код джерела.</param>
 public sealed class CredentialsUnreadableException(string code)
     : Errors.SourceAuthenticationException(
         Domain.Errors.ErrorCodes.SourceAuthenticationRefused,
@@ -58,7 +58,7 @@ public sealed class CredentialsUnreadableException(string code)
 /// <c>credentialsRejected</c>): collection and check by id do not open a connection until the password is replaced — protecting the
 /// account from lockout.
 /// </summary>
-/// <param name="code">Source code.</param>
+/// <param name="code">Код джерела.</param>
 public sealed class CredentialsRejectedException(string code)
     : Errors.SourceAuthenticationException(
         Domain.Errors.ErrorCodes.SourceAuthenticationRefused,

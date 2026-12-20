@@ -33,7 +33,7 @@ public interface IDataLineageReader
     public Task<MethodologyInputSources> ReadMethodologyInputsAsync(int methodologyId, int versionId, CancellationToken ct);
 }
 
-/// <summary>Data source.</summary>
+/// <summary>Джерело даних.</summary>
 /// <param name="Id">Id <c>ext.DataSource</c>.</param>
 /// <param name="Code">Code.</param>
 public sealed record CollectionSourceNode(int Id, string Code);
@@ -52,7 +52,7 @@ public enum CollectTarget : byte
     /// <summary>Template table column.</summary>
     Template = 0,
 
-    /// <summary>Registry.</summary>
+    /// <summary>Довідник.</summary>
     Registry = 1,
 }
 

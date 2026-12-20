@@ -130,7 +130,7 @@ public interface ICalculationResultStore
     /// Methodologies (not versions) that the run RECALCULATED for this document. Carried-over ones (<see cref="CarryOverResultsAsync"/>)
     /// are not included: they are not in the new run yet, and the comparison would show them as "disappeared".
     /// </param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="ct">Токен скасування.</param>
     /// <returns>
     /// "Methodology × table instance" pairs where at least one number was added, disappeared or changed; empty — the run
     /// changed nothing.

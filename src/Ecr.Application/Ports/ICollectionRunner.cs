@@ -35,7 +35,7 @@ public interface ICollectionRunner
         int sourceEntityId, DateTime fromUtc, DateTime toUtc, IJobProgress progress, CancellationToken ct);
 }
 
-/// <summary>Summary of a collection run.</summary>
+/// <summary>Підсумок прогону збору.</summary>
 /// <param name="ReadFromUtc">
 /// From which moment the raw layer data could have changed: the requested start or,
 /// if catch-up wrote older points, the timestamp of the earliest of them.
