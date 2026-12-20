@@ -3,16 +3,16 @@ import { Button, Group, Text } from '@mantine/core';
 import { t } from '@/shared/i18n';
 import { applyTextSize, setTextSize, useTextSize, type TextSize } from '@/shared/theme/textSize';
 
-/** Видимі підписи кнопок: рівно «A / A+ / A++» (однакові в усіх мовах). */
+/** Visible button labels: exactly «A / A+ / A++» (the same in all languages). */
 const Marks: Record<TextSize, string> = { normal: 'A', large: 'A+', xlarge: 'A++' };
 
 const Order: readonly TextSize[] = ['normal', 'large', 'xlarge'];
 
 /**
- * Перемикач розміру тексту «A / A+ / A++» поруч із мовою (`ux-inspector-textsize-required` AC-1).
+ * Text size switcher «A / A+ / A++» next to the language (`ux-inspector-textsize-required` AC-1).
  *
- * ⚠ Три кнопки з `aria-pressed`, а не випадний список: людина зі слабким зором має бачити всі
- * три варіанти одразу. Підписи для читалки — повні слова (`aria-label`), видимий текст — A/A+/A++.
+ * ⚠ Three buttons with `aria-pressed`, not a dropdown: a person with low vision must see all
+ * three options at once. Labels for the screen reader are full words (`aria-label`), the visible text is A/A+/A++.
  */
 export function TextSizeSwitcher(): JSX.Element {
   const current = useTextSize();

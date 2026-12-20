@@ -3,12 +3,12 @@ import { formatMonthName, formatPeriodKey } from '@/shared/format';
 import { t } from '@/shared/i18n';
 import { PeriodStateIcon, periodStateText, type PeriodStateSummary } from './periodStates';
 
-/** Колонок у сітці (макет `.months`: 3 × 4); у вузькому вікні CSS дає 2 — тоді рахуємо з розкладки. */
+/** Columns in the grid (mockup `.months`: 3 × 4); in a narrow window CSS gives 2 — then we count from the layout. */
 const Columns = 3;
-/** Відступ випадайки від країв вікна, px (`max-width = вікно − 16 px`). */
+/** Dropdown margin from the window edges, px (`max-width = window − 16 px`). */
 const ViewportGutter = 8;
 
-/** Скільки стовпців сітка має насправді (CSS-медіазапит може дати 2); jsdom без розкладки — `Columns`. */
+/** How many columns the grid actually has (a CSS media query can give 2); jsdom without layout — `Columns`. */
 function columnsOf(element: HTMLElement | null): number {
   if (element === null) return Columns;
   const template = getComputedStyle(element).gridTemplateColumns.trim();
@@ -18,20 +18,20 @@ function columnsOf(element: HTMLElement | null): number {
 }
 
 /**
- * Випадайка вибору періоду (UI-13, макет `48-period-picker-open.png`,
- * `kit.js` `PeriodPicker`): заголовок «Reporting period · 2026» і сітка
- * періодів року зі значком стану.
+ * Period selection dropdown (UI-13, mockup `48-period-picker-open.png`,
+ * `kit.js` `PeriodPicker`): heading "Reporting period · 2026" and a grid
+ * of the year's periods with a status badge.
  *
- * ⚠ Лінивим чанком (`PeriodPicker.tsx`): у статичний бандл маршрутів іде лише
- * сам контрол, сітка — при першому відкритті (бюджет `D-132`).
+ * ⚠ A lazy chunk (`PeriodPicker.tsx`): only the control itself goes into the static route bundle,
+ * the grid — on first open (budget `D-132`).
  *
- * ⛔ Власне позиціонування (абсолютно під контролом), а не `Popover` Mantine:
- * той тягне `@floating-ui/react` — +8 КБ gzip до сторінки, як із `Tooltip`
- * у меню (`NavRouteLink.tsx`).
+ * ⛔ Own positioning (absolute under the control), not Mantine's `Popover`:
+ * that pulls `@floating-ui/react` — +8 KB gzip to the page, as with `Tooltip`
+ * in the menu (`NavRouteLink.tsx`).
  *
- * Клавіатура: стрілки — сусідній період (вгору/вниз — на ряд), Home/End —
- * перший/останній, Enter/Space — обрати, Esc — закрити й повернути фокус на
- * контрол, Tab — закрити й іти далі.
+ * Keyboard: arrows — adjacent period (up/down — by a row), Home/End —
+ * first/last, Enter/Space — select, Esc — close and return focus to
+ * the control, Tab — close and move on.
  */
 export default function PeriodMonthGrid({
   year,
@@ -50,14 +50,14 @@ export default function PeriodMonthGrid({
   periodKind: string | undefined;
   value: number | null;
   states: ReadonlyMap<number, PeriodStateSummary> | undefined;
-  /** Допустимі періоди проєкту; решта місяців вимкнена. undefined - усі. */
+  /** Allowed periods of the project; the other months are disabled. undefined - all. */
   allowed?: ReadonlySet<number> | undefined;
-  /** Обгортка контрола: клік поза нею закриває сітку. */
+  /** Control wrapper: a click outside it closes the grid. */
   anchor: RefObject<HTMLElement | null>;
   onPick: (periodKey: number) => void;
-  /** `returnFocus` — повернути фокус на контрол (Esc), а не лишити там, куди пішла людина. */
+  /** `returnFocus` — return focus to the control (Esc), rather than leave it where the person went. */
   onClose: (returnFocus: boolean) => void;
-  /** Перший фокус — на обраний період (відкрито кнопкою чи стрілкою); `false` — фокус лишається в полі, де людина друкує. */
+  /** First focus — on the selected period (opened by button or arrow); `false` — focus stays in the field where the person is typing. */
   focusOnOpen: boolean;
 }): JSX.Element {
   const keys = Array.from({ length: perYear }, (_, index) => year * 100 + index + 1);
@@ -65,11 +65,11 @@ export default function PeriodMonthGrid({
   const pop = useRef<HTMLDivElement>(null);
 
   /*
-   * ⛔ Випадайка завжди в межах вікна (живий стенд, вікно ~600 px: третій стовпець сітки
-   * — березень/червень/вересень/грудень — обрізався правим краєм). Власне позиціонування
-   * (без `Popover`, див. вище) тепер має й колізії: зсув уліво, щоб правий край не виходив
-   * за `вікно − ViewportGutter`, але не лівіше за `ViewportGutter`; знизу бракує місця, а
-   * згори є — відкривається вгору. Ширину обмежує CSS (`min(18.75rem, 100vw − 16px)`).
+   * ⛔ The dropdown is always within the window (live stand, window ~600 px: the third grid column
+   * — March/June/September/December — was cut off by the right edge). Own positioning
+   * (without `Popover`, see above) now has collisions too: a shift to the left so the right edge does not go
+   * beyond `window − ViewportGutter`, but not further left than `ViewportGutter`; if there is no room below and
+   * there is above — it opens upward. Width is limited by CSS (`min(18.75rem, 100vw − 16px)`).
    */
   useLayoutEffect(() => {
     const element = pop.current;
@@ -113,7 +113,7 @@ export default function PeriodMonthGrid({
     if (!focusOnOpen) return;
     const buttons = Array.from(grid.current?.querySelectorAll<HTMLButtonElement>('button:not(:disabled)') ?? []);
     (buttons.find((button) => button.getAttribute('aria-current') === 'true') ?? buttons[0])?.focus();
-    // ⚠ Лише при відкритті: зміна значення стрілкою не має висмикувати фокус.
+    // ⚠ Only on opening: changing the value with an arrow must not yank focus.
   }, []);
 
   const focusAt = (index: number): void => {

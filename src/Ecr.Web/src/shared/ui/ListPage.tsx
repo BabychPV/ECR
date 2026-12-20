@@ -6,80 +6,80 @@ import { StatStrip, type StatStripProps } from '@/shared/ui/StatStrip';
 import { hasContent } from '@/shared/ui/TwoLine';
 
 /**
- * `ListPage` — ЄДИНИЙ шаблон сторінки-переліку (`KIT.md` §1.5 і §3, директива
- * №15 §2, шар 3: «`PageHeader + StatStrip? + FilterBar + DataTable +
- * DetailDrawer` — 12 із 20 екранів збираються з нього»).
+ * `ListPage` - the SINGLE template for a list page (`KIT.md` §1.5 and §3, directive
+ * №15 §2, layer 3: «`PageHeader + StatStrip? + FilterBar + DataTable +
+ * DetailDrawer` - 12 of 20 screens are assembled from it»).
  *
- * ⛔ **`FilterBar` і `DataTable` сюди НЕ імпортуються — вони приходять
- * пропами.** Дві причини, і обидві самостійні:
+ * ⛔ **`FilterBar` and `DataTable` are NOT imported here - they come
+ * as props.** Two reasons, and both are independent:
  *
- *  1. Обидва компоненти пишуться ПАРАЛЕЛЬНОЮ гілкою того ж кроку `UI-06` і в
- *     `main` їх ще немає. Імпорт зробив би цей PR незбираним до мержу
- *     сусіднього — тобто дві гілки з перетином у колонці «Файли для запису»
- *     (CLAUDE.md §1 забороняє саме це).
- *  2. Так правильніше й по суті: шаблон КОМПОНУЄ, а не знає конкретні
- *     реалізації. Перелік усередині вкладки (`screens-ops.js:177`) ставить під
- *     смугою не `DataTable`, а власний вміст; сторінка з двома таблицями теж
- *     збирається цим самим шаблоном. Прибивши типи `DataTableProps` у
- *     сигнатуру, ми зробили б ці випадки неможливими без правки шаблону.
+ *  1. Both components are written by a PARALLEL branch of the same step `UI-06` and are not yet in
+ *     `main`. Importing would make this PR unbuildable until the neighbouring one is
+ *     merged - i.e. two branches overlapping in the «Files to write» column
+ *     (CLAUDE.md §1 forbids exactly this).
+ *  2. It is also more correct on the merits: the template COMPOSES and does not know concrete
+ *     implementations. A list inside a tab (`screens-ops.js:177`) puts under the
+ *     strip not a `DataTable` but its own content; a page with two tables is also
+ *     assembled by this same template. By hard-wiring the `DataTableProps` types into
+ *     the signature we would make these cases impossible without editing the template.
  *
- * ⚠ `PageHeader`, `StatStrip` і `DetailDrawer` — навпаки, імпортуються:
- * перший і третій уже в `main`, другий — у цьому ж PR. Різниця не в смаку:
- * шаблон ВІДПОВІДАЄ за те, що шапка рівно одна, смуга не малюється без
- * показників (`D15-06`), а шухляда закрита за замовчуванням (`L2`) — цього не
- * можна пообіцяти, приймаючи готові вузли.
+ * ⚠ `PageHeader`, `StatStrip` and `DetailDrawer` are, on the contrary, imported:
+ * the first and third are already in `main`, the second is in this same PR. The difference is not taste:
+ * the template is RESPONSIBLE for there being exactly one header, the strip not being drawn without
+ * metrics (`D15-06`), and the drawer being closed by default (`L2`) - this
+ * cannot be promised by accepting ready-made nodes.
  */
 export interface ListPageProps {
-  /** Шапка сторінки. Рівно одна `primary`-дія — це стереже `L1` на екрані. */
+  /** Page header. Exactly one `primary` action - guarded by `L1` on the screen. */
   readonly header: PageHeaderProps;
 
   /**
-   * Показники над переліком. Немає — смуги немає (`D15-06`).
+   * Metrics above the list. None - no strip (`D15-06`).
    *
-   * ⚠ ПРОПСИ `StatStrip`, а не готовий вузол: інакше сторінка могла б
-   * поставити сюди що завгодно, і межа `L4` («≤ 4 цифри») перестала б
-   * перевірятися типом шаблону.
+   * ⚠ The `StatStrip` PROPS, not a ready node: otherwise a page could
+   * put anything here, and the `L4` limit («≤ 4 numbers») would stop
+   * being checked by the template's type.
    */
   readonly stats?: StatStripProps | undefined;
 
   /**
-   * Рядок фільтрів — вузол (`FilterBar` сусідньої гілки).
+   * The filter row - a node (the neighbouring branch's `FilterBar`).
    *
-   * ⛔ `D15-06`: порожній вузол не отримує ні обгортки, ні відступу.
+   * ⛔ `D15-06`: an empty node gets neither a wrapper nor padding.
    */
   readonly filters?: ReactNode;
 
-  /** Перелік: таблиця або інше подання разом зі своїми станами. */
+  /** The list: a table or another view together with its states. */
   readonly table: ReactNode;
 
   /**
-   * Шухляда подробиць рядка.
+   * The row details drawer.
    *
-   * ⛔ `L2`: вона ЗАКРИТА за замовчуванням, і це не налаштування — цього
-   * пропа просто немає, щоб її відкрити. Відкритість визначає `?panel=` в
-   * адресі (`DetailDrawer`), тобто після звичайного рендера сторінки
-   * подробиць на екрані немає.
+   * ⛔ `L2`: it is CLOSED by default, and this is not a setting - there is
+   * simply no prop to open it. Openness is determined by `?panel=` in
+   * the address (`DetailDrawer`), i.e. after an ordinary page render
+   * there are no details on screen.
    */
   readonly detail?: DetailDrawerProps | undefined;
 
-  /** Додатковий вміст під переліком (пагінація, підсумок, примітка). */
+  /** Additional content under the list (pagination, summary, note). */
   readonly children?: ReactNode;
 
   /**
-   * Обгортка тіла переліку (показники, фільтри, таблиця) — напр. вкладки `ListTabs` на екрані задач.
+   * The list body wrapper (metrics, filters, table) - e.g. the `ListTabs` tabs on the tasks screen.
    *
-   * ⚠ Функція, а не готові вкладки: шаблон не імпортує `Tabs`, тож сторінки без вкладок не платять за них розміром
-   * свого маршруту (`D-132`). Шапка й шухляда подробиць лишаються ПОЗА обгорткою.
+   * ⚠ A function, not ready tabs: the template does not import `Tabs`, so pages without tabs do not pay for them in the size
+   * of their route (`D-132`). The header and details drawer stay OUTSIDE the wrapper.
    */
   readonly wrapList?: ((list: ReactNode) => ReactNode) | undefined;
 }
 
 /**
- * Шаблон сторінки-переліку.
+ * The list page template.
  *
- * ⛔ Власного `<main>` тут немає: його малює `AppLayout` (`AppShell.Main`,
- * `id=MainContentId`, туди ж веде skip-link). Другий `main` на сторінці —
- * порушення `landmark-no-duplicate-main`, тобто червоний `a11y` в обох темах.
+ * ⛔ There is no own `<main>` here: it is drawn by `AppLayout` (`AppShell.Main`,
+ * `id=MainContentId`, the skip-link leads there too). A second `main` on a page is
+ * a `landmark-no-duplicate-main` violation, i.e. a red `a11y` in both themes.
  */
 export function ListPage({
   header,
@@ -92,10 +92,10 @@ export function ListPage({
 }: ListPageProps): JSX.Element {
   const list = (
     <>
-      {/* `D15-06`: немає показників — немає смуги. */}
+      {/* `D15-06`: no metrics - no strip. */}
       {stats !== undefined && <StatStrip {...stats} />}
 
-      {/* `D15-06`: немає фільтрів — немає й порожнього рядка над таблицею. */}
+      {/* `D15-06`: no filters - no empty row above the table either. */}
       {hasContent(filters) && <Box data-list-filters="">{filters}</Box>}
 
       <Box data-list-table="">{table}</Box>
@@ -111,10 +111,10 @@ export function ListPage({
       {wrapList === undefined ? list : wrapList(list)}
 
       {/*
-       * ⛔ Шухляда — ОСТАННЯ в розмітці й закрита: `DetailDrawer` малює вміст
-       * лише за збігу `?panel=` з `panelId`. Без параметра в адресі
-       * `queryByRole('complementary')` (як і `role="dialog"`) дає `null` —
-       * саме те, чого вимагає `L2`.
+       * ⛔ The drawer is LAST in the markup and closed: `DetailDrawer` draws content
+       * only when `?panel=` matches `panelId`. Without the parameter in the address
+       * `queryByRole('complementary')` (like `role="dialog"`) gives `null` -
+       * exactly what `L2` requires.
        */}
       {detail !== undefined && <DetailDrawer {...detail} />}
     </Stack>

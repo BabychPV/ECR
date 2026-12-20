@@ -7,13 +7,13 @@ import { DataTable } from '@/shared/ui/DataTable/DataTable';
 import type { DataTableColumn, SortState } from '@/shared/ui/DataTable/types';
 
 /**
- * `ФВ-14.4`: сортування переліку живе в адресі (`urlSortParam`), а не лише в
- * локальному стані — перезавантаження, «Назад» і надіслане посилання його не гублять.
+ * `FV-14.4`: list sorting lives in the URL (`urlSortParam`), not only in
+ * local state — reload, «Back» and a shared link do not lose it.
  *
- * ⛔ Мутаційний доказ (вручну, відновлено): у `UrlSortTable` замінити
- * `setRaw(formatSortParam(next, fallback))` на `setRaw(null)` — тести «адреса
- * після клацання» і «повторне монтування» червоні; прибрати перевірку
- * `isSortable`/невідомої колонки в `parseSortParam` — червоний тест про сміття.
+ * ⛔ Mutation proof (manual, restored): in `UrlSortTable` replace
+ * `setRaw(formatSortParam(next, fallback))` with `setRaw(null)` — the tests «URL
+ * after click» and «remount» are red; remove the check for
+ * `isSortable`/unknown column in `parseSortParam` — the test about garbage is red.
  */
 afterEach(() => cleanup());
 
@@ -118,7 +118,7 @@ describe('DataTable: сортування в адресі (ФВ-14.4)', () => {
     fireEvent.click(header('Code')); // asc → desc
     expect(new URLSearchParams(lastSearch).get('sort')).toBe('code:desc');
 
-    fireEvent.click(header('Code')); // desc → порядок сервера
+    fireEvent.click(header('Code')); // desc → server order
     expect(new URLSearchParams(lastSearch).get('sort')).toBe('none');
     expect(codes()).toEqual(['b', 'c', 'a']);
 
@@ -127,7 +127,7 @@ describe('DataTable: сортування в адресі (ФВ-14.4)', () => {
     mount(saved, { key: 'code', direction: 'asc' });
     expect(codes()).toEqual(['b', 'c', 'a']);
 
-    fireEvent.click(header('Code')); // назад до defaultSort — параметр зникає
+    fireEvent.click(header('Code')); // back to defaultSort — the parameter disappears
     expect(new URLSearchParams(lastSearch).has('sort')).toBe(false);
   });
 

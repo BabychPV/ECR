@@ -6,14 +6,14 @@ import { EcrApiError } from '@/api/client';
 import { AsyncBoundary, EmptyState, ErrorState, ForbiddenState } from '@/shared/ui/AsyncBoundary';
 
 /**
- * Три стани подання, винесені з `AsyncBoundary` окремими компонентами
- * (директива №15, §2, Шар 2; правило `L10`: «немає прав» ≠ «порожньо» ≠
- * «фільтр нічого не знайшов»).
+ * Three view states, extracted from `AsyncBoundary` as separate components
+ * (directive #15, §2, Layer 2; rule `L10`: «no permissions» ≠ «empty» ≠
+ * «filter found nothing»).
  *
- * ⛔ Чинний `AsyncBoundary.test.tsx` не змінено жодним рядком — і це головний
- * критерій приймання цієї зміни. Останній `describe` тут доводить, чому він
- * і НЕ МАВ змінитися: шлях помилки всередині обгортки малює рівно те саме, що
- * й малював.
+ * ⛔ The existing `AsyncBoundary.test.tsx` is not changed by a single line — and this is the main
+ * acceptance criterion of this change. The last `describe` here proves why it
+ * did NOT have to change: the error path inside the wrapper draws exactly the same thing
+ * as it drew before.
  */
 function show(node: ReactNode): void {
   render(<MantineProvider>{node}</MantineProvider>);
@@ -40,11 +40,11 @@ function forbidden(): EcrApiError {
 }
 
 /**
- * ⚠ `navigator.clipboard` у jsdom НЕМАЄ зовсім. Mantine це переживає
- * (`useClipboard` ставить собі помилку і мовчить), тож без заглушки тест на
- * копіювання був би ХИБНОЗЕЛЕНИМ: кнопка на місці, натискається, а
- * скопійованого значення ніхто не бачить. Перевіряти треба саме ЗНАЧЕННЯ —
- * інакше доказ зводиться до «кнопка існує».
+ * ⚠ `navigator.clipboard` does NOT exist in jsdom at all. Mantine survives this
+ * (`useClipboard` sets itself an error and stays silent), so without a stub the copy test
+ * would be FALSE-GREEN: the button is in place, it gets pressed, but
+ * nobody sees the copied value. What must be checked is exactly the VALUE —
+ * otherwise the proof boils down to «the button exists».
  */
 let written: string[] = [];
 
@@ -64,24 +64,24 @@ beforeEach(() => {
 });
 
 /**
- * ⛔ Прогрів `React.lazy`, і без нього половина перевірок нижче була б
- * ХИБНОЗЕЛЕНОЮ.
+ * ⛔ Warm-up of `React.lazy`, and without it half of the checks below would be
+ * FALSE-GREEN.
  *
- * Кнопка копіювання вантажиться за `import()` (бюджет `D-132`, див. коментар
- * у `AsyncBoundary.tsx`), тобто в першому кадрі її немає НІКОЛИ — ні коли
- * `copyLabel` не передано, ні коли передано. Тоді «кнопки копіювання немає» і
- * «кнопок рівно одна» зелені завжди, тобто не перевіряють нічого.
+ * The copy button loads behind `import()` (budget `D-132`, see the comment
+ * in `AsyncBoundary.tsx`), i.e. in the first frame it is NEVER there — neither when
+ * `copyLabel` is not passed, nor when it is. Then «there is no copy button» and
+ * «exactly one button» are always green, i.e. they check nothing.
  *
- * Після першого розв'язаного `import()` React запам'ятовує модуль, і наступні
- * рендери малюють кнопку СИНХРОННО — твердження «є» і «немає» знову можна
- * робити в тому самому кадрі.
+ * After the first resolved `import()` React remembers the module, and subsequent
+ * renders draw the button SYNCHRONOUSLY — the «is there» and «is not there» assertions can again be
+ * made in the same frame.
  *
- * ⚠ Модуль спершу імпортується напряму, і лише потім рендериться. Інакше
- * холодний `import()` ішов усередині 1 с `findByRole`: файл стартує в першу
- * секунду повного прогону, коли всі воркери разом тягнуть модулі, і
- * 2026-09-21 під навантаженням прогрів упав саме тут — «Unable to find
- * role="button" and name "Прогрів копіювання"», а з ним і весь файл.
- * Рендер нижче лишається: він прогріває сам `React.lazy`, а не модуль.
+ * ⚠ The module is first imported directly, and only then rendered. Otherwise
+ * a cold `import()` ran inside the 1 s of `findByRole`: the file starts in the first
+ * second of a full run, when all workers pull modules together, and
+ * on 2026-09-21 under load the warm-up failed exactly here — «Unable to find
+ * role="button" and name "Copy warm-up"», and with it the whole file.
+ * The render below stays: it warms up `React.lazy` itself, not the module.
  */
 beforeAll(async () => {
   await import('@/shared/ui/CorrelationCopy');
@@ -114,8 +114,8 @@ describe('EmptyState — окремий компонент', () => {
     expect(screen.getByText('Спробуйте зняти фільтр за періодом.')).toBeDefined();
     expect(screen.getByRole('button', { name: 'Зняти фільтри' })).toBeDefined();
 
-    // ⛔ `L10`: це НЕ помилка. Порожньо й помилка не сміють виглядати
-    // однаково, і `role="alert"` — саме те, чим вони розрізняються для читалки.
+    // ⛔ `L10`: this is NOT an error. Empty and error must not look
+    // the same, and `role="alert"` is exactly what distinguishes them for a screen reader.
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
@@ -136,16 +136,16 @@ describe('ForbiddenState — окремий компонент', () => {
     expect(alert.textContent).toContain('ECR-AUTH-0403');
     expect(alert.textContent).toContain('cid-state-403');
 
-    // Право не з'являється від повторного запиту того самого користувача.
+    // A permission does not appear from a repeated request by the same user.
     expect(screen.queryByRole('button')).toBeNull();
   });
 });
 
 /**
- * ⛔ `ErrorState` — обгортка навколо `ErrorAlert`, а не друга його редакція.
- * Доводиться і те, і те: що код із кореляцією показує САМЕ `ErrorAlert`
- * (розмітка `Alert` із `role="alert"`, кнопка «повторити» його ж), і що
- * `ErrorState` додає рівно одне — копіювання.
+ * ⛔ `ErrorState` is a wrapper around `ErrorAlert`, not a second edition of it.
+ * Both are proven: that a code with correlation shows EXACTLY `ErrorAlert`
+ * (the `Alert` markup with `role="alert"`, its own «retry» button), and that
+ * `ErrorState` adds exactly one thing — copying.
  */
 describe('ErrorState — код, кореляція і Copy через ErrorAlert', () => {
   it('без copyLabel рендерить ДОСЛІВНО ErrorAlert: одна кнопка, і та — «повторити»', () => {
@@ -157,9 +157,9 @@ describe('ErrorState — код, кореляція і Copy через ErrorAler
     expect(alert.textContent).toContain('HTTP-409');
     expect(alert.textContent).toContain('cid-state-1');
 
-    // ⛔ Мутаційний доказ у бік «зробили копіювання завжди»: тоді тут було б
-    // ДВІ кнопки, а безіменна кнопка копіювання ще й завалила б `button-name`
-    // у гейті a11y.
+    // ⛔ Mutation proof in the direction «made copying always on»: then there would be
+    // TWO buttons here, and the nameless copy button would also fail `button-name`
+    // in the a11y gate.
     expect(screen.getAllByRole('button')).toHaveLength(1);
 
     screen.getByRole('button').click();
@@ -169,7 +169,7 @@ describe('ErrorState — код, кореляція і Copy через ErrorAler
   it('із copyLabel з’являється кнопка копіювання — і копіює САМЕ correlation id', async () => {
     show(<ErrorState error={refusal('cid-copy-42')} copyLabel="Скопіювати кореляцію" />);
 
-    // Показ коду й кореляції лишається за `ErrorAlert` — обидва в тому ж alert.
+    // Showing the code and correlation stays with `ErrorAlert` — both in the same alert.
     const alert = screen.getByRole('alert');
     expect(alert.textContent).toContain('HTTP-409');
     expect(alert.textContent).toContain('cid-copy-42');
@@ -181,10 +181,10 @@ describe('ErrorState — код, кореляція і Copy через ErrorAler
     });
 
     /*
-     * ⛔ Найважливіше твердження файлу — саме ЗНАЧЕННЯ, а не факт натискання.
-     * Мутаційний доказ: замініть у `ErrorState` `value={correlationId}` на
-     * `value={error.problem.errorCode}` — кнопка лишиться на місці, тест
-     * падає. Приберіть кнопку зовсім — падає інакше, на пошуку за іменем.
+     * ⛔ The most important assertion in the file is the VALUE, not the fact of the press.
+     * Mutation proof: in `ErrorState` replace `value={correlationId}` with
+     * `value={error.problem.errorCode}` — the button stays in place, the test
+     * fails. Remove the button entirely — it fails differently, on the lookup by name.
      */
     expect(written).toEqual(['cid-copy-42']);
   });
@@ -200,8 +200,8 @@ describe('ErrorState — код, кореляція і Copy через ErrorAler
   });
 
   it('помилка без кореляції (не відповідь сервера) кнопки копіювання не отримує', () => {
-    // ⚠ Мережевий збій до сервера не дійшов — кореляції не існує, і кнопка
-    // «скопіювати» обіцяла б підтримці ідентифікатор, якого немає (`D15-06`).
+    // ⚠ A network failure did not reach the server — no correlation exists, and the
+    // «copy» button would promise support an identifier that does not exist (`D15-06`).
     show(<ErrorState error={new Error('Failed to fetch')} copyLabel="Скопіювати кореляцію" />);
 
     expect(screen.queryByRole('button', { name: 'Скопіювати кореляцію' })).toBeNull();
@@ -221,9 +221,9 @@ describe('ErrorState — код, кореляція і Copy через ErrorAler
 });
 
 /**
- * ⛔ Сторож сумісності: обгортка тепер ходить через `ErrorState`/
- * `ForbiddenState`, і саме тут доводиться, що це переливання, а не зміна
- * поведінки.
+ * ⛔ Compatibility guard: the wrapper now goes through `ErrorState`/
+ * `ForbiddenState`, and here it is proven that this is a refactor, not a change of
+ * behaviour.
  */
 describe('AsyncBoundary через винесені стани — поведінка та сама', () => {
   it('помилка всередині обгортки лишається однією кнопкою «повторити»', () => {
@@ -240,9 +240,9 @@ describe('AsyncBoundary через винесені стани — поведі�
       </AsyncBoundary>,
     );
 
-    // ⛔ Рівно ОДНА кнопка. Якби обгортка почала просити копіювання, чинний
-    // `AsyncBoundary.test.tsx` упав би на `getByRole('button')` — «знайдено
-    // дві», тобто не на своїй причині.
+    // ⛔ Exactly ONE button. If the wrapper started asking for copying, the existing
+    // `AsyncBoundary.test.tsx` would fail on `getByRole('button')` — «found
+    // two», i.e. not for its own reason.
     expect(screen.getAllByRole('button')).toHaveLength(1);
 
     screen.getByRole('button').click();

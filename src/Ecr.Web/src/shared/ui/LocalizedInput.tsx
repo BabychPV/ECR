@@ -4,21 +4,21 @@ import { useLanguages } from '@/shared/i18n/useLanguages';
 import { t } from '@/shared/i18n';
 import { ErrorAlert } from './ErrorAlert';
 
-/** Назва мовами каталогу: код мови → текст. */
+/** A name in the catalog languages: language code → text. */
 export type LocalizedValue = Record<string, string>;
 
 /**
- * Поле локалізованої назви — по рядку на кожну мову реєстру.
+ * A localized name field - one row for each registry language.
  *
- * ⛔ Мови беруться з `GET /api/v1/languages`, а не з константи. Колонка
- * `…L10n` — це об'єкт саме тому, що «додати мову = запис у реєстр, а не
- * колонка в двадцяти таблицях» (`ФВ-2.2`); зашитий список у формі повернув би
- * ту саму жорсткість на крок раніше.
+ * ⛔ Languages come from `GET /api/v1/languages`, not from a constant. The
+ * `…L10n` column is an object exactly because «adding a language = a registry entry, not a
+ * column in twenty tables» (`FV-2.2`); a hard-coded list in the form would bring back
+ * the same rigidity one step earlier.
  *
- * ⚠ Порожні мови **не потрапляють у запит**: `{"en":"Water","ru":""}` — це не
- * «російської немає», а «російською називається порожньо», і `localized()`
- * поверне за такою назвою англійську лише завдяки тому, що перевіряє довжину.
- * Не надсилати порожнє чесніше, ніж покладатися на це.
+ * ⚠ Empty languages **do not go into the request**: `{"en":"Water","ru":""}` does not mean
+ * «there is no Russian», but «in Russian it is called empty», and `localized()`
+ * will return English for such a name only because it checks the length.
+ * Not sending empty is more honest than relying on that.
  */
 export function LocalizedInput({
   label,
@@ -32,63 +32,63 @@ export function LocalizedInput({
   value: LocalizedValue;
   onChange: (next: LocalizedValue) => void;
   /**
-   * Позначити назву обов'язковою (`U-13`).
+   * Mark the name as required (`U-13`).
    *
-   * ⚠ Зірочку отримує лише поле мови за замовчуванням, а не кожне: форма
-   * вимагає назву ХОЧА Б ОДНІЄЮ мовою (`hasAnyText`), і три зірочки поспіль
-   * читалися б як «заповни всі три». Поле мови за замовчуванням — те саме,
-   * що вже несе `description`, тобто головне поле групи.
+   * ⚠ Only the default language field gets the asterisk, not every one: the form
+   * requires a name in AT LEAST ONE language (`hasAnyText`), and three asterisks in a row
+   * would read as «fill in all three». The default language field is the same
+   * one that already carries `description`, i.e. the main field of the group.
    */
   required?: boolean;
 }): JSX.Element {
   const languages = useLanguages();
 
   /*
-   * ⛔ Тут стояло `(languages.data ?? []).map(…)` — і це рівно той взірець,
-   * проти якого існує `AsyncBoundary`: «невдалий запит перетворюється на
-   * „даних немає“». Наслідок тут гірший, ніж порожній перелік. При відмові
-   * `GET /api/v1/languages` компонент малював НУЛЬ полів — а форма поруч
-   * лишалася з заблокованою кнопкою і підказкою «ще потрібно: Назва»
-   * (`CreateProjectModal.tsx`). Тобто застосунок вимагав заповнити поле,
-   * якого на екрані не існує, і людина робила висновок «форма зламана», а не
-   * «сервер не відповів».
+   * ⛔ There used to be `(languages.data ?? []).map(…)` here - and this is exactly the pattern
+   * `AsyncBoundary` exists against: «a failed request turns into
+   * „no data“». The consequence here is worse than an empty list. When
+   * `GET /api/v1/languages` failed, the component drew ZERO fields - while the form next to it
+   * stayed with a blocked button and the hint «still needed: Name»
+   * (`CreateProjectModal.tsx`). So the app required filling in a field
+   * that does not exist on screen, and the person concluded «the form is broken», not
+   * «the server did not respond».
    *
-   * ⚠ Показ помилки — `ErrorAlert`, а не `AsyncBoundary`. Різниця не
-   * стилістична: `AsyncBoundary` малює порожній і помилковий стан через
-   * `<Title order={4}>`, а цей компонент живе ВСЕРЕДИНІ діалогу, у якого вже
-   * є власний заголовок — і вкладений `h4` після нього дав би `heading-order`
-   * в `axe`. Сусідній `CreateDocumentModal` із тієї самої причини показує
-   * відмову структури теж через `ErrorAlert`.
+   * ⚠ The error is shown by `ErrorAlert`, not `AsyncBoundary`. The difference is not
+   * stylistic: `AsyncBoundary` draws the empty and error state through
+   * `<Title order={4}>`, while this component lives INSIDE a dialog that already
+   * has its own heading - and a nested `h4` after it would give `heading-order`
+   * in `axe`. The neighbouring `CreateDocumentModal` shows the structure
+   * refusal through `ErrorAlert` too, for the same reason.
    */
   if (languages.error !== null) {
     return <ErrorAlert error={languages.error} onRetry={() => void languages.refetch()} />;
   }
 
   /*
-   * ⚠ Скелет, а не порожнеча: доки реєстр мов їде, форма має показувати, що
-   * саме тут з'явиться. Один рядок — бо мов зазвичай три, і смуга на три
-   * поля брехала б про висоту так само, як нуль полів.
+   * ⚠ A skeleton, not emptiness: while the language registry is loading, the form must show what
+   * will appear here. One row - because there are usually three languages, and a strip for three
+   * fields would lie about the height just as zero fields do.
    */
   if (languages.isPending) {
     return <Skeleton height={60} radius="sm" data-localized-input="pending" />;
   }
 
   /*
-   * ⛔ Реєстр мов ПОРОЖНІЙ — це не те саме, що відмова, і мовчати про нього
-   * теж не можна: форма без жодного поля назви незаповнювана, і причина
-   * (порожній реєстр `ФВ-2.2`) лежить в адмініструванні, а не в цій формі.
+   * ⛔ An EMPTY language registry is not the same as a refusal, and staying silent about it
+   * is not allowed either: a form without a single name field cannot be filled in, and the cause
+   * (an empty registry `FV-2.2`) lies in administration, not in this form.
    *
-   * ⚠ `?? []` тут ЛИШИВСЯ — і це не недогляд. Вада була не у фолбеку, а в
-   * ПОРЯДКУ: доки він стояв першим, він ковтав і відмову, і очікування. Після
-   * двох перевірок вище порожнеча означає рівно порожнечу — той самий порядок,
-   * що й в `AsyncBoundary` («помилка йде ПЕРШОЮ: невдалий запит теж лишає
-   * `data` порожнім»).
+   * ⚠ `?? []` STAYED here - and this is not an oversight. The defect was not in the fallback but in the
+   * ORDER: while it stood first, it swallowed both the refusal and the waiting. After
+   * the two checks above, emptiness means exactly emptiness - the same order
+   * as in `AsyncBoundary` («the error comes FIRST: a failed request also leaves
+   * `data` empty»).
    *
-   * ⛔ Перша редакція цієї правки читала `languages.data.length` напряму — і
-   * впала на двох сусідніх наборах: їхні заглушки віддають `null` на
-   * незнайому адресу, тобто `data` не `undefined`, а `null`, і `.length` кидав
-   * `TypeError`, валячи весь діалог. Саме те, від чого правка мала берегти,
-   * вона й робила — лише гучніше.
+   * ⛔ The first edition of this change read `languages.data.length` directly - and
+   * failed on two neighbouring suites: their stubs return `null` for an
+   * unknown address, i.e. `data` is not `undefined` but `null`, and `.length` threw
+   * `TypeError`, taking down the whole dialog. Exactly what the change was meant to guard against,
+   * it did itself - only louder.
    */
   const list = languages.data ?? [];
 
@@ -127,7 +127,7 @@ export function LocalizedInput({
   );
 }
 
-/** Чи заповнена назва хоча б однією мовою. */
+/** Whether the name is filled in in at least one language. */
 export function hasAnyText(value: LocalizedValue): boolean {
   return Object.values(value).some((text) => text.trim().length > 0);
 }

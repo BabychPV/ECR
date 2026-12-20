@@ -10,41 +10,41 @@ import {
 } from '@/shared/ui/unsavedSources';
 
 /**
- * Вихід із документа з незбереженими правками (`D14-12`, крок 3; `D15` `UI-00`).
+ * Leaving a document with unsaved edits (`D14-12`, step 3; `D15` `UI-00`).
  *
- * Директива задає поведінку дослівно: «вихід із документа — `useBlocker`
- * (react-router 7): спершу `flush()`, діалог "є незбережені зміни" ЛИШЕ якщо
- * збереження не вдалося».
+ * The directive defines the behavior verbatim: "leaving a document — `useBlocker`
+ * (react-router 7): first `flush()`, the dialog "there are unsaved changes" ONLY if
+ * saving failed".
  *
- * ⛔ Саме «лише якщо не вдалося», а не «завжди питати». Питання на КОЖНОМУ
- * переході — це не захист: користувач, який бачить його двадцять разів на день
- * і двадцять разів відповідає «так», на двадцять перший підтвердить втрату
- * даних не читаючи. Автозбереження існує рівно для того, щоб потреби питати не
- * було; діалог лишається для єдиного випадку, коли автозбереження не впоралося
- * і мовчазний перехід справді коштував би даних.
+ * ⛔ Exactly "only if it failed", not "always ask". A question on EVERY
+ * navigation is not protection: a user who sees it twenty times a day
+ * and answers "yes" twenty times will confirm data loss on the twenty-first
+ * without reading. Autosave exists precisely so that there is no need to ask;
+ * the dialog is kept for the single case where autosave did not cope
+ * and a silent transition would really cost data.
  *
- * ⛔ Блокує лише зміну ШЛЯХУ (`pathname`), не адреси цілком. Аркуш документа
- * живе в пошуковому рядку (`DocumentPage.tsx`: `useUrlState('sheet')`), тобто
- * перемикання аркуша — це навігація з погляду роутера. Блокувати її означало б
- * питати про збереження при кожному перемиканні аркуша — рівно та поведінка,
- * яку директива відхиляє окремим абзацом («карає користувача за швидкість»), і
- * рівно той дефект (`W-02`), заради якого правки взагалі переїхали в сховище
- * рівня документа.
+ * ⛔ Blocks only a change of PATH (`pathname`), not of the whole address. The document sheet
+ * lives in the query string (`DocumentPage.tsx`: `useUrlState('sheet')`), so
+ * switching a sheet is navigation from the router's point of view. Blocking it would mean
+ * asking about saving on every sheet switch — exactly the behavior
+ * the directive rejects in a separate paragraph ("punishes the user for speed"), and
+ * exactly the defect (`W-02`) for which edits were moved into a
+ * document-level store in the first place.
  *
- * ⚠ Компонент нічого не знає ні про сітку, ні про документ: рішення «є що
- * зберігати» ухвалюють зареєстровані джерела (`unsavedSources.ts`;
- * сітка реєструє себе в `features/grid/autosave.ts`), а «зберегти і
- * дочекатися» — їхній `flush()`. Тому один екземпляр на весь застосунок (в
- * `AppLayout`) покриває будь-який маршрут, де щось редагується, і не змушує
- * кожну сторінку вигадувати власний вихід.
+ * ⚠ The component knows nothing about the grid or the document: the decision "there is something
+ * to save" is made by registered sources (`unsavedSources.ts`;
+ * the grid registers itself in `features/grid/autosave.ts`), and "save and
+ * wait" is their `flush()`. So one instance for the whole application (in
+ * `AppLayout`) covers any route where something is edited, and does not force
+ * each page to invent its own exit.
  */
 
 interface UnsavedGuardProps {
   /**
-   * Скільки чекати на результат збереження, перш ніж вважати його невдалим.
+   * How long to wait for the save result before considering it failed.
    *
-   * ⚠ Проп існує заради тестів: три секунди реального очікування в наборі —
-   * це три секунди на кожну перевірку відмови. Продукт передає дефолт.
+   * ⚠ The prop exists for tests: three seconds of real waiting in the suite
+   * is three seconds per failure check. The product passes the default.
    */
   readonly settleTimeoutMs?: number;
 }
@@ -53,11 +53,11 @@ export function UnsavedGuard({
   settleTimeoutMs = UnsavedSettleMs,
 }: UnsavedGuardProps = {}): JSX.Element | null {
   /*
-   * ⚠ `useCallback` із порожніми залежностями, а не вбудована стрілка:
-   * `useBlocker` перереєстровує блокувальник у роутері на КОЖНУ зміну
-   * ідентичності функції (див. його `useEffect` за `blockerFunction`). Свіжість
-   * даних від цього не страждає — `hasUnsavedChanges()` читає модульне сховище в
-   * момент виклику, а не в момент оголошення.
+   * ⚠ `useCallback` with empty dependencies, not an inline arrow:
+   * `useBlocker` re-registers the blocker in the router on EVERY change of
+   * function identity (see its `useEffect` on `blockerFunction`). Data freshness
+   * does not suffer from this — `hasUnsavedChanges()` reads the module store at
+   * call time, not at declaration time.
    */
   const shouldBlock = useCallback<BlockerFunction>(
     ({ currentLocation, nextLocation }) =>
@@ -68,14 +68,14 @@ export function UnsavedGuard({
   const blocker = useBlocker(shouldBlock);
   const { state } = blocker;
 
-  /** Збереження при виході ПРОВАЛИЛОСЬ — єдина підстава показати діалог. */
+  /** Saving on exit FAILED — the only reason to show the dialog. */
   const [saveFailed, setSaveFailed] = useState(false);
 
   /*
-   * ⚠ Блокувальник читається через `ref`, бо рішення ухвалюється ПІСЛЯ `await`:
-   * до цього моменту об'єкт `blocker` із замикання вже застарів би (роутер
-   * віддає новий на кожну зміну свого стану), а `proceed()` застарілого — це
-   * перехід, який нікуди не веде.
+   * ⚠ The blocker is read through a `ref` because the decision is made AFTER `await`:
+   * by then the `blocker` object from the closure would already be stale (the router
+   * hands out a new one on each change of its state), and `proceed()` of a stale one is
+   * a navigation that leads nowhere.
    */
   const blockerRef = useRef(blocker);
   useEffect(() => {
@@ -83,13 +83,13 @@ export function UnsavedGuard({
   });
 
   /*
-   * ⚠ Стан очікування. Доки збереження йде, роутер тримає навігацію
-   * заблокованою — і якщо користувач тисне ще раз (інший пункт меню, `Назад`),
-   * роутер просто переставляє блокування на НОВУ ціль, не знімаючи попереднього.
-   * Другого `flush()` при цьому не запускається: одного досить, він і так
-   * зберігає ВСЕ сховище, а два паралельні дали б два `PATCH` тих самих комірок.
-   * Коли збереження відстоїться, `proceed()` поведе туди, куди користувач
-   * натиснув ОСТАННІМ, — саме цього він і чекає.
+   * ⚠ Waiting state. While saving is in progress, the router keeps navigation
+   * blocked — and if the user presses again (another menu item, `Back`),
+   * the router just moves the block to the NEW target without releasing the previous one.
+   * A second `flush()` is not started: one is enough, it already
+   * saves the WHOLE store, and two parallel ones would produce two `PATCH`es of the same cells.
+   * When saving settles, `proceed()` goes where the user
+   * clicked LAST — which is exactly what they expect.
    */
   const flushing = useRef(false);
 
@@ -106,10 +106,10 @@ export function UnsavedGuard({
     void flushUnsaved(settleTimeoutMs).then((saved) => {
       flushing.current = false;
 
-      // Користувач міг зняти блокування сам (`reset()`), доки запит летів.
+      // The user could have released the block themselves (`reset()`) while the request was in flight.
       if (blockerRef.current.state !== 'blocked') return;
 
-      // ⛔ Ось воно, головне: збереглося — виходимо МОВЧКИ, без жодного питання.
+      // ⛔ Here is the main point: saved — we leave SILENTLY, without any question.
       if (saved) blockerRef.current.proceed?.();
       else setSaveFailed(true);
     });
@@ -130,20 +130,20 @@ export function UnsavedGuard({
   return (
     <Modal opened onClose={stay} title={t('unsaved.title')}>
       {/*
-       * ⛔ `unsavedCount()`, а не хук `usePendingCount()`. Хук підписав би на
-       * сховище САМ КАРКАС застосунку — а сховище змінюється на кожне
-       * натискання клавіші в сітці, тобто весь `AppLayout` перемальовувався б
-       * при введенні числа в комірку. Тут потрібен знімок, і саме знімок:
-       * доки діалог на екрані, ніхто нічого не редагує.
+       * ⛔ `unsavedCount()`, not the `usePendingCount()` hook. The hook would subscribe the application
+       * SHELL ITSELF to the store — and the store changes on every
+       * keystroke in the grid, so the entire `AppLayout` would re-render
+       * when typing a number into a cell. A snapshot is needed here, and exactly a snapshot:
+       * while the dialog is on screen, nobody is editing anything.
        */}
       <Text size="sm">{t('unsaved.body', { count: unsavedCount() })}</Text>
 
       <Group justify="flex-end" mt="md">
         {/*
-         * ⚠ Фокус за замовчуванням — на БЕЗПЕЧНІЙ дії (`data-autofocus`).
-         * Діалог з'являється несподівано, посеред переходу; `Enter`, натиснутий
-         * за звичкою, має залишити користувача з його даними, а не викинути
-         * його з ними.
+         * ⚠ Default focus is on the SAFE action (`data-autofocus`).
+         * The dialog appears unexpectedly, in the middle of a navigation; `Enter` pressed
+         * out of habit should leave the user with their data, not throw
+         * them out with it.
          */}
         <Button variant="default" data-autofocus onClick={stay} data-testid="unsaved-stay">
           {t('unsaved.stay')}

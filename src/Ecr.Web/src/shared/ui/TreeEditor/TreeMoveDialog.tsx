@@ -3,10 +3,10 @@ import { Button, Group, Modal, Radio, Stack, Text, TextInput } from '@mantine/co
 import { t } from '@/shared/i18n';
 import { moveTargets, type TreeIndex, type TreeLevel, type TreeNode, type TreeNodeId } from './treeModel';
 
-/** Скільки місць показувати одразу: перелік не віртуалізований, довшого за це людина не прочитає - звужує пошуком. */
+/** How many places to show at once: the list is not virtualized, a person will not read longer than this - narrow it by search. */
 export const MoveTargetLimit = 50;
 
-/** Значення «стати коренем» у групі радіокнопок (id вузла рядком не буває порожнім). */
+/** Value for "become a root" in the radio group (a node id as a string is never empty). */
 const RootValue = '';
 
 export interface TreeMoveDialogProps {
@@ -19,10 +19,10 @@ export interface TreeMoveDialogProps {
 }
 
 /**
- * «Перенести до…»: безмишевий еквівалент перетягування. Перелік - лише місця, дозволені порядком рівнів
- * (`moveTargets`); сервер однаково перевіряє (422), але недозволене тут не пропонується.
+ * "Move to...": mouseless equivalent of drag and drop. The list contains only places allowed by the level order
+ * (`moveTargets`); the server checks anyway (422), but what is not allowed is not offered here.
  *
- * ⚠ Монтується лише відкритим: вибір і пошук не переходять на наступне відкриття.
+ * ⚠ Mounted only when open: selection and search do not carry over to the next opening.
  */
 export function TreeMoveDialog({ node, index, levels, busy, onMove, onClose }: TreeMoveDialogProps): JSX.Element {
   const [query, setQuery] = useState('');

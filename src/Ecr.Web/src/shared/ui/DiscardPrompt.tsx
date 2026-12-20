@@ -3,10 +3,10 @@ import { Button, Group, Text } from '@mantine/core';
 import { hasText, t } from '@/shared/i18n';
 
 /**
- * Рядок «Відкинути зміни?» усередині діалогу (`dialogGuard.tsx`).
+ * The «Discard changes?» row inside a dialog (`dialogGuard.tsx`).
  *
- * ⚠ Окремий модуль, що вантажиться при ВІДКРИТТІ діалогу, а не з маршрутом: питання потрібне рідко, а бюджет маршруту
- * (`D-132`, 250 КБ gzip) у `DocumentPage`/`TemplateVersionPage` вичерпано до сотень байтів.
+ * ⚠ A separate module loaded when the dialog OPENS, not with the route: the question is rarely needed, and the route budget
+ * (`D-132`, 250 KB gzip) in `DocumentPage`/`TemplateVersionPage` is used up to within hundreds of bytes.
  */
 export function DiscardPrompt({ onKeep, onDiscard }: { readonly onKeep: () => void; readonly onDiscard: () => void }): JSX.Element {
   const keep = useRef<HTMLButtonElement>(null);
