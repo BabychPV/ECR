@@ -3,14 +3,14 @@ using System.Collections.Concurrent;
 namespace Ecr.Infrastructure.Persistence;
 
 /// <summary>
-/// ✎ fx-calc-subject-superseded-scan (MED-2 огляду #1167): пам'ять проходу «періоди на заміщеній версії» — суб'єкт, відкриті
-/// періоди якого вже звірено (жоден не на заміщеній версії), не читає результати кожні 10 хв, поки не зміниться відбиток.
+/// ✎ fx-calc-subject-superseded-scan (MED-2 of review #1167): memory of the "periods on a superseded version" sweep - a subject whose open
+/// periods have already been reconciled (none on a superseded version) does not read results every 10 min until the fingerprint changes.
 /// </summary>
 /// <remarks>
-/// Заміщена версія лишається в базі назавжди, тож без пам'яті прохід читав би всі актуальні результати суб'єкта вічно.
-/// Відбиток: набір заміщених версій, позначка опублікованих, найбільший Id прогону суб'єкта (будь-який новий прогін, зокрема
-/// запущений до публікації й завершений після неї, його міняє) і набір відкритих періодів. Лише «чисто» запам'ятовується —
-/// знайдене застаріле завжди читається знову. Пам'ять процесу: після перезапуску — одне читання на суб'єкта.
+/// A superseded version stays in the database forever, so without memory the sweep would read all current results of the subject forever.
+/// Fingerprint: the set of superseded versions, the marker of published ones, the largest run Id of the subject (any new run, including one
+/// started before publication and finished after it, changes it) and the set of open periods. Only "clean" is memoized -
+/// a stale finding is always read again. Process memory: after a restart - one read per subject.
 /// </remarks>
 public sealed class CalcSubjectSupersededScanMemo
 {
@@ -18,7 +18,7 @@ public sealed class CalcSubjectSupersededScanMemo
 
     private long _reads;
 
-    /// <summary>Скільки разів результати суб'єкта справді читались (тести: звірений суб'єкт — 0 нових).</summary>
+    /// <summary>How many times the results of the subject were really read (tests: a reconciled subject - 0 new).</summary>
     public long Reads => Interlocked.Read(ref _reads);
 
     internal bool IsClean(int subjectId, string fingerprint)

@@ -10,44 +10,44 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Ecr.Infrastructure.Persistence;
 
-/// <summary>B85 (хвіст B13): масовий запис результатів прогону через <see cref="SqlBulkCopy"/>.</summary>
+/// <summary>B85 (tail of B13): bulk write of run results through <see cref="SqlBulkCopy"/>.</summary>
 /// <remarks>
-/// ⛔ Семантика та сама, що в EF-шляху <see cref="WriteResultsAsync"/>: ті самі рядки (той самий конструктор
-/// сутності, ті самі Id з <c>calc.CalculationResultSeq</c> у тому самому порядку), та сама транзакція (EF-транзакція
-/// контексту — <c>SqlBulkCopy</c> іде в ній, а не поруч), ті самі обмеження (<c>CheckConstraints</c>: FK на прогін,
-/// версію й одиницю перевіряються, ключі лишаються довіреними). Тригерів і аудиту на <c>calc.CalculationResult</c>
-/// немає; витіснення попереднього прогону (<see cref="SwitchCurrentRunAsync"/>) від способу вставки не залежить.
+/// ⛔ The semantics are the same as in the EF path <see cref="WriteResultsAsync"/>: the same rows (the same entity
+/// constructor, the same Ids from <c>calc.CalculationResultSeq</c> in the same order), the same transaction (the EF transaction
+/// of the context - <c>SqlBulkCopy</c> runs inside it, not alongside), the same constraints (<c>CheckConstraints</c>: FKs to the run,
+/// version and unit are checked, keys stay trusted). There are no triggers or audit on <c>calc.CalculationResult</c>;
+/// the displacement of the previous run (<see cref="SwitchCurrentRunAsync"/>) does not depend on the insert method.
 /// <para>
-/// ⚠ Без <c>TableLock</c> (на відміну від <see cref="BulkCellLoader"/>): гілки оркестратора пишуть результати того
-/// самого періоду паралельно, а табличне X-блокування на кластерному індексі серіалізувало б їх.
+/// ⚠ Without <c>TableLock</c> (unlike <see cref="BulkCellLoader"/>): orchestrator branches write the results of the same
+/// period in parallel, and a table X lock on the clustered index would serialize them.
 /// </para>
 /// <para>
-/// ⚠ Лише в транзакції: поза нею рядки лягли б окремо від трейсу, що пишеться наступним <c>SaveChanges</c>.
-/// Без транзакції (чи не SQL Server) — EF-шлях, як до B85. <c>CalculationOutputWriter</c> відкриває транзакцію для
-/// чанка понад <see cref="ICalculationResultStore.BulkWriteThreshold"/> сам.
+/// ⚠ Only in a transaction: outside one the rows would land separately from the trace written by the next <c>SaveChanges</c>.
+/// Without a transaction (or not SQL Server) - the EF path, as before B85. <c>CalculationOutputWriter</c> opens a transaction itself for a
+/// chunk above <see cref="ICalculationResultStore.BulkWriteThreshold"/>.
 /// </para>
 /// </remarks>
 public sealed partial class CalculationResultStore
 {
     /// <summary>
-    /// ✎ L1b / D1: рядків на один оператор <c>insert bulk</c> (<see cref="SqlBulkCopy.BatchSize"/>) — у тій самій транзакції.
+    /// ✎ L1b / D1: rows per <c>insert bulk</c> statement (<see cref="SqlBulkCopy.BatchSize"/>) - in the same transaction.
     /// </summary>
     /// <remarks>
-    /// ⛔ Індекси <c>calc.CalculationResult</c> беруть лише рядкові замки (<c>ALLOW_PAGE_LOCKS = OFF</c>,
-    /// <c>07-partition-tables.sql</c>, міграція <c>L1bCalcRowLocksOnly</c>): сторінкові X-замки на межах діапазонів гілок
-    /// давали взаємні блокування одночасних записів того самого періоду (стенд Land, 1205). Рядковий замок — один на ключ
-    /// кожного індексу, і оператор від 5000 замків на об'єкт пробує ескалацію до X на всю таблицю, що серіалізувало б гілки.
-    /// Пакет нижче порога тримає кожен оператор поза нею; транзакція й атомарність методології — ті самі.
+    /// ⛔ Indexes of <c>calc.CalculationResult</c> take only row locks (<c>ALLOW_PAGE_LOCKS = OFF</c>,
+    /// <c>07-partition-tables.sql</c>, migration <c>L1bCalcRowLocksOnly</c>): page X locks at branch range boundaries
+    /// caused deadlocks between simultaneous writes of the same period (Land stand, 1205). A row lock is one per key of
+    /// each index, and a statement from 5000 locks per object tries escalation to X on the whole table, which would serialize the branches.
+    /// A batch below the threshold keeps every statement out of it; the transaction and the atomicity of the methodology are the same.
     /// </remarks>
     internal const int BulkCopyBatchRows = 2_000;
 
-    /// <summary>Id результатів останнього масового запису (рядків немає в трекері) — для прив'язки кроків трейсу.</summary>
+    /// <summary>Ids of the results of the last bulk write (the rows are not in the tracker) - for binding the trace steps.</summary>
     private BulkPendingResults? bulkPending;
 
     private sealed record BulkPendingResults(
         long RunId, Dictionary<(long, long?, string?, int, string, long?), long> Ids);
 
-    /// <summary>Колонки <c>calc.CalculationResult</c>; мапінг лише за іменами (див. <see cref="BulkCellLoader"/>).</summary>
+    /// <summary>Columns of <c>calc.CalculationResult</c>; mapping by names only (see <see cref="BulkCellLoader"/>).</summary>
     private static readonly (string Name, Type Type)[] BulkColumns =
     [
         ("PeriodKey", typeof(int)),
@@ -60,12 +60,12 @@ public sealed partial class CalculationResultStore
         ("Value", typeof(decimal)),
         ("UnitId", typeof(int)),
 
-        // ⛔ Фізично int (EF: HasConversion<int?>), як ValueRegistryEntryId у BulkCellLoader.
+        // ⛔ Physically int (EF: HasConversion<int?>), like ValueRegistryEntryId in BulkCellLoader.
         ("SubstanceEntryId", typeof(int)),
         ("Kind", typeof(byte)),
         ("TableInstanceId", typeof(long)),
 
-        // ✎ integ-calc-subject: власник результату без документа (CK_CRes_Owner).
+        // ✎ integ-calc-subject: result owner without a document (CK_CRes_Owner).
         ("CalcSubjectId", typeof(int)),
     ];
 
@@ -134,11 +134,11 @@ public sealed partial class CalculationResultStore
     private static partial void LogBulkWritten(ILogger logger, long runId, int rows, double elapsedMs);
 
     /// <summary>
-    /// ✎ D-565 (PERF-03): колонки <c>calc.CalculationStep</c> масового запису; мапінг лише за іменами.
+    /// ✎ D-565 (PERF-03): columns of <c>calc.CalculationStep</c> for the bulk write; mapping by names only.
     /// </summary>
     /// <remarks>
-    /// ⚠ <c>TraceJson</c> (нестиснений текст кроків до D-565) не пишеться — лишається <c>NULL</c>; деталізація йде
-    /// стисненою в <c>TraceJsonGz</c> (<see cref="TraceJsonCompression"/>), і читач бере її прозоро
+    /// ⚠ <c>TraceJson</c> (uncompressed step text before D-565) is not written - it stays <c>NULL</c>; the detail goes
+    /// compressed in <c>TraceJsonGz</c> (<see cref="TraceJsonCompression"/>), and the reader takes it transparently
     /// (<see cref="CalculationStep.TraceJson"/>).
     /// </remarks>
     private static readonly (string Name, Type Type)[] StepBulkColumns =
@@ -156,26 +156,26 @@ public sealed partial class CalculationResultStore
         ("DocumentId", typeof(long)),
         ("SourceRowKey", typeof(string)),
 
-        // ⛔ Фізично int (EF: HasConversion<int?>), як у результату.
+        // ⛔ Physically int (EF: HasConversion<int?>), as in the result.
         ("SubstanceEntryId", typeof(int)),
         ("TableInstanceId", typeof(long)),
     ];
 
-    /// <summary>Кроки — масово: SQL Server, транзакція записувача й понад <c>stepBulkThreshold</c> кроків (типово — будь-скільки).</summary>
+    /// <summary>Steps in bulk: SQL Server, the writer's transaction and more than <c>stepBulkThreshold</c> steps (default - any number).</summary>
     private bool UseStepBulk(int count)
         => count > (stepBulkThreshold ?? 0)
            && db.Database.IsSqlServer()
            && db.Database.CurrentTransaction is not null;
 
     /// <summary>
-    /// ✎ D-565 (PERF-03): кроки трейсу одним <see cref="SqlBulkCopy"/> у транзакції записувача — замість EF-пакетів
-    /// MERGE (~715 походів до сервера на прогін на стенді Land, query 2511 аудиту).
+    /// ✎ D-565 (PERF-03): trace steps with one <see cref="SqlBulkCopy"/> in the writer's transaction - instead of EF batches of
+    /// MERGE (~715 server round trips per run on the Land stand, audit query 2511).
     /// </summary>
     /// <remarks>
-    /// ⛔ Ті самі рядки, що EF-шлях (<see cref="WriteStepsAsync"/>): ті самі Id з діапазону, адреса кроку, прив'язка до
-    /// результату (<see cref="ResultIdOf"/>), обрізаний вираз (<see cref="CalculationStep.TrimExpression"/>), перевірка
-    /// адреси (рядок/речовина без документа — відмова, як у <see cref="CalculationStep.SetAddress"/>), FK на прогін
-    /// (<c>CheckConstraints</c>). Без <c>TableLock</c> — з тієї самої причини, що й у результатів (паралельні гілки).
+    /// ⛔ The same rows as the EF path (<see cref="WriteStepsAsync"/>): the same Ids from the range, step address, binding to the
+    /// result (<see cref="ResultIdOf"/>), trimmed expression (<see cref="CalculationStep.TrimExpression"/>), address
+    /// check (a row/substance without a document is a refusal, as in <see cref="CalculationStep.SetAddress"/>), FK to the run
+    /// (<c>CheckConstraints</c>). Without <c>TableLock</c> - for the same reason as with the results (parallel branches).
     /// </remarks>
     private async Task BulkInsertStepsAsync(
         long calculationRunId,
@@ -195,7 +195,7 @@ public sealed partial class CalculationResultStore
         var nextId = firstId;
         foreach (var (output, step) in steps)
         {
-            // Ті самі перевірки, що конструктор кроку; адреса — документ виходу (є завжди), рядок і речовина.
+            // The same checks as the step constructor; the address is the output document (always present), row and substance.
             ArgumentException.ThrowIfNullOrWhiteSpace(step.StepCode);
             table.Rows.Add(
                 periodKey,
@@ -235,7 +235,7 @@ public sealed partial class CalculationResultStore
     }
 
     /// <remarks>
-    /// ⚠ Без слова «SqlBulkCopy» у тексті: лічильник масових записів РЕЗУЛЬТАТІВ у тестах B85 шукає саме його.
+    /// ⚠ Without the word "SqlBulkCopy" in the text: the counter of bulk RESULT writes in the B85 tests searches for exactly it.
     /// </remarks>
     [LoggerMessage(
         Level = LogLevel.Debug,

@@ -4,39 +4,39 @@ using Microsoft.EntityFrameworkCore;
 namespace Ecr.Infrastructure.Persistence;
 
 /// <summary>
-/// ✎ W15z M7 (огляд b11 №3): закомічена межа журналу комірок — найбільший <c>aud.CellChange.Id</c>, нижче якого (включно)
-/// НЕМАЄ жодної незакоміченої вставки. Прогін, що зняв межу до читання входів, бачить кожну правку з <c>Id</c> ≤ межі.
+/// ✎ W15z M7 (review b11 no. 3): the committed boundary of the cell journal - the largest <c>aud.CellChange.Id</c> at and below which
+/// there is NO uncommitted insert. A run that took the boundary before reading inputs sees every edit with <c>Id</c> ≤ the boundary.
 /// </summary>
 /// <remarks>
 /// <para>
-/// ⛔ Чому не <c>IDENT_CURRENT</c> і не <c>MAX(Id)</c> самі по собі: ідентичність видається на вставці, а коміт — пізніше;
-/// правка з меншим <c>Id</c> може бути ще в польоті, коли більший уже закомічено (чи коли <c>IDENT_CURRENT</c> уже його
-/// видав). Межа «за часом» (<c>ChangedAt</c> — мітка ПОЧАТКУ транзакції правки, годинник Api) має ту саму ваду й ще
-/// розбіжність годинників хостів.
+/// ⛔ Why not <c>IDENT_CURRENT</c> or <c>MAX(Id)</c> alone: the identity is issued at insert, and the commit comes later;
+/// an edit with a smaller <c>Id</c> may still be in flight when a larger one is already committed (or when <c>IDENT_CURRENT</c> has already
+/// issued it). A "by time" boundary (<c>ChangedAt</c> - the mark of the START of the edit transaction, the Api clock) has the same flaw and also
+/// the clock skew of hosts.
 /// </para>
 /// <para>
-/// Як: коротка окрема транзакція бере табличне S-блокування <c>aud.CellChange</c> (<c>TABLOCK, HOLDLOCK</c>; ескалація
-/// таблиці — <c>TABLE</c>). Кожен записувач тримає IX на таблиці від вставки до коміту (журнал пишеться в транзакції
-/// комірок, WR-08), тож отримане S означає: незакомічених вставок немає, і поки воно тримається, нових немає. Під ним
-/// <c>IDENT_CURRENT</c> — межа: усе ≤ неї закомічено або відкочено (дірка). Порожня таблиця — 0.
+/// How: a short separate transaction takes a table S lock on <c>aud.CellChange</c> (<c>TABLOCK, HOLDLOCK</c>; the table
+/// escalation is <c>TABLE</c>). Every writer holds IX on the table from the insert to the commit (the journal is written in the cell
+/// transaction, WR-08), so a granted S means: there are no uncommitted inserts, and while it is held there will be no new ones. Under it
+/// <c>IDENT_CURRENT</c> is the boundary: everything ≤ it is committed or rolled back (a gap). An empty table - 0.
 /// </para>
 /// <para>
-/// ⚠ Ціна — записувачі журналу чекають мілісекунди знімка; довгий записувач (імпорт) — не довше <c>LOCK_TIMEOUT</c>
-/// знімка: таймаут дає <c>null</c> («невідомо» — позначку не знімати), а не помилку прогону. У відкритій транзакції
-/// контексту знімок не робиться (<c>null</c>): власні блокування транзакції зробили б S несумісним із нею самою не
-/// завжди, а відкат знімка відкотив би її.
+/// ⚠ The price - journal writers wait for milliseconds of the snapshot; a long writer (an import) - no longer than the snapshot's
+/// <c>LOCK_TIMEOUT</c>: a timeout gives <c>null</c> ("unknown" - do not clear the marker), not a run error. In an open transaction
+/// of the context the snapshot is not taken (<c>null</c>): the transaction's own locks would make S incompatible with itself not
+/// always, and rolling back the snapshot would roll it back.
 /// </para>
 /// </remarks>
 internal static class CellChangeWatermarks
 {
-    /// <summary>Скільки знімок чекає на табличне блокування, мс.</summary>
+    /// <summary>How long the snapshot waits for the table lock, ms.</summary>
     internal const int DefaultLockTimeoutMs = 2_000;
 
-    /// <summary>Закомічена межа журналу комірок; <c>null</c> — не вдалося (таймаут, відкрита транзакція).</summary>
-    /// <param name="db">Контекст.</param>
-    /// <param name="ct">Токен скасування.</param>
-    /// <param name="lockTimeoutMs">Очікування табличного блокування, мс.</param>
-    /// <returns>Межа або <c>null</c>.</returns>
+    /// <summary>The committed boundary of the cell journal; <c>null</c> - not obtained (timeout, an open transaction).</summary>
+    /// <param name="db">Context.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <param name="lockTimeoutMs">Wait for the table lock, ms.</param>
+    /// <returns>The boundary or <c>null</c>.</returns>
     internal static async Task<long?> CommittedAsync(EcrDbContext db, CancellationToken ct, int lockTimeoutMs = DefaultLockTimeoutMs)
     {
         ArgumentNullException.ThrowIfNull(db);
@@ -45,7 +45,7 @@ internal static class CellChangeWatermarks
             return null;
         }
 
-        // LOCK_TIMEOUT не приймає змінну — ціле число вписується в текст (не ввід користувача).
+        // LOCK_TIMEOUT does not accept a variable - an integer is written into the text (not user input).
         var sql = "SET LOCK_TIMEOUT " + Math.Max(0, lockTimeoutMs).ToString(System.Globalization.CultureInfo.InvariantCulture) + ";\n" + Body;
         var found = await db.Database
             .SqlQueryRaw<long?>(sql)

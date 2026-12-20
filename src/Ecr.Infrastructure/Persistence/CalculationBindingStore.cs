@@ -7,43 +7,43 @@ using Microsoft.EntityFrameworkCore;
 namespace Ecr.Infrastructure.Persistence;
 
 /// <summary>
-/// Реалізація <see cref="ICalculationBindingStore"/> над <see cref="EcrDbContext"/>.
+/// Implementation of <see cref="ICalculationBindingStore"/> over <see cref="EcrDbContext"/>.
 /// </summary>
 public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindingStore
 {
-    /// <summary>Стеля вибірки: прив'язок на методологію — десятки, не тисячі.</summary>
+    /// <summary>Selection ceiling: bindings per methodology are tens, not thousands.</summary>
     /// <remarks>
-    /// Та сама межа й з тієї ж причини, що в решті сховищ: помилка в даних без
-    /// неї виглядала б як повільність, а не як помилка.
+    /// The same limit and for the same reason as in the other stores: a data error without
+    /// it would look like slowness rather than like an error.
     /// </remarks>
     private const int MaxBindings = 5_000;
 
     /// <summary>
-    /// ✎ calc-speedup-2 AC-2: стеля РІЗНИХ пар «вихід × масштаб» на методологію. Більше — відмова, а не мовчазне
-    /// обрізання. Задається лише тестом.
+    /// ✎ calc-speedup-2 AC-2: ceiling of DISTINCT "output × scale" pairs per methodology. More is a refusal, not a silent
+    /// truncation. Set by a test only.
     /// </summary>
     internal int OutputScalePairsCap { get; init; } = MaxBindings;
 
     /// <summary>
-    /// ✎ D-571: стеля імен аргументів (колонки + псевдоніми місяців) живих таблиць прив'язок: шаблон Land — 83 таблиці, річні до
-    /// ~600 колонок, тобто до ~50 тис. імен; запас удвічі.
+    /// ✎ D-571: ceiling of argument names (columns + month aliases) of the live binding tables: the Land template has 83 tables, yearly ones up to
+    /// ~600 columns, i.e. up to ~50 thousand names; a margin of two times.
     /// </summary>
     private const int MaxColumnNames = 100_000;
 
     /// <summary>
-    /// ✎ DESIGN-calc-speedup P1: мітка SQL-команди довідників lookup-колонок (поодинокої й пакетної) — за нею стелю
-    /// «≤ 1 на задачу» міряють тести й DMV (<c>sys.dm_exec_query_stats</c>).
+    /// ✎ DESIGN-calc-speedup P1: tag of the SQL command for lookup-column registries (single and batch) - tests and DMVs
+    /// (<c>sys.dm_exec_query_stats</c>) measure the "≤ 1 per task" ceiling by it.
     /// </summary>
     public const string LookupRegistryIdsTag = "ECR calc: lookup registry ids";
 
-    /// <summary>✎ DESIGN-calc-speedup P1: мітка SQL-команди масштабів виходів (поодинокої й пакетної).</summary>
+    /// <summary>✎ DESIGN-calc-speedup P1: tag of the SQL command for output scales (single and batch).</summary>
     public const string OutputScalesTag = "ECR calc: output scales";
 
     /// <inheritdoc />
     /// <remarks>
-    /// ⚠ Відстежувана навмисно: саме цей рядок повторний <c>PUT</c> змінює на
-    /// місці, і <c>AsNoTracking</c> зробив би зміну нікуди не збереженою — а
-    /// «створити наново» змінило б <c>Id</c>, на який уже посилаються.
+    /// ⚠ Tracked deliberately: exactly this row is changed in place by a repeated <c>PUT</c>,
+    /// and <c>AsNoTracking</c> would leave the change saved nowhere - while
+    /// "create anew" would change the <c>Id</c> that is already referenced.
     /// </remarks>
     public async Task<CalculationBinding?> FindAsync(
         int columnDefId, int methodologyId, string outputCode, CancellationToken ct)
@@ -69,9 +69,9 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
 
     /// <inheritdoc />
     /// <remarks>
-    /// ⚠ Видалена колонка не годиться: прив'язка на неї має <c>TableDefId</c>,
-    /// але значення нікуди покласти — <c>GetTableSliceHandler</c> м'яко видалених
-    /// колонок не віддає.
+    /// ⚠ A deleted column does not fit: a binding to it has a <c>TableDefId</c>,
+    /// but there is nowhere to put the value - <c>GetTableSliceHandler</c> does not return
+    /// soft-deleted columns.
     /// </remarks>
     public async Task<BoundColumnRef?> FindColumnAsync(int columnDefId, CancellationToken ct)
         => await db.ColumnDefs
@@ -122,7 +122,7 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        // Новіша таблиця (більший Id) — першою: її назва перемагає.
+        // The newer table (larger Id) goes first: its name wins.
         foreach (var row in rows)
         {
             result.TryAdd(row.Code, row.HeaderL10n);
@@ -159,9 +159,9 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
 
     /// <inheritdoc />
     /// <remarks>
-    /// «Остання опублікована» — за <c>PublishedAt</c> (далі <c>Id</c>), а не за рядком <c>Version</c>
-    /// («1.0.10.0» &lt; «1.0.9.0» лексикографічно) і не за <c>Id</c> самим: клон-чернетка, створена раніше, може
-    /// опублікуватися пізніше.
+    /// "Last published" is by <c>PublishedAt</c> (then <c>Id</c>), not by the <c>Version</c> string
+    /// ("1.0.10.0" &lt; "1.0.9.0" lexicographically) and not by <c>Id</c> alone: a clone draft created earlier may
+    /// be published later.
     /// </remarks>
     public async Task<IReadOnlyList<int>> ListLiveTableDefIdsAsync(
         IReadOnlyCollection<int> tableDefIds, CancellationToken ct)
@@ -219,8 +219,8 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
             return new Dictionary<int, IReadOnlyList<string>>();
         }
 
-        // ✎ D-571: стеля — на імена ЖИВИХ таблиць прив'язок; дев'ять річних таблиць Land по 590 колонок уже більші за 5 000, і
-        // обрізаний перелік давав хибне 0438 на справжніх колонках.
+        // ✎ D-571: the ceiling is on the names of LIVE binding tables; nine yearly Land tables of 590 columns each are already above 5 000, and
+        // a truncated list gave a false 0438 on real columns.
         var rows = await db.ColumnDefs
             .AsNoTracking()
             .Where(c => tableDefIds.Contains(c.TableDefId) && !c.IsDeleted)
@@ -232,8 +232,8 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        // ✎ D-571: псевдонім місяця (cfg.MonthInputAlias, LAND-YEAR L2a) — теж ім'я аргументу таблиці: CalculationInputBuilder
-        // додає його до аргументів рядка (WithAliases). Без нього звірка 0438 відмовляла публікацію методологій річного шаблону.
+        // ✎ D-571: the month alias (cfg.MonthInputAlias, LAND-YEAR L2a) is also an argument name of the table: CalculationInputBuilder
+        // adds it to the row arguments (WithAliases). Without it the 0438 check refused to publish the methodologies of the yearly template.
         var aliases = await db.MonthInputAliases
             .AsNoTracking()
             .Where(a => tableDefIds.Contains(a.TableDefId))
@@ -255,10 +255,10 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
 
     /// <inheritdoc />
     /// <remarks>
-    /// ⚠ З'єднання йде через <c>ColumnDef → TableDef → SheetDef</c>, бо
-    /// <c>cfg.CalculationBinding</c> власного <c>TemplateVersionId</c> не має.
-    /// Вибірка за самим <c>TableDefId</c> прив'язки була б коротшою і хибною:
-    /// адреса значення — колонка, і саме її належність версії питають.
+    /// ⚠ The join goes through <c>ColumnDef → TableDef → SheetDef</c>, because
+    /// <c>cfg.CalculationBinding</c> has no <c>TemplateVersionId</c> of its own.
+    /// A selection by the binding's <c>TableDefId</c> alone would be shorter and wrong:
+    /// the address of a value is a column, and it is the column's membership of the version that is asked.
     /// </remarks>
     public async Task<IReadOnlySet<int>> ListBoundColumnIdsAsync(
         int templateVersionId, CancellationToken ct)
@@ -310,11 +310,11 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
 
     /// <inheritdoc />
     /// <remarks>
-    /// ✎ calc-speedup-2 AC-2: читаються РІЗНІ пари «вихід × масштаб», а не рядки прив'язок. Рядки обрізались на
-    /// <c>TOP(5000)</c> за <c>Id</c>, і масштаб виходу міг мовчки зникнути (на Land методологія 17 має 5 796 активних
-    /// рядків і лише 18 пар, тож відмова за рядками зупинила б її розрахунок).
+    /// ✎ calc-speedup-2 AC-2: DISTINCT "output × scale" pairs are read, not binding rows. Rows were truncated at
+    /// <c>TOP(5000)</c> by <c>Id</c>, and an output scale could silently vanish (on Land methodology 17 has 5 796 active
+    /// rows and only 18 pairs, so a refusal by rows would have stopped its calculation).
     /// </remarks>
-    /// <exception cref="InvalidOperationException">Різних пар більше за стелю.</exception>
+    /// <exception cref="InvalidOperationException">There are more distinct pairs than the ceiling.</exception>
     public async Task<IReadOnlyDictionary<string, byte?>> ListOutputScalesAsync(
         int methodologyId, CancellationToken ct)
     {
@@ -337,16 +337,16 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
             throw TooManyOutputScales(methodologyId);
         }
 
-        // ⚠ Порівняння кодів — без урахування регістру: `MethodologyOutput.Code`
-        // і `CalculationBinding.OutputCode` — це той самий `EcrCode`, який
-        // СУБД зіставляє за своїм collation, а .NET за замовчуванням — ні.
-        // Ordinal тут означав би «прив'язки немає» на різниці в одній літері.
+        // ⚠ Codes are compared case-insensitively: `MethodologyOutput.Code`
+        // and `CalculationBinding.OutputCode` are the same `EcrCode`, which
+        // the DBMS matches by its collation, and .NET by default does not.
+        // Ordinal here would mean "no binding" over a difference in a single letter.
         return rows
             .GroupBy(r => r.OutputCode, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(
                 g => g.Key,
 
-                // Колонка без масштабу просить усі знаки — вона й перемагає.
+                // A column without a scale asks for all digits - and it wins.
                 g => g.Any(r => r.Scale is null) ? (byte?)null : g.Max(r => r.Scale),
                 StringComparer.OrdinalIgnoreCase);
     }
@@ -374,10 +374,10 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
 
     /// <inheritdoc />
     /// <remarks>
-    /// ⚠ Семантика поодинокого виклику без звуження: усі прив'язки методології (і неактивні, D-556), усі версії шаблону,
-    /// таблиця цільової колонки → її lookup-колонки, не видалені. Спершу DISTINCT (методологія, таблиця), потім колонки —
-    /// так розгортання тисяч прив'язок однієї методології не множиться на колонки таблиці (замір DESIGN-calc-speedup §3.3:
-    /// 45 поодиноких викликів 11,7 с → один пакет 0,74 с, той самий результат).
+    /// ⚠ Semantics of a single call without narrowing: all bindings of the methodology (inactive ones too, D-556), all template versions,
+    /// the table of the target column → its lookup columns, not deleted. First DISTINCT (methodology, table), then columns -
+    /// so expanding thousands of bindings of one methodology is not multiplied by the table's columns (measurement DESIGN-calc-speedup §3.3:
+    /// 45 single calls 11.7 s → one batch 0.74 s, the same result).
     /// </remarks>
     public async Task<IReadOnlyDictionary<int, IReadOnlyList<int>>> ListLookupRegistryIdsForMethodologiesAsync(
         IReadOnlyCollection<int> methodologyIds, CancellationToken ct)
@@ -417,10 +417,10 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
 
     /// <inheritdoc />
     /// <remarks>
-    /// ✎ calc-speedup-2 AC-2: ті самі РІЗНІ пари, що й поодинокий виклик, і та сама стеля на КОЖНУ методологію. Пакет бере
-    /// на рядок більше за <c>стеля × кількість</c>: якщо він повний, щонайменше одна методологія понад стелю.
+    /// ✎ calc-speedup-2 AC-2: the same DISTINCT pairs as the single call, and the same ceiling per EACH methodology. The batch takes
+    /// one row more than <c>ceiling × count</c>: if it is full, at least one methodology exceeds the ceiling.
     /// </remarks>
-    /// <exception cref="InvalidOperationException">Різних пар якоїсь методології більше за стелю.</exception>
+    /// <exception cref="InvalidOperationException">Some methodology has more distinct pairs than the ceiling.</exception>
     public async Task<IReadOnlyDictionary<int, IReadOnlyDictionary<string, byte?>>> ListOutputScalesForMethodologiesAsync(
         IReadOnlyCollection<int> methodologyIds, CancellationToken ct)
     {
@@ -459,7 +459,7 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
                 .ToDictionary(
                     g => g.Key,
 
-                    // Колонка без масштабу просить усі знаки — вона й перемагає (як у поодинокому виклику).
+                    // A column without a scale asks for all digits - and it wins (as in the single call).
                     g => g.Any(r => r.Scale is null) ? (byte?)null : g.Max(r => r.Scale),
                     StringComparer.OrdinalIgnoreCase);
         }
