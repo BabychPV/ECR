@@ -6,15 +6,15 @@ import type {
 } from '@/api/types';
 
 /**
- * Правила доступу до періоду (`ФВ-2.15`, W5.4).
+ * Period access rules (`ФВ-2.15`, W5.4).
  *
- * ⛔ Три дії (Create/Save/Delete), а не дві (PUT-за-кодом/DELETE), як у
- * `sheet.ts`/`validationRule.ts`: у `PeriodAccessRuleDef` немає поля `Code` і
- * жодного унікального індексу — єдина адреса, яку сутність узагалі має, це
- * `id`, призначений базою вже ПІСЛЯ створення (докладніше —
- * `PeriodAccessRuleHandlers.cs` на сервері). Тому тут немає єдиної
- * «чернетки»: створення (`CreateDraft`) і правка наявного правила
- * (`UpdateDraft`, адресована окремо відомим `id`) — різні форми.
+ * ⛔ Three actions (Create/Save/Delete), not two (PUT-by-code/DELETE), as in
+ * `sheet.ts`/`validationRule.ts`: `PeriodAccessRuleDef` has no `Code` field and
+ * no unique index — the only address the entity has at all is
+ * the `id` assigned by the database already AFTER creation (more in
+ * `PeriodAccessRuleHandlers.cs` on the server). So there is no single
+ * "draft" here: creation (`CreateDraft`) and editing an existing rule
+ * (`UpdateDraft`, addressed by a separately known `id`) are different forms.
  */
 
 export const PeriodAccessRuleKinds: readonly PeriodAccessRuleKind[] = [
@@ -27,12 +27,12 @@ export const PeriodAccessRuleKinds: readonly PeriodAccessRuleKind[] = [
 ];
 
 /**
- * Поведінка поза вікном доступу — без `Hide`.
+ * The behaviour outside the access window — without `Hide`.
  *
- * ⛔ `Hide` навмисно виключений із переліку для форми, хоч перелік домену
- * його й містить (для наявних рядків, `H-1`): конструктор правила на сервері
- * відхиляє його для НОВОГО правила (`ФВ-2.16`) — показаний тут варіант, який
- * сервер однаково відхилить, гірший за відсутній.
+ * ⛔ `Hide` is deliberately excluded from the list for the form, although the domain list
+ * contains it (for existing rows, `H-1`): the rule constructor on the server
+ * rejects it for a NEW rule (`ФВ-2.16`) — a variant shown here that the
+ * server would reject anyway is worse than an absent one.
  */
 export const OutOfWindowBehaviors: readonly Exclude<OutOfWindowBehavior, 'Hide'>[] = [
   'ReadOnly',
@@ -42,7 +42,7 @@ export const OutOfWindowBehaviors: readonly Exclude<OutOfWindowBehavior, 'Hide'>
 
 export const RowKinds: readonly Exclude<RowKind, null>[] = ['Group', 'Item', 'Balance', 'Note', 'Header'];
 
-/** Чернетка нового правила в редакторі. */
+/** A draft of a new rule in the editor. */
 export interface CreatePeriodAccessRuleDraft {
   readonly ruleKind: PeriodAccessRuleKind;
   readonly onOutOfWindow: Exclude<OutOfWindowBehavior, 'Hide'>;
@@ -57,7 +57,7 @@ export interface CreatePeriodAccessRuleDraft {
   readonly conditionExpr: string;
 }
 
-/** Порожня чернетка нового правила. */
+/** An empty draft of a new rule. */
 export function emptyPeriodAccessRuleDraft(): CreatePeriodAccessRuleDraft {
   return {
     ruleKind: 'AlwaysReadOnly',
@@ -74,15 +74,15 @@ export function emptyPeriodAccessRuleDraft(): CreatePeriodAccessRuleDraft {
   };
 }
 
-/** Що саме заважає завести правило. */
+/** What exactly prevents creating the rule. */
 export type PeriodAccessRuleBlocker = 'Target' | 'SourceColumn' | 'RelativeOffset' | 'Condition';
 
 /**
- * Чому чернетку ще не можна надіслати; `null` — можна.
+ * Why the draft cannot be sent yet; `null` — it can.
  *
- * ⛔ Не копія серверних правил: сервер відхиляє те саме
- * (`CK_PAR_Target`/`CK_PAR_Kind`) сам, форма лише не везе в мережу те, що
- * напевно повернеться відмовою.
+ * ⛔ Not a copy of the server rules: the server rejects the same
+ * (`CK_PAR_Target`/`CK_PAR_Kind`) by itself, the form just does not send over the network what will
+ * surely come back as a refusal.
  */
 export function whyCannotCreatePeriodAccessRule(
   draft: CreatePeriodAccessRuleDraft,
@@ -97,7 +97,7 @@ export function whyCannotCreatePeriodAccessRule(
   return null;
 }
 
-/** Чернетка правки наявного правила — за відомим `id`. */
+/** A draft for editing an existing rule — by a known `id`. */
 export interface UpdatePeriodAccessRuleDraft {
   readonly onOutOfWindow: Exclude<OutOfWindowBehavior, 'Hide'>;
   readonly sheetDefId: number | null;
@@ -107,11 +107,11 @@ export interface UpdatePeriodAccessRuleDraft {
 }
 
 /**
- * Чернетка правки з наявного правила.
+ * A draft for editing from an existing rule.
  *
- * ⚠ `onOutOfWindow` наявного правила теоретично може бути `Hide` (застарілий
- * рядок, `H-1`): форма показує його як `ReadOnly` — те саме «заборонити»,
- * яким `Hide` і був, — а не показує варіант, якого немає в переліку форми.
+ * ⚠ `onOutOfWindow` of an existing rule may theoretically be `Hide` (an outdated
+ * row, `H-1`): the form shows it as `ReadOnly` — the same "forbid"
+ * that `Hide` was — and does not show a variant that is not in the form list.
  */
 export function updatePeriodAccessRuleDraftOf(rule: PeriodAccessRuleDto): UpdatePeriodAccessRuleDraft {
   return {

@@ -43,8 +43,8 @@ import {
 import { cellLook } from './tablePreviewModel';
 
 /**
- * Підпис оператора. ⚠ Кожен ключ — літералом, без шаблонного рядка: сторож
- * `EndpointCoverageTests` перевіряє, що кожен ключ каталогу видно в коді.
+ * The operator label. ⚠ Each key is a literal, without a template string: the guard
+ * `EndpointCoverageTests` checks that every catalog key is visible in the code.
  */
 function operatorLabel(operator: ConditionOperator): string {
   switch (operator) {
@@ -69,29 +69,29 @@ function operatorLabel(operator: ConditionOperator): string {
   }
 }
 
-/** Ключ запиту правил версії: редактор кожної таблиці читає той самий набір. */
+/** The version rules query key: the editor of every table reads the same set. */
 const rulesKey = conditionalFormatsKey;
 
 /**
- * Точка відліку чернетки: правила ЦІЄЇ таблиці, правила решти колонок версії
- * (`PUT` замінює набір ВЕРСІЇ цілком — їх треба відіслати назад незмінними) і
- * версія набору, з якої почалася правка (`If-Match`).
+ * The draft baseline: the rules of THIS table, the rules of the other columns of the version
+ * (`PUT` replaces the VERSION set entirely — they must be sent back unchanged) and
+ * the set version the edit started from (`If-Match`).
  */
 interface Seed {
   readonly own: readonly ConditionalRule[];
   readonly others: readonly ConditionalFormatRuleDto[];
   readonly etag: string | null;
   /**
-   * Вихідний порядок набору: `'own'` — місце правила цієї таблиці, інакше — чуже/з областю правило як було.
-   * Порядок серед правил однієї колонки — їхній пріоритет (Ordinal), тож `PUT` мусить зберегти його.
+   * The original set order: `'own'` — the place of this table's rule, otherwise — a foreign/scoped rule as it was.
+   * The order among the rules of one column is their priority (Ordinal), so `PUT` must keep it.
    */
   readonly layout: readonly ('own' | ConditionalFormatRuleDto)[];
 }
 
 /**
- * Набір для `PUT`: чужі правила й правила з областю — на своїх місцях, власні правила таблиці — у їхніх
- * слотах за порядком (нові — в кінці). Без цього чужі/scoped правила їхали б ПЕРЕД власними правилами колонки
- * й тихо змінювали пріоритет (P2-3, CELL-STYLE L6).
+ * The set for `PUT`: foreign rules and rules with a scope — in their places, the table's own rules — in their
+ * slots by order (new ones — at the end). Without this the foreign/scoped rules would go BEFORE the column's own rules
+ * and quietly change the priority (P2-3, CELL-STYLE L6).
  */
 export function mergeForSave(
   layout: Seed['layout'],
@@ -113,9 +113,9 @@ export function mergeForSave(
 }
 
 /**
- * @param versionCodes коди ВСІХ колонок версії (L9-22). Правило коду, якого у версії немає (колонку видалено),
- *   «сирота»: слати його назад — значить блокувати збереження всього набору версії. Без нього (`null`)
- *   відсікання не робиться.
+ * @param versionCodes codes of ALL version columns (L9-22). A rule of a code the version does not have (the column was deleted)
+ *   is an "orphan": sending it back would block saving the whole version set. Without it (`null`)
+ *   no cutoff is done.
  */
 export function seedOf(
   set: ConditionalFormatSet,
@@ -127,16 +127,16 @@ export function seedOf(
   const layout: ('own' | ConditionalFormatRuleDto)[] = [];
 
   for (const wire of set.rules) {
-    // ⛔ L6 (P1-1): правило з областю (`"*"` — «усі колонки таблиці» — не код колонки; таблиця/рядки/джерело) НЕ
-    // «сирота»: фільтр за кодами колонок його б мовчки викинув, а PUT замінює набір цілком. Сиріт області
-    // (видалена таблиця/колонка/рядок) відкидає сервер.
+    // ⛔ L6 (P1-1): a rule with a scope (`"*"` — "all table columns" — is not a column code; table/rows/source) is NOT
+    // an "orphan": a filter by column codes would silently drop it, while PUT replaces the set entirely. Scope orphans
+    // (a deleted table/column/row) are dropped by the server.
     const scoped = isScopedWire(wire);
     if (!scoped && versionCodes !== null && !versionCodes.has(wire.columnCode) && !codes.has(wire.columnCode)) {
       continue;
     }
 
     const rule = codes.has(wire.columnCode) ? ruleFromWire(wire) : null;
-    // ⚠ Правило з невідомим оператором не губиться: воно їде назад як було.
+    // ⚠ A rule with an unknown operator is not lost: it goes back as it was.
     if (rule === null) {
       others.push(wire);
       layout.push(wire);
@@ -149,28 +149,28 @@ export function seedOf(
   return { own, others, etag: set.etag, layout };
 }
 
-/** Канонічний вигляд набору таблиці: те, що піде на сервер. */
+/** The canonical view of the table set: what will go to the server. */
 function canonical(rules: readonly ConditionalRule[]): string {
   return JSON.stringify(rules.map(ruleToWire));
 }
 
 /**
- * Умовне форматування таблиці шаблону (`ФВ-2.7`).
+ * Conditional formatting of a template table (`ФВ-2.7`).
  *
- * Правила читаються й зберігаються на сервері (`conditionalFormatApi.ts`), а
- * перевіряються на значенні-прикладі тим самим `firstMatchingRule`, яким їх
- * застосовує сітка документа.
+ * The rules are read and saved on the server (`conditionalFormatApi.ts`), and
+ * checked on a sample value by the same `firstMatchingRule` that the document
+ * grid applies them with.
  *
- * ⛔ `PUT` замінює набір ВЕРСІЇ, а редактор відкрито для ОДНІЄЇ таблиці: правила
- * інших колонок відсилаються назад такими, якими їх прочитали (`Seed.others`).
+ * ⛔ `PUT` replaces the VERSION set, while the editor is open for ONE table: the rules
+ * of the other columns are sent back as they were read (`Seed.others`).
  *
- * ⛔ Версія набору (`If-Match`) — та, з якої почалася ЦЯ чернетка. Відмова
- * `409` (хтось зберіг правила після відкриття): набір перечитується, чернетка
- * лишається, над кнопками — пояснення і «Відкинути мої зміни»; наступне
- * «Зберегти» — усвідомлена заміна чужих правил. Той самий взірець, що
+ * ⛔ The set version (`If-Match`) is the one this draft started from. A `409`
+ * refusal (someone saved rules after opening): the set is re-read, the draft
+ * stays, above the buttons — an explanation and "Discard my changes"; the next
+ * "Save" is a conscious replacement of someone else's rules. The same pattern as
  * `GrantsPanel.tsx`.
  *
- * ⚠ Лінивий чанк: сторінка версії вантажить його лише при відкритті діалогу.
+ * ⚠ A lazy chunk: the version page loads it only when the dialog is opened.
  */
 export function ConditionalFormatPanel({
   templateVersionId,
@@ -179,11 +179,11 @@ export function ConditionalFormatPanel({
   versionColumnCodes,
 }: {
   readonly templateVersionId: number;
-  /** Коди всіх колонок версії (L9-22): правила інших кодів — «сироти» — не вертаються на сервер. */
+  /** Codes of all version columns (L9-22): rules of other codes — "orphans" — do not go back to the server. */
   readonly versionColumnCodes?: readonly string[] | undefined;
-  /** Колонки таблиці: код і підпис. */
+  /** Table columns: code and label. */
   readonly columns: readonly { readonly code: string; readonly label: string }[];
-  /** Чернетка версії і право `Template.Edit`; інакше — лише перегляд. */
+  /** The version draft and the `Template.Edit` right; otherwise — view only. */
   readonly canEdit: boolean;
 }): JSX.Element {
   const firstColumn = columns[0]?.code ?? '';
@@ -202,7 +202,7 @@ export function ConditionalFormatPanel({
   const versionCodes = versionColumnCodes === undefined ? null : new Set(versionColumnCodes);
   const dirty = seed !== null && canonical(rules) !== canonical(seed.own);
 
-  // ⚠ Знімок для ефекту: він читає поточну чернетку, а не ту, що була при оголошенні.
+  // ⚠ A snapshot for the effect: it reads the current draft, not the one at declaration time.
   const latest = useRef({ rules, dirty, seed });
   useEffect(() => {
     latest.current = { rules, dirty, seed };
@@ -216,9 +216,9 @@ export function ConditionalFormatPanel({
   const columnKey = columns.map((column) => column.code).join('\u001f');
 
   /*
-   * ⛔ Відповідь сервера наповнює чернетку лише тоді, коли в ній нема чого
-   * втрачати: ще не наповнена або не змінена. Змінену чернетку фоновий
-   * перезапит (фокус вікна, інвалідація) НЕ перезаписує.
+   * ⛔ The server response fills the draft only when there is nothing in it
+   * to lose: not yet filled or not changed. A changed draft is NOT overwritten by a background
+   * re-request (window focus, invalidation).
    */
   useEffect(() => {
     if (loaded.data === undefined) return;
@@ -243,8 +243,8 @@ export function ConditionalFormatPanel({
         next.base.etag,
       ),
     onSuccess: (saved) => {
-      // ⚠ Збережене стає новою точкою відліку ДО перечитання — інакше чернетка
-      // лишилась би «зміненою», доки не приїде фоновий запит.
+      // ⚠ The saved becomes the new baseline BEFORE the re-read — otherwise the draft
+      // would stay "changed" until the background request arrives.
       const next = seedOf(saved, codes, versionCodes);
       setSeed(next);
       setRules(next.own);
@@ -256,9 +256,9 @@ export function ConditionalFormatPanel({
       showApiError(error);
       if (!isStaleConditionalFormats(error)) return;
 
-      // ⚠ Перечитати набір, але НЕ чіпати чернетку: вона — робота людини.
-      // Перечитування впало — відмову покаже `ErrorAlert` над редактором (стан запиту), а
-      // чернетка лишається на місці.
+      // ⚠ Re-read the set, but do NOT touch the draft: it is the person's work.
+      // If the re-read failed — the refusal is shown by `ErrorAlert` above the editor (the query state), and
+      // the draft stays in place.
       let fresh: ConditionalFormatSet;
       try {
         fresh = await queryClient.fetchQuery({
@@ -277,10 +277,10 @@ export function ConditionalFormatPanel({
 
   if (loaded.isPending) return <Loader size="sm" aria-label={t('common.loading')} />;
   /*
-   * ⛔ L9-26: відмова ЗАМІСТЬ редактора — лише поки чернетки ще немає (перше читання). Відмова
-   * пізнішого перечитування (фокус вікна, перечитування після `409`) лишає дані в кеші, а чернетку —
-   * у стані; доти `isError` ховав редактор цілком разом із незбереженими правилами й без «Повторити».
-   * Тепер — `ErrorAlert` над редактором, а редактор із чернеткою лишається.
+   * ⛔ L9-26: a refusal INSTEAD of the editor — only while there is no draft yet (the first read). A refusal
+   * of a later re-read (window focus, re-read after `409`) leaves the data in the cache and the draft
+   * in the state; before that `isError` hid the editor entirely together with unsaved rules and without "Retry".
+   * Now — `ErrorAlert` above the editor, and the editor with the draft stays.
    */
   if (loaded.isError && seed === null) {
     return <ErrorAlert error={loaded.error} onRetry={() => void loaded.refetch()} />;
@@ -449,10 +449,10 @@ export function ConditionalFormatPanel({
         data-conditional-preview={matched === null ? 'none' : 'match'}
         p="xs"
         bd="1px solid var(--mantine-color-default-border)"
-        // ⛔ L9-24: вигляд — `cellLook`, як у перегляді таблиці (`TablePreview`) і в сітці
-        // (`cellAppearance.ts`, `X-10`): колір тексту автора лише тоді, коли він читається на заливці,
-        // інакше — колір теми з більшим контрастом. Доти приклад фарбував сирими `bg`/`c` і показував
-        // нечитабельне поєднання, якого документ не покаже.
+        // ⛔ L9-24: the look is `cellLook`, as in the table preview (`TablePreview`) and in the grid
+        // (`cellAppearance.ts`, `X-10`): the author's text colour only when it is readable on the fill,
+        // otherwise — the theme colour with more contrast. Before that the sample painted with raw `bg`/`c` and showed
+        // an unreadable combination that the document will not show.
         style={cellLook(matched, themeSurface[scheme].body)}
       >
         {sample.length === 0 ? t('conditionalFormat.sampleEmpty') : sample}

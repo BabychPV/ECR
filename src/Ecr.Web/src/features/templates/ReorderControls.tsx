@@ -3,17 +3,17 @@ import { ActionIcon, Box, Group } from '@mantine/core';
 import { t } from '@/shared/i18n';
 
 /**
- * Перетягування рядків списку (`ФВ-2.6`) і його доступна альтернатива.
+ * Dragging of list rows (`ФВ-2.6`) and its accessible alternative.
  *
- * ⛔ Перетягування — НЕ єдиний шлях. WCAG 2.5.7 вимагає для кожної дії
- * перетягуванням альтернативи одним вказівником, а 2.1.1 — з клавіатури.
- * Обидві дає пара кнопок «вище/нижче»: звичайні кнопки, зупинка Tab,
- * `Enter`/`Space`, доступна назва з іменем елемента. Ручка перетягування
- * тому прихована від читача (`aria-hidden`) — вона дублює кнопки для миші.
+ * ⛔ Dragging is NOT the only way. WCAG 2.5.7 requires for every action
+ * by dragging a single-pointer alternative, and 2.1.1 — from the keyboard.
+ * Both are given by a pair of "up/down" buttons: ordinary buttons, a Tab stop,
+ * `Enter`/`Space`, an accessible name with the element name. The drag handle
+ * is therefore hidden from the reader (`aria-hidden`) — it duplicates the buttons for the mouse.
  *
- * ⚠ Рідний HTML5 drag-and-drop без бібліотек: нових пакетів у лінії не
- * ставимо (`CLAUDE.md`, контракт сабагента), а переставляти треба лише
- * рядки однієї таблиці.
+ * ⚠ Native HTML5 drag-and-drop without libraries: we do not install new packages in the line
+ * (`CLAUDE.md`, the subagent contract), and only the rows of one table
+ * need to be reordered.
  */
 
 interface DragState {
@@ -23,21 +23,21 @@ interface DragState {
 
 const Idle: DragState = { from: null, over: null };
 
-/** Підсвітка місця, куди впаде елемент. */
+/** The highlight of the place where the element will drop. */
 const DropTargetStyle: CSSProperties = {
   outline: '2px dashed var(--mantine-primary-color-filled)',
   outlineOffset: -2,
 };
 
 export interface DragReorder {
-  /** Властивості рядка-цілі (`<tr>`). */
+  /** Properties of the target row (`<tr>`). */
   readonly targetProps: (index: number) => {
     onDragOver?: (event: DragEvent<HTMLElement>) => void;
     onDrop?: (event: DragEvent<HTMLElement>) => void;
     style?: CSSProperties;
     'data-drop-target'?: 'true';
   };
-  /** Властивості ручки, за яку тягнуть. */
+  /** Properties of the handle that is dragged. */
   readonly handleProps: (index: number) => {
     draggable: boolean;
     onDragStart?: (event: DragEvent<HTMLElement>) => void;
@@ -46,10 +46,10 @@ export interface DragReorder {
 }
 
 /**
- * Стан перетягування для одного списку.
+ * The drag state for one list.
  *
- * @param onMove Викликається з позиціями «звідки» й «куди» після скидання.
- * @param enabled `false` — нічого не перетягується (немає права, запис іде).
+ * @param onMove Called with the "from" and "to" positions after the drop.
+ * @param enabled `false` — nothing is dragged (no right, a write is in progress).
  */
 export function useDragReorder(onMove: (from: number, to: number) => void, enabled: boolean): DragReorder {
   const [state, setState] = useState<DragState>(Idle);
@@ -60,7 +60,7 @@ export function useDragReorder(onMove: (from: number, to: number) => void, enabl
 
       return {
         onDragOver: (event) => {
-          // ⚠ Лише своє перетягування: текст чи файл, занесені ззовні, ціллю не є.
+          // ⚠ Only our own drag: text or a file dropped from outside is not a target.
           if (state.from === null) return;
           event.preventDefault();
           if (event.dataTransfer !== null) event.dataTransfer.dropEffect = 'move';
@@ -86,7 +86,7 @@ export function useDragReorder(onMove: (from: number, to: number) => void, enabl
         onDragStart: (event) => {
           if (event.dataTransfer !== null) {
             event.dataTransfer.effectAllowed = 'move';
-            // ⚠ Firefox не починає перетягування без даних у `dataTransfer`.
+            // ⚠ Firefox does not start a drag without data in `dataTransfer`.
             event.dataTransfer.setData('text/plain', String(index));
           }
           setState({ from: index, over: null });
@@ -100,16 +100,16 @@ export function useDragReorder(onMove: (from: number, to: number) => void, enabl
 interface ReorderCellProps {
   readonly index: number;
   readonly count: number;
-  /** Ім'я елемента для доступної назви кнопок. */
+  /** The element name for the accessible name of the buttons. */
   readonly name: string;
   readonly disabled: boolean;
   readonly onMove: (from: number, to: number) => void;
   readonly drag: DragReorder;
-  /** Пояснення, чому кнопки вимкнені (`aria-describedby`). */
+  /** An explanation why the buttons are disabled (`aria-describedby`). */
   readonly describedBy?: string;
 }
 
-/** Ручка перетягування й кнопки «вище/нижче» для одного рядка списку. */
+/** The drag handle and the "up/down" buttons for one list row. */
 export function ReorderCell({
   index,
   count,
@@ -121,13 +121,13 @@ export function ReorderCell({
 }: ReorderCellProps): JSX.Element {
   const handle = drag.handleProps(index);
 
-  // ⛔ Фокус іде за елементом, а не лишається на місці (WCAG 2.4.3). Під час
-  // запису кнопки `disabled` — браузер знімає з них фокус; після перестановки
-  // React переносить рядок у DOM — і фокус падає на `<body>`. Без цього
-  // клавіатурна людина після кожного «↓» шукала б рядок заново з початку
-  // сторінки. Тому запам'ятовуємо натиснутий напрямок і, щойно кнопки знову
-  // доступні, ставимо фокус на ту саму кнопку в новій позиції; на межі
-  // списку (вона там вимкнена) — на сусідню.
+  // ⛔ Focus follows the element and does not stay in place (WCAG 2.4.3). During
+  // a write the buttons are `disabled` — the browser removes focus from them; after the reorder
+  // React moves the row in the DOM — and focus falls to `<body>`. Without this
+  // a keyboard user would look for the row anew from the page start after every "↓".
+  // So we remember the pressed direction and, as soon as the buttons are
+  // available again, put focus on the same button in the new position; at the edge of
+  // the list (it is disabled there) — on the neighbouring one.
   const up = useRef<HTMLButtonElement>(null);
   const down = useRef<HTMLButtonElement>(null);
   const pressed = useRef<'up' | 'down' | null>(null);
@@ -186,9 +186,9 @@ export function ReorderCell({
 }
 
 /**
- * Список, рядки якого можна переставляти: тримає стан перетягування одного
- * списку й віддає його кожному рядку (хук не можна кликати в циклі рендеру
- * сторінки, тож стан живе тут).
+ * A list whose rows can be reordered: holds the drag state of one
+ * list and passes it to each row (the hook cannot be called in the page render
+ * loop, so the state lives here).
  */
 export function ReorderableRows<T>({
   items,

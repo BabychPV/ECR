@@ -10,19 +10,19 @@ import { FormulaManualOverrideToggle } from '@/features/templates/FormulaManualO
 import { permitSheetBindingsEnabled } from '@/features/permits/permitFeatures';
 import { sheetNameOf, tableNameOf } from './CtorTree';
 
-// ⚠ Обидві вкладки — окремі чанки (бюджет маршруту 250 КБ, `D-132`): той самий модуль
-// уже лінивий у діалогах сторінки, тож другого коду в бандлі не з'являється.
+// ⚠ Both tabs are separate chunks (the 250 KB route budget, `D-132`): the same module
+// is already lazy in the page dialogs, so no second code appears in the bundle.
 const ValidationRuleList = lazy(async () => ({
   default: (await import('@/features/templates/ValidationRuleList')).ValidationRuleList,
 }));
 const TablePreview = lazy(async () => ({
   default: (await import('@/features/templates/TablePreview')).TablePreview,
 }));
-// Вкладка «Permit binding» (PM-11): окремий чанк, потрібен лише тому, хто її відкрив.
+// The "Permit binding" tab (PM-11): a separate chunk, needed only by whoever opened it.
 const PermitBindingPanel = lazy(async () => ({
   default: (await import('@/features/permits/bindings/PermitBindingPanel')).PermitBindingPanel,
 }));
-// ✎ D-603 крок 8: вкладка «PI» — окремий чанк; діалог прив'язки всередині — ще один, лінивий (`useBindingModal`).
+// ✎ D-603 step 8: the "PI" tab is a separate chunk; the binding dialog inside is another, lazy one (`useBindingModal`).
 const TableBindingsPanel = lazy(async () => ({
   default: (await import('@/features/piBinding/TableBindingsPanel')).TableBindingsPanel,
 }));
@@ -32,11 +32,11 @@ export interface TableWorkspaceProps {
   readonly located: LocatedTable;
   readonly tab: CtorTab;
   readonly onTab: (tab: CtorTab) => void;
-  /** Перемикач дерева (вузький екран) — ліворуч у шапці робочої області, як у макеті. */
+  /** The tree switch (a narrow screen) — on the left in the workspace header, as in the mockup. */
   readonly treeToggle: ReactNode;
-  /** Вкладка «Columns»: `ColumnsTable` сторінки. */
+  /** The "Columns" tab: the page's `ColumnsTable`. */
   readonly columns: ReactNode;
-  /** Вкладка «Rows»: `RowsTable` сторінки; `null` — таблиця динамічна. */
+  /** The "Rows" tab: the page's `RowsTable`; `null` — the table is dynamic. */
   readonly rows: ReactNode;
   readonly canEditStructure: boolean;
   readonly deleting: boolean;

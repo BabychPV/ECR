@@ -7,23 +7,23 @@ import type { TemplateStructureDto } from '@/api/types';
 import { type FormulaBlocker, type FormulaDraft, whyCannotSaveFormula } from './formula';
 
 /**
- * Форма формули колонки чи рядка — наступний вертикальний зріз авторства
- * структури шаблону (`W5.3`), за зразком `SheetEditor.tsx` (W5.0).
+ * The column or row formula form — the next vertical slice of template structure
+ * authoring (`W5.3`), modelled on `SheetEditor.tsx` (W5.0).
  *
- * ⛔ Редактор виразу — не нове поле вводу, а вже наявний `ExpressionEditor`
- * (`ФВ-9.15a`, `D-113`): той самий компонент, яким уже користуються формули
- * методології (`MethodologyVersionsPage`). Монако, підказки з довідника
- * функцій і перевірка `POST /expressions/validate` під час введення тут
- * ідентичні — і мали б бути ідентичними: правило «як виглядає правильна
- * формула» одне на всю систему, а не окреме для кожного місця, де формулу
- * можна написати.
+ * ⛔ The expression editor is not a new input field but the already existing `ExpressionEditor`
+ * (`ФВ-9.15a`, `D-113`): the same component that methodology formulas already use
+ * (`MethodologyVersionsPage`). Monaco, hints from the function
+ * catalog and the `POST /expressions/validate` check while typing are here
+ * identical — and must be identical: the rule "what a correct
+ * formula looks like" is one for the whole system, not separate for every place where a formula
+ * can be written.
  *
- * ⚠ Діалект НЕ вибирається тут — на відміну від методології
- * (`MethodologyVersionsPage`, де діалект теж фіксований, лише інший).
- * Формула КОЛОНКИ ЧИ РЯДКА таблиці посилається на комірки (`[Jan]`), а
- * діалект `Methodology` посилань на комірки не дозволяє взагалі (`02b` §3.4,
- * `allowsCellRefs`) — вибір тут завжди один, і перемикач лише дав би людині
- * обрати значення, яке однаково не пройде перевірку.
+ * ⚠ The dialect is NOT chosen here — unlike the methodology
+ * (`MethodologyVersionsPage`, where the dialect is also fixed, just another one).
+ * A COLUMN OR ROW formula of a table refers to cells (`[Jan]`), while the
+ * `Methodology` dialect does not allow cell references at all (`02b` §3.4,
+ * `allowsCellRefs`) — the choice here is always one, and a switch would only let a person
+ * choose a value that fails the check anyway.
  */
 export function FormulaEditor({
   draft,
@@ -37,7 +37,7 @@ export function FormulaEditor({
 }: {
   draft: FormulaDraft;
   templateVersionId: number;
-  /** Структура версії — для підказок колонок і рядків після `[`. */
+  /** The version structure — for column and row hints after `[`. */
   structure?: TemplateStructureDto | undefined;
   disabled: boolean;
   saving: boolean;
@@ -47,22 +47,22 @@ export function FormulaEditor({
 }): JSX.Element {
   const blocker = whyCannotSaveFormula(draft);
 
-  // ⛔ Розміщення мемоізується — так само, як у двох інших викликачів
-  // (`ExpressionsPage.tsx`, `MethodologyVersionsPage.tsx`), і з тієї самої
-  // причини, названої в самому `ExpressionEditor.tsx`: ОБИДВА його асинхронні
-  // ефекти — склад мови (`GET /expressions/metadata`) і перевірка при введенні
-  // (`POST /expressions/validate`) — тримають `placement` у переліку
-  // залежностей, тобто звіряються ЗА ПОСИЛАННЯМ. Об'єктний літерал у тілі
-  // компонента — нове посилання на КОЖЕН перерендер, а перерендер тут дає не
-  // лише набір формули: будь-яке сусіднє поле форми, що піднімає стан батька,
-  // перезапускає обидва ефекти й шле два зайві запити на кожне натискання
-  // клавіші. Затримка `ValidateDelay` від цього не рятує — вона відмірюється
-  // заново, а не поглинає повтор.
+  // ⛔ The placement is memoized — the same as in the two other callers
+  // (`ExpressionsPage.tsx`, `MethodologyVersionsPage.tsx`), and for the same
+  // reason named in `ExpressionEditor.tsx` itself: BOTH its asynchronous
+  // effects — the language composition (`GET /expressions/metadata`) and the check on input
+  // (`POST /expressions/validate`) — keep `placement` in the dependency
+  // list, i.e. compare BY REFERENCE. An object literal in the component body is
+  // a new reference on EVERY re-render, and a re-render here is given not only by typing the formula:
+  // any neighbouring form field that lifts the parent state
+  // restarts both effects and sends two extra requests on every key
+  // press. The `ValidateDelay` delay does not save from it — it is counted
+  // anew, and does not absorb the repeat.
   //
-  // ⚠ Залежності — СКАЛЯРИ з чернетки, а не сама `draft`: чернетка теж
-  // перестворюється на кожну зміну тексту виразу (`onChange` віддає
-  // `{ ...draft, expression }`), і залежність від неї повернула б рівно ту
-  // саму ваду, лише з зайвим `useMemo` навколо.
+  // ⚠ The dependencies are SCALARS from the draft, not `draft` itself: the draft too
+  // is recreated on every expression text change (`onChange` returns
+  // `{ ...draft, expression }`), and a dependency on it would bring back exactly the
+  // same defect, just with an extra `useMemo` around it.
   const { tableDefId, scope, target } = draft;
   const placement = useMemo<ExpressionPlacement>(
     () => ({
@@ -103,7 +103,7 @@ export function FormulaEditor({
   );
 }
 
-/** Підпис причини, з якої зберегти ще не можна. */
+/** The label of the reason why saving is not possible yet. */
 function blockerLabel(blocker: FormulaBlocker): string {
   switch (blocker) {
     case 'Expression':
