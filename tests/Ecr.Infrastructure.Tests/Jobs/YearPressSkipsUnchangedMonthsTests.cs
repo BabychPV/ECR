@@ -69,6 +69,12 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
     /// <summary>Стеля версій для переліку залежностей (повторний огляд M-b); <c>null</c> — типова (64).</summary>
     private int? _versionLimit;
 
+    /// <summary>PR5: budget of a chain step continued in place (0 — one month per step, as before).</summary>
+    private int _stepBudget;
+
+    /// <summary>The job of the last executed claim (PR5: per-press counters).</summary>
+    private RecalculationJob? _lastJob;
+
     private int _unitId;
 
     /// <summary>Методологія → версія, яку пише фейк оркестратора; <c>null</c> — лише базова версія.</summary>
@@ -799,6 +805,7 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
 
         await using var db = builder.CreateContext();
         var job = NewJob(builder, db, at, Scheduler(host), new FixedLease(step.Claim), host.Queue);
+        _lastJob = job;
         try
         {
             await job.ExecuteAsync(step.PayloadJson, new Progress(messages), CancellationToken.None);
@@ -833,6 +840,10 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
         {
             OwnerReadersProbe = _ownerReaders,
             CrossReadVersionLimit = _versionLimit ?? 64,
+            StepBudgetMs = _stepBudget,
+
+            // PR5 review: jobs other tests leave queued in the shared test queue must not make a press yield here.
+            YieldToQueuedAfterMs = 0,
         };
     }
 
