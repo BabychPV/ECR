@@ -33,6 +33,9 @@ public sealed class CalculationJobCache : IDisposable
     private readonly HashSet<int> _announced = [];
     private readonly Dictionary<int, IReadOnlyList<int>> _lookupRegistryIds = [];
     private readonly Dictionary<int, IReadOnlyDictionary<string, byte?>> _outputScales = [];
+    private readonly Dictionary<int, string> _methodologyRevisions = [];
+    private readonly HashSet<int> _revisionMethodologies = [];
+    private int _revisionBatches;
     private int _lookupBatches;
     private int _scaleBatches;
     private int _sourceLoads;
@@ -134,6 +137,54 @@ public sealed class CalculationJobCache : IDisposable
             new Dictionary<string, byte?>(StringComparer.OrdinalIgnoreCase),
             () => Interlocked.Increment(ref _scaleBatches),
             ct);
+
+    /// <summary>Batched revision reads made by this job (tests).</summary>
+    public int RevisionBatchCount => Volatile.Read(ref _revisionBatches);
+
+    /// <summary>
+    /// #1359: revision of a methodology version, read in ONE batch for every version of all announced, not yet read
+    /// methodologies plus <paramref name="versionId"/> — not one query per version.
+    /// </summary>
+    /// <param name="versionId">Methodology version.</param>
+    /// <param name="loadBatch">Batch read: (announced methodologies, version) → version → revision.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>The revision; empty when the version does not exist.</returns>
+    public async Task<string> MethodologyRevisionAsync(
+        int versionId,
+        Func<IReadOnlyCollection<int>, int, CancellationToken, Task<IReadOnlyDictionary<int, string>>> loadBatch,
+        CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(loadBatch);
+
+        await _batchGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (_methodologyRevisions.TryGetValue(versionId, out var known))
+            {
+                return known;
+            }
+
+            List<int> methodologies;
+            lock (_announced)
+            {
+                methodologies = _announced.Where(id => !_revisionMethodologies.Contains(id)).Order().ToList();
+            }
+
+            Interlocked.Increment(ref _revisionBatches);
+            var values = await loadBatch(methodologies, versionId, ct).ConfigureAwait(false);
+            _revisionMethodologies.UnionWith(methodologies);
+            foreach (var (id, revision) in values)
+            {
+                _methodologyRevisions[id] = revision;
+            }
+
+            return _methodologyRevisions[versionId] = values.TryGetValue(versionId, out var value) ? value : string.Empty;
+        }
+        finally
+        {
+            _batchGate.Release();
+        }
+    }
 
     /// <summary>Значення з кешу задачі або обчислене <paramref name="factory"/> (один раз на ключ).</summary>
     /// <typeparam name="T">Тип значення; незмінне або лише для читання.</typeparam>

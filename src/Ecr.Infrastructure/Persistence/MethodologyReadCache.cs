@@ -38,30 +38,37 @@ public sealed class MethodologyReadCache(long maxBytes) : IDisposable
     public const long DefaultMaxBytes = 64L * 1024 * 1024;
 
     /// <summary>
-    /// Revision of one methodology version. Version columns are listed explicitly to leave the script LOB out
-    /// (<c>ScriptHash</c> stands for it); every other table is serialized whole. The CTEs keep every read an index seek
-    /// (an OR over two key sets scanned MethodologyVersion: ~4.1k reads; now ~60 per version).
+    /// Revisions of methodology versions, one row per version: <c>@v</c> and every version of the methodologies in
+    /// <c>@m</c> (JSON array of ids). Version columns are listed explicitly to leave the script LOB out (<c>ScriptHash</c>
+    /// stands for it); every other table is serialized whole. Every read is an index seek per version (~60 reads each;
+    /// the whole-corpus hash was ~437 reads per execution).
     /// </summary>
     internal const string RevisionSql = """
-        WITH lib AS (SELECT i.ImportedMethodologyId AS MethodologyId FROM calc.MethodologyImport i WHERE i.MethodologyVersionId = @v),
-             vers AS (SELECT @v AS Id UNION SELECT lv.Id FROM calc.MethodologyVersion lv JOIN lib ON lv.MethodologyId = lib.MethodologyId),
-             meths AS (SELECT ov.MethodologyId AS Id FROM calc.MethodologyVersion ov WHERE ov.Id = @v UNION SELECT lib.MethodologyId FROM lib)
-        SELECT CONVERT(varchar(64), HASHBYTES('SHA2_256', CONCAT(
+        WITH want AS (SELECT wv.Id FROM calc.MethodologyVersion wv WHERE wv.Id = @v
+                      UNION SELECT wv.Id FROM calc.MethodologyVersion wv JOIN OPENJSON(@m) j ON wv.MethodologyId = CONVERT(int, j.[value]))
+        SELECT w.Id, CONVERT(varchar(64), HASHBYTES('SHA2_256', CONCAT(
             (SELECT v.Id, v.MethodologyId, v.Version, v.Level, v.EffectiveFrom, v.Status, v.NumericMode, v.CalendarMode,
                     v.TraceLevel, v.ContentHash, v.CreatedAt, v.CreatedByUserId, v.PublishedByUserId, v.PublishedAt,
                     v.ChangeReason, v.Engine, v.ScriptHash, v.UnrecognizedCondition
-               FROM calc.MethodologyVersion v WHERE v.Id IN (SELECT Id FROM vers)
+               FROM calc.MethodologyVersion v
+              WHERE v.Id IN (SELECT w.Id UNION SELECT lv.Id FROM calc.MethodologyVersion lv
+                               JOIN calc.MethodologyImport li ON lv.MethodologyId = li.ImportedMethodologyId WHERE li.MethodologyVersionId = w.Id)
               ORDER BY v.Id FOR JSON PATH, INCLUDE_NULL_VALUES),
-            N'#', (SELECT m.* FROM calc.Methodology m WHERE m.Id IN (SELECT Id FROM meths) ORDER BY m.Id FOR JSON PATH, INCLUDE_NULL_VALUES),
-            N'#', (SELECT o.* FROM calc.MethodologyOutput o WHERE o.MethodologyVersionId = @v ORDER BY o.Id FOR JSON PATH, INCLUDE_NULL_VALUES),
-            N'#', (SELECT s.* FROM calc.MethodologySubstance s WHERE s.MethodologyVersionId = @v ORDER BY s.Id FOR JSON PATH, INCLUDE_NULL_VALUES),
-            N'#', (SELECT i.* FROM calc.MethodologyImport i WHERE i.MethodologyVersionId = @v ORDER BY i.Id FOR JSON PATH, INCLUDE_NULL_VALUES),
-            N'#', (SELECT f.* FROM calc.MethodologyFormula f WHERE f.MethodologyVersionId IN (SELECT Id FROM vers) ORDER BY f.Id FOR JSON PATH, INCLUDE_NULL_VALUES),
-            N'#', (SELECT r.* FROM calc.MethodologyRule r WHERE r.MethodologyVersionId = @v ORDER BY r.Id FOR JSON PATH, INCLUDE_NULL_VALUES)
-        )), 2) AS [Value]
+            N'#', (SELECT m.* FROM calc.Methodology m
+                    WHERE m.Id IN (SELECT ov.MethodologyId FROM calc.MethodologyVersion ov WHERE ov.Id = w.Id
+                                   UNION SELECT mi.ImportedMethodologyId FROM calc.MethodologyImport mi WHERE mi.MethodologyVersionId = w.Id)
+                    ORDER BY m.Id FOR JSON PATH, INCLUDE_NULL_VALUES),
+            N'#', (SELECT o.* FROM calc.MethodologyOutput o WHERE o.MethodologyVersionId = w.Id ORDER BY o.Id FOR JSON PATH, INCLUDE_NULL_VALUES),
+            N'#', (SELECT s.* FROM calc.MethodologySubstance s WHERE s.MethodologyVersionId = w.Id ORDER BY s.Id FOR JSON PATH, INCLUDE_NULL_VALUES),
+            N'#', (SELECT i.* FROM calc.MethodologyImport i WHERE i.MethodologyVersionId = w.Id ORDER BY i.Id FOR JSON PATH, INCLUDE_NULL_VALUES),
+            N'#', (SELECT f.* FROM calc.MethodologyFormula f
+                    WHERE f.MethodologyVersionId IN (SELECT w.Id UNION SELECT fv.Id FROM calc.MethodologyVersion fv
+                            JOIN calc.MethodologyImport fi ON fv.MethodologyId = fi.ImportedMethodologyId WHERE fi.MethodologyVersionId = w.Id)
+                    ORDER BY f.Id FOR JSON PATH, INCLUDE_NULL_VALUES),
+            N'#', (SELECT r.* FROM calc.MethodologyRule r WHERE r.MethodologyVersionId = w.Id ORDER BY r.Id FOR JSON PATH, INCLUDE_NULL_VALUES)
+        )), 2) AS [Revision]
+          FROM want w
         """;
-
-    private const string RevisionJobKey = "methodology-revision|";
 
     private readonly MemoryCache _memory = new(new MemoryCacheOptions
     {
@@ -96,10 +103,7 @@ public sealed class MethodologyReadCache(long maxBytes) : IDisposable
         }
 
         var revision = await job
-            .GetOrAddAsync(
-                RevisionJobKey + versionId.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                () => RevisionAsync(db, versionId, ct),
-                ct)
+            .MethodologyRevisionAsync(versionId, (methodologies, version, token) => RevisionsAsync(db, methodologies, version, token), ct)
             .ConfigureAwait(false);
         var full = revision + "|" + key;
         if (_memory.TryGetValue(full, out T? cached) && cached is not null)
@@ -127,19 +131,33 @@ public sealed class MethodologyReadCache(long maxBytes) : IDisposable
         _ => 64,
     };
 
-    /// <summary>The current revision of one methodology version.</summary>
+    /// <summary>Current revisions of <paramref name="versionId"/> and of every version of <paramref name="methodologyIds"/>.</summary>
     /// <param name="db">Context.</param>
-    /// <param name="versionId">Methodology version.</param>
+    /// <param name="methodologyIds">Methodologies announced by the job.</param>
+    /// <param name="versionId">Version asked for.</param>
     /// <param name="ct">Cancellation.</param>
-    /// <returns>Hex SHA-256.</returns>
-    internal static async Task<string> RevisionAsync(EcrDbContext db, int versionId, CancellationToken ct)
+    /// <returns>Version → hex SHA-256.</returns>
+    internal static async Task<IReadOnlyDictionary<int, string>> RevisionsAsync(
+        EcrDbContext db, IReadOnlyCollection<int> methodologyIds, int versionId, CancellationToken ct)
     {
-        // ToListAsync, not SingleAsync: the raw query is not composed into a derived table.
         var rows = await db.Database
-            .SqlQueryRaw<string>(RevisionSql, new SqlParameter("@v", versionId))
+            .SqlQueryRaw<RevisionRow>(
+                RevisionSql,
+                new SqlParameter("@v", versionId),
+                new SqlParameter("@m", System.Data.SqlDbType.NVarChar, -1) { Value = "[" + string.Join(',', methodologyIds) + "]" })
             .ToListAsync(ct)
             .ConfigureAwait(false);
-        return rows.Single() ?? string.Empty;
+        return rows.ToDictionary(r => r.Id, r => r.Revision ?? string.Empty);
+    }
+
+    /// <summary>One row of <see cref="RevisionSql"/>.</summary>
+    internal sealed class RevisionRow
+    {
+        /// <summary>Methodology version.</summary>
+        public int Id { get; set; }
+
+        /// <summary>Hex SHA-256.</summary>
+        public string? Revision { get; set; }
     }
 
     /// <inheritdoc />
