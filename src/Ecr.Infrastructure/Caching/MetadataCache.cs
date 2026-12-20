@@ -379,7 +379,7 @@ public sealed class MetadataCache(
     /// this entry; the key remained, but now with a lifetime and in a different role — the window in
     /// which the revision is not re-read.
     /// </remarks>
-    /// <param name="templateVersionId">Template version.</param>
+    /// <param name="templateVersionId">Версія шаблону.</param>
     private static string RevisionKey(int templateVersionId) => $"rev:{templateVersionId}";
 
     /// <summary>Snapshot key: <c>v{id}:r{rev}</c> (D-16).</summary>
