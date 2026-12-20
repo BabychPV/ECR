@@ -6,12 +6,12 @@ import { gateReads, probeThreeWindows } from '@/test/stillOpenProbe';
 import { openDrawerOf } from './jobsTestKit';
 
 /**
- * B149, група «null-захист в обробнику»: підтвердження «Cancel job», що закрилося (ще в DOM), не скасовує
- * задачу вдруге (і не скасовує ІНШУ: ціль береться з `confirming`, а не зі шторки).
+ * B149, group "null guard in the handler": a "Cancel job" confirmation that has closed (still in the DOM) does not cancel
+ * the job a second time (and does not cancel ANOTHER one: the target is taken from `confirming`, not from the drawer).
  *
- * Зонд на СПРАВЖНІЙ сторінці (власник діалогу): вікно 1 — `if (cancel.isPending) return` (спінер
- * `usePendingLoading` ще вимкнений); вікна 2 немає — `onSuccess` нічого не чекає (`void invalidateQueries`),
- * `setConfirming(null)` одразу; вікно 3 — `confirming === null` → обробник нічого не шле. ЗАКРИТО, один
+ * Probe on the REAL page (the dialog owner): window 1 — `if (cancel.isPending) return` (spinner
+ * `usePendingLoading` is still off); there is no window 2 — `onSuccess` waits for nothing (`void invalidateQueries`),
+ * `setConfirming(null)` immediately; window 3 — `confirming === null` → the handler sends nothing. CLOSED, one
  * `POST /api/v1/jobs/IRecalculationJob%2342/cancel`.
  */
 

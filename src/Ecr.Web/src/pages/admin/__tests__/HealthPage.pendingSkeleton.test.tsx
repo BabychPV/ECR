@@ -5,14 +5,14 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { HealthPage } from '@/pages/admin/HealthPage';
 
 /**
- * RC19: перше відкриття Health — звіт `/health/ready` збирає всі перевірки й може йти 12–16 с.
- * Сторінка не мусить здаватися зависанням: шапка стоїть одразу, а замість одного рядка «Loading…»
- * малюються скелети секцій (за формою справжніх) із поясненням.
+ * RC19: first open of Health — the `/health/ready` report gathers all checks and may take 12–16 s.
+ * The page must not look frozen: the header stands immediately, and instead of a single "Loading…" line
+ * section skeletons (of the real shape) with an explanation are drawn.
  */
 afterEach(() => vi.unstubAllGlobals());
 
 function show(): void {
-  // Запити не відповідають ніколи — сторінка лишається в стані очікування.
+  // Requests never respond — the page stays in the waiting state.
   vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => undefined)));
   render(
     <MantineProvider>
@@ -31,7 +31,7 @@ describe('HealthPage: очікування першого звіту', () => {
     const skeleton = screen.getByTestId('health-checks-skeleton');
     expect(skeleton.getAttribute('aria-busy')).toBe('true');
     expect(skeleton.textContent).toContain('⟦health.checking⟧');
-    // Пустий стан «жодної перевірки» не малюється поруч зі скелетом (аудит P1-3).
+    // The "no checks at all" empty state is not drawn next to the skeleton (audit P1-3).
     expect(screen.queryByText('⟦health.noChecks⟧')).toBeNull();
   });
 });

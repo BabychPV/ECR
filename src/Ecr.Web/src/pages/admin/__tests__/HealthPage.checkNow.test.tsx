@@ -5,8 +5,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { HealthPage } from '@/pages/admin/HealthPage';
 
 /**
- * N4-07: «Check now» — тост «перевірено» лише коли всі запити вдалися; відмова — тост помилки, а не «успіх»;
- * повторне натискання, поки перевірка триває, нових запитів не запускає.
+ * N4-07: "Check now" — the "checked" toast only when all requests succeeded; a failure — an error toast, not "success";
+ * pressing again while a check is in progress does not start new requests.
  */
 const shown = vi.hoisted(() => ({ done: vi.fn(), error: vi.fn() }));
 
@@ -27,7 +27,7 @@ function ok(body: unknown): Response {
   return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
 }
 
-/** `failing` — чи віддає `/health/db` 500; `gate` — затримує відповіді, поки тест не відпустить. */
+/** `failing` — whether `/health/db` returns 500; `gate` — holds responses until the test releases them. */
 function serve(control: { failing: boolean; gate: Promise<void> | null }): void {
   vi.stubGlobal(
     'fetch',
@@ -106,7 +106,7 @@ describe('HealthPage: «Check now» (N4-07)', () => {
     release();
 
     await waitFor(() => expect(shown.done).toHaveBeenCalledTimes(1));
-    // Один раунд = рівно три запити (ready, db, facts).
+    // One round = exactly three requests (ready, db, facts).
     expect(vi.mocked(fetch).mock.calls.length - before).toBe(3);
   });
 });

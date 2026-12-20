@@ -7,13 +7,13 @@ import type { JSX } from 'react';
 import { JobsPage } from '@/pages/admin/JobsPage';
 
 /**
- * UI-28: журнал задач на шаблоні переліку (макет `screens-ops.js`
+ * UI-28: job log on the list template (mockup `screens-ops.js`
  * `/admin/jobs`, `32-jobs.png`).
  *
- * Стережеться: пояснення під заголовком; смуга running / queued / failed
- * рахує переданий перелік і фільтрує кліком; пошук, тип і стан — в адресі;
- * «лише мої» — в адресі й у запиті; старе посилання `?id=` відкриває шторку;
- * провалена й скасована задача кажуть, на скількох відсотках зупинились.
+ * Guarded: explanation under the heading; running / queued / failed strip
+ * counts the passed list and filters on click; search, type and state — in the address;
+ * «only mine» — in the address and in the request; old `?id=` link opens the drawer;
+ * a failed and a cancelled job say at what percent they stopped.
  */
 
 const jobs = [
@@ -91,7 +91,7 @@ describe('JobsPage на шаблоні переліку (UI-28)', () => {
     show();
 
     await waitFor(() => expect(shownIds()).toHaveLength(4));
-    // Рівно одне пояснення під заголовком — у рядку пояснення, не другим `meta` (batch-2-a, дефект 3).
+    // Exactly one explanation under the heading — in the explanation row, not a second `meta` (batch-2-a, defect 3).
     expect(screen.getAllByTestId('page-description').map((node) => node.textContent)).toEqual(['⟦jobs.description⟧']);
     expect(screen.getAllByText('⟦jobs.description⟧')).toHaveLength(1);
 
@@ -99,14 +99,14 @@ describe('JobsPage на шаблоні переліку (UI-28)', () => {
     const value = (label: string): string =>
       within(strip).getByText(label).closest('[data-stat]')?.querySelector('[data-stat-value]')?.textContent ?? '';
 
-    // ⛔ Мутаційний доказ: поверніть лічбу по переліку (`all.filter(…)`) —
-    // буде 1/1/1 замість 2/5/7: перелік — лише останні задачі, а «провалені
-    // за добу» з нього не порахувати.
+    // ⛔ Mutation proof: restore the count over the list (`all.filter(…)`) —
+    // it will be 1/1/1 instead of 2/5/7: the list is only recent jobs, and «failed
+    // in a day» cannot be counted from it.
     expect(value('⟦jobs.statRunning⟧')).toBe('2');
     expect(value('⟦jobs.statQueued⟧')).toBe('5');
     expect(value('⟦jobs.statFailed⟧')).toBe('7');
 
-    // Затримка старту — підказкою «у черзі»: 1440 мс → 1.4 с.
+    // Start delay — as a hint «in queue»: 1440 ms → 1.4 s.
     expect(document.body.innerHTML).toContain('⟦jobs.statLatency (seconds=1.4)⟧');
   });
 
@@ -155,7 +155,7 @@ describe('JobsPage на шаблоні переліку (UI-28)', () => {
 
     await waitFor(() => expect(shownIds()).toEqual(['run-1', 'run-2']));
     expect(requested.some((url) => url.endsWith('/api/v1/jobs?mine=true'))).toBe(true);
-    // ⚠ Смуга — тієї ж межі: без права на всю чергу сервер віддає лише власні.
+    // ⚠ The strip has the same boundary: without the right to the whole queue the server returns only own jobs.
     expect(requested.some((url) => url.endsWith('/api/v1/jobs/summary?mine=true'))).toBe(true);
     expect((screen.getByRole('checkbox', { name: '⟦jobs.mineOnly⟧' }) as HTMLInputElement).checked).toBe(true);
   });
@@ -164,9 +164,9 @@ describe('JobsPage на шаблоні переліку (UI-28)', () => {
     respond();
     show('/admin/jobs?id=exp-1');
 
-    // ⛔ Мутаційний доказ: приберіть перекладання `?id=` у `?panel=` — шторки
-    // не буде, а посилання з `SourcesPage`/`RegistryImpactPage` і листів
-    // відкриватимуть голий перелік.
+    // ⛔ Mutation proof: remove the translation of `?id=` into `?panel=` — there will be
+    // no drawer, and links from `SourcesPage`/`RegistryImpactPage` and emails
+    // will open the bare list.
     await waitFor(() => expect(location).toBe('?panel=exp-1'));
     const drawer = await waitFor(() => {
       const node = document.querySelector('[data-panel="exp-1"]');
