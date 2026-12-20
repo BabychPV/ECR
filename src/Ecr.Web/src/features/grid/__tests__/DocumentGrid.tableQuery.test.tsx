@@ -14,10 +14,11 @@ import { DocumentGrid } from '@/features/grid/DocumentGrid';
  */
 
 type Source = readonly { __rowKey?: string }[];
-let lastProps: { source?: Source; onHeaderclick?: (e: { detail: { prop: string } }) => void } = {};
+type Col = { prop?: string; columnProperties?: () => Record<string, string>; cellTemplate?: (h: (...a: unknown[]) => unknown, c: { model: Record<string, unknown> }) => unknown };
+let lastProps: { source?: Source; columns?: Col[]; onHeaderclick?: (e: { detail: { prop: string } }) => void } = {};
 
 vi.mock('@revolist/react-datagrid', () => ({
-  RevoGrid: (props: { source?: Source; onHeaderclick?: (e: { detail: { prop: string } }) => void }) => {
+  RevoGrid: (props: { source?: Source; columns?: Col[]; onHeaderclick?: (e: { detail: { prop: string } }) => void }) => {
     lastProps = props;
     return <div data-testid="revogrid-stub" data-order={(props.source ?? []).map((r) => r.__rowKey).join(',')} />;
   },
@@ -86,8 +87,12 @@ describe('DocumentGrid · фільтри й сортування таблиці'
     // сортування кліком по заголовку (↓ після двох кліків) і Shift-рівень
     act(() => lastProps.onHeaderclick?.({ detail: { prop: 'A' } }));
     await waitFor(() => expect(order()).toBe('r4,r1,r3'));
+    const sortAttr = (code: string): string | undefined => lastProps.columns?.find((c) => c.prop === code)?.columnProperties?.()['aria-sort'];
+    expect(sortAttr('A')).toBe('ascending'); // ref\08: aria-sort на відсортованій колонці, на решті — немає
+    expect(sortAttr('N')).toBeUndefined();
     act(() => lastProps.onHeaderclick?.({ detail: { prop: 'A' } }));
     await waitFor(() => expect(order()).toBe('r3,r1,r4'));
+    expect(sortAttr('A')).toBe('descending');
 
     expect(fetchMock.mock.calls.length).toBe(opened);
     expect(invalidate).not.toHaveBeenCalled();
@@ -98,6 +103,7 @@ describe('DocumentGrid · фільтри й сортування таблиці'
     // «Очистити все» повертає вихідний порядок — теж без запитів
     fireEvent.click(document.querySelector('[data-tq-clear]') as HTMLElement);
     await waitFor(() => expect(order()).toBe('r1,r2,r3,r4'));
+    expect(sortAttr('A')).toBeUndefined();
     expect(fetchMock.mock.calls.length).toBe(opened);
     expect(new URLSearchParams(window.location.search).get('tq')).toBeNull();
   });
@@ -108,5 +114,23 @@ describe('DocumentGrid · фільтри й сортування таблиці'
     show();
     await waitFor(() => expect(order()).toBe('r1,r3'));
     expect(document.querySelector('[data-tq-count]')?.textContent).toContain('grid.query.count');
+  });
+
+  it('рядок-група при фільтрі показує «k з n» у підписі (AC-1)', async () => {
+    const grouped = {
+      ...slice,
+      rows: [
+        { rowKey: 'g', rowKind: 'Group', label: 'Grp', cells: {} },
+        ...(slice as unknown as { rows: object[] }).rows.slice(0, 3).map((row, i) => ({ ...row, label: `L${String(i)}` })),
+      ],
+    };
+    fetchMock.mockImplementationOnce(async () => new Response(JSON.stringify(grouped), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    const q = { 77: { filters: [{ col: 'A', op: 'ge', v: '5' }], sort: [] } };
+    window.history.replaceState(null, '', `/?tq=${btoa(JSON.stringify(q)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`);
+    show();
+    await waitFor(() => expect(order()).toBe('g,r1,r3'));
+    const labelCol = lastProps.columns?.find((c) => c.prop === '__rowLabel');
+    const h = (...args: unknown[]): unknown => JSON.stringify(args);
+    expect(String(labelCol?.cellTemplate?.(h, { model: { __rowKey: 'g', __rowLabel: 'Grp' } }))).toContain('grid.query.groupCount');
   });
 });

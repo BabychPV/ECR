@@ -469,6 +469,8 @@ function dataColumnIndexOf(gridColumnIndex: number, data: TableSliceDto): number
  */
 const RowLabelColumnWidth = 260;
 
+const NoGroupCounts: ReadonlyMap<string, { readonly shown: number; readonly total: number }> = new Map();
+
 /** Поправки ARIA поверх вбудованого `WCAGPlugin` (див. `gridAria.ts`). Масив стабільний: новий на кожен рендер перестворював би плагіни. */
 const GridPlugins = [GridAriaPlugin];
 
@@ -1882,6 +1884,15 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   // ✎ D-603: тексти підказок PI — лінивим модулем, лише для зрізу з прив'язками (бюджет чанка сітки).
   const piText = usePiText(data?.sourceCells);
 
+  // Лише при активних ФІЛЬТРАХ: «k з n» не потрібне, коли діє самo сортування.
+  const groupCounts = useMemo(
+    () => (tableQuery.filters.length === 0 || queryView.result === null ? undefined : queryView.result.groups),
+    [tableQuery.filters.length, queryView.result],
+  );
+  const sortDirs = useMemo(
+    () => new Map(tableQuery.sort.map((item) => [item.col, item.dir === 'asc' ? ('ascending' as const) : ('descending' as const)])),
+    [tableQuery.sort],
+  );
   const columns = useMemo(
     () =>
       data === undefined
@@ -1907,6 +1918,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
             monthDecision,
             needsHeader,
             piText,
+            sortDirs,
+            groupCounts ?? NoGroupCounts,
           ),
     [
       data,
@@ -1929,6 +1942,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       tableDefId,
       monthDecision,
       piText,
+      sortDirs,
+      groupCounts,
     ],
   );
 
@@ -4157,6 +4172,12 @@ export function gridColumns(
 
   // ✎ D-603: лінивий модуль текстів PI (`usePiText`); `null` — ще не завантажено (позначка є, підказка загальна).
   piText: PiText | null = loadedPiText(),
+
+  // ✎ integ-table-filter-sort: колонка → напрям сортування погляду (`aria-sort` заголовка); решта колонок — без ознаки.
+  sortDirs: ReadonlyMap<string, 'ascending' | 'descending'> = new Map(),
+
+  // ✎ integ-table-filter-sort AC-1: рядок-група → «k з n» показаних рядків (лише при активному фільтрі).
+  groupCounts: ReadonlyMap<string, { readonly shown: number; readonly total: number }> = new Map(),
 ): ColumnRegular[] {
   // ⚠ Тип оголошений ЯВНО, а не виведений із `map`. Без нього лямбди
   // всередині (`readonly`, `cellProperties`, `cellTemplate`) втрачають
@@ -4214,7 +4235,7 @@ export function gridColumns(
 
     const headerStyled = headerStyleProps(slice.headerStyle);
     const headerProperties =
-      requiredHint === null && !isNumeric && headerStyled === null && !decisionTarget
+      requiredHint === null && !isNumeric && headerStyled === null && !decisionTarget && !sortDirs.has(column.code)
         ? null
         : {
             // ✎ fx-issues-counters-1215: `aria-required` — лише колонці шаблону (вся колонка обов'язкова); колонка методології
@@ -4232,6 +4253,7 @@ export function gridColumns(
                     .join(' '),
                 }
               : {}),
+            ...(sortDirs.has(column.code) ? { 'aria-sort': sortDirs.get(column.code) } : {}),
             ...(targetKind === null ? {} : { 'data-decision-target': targetKind === 'Submitted' ? 'decide' : 'return' }),
             ...(headerStyled === null ? {} : { style: headerStyled.style }),
           };
@@ -4729,7 +4751,10 @@ export function gridColumns(
           // підпис, або технічний ключ. `title` — щоб довгий підпис можна було
           // прочитати цілком, не розтягуючи колонку.
           cellTemplate: (createElement, cell) => {
-            const label = String(cell.model[RowLabelProp] ?? '');
+            const groupCount = groupCounts.get(rowKeyOf(cell.model));
+            const label =
+              String(cell.model[RowLabelProp] ?? '') +
+              (groupCount === undefined ? '' : ` (${t('grid.query.groupCount', { shown: groupCount.shown, total: groupCount.total })})`);
 
             // ✎ UAT 08.11 (Water Report, «Sea Water Intake»): червоний рядок зі знаком «!» мав причину лише
             // кольором. Тепер — словами поруч із підписом, і «!» — кнопка, що відкриває Issues на цьому пункті.
