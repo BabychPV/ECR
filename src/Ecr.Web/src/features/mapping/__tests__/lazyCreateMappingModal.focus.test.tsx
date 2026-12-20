@@ -7,18 +7,18 @@ import { testTheme } from '@/test/render';
 import { LazyCreateMappingModal } from '@/features/mapping/lazyCreateMappingModal';
 
 /**
- * WCAG 2.4.3: «Add mapping» (`lazyCreateMappingModal.tsx`, D-132) — натиснули РАНІШЕ, ніж приїхав чанк форми.
+ * WCAG 2.4.3: "Add mapping" (`lazyCreateMappingModal.tsx`, D-132) — clicked EARLIER than the form chunk arrived.
  *
- * ⛔ Діалог монтується ВЖЕ відкритим, `returnFocus` Mantine переходу `opened` false → true не бачить, і без
- * `useRestoreFocus` обгортки після закриття фокус падав би на `BODY`.
+ * ⛔ The dialog mounts ALREADY open, Mantine's `returnFocus` does not see the `opened` false → true transition, and without
+ * the wrapper's `useRestoreFocus` focus would fall onto `BODY` after closing.
  *
- * ⚠ Ворота — `use(promise)` у підміненому компоненті, а НЕ `await` у фабриці `vi.mock`, і клік — лише після `loaded`
- * (той самий прийом, що `VersionDiffButton.lateChunk.test.tsx`): обгортка змонтована завжди й вантажить чанк одразу,
- * а другий `import()` того самого модуля, поки async-фабрика ще працює, vitest віддавав би справжнім модулем.
+ * ⚠ The gate is `use(promise)` in the substituted component, NOT an `await` in the `vi.mock` factory, and the click only after `loaded`
+ * (the same technique as `VersionDiffButton.lateChunk.test.tsx`): the wrapper is always mounted and loads the chunk at once,
+ * and a second `import()` of the same module while the async factory is still running would be answered by vitest with the real module.
  *
- * Мутаційний доказ: прибрати `useRestoreFocus(props.opened)` з `LazyCreateMappingModal` — тест червоний.
+ * Mutation proof: remove `useRestoreFocus(props.opened)` from `LazyCreateMappingModal` — the test goes red.
  *
- * ⚠ Каталог не вантажиться: `t()` дає `⟦ключ⟧`.
+ * ⚠ The catalogue is not loaded: `t()` gives `⟦key⟧`.
  */
 const chunk = vi.hoisted(() => {
   let release: () => void = () => undefined;
@@ -80,7 +80,7 @@ describe('«Add mapping»: фокус після закриття, коли ча
     );
 
     await waitFor(() => expect(chunk.loaded).toBe(true));
-    // Ще одна макрозадача — щоб vitest устиг покласти доготований модуль у реєстр.
+    // One more macrotask — so vitest has time to put the finished module into the registry.
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
@@ -91,14 +91,14 @@ describe('«Add mapping»: фокус після закриття, коли ча
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
-    // Діалогу ще немає: чанк «у дорозі», а `opened` уже `true`.
+    // The dialog is not there yet: the chunk is "in transit", and `opened` is already `true`.
     expect(screen.queryByRole('dialog')).toBeNull();
 
     chunk.open();
     const dialog = await screen.findByRole('dialog');
     await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
 
-    // У формі немає «Cancel» — закриваємо Esc (Mantine `Modal`, `closeOnEscape`).
+    // There is no "Cancel" in the form — we close with Esc (Mantine `Modal`, `closeOnEscape`).
     fireEvent.keyDown(dialog, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(opener));

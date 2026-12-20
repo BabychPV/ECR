@@ -7,17 +7,17 @@ import { MappingGaps } from '@/features/mapping/MappingGaps';
 import { MappingRows } from '@/features/mapping/MappingRows';
 
 /**
- * Подання перегляду мапінгу (`ФВ-13.14`).
+ * Mapping view presentation (`ФВ-13.14`).
  *
- * ⛔ Перевіряються **компоненти**, а не сторінка цілком. Причина та сама, що
- * й у `D1-12`: рендер `Select` Mantine у jsdom іде хвилинами, і тест на
- * сторінку довелося б або вимкнути, або дати йому дві хвилини на кожен
- * випадок. Сторінка як ціле лишається під a11y-прогоном, який уже платить цю
- * ціну один раз.
+ * ⛔ **Components** are tested, not the whole page. The reason is the same as
+ * in `D1-12`: rendering the Mantine `Select` in jsdom takes minutes, and a page
+ * test would have to be either disabled or given two minutes for every
+ * case. The page as a whole stays under the a11y run, which already pays this
+ * price once.
  *
- * ⚠ Каталог рядків тут не завантажений, тому підписи приходять ключами в
- * `⟦…⟧`. Перевіряються **дані**: шлях тега, число, код колонки — тобто саме
- * те, заради чого екран існує.
+ * ⚠ The string catalogue is not loaded here, so labels arrive as keys in
+ * `⟦…⟧`. What is checked is the **data**: the tag path, the number, the column code — i.e. exactly
+ * what the screen exists for.
  */
 const Preview: MappingPreview = {
   sourceEntityId: 1,
@@ -39,9 +39,9 @@ const Preview: MappingPreview = {
       sourceUnitCode: 'kg',
       targetUnitCode: 't',
       pointCount: 2,
-      // ⚠ Рядок, як і на дроті: `decimal` у відповідях їде рядком
-      // (`e470777a`), тому й фікстура має бути такою — інакше вона перевіряла
-      // б форму, якої сервер уже не надсилає.
+      // ⚠ A string, as on the wire: `decimal` in responses travels as a string
+      // (`e470777a`), so the fixture must be the same — otherwise it would verify
+      // a shape the server no longer sends.
       foldedValue: '42.5',
       isActive: true,
       pendingSourceUnitChange: null,
@@ -91,8 +91,8 @@ const Preview: MappingPreview = {
 };
 
 /**
- * Те саме, плюс призупинений мапінг (`BE-27`) на поле, яке сервер через це
- * поклав у «йде нікуди»: адреси й розриви він рахує лише за діючими.
+ * The same, plus a suspended mapping (`BE-27`) on a field that the server therefore
+ * put into "goes nowhere": it counts addresses and gaps only for active ones.
  */
 const WithPaused: MappingPreview = {
   ...Preview,
@@ -101,8 +101,8 @@ const WithPaused: MappingPreview = {
     {
       fieldMapId: 3,
       sourceField: 'Flare_01_NOx',
-      // ⚠ Стан «лягає в комірку» навмисно: сервер рахує його й для
-      // призупиненого, і саме тому екран не має права його показувати.
+      // ⚠ The "lands in the cell" state is deliberate: the server counts it for a
+      // suspended one too, and that is exactly why the screen must not show it.
       outcome: 'Materialized',
       targetRowKey: 'Flare_01',
       targetColumnDefId: 103,
@@ -124,23 +124,23 @@ function show(node: JSX.Element): void {
 
 describe('Перегляд мапінгу: реальні рядки', () => {
   it('показує рядок джерела разом із адресою, куди він лягає', () => {
-    // ⛔ Дослівна вимога: перегляд НА РЕАЛЬНИХ РЯДКАХ. Без адреси поруч це
-    // був би просто дамп точок.
+    // ⛔ A verbatim requirement: the view ON REAL ROWS. Without an address next to it this
+    // would be just a dump of points.
     show(<MappingRows preview={Preview} />);
 
     /*
-     * ⛔ Адреса шукається В МЕЖАХ того самого рядка, а не будь-де на екрані:
-     * той самий текст стоїть і в підсумку мапінгу, тому пошук по всьому
-     * документу лишався б зеленим, навіть якби колонку адреси з рядків
-     * прибрали цілком.
+     * ⛔ The address is searched WITHIN THE SAME row, not anywhere on screen:
+     * the same text also appears in the mapping summary, so a search over the whole
+     * document would stay green even if the address column were removed from the rows
+     * entirely.
      *
-     * ✎ 2026-09-19, ЗМІНА ПОВЕДІНКИ, а не підгін локатора. Тут стояло
-     * `getByText('2026-09-02T01:00:00Z')` — пошук СИРОГО рядка сервера як
-     * видимого тексту. Відколи мітку малює `Timestamp` (`UI-07`), на екрані
-     * читабельна форма з секундами, а сирий рядок лишився в `dateTime`.
-     * Твердження тесту незмінне — рядок джерела видно разом з адресою, куди
-     * він лягає; змінився лише спосіб знайти цей рядок, і атрибут
-     * прив'язаний до значення точніше, ніж збіг тексту.
+     * ✎ 2026-09-19, A BEHAVIOUR CHANGE, not a locator tweak. Here stood
+     * `getByText('2026-09-02T01:00:00Z')` — a search for the server's RAW string as
+     * visible text. Since the label is drawn by `Timestamp` (`UI-07`), the screen shows
+     * a readable form with seconds, while the raw string remained in `dateTime`.
+     * The test assertion is unchanged — the source row is visible together with the address it
+     * lands in; only the way to find that row changed, and the attribute
+     * is tied to the value more precisely than a text match.
      */
     const cell = document.querySelector('time[datetime="2026-09-02T01:00:00Z"]');
     expect(cell, 'мітку рядка не намальовано елементом <time>').not.toBeNull();
@@ -153,8 +153,8 @@ describe('Перегляд мапінгу: реальні рядки', () => {
   });
 
   it('показує число, яке ляже в комірку, і обидві одиниці', () => {
-    // ⚠ Одиниці обидві: розбіжність між одиницею джерела і цільовою — це
-    // «найчастіше джерело мовчазних розбіжностей у числах» (`ФВ-16.9`).
+    // ⚠ Both units: a mismatch between the source unit and the target one is
+    // "the most frequent source of silent discrepancies in numbers" (`ФВ-16.9`).
     show(<MappingRows preview={Preview} />);
 
     expect(screen.getByText('42.5')).toBeDefined();
@@ -177,13 +177,13 @@ describe('Перегляд мапінгу: призупинений мапінг
 
     expect(within(row).getByText('⟦mapping.paused⟧')).toBeDefined();
     expect(row.getAttribute('data-mapping-state')).toBe('paused');
-    // Приглушення — токеном, а не літералом кольору.
+    // Muting by a token, not by a colour literal.
     expect(row.style.color).toBe('var(--ecr-muted)');
-    // ⛔ Він нікуди не пише: ні адреси, ні числа «в комірці», ні стану.
+    // ⛔ It writes nothing anywhere: neither the address, nor the number "in the cell", nor the state.
     expect(screen.queryByText('Flare_01 · NOX_MASS')).toBeNull();
     expect(screen.queryByText('9.5')).toBeNull();
     expect(within(row).queryByText('⟦mapping.materialized⟧')).toBeNull();
-    // Те, що пояснює вже зібране, лишається.
+    // What explains what has already been collected stays.
     expect(within(row).getByText('7')).toBeDefined();
   });
 
@@ -250,8 +250,8 @@ describe('Перегляд мапінгу: розриви', () => {
   });
 
   it('показує мапінг, під який у джерелі немає жодного рядка', () => {
-    // ⛔ Найдорожчий розрив: друкарська помилка в шляху AF, яку інакше
-    // знаходять через місяць порожнім збором.
+    // ⛔ The costliest gap: a typo in the AF path, which otherwise
+    // is found a month later by an empty collection.
     show(<MappingGaps preview={Preview} />);
 
     expect(screen.getByText('Flare_1_CO')).toBeDefined();
@@ -264,8 +264,8 @@ describe('Перегляд мапінгу: розриви', () => {
   });
 
   it('без розривів каже про це прямо, а не мовчить', () => {
-    // ⚠ `ФВ-14.22`: порожній перелік без слів читався б як «перевірка не
-    // відпрацювала».
+    // ⚠ `ФВ-14.22`: an empty list without words would read as "the check
+    // did not run".
     show(
       <MappingGaps
         preview={{

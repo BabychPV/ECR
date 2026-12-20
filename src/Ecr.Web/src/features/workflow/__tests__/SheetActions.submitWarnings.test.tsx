@@ -8,11 +8,11 @@ import { EcrApiError } from '@/api/client';
 import { SheetActions, warningsToConfirm } from '../SheetActions';
 
 /**
- * ФВ-5.19: «Warning — з підтвердженням». Сервер відмовляє в поданні аркуша з
- * попередженнями валідації без `acknowledgeWarnings` — `422 ECR-SUB-4221`,
- * `messageKey = err.ECR-SUB-4221.warningsNeedConfirmation`, перелік у `messages`.
- * Клієнт показує діалог із переліком і, лише після підтвердження, повторює
- * подання з `acknowledgeWarnings = true`.
+ * ФВ-5.19: "Warning — with confirmation". The server refuses to submit a sheet with
+ * validation warnings without `acknowledgeWarnings` — `422 ECR-SUB-4221`,
+ * `messageKey = err.ECR-SUB-4221.warningsNeedConfirmation`, the list is in `messages`.
+ * The client shows a dialog with the list and, only after confirmation, repeats
+ * the submission with `acknowledgeWarnings = true`.
  */
 
 const WarningKey = 'err.ECR-SUB-4221.warningsNeedConfirmation';
@@ -43,13 +43,13 @@ const Summary = {
 const json = (body: unknown, status = 200, type = 'application/json'): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': type } });
 
-/** Тіла POST …/submit у порядку надходження. */
+/** Bodies of POST …/submit in order of arrival. */
 let submitBodies: Record<string, unknown>[] = [];
 
 /**
- * Сервер просить підтвердження, доки в тілі немає `acknowledgeWarnings = true`.
+ * The server asks for confirmation until the body has `acknowledgeWarnings = true`.
  *
- * @param otherFailure Інша відмова `ECR-SUB-4221` (без ключа підтвердження).
+ * @param otherFailure Another `ECR-SUB-4221` refusal (without the confirmation key).
  */
 function mockFetch(otherFailure = false): void {
   submitBodies = [];
@@ -125,7 +125,7 @@ describe('SheetActions: подання з попередженнями (ФВ-5.1
     expect(submitBodies).toHaveLength(1);
     expect(submitBodies[0]).toMatchObject({ sheetDefId: 42, periodKey: 202601, acknowledgeWarnings: false });
 
-    // Це питання, а не помилка: тосту відмови немає.
+    // This is a question, not an error: there is no refusal toast.
     expect(spy).not.toHaveBeenCalled();
   });
 

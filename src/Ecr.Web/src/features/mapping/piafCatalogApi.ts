@@ -3,51 +3,51 @@ import type { components } from '@/api/schema';
 import { t } from '@/shared/i18n';
 
 /**
- * Позиція каталогу джерела: елемент ієрархії AF або його атрибут (`ФВ-13.13`).
+ * Source catalog item: an AF hierarchy element or its attribute (`ФВ-13.13`).
  *
- * ⚠ Псевдонім згенерованого типу, а не власне оголошення (`D-137`): поле, яке
- * сервер додасть завтра, має з'явитися тут само, а не розійтися мовчки.
+ * ⚠ An alias of the generated type, not its own declaration (`D-137`): a field the
+ * server adds tomorrow must appear here by itself, not diverge silently.
  */
 export type SourceCatalogItem = components['schemas']['SourceCatalogItem'];
 
-/** Сторінка каталогу; `nextCursor === null` — сторінка остання. */
+/** A catalog page; `nextCursor === null` — the page is the last one. */
 type SourceCatalogPage = components['schemas']['SourceCatalogPage'];
 
 /**
- * Розмір сторінки, який просить клієнт.
+ * Page size requested by the client.
  *
- * ⚠ Те саме число, що й серверний `DefaultLimit`, і просимо ми його ЯВНО.
- * Сервер підставить своє, якщо межі немає, — але тоді зміна його дефолту
- * мовчки змінила б і крок кнопки «показати ще», тобто те, що бачить людина.
+ * ⚠ The same number as the server's `DefaultLimit`, and we ask for it EXPLICITLY.
+ * The server substitutes its own if there is no limit — but then a change of its default
+ * would silently change the step of the "show more" button too, i.e. what the person sees.
  */
 const CatalogPageLimit = 50;
 
 /**
- * Один рівень каталогу.
+ * One catalog level.
  *
- * ⛔ Усі три поля ОБОВ'ЯЗКОВІ й приймають «порожньо» явним `null`. Під
- * `exactOptionalPropertyTypes` необов'язкове поле і поле зі значенням
- * `undefined` — різні речі, і саме на цій різниці загубився б `path`: виклик
- * без нього віддає КОРЕНІ, а не дочірні вузли, і помилка виглядала б як
- * «джерело не віддає дітей», а не як дефект клієнта.
+ * ⛔ All three fields are REQUIRED and accept "empty" as an explicit `null`. Under
+ * `exactOptionalPropertyTypes` an optional field and a field with the value
+ * `undefined` are different things, and `path` would be lost precisely on this difference: a call
+ * without it returns the ROOTS, not the child nodes, and the error would look like
+ * "the source does not return children", not like a client defect.
  */
 interface CatalogQuery {
-  /** Шлях батьківського елемента; `null` — кореневий рівень. */
+  /** Path of the parent element; `null` — the root level. */
   readonly path: string | null;
 
-  /** Рядок пошуку; порожній — без фільтра. */
+  /** Search string; empty — no filter. */
   readonly search: string;
 
-  /** Курсор із попередньої сторінки; `null` — перша сторінка. */
+  /** Cursor from the previous page; `null` — the first page. */
   readonly cursor: string | null;
 }
 
 /**
- * Читає сторінку каталогу імен джерела.
+ * Reads a page of the source's name catalog.
  *
- * ⛔ Адреса записана ПОВНІСТЮ одним літералом — той самий прийом, що в
- * `dataSourceApi.ts`: сторож `Кожна_дія_сервера_має_споживача_в_інтерфейсі`
- * шукає літерал `/api/v1/…`, і зібрана з частин адреса для нього не існує.
+ * ⛔ The address is written IN FULL as one literal — the same technique as in
+ * `dataSourceApi.ts`: the guard `Кожна_дія_сервера_має_споживача_в_інтерфейсі`
+ * looks for the literal `/api/v1/…`, and an address assembled from parts does not exist for it.
  */
 export function fetchSourceCatalog(
   dataSourceId: number,
@@ -64,26 +64,26 @@ export function fetchSourceCatalog(
   );
 }
 
-/** Право, без якого каталог не читається (те саме, що вимагає сервер). */
+/** The right without which the catalog is not read (the same one the server requires). */
 export const CatalogPermission = 'Integration.Manage';
 
-/** «Джерело недоступне або не відповіло вчасно» — той самий код, що в `ErrorCodes.cs`. */
+/** "The source is unavailable or did not respond in time" — the same code as in `ErrorCodes.cs`. */
 const SourceUnavailableCode = 'ECR-INT-0503';
 
-/** «Джерело відмовило в автентифікації» — той самий код, що в `ErrorCodes.cs`. */
+/** "The source refused authentication" — the same code as in `ErrorCodes.cs`. */
 const SourceAuthRefusedCode = 'ECR-INT-0502';
 
 /**
- * Чи це відмова, за яку відповідає ДЖЕРЕЛО, а не форма.
+ * Whether this is a failure the SOURCE is responsible for, not the form.
  *
- * ⛔ Різниця не косметична. `503`/`502` означають «чужа система зараз мовчить»:
- * виправити це в полі неможливо, і показ такої відмови під полем шляху сказав
- * би людині «ти ввела не те». Правильна відповідь — окремий стан із причиною і
- * кнопкою «повторити», а решта форми лишається робочою: шлях можна вписати
- * руками, і мапінг завести теж.
+ * ⛔ The difference is not cosmetic. `503`/`502` mean "a foreign system is silent right now":
+ * this cannot be fixed in a field, and showing such a failure under the path field would tell
+ * the person "you entered the wrong thing". The right answer is a separate state with the cause and a
+ * "retry" button, while the rest of the form stays usable: the path can be typed
+ * by hand, and a mapping can be created too.
  *
- * ⚠ Гілка за КОДОМ, а не за статусом: `503` від проксі чи шлюзу не несе нашого
- * коду і є звичайним збоєм запиту (`ErrorAlert` із кореляцією).
+ * ⚠ The branch is by CODE, not by status: a `503` from a proxy or gateway does not carry our
+ * code and is an ordinary request failure (`ErrorAlert` with correlation).
  */
 export function isSourceOutage(error: unknown): boolean {
   if (!(error instanceof EcrApiError)) return false;
@@ -93,14 +93,14 @@ export function isSourceOutage(error: unknown): boolean {
   return code === SourceUnavailableCode || code === SourceAuthRefusedCode;
 }
 
-/** Чи позиція каталогу — атрибут, тобто кінцевий вузол, який і мапиться. */
+/** Whether the catalog item is an attribute, i.e. a leaf node that is actually mapped. */
 export function isAttribute(item: SourceCatalogItem): boolean {
   return item.kind === 'Attribute';
 }
 
 /**
- * PI-FLOW-A (`D-597`): види позицій каталогу. Плаский каталог дає лише `Element`/`Attribute`; ієрархічний
- * PI SQL Client — ще шаблони елементів, атрибути шаблону, вʼюхи й шаблони подій (Q1 людини 09.12).
+ * PI-FLOW-A (`D-597`): catalog item kinds. A flat catalog gives only `Element`/`Attribute`; the hierarchical
+ * PI SQL Client — also element templates, template attributes, views and event templates (human Q1 09.12).
  */
 export type CatalogKind =
   | 'ElementTemplate'
@@ -109,11 +109,11 @@ export type CatalogKind =
   | 'EventTemplate'
   | 'Element'
   | 'Attribute'
-  /** Лише для збережених сутностей (`ext.SourceEntity.Kind`); каталог цих видів не віддає. */
+  /** Only for saved entities (`ext.SourceEntity.Kind`); the catalog does not return these kinds. */
   | 'EventTemplateAttribute'
   | 'Unclassified';
 
-/** Позиція-маркер «показано перші N» (`kind = Truncated`, `code = ?truncated`, `displayName` = кількість показаних). */
+/** Marker item "first N shown" (`kind = Truncated`, `code = ?truncated`, `displayName` = the number shown). */
 export function isTruncatedMarker(item: SourceCatalogItem): boolean {
   return item.kind === 'Truncated';
 }
@@ -127,12 +127,12 @@ const KnownKinds: readonly string[] = [
   'Attribute',
 ];
 
-/** Вид позиції; невідомий рядок від сервера читається як елемент (так було до PI-FLOW-A). */
+/** Item kind; an unknown string from the server is read as an element (as it was before PI-FLOW-A). */
 export function catalogKind(item: SourceCatalogItem): CatalogKind {
   return KnownKinds.includes(item.kind) ? (item.kind as CatalogKind) : 'Element';
 }
 
-/** Чи має позиція дочірній рівень («Open»): шаблон елементів або елемент зі шляхом. */
+/** Whether the item has a child level ("Open"): an element template or an element with a path. */
 export function isNavigable(item: SourceCatalogItem): boolean {
   if (isTruncatedMarker(item)) return false;
   const kind = catalogKind(item);
@@ -141,10 +141,10 @@ export function isNavigable(item: SourceCatalogItem): boolean {
 }
 
 /**
- * Чи можна позицію завести сутністю збору зараз (PI-FLOW-A).
+ * Whether the item can be created as a collection entity now (PI-FLOW-A).
  *
- * ✎ ui2: шаблон елементів тепер теж можна завести (і «Open»). Атрибут шаблону — лише коли в з'єднанні вже є сутність
- * цього шаблону (`templateAttributeOwner`). ✎ PI-FLOW-C2: вʼюху теж можна завести — синк читає її рядки (AC-7).
+ * ✎ ui2: an element template can now be created too (and "Open"). A template attribute — only when the connection already has an entity
+ * of this template (`templateAttributeOwner`). ✎ PI-FLOW-C2: a view can be created too — the sync reads its rows (AC-7).
  */
 export function isChoosable(item: SourceCatalogItem): boolean {
   if (isTruncatedMarker(item)) return false;
@@ -156,9 +156,9 @@ export function isChoosable(item: SourceCatalogItem): boolean {
 }
 
 /**
- * Підпис виду (перекладений).
+ * Kind label (translated).
  *
- * ⚠ Кожен `t()` — з літералом: сторож `EndpointCoverageTests` має бачити ключі в тексті, а не в змінній.
+ * ⚠ Every `t()` with a literal: the guard `EndpointCoverageTests` must see the keys in the text, not in a variable.
  */
 export function catalogKindLabel(kind: CatalogKind): string {
   switch (kind) {
@@ -181,7 +181,7 @@ export function catalogKindLabel(kind: CatalogKind): string {
   }
 }
 
-/** Підказка «що означає вид» (перекладена). */
+/** Hint "what the kind means" (translated). */
 export function catalogKindHint(kind: CatalogKind): string {
   switch (kind) {
     case 'ElementTemplate':
@@ -203,26 +203,26 @@ export function catalogKindHint(kind: CatalogKind): string {
   }
 }
 
-/** Назва шаблону для атрибута шаблону: код `Шаблон|Атрибут` → `Шаблон`; `null` — коду без `|`. */
+/** Template name for a template attribute: code `Template|Attribute` → `Template`; `null` — for a code without `|`. */
 export function templateNameOf(item: SourceCatalogItem): string | null {
   const separator = item.code.indexOf('|');
 
   return separator > 0 ? item.code.slice(0, separator) : null;
 }
 
-/** Підпис позиції: опис із джерела, а якщо його немає — ім'я. */
+/** Item label: the description from the source, and if there is none — the name. */
 export function catalogLabel(item: SourceCatalogItem): string {
   return item.displayName !== null && item.displayName.length > 0 ? item.displayName : item.code;
 }
 
 /**
- * Що саме підставляється в поле джерельного шляху мапінгу.
+ * What exactly is put into the mapping's source path field.
  *
- * ⚠ Припущення (названо в описі PR): у форму йде ПОВНИЙ шлях, а не саме ім'я.
- * `MappingPreview.unmappedSourceFields` порівнює `sourcePath`, тобто розриви
- * рахуються за шляхом; підставлене коротке ім'я збіглося б із полем джерела
- * лише випадково. Ім'я лишається запасним варіантом на випадок, коли джерело
- * шляху не назвало.
+ * ⚠ Assumption (named in the PR description): the FULL path goes into the form, not just the name.
+ * `MappingPreview.unmappedSourceFields` compares `sourcePath`, so gaps
+ * are counted by path; a short name put in would match a source field
+ * only by chance. The name remains a fallback for the case when the source
+ * did not name a path.
  */
 export function catalogValueOf(item: SourceCatalogItem): string {
   return item.path !== null && item.path.length > 0 ? item.path : item.code;
@@ -240,8 +240,8 @@ const EntityKinds: ReadonlySet<string> = new Set<CatalogKind>([
 ]);
 
 /**
- * PI-FLOW-B (`D-600`): підпис збереженої сутності збору — «вид · власник › код» (власника немає — «вид · код»). Невідомий
- * вид читається як елемент (так було до `D-597`).
+ * PI-FLOW-B (`D-600`): label of a saved collection entity — "kind · owner › code" (no owner — "kind · code"). An unknown
+ * kind is read as an element (as it was before `D-597`).
  */
 export function sourceEntityLabel(kind: string | null | undefined, ownerCode: string | null | undefined, code: string): string {
   const label = catalogKindLabel(kind !== null && kind !== undefined && EntityKinds.has(kind) ? (kind as CatalogKind) : 'Element');

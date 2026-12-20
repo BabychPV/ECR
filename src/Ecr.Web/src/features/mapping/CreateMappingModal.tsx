@@ -8,7 +8,7 @@ import { PiAfCatalogButton } from './PiAfCatalogPicker';
 import { PiAfProbeAction } from './PiAfProbeAction';
 import { t } from '@/shared/i18n';
 
-/** Способи згортання точок періоду (`D-118`), у порядку показу форми. */
+/** Ways of collapsing a period's points (`D-118`), in the form's display order. */
 const AggregationOptions: readonly Exclude<AggregationKind, null>[] = [
   'Sum',
   'Avg',
@@ -19,20 +19,20 @@ const AggregationOptions: readonly Exclude<AggregationKind, null>[] = [
 ];
 
 /**
- * Форма заведення мапінгу поля джерела (Прогалина 1 директиви паритету зі
- * старою системою).
+ * Form for creating a source field mapping (Gap 1 of the parity directive with the
+ * old system).
  *
- * ⛔ До цієї форми `EntityFieldMap` заводився лише двома фабриками домену,
- * викликаними виключно з тестів — жодного шляху АПІ до створення не було, а
- * значить і жодного шляху з інтерфейсу. Форма навмисно проста: рядок-адресат
- * і спосіб згортання — необов'язкові (мапінг без них лишає точки сирими для
- * звірки, `D-118`), а одиниці межі інтеграції тут не заводяться — це
- * повноцінний окремий екран, якого директива паритету не просить.
+ * ⛔ Before this form `EntityFieldMap` was created only by two domain factories,
+ * called exclusively from tests — there was no API path to creation, and
+ * hence no path from the UI. The form is deliberately simple: the target row
+ * and the collapse method are optional (a mapping without them leaves the points raw for
+ * reconciliation, `D-118`), and integration-boundary units are not created here — that is
+ * a full separate screen, which the parity directive does not ask for.
  *
- * ⚠ F1-02 (аудит 9): без одиниць із форми мапінг у колонку з одиницею НЕ лишається
- * без них — сервер (`CreateEntityFieldMapHandler.ApplyUnitsAsync`) ставить ціль і
- * оголошене джерело в одиницю колонки, а перший збір звіряє її з UOM атрибута PI і
- * ставить мапінг на паузу, якщо там інша (ФВ-16.9, прийняття — `accept-unit-change`).
+ * ⚠ F1-02 (audit 9): without units from the form a mapping into a column with a unit does NOT remain
+ * without them — the server (`CreateEntityFieldMapHandler.ApplyUnitsAsync`) sets the target and the
+ * declared source to the column's unit, and the first collection compares it with the PI attribute's UOM and
+ * pauses the mapping if it differs (ФВ-16.9, acceptance — `accept-unit-change`).
  */
 export function CreateMappingModal({
   sourceEntityId,
@@ -45,12 +45,12 @@ export function CreateMappingModal({
   readonly sourceEntityId: number;
 
   /**
-   * З'єднання, якому належить сутність, — щоб шлях можна було ВИБРАТИ з
-   * каталогу джерела, а не набрати руками (`ФВ-13.13`).
+   * The connection that owns the entity — so that the path can be PICKED from
+   * the source catalog rather than typed by hand (`ФВ-13.13`).
    *
-   * ⚠ Необов'язковий: форма живе й там, де з'єднання невідоме (перелік
-   * сутностей ще не прийшов). Тоді кнопки каталогу просто немає, а поле
-   * лишається текстовим — тобто нічого не ламається.
+   * ⚠ Optional: the form also lives where the connection is unknown (the entity
+   * list has not arrived yet). Then the catalog button is simply absent, and the field
+   * stays a text one — i.e. nothing breaks.
    */
   readonly dataSourceId?: number | undefined;
 
@@ -83,9 +83,9 @@ export function CreateMappingModal({
       onCreated();
       onClose();
     },
-    // ⛔ `X-08`: тут стояв `error.message` — сирий `detail` сервера
-    // (українською без `messageKey`) або `TypeError: …` для мережі. Той самий
-    // розбір, що й скрізь (`problemText`): подробиця — лише локалізована.
+    // ⛔ `X-08`: here stood `error.message` — the server's raw `detail`
+    // (in Ukrainian without `messageKey`) or `TypeError: …` for the network. The same
+    // parsing as everywhere (`problemText`): the detail is only the localized one.
     onError: showApiError,
   });
 
@@ -100,17 +100,17 @@ export function CreateMappingModal({
           onChange={(event) => setSourceField(event.currentTarget.value)}
         />
 
-        {/* ⛔ Кнопка каталогу стоїть ПІД полем шляху і поруч із ним, а не в
-            шапці вікна: вона заповнює саме це поле, і жодне інше. Права
-            перевіряє вона сама — форма про них не знає. */}
+        {/* ⛔ The catalog button sits BELOW the path field and next to it, not in
+            the window header: it fills this field and no other. It checks
+            permissions itself — the form does not know about them. */}
         {dataSourceId !== undefined && (
           <PiAfCatalogButton dataSourceId={dataSourceId} onPick={setSourceField} />
         )}
 
-        {/* ⛔ «Перевірити» (`ФВ-13.17`) — ДО першого збору: пробує РЕАЛЬНЕ
-            джерело тим самим шляхом, що вписаний чи підставлений вище, і
-            показує, чи він справді щось читає. Права перевіряє сама, як і
-            кнопка каталогу. */}
+        {/* ⛔ "Verify" (`ФВ-13.17`) — BEFORE the first collection: tries the REAL
+            source by the same path that was typed or substituted above, and
+            shows whether it actually reads anything. It checks permissions itself, like
+            the catalog button. */}
         {dataSourceId !== undefined && (
           <PiAfProbeAction dataSourceId={dataSourceId} path={sourceField} onPickSuggestion={setSourceField} />
         )}
@@ -122,15 +122,15 @@ export function CreateMappingModal({
           onChange={(value) => {
             setTargetKind((value as FieldTargetKind | null) ?? 'Column');
 
-            // ⛔ Аудит 2026-09-16 §10.4: ID належить ВИДУ цілі, а не формі.
-            // Без цього скидання введений для `Column` ідентифікатор `42`
-            // лишався в полі після перемикання на `RegistryField` — і
-            // `canSubmit` (дивиться лише на `targetId !== ''`) дозволяв
-            // надіслати його як `targetRegistryFieldDefId`. Число з чужого
-            // простору імен проти реєстрових полів не перевіряється ніде, і
-            // випадковий збіг з непов'язаною сутністю дав би мапінг, що тихо
-            // вказує не туди. Той самий прийом, що `setSheets([])` на зміну
-            // версії шаблону (`CreateDocumentModal.tsx`).
+            // ⛔ Audit 2026-09-16 §10.4: the ID belongs to the target KIND, not to the form.
+            // Without this reset an identifier `42` entered for `Column`
+            // stayed in the field after switching to `RegistryField` — and
+            // `canSubmit` (which looks only at `targetId !== ''`) allowed
+            // sending it as `targetRegistryFieldDefId`. A number from a foreign
+            // namespace is not checked against registry fields anywhere, and
+            // a chance match with an unrelated entity would give a mapping that quietly
+            // points the wrong way. The same technique as `setSheets([])` on a change of
+            // the template version (`CreateDocumentModal.tsx`).
             setTargetId('');
           }}
           data={[
@@ -162,8 +162,8 @@ export function CreateMappingModal({
 
         <Button
           onClick={() => {
-            // ⛔ B145b: діалог, що закривається (ще ~200 мс у DOM, поля з тими самими значеннями), і запит
-            // у польоті не створюють удруге — зонд: другий клік слав другий `POST` з тим самим тілом.
+            // ⛔ B145b: a closing dialog (still ~200 ms in the DOM, fields with the same values) and a request
+            // in flight do not create a second one — probe: the second click sent a second `POST` with the same body.
             if (!opened || create.isPending) return;
 
             create.mutate();

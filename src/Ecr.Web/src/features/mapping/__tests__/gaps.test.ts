@@ -4,11 +4,11 @@ import { brokenMaps, hasNoGaps, windowFrom } from '@/features/mapping/api';
 import { gapsView, mappingCounts } from '@/features/mapping/paused';
 
 /**
- * Визначення розриву з боку мапінгу (`ФВ-13.14`).
+ * Gap detection on the mapping side (`ФВ-13.14`).
  *
- * ⛔ Перевіряється чиста функція, а не екран: саме вона вирішує, що потрапить
- * у перелік розривів. Якби це рішення жило в JSX, воно перевірялося б лише
- * оглядом — тобто не перевірялося б.
+ * ⛔ A pure function is tested, not a screen: it decides what ends up
+ * in the gap list. If this decision lived in JSX, it would be checked only by
+ * review - i.e. not checked.
  */
 function field(overrides: Partial<MappedFieldPreview>): MappedFieldPreview {
   return {
@@ -48,8 +48,8 @@ function preview(overrides: Partial<MappingPreview>): MappingPreview {
 
 describe('Розриви мапінгу', () => {
   it('мапінг без жодного рядка джерела — розрив (`NoData`)', () => {
-    // ⛔ Це друкарська помилка в шляху AF. Збір «успішний», точок нуль, і в
-    // журналі прогонів він виглядає як справний.
+    // ⛔ This is a typo in the AF path. The collection is "successful", zero points, and in
+    // the run log it looks healthy.
     const broken = brokenMaps([
       field({ fieldMapId: 1 }),
       field({ fieldMapId: 2, outcome: 'NoData', pointCount: 0, foldedValue: null }),
@@ -65,8 +65,8 @@ describe('Розриви мапінгу', () => {
   });
 
   it('`RawOnly` розривом НЕ є: точки лишаються сирими навмисно (`D-118`)', () => {
-    // ⚠ Найважливіший із чотирьох тестів. Назвати законний стан дефектом —
-    // найшвидший спосіб зробити так, щоб перелік розривів перестали читати.
+    // ⚠ The most important of the four tests. Calling a legitimate state a defect is
+    // the fastest way to make people stop reading the gap list.
     expect(brokenMaps([field({ outcome: 'RawOnly', targetRowKey: null })])).toHaveLength(0);
   });
 
@@ -121,7 +121,7 @@ describe('Призупинений мапінг (`BE-27`)', () => {
   });
 
   it('призупинений `NoData` розривом не є: пауза — рішення людини', () => {
-    // ⚠ Той самий принцип, що й `RawOnly`: свідомий вибір не лічиться дефектом.
+    // ⚠ The same principle as `RawOnly`: a deliberate choice is not counted as a defect.
     const view = gapsView(
       preview({
         fields: [
@@ -149,8 +149,8 @@ describe('Призупинений мапінг (`BE-27`)', () => {
   });
 
   it('поле лише з призупиненим мапінгом лишається «йде нікуди»', () => {
-    // ⛔ Сервер рахує `unmappedSourceFields` за діючими; наявність запису в
-    // `fields` не робить поле покритим.
+    // ⛔ The server counts `unmappedSourceFields` by the active ones; the presence of a record in
+    // `fields` does not make a field covered.
     const unmapped = [
       { sourcePath: 'Flare_01_NOx', pointCount: 7, lastSeenUtc: '2026-09-02T00:00:00Z' },
     ];
@@ -168,9 +168,9 @@ describe('Призупинений мапінг (`BE-27`)', () => {
 
 describe('Вікно перегляду', () => {
   it('рахується назад від заданого моменту і не залежить від годинника', () => {
-    // ⚠ Вікно, яке бралося б із `new Date()` усередині, зробило б тест
-    // невідтворюваним, а сторінку — такою, що перезапитує сервер на кожен
-    // рендер.
+    // ⚠ A window taken from `new Date()` inside would make the test
+    // non-reproducible, and the page one that re-queries the server on every
+    // render.
     const window = windowFrom(new Date('2026-09-08T00:00:00Z'));
 
     expect(window.toUtc).toBe('2026-09-08T00:00:00.000Z');

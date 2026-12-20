@@ -7,24 +7,24 @@ import { formatDateTime } from '@/shared/format';
 import { testTheme } from '@/test/render';
 
 /**
- * `UI-07`: мітки телеметрії в перегляді мапінгу — з СЕКУНДАМИ.
+ * `UI-07`: telemetry labels in the mapping view — with SECONDS.
  *
- * ⛔ Це не «ще одна сторінка під набір». Дефолт `Timestamp` — `timeStyle:
- * 'short'`, тобто без секунд, і для «коли задача почалася» цього досить. Тут
- * ні: мітка точки джерела відрізняється від сусідньої саме секундою, і без
- * них два різні виміри в одній хвилині виглядають ОДНАКОВО — тобто перегляд
- * мапінгу перестає показувати те, заради чого його відкривають (розрив у
- * серії, `ІНТ-3.3`).
+ * ⛔ This is not "one more page for the set". The default of `Timestamp` is `timeStyle:
+ * 'short'`, i.e. without seconds, and for "when the task started" this is enough. Not
+ * here: the label of a source point differs from the neighbouring one precisely by a second, and without
+ * them two different measurements within one minute look the SAME — i.e. the mapping
+ * view stops showing what it is opened for (a gap in the
+ * series, `ІНТ-3.3`).
  *
- * ⚠ Очікуваний текст береться з `formatDateTime` того ж модуля з тими самими
- * опціями, а не пишеться літералом: літерал був би перевіркою версії ICU у
- * Node. Щоб рівність не стала порожньою, окремо доводиться, що секунди
- * СПРАВДІ видно і що результат відрізняється від дефолтної форми без них.
+ * ⚠ The expected text is taken from `formatDateTime` of the same module with the same
+ * options, and is not written as a literal: a literal would be a check of the ICU version in
+ * Node. So that the equality does not become empty, it is separately proven that the seconds are
+ * REALLY visible and that the result differs from the default form without them.
  */
 
 const Precise = { dateStyle: 'medium', timeStyle: 'medium' } as const;
 
-/** Мітка з НЕНУЛЬОВИМИ секундами — інакше доказ порожній. */
+/** A label with NON-ZERO seconds — otherwise the proof is empty. */
 const Moment = '2026-09-19T18:51:58Z';
 
 function show(node: React.ReactElement): void {
@@ -35,7 +35,7 @@ function timeNode(): HTMLElement | null {
   return document.querySelector(`time[datetime="${Moment}"]`);
 }
 
-/** Мінімальний перегляд: лише те, що читають ці два компоненти. */
+/** A minimal view: only what these two components read. */
 const preview = {
   sourceEntityId: 1,
   code: 'SRC',
@@ -71,9 +71,9 @@ describe('Перегляд мапінгу: мітки телеметрії', () 
     expect(node?.textContent).toBe(formatDateTime(Moment, Precise));
 
     /*
-     * ⛔ Обидві половини нижче обов'язкові. Перша доводить, що секунди на
-     * екрані Є; друга — що це НЕ дефолтна форма (інакше рівність вище
-     * лишилася б зеленою й без `precise`, якби дефолт колись змінили).
+     * ⛔ Both halves below are mandatory. The first proves that seconds are
+     * on screen; the second — that this is NOT the default form (otherwise the equality above
+     * would stay green even without `precise`, if the default were ever changed).
      */
     expect(node?.textContent).toMatch(/\d{1,2}:\d{2}:\d{2}/);
     expect(node?.textContent).not.toBe(formatDateTime(Moment));

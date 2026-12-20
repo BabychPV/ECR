@@ -6,7 +6,7 @@ import { WorkflowHistory } from '@/features/workflow/WorkflowHistory';
 import type { WorkflowEvent } from '@/features/workflow/api';
 import { testTheme } from '@/test/render';
 
-/** Споживач `GET /api/v1/documents/{id}/workflow/history` (`BE-11b`). */
+/** The consumer of `GET /api/v1/documents/{id}/workflow/history` (`BE-11b`). */
 function respond(events: WorkflowEvent[]): ReturnType<typeof vi.fn> {
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
     const url = typeof input === 'string' ? input : input.toString();
@@ -50,7 +50,7 @@ const Rejected: WorkflowEvent = {
   approvedBySubmitter: false,
 };
 
-/** D-440: той самий користувач подав і погодив — у журналі позначка. */
+/** D-440: the same user submitted and approved - a mark in the log. */
 const SelfApproved: WorkflowEvent = {
   action: 'Approve',
   at: '2026-04-01T07:00:00Z',
@@ -81,7 +81,7 @@ describe('WorkflowHistory', () => {
     const row = await screen.findByTestId('workflow-history-event');
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
-    // Стани — бейджами, момент — `<time>` із точним значенням, причина — текстом.
+    // States as badges, the moment as `<time>` with the exact value, the reason as text.
     expect([...row.querySelectorAll('[data-status-state]')].map((b) => b.getAttribute('data-status-state')))
       .toEqual(['Submitted', 'Rejected']);
     expect(row.querySelector('time')?.getAttribute('dateTime')).toBe(Rejected.at);

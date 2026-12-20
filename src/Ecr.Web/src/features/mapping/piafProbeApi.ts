@@ -2,22 +2,22 @@ import { EcrApiError, apiFetch } from '@/api/client';
 import type { components } from '@/api/schema';
 
 /**
- * Наслідок пробного читання одного значення мапінгу (`ФВ-13.17`).
+ * Outcome of a trial read of one mapping value (`ФВ-13.17`).
  *
- * ⚠ Псевдонім згенерованого типу, а не власне оголошення (`D-137`) — той самий
- * прийом, що в `piafCatalogApi.ts`: поле, яке сервер додасть завтра, має
- * з'явитися тут само.
+ * ⚠ An alias of the generated type, not an own declaration (`D-137`) — the same
+ * technique as in `piafCatalogApi.ts`: a field the server adds tomorrow should
+ * appear here by itself.
  */
 export type SourcePathProbeResult = components['schemas']['SourcePathProbeResult'];
 
 /**
- * Пробує ОДНЕ значення мапінгу в реальному джерелі, без запису результату
+ * Tries ONE mapping value in the real source, without recording the result
  * (`ФВ-13.17`).
  *
- * ⛔ Адреса записана ПОВНІСТЮ одним літералом — той самий прийом, що в
- * `piafCatalogApi.fetchSourceCatalog`: сторож
- * `Кожна_дія_сервера_має_споживача_в_інтерфейсі` шукає літерал `/api/v1/…`, і
- * зібрана з частин адреса для нього не існує.
+ * ⛔ The address is written out IN FULL as one literal — the same technique as in
+ * `piafCatalogApi.fetchSourceCatalog`: the guard
+ * `Кожна_дія_сервера_має_споживача_в_інтерфейсі` looks for the literal `/api/v1/…`, and
+ * an address assembled from parts does not exist for it.
  */
 export function probeSourcePath(dataSourceId: number, path: string): Promise<SourcePathProbeResult> {
   return apiFetch<SourcePathProbeResult>(`/api/v1/data-sources/${dataSourceId}/probe`, {
@@ -27,19 +27,19 @@ export function probeSourcePath(dataSourceId: number, path: string): Promise<Sou
   });
 }
 
-/** «Шляху немає в каталозі джерела» — той самий код, що в `ErrorCodes.cs`. */
+/** "The path is not in the source catalog" — the same code as in `ErrorCodes.cs`. */
 const ProbePathNotFoundCode = 'ECR-INT-0404';
 
-/** `messageKey`, яким сервер позначає саме цю відмову (а не «джерела немає взагалі»). */
+/** The `messageKey` by which the server marks exactly this refusal (not "there is no source at all"). */
 const ProbePathNotFoundKey = 'err.ECR-INT-0404.sourcePathNotFound';
 
 /**
- * Чи це відмова «шляху немає в каталозі джерела» — сервер додав до неї
- * підказки найближчих імен (`suggestions`, до 5).
+ * Whether this is the refusal "the path is not in the source catalog" — the server added to it
+ * hints of the nearest names (`suggestions`, up to 5).
  *
- * ⚠ Перевіряється `messageKey`, а не лише код: `ECR-INT-0404` — той самий
- * код, що й «джерела даних не існує» (`DataSourceHandlers.NotFound`), і
- * розрізняються вони саме ключем.
+ * ⚠ `messageKey` is checked, not just the code: `ECR-INT-0404` is the same
+ * code as "the data source does not exist" (`DataSourceHandlers.NotFound`), and
+ * they differ precisely by the key.
  */
 export function isProbePathNotFound(error: unknown): boolean {
   return (
@@ -50,12 +50,12 @@ export function isProbePathNotFound(error: unknown): boolean {
 }
 
 /**
- * Підказки найближчих імен, якщо відмова саме про відсутній шлях; інакше
- * порожній перелік.
+ * Hints of the nearest names, if the refusal is exactly about a missing path; otherwise
+ * an empty list.
  *
- * ⚠ `L10`: порожній перелік — очікуваний стан (шлях геть не схожий на
- * жодне ім'я цього рівня), а не ознака збою. Блок підказок ховає САМЕ це
- * порожнє значення — рішення належить показу, не цій функції.
+ * ⚠ `L10`: an empty list is an expected state (the path is not similar to
+ * any name of this level), not a sign of failure. The hints block hides exactly this
+ * empty value — the decision belongs to the display, not to this function.
  */
 export function probeSuggestions(error: unknown): readonly string[] {
   if (!isProbePathNotFound(error)) return [];

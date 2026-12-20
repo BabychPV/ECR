@@ -5,12 +5,12 @@ import { fileURLToPath } from 'node:url';
 import { jobKindLabel } from '../jobLabel';
 
 /**
- * Сторож повноти CL-25: кожен тип задачі, який сервер ставить у чергу чи планує
- * (`ScheduleAsync<T>`, `Enqueue…Async<T>`), має ключ у `KindKeys` (`jobLabel.ts`).
- * Без нього `/admin/jobs` показує запасну англійську назву замість ru/kz.
+ * Completeness guard CL-25: every job type the server enqueues or schedules
+ * (`ScheduleAsync<T>`, `Enqueue…Async<T>`) has a key in `KindKeys` (`jobLabel.ts`).
+ * Without it `/admin/jobs` shows a fallback English name instead of ru/kz.
  *
- * Ключ каталогу в тестах не завантажується, тож `t()` повертає `⟦ключ⟧`; запасна
- * назва (`readableTypeName`) такого маркера не має.
+ * The catalogue key is not loaded in tests, so `t()` returns `⟦key⟧`; the fallback
+ * name (`readableTypeName`) has no such marker.
  */
 const SrcRoot = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', '..');
 
@@ -36,7 +36,7 @@ function serverJobTypes(): Map<string, string> {
       const text = readFileSync(file, 'utf8');
       for (const m of text.matchAll(pattern)) {
         const name = m[1]!.slice(m[1]!.lastIndexOf('.') + 1);
-        // Узагальнений параметр самого планувальника (`TJob`) — не тип задачі.
+        // The generic parameter of the scheduler itself (`TJob`) is not a job type.
         if (name === 'TJob') continue;
         if (!found.has(name)) found.set(name, file);
       }

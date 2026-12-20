@@ -1,78 +1,78 @@
 ﻿import { QueuedPollSteps, jittered, stepOf, streakOf } from '@/shared/polling/pollBackoff';
 
 /**
- * Як часто питати стан фонової задачі.
+ * How often to ask for the background task's state.
  *
- * ⚠ Те саме число, що й у `ExportButton.tsx`: обидві задачі однакової
- * природи — фонові, з прогресом, за яким стежить той самий екран.
+ * ⚠ The same number as in `ExportButton.tsx`: both tasks are of the same
+ * nature — background, with progress that the same screen watches.
  */
 export const PollMs = 1500;
 
 
 /**
- * Що показати оператору, коли стеження закінчилося.
+ * What to show the operator when following has finished.
  *
- * `partial` — задача-розклад (P4 ФВ-9.8): усі дочірні завершились, але частина з
- * помилками (`effectiveState = SucceededWithErrors`). Це не «виконано».
+ * `partial` — a schedule task (P4 ФВ-9.8): all children finished, but some with
+ * errors (`effectiveState = SucceededWithErrors`). This is not "done".
  */
 export type JobOutcome = 'running' | 'succeeded' | 'partial' | 'failed' | 'unknown';
 
-/** Підсумок задачі без розкладу: `partial` у ній не буває. */
+/** Outcome of a task without a schedule: `partial` cannot occur in it. */
 export type PlainJobOutcome = Exclude<JobOutcome, 'partial'>;
 
 /**
- * Похідний стан батька-розкладу: дочірні ще рахуються (`FanOutStatus.StateFannedOut`).
+ * Derived state of a schedule parent: children are still being calculated (`FanOutStatus.StateFannedOut`).
  *
- * ⛔ Збережений стан такого батька — вже `Succeeded`: він лише РОЗКЛАВ документні
- * задачі. Хто дивиться лише на `state`, пише «перерахунок завершено», коли не
- * пораховано ще жодного документа.
+ * ⛔ The stored state of such a parent is already `Succeeded`: it only FANNED OUT the document
+ * tasks. Anyone looking only at `state` writes "recalculation finished" when not
+ * a single document has been calculated yet.
  */
 export const FannedOut = 'FannedOut';
 
-/** Похідний стан: усі дочірні завершились, частина з помилками. */
+/** Derived state: all children finished, some with errors. */
 export const SucceededWithErrors = 'SucceededWithErrors';
 
 /**
- * ✎ AC-5: похідний стан перерахунку — завершено, але частину рядків не пораховано (бракує входів, немає правила,
- * правило категорії відхилило; сервер: `JobCompletionWarning.SucceededWithIssues`). Підсумок стеження — `succeeded`:
- * решта рядків порахована, а причини показує Issues документа.
+ * ✎ AC-5: derived state of a recalculation — finished, but some rows were not calculated (inputs missing, no rule,
+ * the category rule rejected; server: `JobCompletionWarning.SucceededWithIssues`). The following outcome is `succeeded`:
+ * the remaining rows are calculated, and the causes are shown by the document's Issues.
  */
 export const SucceededWithIssues = 'SucceededWithIssues';
 
 /**
- * Чи опитувати задачу далі і як скоро.
+ * Whether to keep polling the task and how soon.
  *
- * ⛔ Правило винесене з компонента, бо саме його не було: «Перерахувати»
- * показувало один тост «поставлено в чергу як `4f2c…`» і забувало про задачу
- * назавжди (директива №09 `W8` п.7). Оператор отримував GUID і не дізнавався
- * ні коли числа оновилися, ні що задача впала. Експорт цей самий дефект уже
- * пройшов (`ExportButton.tsx`), і прийом тут той самий.
+ * ⛔ The rule is extracted from the component because it was exactly what was missing: "Recalculate"
+ * showed a single toast "queued as `4f2c…`" and forgot about the task
+ * forever (directive №09 `W8` item 7). The operator got a GUID and did not learn
+ * either when the numbers were updated or that the task failed. Export has already gone through this
+ * same defect (`ExportButton.tsx`), and the approach here is the same.
  *
- * ⚠ Опитування ЗУПИНЯЄТЬСЯ на кінцевому стані: нескінченне опитування готового
- * результату — це запит на секунду від кожної відкритої вкладки.
+ * ⚠ Polling STOPS at a final state: endless polling of a finished
+ * result is a request per second from every open tab.
  *
- * @param state Стан задачі; `undefined` — відповіді ще немає.
- * @param effectiveState Похідний стан розкладу (`JobStatus.effectiveState`): поки
- *   `FannedOut`, опитування триває, хоча `state` уже `Succeeded`.
- * @returns Інтервал у мілісекундах або `false` — більше не питати.
+ * @param state Task state; `undefined` — no response yet.
+ * @param effectiveState Derived state of the schedule (`JobStatus.effectiveState`): while it is
+ *   `FannedOut`, polling continues even though `state` is already `Succeeded`.
+ * @returns Interval in milliseconds or `false` — do not ask any more.
  */
 export function pollInterval(state: string | undefined, effectiveState?: string | null): number | false {
   return state === 'Queued' || state === 'Running' || effectiveState === FannedOut ? PollMs : false;
 }
 
 /**
- * Підсумок стеження за задачею.
+ * Outcome of following the task.
  *
- * @param state Стан задачі; `undefined` — відповіді ще немає.
- * @param unreadable Стан прочитати не вдалося.
- * @param effectiveState Похідний стан розкладу (`JobStatus.effectiveState`);
- *   `null`/`undefined` — задача без дочірніх, вирішує `state`.
+ * @param state Task state; `undefined` — no response yet.
+ * @param unreadable The state could not be read.
+ * @param effectiveState Derived state of the schedule (`JobStatus.effectiveState`);
+ *   `null`/`undefined` — a task without children, `state` decides.
  *
  * @remarks
- * ⛔ «Стан прочитати не вдалося» — це НЕ «ще виконується».
- * `GET /jobs/{id}` вимагає окремого права (`System.ViewHealth`, `Q-156`), і
- * без нього кнопка крутилася б вічно: оператор бачив би «перераховується» на
- * задачі, стан якої йому просто не показують.
+ * ⛔ "The state could not be read" is NOT "still running".
+ * `GET /jobs/{id}` requires a separate permission (`System.ViewHealth`, `Q-156`), and
+ * without it the button would spin forever: the operator would see "recalculating" on
+ * a task whose state is simply not shown to them.
  */
 export function outcomeOf(state: string | undefined, unreadable: boolean): PlainJobOutcome;
 export function outcomeOf(
@@ -97,7 +97,7 @@ export function outcomeOf(
     return 'failed';
   }
 
-  // ⛔ «Завершено» — лише коли виконано M = N і помилок K = 0.
+  // ⛔ "Completed" — only when M = N are done and errors K = 0.
   if (effectiveState === FannedOut) {
     return 'running';
   }
@@ -106,10 +106,10 @@ export function outcomeOf(
 }
 
 /**
- * Стан для бейджа задачі: похідний стан розкладу, коли він є.
+ * State for the task badge: the derived schedule state, when there is one.
  *
- * ⛔ Батько-розклад (P4) зберігає `Succeeded` одразу після розкладу; бейдж за
- * `state` писав би «успішно» над документами, яких ще не пораховано.
+ * ⛔ A schedule parent (P4) keeps `Succeeded` right after fan-out; a badge by
+ * `state` would write "successful" over documents that have not yet been calculated.
  */
 export function badgeStateOf(status: { readonly state: string; readonly effectiveState?: string | null }): string {
   return status.effectiveState ?? status.state;

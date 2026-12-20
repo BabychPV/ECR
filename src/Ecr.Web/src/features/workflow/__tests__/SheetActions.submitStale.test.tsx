@@ -8,44 +8,44 @@ import { SheetActions } from '../SheetActions';
 import { readSeedEnCatalog } from '@/test/seedSql';
 
 /**
- * F-05 (коміти `d62b3065`, `4d1259ca`): сервер відмовляє в поданні аркуша із
- * застарілими результатами методологій — `422 ECR-SUB-4221` з
+ * F-05 (commits `d62b3065`, `4d1259ca`): the server refuses to submit a sheet with
+ * stale methodology results - `422 ECR-SUB-4221` with
  * `messageKey = err.ECR-SUB-4221.staleMethodologyResults`.
  *
- * ⛔ Що доводить цей тест: відмова доходить до тосту КОНКРЕТНИМ текстом ключа,
- * а не загальною назвою коду. Шлях: `apiFetch` (`api/client.ts`,
- * `problemBodyOf`: `messageKey` — плоске розширення тіла → `extensions2`) →
+ * ⛔ What this test proves: the refusal reaches the toast with the SPECIFIC key text,
+ * not with the generic code name. Path: `apiFetch` (`api/client.ts`,
+ * `problemBodyOf`: `messageKey` - a flat body extension → `extensions2`) →
  * `useMutation.onError = showApiError` (`SheetActions.tsx`) → `problemText`
- * (`messageKey` є ⇒ `detail` уже зібрано сервером із каталогу мовою
- * користувача) → `notifications.show({ message: detail })`.
+ * (`messageKey` present ⇒ `detail` was already assembled by the server from the catalog in the user's
+ * language) → `notifications.show({ message: detail })`.
  *
- * ⚠ Клієнт НЕ кличе `t(messageKey)`: текст за ключем резолвить СЕРВЕР
- * (`ExceptionHandlingMiddleware.ResolveGenericMessageAsync`), а для ключа, якого
- * в каталозі немає, віддає сире речення розробника. Тому мок нижче моделює
- * саме цей резолвер по справжньому `09-seed.sql`: `detail` — рядок `en` із
- * блоку MERGE за `messageKey`, або сире речення з `SubmitSheetHandler`, якщо
- * ключа там немає. Так тест ловить і розбіжність ключа між кодом і сідом, і
- * загальний тост на клієнті.
+ * ⚠ The client does NOT call `t(messageKey)`: the text by key is resolved by the SERVER
+ * (`ExceptionHandlingMiddleware.ResolveGenericMessageAsync`), and for a key that is
+ * not in the catalog it returns the developer's raw sentence. So the mock below models
+ * exactly this resolver over the real `09-seed.sql`: `detail` is the `en` string from the
+ * MERGE block by `messageKey`, or the raw sentence from `SubmitSheetHandler` if there is
+ * no key there. This way the test catches both a key mismatch between code and seed, and
+ * a generic toast on the client.
  *
- * ⚠ Заголовок `err.ECR-SUB-4221` у каталозі — загальний «Submission is
- * blocked» (раніше «Orphaned rows block submission», хибний для цієї причини).
- * Тест перевіряє, що в тості його НЕМАЄ: загальна назва не каже, що робити.
+ * ⚠ The `err.ECR-SUB-4221` title in the catalog is the generic "Submission is
+ * blocked" (previously "Orphaned rows block submission", wrong for this reason).
+ * The test checks that it is NOT in the toast: a generic title does not say what to do.
  */
 
 const StaleKey = 'err.ECR-SUB-4221.staleMethodologyResults';
 
-/** Сире речення `SubmitSheetHandler` — те, що сервер віддає без ключа в каталозі. */
+/** Raw sentence of `SubmitSheetHandler` - what the server returns without a key in the catalog. */
 const RawHandlerMessage =
   'Подання неможливе: результати методологій застаріли — входи документа змінилися після прогону розрахунку.';
 
 const GenericTitle = 'Submission is blocked';
 
-/** en-каталог (порції `#UiEn`) — той самий прийом, що в `sheet-fill-summary.label.test.ts`. */
+/** en catalog (`#UiEn` portions) - the same approach as in `sheet-fill-summary.label.test.ts`. */
 function seedMergeBlock(): string {
   return readSeedEnCatalog();
 }
 
-/** Текст `en` за ключем у MERGE; `null` — ключа немає. */
+/** `en` text by key in MERGE; `null` - no such key. */
 function catalogText(key: string): string | null {
   const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const row = new RegExp(`\\(N'${escaped}',\\s*N'en',\\s*N'((?:[^']|'')*)'`).exec(seedMergeBlock());
@@ -79,10 +79,10 @@ const json = (body: unknown, status = 200, type = 'application/json'): Response 
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': type } });
 
 /**
- * Відповідь сервера на Submit у формі `ExceptionHandlingMiddleware`:
- * подробиці лежать плоско поруч зі стандартними членами `problem+json`.
+ * Server response to Submit in the `ExceptionHandlingMiddleware` shape:
+ * the details lie flat next to the standard `problem+json` members.
  *
- * @param messageKey Ключ, з яким кидає обробник; `null` — без ключа.
+ * @param messageKey Key with which the handler throws; `null` - without a key.
  */
 function mockFetch(messageKey: string | null): void {
   const detail = (messageKey === null ? null : catalogText(messageKey)) ?? RawHandlerMessage;
@@ -129,7 +129,7 @@ function show(): void {
   );
 }
 
-/** Повідомлення всіх тостів, показаних за тест. */
+/** Messages of all toasts shown during the test. */
 function toastMessages(spy: { mock: { calls: unknown[][] } }): string[] {
   return spy.mock.calls.map((call) => String((call[0] as { message: unknown }).message));
 }
@@ -169,8 +169,8 @@ describe('SheetActions: відмова Submit через застарілі ре
   });
 
   it('контроль: без messageKey подробиця ховається, і тост показує лише загальне', async () => {
-    // ⚠ Контрольна гілка: доводить, що попередній тест залежить саме від
-    // `messageKey`, а не від того, що тост показує будь-який `detail`.
+        // ⚠ Control branch: proves that the previous test depends exactly on
+        // `messageKey`, and not on the toast showing any `detail`.
     const spy = vi.spyOn(notifications, 'show');
     vi.spyOn(console, 'debug').mockImplementation(() => undefined);
     mockFetch(null);

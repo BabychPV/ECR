@@ -8,11 +8,11 @@ import { WorkflowHistory, groupEventsByMonth } from '../WorkflowHistory';
 import type { WorkflowEvent } from '../api';
 
 /**
- * ✎ LAND-YEAR L7b (п. 8 плану): «More → History» документа «рік» — переходи всіх місяців року (`?year=true`, сервер L6),
- * згруповані за місяцем, найновіший місяць першим. Копія на місяць — один період, без груп, як і раніше.
+ * ✎ LAND-YEAR L7b (plan p. 8): "More → History" of a "year" document — the transitions of all months of the year (`?year=true`, server L6),
+ * grouped by month, the newest month first. A per-month copy — one period, no groups, as before.
  *
- * ⛔ Мутаційний доказ (READY): `year` у `useWorkflowHistory` → `false` — червоний «запит з year=true»; показ без
- * `YearHistory` (умова `year &&` → `false`) — червоний «групи за місяцем».
+ * ⛔ Mutation proof (READY): `year` in `useWorkflowHistory` → `false` — red "request with year=true"; display without
+ * `YearHistory` (condition `year &&` → `false`) — red "groups by month".
  */
 const event = (periodKey: number | null, at: string, sheetCode: string): WorkflowEvent => ({
   action: 'Submit',

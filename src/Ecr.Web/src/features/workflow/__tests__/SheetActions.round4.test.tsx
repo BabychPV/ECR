@@ -9,15 +9,15 @@ import type { DocumentLock } from '@/features/documents/documentLock';
 import { SheetActions } from '../SheetActions';
 
 /**
- * Дії аркуша, четвертий раунд перевірки живцем:
+ * Sheet actions, the fourth round of live verification:
  *
- *  - `F-17` — оператор із грантом Write не бачив «Submit» і не знав чому;
- *  - `F-18` — у закритому періоді й архівному проєкті «Submit» і
- *    «Recalculate» стояли активні, хоча сервер відмовляв;
- *  - `X-05` — «Approve» у `color="green"` мав контраст 2.4:1;
- *  - `X-25` — «Approve» спрацьовував без підтвердження;
- *  - `X-04` — провал перерахунку показував сирий текст сервера (українською,
- *    текст винятку SQL), а не причину з каталогу.
+ *  - `F-17` — an operator with a Write grant did not see "Submit" and did not know why;
+ *  - `F-18` — in a closed period and an archived project "Submit" and
+ *    "Recalculate" were active although the server refused;
+ *  - `X-05` — "Approve" in `color="green"` had a contrast of 2.4:1;
+ *  - `X-25` — "Approve" fired without confirmation;
+ *  - `X-04` — a recalculation failure showed the raw server text (in Ukrainian,
+ *    the SQL exception text), not the reason from the catalogue.
  */
 
 const SlowEnvTimeout = 400_000;
@@ -43,7 +43,7 @@ function mockFetch(options: { grants: Record<string, string>; jobState?: string;
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
 
-      // ✎ PB2-P2-2: Approve/Reject на поданому аркуші — за відповіддю сервера; тут погоджувач має грант Approve.
+      // ✎ PB2-P2-2: Approve/Reject on a submitted sheet — by the server's answer; here the approver has an Approve grant.
       if (url.includes('/approver-edit')) return json({ canApproverEdit: options.grants['Project:7'] === 'Approve' });
 
       if (url.includes('/api/v1/me')) {
@@ -63,7 +63,7 @@ function mockFetch(options: { grants: Record<string, string>; jobState?: string;
       if (init?.method === 'POST') {
         posts.push({ url, body: JSON.parse(String(init.body ?? 'null')) as unknown });
 
-        // D-285: Write без проєктного права Document.Submit — рішення за сервером.
+        // D-285: Write without the project right Document.Submit — the decision is the server's.
         if (options.submitDenied === true && url.includes('/submit')) {
           return json(
             {
@@ -88,7 +88,7 @@ function mockFetch(options: { grants: Record<string, string>; jobState?: string;
           state: options.jobState ?? 'Running',
           percent: 100,
           message: null,
-          // ⛔ Саме те, що бачив оператор: речення сервера українською.
+          // ⛔ Exactly what the operator saw: a server sentence in Ukrainian.
           error: 'Не вдалося перерахувати: помилка SQL 547 (FK_CalculationResult_Row).',
           errorCode: 'ECR-CALC-4221',
           correlationId: 'corr-77',
@@ -144,9 +144,9 @@ afterEach(() => {
   vi.mocked(notifications.show).mockClear();
 });
 
-// ✎ D-285 (рішення координатора): F-17 (вимкнена «Submit» для Write) прибрано.
-// /me не віддає проєктних прав ролей з областю, тож клієнт не може знати про
-// `Document.Submit`; кнопка активна для Write, а відмову дає СЕРВЕР (403).
+// ✎ D-285 (coordinator decision): F-17 (disabled "Submit" for Write) removed.
+// /me does not return the project rights of scoped roles, so the client cannot know about
+// `Document.Submit`; the button is active for Write, and the refusal is given by the SERVER (403).
 describe('D-285: «Submit» при гранті Write — активна, відмову пояснює сервер', () => {
   it(
     'кнопка активна й без Document.Submit у /me; на 403 submitDenied показується помилка',
@@ -198,7 +198,7 @@ describe('F-18: закритий період і архівний проєкт �
     async (lock) => {
       show({ grants: { 'Project:7': 'Manage' }, state: 'Draft', lock });
 
-      // ⚠ Профіль доїхав — інакше відсутність кнопок нічого не доводила б.
+      // ⚠ The profile arrived — otherwise the absence of buttons would prove nothing.
       await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalled());
       await new Promise((resolve) => setTimeout(resolve, 200));
 
@@ -229,8 +229,8 @@ describe('X-05, X-25: «Approve» — контрастний токен і пі�
 
       const approve = await screen.findByRole('button', { name: /workflow\.approve/ }, { timeout: SlowEnvTimeout });
 
-      // ⛔ `X-05`: не `green` (2.4:1), а `statusSuccess` — токен теми, що
-      // тримає AA 4.5:1 (`contrast.test.ts`).
+      // ⛔ `X-05`: not `green` (2.4:1), but `statusSuccess` — a theme token that
+      // holds AA 4.5:1 (`contrast.test.ts`).
       expect(approve.getAttribute('style') ?? '').toContain('statusSuccess');
       expect(approve.getAttribute('style') ?? '').not.toContain('--mantine-color-green');
 

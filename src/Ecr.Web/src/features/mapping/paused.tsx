@@ -5,24 +5,24 @@ import { toneFills } from '@/shared/ui/StatusBadge';
 import { t } from '@/shared/i18n';
 
 /**
- * Призупинений мапінг у перегляді (`BE-27`).
+ * A paused mapping in the view (`BE-27`).
  *
- * ⛔ Сервер віддає в `fields` і призупинені мапінги (`isActive: false`), але
- * адреси рядків і `unmappedSourceFields` рахує **лише за діючими**:
- * призупинений значень не пише. Клієнт мусить триматися того самого правила,
- * інакше екран показуватиме мапінг діючим або лічитиме розривом те, що людина
- * вимкнула свідомо.
+ * ⛔ The server returns paused mappings in `fields` too (`isActive: false`), but
+ * computes row addresses and `unmappedSourceFields` **only for active ones**:
+ * a paused one writes no values. The client must follow the same rule,
+ * otherwise the screen would show the mapping as active or count as a gap what the person
+ * switched off deliberately.
  *
- * ⚠ Призупинений мапінг — НЕ розрив, навіть із `NoData`: пауза — рішення
- * людини, як і `RawOnly` (`D-118`), а не дефект, який треба шукати.
+ * ⚠ A paused mapping is NOT a gap, even with `NoData`: a pause is a human
+ * decision, like `RawOnly` (`D-118`), not a defect to be searched for.
  */
 
-/** Діючі мапінги — лише вони кладуть значення в документ. */
+/** Active mappings — only they put values into the document. */
 function activeFields(fields: readonly MappedFieldPreview[]): MappedFieldPreview[] {
   return fields.filter((field) => field.isActive);
 }
 
-/** Лічильники мапінгів за тим самим правилом, що й сервер. */
+/** Mapping counters by the same rule as the server. */
 export function mappingCounts(fields: readonly MappedFieldPreview[]): {
   active: number;
   paused: number;
@@ -33,22 +33,22 @@ export function mappingCounts(fields: readonly MappedFieldPreview[]): {
 }
 
 /**
- * Перегляд, у якому для розривів лишено лише діючі мапінги.
+ * A view in which only active mappings are kept for gaps.
  *
- * ⚠ `unmappedSourceFields` не чіпається: поле, в якого є лише призупинений
- * мапінг, сервер уже поклав у «йде нікуди», і клієнт не має права вважати
- * його покритим через саму наявність запису в `fields`.
+ * ⚠ `unmappedSourceFields` is not touched: a field that has only a paused
+ * mapping the server has already put into "goes nowhere", and the client has no right to consider
+ * it covered merely because a record exists in `fields`.
  */
 export function gapsView(preview: MappingPreview): MappingPreview {
   return { ...preview, fields: activeFields(preview.fields) };
 }
 
 /**
- * Позначка «призупинено».
+ * The "paused" marker.
  *
- * ⚠ Локальна, а не `StatusBadge`: у наборі немає різновиду для мапінгу. Тон
- * узято з тієї самої таблиці токенів (`toneFills.muted`), тож контраст
- * виміряний, а не підібраний тут.
+ * ⚠ Local, not `StatusBadge`: the set has no variant for a mapping. The tone
+ * is taken from the same token table (`toneFills.muted`), so the contrast
+ * is measured, not picked here.
  */
 export function PausedBadge(): JSX.Element {
   return (

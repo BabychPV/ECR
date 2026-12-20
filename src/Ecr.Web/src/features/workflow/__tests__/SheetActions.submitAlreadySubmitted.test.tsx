@@ -8,9 +8,9 @@ import { SheetActions } from '../SheetActions';
 import { readSeedEnCatalog } from '@/test/seedSql';
 
 /**
- * ✎ submitted-months AC-3: інше вікно подало цей місяць раніше — сервер відповідає `409 ECR-DOC-0409`
- * (`err.ECR-DOC-0409.submitWrongState`). Людина бачить звичайне «місяць уже подано» (а не «лише чернетку або
- * відхилений аркуш; поточний стан — Submitted»), а стани перечитуються без F5: ціль подання, резюме й зрізи.
+ * ✎ submitted-months AC-3: another window submitted this month earlier — the server answers `409 ECR-DOC-0409`
+ * (`err.ECR-DOC-0409.submitWrongState`). The person sees the ordinary "month already submitted" (not "only a draft or
+ * rejected sheet; current state — Submitted"), and the states are re-read without F5: the submission target, the summary and the slices.
  */
 
 const WrongStateKey = 'err.ECR-DOC-0409.submitWrongState';
@@ -41,7 +41,7 @@ const Summary = {
 const json = (body: unknown, status = 200, type = 'application/json'): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': type } });
 
-/** `403 submitDenied` з причиною стану: так відповідає сервер, коли чуже подання вже закомічене (ворота прав раніше за домен). */
+/** `403 submitDenied` with a state reason: this is how the server answers when someone else's submission is already committed (rights gate before the domain). */
 const SubmitDeniedSubmitted = {
   type: 'https://ecr.example.com/errors/ECR-ACCS-0403',
   title: 'Access denied',
@@ -108,7 +108,7 @@ describe('SheetActions: подання місяця, який уже подан�
     fireEvent.click(await screen.findByRole('button', { name: /submit/i }));
     await confirmSubmit();
 
-    // Тестовий 	 показує ключ; англійський текст ключа перевіряє другий тест (каталог).
+    // The test `t()` shows the key; the English text of the key is checked by the second test (catalog).
     const expected = /workflow\.submitAlreadySubmitted/;
     await waitFor(() => {
       const messages = spy.mock.calls.map((call) => String((call[0] as { message: unknown }).message));
@@ -116,7 +116,7 @@ describe('SheetActions: подання місяця, який уже подан�
       expect(messages.join('\n')).not.toContain(ServerDetail);
     });
 
-    // Без F5: ціль подання (стани всіх місяців) і резюме документа інвалідовано.
+    // Without F5: the submission target (states of all months) and the document summary are invalidated.
     await waitFor(() => {
       const keys = invalidate.mock.calls.map((call) => JSON.stringify((call[0] as { queryKey?: unknown }).queryKey));
       expect(keys).toContain(JSON.stringify(['submission-target', 1]));

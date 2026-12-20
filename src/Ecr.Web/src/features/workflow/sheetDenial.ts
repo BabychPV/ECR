@@ -4,15 +4,15 @@ import { hasText, t } from '@/shared/i18n';
 import { notificationCloseButtonProps, showApiError } from '@/shared/ui/notify';
 
 /**
- * Відмови робочого процесу, що називають аркуш (`ECR-ACCS-0403`).
+ * Workflow failures that name a sheet (`ECR-ACCS-0403`).
  *
- * ⛔ A2-08 (= A1-10, приймальна №2): сервер складає ці речення з каталогу і
- * підставляє в `{sheetDefId}` ЧИСЛО — «Sheet 2 cannot be approved…». Назви
- * аркуша мовою користувача в обробнику немає (лише id), і тягнути її туди
- * означало б новий порт у трьох обробниках. Екран же назву має — тож речення
- * перескладається тут із ТОГО САМОГО рядка каталогу (`messageKey`), з тими
- * самими підстановками, лише замість id — назва. Сервер і контракт не
- * змінюються; споживач API і далі отримує id.
+ * ⛔ A2-08 (= A1-10, acceptance №2): the server assembles these sentences from the catalog and
+ * substitutes a NUMBER into `{sheetDefId}` — "Sheet 2 cannot be approved…". The
+ * sheet name in the user's language is not in the handler (only the id), and pulling it in
+ * would mean a new port in three handlers. The screen does have the name — so the sentence
+ * is recomposed here from THE SAME catalog string (`messageKey`), with the same
+ * substitutions, only the name instead of the id. The server and the contract are not
+ * changed; the API consumer still receives the id.
  */
 const SheetDenialKeys: ReadonlySet<string> = new Set([
   'err.ECR-ACCS-0403.submitDenied',
@@ -21,13 +21,13 @@ const SheetDenialKeys: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Текст відмови з назвою аркуша (немає назви - з id); `null` — це інша відмова,
- * і її показує звичайний `showApiError`.
+ * Failure text with the sheet name (no name — with the id); `null` — this is another failure,
+ * and it is shown by the ordinary `showApiError`.
  *
- * ⚠ Причина - не сирий `reason` сервера: див. `denialReasonText`.
+ * ⚠ The reason is not the server's raw `reason`: see `denialReasonText`.
  *
- * @param error Відмова з мутації.
- * @param sheetName Назва аркуша мовою інтерфейсу.
+ * @param error The failure from the mutation.
+ * @param sheetName The sheet name in the interface language.
  */
 export function sheetDenialText(error: unknown, sheetName: string | null | undefined): string | null {
   if (!(error instanceof EcrApiError) || error.problem.errorCode !== 'ECR-ACCS-0403') return null;
@@ -41,8 +41,8 @@ export function sheetDenialText(error: unknown, sheetName: string | null | undef
     if (typeof value === 'string') params[param] = value;
   }
 
-  // PM-PASS-A-P3 п.7: назви аркуша може не бути (вкладка ще не завантажена) - тоді лишається id з відповіді,
-  // як у сервера, але ПРИЧИНА все одно підставляється нижче: інакше `showApiError` показав би текст про комірку.
+  // PM-PASS-A-P3 p.7: the sheet name may be absent (the tab is not loaded yet) - then the id from the response remains,
+  // as on the server, but the REASON is still substituted below: otherwise `showApiError` would show text about the cell.
   const name = sheetName?.trim() ?? '';
   if (name.length > 0) {
     params['sheetDefId'] = `«${name}»`;
@@ -65,21 +65,21 @@ const DenialActions: Readonly<Record<string, DenialAction>> = {
   'err.ECR-ACCS-0403.reopenDenied': 'reopen',
 };
 
-/** Причини, які в каталозі говорять про ПРАВКУ КОМІРКИ - для дій над аркушем вони оманливі. */
+/** Reasons that the catalog phrases as about a CELL EDIT - they are misleading for sheet actions. */
 const GrantReasonKeys: ReadonlySet<string> = new Set(['deny.NoGrant', 'deny.InsufficientGrantLevel']);
 
-/** Ім'я причини сервера (`EditDenyReason`) - лише латинські літери, без крапок. */
+/** Server reason name (`EditDenyReason`) - only Latin letters, no dots. */
 const ReasonName = /^[A-Za-z]+$/;
 
 /**
- * Причина відмови людською мовою; `null` - навіть узагальненого тексту в каталозі немає.
+ * Failure reason in human language; `null` - there is not even a generalized text in the catalog.
  *
- * ⚠ Ніколи не віддає сирий ідентифікатор. Порядок:
- * 1) ключ `reasonKey` з відповіді, а коли його нема (reopenDenied) - `deny.<reason>` за іменем причини;
- * 2) ✎ D4: причини-про-грант (`NoGrant`, `InsufficientGrantLevel`) замінюються власним текстом дії
- *    `deny.<дія>.NoRight`: людині бракує права на дію, а не на правку комірки;
- * 3) специфічний для дії `deny.<дія>.<Причина>` (напр. `deny.reopen.BusinessRule`);
- * 4) загальний рядок каталогу за ключем;
+ * ⚠ Never returns a raw identifier. Order:
+ * 1) the `reasonKey` key from the response, and when there is none (reopenDenied) - `deny.<reason>` by the reason name;
+ * 2) ✎ D4: grant reasons (`NoGrant`, `InsufficientGrantLevel`) are replaced with the action's own text
+ *    `deny.<action>.NoRight`: the person lacks the right for the action, not for editing a cell;
+ * 3) action-specific `deny.<action>.<Reason>` (e.g. `deny.reopen.BusinessRule`);
+ * 4) the general catalog string by key;
  * 5) `deny.reason.Unknown`.
  */
 function denialReasonText(action: DenialAction, extensions: Record<string, unknown>): string | null {
@@ -108,7 +108,7 @@ function denialReasonText(action: DenialAction, extensions: Record<string, unkno
   return hasText('deny.reason.Unknown') ? t('deny.reason.Unknown') : null;
 }
 
-// Ключі - ЛІТЕРАЛАМИ в `t(...)`: сторож EndpointCoverageTests бачить їх у сіді, а не через змінну.
+// Keys are LITERALS in `t(...)`: the EndpointCoverageTests guard sees them in the seed, not through a variable.
 interface DenialText {
   readonly key: string;
   readonly text: () => string;
@@ -120,17 +120,17 @@ const NoRightTexts: Readonly<Record<DenialAction, DenialText>> = {
   reopen: { key: 'deny.reopen.NoRight', text: () => t('deny.reopen.NoRight') },
 };
 
-/** Причини, які для дії мають власний текст замість загального `deny.<Причина>`; ключ - `дія:reasonKey`. */
+/** Reasons that have their own text for an action instead of the general `deny.<Reason>`; key - `action:reasonKey`. */
 const SpecificTexts: Readonly<Record<string, DenialText>> = {
   'reopen:deny.BusinessRule': { key: 'deny.reopen.BusinessRule', text: () => t('deny.reopen.BusinessRule') },
 };
 
 /**
- * Показує відмову дії над аркушем: з назвою, якщо це відмова про аркуш,
- * інакше — як `showApiError`.
+ * Shows an action failure on a sheet: with the name, if it is a failure about a sheet,
+ * otherwise — as `showApiError`.
  *
- * @param error Відмова з мутації.
- * @param sheetName Назва аркуша мовою інтерфейсу.
+ * @param error The failure from the mutation.
+ * @param sheetName The sheet name in the interface language.
  */
 export function showSheetError(error: unknown, sheetName: string | null | undefined): void {
   const text = sheetDenialText(error, sheetName);

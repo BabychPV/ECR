@@ -5,8 +5,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SheetActions } from '../SheetActions';
 
 /**
- * `UI-41`: F9 — та сама дія, що й кнопка «Recalculate» (макет `screen-document.js`: F9 →
- * `doRecalc`). Не з поля вводу/редактора/діалогу, не з модифікаторами, не там, де кнопки немає.
+ * `UI-41`: F9 is the same action as the "Recalculate" button (mockup `screen-document.js`: F9 →
+ * `doRecalc`). Not from an input field/editor/dialog, not with modifiers, not where there is no button.
  */
 const CurrentUser = {
   denies: [],
@@ -87,7 +87,7 @@ describe('SheetActions: F9 = Recalculate (UI-41)', () => {
     fireEvent.keyDown(document.body, { key: 'F9', code: 'F9', ctrlKey: true });
     fireEvent.keyDown(document.body, { key: 'F9', code: 'F9', shiftKey: true });
 
-    // Даємо мікрозадачам відпрацювати: запит, якби пішов, уже був би зафіксований.
+    // Let microtasks run: a request, had it gone out, would already be recorded.
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(recalculateBodies).toHaveLength(0);
   });

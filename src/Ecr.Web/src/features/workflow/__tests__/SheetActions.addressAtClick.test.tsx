@@ -8,13 +8,13 @@ import { registerUnsavedSource } from '@/shared/ui/unsavedSources';
 import { SheetActions } from '../SheetActions';
 
 /**
- * AN-77 / N3-01: адреса дії (`sheetDefId`, `periodKey`) фіксується в мить кліку.
+ * AN-77 / N3-01: the action address (`sheetDefId`, `periodKey`) is fixed at the moment of the click.
  *
- * Дефект: `mutationFn` брав адресу з опцій ОСТАННЬОГО рендеру, а `settleAndFlushEdits` чекає збереження
- * набраного до 3 с. Перемкнули вкладку за цей час - подавався ІНШИЙ аркуш, і права на нього заново
- * не перевірялися.
+ * The defect: `mutationFn` took the address from the options of the LAST render, while `settleAndFlushEdits` waits for the typed input to be saved
+ * for up to 3 s. If the tab was switched during that time, ANOTHER sheet was submitted, and the rights for it were not
+ * rechecked.
  *
- * Мутація (локально): повернути в `submit.mutationFn` читання `sheetDefId`/`periodKey` з пропів - тест червоний.
+ * Mutation (local): return to `submit.mutationFn` reading `sheetDefId`/`periodKey` from props - the test turns red.
  */
 
 const CurrentUser = {
@@ -41,11 +41,11 @@ function mockFetch(): void {
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
 
-      // ✎ PB2-P2-2: Approve на поданому аркуші — за відповіддю сервера; тут користувач погоджує.
+      // ✎ PB2-P2-2: Approve on a submitted sheet is by the server answer; here the user approves.
       if (url.includes('/approver-edit')) return json({ canApproverEdit: true });
       if (url.includes('/api/v1/me')) return json(CurrentUser);
 
-      // ✎ D-441: ціль подання — період із запиту, аркуш неподаний (так рахує сервер для чернетки).
+      // ✎ D-441: the submission target is the period from the request, the sheet is unsubmitted (as the server counts it for a draft).
       if (url.includes('/submission-target')) {
         const period = Number(new URL(url, 'http://localhost').searchParams.get('periodKey'));
 
@@ -68,11 +68,11 @@ function mockFetch(): void {
   );
 }
 
-/** Зупинка збереження: `release` з'являється, коли зберігач викликано. */
+/** Save stop: `release` appears when the saver is called. */
 const gate: { release: (() => void) | null } = { release: null };
 let unregister: (() => void) | null = null;
 
-/** «Сітка» з незбереженою правкою, збереження якої висить, доки тест не відпустить. */
+/** A "grid" with an unsaved edit whose saving hangs until the test lets it go. */
 function holdingGrid(): void {
   unregister = registerUnsavedSource('an77-test', {
     hasUnsaved: () => true,
@@ -118,7 +118,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** Клік уже запустив збереження (зберігач викликано), але воно ще не завершилось. */
+/** The click has already started the save (the saver is called), but it has not finished yet. */
 async function saverIsHeld(): Promise<void> {
   await waitFor(() => expect(gate.release).not.toBeNull());
 }

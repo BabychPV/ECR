@@ -5,10 +5,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SheetActions } from '../SheetActions';
 
 /**
- * ✎ B139 (B75): версія шаблону «без подання й затвердження» (`DocumentSummary.workflowMode = 'None'`) — подання,
- * затвердження, повернення й відкликання не показуються; у звичайному режимі — як було.
+ * ✎ B139 (B75): a template version "without submission and approval" (`DocumentSummary.workflowMode = 'None'`): submission,
+ * approval, return and recall are not shown; in the normal mode, as before.
  *
- * ⛔ Мутація: прибрати `!workflowOff &&` у `useSheetActions` — червоніють обидва тести режиму `None`.
+ * ⛔ Mutation: remove `!workflowOff &&` in `useSheetActions` and both `None` mode tests go red.
  */
 const DocumentId = 1;
 const SheetDefId = 42;
@@ -72,7 +72,7 @@ function show(state: 'Draft' | 'Submitted', workflowMode: string | null): void {
   );
 }
 
-// ⚠ Каталогу немає: назви кнопок — ключі в маркерах (`⟦workflow.approve⟧`).
+// ⚠ There is no catalogue: button names are keys in markers (`⟦workflow.approve⟧`).
 const Approve = /workflow\.approve\W?$/i;
 const Reject = /workflow\.reject\W?$/i;
 const Recall = /workflow\.recall\W?$/i;
@@ -96,7 +96,7 @@ describe('SheetActions: шаблон без подання й затвердже
     show('Submitted', 'None');
 
     await waitFor(() => expect(meAsked).toBeGreaterThan(0));
-    // Дати запитам і рендеру осісти: у звичайному режимі кнопки вже були б.
+    // Let requests and rendering settle: in the normal mode the buttons would already be there.
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(screen.queryByRole('button', { name: Approve })).toBeNull();
     expect(screen.queryByRole('button', { name: Reject })).toBeNull();

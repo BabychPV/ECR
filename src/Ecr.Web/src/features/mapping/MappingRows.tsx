@@ -13,27 +13,27 @@ import { Timestamp } from '@/shared/ui/Timestamp';
 import { t } from '@/shared/i18n';
 
 /**
- * Ключ «банер зміни одиниці для цього мапінгу закрито в цьому сеансі».
+ * Key for "the unit-change banner for this mapping was dismissed in this session".
  *
- * ⚠ `detectedAt`, а не лише `fieldMapId`: якщо збір ще раз помітить зміну
- * одиниці ПІСЛЯ того, як людина закрила попередній банер («Ні, це помилка
- * джерела»), це вже НОВА подія з новим часом виявлення — і вона має право на
- * власний банер, а не мовчазне приховання через збіг id.
+ * ⚠ `detectedAt`, and not only `fieldMapId`: if collection notices a unit change
+ * AGAIN AFTER the person dismissed the previous banner ("No, this is a source
+ * error"), it is a NEW event with a new detection time — and it has the right to its
+ * own banner, not a silent hiding through an id match.
  */
 function pendingBannerKey(fieldMapId: number, detectedAtUtc: string): string {
   return `${String(fieldMapId)}:${detectedAtUtc}`;
 }
 
 /**
- * Мапінги і реальні рядки джерела (`ФВ-13.14`).
+ * Mappings and the real rows of the source (`ФВ-13.14`).
  *
- * ⛔ Спершу — що ляже в комірку, потім — рядки, з яких це число вийшло.
- * Порядок не косметичний: питання «чому в комірці саме це» без згорнутого
- * значення поруч із серією неможливо закрити, не викачуючи дані руками.
+ * ⛔ First — what will land in the cell, then — the rows this number came from.
+ * The order is not cosmetic: the question "why exactly this in the cell" cannot be closed without the folded
+ * value next to the series without downloading the data by hand.
  *
- * ⚠ Значення показуються **в одиниці ДЖЕРЕЛА** — так вони й зберігаються
- * (`ФВ-16.10`, `D-79`). Тому одиниці стоять обидві: розбіжність між ними і є
- * найчастіше джерело мовчазних розходжень у числах (`ФВ-16.9`).
+ * ⚠ The values are shown **in the SOURCE unit** — that is how they are stored
+ * (`ФВ-16.10`, `D-79`). So both units are shown: the discrepancy between them is the
+ * most frequent source of silent divergences in numbers (`ФВ-16.9`).
  */
 export function MappingRows({
   preview,
@@ -42,20 +42,20 @@ export function MappingRows({
   readonly preview: MappingPreview;
 
   /**
-   * Чи має сесія право `Integration.Manage` — те саме право, під яким на
-   * сторінці ховається кнопка «Add mapping» (`MappingPreviewPage.tsx`).
+   * Whether the session has the `Integration.Manage` right — the same right under which the
+   * page hides the "Add mapping" button (`MappingPreviewPage.tsx`).
    *
-   * ⚠ За замовчуванням `false`, а не обов'язковий пропс: наявні тести й
-   * `MappingGaps`-сусід рендерять таблицю без сесії взагалі, і без дефолту
-   * кожен виклик довелося б чіпати заради пропса, який їм не потрібен.
+   * ⚠ `false` by default, not a required prop: the existing tests and the
+   * `MappingGaps` neighbour render the table without a session at all, and without a default
+   * every call would have to be touched for a prop they do not need.
    */
   readonly allowed?: boolean;
 }): JSX.Element {
   const counts = mappingCounts(preview.fields);
 
-  // ⚠ Стан живе ТУТ, а не в `UnitChangeAction`: закритий банер визначає, який
-  // З ДВОХ рядків малювати для поля (банер чи звичайний paused), а не як
-  // виглядає сам банер.
+  // ⚠ The state lives HERE, not in `UnitChangeAction`: the dismissed banner determines which
+  // OF THE TWO ROWS to draw for a field (the banner or an ordinary paused row), not how
+  // the banner itself looks.
   const [dismissedPending, setDismissedPending] = useState<ReadonlySet<string>>(new Set());
 
   return (
@@ -65,8 +65,8 @@ export function MappingRows({
           {t('mapping.maps')}
         </Title>
 
-        {/* ⚠ Лише коли є пауза: «0 призупинених» під кожним справним
-            мапінгом — шум, а діючі за сервером рахуються тими ж, що й тут. */}
+        {/* ⚠ Only when there is a pause: "0 paused" under every healthy
+            mapping is noise, and the ones in effect by the server are counted the same as here. */}
         {counts.paused > 0 && (
           <Text size="sm" c="dimmed" data-testid="mapping-counts">
             {t('mapping.mapsSummary', { active: counts.active, paused: counts.paused })}
@@ -83,9 +83,9 @@ export function MappingRows({
               <Table.Th>{t('mapping.points')}</Table.Th>
               <Table.Th>{t('mapping.folded')}</Table.Th>
               <Table.Th>{t('mapping.outcome')}</Table.Th>
-              {/* ⚠ Без напису, як «actions» у `SourcesPage.tsx`: колонка
-                  видима лише тим, у кого є право `Integration.Manage`, і
-                  назва їй не потрібна — кнопка сама називає свою дію. */}
+              {/* ⚠ Without a label, like "actions" in `SourcesPage.tsx`: the column
+                  is visible only to those with the `Integration.Manage` right, and
+                  it needs no name — the button itself names its action. */}
               <Table.Th />
             </Table.Tr>
           </Table.Thead>
@@ -98,10 +98,10 @@ export function MappingRows({
                 return (
                   <Table.Tr key={field.fieldMapId} data-mapping-state="pending-unit-change">
                     <Table.Td>{field.sourceField}</Table.Td>
-                    {/* ⚠ `colSpan={7}`: `1` (поле) + `7` = усі вісім колонок
-                        заголовка. Одна клітинка, а не окремі порожні, — банер
-                        показує СВОЄ, а не імітує решту рядка даними, яких
-                        для призупиненого поля щойно немає. */}
+                    {/* ⚠ `colSpan={7}`: `1` (field) + `7` = all eight columns of the
+                        header. One cell, not separate empty ones — the banner
+                        shows ITS OWN thing, and does not imitate the rest of the row with data that
+                        a paused field has right now. */}
                     <Table.Td colSpan={7}>
                       <UnitChangeAction
                         field={field}
@@ -140,11 +140,11 @@ export function MappingRows({
                   </Table.Td>
                 </Table.Tr>
               ) : (
-                /* ⛔ Призупинений (`BE-27`) нікуди не пише: ні адреси, ні
-                   «значення в комірці», ні стану «лягає в комірку» — усе це
-                   читалося б як діючий мапінг. Лишаються поле, згортка,
-                   одиниці й точки: вони пояснюють уже зібране. Приглушення —
-                   лише токеном. */
+                /* ⛔ A paused one (`BE-27`) writes nowhere: no address, no
+                   "value in the cell", no "lands in the cell" state — all of this
+                   would read as an active mapping. What remain are the field, the fold,
+                   units and points: they explain what has already been collected. Dimming is
+                   by token only. */
                 <Table.Tr
                   key={field.fieldMapId}
                   data-mapping-state="paused"
@@ -198,13 +198,13 @@ export function MappingRows({
           <Table.Tbody>
             {preview.rows.map((row, index) => (
               <Table.Tr key={`${row.sourcePath}|${row.timestamp}|${index}`}>
-                {/* ⚠ `precise`: мітка ТОЧКИ ТЕЛЕМЕТРІЇ. Саме секундами вона
-                    відрізняється від сусідньої, і без них два різні виміри в
-                    одній хвилині виглядають однаково — тобто перегляд мапінгу
-                    перестає показувати те, заради чого його відкривають.
-                    ⚠ `key` рядка й далі бере СИРИЙ `row.timestamp`: ключ — для
-                    React, а не для ока, і зав'язувати його на відформатований
-                    текст означало б перестворювати рядки при зміні мови. */}
+                {/* ⚠ `precise`: the label of the TELEMETRY POINT. It differs from its neighbour
+                    precisely by the seconds, and without them two different measurements in
+                    one minute look identical — i.e. the mapping preview
+                    stops showing what it is opened for.
+                    ⚠ The row `key` still takes the RAW `row.timestamp`: the key is for
+                    React, not for the eye, and tying it to the formatted
+                    text would recreate the rows on a language change. */}
                 <Table.Td>
                   <Timestamp value={row.timestamp} precise />
                 </Table.Td>

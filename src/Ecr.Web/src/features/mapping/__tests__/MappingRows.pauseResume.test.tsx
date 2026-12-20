@@ -6,9 +6,9 @@ import type { MappingPreview } from '@/api/types';
 import { MappingRows } from '@/features/mapping/MappingRows';
 
 /**
- * Кнопка паузи/відновлення на самому екрані перегляду мапінгу (`BE-27`),
- * а не лише в ізоляції `PauseResumeAction.test.tsx`: тут перевіряється, що
- * право доступу й вибір рядка стикуються з таблицею правильно.
+ * The pause/resume button on the mapping preview screen itself (`BE-27`),
+ * not only in the isolation of `PauseResumeAction.test.tsx`: here we check that
+ * the access right and the row choice join the table correctly.
  */
 const Preview: MappingPreview = {
   sourceEntityId: 1,

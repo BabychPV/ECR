@@ -8,10 +8,10 @@ import { SheetActions } from '../SheetActions';
 import { testTheme } from '@/test/render';
 
 /**
- * ✎ DOCUX L1 (BUG-1, правило людини 07.11/16.11): сервер (`RecalculateDocumentHandler`) ПЕРЕРАХОВУЄ поданий аркуш і
- * пропускає лише ЗАТВЕРДЖЕНИЙ. Тож «Recalculate» вимкнена з причиною тільки над затвердженим аркушем (або коли
- * затверджено все); поданий аркуш — кнопка активна, запит іде. Річна розкладка не дивиться на стан якоря.
- * Без фіксу червоні: поданий аркуш давав `aria-disabled` і «Return it for edits first».
+ * ✎ DOCUX L1 (BUG-1, human rule 07.11/16.11): the server (`RecalculateDocumentHandler`) RECALCULATES a submitted sheet and
+ * skips only an APPROVED one. So "Recalculate" is disabled with a reason only over an approved sheet (or when
+ * everything is approved); for a submitted sheet the button is active and the request goes out. The yearly layout does not look at the anchor state.
+ * Without the fix these are red: a submitted sheet gave `aria-disabled` and "Return it for edits first".
  */
 function summary(sheetStates: Record<string, string>): DocumentSummary {
   return {

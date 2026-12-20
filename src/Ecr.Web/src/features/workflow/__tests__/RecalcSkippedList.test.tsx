@@ -7,8 +7,8 @@ import { RecalcSkippedList, skippedSheetHref, type SkippedSheet } from '@/featur
 import { sheetTabKey } from '@/features/documents/sheetCopies/sheetCopyTypes';
 
 /**
- * ✎ UAT-recalc-ux: після перерахунку людина бачить, які ЗАТВЕРДЖЕНІ аркуші пропущено, і переходить до кожного —
- * документ, аркуш і період у посиланні; «рахувати нічого» — пояснення з тим самим переліком, а не помилка.
+ * ✎ UAT-recalc-ux: after recalculation the person sees which APPROVED sheets were skipped, and goes to each of them -
+ * document, sheet and period in the link; "nothing to calculate" - an explanation with the same list, not an error.
  */
 const sheet = (over: Partial<SkippedSheet> = {}): SkippedSheet => ({
   documentId: 89,
@@ -44,7 +44,7 @@ describe('RecalcSkippedList', () => {
     expect(links).toHaveLength(2);
     expect(links[0]?.textContent).toBe('Land 89 · Emissions · 202602');
     expect(links[0]?.getAttribute('href')).toBe('/documents/89?periodKey=202602&sheet=S161');
-    // Без назви документа — його код.
+    // Without a document name - its code.
     expect(links[1]?.textContent).toBe('LAND-PROD-89 · Emissions · 202603');
   });
 
@@ -57,7 +57,7 @@ describe('RecalcSkippedList', () => {
     expect(container.querySelectorAll('[data-recalc-skipped-link]')).toHaveLength(1);
   });
 
-  // ✎ Борг 09.11. Мутація: брати `sheetName` замість `sheetDisplayName` або код без копії в адресі — падає.
+  // ✎ Debt 09.11. Mutation: take `sheetName` instead of `sheetDisplayName` or a code without the copy in the address - fails.
   it('затверджена копія — назва «Vessel 2» і посилання на вкладку копії', () => {
     const { container } = renderWithProviders(
       <RecalcSkippedList

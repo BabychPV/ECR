@@ -5,11 +5,11 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SheetActions } from '../SheetActions';
 
 /**
- * Q-331: директива паритету зі старою системою, прогалина 2 (Q-327 → Q-331).
- * До цього пакета кнопка «Recalculate» на екрані аркуша слала лише
- * `periodKey` — сервер перераховував увесь документ незалежно від того,
- * який аркуш був відкритий. Тест доводить МУТАЦІЄЮ, що кнопка тепер справді
- * передає `sheetDefId` цього аркуша в тілі запиту.
+ * Q-331: parity directive with the old system, gap 2 (Q-327 → Q-331).
+ * Before this package the "Recalculate" button on the sheet screen sent only
+ * `periodKey` — the server recalculated the whole document regardless of which
+ * sheet was open. The test proves with a MUTATION that the button now really
+ * passes this sheet's `sheetDefId` in the request body.
  */
 
 const CurrentUser = {
@@ -93,8 +93,8 @@ describe('SheetActions: кнопка «Перерахувати» звужує �
       expect(recalculateBody).not.toBeNull();
     });
 
-    // ⛔ ГОЛОВНЕ ТВЕРДЖЕННЯ: тіло запиту несе САМЕ той аркуш, на екрані якого
-    // стоїть кнопка — не `undefined`, не якийсь інший.
+    // ⛔ THE MAIN ASSERTION: the request body carries EXACTLY the sheet on whose screen
+    // the button stands — not `undefined`, not some other one.
     expect(recalculateBody).toMatchObject({ periodKey: 202601, sheetDefId: SheetDefId });
   });
 });

@@ -8,20 +8,20 @@ import { SheetActions } from '../SheetActions';
 import { readSeedEnCatalog } from '@/test/seedSql';
 
 /**
- * F5 (рішення людини «Заборонити, поки йде перерахунок»): сервер відмовляє в поданні й затвердженні місяця, що
- * чекає каскаду від зміни джерела HSE400, — `422 ECR-SUB-4221` з `messageKey = err.ECR-SUB-4221.sourceCascadePending`.
+ * F5 (human decision "Forbid while recalculation is in progress"): the server refuses to submit and approve a month that
+ * awaits a cascade from an HSE400 source change — `422 ECR-SUB-4221` with `messageKey = err.ECR-SUB-4221.sourceCascadePending`.
  *
- * ⛔ Кнопки заздалегідь не вимикаються: стан «чекає каскаду» живе секунди-хвилину, і жоден наявний запит сторінки його
- * не несе (опитувати чергу заради кнопки — новий запит і зростання бандла `DocumentPage`). Доводимо, що відмова доходить
- * до тосту КОНКРЕТНИМ текстом ключа з каталогу (той самий шлях, що `SheetActions.submitStale.test.tsx`: текст за
- * ключем резолвить сервер, мок моделює його по справжньому сіду).
+ * ⛔ Buttons are not disabled in advance: the "awaiting cascade" state lives seconds to a minute, and no existing page request
+ * carries it (polling the queue for the sake of a button is a new request and growth of the `DocumentPage` bundle). We prove that the refusal reaches
+ * the toast with the SPECIFIC text of the catalogue key (the same path as `SheetActions.submitStale.test.tsx`: the text by
+ * key is resolved by the server, the mock models it per the real seed).
  */
 
 const CascadeKey = 'err.ECR-SUB-4221.sourceCascadePending';
 
 const GenericTitle = 'Submission is blocked';
 
-/** Текст `en` за ключем у порціях `#UiEn`; `null` — ключа немає. */
+/** The `en` text by key in the `#UiEn` portions; `null` — no such key. */
 function catalogText(key: string): string | null {
   const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const row = new RegExp(`\\(N'${escaped}',\\s*N'en',\\s*N'((?:[^']|'')*)'`).exec(readSeedEnCatalog());
