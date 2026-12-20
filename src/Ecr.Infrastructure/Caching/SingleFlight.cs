@@ -3,39 +3,39 @@ using System.Collections.Concurrent;
 namespace Ecr.Infrastructure.Caching;
 
 /// <summary>
-/// Одна побудова на ключ: N одночасних викликачів на холодному ключі дістають
-/// результат ОДНІЄЇ побудови, а не запускають N штук.
+/// One build per key: N simultaneous callers on a cold key get
+/// the result of ONE build, rather than launching N of them.
 /// </summary>
-/// <typeparam name="T">Що будується (знімок, профіль, список довідника).</typeparam>
+/// <typeparam name="T">What is built (snapshot, profile, registry list).</typeparam>
 /// <remarks>
 /// <para>
-/// ⛔ Предмет `RD-05`. Класична пара «<c>TryGetValue</c> → будувати →
-/// <c>Set</c>» не має між першим і третім кроком НІЧОГО: на холодному ключі
-/// сто одночасних запитів дають сто побудов, кожна зі своїми запитами до бази,
-/// і лише остання виграє <c>Set</c>. Кеш при цьому «працює» — на другому
-/// запиті; ціною першого є рівно той пік, заради згладжування якого кеш і
-/// ставили.
+/// ⛔ The subject of `RD-05`. The classic "<c>TryGetValue</c> → build →
+/// <c>Set</c>" triple has NOTHING between the first and third step: on a cold key
+/// a hundred simultaneous requests produce a hundred builds, each with its own database queries,
+/// and only the last one wins <c>Set</c>. The cache "works" meanwhile — on the second
+/// request; the price of the first is exactly the peak that the cache was
+/// introduced to smooth out.
 /// </para>
 /// <para>
-/// ⚠ <b>Головна пастка прийому — виняток.</b> <see cref="Lazy{T}"/> у режимі
-/// <see cref="LazyThreadSafetyMode.ExecutionAndPublication"/> кешує ВИНЯТОК
-/// фабрики назавжди, а запис у словнику, що лишився після невдалої побудови,
-/// віддавав би цей виняток усім наступним викликачам до перезапуску процесу.
-/// Тобто одна тимчасова помилка бази перетворилася б на постійну відмову по
-/// цьому ключу. Тому запис знімається у <c>finally</c> — і саме на це
-/// спрямований окремий тест
+/// ⚠ <b>The main trap of the technique is the exception.</b> <see cref="Lazy{T}"/> in
+/// <see cref="LazyThreadSafetyMode.ExecutionAndPublication"/> mode caches the factory's
+/// EXCEPTION forever, and a dictionary entry left after a failed build
+/// would hand that exception to all subsequent callers until the process restarts.
+/// That is, one transient database error would turn into a permanent failure for
+/// that key. So the entry is removed in <c>finally</c> — and a separate test
+/// is aimed precisely at this
 /// (<c>Кинута_побудова_не_кешується_наступний_виклик_пробує_знову</c>).
 /// </para>
 /// <para>
-/// ⚠ <b>Скасування.</b> Спільна побудова йде з
-/// <see cref="CancellationToken.None"/> навмисно. Токен ПЕРШОГО викликача тут
-/// був би спільною долею: аборт одного браузера валив би решту сорока дев'яти
-/// запитів, які про нього нічого не знають. Натомість власник (той, чий запис
-/// ліг у словник) чекає побудову до кінця — це тримає живим його ж
-/// <c>DbContext</c>, на якому побудова і йде, — а решта чекають із ВЛАСНИМ
-/// токеном і вільні піти, нічого не ламаючи. Ціна: покинута побудова
-/// дочитує свої кілька запитів. Вона обмежена й наповнює кеш, тобто робота не
-/// марна.
+/// ⚠ <b>Cancellation.</b> The shared build runs with
+/// <see cref="CancellationToken.None"/> deliberately. The FIRST caller's token here
+/// would be a shared fate: one browser's abort would take down the other forty-nine
+/// requests, which know nothing about it. Instead the owner (the one whose entry
+/// went into the dictionary) waits for the build to finish — that keeps alive its own
+/// <c>DbContext</c>, on which the build runs — while the rest wait with their OWN
+/// token and are free to leave without breaking anything. The cost: an abandoned build
+/// finishes reading its few queries. It is bounded and fills the cache, so the work is not
+/// wasted.
 /// </para>
 /// </remarks>
 public sealed class SingleFlight<T>
@@ -43,29 +43,29 @@ public sealed class SingleFlight<T>
     private readonly ConcurrentDictionary<string, Lazy<Task<T>>> _inFlight = new(StringComparer.Ordinal);
 
     /// <summary>
-    /// Скільки побудов зараз у польоті.
+    /// How many builds are in flight right now.
     /// </summary>
     /// <remarks>
-    /// Потрібне тестам: «побудова завершилася» і «запис прибрано» — різні
-    /// твердження, і саме друге ламається непомітно.
+    /// Needed by tests: "the build finished" and "the entry was removed" are different
+    /// claims, and it is the second one that breaks unnoticed.
     /// </remarks>
     public int Pending => _inFlight.Count;
 
-    /// <summary>Виконує побудову рівно один раз на ключ.</summary>
-    /// <param name="key">Ключ побудови — той самий, під яким ляже результат.</param>
-    /// <param name="build">Побудова; викликається щонайбільше один раз на політ.</param>
-    /// <param name="ct">Токен ЦЬОГО викликача, не спільний.</param>
-    /// <returns>Результат спільної побудови.</returns>
+    /// <summary>Runs the build exactly once per key.</summary>
+    /// <param name="key">Build key — the same one under which the result will be stored.</param>
+    /// <param name="build">Build; called at most once per flight.</param>
+    /// <param name="ct">THIS caller's token, not a shared one.</param>
+    /// <returns>The result of the shared build.</returns>
     public Task<T> RunAsync(string key, Func<CancellationToken, Task<T>> build, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(key);
         ArgumentNullException.ThrowIfNull(build);
 
-        // ⚠ `Lazy` створюється ДО `GetOrAdd` і з перевантаженням за значенням,
-        // а не за фабрикою: `ConcurrentDictionary` має право викликати фабрику
-        // кількох потоків одночасно, і тоді «хто власник» стало б питанням
-        // без відповіді. Створення `Lazy` нічого не запускає — побудова
-        // починається лише на `.Value`.
+        // ⚠ The `Lazy` is created BEFORE `GetOrAdd` and with the by-value overload,
+        // not the factory one: `ConcurrentDictionary` is allowed to call the factory from
+        // several threads at once, and then "who is the owner" would become a question
+        // without an answer. Creating a `Lazy` starts nothing — the build
+        // starts only on `.Value`.
         var mine = new Lazy<Task<T>>(
             () => BuildAndReleaseAsync(key, build),
             LazyThreadSafetyMode.ExecutionAndPublication);
@@ -74,15 +74,15 @@ public sealed class SingleFlight<T>
 
         if (ReferenceEquals(shared, mine))
         {
-            // Власник чекає без свого токена: його scope (а з ним і DbContext,
-            // на якому йде побудова) мусить дожити до кінця побудови.
+            // The owner waits without its own token: its scope (and with it the DbContext
+            // on which the build runs) must live until the build completes.
             return shared.Value;
         }
 
         return ct.CanBeCanceled ? shared.Value.WaitAsync(ct) : shared.Value;
     }
 
-    /// <summary>Побудова, після якої запис у польоті зникає — хоч успіх, хоч виняток.</summary>
+    /// <summary>A build after which the in-flight entry disappears — whether success or exception.</summary>
     private async Task<T> BuildAndReleaseAsync(string key, Func<CancellationToken, Task<T>> build)
     {
         try
@@ -91,11 +91,11 @@ public sealed class SingleFlight<T>
         }
         finally
         {
-            // ⚠ Зняття без звірки на тотожність безпечне: новий `Lazy` може
-            // лягти під цей ключ лише ПІСЛЯ того, як зник попередній, а
-            // попередній зникає саме тут. Викликач, що встиг узяти цей же
-            // запис із уже завершеним завданням, свій результат дістане —
-            // він тримає посилання, а не ключ.
+            // ⚠ Removal without an identity check is safe: a new `Lazy` can
+            // go under this key only AFTER the previous one has disappeared, and
+            // the previous one disappears right here. A caller that managed to take this same
+            // entry with an already completed task will get its result —
+            // it holds a reference, not the key.
             _inFlight.TryRemove(key, out _);
         }
     }

@@ -9,30 +9,30 @@ using Microsoft.EntityFrameworkCore;
 namespace Ecr.Infrastructure.Caching;
 
 /// <summary>
-/// Кеш метаданих шаблону.
+/// Template metadata cache.
 /// </summary>
 /// <remarks>
-/// Ключ <c>v{id}:r{rev}</c> робить інвалідацію **непотрібною**: презентаційна
-/// правка створює новий ключ, а не псує старий. Це прибирає когерентність кешу
-/// між інстансами як клас проблеми — і саме тому ≥2 інстанси тут дешеві (D-16).
+/// The key <c>v{id}:r{rev}</c> makes invalidation **unnecessary**: a presentation
+/// edit creates a new key rather than corrupting the old one. This removes cache coherence
+/// between instances as a class of problem — which is why ≥2 instances are cheap here (D-16).
 ///
-/// ⛔ Y6-01: це правда лише для СТРУКТУРНО ЗАМОРОЖЕНОЇ версії
-/// (<c>Published</c>/<c>Deprecated</c>). Структурні правки ЧЕРНЕТКИ
-/// <c>PresentationRevision</c> не підіймають, тож ключ для неї не змінюється, а
-/// <see cref="InvalidateAsync"/> скидає лише ЛОКАЛЬНИЙ <see cref="IMemoryCache"/>.
-/// Інший вузол (D-32, ≥2 інстанси) віддавав би знімок до правки до 240 хв —
-/// зокрема й після <c>Publish</c>. Тому знімок чернетки живе не довше за вікно
-/// ревізії (<see cref="DraftLifetime"/>, 5 с — та сама стеля несвіжості, що вже
-/// прийнята для презентаційних правок, `RD-05`), а заморожений — як і раніше.
-/// Свіжоопублікована версія на іншому вузлі бачить доопублікаційний знімок
-/// щонайбільше ці 5 с: далі він витіснений, а новий будується вже з
-/// <c>Frozen = true</c>, тобто з незмінної структури.
+/// ⛔ Y6-01: this is true only for a STRUCTURALLY FROZEN version
+/// (<c>Published</c>/<c>Deprecated</c>). Structural edits of a DRAFT
+/// do not raise <c>PresentationRevision</c>, so its key does not change, and
+/// <see cref="InvalidateAsync"/> resets only the LOCAL <see cref="IMemoryCache"/>.
+/// Another node (D-32, ≥2 instances) would serve the pre-edit snapshot for up to 240 min —
+/// including after <c>Publish</c>. So a draft snapshot lives no longer than the revision
+/// window (<see cref="DraftLifetime"/>, 5 s — the same staleness ceiling already
+/// accepted for presentation edits, `RD-05`), while a frozen one lives as before.
+/// A freshly published version on another node sees the pre-publish snapshot for
+/// at most these 5 s: after that it is evicted and a new one is built already with
+/// <c>Frozen = true</c>, i.e. from the immutable structure.
 ///
-/// ⛔ Y6-01, гонка на одному вузлі: побудова, що почалася ДО правки, клала
-/// старий знімок у кеш ПІСЛЯ <see cref="InvalidateAsync"/> (скидати ще не було
-/// чого). Кожен запис тепер несе токен інвалідації версії, узятий ДО читання
-/// структури; <see cref="InvalidateAsync"/> його скасовує, і <c>Set</c> зі
-/// скасованим токеном у кеш нічого не кладе.
+/// ⛔ Y6-01, a race on a single node: a build that started BEFORE an edit put
+/// the old snapshot into the cache AFTER <see cref="InvalidateAsync"/> (there was nothing to reset yet).
+/// Every entry now carries the version's invalidation token, taken BEFORE reading the
+/// structure; <see cref="InvalidateAsync"/> cancels it, and <c>Set</c> with a
+/// cancelled token puts nothing into the cache.
 /// </remarks>
 public sealed class MetadataCache(
     IMemoryCache memory,
@@ -41,59 +41,59 @@ public sealed class MetadataCache(
     SingleFlight<TemplateVersionSnapshot>? flight = null) : IMetadataCache
 {
     /// <summary>
-    /// Спільний «один політ на ключ».
+    /// Shared "one flight per key".
     /// </summary>
     /// <remarks>
-    /// ⛔ Приходить ПАРАМЕТРОМ і мусить бути СПІЛЬНИМ на процес, бо сам
-    /// <c>MetadataCache</c> — <c>Scoped</c>: на кожен HTTP-запит свій
-    /// екземпляр. Власний словник у кожному екземплярі не злив би нічого —
-    /// саме той напівстан, коли код прийому є, а прийому немає.
+    /// ⛔ Comes in as a PARAMETER and must be SHARED per process, because
+    /// <c>MetadataCache</c> itself is <c>Scoped</c>: each HTTP request gets its own
+    /// instance. A private dictionary in each instance would merge nothing —
+    /// exactly the half-state where the merge code exists but the merge does not.
     ///
-    /// ⚠ Дефолт (<c>new</c>) лишений заради прямих <c>new MetadataCache(...)</c>
-    /// у тестах: контейнер значень за замовчуванням не застосовує, а
-    /// <c>DependencyInjection</c> передає зареєстрований
-    /// <c>SingleFlight&lt;TemplateVersionSnapshot&gt;</c> явно. Тест злиття
-    /// (`RD-05`) будує екземпляри рівно так, як контейнер, — інакше він довів
-    /// би роботу того, чого в продукті немає.
+    /// ⚠ The default (<c>new</c>) is kept for direct <c>new MetadataCache(...)</c>
+    /// calls in tests: the container does not apply default values, and
+    /// <c>DependencyInjection</c> passes the registered
+    /// <c>SingleFlight&lt;TemplateVersionSnapshot&gt;</c> explicitly. The merge test
+    /// (`RD-05`) builds instances exactly as the container does — otherwise it would have proved
+    /// the working of something that does not exist in the product.
     /// </remarks>
     private readonly SingleFlight<TemplateVersionSnapshot> _flight =
         flight ?? new SingleFlight<TemplateVersionSnapshot>();
 
     /// <summary>
-    /// Стеля життя запису.
+    /// Entry lifetime ceiling.
     /// </summary>
     /// <remarks>
-    /// Так само, як у <see cref="RegistryEntryCache"/> і
-    /// <see cref="AccessProfileCache"/>: не для коректності — її тримає
-    /// ревізія в ключі (D-16), — а для пам'яті. Без стелі знімок, кешований
-    /// на ревізії, що потім лишилася осторонь поточного вікна
-    /// <c>InvalidateAsync</c> (кілька презентаційних правок поспіль без
-    /// Publish/міграції — кожна лише зсуває <c>PresentationRevision</c>, не
-    /// обов'язково викликаючи інвалідацію), живе в процесі НАЗАВЖДИ: ні TTL,
-    /// ні <c>SizeLimit</c> його не витіснять. 30 хв — довше за 15 хв
-    /// <see cref="RegistryEntryCache"/>, бо перебудова тут важча (шість
-    /// запитів на знімок структури проти одного списку записів довідника) і
-    /// сесія редагування версії шаблону триває порівнянно з користувацькою
-    /// сесією, для якої <see cref="AccessProfileCache"/> уже бере ті самі
-    /// 30 хв.
+    /// The same as in <see cref="RegistryEntryCache"/> and
+    /// <see cref="AccessProfileCache"/>: not for correctness — that is held by
+    /// the revision in the key (D-16) — but for memory. Without a ceiling a snapshot cached
+    /// on a revision that then fell outside the current window of
+    /// <c>InvalidateAsync</c> (several presentation edits in a row without
+    /// Publish/migration — each merely shifts <c>PresentationRevision</c>, not
+    /// necessarily calling invalidation) would live in the process FOREVER: neither TTL
+    /// nor <c>SizeLimit</c> would evict it. 30 min — longer than the 15 min of
+    /// <see cref="RegistryEntryCache"/>, because rebuilding here is heavier (six
+    /// queries per structure snapshot versus one registry entry list) and
+    /// a template version editing session is comparable to the user
+    /// session, for which <see cref="AccessProfileCache"/> already takes the same
+    /// 30 min.
     ///
-    /// ⚠ 30 хв — це ДЕФОЛТ, а не константа: значення береться з
-    /// <c>Cache:MetadataSlidingMinutes</c> (`S-13`). Ключ був у
-    /// <c>appsettings.json</c> без читача, тобто виставлені там 240 хв не
-    /// діяли.
+    /// ⚠ 30 min is a DEFAULT, not a constant: the value is taken from
+    /// <c>Cache:MetadataSlidingMinutes</c> (`S-13`). The key was in
+    /// <c>appsettings.json</c> without a reader, i.e. the 240 min set there
+    /// had no effect.
     /// </remarks>
     private TimeSpan Lifetime => (lifetimes ?? CacheLifetimes.Default).Metadata;
 
-    /// <summary>Вікно, у якому ревізія не перечитується з бази (`RD-05`).</summary>
+    /// <summary>Window in which the revision is not re-read from the database (`RD-05`).</summary>
     private TimeSpan RevisionWindow => (lifetimes ?? CacheLifetimes.Default).Revision;
 
     /// <summary>
-    /// Стеля життя знімка ЧЕРНЕТКИ (Y6-01).
+    /// DRAFT snapshot lifetime ceiling (Y6-01).
     /// </summary>
     /// <remarks>
-    /// Вікно ревізії, а коли мемоїзацію вимкнено (нуль) — його дефолт: кешувати
-    /// чернетку без стелі не можна, а нуль у <c>MemoryCacheEntryOptions</c>
-    /// недопустимий. І не довше за загальну стелю <see cref="Lifetime"/>.
+    /// The revision window, and when memoization is disabled (zero) — its default: a
+    /// draft cannot be cached without a ceiling, and zero in <c>MemoryCacheEntryOptions</c>
+    /// is invalid. And not longer than the overall ceiling <see cref="Lifetime"/>.
     /// </remarks>
     private TimeSpan DraftLifetime
     {
@@ -104,7 +104,7 @@ public sealed class MetadataCache(
         }
     }
 
-    /// <summary>Замок створення/зняття токена інвалідації версії (Y6-01).</summary>
+    /// <summary>Lock for creating/removing the version invalidation token (Y6-01).</summary>
     private static readonly object InvalidationGate = new();
 
     /// <inheritdoc />
@@ -121,16 +121,16 @@ public sealed class MetadataCache(
 
         Observability.InfrastructureMetrics.RecordCache(Observability.InfrastructureMetrics.MetadataCacheName, hit: false);
 
-        // ⛔ Промах ключа — це НЕ «піти й побудувати». Між `TryGetValue` і
-        // `Set` тут нічого не стояло, і на холодному ключі N одночасних
-        // запитів давали N побудов по шість запитів кожна (`RD-05`, вада `D`).
-        // Злиття робить із них одну; решта чекають її результату.
+        // ⛔ A key miss is NOT "go and build". Between `TryGetValue` and
+        // `Set` there was nothing here, and on a cold key N simultaneous
+        // requests produced N builds of six queries each (`RD-05`, defect `D`).
+        // Merging turns them into one; the rest wait for its result.
         return await _flight
             .RunAsync(key, token => BuildAsync(templateVersionId, state, key, token), ct)
             .ConfigureAwait(false);
     }
 
-    /// <summary>Спільний «один політ на ключ» для похідних даних (різні типи → <c>object</c>; ключ містить вид).</summary>
+    /// <summary>Shared "one flight per key" for derived data (different types → <c>object</c>; the key contains the kind).</summary>
     private static readonly SingleFlight<object> DerivedFlight = new();
 
     /// <inheritdoc />
@@ -160,9 +160,9 @@ public sealed class MetadataCache(
                         return ready;
                     }
 
-                    // ⛔ Y6-01, та сама гонка, що й у `BuildAsync`: токен — ДО читання. Інвалідація, що прийшла, поки
-                    // ми читали, скасовує токен, і `Set` нижче нічого не кладе (значення все одно повертається цьому
-                    // викликачу — воно чесне на мить читання, як і знімок).
+                    // ⛔ Y6-01, the same race as in `BuildAsync`: the token comes BEFORE reading. An invalidation that arrives while
+                    // we are reading cancels the token, and the `Set` below puts nothing (the value is still returned to this
+                    // caller — it is honest at the moment of reading, like the snapshot).
                     var invalidation = InvalidationToken(templateVersionId);
                     var value = await load(token).ConfigureAwait(false);
 
@@ -183,38 +183,38 @@ public sealed class MetadataCache(
         return (T)built;
     }
 
-    /// <summary>Будує знімок і кладе його в кеш — усередині одного польоту.</summary>
+    /// <summary>Builds the snapshot and puts it into the cache — inside a single flight.</summary>
     private async Task<TemplateVersionSnapshot> BuildAsync(
         int templateVersionId, VersionState state, string key, CancellationToken ct)
     {
-        // Повторна перевірка вже всередині польоту: поки ми ставали в чергу,
-        // попередній політ міг завершитися і покласти готове.
+        // Repeated check already inside the flight: while we were queueing,
+        // the previous flight may have completed and stored the finished result.
         if (memory.TryGetValue(key, out TemplateVersionSnapshot? ready) && ready is not null)
         {
             return ready;
         }
 
-        // ⛔ Y6-01: токен береться ДО читання структури. Якщо поки ми читаємо,
-        // хтось закомітив правку і викликав InvalidateAsync, токен уже
-        // скасований — і `Set` нижче не покладе в кеш знімок до правки.
+        // ⛔ Y6-01: the token is taken BEFORE reading the structure. If while we read,
+        // someone committed an edit and called InvalidateAsync, the token is already
+        // cancelled — and the `Set` below will not put the pre-edit snapshot into the cache.
         var invalidation = InvalidationToken(templateVersionId);
 
         var snapshot = await LoadAsync(templateVersionId, state.Revision, ct).ConfigureAwait(false);
 
-        // Термін не для коректності — її й так тримає ревізія в ключі, запис
-        // не «застаріває» доти, доки він там лежить, — а для пам'яті (Q-252):
-        // без стелі знімок ревізії, що випала з вузького вікна
-        // InvalidateAsync (кілька презентаційних правок поспіль без
-        // Publish/міграції), лишався б у процесі назавжди.
+        // The lifetime is not for correctness — the revision in the key holds that, the entry
+        // does not "go stale" as long as it sits there — but for memory (Q-252):
+        // without a ceiling a snapshot of a revision that fell out of the narrow window of
+        // InvalidateAsync (several presentation edits in a row without
+        // Publish/migration) would stay in the process forever.
         //
-        // ⚠ `Size` тут БІЛЬШЕ НЕМАЄ, і це не недогляд — див. пояснення біля
-        // `AddMemoryCache` у `DependencyInjection.cs`: ліміту в сховища немає,
-        // а розмір без ліміту не обмежує нічого і лише вдає стелю.
+        // ⚠ `Size` is NO LONGER here, and this is not an oversight — see the explanation next to
+        // `AddMemoryCache` in `DependencyInjection.cs`: the store has no limit,
+        // and a size without a limit restricts nothing and merely pretends to be a ceiling.
         var options = new MemoryCacheEntryOptions
         {
             Priority = CacheItemPriority.High,
 
-            // ⛔ Y6-01: чернетка — коротко, бо ключ для неї не чесний між вузлами.
+            // ⛔ Y6-01: a draft — briefly, because the key for it is not honest across nodes.
             AbsoluteExpirationRelativeToNow = state.Frozen ? Lifetime : DraftLifetime,
         };
         options.AddExpirationToken(new CancellationChangeToken(invalidation));
@@ -224,22 +224,22 @@ public sealed class MetadataCache(
     }
 
     /// <summary>
-    /// Поточна ревізія версії — з мемоїзацією на <see cref="RevisionWindow"/>.
+    /// The current version revision — memoized for <see cref="RevisionWindow"/>.
     /// </summary>
     /// <remarks>
-    /// ⛔ До `RD-05` це був запит до <c>cfg.TemplateVersion</c> на КОЖЕН
-    /// <c>GetAsync</c>, а на один зріз таблиці викликів ≥ 2. Прийом узятий
-    /// дослівно з <c>SecurityStampValidator</c>: п'ять секунд у спільному
-    /// <see cref="IMemoryCache"/>, після яких число перечитується.
+    /// ⛔ Before `RD-05` this was a query to <c>cfg.TemplateVersion</c> on EVERY
+    /// <c>GetAsync</c>, and there are ≥ 2 calls per table slice. The technique is taken
+    /// verbatim from <c>SecurityStampValidator</c>: five seconds in the shared
+    /// <see cref="IMemoryCache"/>, after which the number is re-read.
     ///
-    /// ⚠ Що саме стає несвіжим. Ключ <c>v{id}:r{rev}</c> лишається чесним —
-    /// просто новий <c>rev</c> помічається не миттєво, а протягом вікна.
-    /// Тобто ПРЕЗЕНТАЦІЙНА правка чернетки доходить до читача за ≤ 5 с. Для
-    /// <c>Publish</c> і міграції цього мало, тому
-    /// <see cref="InvalidateAsync"/> знімає й мемоїзоване число.
+    /// ⚠ What exactly becomes stale. The key <c>v{id}:r{rev}</c> stays honest —
+    /// it is just that the new <c>rev</c> is noticed not instantly but within the window.
+    /// That is, a PRESENTATION edit of a draft reaches the reader within ≤ 5 s. For
+    /// <c>Publish</c> and migrations that is too little, so
+    /// <see cref="InvalidateAsync"/> also drops the memoized number.
     ///
-    /// ⚠ Відсутність версії НЕ мемоїзується: нуль користі (шлях однаково
-    /// кидає) і зайва морока з <c>null</c> у сховищі значень.
+    /// ⚠ A missing version is NOT memoized: zero benefit (the path throws
+    /// anyway) and unnecessary hassle with <c>null</c> in the value store.
     /// </remarks>
     private async Task<VersionState> RevisionAsync(int templateVersionId, CancellationToken ct)
     {
@@ -251,9 +251,9 @@ public sealed class MetadataCache(
             return memoized;
         }
 
-        // Y6-01: тим самим запитом — і стан версії (заморожена чи чернетка).
-        // ⚠ Мемо «чернетка», застаріле до 5 с після Publish на іншому вузлі,
-        // безпечне: воно дає лише коротке життя знімка, а не довге.
+        // Y6-01: the same query also returns the version state (frozen or draft).
+        // ⚠ A "draft" memo, stale for up to 5 s after Publish on another node,
+        // is safe: it gives only a short snapshot lifetime, not a long one.
         var row = await db.TemplateVersions
             .AsNoTracking()
             .Where(v => v.Id == templateVersionId)
@@ -268,9 +268,9 @@ public sealed class MetadataCache(
 
         if (row is null)
         {
-            // ⛔ V-17: раніше голий InvalidOperationException, тобто 500
-            // «внутрішня помилка» на diff/структуру неіснуючої версії — хоча
-            // причина користувацька (застаріле посилання, опечатка в id).
+            // ⛔ V-17: previously a bare InvalidOperationException, i.e. a 500
+            // "internal error" on diff/structure of a nonexistent version — although
+            // the cause is the user's (a stale link, a typo in the id).
             throw new Ecr.Application.Errors.NotFoundException(
                 "ECR-TMPL-0404",
                 $"Версії шаблону {templateVersionId} не існує.",
@@ -295,20 +295,20 @@ public sealed class MetadataCache(
         return state;
     }
 
-    /// <summary>Ревізія і структурна замороженість версії (Y6-01).</summary>
-    /// <param name="Revision">Презентаційна ревізія.</param>
-    /// <param name="Frozen"><c>Published</c> або <c>Deprecated</c>.</param>
+    /// <summary>Revision and structural frozenness of a version (Y6-01).</summary>
+    /// <param name="Revision">Presentation revision.</param>
+    /// <param name="Frozen"><c>Published</c> or <c>Deprecated</c>.</param>
     private readonly record struct VersionState(int Revision, bool Frozen);
 
     /// <summary>
-    /// Поточний токен інвалідації версії (Y6-01) — спільний на процес, бо лежить
-    /// у тому самому <see cref="IMemoryCache"/>.
+    /// The current version invalidation token (Y6-01) — shared per process, because it lives
+    /// in the same <see cref="IMemoryCache"/>.
     /// </summary>
     /// <remarks>
-    /// ⚠ <c>NeverRemove</c> і без строку: витіснений токен означав би, що записи
-    /// зі старим токеном перестали реагувати на <see cref="InvalidateAsync"/>.
-    /// Записів — по одному на версію, яку процес читав, тобто їх обмежено
-    /// кількістю версій.
+    /// ⚠ <c>NeverRemove</c> and no lifetime: an evicted token would mean that entries
+    /// with the old token stopped reacting to <see cref="InvalidateAsync"/>.
+    /// There is one entry per version the process has read, i.e. they are bounded
+    /// by the number of versions.
     /// </remarks>
     private CancellationToken InvalidationToken(int templateVersionId)
     {
@@ -325,16 +325,16 @@ public sealed class MetadataCache(
         }
     }
 
-    /// <summary>Ключ токена інвалідації версії (Y6-01).</summary>
-    /// <param name="templateVersionId">Версія шаблону.</param>
+    /// <summary>Version invalidation token key (Y6-01).</summary>
+    /// <param name="templateVersionId">Template version.</param>
     private static string InvalidationKey(int templateVersionId) => $"inv:{templateVersionId}";
 
     /// <inheritdoc />
     public async Task InvalidateAsync(int templateVersionId, CancellationToken ct)
     {
-        // Потрібно лише після Publish і міграції: у звичайній роботі ключ
-        // змінюється сам. Прибираємо і поточну ревізію, і сусідні — після
-        // Publish у пам'яті може лишатися знімок попередньої.
+        // Needed only after Publish and migration: in normal operation the key
+        // changes by itself. We remove both the current revision and the neighbouring ones — after
+        // Publish a snapshot of the previous one may remain in memory.
         var revision = await db.TemplateVersions
             .AsNoTracking()
             .Where(v => v.Id == templateVersionId)
@@ -342,14 +342,14 @@ public sealed class MetadataCache(
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
 
-        // ⛔ Мемоїзоване число знімається ПЕРШИМ. Publish і міграція — рівно ті
-        // випадки, де стеля несвіжості в 5 с недопустима, і лишити тут старе
-        // число означало б, що явна інвалідація не діє ці п'ять секунд.
+        // ⛔ The memoized number is removed FIRST. Publish and migration are exactly the
+        // cases where a 5 s staleness ceiling is unacceptable, and leaving the old
+        // number here would mean explicit invalidation does not work for those five seconds.
         memory.Remove(RevisionKey(templateVersionId));
 
-        // ⛔ Y6-01: скасувати токен — це знімає і покладені знімки (усіх
-        // ревізій), і побудову, що зараз у польоті: її `Set` зі скасованим
-        // токеном у кеш нічого не покладе.
+        // ⛔ Y6-01: cancelling the token removes both the stored snapshots (of all
+        // revisions) and the build currently in flight: its `Set` with a cancelled
+        // token will put nothing into the cache.
         CancellationTokenSource? source;
         lock (InvalidationGate)
         {
@@ -359,7 +359,7 @@ public sealed class MetadataCache(
             }
         }
 
-        // Не Dispose: паралельна побудова ще може взяти source.Token (як в AccessProfileCache).
+        // Not Dispose: a parallel build may still take source.Token (as in AccessProfileCache).
         source?.Cancel();
 
         var current = revision ?? 0;
@@ -370,38 +370,38 @@ public sealed class MetadataCache(
     }
 
     /// <summary>
-    /// Ключ, під яким лежить мемоїзована ревізія версії (`RD-05`).
+    /// The key under which the memoized version revision lies (`RD-05`).
     /// </summary>
     /// <remarks>
-    /// ⚠ Раніше це число клалося в кеш НАЗАВЖДИ і на КОЖЕН виклик — заради
-    /// синхронного <c>ITemplateStructure</c>, у якого не було жодного
-    /// споживача (`Q-192`, `AR-06`). Порт і його реалізація прибрані разом із
-    /// цим записом; ключ лишився, але вже зі строком і в іншій ролі — вікно, у
-    /// якому ревізію не перечитують.
+    /// ⚠ Previously this number was put into the cache FOREVER and on EVERY call — for
+    /// the synchronous <c>ITemplateStructure</c>, which had no consumers
+    /// at all (`Q-192`, `AR-06`). The port and its implementation were removed along with
+    /// this entry; the key remained, but now with a lifetime and in a different role — the window in
+    /// which the revision is not re-read.
     /// </remarks>
-    /// <param name="templateVersionId">Версія шаблону.</param>
+    /// <param name="templateVersionId">Template version.</param>
     private static string RevisionKey(int templateVersionId) => $"rev:{templateVersionId}";
 
-    /// <summary>Ключ знімка: <c>v{id}:r{rev}</c> (D-16).</summary>
-    /// <param name="templateVersionId">Версія шаблону.</param>
-    /// <param name="revision">Презентаційна ревізія.</param>
+    /// <summary>Snapshot key: <c>v{id}:r{rev}</c> (D-16).</summary>
+    /// <param name="templateVersionId">Template version.</param>
+    /// <param name="revision">Presentation revision.</param>
     public static string CacheKey(int templateVersionId, int revision)
         => $"v{templateVersionId}:r{revision}";
 
     /// <summary>
-    /// Завантажує повну структуру версії.
+    /// Loads the full version structure.
     /// </summary>
     /// <remarks>
-    /// Чотири запити замість одного з <c>Include</c>: <c>Include</c> по графу
-    /// «аркуші → таблиці → колонки/рядки» дає декартів добуток, у якому кожен
-    /// рядок таблиці повторюється стільки разів, скільки в ній колонок. На
-    /// шаблоні в 24 аркуші це десятки тисяч зайвих рядків по мережі.
+    /// Four queries instead of one with <c>Include</c>: <c>Include</c> over the graph
+    /// "sheets → tables → columns/rows" gives a Cartesian product in which each
+    /// table row is repeated as many times as the table has columns. On a
+    /// template with 24 sheets that is tens of thousands of extra rows over the network.
     /// </remarks>
     private async Task<TemplateVersionSnapshot> LoadAsync(
         int templateVersionId, int revision, CancellationToken ct)
     {
-        // D-230: прапор «є активний Rollup/Check» — підзапитом-проєкцією В ЦЬОМУ Ж запиті аркушів
-        // (одна колонка на рядок), а не окремим зверненням: кількість запитів побудови кешу не росте.
+        // D-230: the "has an active Rollup/Check" flag — as a subquery projection IN THIS very sheets query
+        // (one column per row), not a separate round trip: the number of cache-build queries does not grow.
         var sheetRows = await db.SheetDefs
             .AsNoTracking()
             .Select(s => new
@@ -414,14 +414,14 @@ public sealed class MetadataCache(
                     && db.TableDefs.Any(t => t.Id == r.SourceTableDefId
                         && db.SheetDefs.Any(s2 => s2.Id == t.SheetDefId && s2.TemplateVersionId == templateVersionId))),
 
-                // PM-11c: прапор «є чинна прив'язка до дозволу» - тією ж проєкцією, без окремого звернення.
+                // PM-11c: the "has a valid permit binding" flag - with the same projection, without a separate round trip.
                 HasPermitBindings = db.PermitSheetBindings.Any(b => b.TemplateVersionId == templateVersionId && b.IsActive),
 
-                // ✎ LAND-YEAR L0a: розкладка версії — тією ж проєкцією; псевдоніми місячних входів читає лише YearWithMonthColumns.
+                // ✎ LAND-YEAR L0a: version layout — with the same projection; aliases of monthly inputs are read only by YearWithMonthColumns.
                 YearLayout = db.TemplateVersions.Any(v =>
                     v.Id == templateVersionId && v.Layout == Ecr.Domain.Enums.TemplateLayout.YearWithMonthColumns),
 
-                // ✎ B75: режим «без погодження» — тією ж проєкцією (рішення про запис не читає старих станів аркуша).
+                // ✎ B75: the "no approval" mode — with the same projection (the write decision does not read old sheet states).
                 WorkflowNone = db.TemplateVersions.Any(v =>
                     v.Id == templateVersionId && v.WorkflowMode == Ecr.Domain.Enums.WorkflowMode.None),
             })
@@ -461,16 +461,16 @@ public sealed class MetadataCache(
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        // ⛔ П'ятий запит — ПРАВИЛА ВАЛІДАЦІЇ, і без нього валідації не було
-        // взагалі (директива №09 `W8`, `S-19`/`S-28`). `ValidateDocumentHandler`
-        // читає рівно `table.ValidationRules` цього знімка; знімок їх не
-        // вантажив, колекція завжди була порожня — і `POST …/validate`
-        // відповідав «зауважень немає» на будь-яких даних, при будь-яких
-        // заведених правилах. Відповідь при цьому виглядала як робота: `200`,
-        // порожній список, зелений тост. Правила існували в базі, проходили
-        // перевірку публікації (`PublishChecks` бере структуру іншим шляхом —
-        // `ITemplateVersionStore.GetWithStructureAsync` з `Include`) і не
-        // виконувалися ЖОДНОГО разу.
+        // ⛔ The fifth query is the VALIDATION RULES, and without it there was no validation
+        // at all (directive No. 09 `W8`, `S-19`/`S-28`). `ValidateDocumentHandler`
+        // reads exactly `table.ValidationRules` of this snapshot; the snapshot did not
+        // load them, the collection was always empty — and `POST …/validate`
+        // answered "no remarks" on any data, with any rules
+        // defined. The response looked like work, though: `200`,
+        // an empty list, a green toast. The rules existed in the database, passed the
+        // publish check (`PublishChecks` takes the structure by another path —
+        // `ITemplateVersionStore.GetWithStructureAsync` with `Include`) and
+        // were NEVER executed.
         var validationRules = await db.ValidationRules
             .AsNoTracking()
             .Where(r => tableIds.Contains(r.TableDefId))
@@ -478,15 +478,15 @@ public sealed class MetadataCache(
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        // ⛔ Шостий запит — ФОРМУЛИ ШАБЛОНУ, і без нього перерахунок формул
-        // не рахував нічого (директива №09 `W6`/`W8`, `S-21`; `Q-158`/`Q-160`
-        // — той самий клас прогалини, що й `ValidationRule` вище).
-        // `RecalculationService` бере формули рівно звідси —
-        // `tables.Values.SelectMany(t => t.Formulas...)` — а знімок їх не
-        // вантажив: колонки, рядки, правила були, формул не було. Формула
-        // зберігалася через `PUT .../formulas/column/{columnId}` (`W5.3`),
-        // проходила перевірку публікації (той самий інший шлях завантаження
-        // структури, що й для правил) і не рахувалася ЖОДНОГО разу.
+        // ⛔ The sixth query is the TEMPLATE FORMULAS, and without it formula recalculation
+        // calculated nothing (directive No. 09 `W6`/`W8`, `S-21`; `Q-158`/`Q-160`
+        // — the same class of gap as `ValidationRule` above).
+        // `RecalculationService` takes formulas exactly from here —
+        // `tables.Values.SelectMany(t => t.Formulas...)` — and the snapshot did not
+        // load them: columns, rows, rules were there, formulas were not. A formula
+        // was stored via `PUT .../formulas/column/{columnId}` (`W5.3`),
+        // passed the publish check (the same other structure loading path as for the rules)
+        // and was NEVER calculated.
         var formulas = await db.FormulaDefs
             .AsNoTracking()
             .Where(f => tableIds.Contains(f.TableDefId) && !f.IsDeleted)
@@ -494,7 +494,7 @@ public sealed class MetadataCache(
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        // Групи заголовків колонок (презентація): один легкий запит на версію.
+        // Column header groups (presentation): one lightweight query per version.
         var headerGroups = await db.ColumnHeaderGroupDefs
             .AsNoTracking()
             .Where(g => tableIds.Contains(g.TableDefId))
@@ -502,9 +502,9 @@ public sealed class MetadataCache(
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        // Сьомий запит — ПОЛЯ ШАПКИ ДОКУМЕНТА. Рівень версії, не таблиці,
-        // тому фільтр — за TemplateVersionId, а не за tableIds (на відміну
-        // від решти шести запитів вище).
+        // The seventh query is the DOCUMENT HEADER FIELDS. Version level, not table level,
+        // so the filter is by TemplateVersionId, not by tableIds (unlike
+        // the other six queries above).
         var headerFields = await db.HeaderFieldDefs
             .AsNoTracking()
             .Where(f => f.TemplateVersionId == templateVersionId && !f.IsDeleted)
@@ -512,11 +512,11 @@ public sealed class MetadataCache(
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        // Граф збирається в пам'яті: так кожна сутність приїжджає рівно один
-        // раз. Складається він доменними AddColumn/AddRow/AddTable, а не
-        // окремим «швидким» шляхом: перевірки на дублікати кодів мають бути
-        // тими самими, що й при побудові шаблону, інакше кеш став би єдиним
-        // місцем, де неконсистентна структура проходить мовчки.
+        // The graph is assembled in memory: this way each entity arrives exactly once.
+        // It is assembled with the domain AddColumn/AddRow/AddTable, not with
+        // a separate "fast" path: the duplicate code checks must be
+        // the same as when building the template, otherwise the cache would become the only
+        // place where an inconsistent structure passes silently.
         var columnsByTable = columns.ToLookup(c => c.TableDefId);
         var rowsByTable = rows.ToLookup(r => r.TableDefId);
         var rulesByTable = validationRules.ToLookup(r => r.TableDefId);
@@ -551,8 +551,8 @@ public sealed class MetadataCache(
             }
         }
 
-        // ✎ LAND-YEAR L0a: псевдоніми місячних входів методологій — лише версія YearWithMonthColumns (інші розкладки
-        // запиту не платять: кількість запитів побудови знімка для них незмінна).
+        // ✎ LAND-YEAR L0a: aliases of methodology monthly inputs — only the YearWithMonthColumns version (other layouts
+        // do not pay for the query: the number of snapshot-build queries for them is unchanged).
         var monthInputAliases = new Dictionary<(int TableDefId, int MonthNumber), IReadOnlyList<MonthInputAlias>>();
         if (yearLayout && tableIds.Length > 0)
         {

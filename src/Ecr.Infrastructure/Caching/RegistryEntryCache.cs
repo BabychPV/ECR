@@ -5,33 +5,33 @@ using Microsoft.Extensions.Caching.Memory;
 namespace Ecr.Infrastructure.Caching;
 
 /// <summary>
-/// Реалізація <see cref="IRegistryEntryCache"/> над <see cref="IMemoryCache"/>.
+/// Implementation of <see cref="IRegistryEntryCache"/> over <see cref="IMemoryCache"/>.
 /// </summary>
 /// <remarks>
-/// Ключ уже несе <c>DataRevision</c> довідника і дату резолвінгу, тому явної
-/// інвалідації немає — так само, як із метаданими версії шаблону (D-16).
-/// Зміна запису піднімає ревізію, і наступний запит просто йде за іншим
-/// ключем; старий доживає своє і зникає.
+/// The key already carries the registry's <c>DataRevision</c> and the resolving date, so there is no explicit
+/// invalidation — just as with template version metadata (D-16).
+/// An entry change raises the revision, and the next request simply goes for a different
+/// key; the old one lives out its life and disappears.
 /// </remarks>
 public sealed class RegistryEntryCache(IMemoryCache memory) : IRegistryEntryCache
 {
     /// <summary>
-    /// Стеля життя запису.
+    /// Entry lifetime ceiling.
     /// </summary>
     /// <remarks>
-    /// Потрібна не для актуальності — її тримає ревізія в ключі, — а для
-    /// пам'яті: без стелі кожна дата резолвінгу лишала б у процесі власний
-    /// список назавжди, а дат за рік — 365 на кожен довідник.
+    /// Needed not for freshness — the revision in the key holds that — but for
+    /// memory: without a ceiling each resolving date would leave its own
+    /// list in the process forever, and there are 365 dates a year for each registry.
     /// </remarks>
     private static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(15);
 
     /// <summary>
-    /// Один політ на ключ (`RD-05`).
+    /// One flight per key (`RD-05`).
     /// </summary>
     /// <remarks>
-    /// Кеш — <c>Singleton</c>, тож словник спільний на процес. Довідник на
-    /// 50 000 записів (`RD-06`) читається одним запитом, але великим: N
-    /// одночасних промахів на один ключ означали N таких читань.
+    /// The cache is a <c>Singleton</c>, so the dictionary is shared per process. A registry of
+    /// 50,000 entries (`RD-06`) is read in one query, but a large one: N
+    /// simultaneous misses on one key meant N such reads.
     /// </remarks>
     private readonly SingleFlight<IReadOnlyList<RegistryEntry>> _flight = new();
 
@@ -53,7 +53,7 @@ public sealed class RegistryEntryCache(IMemoryCache memory) : IRegistryEntryCach
             .ConfigureAwait(false);
     }
 
-    /// <summary>Читає довідник і кладе його в кеш — усередині одного польоту.</summary>
+    /// <summary>Reads the registry and puts it into the cache — inside a single flight.</summary>
     private async Task<IReadOnlyList<RegistryEntry>> BuildAsync(
         string key,
         Func<CancellationToken, Task<IReadOnlyList<RegistryEntry>>> factory,
@@ -66,10 +66,10 @@ public sealed class RegistryEntryCache(IMemoryCache memory) : IRegistryEntryCach
 
         var built = await factory(ct).ConfigureAwait(false);
 
-        // ⚠ `Size` прибрано разом із коментарем про «кеш обмежується
-        // кількістю»: ліміту в сховища немає і не буде в межах цього кроку
-        // (пояснення — біля `AddMemoryCache` у `DependencyInjection.cs`), а
-        // розмір без ліміту не обмежує нічого. Стелю тут тримає строк.
+        // ⚠ `Size` was removed together with the comment about "the cache is bounded by
+        // count": the store has no limit and will not have one within this step
+        // (explanation — next to `AddMemoryCache` in `DependencyInjection.cs`), and
+        // a size without a limit restricts nothing. The ceiling is held by the lifetime here.
         memory.Set(key, built, new MemoryCacheEntryOptions
         {
             AbsoluteExpirationRelativeToNow = Lifetime,

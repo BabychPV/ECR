@@ -5,44 +5,44 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.DocumentDependencies;
 
-/// <summary>Формула версії шаблону, текст якої згадує шукану ASCII-назву (без регістру).</summary>
-/// <param name="Id">Формула.</param>
-/// <param name="TableDefId">Таблиця.</param>
-/// <param name="ColumnDefId">Колонка; <c>null</c> — формула рядка.</param>
-/// <param name="Expression">Текст.</param>
-/// <param name="Dialect">Діалект.</param>
+/// <summary>A template version formula whose text mentions the sought ASCII name (case-insensitive).</summary>
+/// <param name="Id">Formula.</param>
+/// <param name="TableDefId">Table.</param>
+/// <param name="ColumnDefId">Column; <c>null</c> — a row formula.</param>
+/// <param name="Expression">Text.</param>
+/// <param name="Dialect">Dialect.</param>
 public sealed record FormulaMention(int Id, int TableDefId, int? ColumnDefId, string Expression, ExpressionDialect Dialect);
 
 /// <summary>
-/// b25: формули версій, що згадують назву (<c>DOCVALUE</c>, код довідника складу), — один екземпляр на процес. Доти текстовий
-/// пошук по всіх формулах версії повторювався на кожну панель проблем, ворота подання й збірку графа залежностей.
+/// b25: version formulas that mention a name (<c>DOCVALUE</c>, the composition registry code) — one instance per process. Until then the text
+/// search across all version formulas was repeated for every issues panel, the submission gate and the dependency graph build.
 /// </summary>
 /// <remarks>
-/// ⛔ Кешуються лише версії, що вийшли з чернетки: їхні формули незмінні (тригер <c>cfg.TR_FormulaDef_Immutable</c>: ні додати,
-/// ні змінити, ні видалити), тож інвалідації немає. Чернетка читається щоразу. Статус читається ДО текстів. Ключ містить базу.
+/// ⛔ Only versions that have left the draft state are cached: their formulas are immutable (trigger <c>cfg.TR_FormulaDef_Immutable</c>: no add,
+/// no change, no delete), so there is no invalidation. A draft is read every time. The status is read BEFORE the texts. The key contains the database.
 /// </remarks>
 public sealed class FormulaMentionCache
 {
-    /// <summary>Скільки записів тримати (база × назва × версія); понад — кеш скидається цілком.</summary>
+    /// <summary>How many entries to keep (database × name × version); beyond that the cache is reset entirely.</summary>
     public const int MaxEntries = 2048;
 
     private readonly Ecr.Application.Common.BoundedCache<(string Scope, string Needle, int VersionId), IReadOnlyList<FormulaMention>> _entries = new(MaxEntries);
 
-    /// <summary>Скільки записів лежить у кеші (для тестів межі).</summary>
+    /// <summary>How many entries are in the cache (for boundary tests).</summary>
     internal int Count => _entries.Count;
 
-    /// <summary>Кладе запис (для тестів межі); звичайний шлях — <see cref="GetAsync"/>.</summary>
+    /// <summary>Puts an entry (for boundary tests); the normal path is <see cref="GetAsync"/>.</summary>
     internal void Put(string scope, string needle, int versionId) => _entries.Set((scope, needle, versionId), []);
     private long _loads;
 
-    /// <summary>Скільки разів тексти довелося читати з бази.</summary>
+    /// <summary>How many times the texts had to be read from the database.</summary>
     public long Loads => Interlocked.Read(ref _loads);
 
-    /// <summary>Формули версій, що згадують назву; кожна запитана версія є в словнику.</summary>
-    /// <param name="db">Контекст.</param>
-    /// <param name="versionIds">Версії шаблонів.</param>
-    /// <param name="needle">Назва (ASCII, без регістру).</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <summary>Version formulas that mention a name; every requested version is present in the dictionary.</summary>
+    /// <param name="db">Context.</param>
+    /// <param name="versionIds">Template versions.</param>
+    /// <param name="needle">Name (ASCII, case-insensitive).</param>
+    /// <param name="ct">Cancellation token.</param>
     public async Task<IReadOnlyDictionary<int, IReadOnlyList<FormulaMention>>> GetAsync(
         EcrDbContext db, IReadOnlyCollection<int> versionIds, string needle, CancellationToken ct)
     {
@@ -72,7 +72,7 @@ public sealed class FormulaMentionCache
             return result;
         }
 
-        // ⛔ Усередині транзакції «вийшла з чернетки» може відкотитись (публікація з відмовою) — такі версії читаємо, але не кладемо.
+        // ⛔ Inside a transaction "left the draft state" may be rolled back (a publication with a failure) — we read such versions but do not store them.
         var committed = db.Database.CurrentTransaction is null && System.Transactions.Transaction.Current is null;
         Interlocked.Increment(ref _loads);
         var frozen = (await db.TemplateVersions.AsNoTracking()

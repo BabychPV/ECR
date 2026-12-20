@@ -4,39 +4,39 @@ using Microsoft.Extensions.Caching.Distributed;
 namespace Ecr.Infrastructure.Caching;
 
 /// <summary>
-/// Готові книги експорту в розподіленому кеші.
+/// Ready export workbooks in the distributed cache.
 /// </summary>
 /// <remarks>
-/// ⚠ Те саме сховище, що й у diff-ів імпорту, і з тієї самої причини: між
-/// побудовою і забиранням минає час, і другий запит цілком може потрапити на
-/// інший інстанс застосунку.
+/// ⚠ The same store as for import diffs, and for the same reason: time passes between
+/// building and picking up, and the second request may well land on
+/// another application instance.
 ///
-/// ⚠ Книга на 500×60×12 — це одиниці мегабайтів. Класти її в кеш прийнятно
-/// саме тому, що строк життя короткий: година, а не доба.
+/// ⚠ A 500×60×12 workbook is a few megabytes. Putting it in the cache is acceptable
+/// precisely because the lifetime is short: an hour, not a day.
 /// </remarks>
 public sealed class ExportStore(IDistributedCache cache) : IExportStore
 {
-    /// <summary>Префікс ключа — щоб книги не змішалися з рештою кешу.</summary>
+    /// <summary>Key prefix — so that workbooks do not mix with the rest of the cache.</summary>
     /// <remarks>
-    /// ⛔ S6: <c>v2</c> — заголовок запису виріс на власника. Запис старої
-    /// форми (без власника) під новим префіксом просто не знаходиться —
-    /// «побудуйте експорт заново», а не байти книги, прочитані як власник.
-    /// Старі записи живуть годину й зникають самі.
-    /// X-1 (аудит 2026-11): <c>v3</c> — у заголовку ще й ім'я файлу (довжина UTF-8 як <c>int</c> + байти); записи
-    /// <c>v2</c> так само не знаходяться й зникають самі.
+    /// ⛔ S6: <c>v2</c> — the entry header grew an owner. An entry of the old
+    /// shape (without an owner) is simply not found under the new prefix —
+    /// "rebuild the export", rather than workbook bytes being read as an owner.
+    /// Old entries live an hour and disappear on their own.
+    /// X-1 (audit 2026-11): <c>v3</c> — the header also carries the file name (UTF-8 length as <c>int</c> + bytes); <c>v2</c> entries
+    /// are likewise not found and disappear on their own.
     /// </remarks>
     public const string KeyPrefix = "ecr:export:v3:";
 
     /// <summary>
-    /// Довжина заголовка запису: <c>documentId</c> як <c>long</c> (Q-180),
-    /// власник як <c>int</c> (S6) і довжина імені файлу як <c>int</c> (X-1; <c>-1</c> — імені немає) попереду
-    /// байтів імені та вмісту книги.
+    /// Entry header length: <c>documentId</c> as <c>long</c> (Q-180),
+    /// owner as <c>int</c> (S6) and file name length as <c>int</c> (X-1; <c>-1</c> — no name) ahead of
+    /// the name bytes and the workbook content.
     /// </summary>
     /// <remarks>
-    /// ⚠ <c>IDistributedCache</c> зберігає лише опаковані байти — жодної
-    /// схеми БД тут немає (кеш на <c>AddDistributedSqlServerCache</c> — це
-    /// одна таблиця «ключ → блоб», її форма не міняється), тож `documentId`
-    /// і власник пакуються просто ПОПЕРЕДУ вмісту, а не окремими колонками.
+    /// ⚠ <c>IDistributedCache</c> stores only opaque bytes — there is no DB
+    /// schema here at all (a cache on <c>AddDistributedSqlServerCache</c> is
+    /// a single "key → blob" table, whose shape does not change), so `documentId`
+    /// and the owner are simply packed AHEAD of the content, not into separate columns.
     /// </remarks>
     private const int HeaderLength = sizeof(long) + sizeof(int) + sizeof(int);
 
@@ -56,8 +56,8 @@ public sealed class ExportStore(IDistributedCache cache) : IExportStore
         name.CopyTo(envelope, HeaderLength);
         content.CopyTo(envelope, HeaderLength + name.Length);
 
-        // ⛔ Абсолютний строк, а не ковзний: книга не має «продовжувати життя»
-        // від того, що її кілька разів завантажили.
+        // ⛔ Absolute expiration, not sliding: the workbook must not "extend its life"
+        // because it was downloaded several times.
         var options = new DistributedCacheEntryOptions { AbsoluteExpirationRelativeToNow = lifetime };
 
         return cache.SetAsync(KeyPrefix + exportId, envelope, options, ct);
