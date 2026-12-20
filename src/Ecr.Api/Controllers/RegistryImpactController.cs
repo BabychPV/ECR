@@ -5,11 +5,11 @@ using Microsoft.AspNetCore.Mvc;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// Свіжість результатів після правки довідника (RT-25, FEATURE-REGISTRY-TABLES §5.10).
+/// Freshness of results after a registry edit (RT-25, FEATURE-REGISTRY-TABLES §5.10).
 /// </summary>
 /// <remarks>
-/// ⚠ Окремий контролер: <see cref="RegistriesController"/> уже несе сімнадцять обробників, а тут
-/// росте власний зріз — читання зачеплених документів і (наступним кроком) постановка перерахунку.
+/// ⚠ A separate controller: <see cref="RegistriesController"/> already carries seventeen handlers, while here
+/// its own slice grows — reading affected documents and (as a next step) queueing a recalculation.
 /// </remarks>
 [ApiController]
 [Route("api/v1/registries")]
@@ -17,12 +17,12 @@ namespace Ecr.Api.Controllers;
 public sealed class RegistryImpactController(GetRegistryImpactHandler impact, RecalculateImpactedHandler recalculate) : ControllerBase
 {
     /// <summary>
-    /// Документи ВІДКРИТИХ періодів, чиї результати пораховано методологією, що читає довідник.
-    /// Права <c>Registry.View</c> і <c>Calculation.View</c> (у проєкті документа).
+    /// Documents of OPEN periods whose results are calculated by a methodology that reads the registry.
+    /// Rights <c>Registry.View</c> and <c>Calculation.View</c> (in the document's project).
     /// </summary>
-    /// <param name="code">Код довідника.</param>
-    /// <param name="ct">Токен скасування.</param>
-    /// <remarks>Закриті періоди не повертаються ніколи; перерахунок цей виклик не ставить.</remarks>
+    /// <param name="code">Registry code.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <remarks>Closed periods are never returned; this call does not queue a recalculation.</remarks>
     [HttpGet("{code}/impact")]
     [ProducesResponseType<RegistryImpactResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -31,14 +31,14 @@ public sealed class RegistryImpactController(GetRegistryImpactHandler impact, Re
         => Ok(await impact.HandleAsync(code, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Ставить перерахунок зачеплених документів у чергу. Права <c>Calculation.Recalculate</c> у проєкті
-    /// кожного документа і доступ до довідника.
+    /// Queues a recalculation of affected documents. Rights <c>Calculation.Recalculate</c> in the project
+    /// of each document and access to the registry.
     /// </summary>
-    /// <param name="code">Код довідника.</param>
-    /// <param name="request">Документи з переліку <c>impact</c> (<c>null</c> — усі доступні) і причина.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="code">Registry code.</param>
+    /// <param name="request">Documents from the <c>impact</c> list (<c>null</c> means all accessible) and a reason.</param>
+    /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⚠ <c>202</c>: рахує черга, а не запит. Один <c>jobId</c> на набір; стан — GET /api/v1/jobs/{jobId}.
+    /// ⚠ <c>202</c>: the queue calculates, not the request. One <c>jobId</c> per set; state — GET /api/v1/jobs/{jobId}.
     /// </remarks>
     [HttpPost("{code}/recalculate-impacted")]
     [ProducesResponseType<Contracts.JobAcceptedResponse>(StatusCodes.Status202Accepted)]

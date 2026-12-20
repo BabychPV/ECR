@@ -9,12 +9,12 @@ using Ecr.Domain.Entities.External;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// Зовнішні ідентифікатори записів довідника (<c>ФВ-8.10</c>, FEATURE-REGISTRY-SYNC S2):
-/// зв'язок «запис × елемент джерела», за яким синк знаходить запис.
+/// External identifiers of registry entries (<c>FR-8.10</c>, FEATURE-REGISTRY-SYNC S2):
+/// the "entry × source element" link by which sync finds the entry.
 /// </summary>
 /// <remarks>
-/// ⚠ Довідник — у шляху, як у решти маршрутів довідників: право й грант
-/// перевіряються саме на нього, а запис і зв'язок звіряються з ним на належність.
+/// ⚠ The registry is in the path, like in the rest of the registry routes: the right and the grant
+/// are checked against it, and the entry and the link are verified to belong to it.
 /// </remarks>
 [ApiController]
 [Route("api/v1/registries/{code}/external-keys")]
@@ -25,15 +25,15 @@ public sealed class RegistryExternalKeysController(
     UnbindRegistryExternalKeyHandler unbind) : ControllerBase
 {
     /// <summary>
-    /// Зв'язки записів довідника, за зростанням <c>id</c>. Право <c>Registry.View</c>
-    /// або грант <c>Read</c> на довідник.
+    /// Links of registry entries, by ascending <c>id</c>. Right <c>Registry.View</c>
+    /// or the <c>Read</c> grant on the registry.
     /// </summary>
-    /// <param name="code">Код довідника.</param>
-    /// <param name="entryId">Лише зв'язки цього запису.</param>
-    /// <param name="dataSourceId">Лише зв'язки цього джерела.</param>
-    /// <param name="cursor">Курсор наступної сторінки.</param>
-    /// <param name="limit">Розмір сторінки 1..200; <c>0</c> — типове 50.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="code">Registry code.</param>
+    /// <param name="entryId">Only links of this entry.</param>
+    /// <param name="dataSourceId">Only links of this source.</param>
+    /// <param name="cursor">Cursor of the next page.</param>
+    /// <param name="limit">Page size 1..200; <c>0</c> means the default 50.</param>
+    /// <param name="ct">Cancellation token.</param>
     [HttpGet]
     [ProducesResponseType<PagedResult<RegistryExternalKeyView>>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -51,19 +51,19 @@ public sealed class RegistryExternalKeysController(
             .ConfigureAwait(false));
 
     /// <summary>
-    /// Прив'язує запис до елемента джерела. Право <c>Registry.EditData</c> або грант
-    /// <c>Write</c> на довідник.
+    /// Binds an entry to a source element. Right <c>Registry.EditData</c> or the
+    /// <c>Write</c> grant on the registry.
     /// </summary>
-    /// <param name="code">Код довідника.</param>
-    /// <param name="command">Запис, джерело, ідентифікатор у джерелі.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="code">Registry code.</param>
+    /// <param name="command">Entry, source, identifier in the source.</param>
+    /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⛔ Пара «джерело + ідентифікатор» уже прив'язана (до будь-якого запису) —
-    /// <c>409 ECR-REG-0409</c> (<c>externalKeyTaken</c>), а не другий рядок: той самий
-    /// елемент джерела не може вказувати на два записи. Запис чужого довідника або
-    /// видалений — <c>404</c>.
+    /// ⛔ The "source + identifier" pair is already bound (to any entry) —
+    /// <c>409 ECR-REG-0409</c> (<c>externalKeyTaken</c>), not a second row: the same
+    /// source element cannot point to two entries. An entry of another registry or a
+    /// deleted one — <c>404</c>.
     /// </remarks>
-    [RejectTrashedSource(SourceDeletionKind.DataSource, Body = "DataSourceId")] // ✎ #1300: з'єднання з кошика — не ціль
+    [RejectTrashedSource(SourceDeletionKind.DataSource, Body = "DataSourceId")] // ✎ #1300: a connection from the trash is not a target
     [HttpPost]
     [ProducesResponseType<RegistryExternalKeyView>(StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -81,12 +81,12 @@ public sealed class RegistryExternalKeysController(
     }
 
     /// <summary>
-    /// Відв'язує. Право <c>Registry.EditData</c> або грант <c>Write</c> на довідник.
+    /// Unbinds. Right <c>Registry.EditData</c> or the <c>Write</c> grant on the registry.
     /// </summary>
-    /// <param name="code">Код довідника.</param>
-    /// <param name="id">Зв'язок.</param>
-    /// <param name="ct">Токен скасування.</param>
-    /// <remarks>Зв'язок запису іншого довідника — <c>404</c>, а не видалення «бо id збігся».</remarks>
+    /// <param name="code">Registry code.</param>
+    /// <param name="id">Link.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <remarks>A link of an entry of another registry — <c>404</c>, not a deletion "because the id matched".</remarks>
     [HttpDelete("{id:long}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]

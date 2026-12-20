@@ -7,12 +7,12 @@ using Microsoft.AspNetCore.Mvc;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// Дані довідника рядками для редактора (FEATURE-REGISTRY-TABLES §7.1, §8.4): читання — RT-13,
-/// пакетний запис — RT-14, історія запису — RT-15, експорт — RT-16.
+/// Registry data as rows for the editor (FEATURE-REGISTRY-TABLES §7.1, §8.4): reading — RT-13,
+/// batch write — RT-14, entry history — RT-15, export — RT-16.
 /// </summary>
 /// <remarks>
-/// ⚠ Окремий контролер, а не ще дії в <see cref="RegistriesController"/>: той уже несе сімнадцять
-/// обробників, а редактор даних росте власними кроками.
+/// ⚠ A separate controller, not more actions in <see cref="RegistriesController"/>: that one already carries seventeen
+/// handlers, while the data editor grows with its own steps.
 /// </remarks>
 [ApiController]
 [Route("api/v1/registries")]
@@ -24,24 +24,24 @@ public sealed class RegistryRowsController(
     ExportRegistryHandler export,
     IConfiguration configuration) : ControllerBase
 {
-    /// <summary>Префікс параметра фільтра поля: <c>field.&lt;КОД&gt;=значення</c>.</summary>
+    /// <summary>Prefix of a field filter parameter: <c>field.&lt;CODE&gt;=value</c>.</summary>
     private const string FieldFilterPrefix = "field.";
 
     /// <summary>
-    /// Рядки довідника зі значеннями полів, сторінками за курсором. Право <c>Registry.View</c> або
-    /// грант <c>Read</c> на довідник.
+    /// Registry rows with field values, paged by cursor. Right <c>Registry.View</c> or
+    /// the <c>Read</c> grant on the registry.
     /// </summary>
-    /// <param name="code">Код довідника.</param>
-    /// <param name="asOf">Бізнес-дата чинності; обов'язкова для темпорального довідника.</param>
-    /// <param name="asOfUtc">Системний момент (UTC) — значення «станом на»; немає — поточні.</param>
-    /// <param name="parentEntryId">Батько композиції або каскаду.</param>
-    /// <param name="id">Лише ці записи (параметр повторюється: <c>?id=1&amp;id=2</c>, ≤ 500).</param>
-    /// <param name="q">Підрядок коду, назви або текстового поля.</param>
-    /// <param name="cursor">Курсор попередньої сторінки.</param>
-    /// <param name="limit">Розмір сторінки, 1…500.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="code">Registry code.</param>
+    /// <param name="asOf">Business validity date; mandatory for a temporal registry.</param>
+    /// <param name="asOfUtc">System moment (UTC) — the "as of" value; if absent, the current ones.</param>
+    /// <param name="parentEntryId">Parent of a composition or cascade.</param>
+    /// <param name="id">Only these entries (the parameter repeats: <c>?id=1&amp;id=2</c>, ≤ 500).</param>
+    /// <param name="q">Substring of the code, name or text field.</param>
+    /// <param name="cursor">Cursor of the previous page.</param>
+    /// <param name="limit">Page size, 1…500.</param>
+    /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// Фільтри полів — параметри <c>field.&lt;КОД&gt;=значення</c> у поданні <c>values[].value</c>.
+    /// Field filters — parameters <c>field.&lt;CODE&gt;=value</c> in the <c>values[].value</c> representation.
     /// </remarks>
     [HttpGet("{code}/rows")]
     [ProducesResponseType<PagedResult<RegistryRowDto>>(StatusCodes.Status200OK)]
@@ -73,18 +73,18 @@ public sealed class RegistryRowsController(
     }
 
     /// <summary>
-    /// Пакетний запис рядків довідника (RT-14): <c>upsert</c> і <c>delete</c> однією транзакцією.
-    /// Право <c>Registry.EditData</c> або грант <c>Write</c> на довідник.
+    /// Batch write of registry rows (RT-14): <c>upsert</c> and <c>delete</c> in one transaction.
+    /// Right <c>Registry.EditData</c> or the <c>Write</c> grant on the registry.
     /// </summary>
     /// <remarks>
-    /// Звіт — завжди 200, як імпорт CSV: помилки рядків (зокрема <c>ECR-REG-4093 entryChanged</c> для
-    /// застарілого <c>baseVersion</c> і <c>4092 keyTaken</c>) — дані для сітки. Хоч одна помилка або
-    /// <c>dryRun</c> — не записано нічого. 409 — лише гонка за ключем під час запису.
+    /// The report is always 200, like CSV import: row errors (including <c>ECR-REG-4093 entryChanged</c> for
+    /// a stale <c>baseVersion</c> and <c>4092 keyTaken</c>) are data for the grid. At least one error or
+    /// <c>dryRun</c> — nothing is written. 409 — only a key race during the write.
     /// </remarks>
-    /// <param name="code">Код довідника.</param>
-    /// <param name="request">Рядки пакета, ≤ 2000.</param>
-    /// <param name="dryRun">Лише перевірка — із відкатом.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="code">Registry code.</param>
+    /// <param name="request">Batch rows, ≤ 2000.</param>
+    /// <param name="dryRun">Check only — with rollback.</param>
+    /// <param name="ct">Cancellation token.</param>
     [HttpPost("{code}/entries/batch")]
     [ProducesResponseType<RegistryBatchResult>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -99,19 +99,19 @@ public sealed class RegistryRowsController(
         => Ok(await saveBatch.HandleAsync(code, request, dryRun, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Історія запису довідника (RT-15): хто, коли й що змінив — від найновішого. Право
-    /// <c>Registry.View</c> або грант <c>Read</c> на довідник.
+    /// Entry history of a registry (RT-15): who, when and what changed — newest first. Right
+    /// <c>Registry.View</c> or the <c>Read</c> grant on the registry.
     /// </summary>
     /// <remarks>
-    /// Джерело — системні версії запису й значень (<c>FOR SYSTEM_TIME ALL</c>), тож історію має будь-який
-    /// шлях запису: форма, пакет, CSV, синк. Видалений запис теж має історію; запис іншого довідника —
+    /// The source is the system versions of the entry and values (<c>FOR SYSTEM_TIME ALL</c>), so any write path
+    /// has history: form, batch, CSV, sync. A deleted entry also has history; an entry of another registry —
     /// <c>404</c>.
     /// </remarks>
-    /// <param name="code">Код довідника.</param>
-    /// <param name="id">Запис.</param>
-    /// <param name="cursor">Курсор попередньої сторінки.</param>
-    /// <param name="limit">Розмір сторінки, 1…500.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="code">Registry code.</param>
+    /// <param name="id">Entry.</param>
+    /// <param name="cursor">Cursor of the previous page.</param>
+    /// <param name="limit">Page size, 1…500.</param>
+    /// <param name="ct">Cancellation token.</param>
     [HttpGet("{code}/entries/{id:long}/history")]
     [ProducesResponseType<PagedResult<RegistryEntryHistoryItemDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -125,24 +125,24 @@ public sealed class RegistryRowsController(
         => Ok(await getHistory.HandleAsync(code, id, new CursorRequest(limit, cursor), ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Експорт записів довідника в CSV або XLSX (RT-16): записи, чинні на <c>asOf</c>, посилання —
-    /// кодами. Право <c>Registry.View</c> або грант <c>Read</c> на довідник.
+    /// Export of registry entries to CSV or XLSX (RT-16): entries valid on <c>asOf</c>, references —
+    /// by codes. Right <c>Registry.View</c> or the <c>Read</c> grant on the registry.
     /// </summary>
     /// <remarks>
-    /// Формат — <c>?format=csv|xlsx</c>; без нього — за <c>Accept</c> (<c>text/csv</c> або тип книги
-    /// Excel), інакше CSV. CSV приймає назад імпорт (<c>POST …/entries/import</c>) без змін. Стеля —
-    /// <c>Registries:ExportMaxRows</c> (50 000): понад неї — <c>422</c>, а не обрізаний файл.
-    /// <c>?includeChildren=true</c> додає дочірні довідники композиції (ФВ-8.16), рекурсивно: CSV — архів
-    /// ZIP (<c>01-БАТЬКО.csv</c>, <c>02-ЧАСТИНА.csv</c>…, номер — порядок імпорту), XLSX — аркуш на
-    /// довідник. Кожен дочірній вимагає того самого читання; стеля — на всі довідники разом.
+    /// Format — <c>?format=csv|xlsx</c>; without it — by <c>Accept</c> (<c>text/csv</c> or the Excel workbook
+    /// type), otherwise CSV. CSV is accepted back by import (<c>POST …/entries/import</c>) unchanged. The ceiling is
+    /// <c>Registries:ExportMaxRows</c> (50 000): beyond it — <c>422</c>, not a truncated file.
+    /// <c>?includeChildren=true</c> adds the child registries of the composition (FR-8.16), recursively: CSV — a ZIP
+    /// archive (<c>01-PARENT.csv</c>, <c>02-PART.csv</c>…, the number is the import order), XLSX — a sheet per
+    /// registry. Each child requires the same read; the ceiling is for all registries together.
     /// </remarks>
-    /// <param name="code">Код довідника.</param>
-    /// <param name="format"><c>csv</c> або <c>xlsx</c>.</param>
-    /// <param name="asOf">Бізнес-дата чинності; без неї — сьогодні (UTC).</param>
-    /// <param name="includeChildren">Разом із частинами композиції.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="code">Registry code.</param>
+    /// <param name="format"><c>csv</c> or <c>xlsx</c>.</param>
+    /// <param name="asOf">Business validity date; without it — today (UTC).</param>
+    /// <param name="includeChildren">Together with the composition parts.</param>
+    /// <param name="ct">Cancellation token.</param>
     [HttpGet("{code}/export")]
-    // ⚠ Відповідь — ФАЙЛ, а не JSON: схеми в неї немає і бути не може.
+    // ⚠ The response is a FILE, not JSON: it has no schema and cannot have one.
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(FileResult))]
     [Produces(ExportRegistryHandler.CsvContentType, ExportRegistryHandler.XlsxContentType, ExportRegistryHandler.ZipContentType)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -160,14 +160,14 @@ public sealed class RegistryRowsController(
             .HandleAsync(code, format ?? FormatFromAccept(), asOf, includeChildren, maxRows, ct)
             .ConfigureAwait(false);
 
-        // ⚠ Потік, а не байти: книга лежить у тимчасовому файлі, і FileResult закриває його сам.
+        // ⚠ A stream, not bytes: the workbook lies in a temporary file, and FileResult closes it itself.
         return File(
             file.Content,
             file.ContentType == ExportRegistryHandler.CsvContentType ? "text/csv; charset=utf-8" : file.ContentType,
             file.FileName);
     }
 
-    /// <summary>Формат із <c>Accept</c>; нічого знайомого — <c>null</c> (CSV).</summary>
+    /// <summary>Format from <c>Accept</c>; nothing recognizable — <c>null</c> (CSV).</summary>
     private string? FormatFromAccept()
     {
         var accept = Request.Headers.Accept.ToString();

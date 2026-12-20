@@ -6,8 +6,8 @@ using Microsoft.AspNetCore.Mvc;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// Налаштування SMTP, задані адміністратором (<c>D-263</c>). Право <c>System.ManageNotifications</c>.
-/// ⛔ Пароль write-only: приймається в PUT, у жодній відповіді його немає — лише <c>hasPassword</c>.
+/// SMTP settings set by the administrator (<c>D-263</c>). Right <c>System.ManageNotifications</c>.
+/// ⛔ The password is write-only: accepted in PUT, absent from every response — only <c>hasPassword</c>.
 /// </summary>
 [ApiController]
 [Route("api/v1/notifications/smtp")]
@@ -15,25 +15,25 @@ namespace Ecr.Api.Controllers;
 public sealed class SmtpSettingsController(
     GetSmtpSettingsHandler get, SaveSmtpSettingsHandler save, TestSmtpSettingsHandler test) : ControllerBase
 {
-    /// <summary>Поточні налаштування (без пароля).</summary>
-    /// <param name="ct">Токен скасування.</param>
+    /// <summary>Current settings (without the password).</summary>
+    /// <param name="ct">Cancellation token.</param>
     [HttpGet]
     [ProducesResponseType<SmtpSettingsView>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Get(CancellationToken ct)
         => Ok(await get.HandleAsync(ct).ConfigureAwait(false));
 
-    /// <summary>Замінює налаштування; порожній пароль — не змінювати.</summary>
-    /// <param name="request">Нові значення.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <summary>Replaces the settings; an empty password means do not change.</summary>
+    /// <param name="request">New values.</param>
+    /// <param name="ct">Cancellation token.</param>
     [HttpPut]
     [ProducesResponseType<SmtpSettingsView>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
     public async Task<IActionResult> Put([FromBody] SmtpSettingsInput request, CancellationToken ct)
         => Ok(await save.HandleAsync(request, ct).ConfigureAwait(false));
 
-    /// <summary>Пробний лист на вказану адресу через ефективні налаштування.</summary>
-    /// <param name="request">Адресат.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <summary>Test email to the given address using the effective settings.</summary>
+    /// <param name="request">Recipient.</param>
+    /// <param name="ct">Cancellation token.</param>
     [HttpPost("test")]
     [Microsoft.AspNetCore.RateLimiting.EnableRateLimiting(Ecr.Api.Security.SmtpTestRateLimitPolicy.PolicyName)]
     [ProducesResponseType<NotificationTestResult>(StatusCodes.Status200OK)]

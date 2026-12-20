@@ -4,20 +4,20 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>✎ integ-calc-pi-1: вʼюхи зовнішнього джерела (RTQP PI SQL Client) — лише читання.</summary>
-/// <remarks>Запису в джерело немає (<c>D-44</c>); попередній перегляд потрібен для налаштування потоку розрахунку.</remarks>
+/// <summary>✎ integ-calc-pi-1: views of an external source (RTQP PI SQL Client) — read-only.</summary>
+/// <remarks>There is no write to the source (<c>D-44</c>); the preview is needed to configure a calculation stream.</remarks>
 [ApiController]
 [Route("api/v1/sources")]
 [Authorize]
 public sealed class SourceViewsController(CalcSubjectStreamService streams) : ControllerBase
 {
-    /// <summary>✎ integ-calc-pi-1: перші рядки вʼюхи джерела (<c>Integration.Manage</c>).</summary>
-    /// <param name="id">Джерело.</param>
-    /// <param name="name">Вʼюха.</param>
-    /// <param name="rangeColumn">Колонка часу; без неї — типова.</param>
-    /// <param name="fromUtc">Від; без нього — останні 31 день.</param>
-    /// <param name="toUtc">До; без нього — зараз.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <summary>✎ integ-calc-pi-1: first rows of a source view (<c>Integration.Manage</c>).</summary>
+    /// <param name="id">Source.</param>
+    /// <param name="name">View.</param>
+    /// <param name="rangeColumn">Time column; without it — the default.</param>
+    /// <param name="fromUtc">From; without it — the last 31 days.</param>
+    /// <param name="toUtc">To; without it — now.</param>
+    /// <param name="ct">Cancellation.</param>
     [HttpGet("{id:int}/views/{name}/preview")]
     [ProducesResponseType<CalcSubjectViewPreviewDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]

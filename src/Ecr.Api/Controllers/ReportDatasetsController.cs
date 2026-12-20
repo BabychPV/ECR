@@ -9,8 +9,8 @@ using Microsoft.AspNetCore.RateLimiting;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// Звітні набори: стабільні вʼюхи <c>rpt.ds_&lt;Код&gt;</c> для зовнішніх звітів (SSRS), зібрані з таблиць шаблону з
-/// мапінгом колонок і межами періодів. Опис редагується чернеткою, публікація перегенеровує вʼюху.
+/// Report datasets: stable views <c>rpt.ds_&lt;Code&gt;</c> for external reports (SSRS), built from template tables with
+/// column mapping and period boundaries. The definition is edited as a draft, publishing regenerates the view.
 /// </summary>
 [ApiController]
 [Route("api/v1/report-datasets")]
@@ -23,10 +23,10 @@ public sealed class ReportDatasetsController(
     ReportDatasetLifecycleHandler lifecycle,
     ReportDatasetColumnChainHandler chain) : ControllerBase
 {
-    /// <summary>Список наборів. Архівні (виведені з ужитку) — лише з <paramref name="includeArchived"/>.</summary>
-    /// <param name="templateCode">Лише набори, що читають цей шаблон.</param>
-    /// <param name="includeArchived">Показати й архівні набори.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <summary>List of datasets. Archived (retired) ones — only with <paramref name="includeArchived"/>.</summary>
+    /// <param name="templateCode">Only datasets that read this template.</param>
+    /// <param name="includeArchived">Show archived datasets too.</param>
+    /// <param name="ct">Cancellation.</param>
     [HttpGet]
     [ProducesResponseType<IReadOnlyList<ReportDatasetListItem>>(StatusCodes.Status200OK)]
     public async Task<ActionResult<IReadOnlyList<ReportDatasetListItem>>> List(
@@ -34,11 +34,11 @@ public sealed class ReportDatasetsController(
         => Ok(await queries.ListAsync(templateCode, includeArchived, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Видаляє набір, який ніколи не публікувався, разом із чернеткою. Опублікований набір не видаляється (409): його
-    /// архівують. Право <c>ReportDataset.Edit</c>; дія — у журналі публікацій.
+    /// Deletes a dataset that was never published, together with its draft. A published dataset is not deleted (409): it
+    /// is archived. Right <c>ReportDataset.Edit</c>; the action is in the publication log.
     /// </summary>
-    /// <param name="id">Набір.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="id">Dataset.</param>
+    /// <param name="ct">Cancellation.</param>
     [HttpDelete("{id:int}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -50,12 +50,12 @@ public sealed class ReportDatasetsController(
     }
 
     /// <summary>
-    /// Архівує опублікований набір: вʼюха <c>rpt.ds_&lt;Код&gt;</c> прибирається, редакції й журнал лишаються. Якщо вʼюху
-    /// читає інший обʼєкт бази — 409 зі списком залежних, нічого не змінюється. Право <c>ReportDataset.Edit</c>.
+    /// Archives a published dataset: the <c>rpt.ds_&lt;Code&gt;</c> view is removed, revisions and the log stay. If the view
+    /// is read by another database object — 409 with a list of dependents, nothing changes. Right <c>ReportDataset.Edit</c>.
     /// </summary>
-    /// <param name="id">Набір.</param>
-    /// <param name="request">Причина (у журнал публікацій).</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="id">Dataset.</param>
+    /// <param name="request">Reason (goes to the publication log).</param>
+    /// <param name="ct">Cancellation.</param>
     [HttpPost("{id:int}/archive")]
     [ProducesResponseType<ReportDatasetArchivedDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -65,7 +65,7 @@ public sealed class ReportDatasetsController(
         int id, [FromBody] ArchiveReportDatasetRequest request, CancellationToken ct)
         => Ok(await lifecycle.ArchiveAsync(id, request, ct).ConfigureAwait(false));
 
-    /// <summary>Створює набір із першою чернеткою. Тіло — опис; файл обміну <c>ecr-report-dataset.json</c> має ту саму форму.</summary>
+    /// <summary>Creates a dataset with a first draft. The body is the definition; the exchange file <c>ecr-report-dataset.json</c> has the same shape.</summary>
     [HttpPost]
     [ProducesResponseType<ReportDatasetSavedDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
@@ -73,14 +73,14 @@ public sealed class ReportDatasetsController(
     public async Task<ActionResult<ReportDatasetSavedDto>> Create([FromBody] ReportDatasetSpec spec, CancellationToken ct)
         => Ok(await save.CreateAsync(spec, ct).ConfigureAwait(false));
 
-    /// <summary>Опис для редактора: чернетка, а без неї — діюча редакція.</summary>
+    /// <summary>Definition for the editor: the draft, or without it the active revision.</summary>
     [HttpGet("{id:int}/draft")]
     [ProducesResponseType<ReportDatasetEditorDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<ReportDatasetEditorDto>> GetDraft(int id, CancellationToken ct)
         => Ok(await queries.GetEditorAsync(id, ct).ConfigureAwait(false));
 
-    /// <summary>Зберігає чернетку цілком.</summary>
+    /// <summary>Saves the whole draft.</summary>
     [HttpPut("{id:int}/draft")]
     [ProducesResponseType<ReportDatasetSavedDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -90,14 +90,14 @@ public sealed class ReportDatasetsController(
         int id, [FromBody] SaveReportDatasetDraftRequest request, CancellationToken ct)
         => Ok(await save.SaveDraftAsync(id, request, ct).ConfigureAwait(false));
 
-    /// <summary>Перевіряє надісланий опис правилами публікації, нічого не зберігаючи.</summary>
+    /// <summary>Checks the submitted definition against the publishing rules, saving nothing.</summary>
     [HttpPost("{id:int}/draft/validate")]
     [ProducesResponseType<ReportDatasetCheckDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<ReportDatasetCheckDto>> Validate(int id, [FromBody] ReportDatasetSpec spec, CancellationToken ct)
         => Ok(await queries.CheckAsync(id, spec, ct).ConfigureAwait(false));
 
-    /// <summary>Публікує чернетку й перегенеровує вʼюху набору.</summary>
+    /// <summary>Publishes the draft and regenerates the dataset view.</summary>
     [HttpPost("{id:int}/draft/publish")]
     [ProducesResponseType<ReportDatasetPublishedDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -108,8 +108,8 @@ public sealed class ReportDatasetsController(
         => Ok(await publish.HandleAsync(id, request, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Перші рядки даних набору для одного проєкту. Окреме право <c>ReportDataset.PreviewData</c>; кожен виклик — у
-    /// журналі безпеки.
+    /// First data rows of a dataset for one project. A separate right <c>ReportDataset.PreviewData</c>; each call is in the
+    /// security log.
     /// </summary>
     [HttpPost("{id:int}/draft/preview")]
     [ProducesResponseType<DatasetPreview>(StatusCodes.Status200OK)]
@@ -119,14 +119,14 @@ public sealed class ReportDatasetsController(
         int id, [FromBody] PreviewReportDatasetRequest request, CancellationToken ct)
         => Ok(await preview.HandleAsync(id, request, ct).ConfigureAwait(false));
 
-    /// <summary>Історія редакцій.</summary>
+    /// <summary>History of revisions.</summary>
     [HttpGet("{id:int}/revisions")]
     [ProducesResponseType<IReadOnlyList<ReportDatasetRevisionInfo>>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<IReadOnlyList<ReportDatasetRevisionInfo>>> Revisions(int id, CancellationToken ct)
         => Ok(await queries.ListRevisionsAsync(id, ct).ConfigureAwait(false));
 
-    /// <summary>Файл опису набору (<c>ecr-report-dataset.json</c>): чернетка, а без неї — діюча редакція.</summary>
+    /// <summary>Dataset definition file (<c>ecr-report-dataset.json</c>): the draft, or without it the active revision.</summary>
     [HttpGet("{id:int}/export")]
     [ProducesResponseType(StatusCodes.Status200OK, Type = typeof(FileResult))]
     [Produces("application/json")]
@@ -140,13 +140,13 @@ public sealed class ReportDatasetsController(
     }
 
     /// <summary>
-    /// PI-FLOW-B (<c>D-600</c>): «Показати ланцюг» колонки набору — по кожному джерелу: колонка таблиці шаблону → методологія,
-    /// що її пише, → поля, які читає скрипт, → сутність збору → джерело даних. За чернеткою, а без неї — за діючою
-    /// редакцією. Лише метадані; право <c>ReportDataset.View</c>.
+    /// PI-FLOW-B (<c>D-600</c>): "Show chain" for a dataset column — per source: template table column → the methodology
+    /// that writes it, → the fields the script reads, → the collection entity → the data source. By the draft, or without it by the active
+    /// revision. Metadata only; right <c>ReportDataset.View</c>.
     /// </summary>
-    /// <param name="id">Набір.</param>
-    /// <param name="column">Код колонки набору.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="id">Dataset.</param>
+    /// <param name="column">Dataset column code.</param>
+    /// <param name="ct">Cancellation.</param>
     [HttpGet("{id:int}/column-chain")]
     [ProducesResponseType<ReportDatasetColumnChainDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -154,28 +154,28 @@ public sealed class ReportDatasetsController(
     public async Task<ActionResult<ReportDatasetColumnChainDto>> ColumnChain(int id, [FromQuery] string? column, CancellationToken ct)
         => Ok(await chain.HandleAsync(id, column, ct).ConfigureAwait(false));
 
-    /// <summary>Покриття діючих редакцій при зміні шаблону; з <paramref name="templateVersionId"/> — наперед для версії.</summary>
-    /// <param name="datasetId">Один набір; без нього — усі чинні.</param>
-    /// <param name="templateVersionId">Версія шаблону-кандидат.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <summary>Coverage of active revisions when a template changes; with <paramref name="templateVersionId"/> — in advance for a version.</summary>
+    /// <param name="datasetId">One dataset; without it — all current ones.</param>
+    /// <param name="templateVersionId">Candidate template version.</param>
+    /// <param name="ct">Cancellation.</param>
     [HttpGet("coverage")]
     [ProducesResponseType<IReadOnlyList<ReportDatasetCoverageItemDto>>(StatusCodes.Status200OK)]
     public async Task<ActionResult<IReadOnlyList<ReportDatasetCoverageItemDto>>> Coverage(
         [FromQuery] int? datasetId, [FromQuery] int? templateVersionId, CancellationToken ct)
         => Ok(await queries.CoverageAsync(datasetId, templateVersionId, ct).ConfigureAwait(false));
 
-    /// <summary>Рядки з даними поза межею джерел діючої редакції: кількості за місяцями. Читає дані — на вимогу.</summary>
-    /// <param name="id">Набір.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <summary>Rows with data outside the source boundary of the active revision: counts by month. Reads data — on demand.</summary>
+    /// <param name="id">Dataset.</param>
+    /// <param name="ct">Cancellation.</param>
     [HttpGet("{id:int}/out-of-range-rows")]
     [ProducesResponseType<IReadOnlyList<DatasetOutOfRangeRows>>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<IReadOnlyList<DatasetOutOfRangeRows>>> OutOfRangeRows(int id, CancellationToken ct)
         => Ok(await queries.OutOfRangeRowsAsync(id, ct).ConfigureAwait(false));
 
-    /// <summary>Підсумок останньої нічної перевірки «рядки поза межею». Даних не читає.</summary>
-    /// <param name="id">Набір.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <summary>Result of the last nightly "rows outside the boundary" check. Does not read data.</summary>
+    /// <param name="id">Dataset.</param>
+    /// <param name="ct">Cancellation.</param>
     [HttpGet("{id:int}/range-check")]
     [ProducesResponseType<DatasetRangeCheck>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -183,32 +183,32 @@ public sealed class ReportDatasetsController(
         => Ok(await queries.LastRangeCheckAsync(id, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Наслідки публікації версії шаблону для звітних наборів — для діалогу публікації версії. Право
+    /// Consequences of publishing a template version for report datasets — for the version publishing dialog. Right
     /// <c>Template.Publish</c>.
     /// </summary>
-    /// <param name="templateVersionId">Версія шаблону.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="templateVersionId">Template version.</param>
+    /// <param name="ct">Cancellation.</param>
     [HttpGet("template-version-impact/{templateVersionId:int}")]
     [ProducesResponseType<IReadOnlyList<ReportDatasetCoverageItemDto>>(StatusCodes.Status200OK)]
     public async Task<ActionResult<IReadOnlyList<ReportDatasetCoverageItemDto>>> TemplateVersionImpact(int templateVersionId, CancellationToken ct)
         => Ok(await queries.TemplateVersionImpactAsync(templateVersionId, ct).ConfigureAwait(false));
 
-    /// <summary>Автомапінг нового джерела: пропозиція колонки джерела на кожну колонку набору.</summary>
-    /// <param name="request">Колонки набору й таблиця джерела.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <summary>Auto-mapping of a new source: a source column suggestion for each dataset column.</summary>
+    /// <param name="request">Dataset columns and the source table.</param>
+    /// <param name="ct">Cancellation.</param>
     [HttpPost("source-columns/automap")]
     [ProducesResponseType<ReportDatasetAutoMapDto>(StatusCodes.Status200OK)]
     public async Task<ActionResult<ReportDatasetAutoMapDto>> AutoMap([FromBody] ReportDatasetAutoMapRequest request, CancellationToken ct)
         => Ok(await queries.AutoMapAsync(request, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Колонки вʼюхи приєднання: шапка чи таблиця дозволу, реєстр; без <paramref name="kind"/> — шапка документа шаблону
-    /// <paramref name="code"/>. Лише метадані.
+    /// Columns of the join view: a permit header or table, a registry; without <paramref name="kind"/> — the header of the document of template
+    /// <paramref name="code"/>. Metadata only.
     /// </summary>
-    /// <param name="kind">Вид приєднання.</param>
-    /// <param name="code">Код типу дозволу, реєстру або шаблону.</param>
-    /// <param name="table">Код таблиці типу дозволу.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="kind">Join kind.</param>
+    /// <param name="code">Code of the permit type, registry or template.</param>
+    /// <param name="table">Code of the permit type table.</param>
+    /// <param name="ct">Cancellation.</param>
     [HttpGet("join-columns")]
     [ProducesResponseType<DatasetSourceSchema>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
@@ -217,14 +217,14 @@ public sealed class ReportDatasetsController(
         => Ok(await queries.DescribeJoinAsync(kind, code, table, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Кратність приєднання збереженої чернетки: рядків джерела, без пари, розмножених. Читає дані — на вимогу. Право
+    /// Multiplicity of the join of a saved draft: source rows, unpaired, multiplied. Reads data — on demand. Right
     /// <c>ReportDataset.Edit</c>.
     /// </summary>
-    /// <param name="id">Набір.</param>
-    /// <param name="request">Джерело й псевдонім приєднання.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="id">Dataset.</param>
+    /// <param name="request">Source and join alias.</param>
+    /// <param name="ct">Cancellation.</param>
     [HttpPost("{id:int}/draft/check-join")]
-    // ⛔ S-9 (аудит 17.12): важкий запит без межі частоти — та сама межа, що в пошуку (30 за 10 с на користувача).
+    // ⛔ S-9 (audit 17.12): a heavy query without a rate limit — the same limit as in search (30 per 10 s per user).
     [EnableRateLimiting(SearchRateLimitPolicy.PolicyName)]
     [ProducesResponseType<DatasetJoinCardinality>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -234,8 +234,8 @@ public sealed class ReportDatasetsController(
         => Ok(await queries.CheckJoinAsync(id, request, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Колонки стабільної вʼюхи таблиці шаблону — для вибору джерела в редакторі; для форми <c>CalcSubject</c> — колонки
-    /// вʼюхи потоку розрахунку <c>rpt.cs_&lt;Код&gt;</c> (<paramref name="calcSubjectCode"/>, коди таблиці не потрібні). Лише метадані.
+    /// Columns of the stable view of a template table — for choosing a source in the editor; for the <c>CalcSubject</c> form — columns
+    /// of the calculation stream view <c>rpt.cs_&lt;Code&gt;</c> (<paramref name="calcSubjectCode"/>, table codes not needed). Metadata only.
     /// </summary>
     [HttpGet("source-columns")]
     [ProducesResponseType<DatasetSourceSchema>(StatusCodes.Status200OK)]
@@ -250,10 +250,10 @@ public sealed class ReportDatasetsController(
         => Ok(await queries.DescribeSourceAsync(templateCode, sheetCode, tableCode, shape, ct, calcSubjectCode).ConfigureAwait(false));
 
     /// <summary>
-    /// Потоки розрахунку для джерела «Зовнішній розрахунок» (integ-calc-pi-3): код, назва, чи діє, тип дозволу,
-    /// методологія. Лише метадані; право <c>ReportDataset.View</c>.
+    /// Calculation streams for the "External calculation" source (integ-calc-pi-3): code, name, whether active, permit type,
+    /// methodology. Metadata only; right <c>ReportDataset.View</c>.
     /// </summary>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="ct">Cancellation.</param>
     [HttpGet("calc-subjects")]
     [ProducesResponseType<IReadOnlyList<DatasetCalcSubject>>(StatusCodes.Status200OK)]
     public async Task<ActionResult<IReadOnlyList<DatasetCalcSubject>>> CalcSubjects(CancellationToken ct)

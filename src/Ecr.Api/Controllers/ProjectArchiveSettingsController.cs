@@ -8,8 +8,8 @@ using Microsoft.AspNetCore.RateLimiting;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// ✎ project-window (етап 7, порція 2, P1): системні налаштування архіву — автопозначка (<c>Projects.Archive.AutoMark</c>)
-/// і нічне перенесення (<c>Projects.Archive.Transfer.Enabled</c>).
+/// ✎ project-window (stage 7, batch 2, P1): system archive settings — auto-mark (<c>Projects.Archive.AutoMark</c>)
+/// and nightly transfer (<c>Projects.Archive.Transfer.Enabled</c>).
 /// </summary>
 [ApiController]
 [Route("api/v1/settings/project-archive")]
@@ -17,17 +17,17 @@ namespace Ecr.Api.Controllers;
 public sealed class ProjectArchiveSettingsController(
     ProjectArchiveSettingsHandlers handlers, ArchiveTransferPreviewHandler preview) : ControllerBase
 {
-    /// <summary>Чинні системні налаштування архіву.</summary>
-    /// <param name="ct">Скасування.</param>
+    /// <summary>Current system archive settings.</summary>
+    /// <param name="ct">Cancellation.</param>
     [HttpGet]
     [ProducesResponseType<ProjectArchiveSettingsView>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<IActionResult> Get(CancellationToken ct)
         => Ok(await handlers.GetAsync(ct).ConfigureAwait(false));
 
-    /// <summary>Зберігає системні налаштування архіву; <c>null</c> — значення не змінювати.</summary>
-    /// <param name="request">Нові значення.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <summary>Saves the system archive settings; <c>null</c> means leave the value unchanged.</summary>
+    /// <param name="request">New values.</param>
+    /// <param name="ct">Cancellation.</param>
     [HttpPut]
     [ProducesResponseType<ProjectArchiveSettingsView>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -35,12 +35,12 @@ public sealed class ProjectArchiveSettingsController(
         => Ok(await handlers.SaveAsync(request, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// ✎ archive-tails: що нічне перенесення перенесло б найближчої ночі — роки й проєкти (лише читання; незалежно від
-    /// перемикача, <c>transferEnabled</c> — чинне значення).
+    /// ✎ archive-tails: what the nightly transfer would move tonight — years and projects (read-only; independent of
+    /// the switch, <c>transferEnabled</c> is the current value).
     /// </summary>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="ct">Cancellation.</param>
     [HttpGet("transfer-preview")]
-    // ⛔ S-9 (аудит 17.12): важкий запит без межі частоти — та сама межа, що в пошуку (30 за 10 с на користувача).
+    // ⛔ S-9 (audit 17.12): a heavy query without a rate limit — the same limit as in search (30 per 10 s per user).
     [EnableRateLimiting(SearchRateLimitPolicy.PolicyName)]
     [ProducesResponseType<ArchiveTransferPreviewView>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]

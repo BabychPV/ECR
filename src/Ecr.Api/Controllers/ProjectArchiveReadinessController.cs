@@ -6,8 +6,8 @@ using Microsoft.AspNetCore.Mvc;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// ✎ project-window (етап 7, §10.1–10.2): готовність року проєкту до архіву й дія «не подається» (зняття аркуша з
-/// очікування). Право — керування проєктом; хто не бачить усіх документів проєкту — <c>403</c>.
+/// ✎ project-window (stage 7, §10.1–10.2): readiness of a project year for the archive and the "not submitted" action (taking a sheet off
+/// the awaiting list). Right: project management; anyone who cannot see all project documents gets <c>403</c>.
 /// </summary>
 [ApiController]
 [Route("api/v1/projects/{projectId:int}")]
@@ -15,11 +15,11 @@ namespace Ecr.Api.Controllers;
 public sealed class ProjectArchiveReadinessController(ArchiveReadinessHandlers handlers) : ControllerBase
 {
     /// <summary>
-    /// Готовність року: що заважає кнопці «Archive» і автоматичній позначці, не подані й подані-непогоджені аркуші,
-    /// знятих з очікування, діючі зняття.
+    /// Year readiness: what blocks the "Archive" button and the automatic mark, unsubmitted and submitted-unapproved sheets,
+    /// sheets taken off the awaiting list, active waivers.
     /// </summary>
-    /// <param name="projectId">Проєкт.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="projectId">Project.</param>
+    /// <param name="ct">Cancellation token.</param>
     [HttpGet("archive-readiness")]
     [ProducesResponseType<ArchiveReadinessView>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -28,12 +28,12 @@ public sealed class ProjectArchiveReadinessController(ArchiveReadinessHandlers h
         => Ok(await handlers.GetAsync(projectId, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Аркуші одного документа з місяцями, повернутими на доопрацювання (і відхиленими з них), — для відкритої групи панелі
-    /// готовності. Документ без повернутого — порожній перелік.
+    /// Sheets of one document with months returned for rework (and rejected from them), for the open group of the readiness
+    /// panel. A document with none returned gives an empty list.
     /// </summary>
-    /// <param name="projectId">Проєкт.</param>
-    /// <param name="documentId">Документ.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="projectId">Project.</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="ct">Cancellation token.</param>
     [HttpGet("archive-readiness/returned/{documentId:long}")]
     [ProducesResponseType<ArchivePendingDocumentSheets>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -41,15 +41,15 @@ public sealed class ProjectArchiveReadinessController(ArchiveReadinessHandlers h
     public async Task<ActionResult<ArchivePendingDocumentSheets>> GetDocumentSheets(int projectId, long documentId, CancellationToken ct)
         => Ok(await handlers.GetDocumentSheetsAsync(projectId, documentId, ct).ConfigureAwait(false));
 
-    /// <summary>«Не подається»: знімає аркуш (чи весь документ) з очікування за період (чи весь рік) з причиною.</summary>
+    /// <summary>"Not submitted": takes a sheet (or the whole document) off the awaiting list for a period (or the whole year) with a reason.</summary>
     /// <remarks>
-    /// <c>409 ECR-PRD-0409</c>: <c>waiverSubmittedOrApproved</c> (серед охоплених є поданий чи погоджений),
-    /// <c>waiverExists</c>, <c>projectArchivedWaiver</c>; <c>422</c>: причина порожня чи задовга, період не з проєкту,
-    /// нічого знімати; <c>404</c> — документа (рядка складу) немає в проєкті або він невидимий.
+    /// <c>409 ECR-PRD-0409</c>: <c>waiverSubmittedOrApproved</c> (the scope includes a submitted or approved one),
+    /// <c>waiverExists</c>, <c>projectArchivedWaiver</c>; <c>422</c>: reason empty or too long, period not from the project,
+    /// nothing to take off; <c>404</c> — the document (composition row) is not in the project or is invisible.
     /// </remarks>
-    /// <param name="projectId">Проєкт.</param>
-    /// <param name="request">Ціль і причина.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="projectId">Project.</param>
+    /// <param name="request">Target and reason.</param>
+    /// <param name="ct">Cancellation token.</param>
     [HttpPost("sheet-waivers")]
     [ProducesResponseType<SheetPeriodWaiverView>(StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -63,10 +63,10 @@ public sealed class ProjectArchiveReadinessController(ArchiveReadinessHandlers h
         return StatusCode(StatusCodes.Status201Created, created);
     }
 
-    /// <summary>Скасовує зняття з очікування: аркуш знову очікується (уже скасоване — <c>204</c> без змін).</summary>
-    /// <param name="projectId">Проєкт.</param>
-    /// <param name="waiverId">Зняття.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <summary>Cancels a waiver: the sheet is awaited again (an already cancelled one returns <c>204</c> with no change).</summary>
+    /// <param name="projectId">Project.</param>
+    /// <param name="waiverId">Waiver.</param>
+    /// <param name="ct">Cancellation token.</param>
     [HttpDelete("sheet-waivers/{waiverId:int}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]

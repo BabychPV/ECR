@@ -10,7 +10,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>Ролі, користувачі, симуляція, зміна пароля.</summary>
+/// <summary>Roles, users, simulation, password change.</summary>
 [ApiController]
 [Route("api/v1")]
 [Authorize]
@@ -43,19 +43,19 @@ public sealed class SecurityController(
     ICurrentUser currentUser) : ControllerBase
 {
     /// <summary>
-    /// Звідки взялися (або не взялися) ролі ВЛАСНОГО запису. Права не потребує.
+    /// Where the roles of the caller's OWN account came from (or did not). Requires no right.
     /// </summary>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⛔ Ендпоінт існує тому, що збій рольової моделі на живому домені
-    /// <b>не відрізняється від справної системи</b>: людина входить, бачить
-    /// порожні переліки і вважає, що даних немає. Тут вона бачить свій SID,
-    /// усі SID груп зі свого квитка, які з них дали ролі і які — ні.
+    /// ⛔ The endpoint exists because a role model failure on a live domain
+    /// <b>is indistinguishable from a healthy system</b>: a person signs in, sees
+    /// empty lists and concludes there is no data. Here they see their SID,
+    /// all group SIDs from their ticket, which of them gave roles and which did not.
     ///
-    /// ⚠ Права не потребує НАВМИСНО: вимагати <c>Security.ManageUsers</c> на
-    /// власні групи означало б лишити без відповіді саме тих, заради кого
-    /// маршрут заведений, — рядових співробітників без жодного права. Чужі
-    /// SID цим шляхом не віддаються: суб'єкт завжди сам викликач.
+    /// ⚠ Requires no right ON PURPOSE: demanding <c>Security.ManageUsers</c> for
+    /// one's own groups would leave unanswered exactly those the
+    /// route was created for — ordinary employees without any right. Other people's
+    /// SIDs are not returned this way: the subject is always the caller.
     /// </remarks>
     [HttpGet("security/my-groups")]
     [ProducesResponseType<Ecr.Application.Security.AccessDiagnosticsView>(StatusCodes.Status200OK)]
@@ -63,21 +63,21 @@ public sealed class SecurityController(
         => Ok(await accessDiagnostics.HandleAsync(subjectUserId: null, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Те саме про ЧУЖИЙ запис. Право <c>Security.ManageUsers</c>.
+    /// The same for SOMEONE ELSE'S account. Right <c>Security.ManageUsers</c>.
     /// </summary>
-    /// <param name="id">Обліковий запис, доступ якого пояснюємо.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="id">Account whose access we explain.</param>
+    /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⚠ Потрібен, щоб адміністратор відповідав на «чому в мене немає
-    /// доступу», <b>не заходячи під людиною</b>: симуляція (`ФВ-6.16a`) для
-    /// цього завелика — вона пише сеанс в аудит і показує чужі дані, тоді як
-    /// питання стосується самих лише призначень.
+    /// ⚠ Needed so an administrator can answer "why do I have no
+    /// access" <b>without signing in as the person</b>: simulation (`FR-6.16a`) is
+    /// too heavy for that — it writes the session to the audit and shows other people's data, while
+    /// the question concerns assignments alone.
     ///
-    /// ⛔ Членство в групах приходить із квитка (`ФВ-6.15a`), а квитка чужої
-    /// сесії в нас немає (`P-02`) — відповідь каже про це прямо
-    /// (<c>groupsFromTicket: false</c>) і натомість перелічує, які групи
-    /// взагалі щось дають. Мовчазний порожній перелік читався б як «людина ні
-    /// в яких групах не перебуває», і це була б неправда.
+    /// ⛔ Group membership comes from the ticket (`FR-6.15a`), and we do not have the
+    /// ticket of someone else's session (`P-02`) — the response says so directly
+    /// (<c>groupsFromTicket: false</c>) and instead lists which groups
+    /// give anything at all. A silent empty list would read as "the person is in
+    /// no groups at all", and that would be untrue.
     /// </remarks>
     [HttpGet("security/users/{id:int}/groups")]
     [ProducesResponseType<Ecr.Application.Security.AccessDiagnosticsView>(StatusCodes.Status200OK)]
@@ -86,19 +86,19 @@ public sealed class SecurityController(
         => Ok(await accessDiagnostics.HandleAsync(id, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Розріз «ресурс → підсумковий рівень → який грант якої ролі його дав» (ФВ-6.16, D-220).
-    /// Право <c>Security.ManageUsers</c>.
+    /// Breakdown "resource → resulting level → which grant of which role gave it" (FR-6.16, D-220).
+    /// Right <c>Security.ManageUsers</c>.
     /// </summary>
-    /// <param name="id">Обліковий запис, доступ якого пояснюємо.</param>
+    /// <param name="id">Account whose access we explain.</param>
     /// <param name="resource">
-    /// Ресурс: <c>Registry:{id}</c>, <c>Project:{id}</c>, <c>Sheet:{id}</c>, <c>Table:{id}</c> або <c>Column:{id}</c>.
+    /// Resource: <c>Registry:{id}</c>, <c>Project:{id}</c>, <c>Sheet:{id}</c>, <c>Table:{id}</c> or <c>Column:{id}</c>.
     /// </param>
-    /// <param name="projectId">Проєкт, у шаблоні якого розглядається аркуш, таблиця чи колонка (обов'язковий для них).</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="projectId">Project whose template contains the sheet, table or column (mandatory for them).</param>
+    /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⚠ Нічого не вирішує: підсумковий рівень дає той самий профіль доступу, що й усі рішення,
-    /// а внески (роль, призначення, область, заборона) лише пояснюють його. Для аркуша, таблиці й колонки
-    /// відповідь несе <c>caveat</c>: стан документа й звуження періодами не враховано.
+    /// ⚠ Decides nothing: the resulting level is given by the same access profile as all decisions,
+    /// and the contributions (role, assignment, scope, deny) only explain it. For a sheet, table and column
+    /// the response carries <c>caveat</c>: document state and narrowing by periods are not taken into account.
     /// </remarks>
     [HttpGet("security/users/{id:int}/effective-access")]
     [ProducesResponseType<Ecr.Application.Security.EffectiveAccessView>(StatusCodes.Status200OK)]
@@ -109,30 +109,30 @@ public sealed class SecurityController(
         int id, [FromQuery] string? resource, [FromQuery] int? projectId, CancellationToken ct)
         => Ok(await effectiveAccess.HandleAsync(id, resource, projectId, ct).ConfigureAwait(false));
 
-    /// <summary>Перелік ролей. Право <c>Security.ManageRoles</c>.</summary>
+    /// <summary>List of roles. Right <c>Security.ManageRoles</c>.</summary>
     [HttpGet("roles")]
     [ProducesResponseType<IReadOnlyList<Ecr.Application.Security.RoleView>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> ListRoles(CancellationToken ct)
-        // Небезпечні права віддаються ОКРЕМИМ списком: у складені ролі вони не
-        // входять навмисно, і адміністратор має бачити різницю (ФВ-6.12, D-40).
+        // Dangerous rights are returned as a SEPARATE list: they are deliberately not
+        // part of composite roles, and the administrator must see the difference (FR-6.12, D-40).
         => Ok(await listRoles.HandleAsync(ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Повний каталог системних прав, включно з тими, яких не має жодна роль.
-    /// Право <c>Security.ManageRoles</c>.
+    /// Full catalog of system rights, including those no role has.
+    /// Right <c>Security.ManageRoles</c>.
     /// </summary>
     /// <remarks>
-    /// ⛔ До появи цього маршруту клієнт складав перелік прав перетином того,
-    /// що вже оголошено в наявних ролях: право без жодного носія не можна було
-    /// призначити НІКОМУ — форма створення ролі його просто не показувала
-    /// (директива №11, трек T2, `#19`).
+    /// ⛔ Before this route the client composed the list of rights as the intersection of
+    /// what is already declared in existing roles: a right with no holder could not be
+    /// assigned to ANYONE — the role creation form simply did not show it
+    /// (directive No. 11, track T2, `#19`).
     /// </remarks>
     [HttpGet("permissions")]
     [ProducesResponseType<IReadOnlyList<Ecr.Application.Security.PermissionCatalogItem>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> ListPermissions(CancellationToken ct)
         => Ok(await listPermissions.HandleAsync(ct).ConfigureAwait(false));
 
-    /// <summary>Створює роль. Право <c>Security.ManageRoles</c>.</summary>
+    /// <summary>Creates a role. Right <c>Security.ManageRoles</c>.</summary>
     [HttpPost("roles")]
     [ProducesResponseType<Contracts.RoleIdResponse>(StatusCodes.Status201Created)]
     public async Task<IActionResult> CreateRole([FromBody] CreateRoleRequest request, CancellationToken ct)
@@ -147,9 +147,9 @@ public sealed class SecurityController(
     }
 
     /// <summary>
-    /// Клонує роль: новий код і копія набору прав. Право <c>Security.ManageRoles</c>.
+    /// Clones a role: a new code and a copy of the set of rights. Right <c>Security.ManageRoles</c>.
     /// </summary>
-    /// <remarks>⚠ Гранти й призначення не копіюються — лише права.</remarks>
+    /// <remarks>⚠ Grants and assignments are not copied — only rights.</remarks>
     [HttpPost("roles/{id:int}/clone")]
     [ProducesResponseType<Contracts.RoleIdResponse>(StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -163,9 +163,9 @@ public sealed class SecurityController(
         return Created($"/api/v1/roles/{roleId}", new Contracts.RoleIdResponse(roleId));
     }
 
-    /// <summary>Перейменовує роль. Право <c>Security.ManageRoles</c>.</summary>
+    /// <summary>Renames a role. Right <c>Security.ManageRoles</c>.</summary>
     /// <remarks>
-    /// ⛔ Вбудована роль із сіду і зайнятий код — <c>409 ECR-SEC-0409</c>.
+    /// ⛔ A built-in role from the seed and a taken code — <c>409 ECR-SEC-0409</c>.
     /// </remarks>
     [HttpPut("roles/{id:int}/code")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -180,11 +180,11 @@ public sealed class SecurityController(
         return NoContent();
     }
 
-    /// <summary>Видаляє роль. Право <c>Security.ManageRoles</c>.</summary>
+    /// <summary>Deletes a role. Right <c>Security.ManageRoles</c>.</summary>
     /// <remarks>
-    /// ⛔ Роль із призначеннями чи грантами — <c>409 ECR-SEC-0409</c> з
-    /// кількостями в <c>details</c> (<c>assignments</c>, <c>grants</c>);
-    /// вбудована роль — той самий код з іншим <c>messageKey</c>.
+    /// ⛔ A role with assignments or grants — <c>409 ECR-SEC-0409</c> with
+    /// counts in <c>details</c> (<c>assignments</c>, <c>grants</c>);
+    /// a built-in role — the same code with a different <c>messageKey</c>.
     /// </remarks>
     [HttpDelete("roles/{id:int}")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -198,16 +198,16 @@ public sealed class SecurityController(
     }
 
     /// <summary>
-    /// Ресурсні гранти ролі. Право <c>Security.ManageRoles</c>.
+    /// Resource grants of a role. Right <c>Security.ManageRoles</c>.
     /// </summary>
     /// <remarks>
-    /// ⛔ Без цих двох маршрутів система не показує даних НІКОМУ (`A7-22`):
-    /// доступ до проєкту, аркуша чи таблиці вимагає гранта, а створити грант
-    /// не було чим. Права відповідають на питання «що людина вміє», гранти —
-    /// «до чого саме»; без другої відповіді перша нічого не відкриває.
+    /// ⛔ Without these two routes the system shows data to NOBODY (`A7-22`):
+    /// access to a project, sheet or table requires a grant, and there was
+    /// nothing to create a grant with. Rights answer the question "what can a person do", grants —
+    /// "on what exactly"; without the second answer the first opens nothing.
     ///
-    /// ⚠ Версія набору — у заголовку <c>ETag</c> (тіло лишається масивом, щоб
-    /// не ламати наявних споживачів); її повертають у <c>If-Match</c> на
+    /// ⚠ The set version is in the <c>ETag</c> header (the body stays an array so as
+    /// not to break existing consumers); it is returned in <c>If-Match</c> on
     /// <c>PUT</c>.
     /// </remarks>
     [HttpGet("roles/{id:int}/grants")]
@@ -224,18 +224,18 @@ public sealed class SecurityController(
     }
 
     /// <summary>
-    /// Код і назва всіх проєктів — для видачі грантів і області призначення
-    /// ролі (ФВ-6.14). Право <c>Security.ManageRoles</c> або <c>Security.ManageUsers</c>.
+    /// Code and name of all projects — for issuing grants and the scope of a role
+    /// assignment (FR-6.14). Right <c>Security.ManageRoles</c> or <c>Security.ManageUsers</c>.
     /// </summary>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⛔ D-207 п.2 (рішення людини 2026-09-29, варіант B): адміністратор
-    /// безпеки без грантів на проєкти не бачив жодного проєкту і не міг видати
-    /// на нього грант. Тут — лише <c>id</c>, <c>code</c>, <c>nameL10n</c>:
-    /// жодних станів, періодів чи документів; дані проєкту лишаються за грантами.
-    /// Право глобальне — роль з областю дії (ФВ-6.14) його не дає.
-    /// ✎ 2026-09-29: досить і <c>Security.ManageUsers</c> — форма ролей
-    /// користувача вибирає з цього довідника область дії.
+    /// ⛔ D-207 item 2 (human decision 2026-09-29, option B): a security
+    /// administrator without project grants saw no project and could not issue
+    /// a grant on one. Here — only <c>id</c>, <c>code</c>, <c>nameL10n</c>:
+    /// no states, periods or documents; project data stays behind grants.
+    /// The right is global — a role with a scope (FR-6.14) does not give it.
+    /// ✎ 2026-09-29: <c>Security.ManageUsers</c> alone is enough — the user's roles form
+    /// picks the scope from this directory.
     /// </remarks>
     [HttpGet("security/projects")]
     [ProducesResponseType<IReadOnlyList<Ecr.Application.Security.GrantableProject>>(StatusCodes.Status200OK)]
@@ -244,14 +244,14 @@ public sealed class SecurityController(
         => Ok(await listGrants.ListProjectsAsync(ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Проєкт, код і назва аркушів чинної версії шаблону кожного проєкту — для
-    /// області призначення ролі за аркушами (D-214). Право
-    /// <c>Security.ManageRoles</c> або <c>Security.ManageUsers</c>.
+    /// Project, code and name of sheets of the current template version of each project — for the
+    /// scope of a role assignment by sheets (D-214). Right
+    /// <c>Security.ManageRoles</c> or <c>Security.ManageUsers</c>.
     /// </summary>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⛔ Лише ідентичність аркуша — ні таблиць, ні колонок, ні даних; та сама
-    /// межа, що й у <c>GET /security/projects</c>. Видалені аркуші — ні.
+    /// ⛔ Only the sheet identity — no tables, columns or data; the same
+    /// boundary as in <c>GET /security/projects</c>. Deleted sheets are excluded.
     /// </remarks>
     [HttpGet("security/project-sheets")]
     [ProducesResponseType<IReadOnlyList<Ecr.Application.Security.GrantableSheet>>(StatusCodes.Status200OK)]
@@ -260,18 +260,18 @@ public sealed class SecurityController(
         => Ok(await listGrants.ListProjectSheetsAsync(ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Замінює набір грантів ролі цілком. Право <c>Security.ManageRoles</c>.
+    /// Replaces a role's whole grant set. Right <c>Security.ManageRoles</c>.
     /// </summary>
     /// <remarks>
-    /// ⚠ Саме заміна набору, а не правка по одному: гранти — це відповідь на
-    /// питання «що покриває роль», і вона має бути видима одним поглядом.
-    /// Часткові правки лишають стан, у якому джерело доступу не відновлюється.
+    /// ⚠ Exactly a set replacement, not an edit one by one: grants are the answer to the
+    /// question "what does the role cover", and it must be visible at a glance.
+    /// Partial edits leave a state in which the source of access cannot be reconstructed.
     ///
-    /// ⛔ <c>If-Match</c> із <c>ETag</c> відповіді <c>GET</c>: набір змінили
-    /// після читання — <c>409 ECR-SEC-0409</c> (актуальна версія в
-    /// <c>details.version</c>), а не мовчазне затирання чужої правки. Без
-    /// заголовка — <c>422 ECR-REQ-0422</c> (<c>err.ECR-REQ-0422.roleGrantsIfMatch</c>).
-    /// Нова версія — у <c>ETag</c> відповіді <c>204</c>.
+    /// ⛔ <c>If-Match</c> with the <c>ETag</c> of the <c>GET</c> response: the set was changed
+    /// after reading — <c>409 ECR-SEC-0409</c> (the current version in
+    /// <c>details.version</c>), not a silent overwrite of someone else's edit. Without the
+    /// header — <c>422 ECR-REQ-0422</c> (<c>err.ECR-REQ-0422.roleGrantsIfMatch</c>).
+    /// The new version is in the <c>ETag</c> of the <c>204</c> response.
     /// </remarks>
     [HttpPut("roles/{id:int}/grants")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -293,13 +293,13 @@ public sealed class SecurityController(
     }
 
     /// <summary>
-    /// Попередній перегляд зміни набору прав ВЛАСНОЇ ролі: додані й прибрані права, небезпечні серед доданих,
-    /// носії (користувачі з підсумковим доступом до → після, групи) і версія чинного набору. Нічого не змінює.
-    /// Право <c>Security.ManageRoles</c>.
+    /// Preview of changing the rights set of an OWN role: added and removed rights, dangerous ones among the added,
+    /// holders (users with resulting access from → to, groups) and the current set version. Changes nothing.
+    /// Right <c>Security.ManageRoles</c>.
     /// </summary>
     /// <remarks>
-    /// ⛔ Рішення людини 08.11 ((v)). Вбудована роль — <c>409 ECR-SEC-0409</c>
-    /// (<c>err.ECR-SEC-0409.roleBuiltInPermissions</c>); невідоме право — <c>404 ECR-SEC-0404</c>.
+    /// ⛔ Human decision 08.11 ((v)). A built-in role — <c>409 ECR-SEC-0409</c>
+    /// (<c>err.ECR-SEC-0409.roleBuiltInPermissions</c>); an unknown right — <c>404 ECR-SEC-0404</c>.
     /// </remarks>
     [HttpPost("roles/{id:int}/permissions/preview")]
     [ProducesResponseType<Ecr.Application.Security.RolePermissionsPreview>(StatusCodes.Status200OK)]
@@ -314,15 +314,15 @@ public sealed class SecurityController(
     }
 
     /// <summary>
-    /// Замінює набір прав ВЛАСНОЇ ролі цілком. Право <c>Security.ManageRoles</c>.
+    /// Replaces the whole rights set of an OWN role. Right <c>Security.ManageRoles</c>.
     /// </summary>
     /// <remarks>
-    /// ⛔ <c>If-Match</c> з <c>version</c> попереднього перегляду: набір змінили після читання — <c>409
-    /// ECR-SEC-0409</c> (<c>err.ECR-SEC-0409.permissionsStale</c>, актуальна версія в <c>details.version</c>); без
-    /// заголовка — <c>422 ECR-REQ-0422</c> (<c>err.ECR-REQ-0422.rolePermissionsIfMatch</c>). Додане небезпечне право без
+    /// ⛔ <c>If-Match</c> with the <c>version</c> of the preview: the set was changed after reading — <c>409
+    /// ECR-SEC-0409</c> (<c>err.ECR-SEC-0409.permissionsStale</c>, the current version in <c>details.version</c>); without the
+    /// header — <c>422 ECR-REQ-0422</c> (<c>err.ECR-REQ-0422.rolePermissionsIfMatch</c>). An added dangerous right without
     /// <c>confirmDangerous: true</c> — <c>409</c> (<c>err.ECR-SEC-0409.dangerousPermissionsNeedConfirmation</c>).
-    /// Вбудована роль — <c>409</c> (<c>roleBuiltInPermissions</c>); зняття <c>Security.ManageUsers</c> в останнього
-    /// носія — <c>409</c> (<c>roleKeepsLastAdministrator</c>). Нова версія — у <c>ETag</c> відповіді <c>204</c>.
+    /// A built-in role — <c>409</c> (<c>roleBuiltInPermissions</c>); removing <c>Security.ManageUsers</c> from the last
+    /// holder — <c>409</c> (<c>roleKeepsLastAdministrator</c>). The new version is in the <c>ETag</c> of the <c>204</c> response.
     /// </remarks>
     [HttpPut("roles/{id:int}/permissions")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -345,25 +345,25 @@ public sealed class SecurityController(
         return NoContent();
     }
 
-    /// <summary>Перелік користувачів. Право <c>Security.ManageUsers</c>.</summary>
+    /// <summary>List of users. Right <c>Security.ManageUsers</c>.</summary>
     [HttpGet("users")]
     [ProducesResponseType<Ecr.Application.Common.PagedResult<Ecr.Application.Security.UserView>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> ListUsers(
         [FromQuery] int limit, [FromQuery] string? cursor, CancellationToken ct)
     {
-        // ⛔ Перевірка `page.IsValid` переїхала в `ListUsersHandler`: тут стояв
-        // `BadRequest(new { error = "limit поза межами 1..N" })` — звичайний
-        // JSON повз `ExceptionHandlingMiddleware`, українське речення і жодного
-        // коду помилки. Обробник кидає `ECR-REQ-0422` з реченням із каталогу,
-        // і контролер лишається тим, чим має бути, — делегуванням.
+        // ⛔ The `page.IsValid` check moved to `ListUsersHandler`: here stood
+        // `BadRequest(new { error = "limit out of range 1..N" })` — plain
+        // JSON bypassing `ExceptionHandlingMiddleware`, a Ukrainian sentence and no
+        // error code. The handler throws `ECR-REQ-0422` with a sentence from the catalog,
+        // and the controller stays what it should be — delegation.
         var page = new CursorRequest(limit == 0 ? 50 : limit, cursor);
 
-        // ⛔ Хеш пароля і сіль не покидають сховище: у проєкції UserView їх
-        // немає за побудовою, а не «не додали» (ФВ-6.11).
+        // ⛔ The password hash and salt do not leave the store: the UserView projection
+        // does not have them by construction, not because "they were not added" (FR-6.11).
         return Ok(await listUsers.HandleAsync(page, clock.UtcNow, ct).ConfigureAwait(false));
     }
 
-    /// <summary>Створює користувача. Право <c>Security.ManageUsers</c>.</summary>
+    /// <summary>Creates a user. Right <c>Security.ManageUsers</c>.</summary>
     [HttpPost("users")]
     [ProducesResponseType<Contracts.UserIdResponse>(StatusCodes.Status201Created)]
     public async Task<IActionResult> CreateUser([FromBody] CreateUserRequest request, CancellationToken ct)
@@ -380,11 +380,11 @@ public sealed class SecurityController(
                 request.Sid, request.InitialPassword, request.RoleCodes ?? [], request.Email, ct)
             .ConfigureAwait(false);
 
-        // ⛔ У відповіді немає ні пароля, ні його хеша — лише ідентифікатор.
+        // ⛔ The response contains neither the password nor its hash — only the identifier.
         return Created($"/api/v1/users/{userId}", new Contracts.UserIdResponse(userId));
     }
 
-    /// <summary>Ролі користувача. Право <c>Security.ManageUsers</c>.</summary>
+    /// <summary>User roles. Right <c>Security.ManageUsers</c>.</summary>
     [HttpGet("users/{id:int}/roles")]
     [ProducesResponseType<IReadOnlyList<string>>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -392,15 +392,15 @@ public sealed class SecurityController(
         => Ok(await listUserRoles.HandleAsync(id, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Особисті призначення ролей користувача з межами й областю дії (ФВ-6.14).
-    /// Право <c>Security.ManageUsers</c>.
+    /// Personal role assignments of a user with their limits and scope (FR-6.14).
+    /// Right <c>Security.ManageUsers</c>.
     /// </summary>
-    /// <param name="id">Користувач.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="id">User.</param>
+    /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⚠ <c>scope: null</c> — роль діє в усіх проєктах; порожній
-    /// <c>scope.projects</c> — збережена область не розбирається, роль не діє
-    /// ніде. Групові призначення — <c>GET /security/group-assignments</c>.
+    /// ⚠ <c>scope: null</c> — the role applies in all projects; an empty
+    /// <c>scope.projects</c> — the stored scope is not parsed, the role applies
+    /// nowhere. Group assignments — <c>GET /security/group-assignments</c>.
     /// </remarks>
     [HttpGet("users/{id:int}/role-assignments")]
     [ProducesResponseType<IReadOnlyList<Ecr.Application.Security.UserRoleAssignmentView>>(StatusCodes.Status200OK)]
@@ -410,16 +410,16 @@ public sealed class SecurityController(
         => Ok(await listUserRoles.ListAssignmentsAsync(id, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// Замінює набір ролей користувача. Право <c>Security.ManageUsers</c>.
+    /// Replaces a user's set of roles. Right <c>Security.ManageUsers</c>.
     /// </summary>
     /// <remarks>
-    /// ⛔ Способу призначити роль наявному користувачеві не існувало взагалі:
-    /// ролі видавалися лише при створенні, а форма створення надсилала
-    /// порожній перелік. Обліковий запис виходив працездатним на вигляд і
-    /// безправним насправді.
+    /// ⛔ There was no way at all to assign a role to an existing user:
+    /// roles were issued only at creation, and the creation form sent
+    /// an empty list. The account came out looking functional and
+    /// actually powerless.
     ///
-    /// ⚠ Заміна НАБОРОМ, а не «додати/прибрати»: набір ролей і є
-    /// повноваженнями людини, і бачити його треба цілком.
+    /// ⚠ Replacement by a SET, not "add/remove": the set of roles is
+    /// the person's authority, and it must be seen in full.
     /// </remarks>
     [HttpPut("users/{id:int}/roles")]
     [ProducesResponseType<Contracts.AffectedRolesResponse>(StatusCodes.Status200OK)]
@@ -439,15 +439,15 @@ public sealed class SecurityController(
     }
 
     /// <summary>
-    /// Задає адресу користувача для сповіщень. Право <c>Security.ManageUsers</c>.
+    /// Sets the user's address for notifications. Right <c>Security.ManageUsers</c>.
     /// </summary>
     /// <remarks>
-    /// ⛔ Поле існувало від Етапу 3 і не присвоювалося ніде, тож
-    /// <c>NotificationJob</c> завжди отримував порожній перелік адресатів —
-    /// сповіщення (<c>ФВ-12</c>) не надходили нікому.
+    /// ⛔ The field existed since Stage 3 and was assigned nowhere, so
+    /// <c>NotificationJob</c> always received an empty list of recipients —
+    /// notifications (<c>FR-12</c>) reached nobody.
     ///
-    /// ⚠ Порожня адреса ЗНІМАЄ і прапорець алертів: прапорець без пошти
-    /// виглядав би як налаштований адресат, якому нічого не надсилається.
+    /// ⚠ An empty address ALSO CLEARS the alerts flag: a flag without an email
+    /// would look like a configured recipient to whom nothing is sent.
     /// </remarks>
     [HttpPut("users/{id:int}/email")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -463,12 +463,12 @@ public sealed class SecurityController(
     }
 
     /// <summary>
-    /// Вмикає або вимикає отримання алертів. Право <c>Security.ManageUsers</c>.
+    /// Enables or disables receiving alerts. Right <c>Security.ManageUsers</c>.
     /// </summary>
     /// <remarks>
-    /// ⚠ Адресати алертів — дані, а не конфігурація (`D-125`): перелік у
-    /// змінних оточення довелося б міняти розгортанням щоразу, коли хтось іде
-    /// у відпустку.
+    /// ⚠ Alert recipients are data, not configuration (`D-125`): a list in
+    /// environment variables would have to be changed by a deployment every time someone goes
+    /// on vacation.
     /// </remarks>
     [HttpPut("users/{id:int}/alerts")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -482,11 +482,11 @@ public sealed class SecurityController(
         return NoContent();
     }
 
-    /// <summary>Скидає пароль локального запису на разовий. Право <c>Security.ManageUsers</c> (BE-12).</summary>
+    /// <summary>Resets a local account password to a one-time one. Right <c>Security.ManageUsers</c> (BE-12).</summary>
     /// <remarks>
-    /// Пароль задає адміністратор; у відповіді його немає. Далі — <c>MustChangePassword</c>,
-    /// сесії цілі обриваються. Власний запис і останній адміністратор — <c>409 ECR-SEC-0409</c>,
-    /// доменний запис — <c>422 ECR-USR-0422</c>, коротший за політику — <c>422 ECR-PWD-0422</c>.
+    /// The password is set by the administrator; it is not in the response. Then <c>MustChangePassword</c>,
+    /// the target's sessions are terminated. Own account and the last administrator — <c>409 ECR-SEC-0409</c>,
+    /// a domain account — <c>422 ECR-USR-0422</c>, shorter than the policy — <c>422 ECR-PWD-0422</c>.
     /// </remarks>
     [HttpPost("users/{id:int}/reset-password")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -502,8 +502,8 @@ public sealed class SecurityController(
         return NoContent();
     }
 
-    /// <summary>Блокує запис безстроково й обриває його сесії. Право <c>Security.ManageUsers</c> (BE-12).</summary>
-    /// <remarks>Себе й останнього адміністратора — <c>409 ECR-SEC-0409</c>; без причини — <c>422 ECR-USR-0422</c>.</remarks>
+    /// <summary>Blocks an account indefinitely and terminates its sessions. Right <c>Security.ManageUsers</c> (BE-12).</summary>
+    /// <remarks>Oneself and the last administrator — <c>409 ECR-SEC-0409</c>; without a reason — <c>422 ECR-USR-0422</c>.</remarks>
     [HttpPost("users/{id:int}/lock")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -518,7 +518,7 @@ public sealed class SecurityController(
     }
 
     /// <summary>
-    /// Знімає блокування — адміністративне чи після невдалих спроб. Право <c>Security.ManageUsers</c> (BE-12).
+    /// Removes a block — administrative or after failed attempts. Right <c>Security.ManageUsers</c> (BE-12).
     /// </summary>
     [HttpPost("users/{id:int}/unlock")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -533,10 +533,10 @@ public sealed class SecurityController(
     }
 
     /// <summary>
-    /// Виправляє SID доменного запису, який ще не входив. Право <c>Security.ManageUsers</c> (X5-01).
+    /// Fixes the SID of a domain account that has not signed in yet. Right <c>Security.ManageUsers</c> (X5-01).
     /// </summary>
     /// <remarks>
-    /// Не SID — <c>422 ECR-USR-0422</c>; SID має інший запис — <c>409 ECR-USR-0409</c>; запис уже входив — <c>409 ECR-SEC-0409</c>.
+    /// Not a SID — <c>422 ECR-USR-0422</c>; the SID belongs to another account — <c>409 ECR-USR-0409</c>; the account has already signed in — <c>409 ECR-SEC-0409</c>.
     /// </remarks>
     [HttpPut("users/{id:int}/windows-sid")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -553,17 +553,17 @@ public sealed class SecurityController(
     }
 
     /// <summary>
-    /// Починає сеанс симуляції. Право <c>Security.Simulate</c>.
+    /// Starts a simulation session. Right <c>Security.Simulate</c>.
     /// </summary>
     /// <remarks>
-    /// Сеанс пишеться в <c>aud.SimulationSession</c> <b>одразу</b> і не
-    /// батчиться: без запису «подивитися очима» стало б способом безслідно
-    /// переглянути чужі дані. Будь-який запис під симуляцією відхиляється
-    /// <c>EditDenyReason.SimulationReadOnly</c> — навіть із правом
-    /// <c>Manage</c> (ФВ-6.16a).
+    /// The session is written to <c>aud.SimulationSession</c> <b>immediately</b> and is not
+    /// batched: without the record "view through someone's eyes" would become a way to
+    /// view other people's data without a trace. Any write under simulation is rejected with
+    /// <c>EditDenyReason.SimulationReadOnly</c> — even with the
+    /// <c>Manage</c> right (FR-6.16a).
     ///
-    /// ⛔ D-210: ціль — bootstrap-адміністратор або власник небезпечного права —
-    /// <c>403 ECR-SIM-4031</c>; сеанс не відкривається, спроба — у журналі.
+    /// ⛔ D-210: the target — a bootstrap administrator or a holder of a dangerous right —
+    /// <c>403 ECR-SIM-4031</c>; the session is not opened, the attempt is in the log.
     /// </remarks>
     [HttpPost("security/simulation")]
     [ProducesResponseType<Contracts.SimulationSessionResponse>(StatusCodes.Status201Created)]
@@ -574,27 +574,27 @@ public sealed class SecurityController(
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        // Право, симуляція себе і порожня причина перевіряються в обробнику:
-        // правило має діяти незалежно від того, звідки його викликали.
+        // The right, self-simulation and an empty reason are checked in the handler:
+        // the rule must apply regardless of where it was called from.
         var sessionId = await startSimulation
             .HandleAsync(request.SubjectUserId, request.Reason, ct)
             .ConfigureAwait(false);
 
-        // ⛔ V-06: сеанс прив'язується до ЦЬОГО входу — claim у cookie. Без
-        // нього сеанс лише писався в журнал, а наступний же запит (і `/me`)
-        // будував профіль адміністратора з усіма правами.
+        // ⛔ V-06: the session is bound to THIS sign-in — a claim in the cookie. Without
+        // it the session was only written to the log, and the very next request (and `/me`)
+        // built an administrator profile with all rights.
         await ReissueCookieAsync(sessionId).ConfigureAwait(false);
 
-        // ⚠ Клієнт зобов'язаний показувати банер увесь сеанс — саме тому
-        // відповідь несе і суб'єкта, і прапорець, а не лише ідентифікатор.
+        // ⚠ The client must show the banner for the whole session — that is why
+        // the response carries both the subject and the flag, not just the identifier.
         return Created(
             $"/api/v1/security/simulation/{sessionId}",
             new Contracts.SimulationSessionResponse(sessionId, request.SubjectUserId, ReadOnly: true));
     }
 
-    /// <summary>Завершує власний сеанс симуляції.</summary>
-    /// <param name="sessionId">Сеанс; не задано — сеанс цього входу.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <summary>Ends one's own simulation session.</summary>
+    /// <param name="sessionId">Session; not set — the session of this sign-in.</param>
+    /// <param name="ct">Cancellation token.</param>
     [HttpDelete("security/simulation")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> EndSimulation([FromQuery] long? sessionId, CancellationToken ct)
@@ -607,14 +607,14 @@ public sealed class SecurityController(
 
         try
         {
-            // Чужий сеанс — 403 з обробника: обрив чужого сеансу псує чужий аудит.
+            // Someone else's session — 403 from the handler: terminating someone else's session spoils someone else's audit.
             await endSimulation.HandleAsync(target, ct).ConfigureAwait(false);
         }
         catch (Ecr.Application.Errors.NotFoundException) when (target == own)
         {
-            // ⚠ Сеанс цього входу вже закритий (наприклад, в іншій вкладці до
-            // того, як ця отримала нову cookie): прибрати слід із cookie — і
-            // це й є завершення, а не помилка.
+            // ⚠ The session of this sign-in is already closed (for example, in another tab before
+            // this one received the new cookie): it should be removed from the cookie — and
+            // that is the termination, not an error.
         }
 
         if (target == own)
@@ -626,12 +626,12 @@ public sealed class SecurityController(
     }
 
     /// <summary>
-    /// Перевидає cookie цього входу з сеансом симуляції або без нього (V-06).
+    /// Reissues the cookie of this sign-in with or without a simulation session (V-06).
     /// </summary>
     /// <remarks>
-    /// ⚠ Решта заявок — ті самі: штамп, групи, разовий пароль. Той самий прийом,
-    /// що й у <c>SecurityStampMiddleware</c>, який, побачивши вже записану
-    /// cookie, сам її не перевидає.
+    /// ⚠ The rest of the claims are the same: stamp, groups, one-time password. The same technique
+    /// as in <c>SecurityStampMiddleware</c>, which, seeing an already written
+    /// cookie, does not reissue it itself.
     /// </remarks>
     private Task ReissueCookieAsync(long? sessionId)
     {
@@ -651,19 +651,19 @@ public sealed class SecurityController(
             CookieAuthenticationDefaults.AuthenticationScheme, new ClaimsPrincipal(identity));
     }
 
-    /// <summary>Зміна власного пароля.</summary>
-    /// <param name="request">Чинний і новий пароль.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <summary>Change of one's own password.</summary>
+    /// <param name="request">Current and new password.</param>
+    /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// Доступна навіть під <c>MustChangePassword</c>, коли решта запитів
-    /// відхиляється <c>ECR-PWD-0428</c> — інакше користувач не мав би способу
-    /// вийти з цього стану.
+    /// Available even under <c>MustChangePassword</c>, when the other requests
+    /// are rejected with <c>ECR-PWD-0428</c> — otherwise the user would have no way
+    /// to leave this state.
     /// </remarks>
     [HttpPost("auth/change-password")]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
-    // S9: запис заблоковано невдалими спробами (спільний із входом лічильник) —
-    // `ECR-AUTH-0423`; межа частоти на користувача — `ECR-REQ-0429`.
+    // S9: the account is blocked by failed attempts (a counter shared with sign-in) —
+    // `ECR-AUTH-0423`; the per-user rate limit — `ECR-REQ-0429`.
     [ProducesResponseType(StatusCodes.Status423Locked)]
     [ProducesResponseType(StatusCodes.Status429TooManyRequests)]
     public async Task<IActionResult> ChangePassword(
@@ -671,15 +671,15 @@ public sealed class SecurityController(
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        // ⛔ Ні старий, ні новий пароль не потрапляють у лог, трасування чи
-        // відповідь (ФВ-6.11): вони існують лише як аргументи цього виклику.
+        // ⛔ Neither the old nor the new password gets into a log, trace or
+        // response (FR-6.11): they exist only as arguments of this call.
         await changePassword
             .HandleAsync(request.CurrentPassword, request.NewPassword, ct)
             .ConfigureAwait(false);
 
-        // ⚠ SecurityStamp у cookie застарів разом із паролем, і наступний запит
-        // отримав би 401 від SecurityStampMiddleware. Явний вихід зрозуміліший
-        // за раптову відмову на випадковому екрані.
+        // ⚠ The SecurityStamp in the cookie became stale together with the password, and the next request
+        // would get 401 from SecurityStampMiddleware. An explicit sign-out is clearer
+        // than a sudden refusal on a random screen.
         await HttpContext
             .SignOutAsync(Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationDefaults.AuthenticationScheme)
             .ConfigureAwait(false);
@@ -688,45 +688,45 @@ public sealed class SecurityController(
     }
 }
 
-/// <summary>Запит на створення ролі.</summary>
-/// <param name="Code">Код ролі.</param>
-/// <param name="NameL10n">Назва мовами каталогу.</param>
-/// <param name="PermissionCodes">Права, що входять у роль.</param>
+/// <summary>Request to create a role.</summary>
+/// <param name="Code">Role code.</param>
+/// <param name="NameL10n">Name in the catalog languages.</param>
+/// <param name="PermissionCodes">Rights that belong to the role.</param>
 public sealed record CreateRoleRequest(
     string Code, IReadOnlyDictionary<string, string> NameL10n, IReadOnlyList<string> PermissionCodes);
 
-/// <summary>Новий код ролі — для перейменування і для клона.</summary>
-/// <param name="Code">Код.</param>
-/// <param name="NameL10n">Назва мовами каталогу; без неї перейменування лишає чинну.</param>
+/// <summary>New role code — for renaming and for cloning.</summary>
+/// <param name="Code">Code.</param>
+/// <param name="NameL10n">Name in the catalog languages; without it renaming keeps the current one.</param>
 public sealed record RenameRoleRequest(string Code, IReadOnlyDictionary<string, string>? NameL10n = null);
 
-/// <summary>Запит на заміну набору ресурсних грантів ролі.</summary>
-/// <param name="Grants">Новий набір; порожній прибирає доступ ролі повністю.</param>
+/// <summary>Request to replace the set of a role's resource grants.</summary>
+/// <param name="Grants">New set; an empty one removes the role's access entirely.</param>
 public sealed record ReplaceGrantsRequest(
     IReadOnlyList<Ecr.Application.Security.ResourceGrantDto> Grants);
 
-/// <summary>Новий повний набір прав ролі — для попереднього перегляду впливу.</summary>
-/// <param name="PermissionCodes">Коди прав; порожній — роль без жодного права.</param>
+/// <summary>New full set of a role's rights — for the impact preview.</summary>
+/// <param name="PermissionCodes">Right codes; an empty one — a role with no right.</param>
 public sealed record RolePermissionsRequest(IReadOnlyList<string> PermissionCodes);
 
-/// <summary>Запит на заміну набору прав власної ролі.</summary>
-/// <param name="PermissionCodes">Новий повний набір кодів прав.</param>
-/// <param name="ConfirmDangerous">Окреме підтвердження доданих небезпечних прав; без нього їх додавання — 409.</param>
+/// <summary>Request to replace the set of an own role's rights.</summary>
+/// <param name="PermissionCodes">New full set of right codes.</param>
+/// <param name="ConfirmDangerous">Separate confirmation of added dangerous rights; without it adding them is 409.</param>
 public sealed record ReplaceRolePermissionsRequest(IReadOnlyList<string> PermissionCodes, bool ConfirmDangerous = false);
 
-/// <summary>Запит на створення користувача.</summary>
-/// <param name="UserName">Ім'я входу.</param>
-/// <param name="Provider"><c>Windows</c> або <c>Local</c>.</param>
-/// <param name="Sid">SID доменного користувача; <c>null</c> для локального.</param>
-/// <param name="DisplayName">Ім'я для показу; типово збігається з іменем входу.</param>
-/// <param name="InitialPassword">Разовий пароль локального запису.</param>
-/// <param name="RoleCodes">Ролі, які призначити одразу.</param>
-/// <param name="Email">Адреса для сповіщень; без неї листи не надходять (`ФВ-12`).</param>
+/// <summary>Request to create a user.</summary>
+/// <param name="UserName">Sign-in name.</param>
+/// <param name="Provider"><c>Windows</c> or <c>Local</c>.</param>
+/// <param name="Sid">SID of a domain user; <c>null</c> for a local one.</param>
+/// <param name="DisplayName">Display name; by default equals the sign-in name.</param>
+/// <param name="InitialPassword">One-time password of a local account.</param>
+/// <param name="RoleCodes">Roles to assign immediately.</param>
+/// <param name="Email">Address for notifications; without it no emails arrive (`FR-12`).</param>
 /// <remarks>
-/// ⚠ Три останні поля додані понад форму <c>05h</c>: без пароля неможливо
-/// створити локальний запис, а без ролей новий користувач не має жодного
-/// права — і «створили, але не працює» виглядало б як дефект системи.
-/// Позиційний префікс контракту не змінений (<c>D3-18</c>).
+/// ⚠ The last three fields were added beyond the <c>05h</c> form: without a password a local
+/// account cannot be created, and without roles a new user has no
+/// right at all — and "created but does not work" would look like a system defect.
+/// The positional prefix of the contract is not changed (<c>D3-18</c>).
 /// </remarks>
 public sealed record CreateUserRequest(
     string UserName,
@@ -737,50 +737,50 @@ public sealed record CreateUserRequest(
     IReadOnlyList<string>? RoleCodes = null,
     string? Email = null);
 
-/// <summary>Запит на початок симуляції.</summary>
-/// <param name="SubjectUserId">Чиїми очима дивимося.</param>
-/// <param name="Reason">Причина; потрапляє в <c>aud.SimulationSession</c>.</param>
+/// <summary>Request to start a simulation.</summary>
+/// <param name="SubjectUserId">Whose eyes we look through.</param>
+/// <param name="Reason">Reason; goes to <c>aud.SimulationSession</c>.</param>
 public sealed record StartSimulationRequest(int SubjectUserId, string Reason);
 
-/// <summary>Запит на зміну пароля.</summary>
-/// <param name="CurrentPassword">Поточний пароль.</param>
-/// <param name="NewPassword">Новий пароль.</param>
+/// <summary>Request to change the password.</summary>
+/// <param name="CurrentPassword">Current password.</param>
+/// <param name="NewPassword">New password.</param>
 public sealed record ChangePasswordRequest(string CurrentPassword, string NewPassword);
 
-/// <summary>Адміністративне скидання пароля (BE-12).</summary>
-/// <param name="NewPassword">Разовий пароль; власник змінить його при першому вході.</param>
+/// <summary>Administrative password reset (BE-12).</summary>
+/// <param name="NewPassword">One-time password; the owner will change it at first sign-in.</param>
 public sealed record ResetPasswordRequest(string NewPassword);
 
-/// <summary>Блокування або розблокування запису (BE-12).</summary>
-/// <param name="Reason">Причина; обов'язкова, до 400 символів, іде в журнал безпеки.</param>
+/// <summary>Blocking or unblocking an account (BE-12).</summary>
+/// <param name="Reason">Reason; mandatory, up to 400 characters, goes to the security log.</param>
 public sealed record UserLockRequest(string Reason);
 
-/// <summary>Виправлення SID доменного запису, який ще не входив (X5-01).</summary>
-/// <param name="Sid">Правильний SID облікового запису в домені (<c>S-1-…</c>).</param>
+/// <summary>Fix of the SID of a domain account that has not signed in yet (X5-01).</summary>
+/// <param name="Sid">Correct SID of the account in the domain (<c>S-1-…</c>).</param>
 public sealed record CorrectWindowsSidRequest(string Sid);
 
-/// <summary>Запит на заміну набору ролей користувача.</summary>
-/// <param name="RoleCodes">Коди ролей; порожній набір прибирає всі.</param>
+/// <summary>Request to replace a user's set of roles.</summary>
+/// <param name="RoleCodes">Role codes; an empty set removes all.</param>
 /// <param name="Validity">
-/// Межі чинності за кодом ролі (ФВ-6.16) — підміна на час відпустки; код
-/// без запису тут або відсутній словник узагалі — роль безстрокова, як і
-/// раніше (сумісно з клієнтами, які про це поле не знають).
+/// Validity limits by role code (FR-6.16) — a substitution for the vacation period; a code
+/// without an entry here or a missing dictionary altogether — the role is indefinite, as
+/// before (compatible with clients that do not know this field).
 /// </param>
 /// <param name="Scopes">
-/// Області дії за кодом ролі (ФВ-6.14): роль діє лише в перелічених
-/// проєктах. Поле відсутнє — області наявних призначень ЗБЕРІГАЮТЬСЯ (клієнт,
-/// що про нього не знає, не розширює роль до всіх проєктів); передано —
-/// роль без запису в ньому діє в усіх проєктах.
+/// Scopes by role code (FR-6.14): the role applies only in the listed
+/// projects. Field absent — the scopes of existing assignments are PRESERVED (a client
+/// that does not know about it does not widen the role to all projects); passed —
+/// a role without an entry in it applies in all projects.
 /// </param>
 public sealed record ReplaceUserRolesRequest(
     IReadOnlyList<string> RoleCodes,
     IReadOnlyDictionary<string, Ecr.Application.Security.RoleValidityWindow>? Validity = null,
     IReadOnlyDictionary<string, Ecr.Application.Security.RoleScopeDto>? Scopes = null);
 
-/// <summary>Запит на зміну адреси користувача.</summary>
-/// <param name="Email">Адреса; порожньо — прибрати разом із прапорцем алертів.</param>
+/// <summary>Request to change a user's address.</summary>
+/// <param name="Email">Address; empty — remove together with the alerts flag.</param>
 public sealed record SetUserEmailRequest(string? Email);
 
-/// <summary>Запит на зміну отримання алертів.</summary>
-/// <param name="ReceivesAlerts">Чи отримує людина алерти про збої.</param>
+/// <summary>Request to change alert receiving.</summary>
+/// <param name="ReceivesAlerts">Whether the person receives failure alerts.</param>
 public sealed record SetAlertsRequest(bool ReceivesAlerts);

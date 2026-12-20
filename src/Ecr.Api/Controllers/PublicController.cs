@@ -8,20 +8,20 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>Дані, які віддаються БЕЗ автентифікації (<c>BE-07</c>).</summary>
+/// <summary>Data returned WITHOUT authentication (<c>BE-07</c>).</summary>
 /// <remarks>
-/// ⛔ Окремий контролер із власним префіксом <c>/api/v1/public</c>, а не дія в
-/// <see cref="AuthController"/>. Причина не стильова: анонімна поверхня має
-/// бути ПЕРЕЛІЧУВАНОЮ. Доки анонімні дії розкидані по контролерах поруч із
-/// закритими, єдиний спосіб дізнатися повний список — перечитати всі
-/// контролери й не помилитися; з префіксом це один пошук. Третій анонімний
-/// маршрут (після входу й каталогу рядків) — саме той момент, коли ціна
-/// розкиданості стає видимою.
+/// ⛔ A separate controller with its own <c>/api/v1/public</c> prefix, not an action in
+/// <see cref="AuthController"/>. The reason is not stylistic: the anonymous surface must
+/// be ENUMERABLE. While anonymous actions are scattered across controllers next to
+/// protected ones, the only way to learn the full list is to reread all
+/// controllers and not make a mistake; with a prefix it is one search. The third anonymous
+/// route (after login and the string catalog) is exactly the moment when the cost
+/// of scattering becomes visible.
 ///
-/// ⚠ Що саме сюди можна класти — у
-/// <see cref="GetPublicBootstrapHandler"/>. Коротко: поле дозволене, лише якщо
-/// воно НЕ дозволяє відрізнити наявний логін від неіснуючого і НЕ називає
-/// внутрішніх деталей розгортання.
+/// ⚠ What exactly may be put here — see
+/// <see cref="GetPublicBootstrapHandler"/>. In short: a field is allowed only if
+/// it does NOT let one distinguish an existing login from a nonexistent one and does NOT name
+/// internal deployment details.
 /// </remarks>
 [ApiController]
 [Route("api/v1/public")]
@@ -29,24 +29,24 @@ public sealed class PublicController(
     GetPublicBootstrapHandler bootstrap,
     IAuthenticationSchemeProvider schemes) : ControllerBase
 {
-    /// <summary>Версія продукту, мови і доступні способи входу.</summary>
-    /// <param name="ct">Токен скасування.</param>
+    /// <summary>Product version, languages and available sign-in methods.</summary>
+    /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⚠ Дія не приймає ЖОДНОГО параметра — ні шляху, ні рядка запиту, ні тіла.
-    /// Це і є доказ того, що відповідь не може залежати від імені користувача:
-    /// їй нізвідки його взяти.
+    /// ⚠ The action accepts NO parameter — no path, no query string, no body.
+    /// This is the proof that the response cannot depend on the user name:
+    /// it has nowhere to take it from.
     /// </remarks>
     [HttpGet("bootstrap")]
     [AllowAnonymous]
     [ProducesResponseType<PublicBootstrapResponse>(StatusCodes.Status200OK)]
     public async Task<IActionResult> Bootstrap(CancellationToken ct)
     {
-        // ⛔ Стан схем береться з КОНВЕЄРА, а не перечитуванням
-        // `Auth:EnableNegotiate` із конфігурації. Ключ і фактична реєстрація —
-        // дві різні речі: `AddEcrAuthentication` читає ключ один раз на старті,
-        // і будь-яка майбутня умова навколо `builder.AddNegotiate()` (відсутній
-        // пакет, платформа, збій) розвела б їх мовчки. Тоді екран входу
-        // показував би кнопку доменного входу, яка гарантовано дає 401.
+        // ⛔ The state of the schemes is taken from the PIPELINE, not by rereading
+        // `Auth:EnableNegotiate` from the configuration. The key and the actual registration are
+        // two different things: `AddEcrAuthentication` reads the key once at startup,
+        // and any future condition around `builder.AddNegotiate()` (missing
+        // package, platform, failure) would silently make them diverge. Then the login screen
+        // would show a domain sign-in button that is guaranteed to give 401.
         var registered = await schemes.GetAllSchemesAsync().ConfigureAwait(false);
         var names = registered.Select(scheme => scheme.Name).ToHashSet(StringComparer.Ordinal);
 

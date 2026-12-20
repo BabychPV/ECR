@@ -6,13 +6,13 @@ using Microsoft.AspNetCore.Mvc;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// Інструменти конструктора довідника, що нічого не зберігають: перевірки опису на наявних даних
-/// до збереження (FEATURE-REGISTRY-TABLES §4.5, §7.1).
+/// Registry builder tools that store nothing: checks of a definition against existing data
+/// before saving (FEATURE-REGISTRY-TABLES §4.5, §7.1).
 /// </summary>
 /// <remarks>
-/// ⚠ Окремий контролер, а не ще дії в <see cref="RegistriesController"/>: той уже несе сімнадцять
-/// обробників, а тут — читання «що буде, якщо», яке росте власними кроками (ключі — RT-11,
-/// правила — RT-17b).
+/// ⚠ A separate controller, not more actions in <see cref="RegistriesController"/>: that one already carries seventeen
+/// handlers, while this is "what if" reading that grows with its own steps (keys — RT-11,
+/// rules — RT-17b).
 /// </remarks>
 [ApiController]
 [Route("api/v1/registries")]
@@ -20,15 +20,15 @@ namespace Ecr.Api.Controllers;
 public sealed class RegistryDefinitionToolsController(CheckRegistryKeyHandler checkKey) : ControllerBase
 {
     /// <summary>
-    /// Жива перевірка дублікатів майбутнього ключа на наявних записах. Право
+    /// Live check for duplicates of a future key among existing entries. Right
     /// <c>Registry.EditDefinition</c>.
     /// </summary>
-    /// <param name="code">Код довідника.</param>
-    /// <param name="request">Поля ключа в порядку частин і порівняння тексту.</param>
-    /// <param name="ct">Токен скасування.</param>
+    /// <param name="code">Registry code.</param>
+    /// <param name="request">Key fields in part order and text comparison.</param>
+    /// <param name="ct">Cancellation token.</param>
     /// <remarks>
-    /// ⛔ Той самий алгоритм, що й публікація ключа: «дублікатів немає» тут означає, що публікація
-    /// не відмовить <c>409 existingDuplicates</c> на тих самих даних.
+    /// ⛔ The same algorithm as key publishing: "no duplicates" here means that publishing
+    /// will not reject with <c>409 existingDuplicates</c> on the same data.
     /// </remarks>
     [HttpPost("{code}/keys/check")]
     [ProducesResponseType<RegistryKeyCheckResponse>(StatusCodes.Status200OK)]
