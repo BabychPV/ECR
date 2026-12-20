@@ -7,15 +7,15 @@ import { Catalog, FullAccessPermissions, ScanShell, Themes, createScanClient, se
 import { JobsPage } from '../JobsPage';
 
 /**
- * Доступність журналу задач З ВІДКРИТОЮ шторкою проваленої задачі (UI-28) в
- * обох темах.
+ * Accessibility of the job log WITH the failed-job drawer open (UI-28) in
+ * both themes.
  *
- * ⚠ Шторка — у порталі, поза `container`: сканується `document.body`, інакше
- * «порушень немає» було б правдою про сам перелік, а не про шторку.
+ * ⚠ The drawer is in a portal, outside `container`: `document.body` is scanned, otherwise
+ * «no violations» would be true about the list itself, not about the drawer.
  *
- * ⚠ Мутаційний доказ (локально): кнопка назви задачі без тексту
- * (`{jobKindLabel(job.jobCode)}` → `''`) → `button-name` critical, обидві теми
- * червоні.
+ * ⚠ Mutation proof (local): job name button without text
+ * (`{jobKindLabel(job.jobCode)}` → `''`) → `button-name` critical, both themes
+ * red.
  */
 const failed = {
   jobCode: 'Ecr.Application.Ports.IExcelExportJob',

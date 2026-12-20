@@ -12,8 +12,8 @@ const notify = vi.hoisted(() => ({ showDone: vi.fn(), showWarning: vi.fn(), show
 vi.mock('@/shared/ui/notify', async (importOriginal) => ({ ...(await importOriginal<object>()), ...notify }));
 
 /**
- * fx-admin-polish AC-5 (LOW): після видалення потоку тост називає, ЩО видалено («Deleted: Units 331-332 flare.»), а не голе
- * «Deleted.». Мутація: повернути `showDone(t('gasComposition.deleted'))` — червоне.
+ * fx-admin-polish AC-5 (LOW): after deleting a stream the toast names WHAT was deleted ("Deleted: Units 331-332 flare."), not a bare
+ * "Deleted.". Mutation: bring back `showDone(t('gasComposition.deleted'))` — red.
  */
 configure({ asyncUtilTimeout: 10_000 });
 
@@ -88,7 +88,7 @@ describe('«Склад газу»: тост видалення називає п
 
     fireEvent.click(await screen.findByRole('button', { name: Stream.name }));
     fireEvent.click(await screen.findByRole('button', { name: Catalog['gasComposition.deleteStream']! }));
-    // Підтвердження — остання відкрита модалка (під нею шторка потоку).
+    // The confirmation is the last open modal (the stream drawer is under it).
     await waitFor(() => {
       expect(screen.getAllByRole('dialog').length).toBeGreaterThan(1);
     });

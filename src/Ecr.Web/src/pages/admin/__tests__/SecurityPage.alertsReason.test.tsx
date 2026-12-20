@@ -8,13 +8,13 @@ import { SecurityPage } from '@/pages/admin/SecurityPage';
 import { withTestDefaults } from '@/test/render';
 
 /**
- * Перемикач алертів користувача без пошти вимкнений (`D-125`). Причину
- * («спершу задайте адресу») показував Mantine `Tooltip` — лише під мишею. Але
- * вимкнений `<input>` не фокусується, тож з клавіатури причину не було видно
- * НІКОЛИ, а читач чув лише «вимкнено».
+ * The alerts toggle of a user without an email is disabled (`D-125`). The reason
+ * ("set the address first") was shown by a Mantine `Tooltip` â€” only under the mouse. But
+ * a disabled `<input>` cannot be focused, so from the keyboard the reason was NEVER
+ * visible, and the reader heard only "disabled".
  *
- * ⛔ Мутаційний доказ: повернути `Tooltip` у `SecurityPage.tsx` — червоні і
- * опис, і видимий текст.
+ * â›” Mutation proof: restore the `Tooltip` in `SecurityPage.tsx` â€” both the
+ * description and the visible text go red.
  */
 const Users = {
   items: [
@@ -102,7 +102,7 @@ function alertsSwitchOf(userName: string): HTMLInputElement {
   return screen.getByLabelText(new RegExp(`security\\.alerts.*${userName}`)) as HTMLInputElement;
 }
 
-/** Текст, на який вказує `aria-describedby` елемента. */
+/** The text that the element's `aria-describedby` points to. */
 function description(el: HTMLElement): string {
   return (el.getAttribute('aria-describedby') ?? '')
     .split(' ')
@@ -111,7 +111,7 @@ function description(el: HTMLElement): string {
     .join(' ');
 }
 
-/** Елемент і всі його предки видимі — не `hidden`, не `display:none`. */
+/** The element and all its ancestors are visible â€” not `hidden`, not `display:none`. */
 function isShown(el: HTMLElement): boolean {
   for (let node: HTMLElement | null = el; node !== null; node = node.parentElement) {
     if (node.hidden || getComputedStyle(node).display === 'none') return false;
@@ -121,9 +121,9 @@ function isShown(el: HTMLElement): boolean {
 }
 
 /**
- * ⚠ Вкладка користувачів монтує поруч лінивий `GroupAssignmentsPanel`; його
- * холодний `import()` (30–130 мс у спокої, 300–540 мс під навантаженням)
- * інакше йшов усередині таймауту тесту. Прогрівається модуль, не обхід.
+ * âš  The users tab mounts a lazy `GroupAssignmentsPanel` alongside; its
+ * cold `import()` (30â€“130 ms at rest, 300â€“540 ms under load)
+ * otherwise ran inside the test timeout. The module is warmed up; this is not a workaround.
  */
 beforeAll(async () => {
   await import('@/features/security/GroupAssignmentsPanel');
@@ -143,11 +143,11 @@ describe('SecurityPage: причина вимкненого перемикача
     const toggle = alertsSwitchOf('no.mail');
     expect(toggle.disabled).toBe(true);
 
-    // Читач: опис прив'язаний до самого перемикача (вимкнені елементи
-    // лишаються в дереві доступності й читаються навігацією читача).
+    // Screen reader: the description is bound to the toggle itself (disabled elements
+    // stay in the accessibility tree and are read by the reader's navigation).
     expect(description(toggle)).toMatch(/security\.alertsNeedEmail/);
 
-    // Зрячий користувач клавіатури: причину видно без наведення.
+    // Sighted keyboard user: the reason is visible without hovering.
     const reason = document.getElementById(toggle.getAttribute('aria-describedby') ?? '');
     expect(reason).not.toBeNull();
     expect(isShown(reason as HTMLElement)).toBe(true);
@@ -163,7 +163,7 @@ describe('SecurityPage: причина вимкненого перемикача
     expect(toggle.disabled).toBe(false);
     expect(toggle.hasAttribute('aria-describedby')).toBe(false);
 
-    // Рівно одна видима причина на сторінці — у рядку без пошти.
+    // Exactly one visible reason on the page â€” in the row without an email.
     expect(screen.getAllByText(/security\.alertsNeedEmail/)).toHaveLength(1);
   });
 });

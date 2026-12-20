@@ -7,13 +7,13 @@ import { Catalog, FullAccessPermissions, ScanShell, Themes, createScanClient, se
 import { ConsistencyIssuesPage } from '../ConsistencyIssuesPage';
 
 /**
- * Доступність журналу узгодженості ЗІ смугою й відкритою шторкою (UI-20) в
- * обох темах.
+ * Accessibility of the PI consistency log with the band and the open drawer (UI-20) in
+ * both themes.
  *
- * ⚠ Шторка — у порталі, поза `container`: сканується `document.body`.
+ * ⚠ The drawer is in a portal, outside `container`: `document.body` is scanned.
  *
- * ⚠ Мутаційний доказ (локально): кнопка знахідки без тексту
- * (`{issue.message}` → `''`) → `button-name` critical, обидві теми червоні.
+ * ⚠ Mutation proof (local): a finding button without text
+ * (`{issue.message}` → `''`) → `button-name` critical, both themes red.
  */
 const findings = [1, 2, 3].map((id) => ({
   id,

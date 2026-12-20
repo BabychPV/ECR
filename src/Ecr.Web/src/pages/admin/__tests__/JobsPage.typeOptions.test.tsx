@@ -7,8 +7,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { JobsPage } from '@/pages/admin/JobsPage';
 
 /**
- * RC19: фільтр «Types» у Jobs — читабельні назви, за абеткою, а не в порядку появи задач у журналі;
- * тип, якого немає в каталозі, — словами (`ISomeNewJob` → «Some new»), а не іменем класу.
+ * RC19: the «Types» filter in Jobs — readable names, alphabetical, not in the order jobs appear in the log;
+ * a type absent from the catalog — in words (`ISomeNewJob` → «Some new»), not by the class name.
  */
 const base = { percent: 0, startedAt: '2026-09-19T09:58:00Z', state: 'Queued', updatedAt: '2026-09-19T10:00:00Z' };
 const jobs = [

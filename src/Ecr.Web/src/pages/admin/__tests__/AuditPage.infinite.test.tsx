@@ -8,9 +8,9 @@ import { AuditPage } from '@/pages/admin/AuditPage';
 import { testTheme } from '@/test/render';
 
 /**
- * W-3b (рішення PO 11.11): «Load more» журналу змін комірок ДОПИСУЄ сторінку, а не замінює її; відмова другої
- * сторінки не ховає першу.
- * ⛔ Червоний без фіксу: після кліку в таблиці лишався лише рядок другої сторінки (курсор жив у ключі запиту).
+ * W-3b (PO decision 11.11): «Load more» of the cell change log APPENDS a page rather than replacing it; a failure of the second
+ * page does not hide the first.
+ * ⛔ Red without the fix: after the click only the second page's row stayed in the table (the cursor lived in the query key).
  */
 const SlowEnvTimeout = 400_000;
 const Base = 'from=2026-01-01&to=2026-01-31';

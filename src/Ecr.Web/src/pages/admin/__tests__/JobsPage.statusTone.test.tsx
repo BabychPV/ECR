@@ -7,18 +7,18 @@ import { JobsPage } from '@/pages/admin/JobsPage';
 import { statusTable } from '@/shared/ui/StatusBadge';
 
 /**
- * Стан задачі фарбує набір, а не сама сторінка.
+ * The job state is colored by the suite, not by the page itself.
  *
- * ⛔ Тут стояла власна `stateColor(state)`, і її `default: 'blue'` був не
- * «запасним кольором», а твердженням: `Unknown` і `Unavailable` — тобто
- * відмова планувальника ВІДПОВІСТИ про задачу (`QuartzJobScheduler.cs:365`,
- * `:369`: планувальник вимкнено або ідентифікатора вже немає) — малювалися
- * рівно тим самим синім, що й `Queued`. Оператор бачив «задача в черзі» там,
- * де про задачу не відомо нічого. `statusTable.job` розводить ці випадки:
- * `Queued` — нейтрально, `Unknown`/`Unavailable` — `warning`.
+ * ⛔ Here stood its own `stateColor(state)`, and its `default: 'blue'` was not
+ * a «fallback color» but an assertion: `Unknown` and `Unavailable` — i.e.
+ * the scheduler's failure to ANSWER about the job (`QuartzJobScheduler.cs:365`,
+ * `:369`: the scheduler is off or the id no longer exists) — were drawn
+ * in exactly the same blue as `Queued`. The operator saw «job queued» where
+ * nothing is known about the job. `statusTable.job` separates these cases:
+ * `Queued` — neutral, `Unknown`/`Unavailable` — `warning`.
  *
- * ⚠ Тон читається з розмітки (`data-status-tone`), а не з кольору CSS: колір —
- * наслідок тону через `toneFills`. Контраст самих тонів стереже
+ * ⚠ The tone is read from the markup (`data-status-tone`), not from the CSS color: the color is
+ * a consequence of the tone via `toneFills`. The contrast of the tones themselves is guarded by
  * `shared/ui/__tests__/statusBadgeContrast.test.ts`.
  */
 function jobWith(state: string, n: number) {
@@ -33,9 +33,9 @@ function jobWith(state: string, n: number) {
 }
 
 /*
- * ⚠ ВСІ сім станів переліку сервера одночасно, плюс восьмий — невідомий.
- * Тест на одному `Failed` лишався б зеленим і тоді, коли всі стани стали
- * червоними: доказ — саме розрізнення, а не присутність одного тону.
+ * ⚠ ALL seven states of the server list at once, plus an eighth — unknown.
+ * A test on a single `Failed` would stay green even when all states became
+ * red: the proof is the distinction, not the presence of one tone.
  */
 const states = [
   'Queued',
@@ -91,18 +91,18 @@ function toneOf(state: string): string | null {
 }
 
 /**
- * Чекає, доки перелік задач домалюється.
+ * Waits until the job list is rendered.
  *
- * ⚠ Ознака «домалювалося» — по одному моменту старту на рядок. Однина впала б
- * на «found multiple elements», тобто на власному локаторі, а не на предметі
- * тесту, тому рахуємо всі.
+ * ⚠ The «rendered» sign — one start moment per row. The singular would fail
+ * on «found multiple elements», i.e. on its own locator, not on the subject
+ * of the test, so we count all.
  *
- * ✎ 2026-09-19, ЗМІНА ПОВЕДІНКИ. Тут стояло
- * `findAllByText('2026-09-19T09:58:00Z')` — пошук СИРОГО рядка сервера як
- * видимого тексту. Відколи момент малює `Timestamp` (`UI-07`), на екрані
- * читабельна форма, а сирий рядок лишився в `dateTime`. Локатор переведено
- * на атрибут: він прив'язаний до значення точніше, ніж збіг тексту, і не
- * залежить від мови набору.
+ * ✎ 2026-09-19, A BEHAVIOUR CHANGE. Here stood
+ * `findAllByText('2026-09-19T09:58:00Z')` — a search for the server's RAW string as
+ * visible text. Since the moment is drawn by `Timestamp` (`UI-07`), the screen has a
+ * readable form, and the raw string remained in `dateTime`. The locator was moved
+ * to the attribute: it is bound to the value more precisely than a text match, and does not
+ * depend on the suite's language.
  */
 async function ready(): Promise<void> {
   await waitFor(() =>
@@ -122,9 +122,9 @@ describe('JobsPage: тон стану задачі приходить із на�
     show();
     await ready();
 
-    // ⛔ Мутаційний доказ (RED, якщо повернути `stateColor`): локальний помічник
-    // не лишає в розмітці ані `data-status-tone`, ані `data-status-state`, тож
-    // кожен рядок нижче стає `expected null to be …`.
+    // ⛔ Mutation proof (RED if `stateColor` is restored): the local helper
+    // leaves neither `data-status-tone` nor `data-status-state` in the markup, so
+    // every row below becomes `expected null to be …`.
     expect(toneOf('Failed')).toBe('danger');
     expect(toneOf('Running')).toBe('info');
     expect(toneOf('Cancelled')).toBe('muted');
@@ -138,11 +138,11 @@ describe('JobsPage: тон стану задачі приходить із на�
     await ready();
 
     /*
-     * ⛔ Головне твердження цього файлу і рівно та різниця, якої не було:
-     * `default: 'blue'` старого помічника накривав `Queued`, `Unknown` і
-     * `Unavailable` одним кольором. `Unknown`/`Unavailable` — НЕ помилка
-     * задачі (тоді був би `danger`, і оператор шукав би збій, якого не було),
-     * а відмова відповісти про неї.
+     * ⛔ The main assertion of this file and exactly the difference that did not exist:
+     * the old helper's `default: 'blue'` covered `Queued`, `Unknown` and
+     * `Unavailable` with one color. `Unknown`/`Unavailable` are NOT a job
+     * error (then it would be `danger`, and the operator would hunt for a failure that did not happen),
+     * but a failure to answer about it.
      */
     expect(toneOf('Unknown')).toBe('warning');
     expect(toneOf('Unavailable')).toBe('warning');
@@ -154,9 +154,9 @@ describe('JobsPage: тон стану задачі приходить із на�
 
   it('стан, якого набір не знає, позначений невідомим, а не мовчки перефарбований', async () => {
     /*
-     * ⛔ Не гіпотеза: `JobSummary.state` і `JobStatus.state` доходять до
-     * клієнта простим `string` (`schema.d.ts:9452`, `:9476`), тож новий стан
-     * сервера приїде без жодної скарги компілятора.
+     * ⛔ Not a hypothesis: `JobSummary.state` and `JobStatus.state` reach
+     * the client as a plain `string` (`schema.d.ts:9452`, `:9476`), so a new server
+     * state will arrive without a single compiler complaint.
      */
     expect(statusTable.job['Superseded'], 'фікстура має бути СПРАВДІ невідомим станом').toBeUndefined();
 
@@ -167,7 +167,7 @@ describe('JobsPage: тон стану задачі приходить із на�
     expect(badgeOf('Superseded')?.getAttribute('data-status-known')).toBe('false');
     expect(toneOf('Superseded')).toBe('warning');
 
-    // Відомий стан позначений відомим — атрибут не константа.
+    // A known state is marked as known — the attribute is not a constant.
     expect(badgeOf('Failed')?.getAttribute('data-status-known')).toBe('true');
   });
 
@@ -177,10 +177,10 @@ describe('JobsPage: тон стану задачі приходить із на�
     await ready();
 
     /*
-     * ⚠ Цей файл каталогу не завантажує, тож `t()` віддає позначений ключ
-     * (`D-138`) — і саме ключ є доказом, що підпис пройшов через `t()`, а не
-     * через `{job.state}`. Рядки `status.job.*` уже лежать у `09-seed.sql`; що
-     * вони там є і не порожні, доводить `shared/ui/__tests__/StatusBadge.test.tsx`.
+     * ⚠ This file does not load the catalog, so `t()` returns the marked key
+     * (`D-138`) — and the key itself is the proof that the label went through `t()`, not
+     * through `{job.state}`. The `status.job.*` strings already live in `09-seed.sql`; that
+     * they are there and non-empty is proven by `shared/ui/__tests__/StatusBadge.test.tsx`.
      */
     expect(badgeOf('Failed')?.textContent).toBe('⟦status.job.Failed⟧');
     expect(badgeOf('Failed')?.textContent).not.toBe('Failed');

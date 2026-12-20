@@ -9,17 +9,17 @@ import type { ResourceGrantDto, RoleView } from '@/api/types';
 import { withTestDefaults } from '@/test/render';
 
 /**
- * Гранти ролі: версія набору — `ETag` на `GET`, `If-Match` на `PUT`.
+ * Role grants: the set version — `ETag` on `GET`, `If-Match` on `PUT`.
  *
- * ⛔ Доти два адміністратори однієї ролі затирали набори один одного мовчки:
- * `PUT` замінює набір ЦІЛКОМ, і від чужої правки не лишалося нічого. Сервер
- * уміє звіряти версію (`409 ECR-SEC-0409`), але екран її не слав.
+ * ⛔ Until then two administrators of the same role silently overwrote each other's sets:
+ * `PUT` replaces the set WHOLE, and nothing of the other's edit remained. The server
+ * can check the version (`409 ECR-SEC-0409`), but the screen did not send it.
  *
- * ⚠ Сервер тут — справжня модель звірки (версія лічильником), а не підставна
- * відмова: `409` виникає лише тоді, коли `If-Match` справді застарів, тож
- * тест не може позеленіти від екрана, який заголовка не шле.
+ * ⚠ The server here is a real check model (version as a counter), not a fake
+ * refusal: `409` arises only when `If-Match` has really gone stale, so
+ * the test cannot turn green from a screen that does not send the header.
  *
- * ⚠ `fireEvent`, не `userEvent` (лінива панель, див. `GrantsPanel.picker`).
+ * ⚠ `fireEvent`, not `userEvent` (lazy panel, see `GrantsPanel.picker`).
  */
 
 const Strings: Record<string, string> = {
@@ -84,7 +84,7 @@ function json(data: unknown, init: ResponseInit = {}): Response {
   });
 }
 
-/** Модель звірки сервера: `If-Match` мусить дорівнювати поточній версії. */
+/** Server check model: `If-Match` must equal the current version. */
 function put(init: RequestInit): Response {
   const ifMatch = new Headers(init.headers).get('If-Match');
   const body = JSON.parse(String(init.body)) as { grants: ResourceGrantDto[] };
@@ -164,7 +164,7 @@ function save(): void {
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 }
 
-/** Інший адміністратор зберіг свій набір тієї самої ролі. */
+/** Another administrator saved their set of the same role. */
 function someoneElseSaves(grants: ResourceGrantDto[]): void {
   server = { grants, version: server.version + 1 };
 }
@@ -202,12 +202,12 @@ describe('GrantsPanel: If-Match на заміні грантів ролі', () =
     expect(puts).toEqual([expect.objectContaining({ ifMatch: '"v1"', status: 409 })]);
     expect(grantGets).toBeGreaterThan(before);
 
-    // Чернетка — робота людини: її не замінено набором іншого адміністратора.
+    // The draft is the person's work: it was not replaced by the other administrator's set.
     expect(screen.getByText('PRJ-B')).not.toBeNull();
     expect(screen.queryByText('PRJ-A')).toBeNull();
     expect(screen.getByTestId('grants-unsaved')).not.toBeNull();
 
-    // Усвідомлене повторне збереження — вже від версії, яку перечитали.
+    // A conscious repeated save — already from the version that was re-read.
     save();
     await waitFor(() => expect(puts).toHaveLength(2));
     expect(puts[1]).toMatchObject({ ifMatch: '"v2"', status: 204 });
@@ -215,8 +215,8 @@ describe('GrantsPanel: If-Match на заміні грантів ролі', () =
   });
 
   it('фоновий перезапит не підміняє версію під зміненою чернеткою — збереження дає 409, а не мовчазне затирання', async () => {
-    // ⛔ Мутаційний доказ: брати `If-Match` з останньої відповіді `GET`
-    // (`grants.data.etag`), а не з точки відліку чернетки, — тут `204`.
+    // ⛔ Mutation proof: take `If-Match` from the latest `GET` response
+    // (`grants.data.etag`), not from the draft's baseline — here `204`.
     const client = await renderPanel();
     await choose('Role', 'Auditor');
     await screen.findByText('Empty');

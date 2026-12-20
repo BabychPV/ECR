@@ -9,9 +9,9 @@ import { createQueryClient } from '@/app/queryClient';
 import { testTheme } from '@/test/render';
 
 /**
- * audit-filters-live AC-6: журнал змін комірок, що впав тайм-аутом (`503 ECR-SYS-0503`), не перезапитується сам.
- * ⛔ Клієнт застосунку (`createQueryClient`, а не тестовий з `retry: false`): на базі 7afb19c97 запит повторювався
- * ще двічі (2 с, 4 с) — на live це ~100 с скелета і три сесії SQL по ~30 с. Тепер — одна відмова й «Retry».
+ * audit-filters-live AC-6: the cell change log that failed by timeout (`503 ECR-SYS-0503`) does not re-request itself.
+ * ⛔ The app client (`createQueryClient`, not the test one with `retry: false`): on base 7afb19c97 the request was repeated
+ * twice more (2 s, 4 s) - on live that is ~100 s of skeleton and three SQL sessions of ~30 s each. Now - one failure and «Retry».
  */
 const SlowEnvTimeout = 60_000;
 const json = (body: unknown, status = 200): Response =>
@@ -55,7 +55,7 @@ describe('AuditPage: відмова журналу без самоповтору
       const retry = await screen.findByRole('button', { name: /retry|повторити/i }, { timeout: 3_000 });
       expect(cells).toBe(1);
 
-      // Повтор бібліотеки на базі приходив через 2 с ±20 %; чекаємо довше — запит лишається один.
+      // The library retry on the base came after 2 s ±20 %; we wait longer - the request stays single.
       await new Promise((resolve) => setTimeout(resolve, 3_000));
       expect(cells).toBe(1);
 

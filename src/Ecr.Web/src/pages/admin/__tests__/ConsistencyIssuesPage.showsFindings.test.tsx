@@ -6,19 +6,19 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ConsistencyIssuesPage } from '@/pages/admin/ConsistencyIssuesPage';
 
 /**
- * Екран показує САМІ ЗНАХІДКИ, а не їх кількість.
+ * The screen shows the FINDINGS THEMSELVES, not their count.
  *
- * ⛔ Саме цієї відповіді й бракувало: `aud.ConsistencyIssue` писалася з
- * першого дня `ConsistencyCheckJob`, а з продукту було видно лише лічильник
- * `ecr.consistency.issues` із міткою `kind` — «є 12 знахідок `BROKEN_FK`» без
- * жодного способу дізнатися, де саме. Тому тест перевіряє не «сторінка
- * зарендерилась», а що на екрані є ТЕКСТ знахідки, її код правила і
- * ідентифікатор зачепленої сутності.
+ * ⛔ This response was exactly what was missing: `aud.ConsistencyIssue` had been written since
+ * the first day of `ConsistencyCheckJob`, but the product showed only the counter
+ * `ecr.consistency.issues` with a `kind` label — "there are 12 `BROKEN_FK` findings" without
+ * any way to learn where exactly. So the test checks not "the page
+ * rendered", but that the screen has the finding TEXT, its rule code and
+ * the identifier of the affected entity.
  *
- * ⛔ Мутаційна проба (RED → GREEN, вручну): якщо прибрати комірку з
- * `issue.message` (`<Table.Td>{issue.message}</Table.Td>`) — тобто лишити
- * таблицю, підписи, бейджі й пагінацію на місці, — тест падає на першому ж
- * очікуванні. Дослівний текст падіння наведено в описі PR.
+ * ⛔ Mutation probe (RED → GREEN, by hand): if you remove the cell with
+ * `issue.message` (`<Table.Td>{issue.message}</Table.Td>`) — i.e. leave
+ * the table, labels, badges and pagination in place — the test fails at the very first
+ * expectation. The verbatim failure text is given in the PR description.
  */
 const Finding = {
   id: 7,
@@ -33,8 +33,8 @@ const Finding = {
 };
 
 /**
- * ⚠ Профіль (`/api/v1/me`) — окрема відповідь: екран питає права для дії
- * «перевірити зараз», і сторінка знахідок на місці профілю — не профіль.
+ * ⚠ The profile (`/api/v1/me`) is a separate response: the screen asks for the permission for the
+ * "check now" action, and the findings page in place of the profile is not a profile.
  */
 function respondWith(body: unknown): void {
   vi.stubGlobal(
@@ -75,20 +75,20 @@ describe('ConsistencyIssuesPage: знахідки видно поіменно, �
     respondWith({ items: [Finding], nextCursor: null, totalCount: null });
     show();
 
-    // ⛔ Головне твердження: на екрані сам ТЕКСТ знахідки — те єдине, що
-    // відповідає на «де саме», якого лічильник не давав.
+    // ⛔ Main assertion: the screen shows the finding TEXT itself — the one thing
+    // that answers "where exactly", which the counter did not give.
     expect(await screen.findByText(Finding.message)).toBeTruthy();
 
-    // Код правила і сутність — без них рядок не з'єднати з базою руками.
+    // Rule code and entity — without them the row cannot be tied to the database by hand.
     expect(screen.getByText(Finding.ruleCode)).toBeTruthy();
     expect(screen.getByText(`${Finding.entityType} · ${String(Finding.entityId)}`)).toBeTruthy();
   });
 
   it('конверт каталогу показується мовою інтерфейсу, без сирого JSON і без підпису «не перекладається»', async () => {
-    // ⛔ Аудит live 12.11: англійський інтерфейс показував українські службові речення задачі. Тепер
-    // `ConsistencyCheckJob` пише конверт `{"k":"consistency.finding.<RULE>","p":{…}}`. Каталог у тесті порожній,
-    // тож `t()` повертає позначку `⟦ключ (параметри)⟧` — по ній і видно, що конверт перекладено, а не показано сирим.
-    // RED до фіксу: екран показував `issue.message` як є — сирий JSON — і підпис мови під таблицею.
+    // ⛔ Live audit 12.11: the English interface showed Ukrainian service sentences of the job. Now
+    // `ConsistencyCheckJob` writes an envelope `{"k":"consistency.finding.<RULE>","p":{…}}`. The catalog in the test is empty,
+    // so `t()` returns the marker `⟦key (parameters)⟧` — by which one sees the envelope was translated, not shown raw.
+    // RED before the fix: the screen showed `issue.message` as is — raw JSON — and a language label under the table.
     const message = JSON.stringify({
       k: 'consistency.finding.BROKEN_FK',
       p: { rowId: '4021', instanceId: '77', period: '202601' },
@@ -112,9 +112,9 @@ describe('ConsistencyIssuesPage: знахідки видно поіменно, �
   });
 
   it('порожній журнал показує пояснення, а не порожню таблицю', async () => {
-    // ⚠ Зворотний бік: «знахідок немає» мусить читатися як стан системи, а не
-    // як зламаний екран (`ФВ-14.23`). Без цього порожня таблиця без жодного
-    // напису виглядає однаково з відмовою запиту.
+    // ⚠ The flip side: "no findings" must read as a system state, not
+    // as a broken screen (`FV-14.23`). Without it an empty table without any
+    // caption looks the same as a failed request.
     respondWith({ items: [], nextCursor: null, totalCount: null });
     show();
 
@@ -123,9 +123,9 @@ describe('ConsistencyIssuesPage: знахідки видно поіменно, �
   });
 
   it('фільтр «лише нерозв’язані» увімкнений за замовчуванням і йде в запит', async () => {
-    // ⚠ Журнал накопичує знахідки від кожного нічного прогону. Якби типовим
-    // був повний перелік, перше, що бачив би адміністратор, — купа вже
-    // закритих рядків, серед яких свіжа знахідка непомітна.
+    // ⚠ The log accumulates findings from every nightly run. If the default
+    // were the full list, the first thing the administrator saw would be a pile of already
+    // closed rows, among which a fresh finding is unnoticeable.
     respondWith({ items: [], nextCursor: null, totalCount: null });
     show();
 

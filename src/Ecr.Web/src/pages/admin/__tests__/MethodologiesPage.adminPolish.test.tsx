@@ -7,11 +7,11 @@ import { MethodologiesPage } from '@/pages/admin/MethodologiesPage';
 import { testTheme } from '@/test/render';
 
 /**
- * fx-admin-polish AC-2 (B-16): перелік методологій — основна дія рядка + «More» (було: редактор, версії, бейдж режиму,
- * «Simulate», «N earlier versions» — п'ять-шість елементів поруч); бейдж режиму — коротким словом з підказкою; у «New
- * methodology» є «Cancel», а «Kind» — людськими назвами, не сирим `DataDriven`.
+ * fx-admin-polish AC-2 (B-16): methodology list — the row's primary action + «More» (was: editor, versions, mode badge,
+ * «Simulate», «N earlier versions» — five or six elements side by side); the mode badge — a short word with a hint; «New
+ * methodology» has «Cancel», and «Kind» uses human names, not the raw `DataDriven`.
  *
- * ⛔ Мутації: повернути посилання «Versions» у рядок — перший тест червоний; прибрати «Cancel» — другий; `label: 'DataDriven'` — третій.
+ * ⛔ Mutations: return the «Versions» link into the row — the first test is red; remove «Cancel» — the second; `label: 'DataDriven'` — the third.
  */
 const methodologies = [
   {
@@ -81,7 +81,7 @@ describe('MethodologiesPage: fx-admin-polish', () => {
     expect(within(row).getByRole('link', { name: '⟦methodologyScript.versions.openEditor⟧' })).toBeTruthy();
     expect(within(row).queryByRole('link', { name: '⟦methodologies.versionsTitle⟧' })).toBeNull();
     expect(within(row).queryByRole('button', { name: '⟦methodologies.simulate⟧' })).toBeNull();
-    // Рядок: «редактор» + «More» — і все (одна версія, «earlier» немає).
+    // Row: «editor» + «More» — and that is all (one version, no «earlier»).
     expect(row.querySelectorAll('a, button')).toHaveLength(2);
 
     expect(row.querySelector('[data-version-modes]')?.textContent).toBe('⟦methodologies.mode.badge.Legacy⟧');

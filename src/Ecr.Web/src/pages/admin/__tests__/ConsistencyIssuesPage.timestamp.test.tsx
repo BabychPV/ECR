@@ -7,14 +7,14 @@ import { ConsistencyIssuesPage } from '@/pages/admin/ConsistencyIssuesPage';
 import { formatDateTime } from '@/shared/format';
 
 /**
- * `UI-07`: момент знахідки читабельний на екрані й ТОЧНИЙ у розмітці.
+ * `UI-07`: the finding moment is readable on screen and EXACT in the markup.
  *
- * ⛔ Обидві половини обов'язкові — див. `JobsPage.timestamp.test.tsx`. Тут
- * друга половина — робочий інструмент: саме за моментом знахідку знаходять у
- * `aud.ConsistencyIssue` запитом до бази, коли треба подивитися ширше, ніж
- * показує екран.
+ * ⛔ Both halves are mandatory — see `JobsPage.timestamp.test.tsx`. Here
+ * the second half is a working tool: it is by the moment that a finding is found in
+ * `aud.ConsistencyIssue` with a database query, when one needs to look wider than
+ * the screen shows.
  *
- * ⚠ Очікуваний текст — з `formatDateTime(...)`, а не дослівний рядок.
+ * ⚠ The expected text comes from `formatDateTime(...)`, not a verbatim string.
  */
 const Detected = '2026-09-18T03:00:00Z';
 
@@ -33,8 +33,8 @@ const Finding = {
 function mockFetch(): void {
   vi.stubGlobal(
     'fetch',
-    // ⚠ Профіль (`/api/v1/me`) — окрема відповідь: екран питає права для дії
-    // «перевірити зараз», і сторінка знахідок на місці профілю — не профіль.
+    // ⚠ The profile (`/api/v1/me`) is a separate response: the screen asks for the permission for the
+    // "check now" action, and the findings page in place of the profile is not a profile.
     vi.fn(
       async (input: RequestInfo | URL) =>
         new Response(
@@ -66,7 +66,7 @@ function show(): void {
   );
 }
 
-/** Чекає момент знахідки в розмітці й віддає сам елемент. */
+/** Waits for the finding moment in the markup and returns the element itself. */
 async function moment(): Promise<HTMLTimeElement> {
   return await waitFor(() => {
     const node = document.querySelector('time');
