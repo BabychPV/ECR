@@ -66,7 +66,7 @@ namespace Ecr.Application.Ports;
 /// ✎ DOCUX (UI review 27.11): lookup column — the name of the old value's record (as in the cell); <c>null</c> = not a
 /// lookup, empty or the record no longer exists. The raw id is in the value (CSV export — only it).
 /// </param>
-/// <param name="NewValueLabelL10n">The same for the new value.</param>
+/// <param name="NewValueLabelL10n">Те саме для нового значення.</param>
 /// <param name="TableInstanceId">
 /// ✎ DOCUX (b19): table instance of the row (<c>doc.TableRow.TableInstanceId</c>) — only to compute the on-screen row number
 /// (<c>CellChangeRowPositions</c>); not sent in the response. <c>null</c> = the row no longer exists (archive, deleted).
@@ -112,8 +112,8 @@ public sealed record CellChangeView(
     bool RowAddedByUser = false);
 
 /// <summary>
-/// ✎ AC-8: a column that was changed in the document within the window — a "Column" filter option (independent of the loaded pages
-/// of the journal). Structure only: no values here.
+/// ✎ AC-8: колонка, яку змінювали в документі у вікні, — варіант фільтра «Column» (незалежно від завантажених сторінок
+/// журналу). Лише структура: значень тут немає.
 /// </summary>
 /// <param name="ColumnDefId">Column — the filter value.</param>
 /// <param name="ColumnCode">Column code; <c>null</c> = the column no longer exists.</param>
@@ -482,7 +482,7 @@ public interface IAuditReader
     /// ✎ P-1124-4: all users (Id + name; login only when the name matches, AC-7; SID never) — for the "By user" filter of the audit journals with the right
     /// <c>Security.ViewAudit</c>, without <c>Security.ManageUsers</c>.
     /// </summary>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="ct">Токен скасування.</param>
     public Task<IReadOnlyList<AuditAuthorView>> ReadAuditAuthorsAsync(CancellationToken ct);
 
     /// <summary>

@@ -15,7 +15,7 @@ public interface IApprovalQueueStore
     /// Projects where approval is possible at all (not archived and not being archived), with the template code.
     /// The table is small: one query, no per-project calls.
     /// </summary>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="ct">Токен скасування.</param>
     public Task<IReadOnlyList<ApprovalQueueProject>> ListProjectsAsync(CancellationToken ct);
 
     /// <summary>All current approval routes with steps and step role codes — in one call.</summary>
@@ -37,7 +37,7 @@ public interface IApprovalQueueStore
     /// D-444 (AN-131): documents opened to the caller by a participant grant are candidates IN ADDITION to projects
     /// <paramref name="projectIds"/>; empty = projects only (the previous predicate).
     /// </param>
-    /// <param name="ct">Cancellation token.</param>
+    /// <param name="ct">Токен скасування.</param>
     public Task<IReadOnlyList<ApprovalQueueCandidate>> ListSubmittedAsync(
         IReadOnlyCollection<int> projectIds, bool requireIncludedSheet, ApprovalQueueCursor? after, int take,
         IReadOnlyCollection<long> participatedDocumentIds, CancellationToken ct);

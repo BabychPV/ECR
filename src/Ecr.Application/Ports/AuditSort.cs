@@ -1,7 +1,7 @@
 namespace Ecr.Application.Ports;
 
 /// <summary>
-/// Page order of the audit logs (tabs Cell changes / Structure changes / Security events / Workflow events).
+/// Порядок сторінок журналів аудиту (вкладки Cell changes / Structure changes / Security events / Workflow events).
 /// </summary>
 /// <remarks>
 /// ⛔ Sorting is ON THE SERVER: sorting one page on the client would be a lie across pages. Every order
