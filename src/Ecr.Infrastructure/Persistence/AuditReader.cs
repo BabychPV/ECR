@@ -9,25 +9,25 @@ using Microsoft.Extensions.Logging;
 
 namespace Ecr.Infrastructure.Persistence;
 
-/// <summary>Читання <c>aud.CellChange</c> (і архіву <c>arc.AuditCellChange</c>, НФ-8.9.6) прямим ADO.</summary>
+/// <summary>Reading <c>aud.CellChange</c> (and the archive <c>arc.AuditCellChange</c>, NF-8.9.6) with direct ADO.</summary>
 /// <remarks>
-/// ⚠ Таблиці <c>aud.*</c> живуть поза моделлю EF: журнал append-only, і
-/// обліковий запис застосунку має на ньому лише <c>INSERT</c> і <c>SELECT</c>.
-/// Тримати їх у <c>DbSet</c> означало б дати трекеру змін можливість, якої в
-/// нього немає в базі, — і виявилося б це на першому <c>SaveChanges</c>.
+/// ⚠ The <c>aud.*</c> tables live outside the EF model: the log is append-only, and
+/// the application account has only <c>INSERT</c> and <c>SELECT</c> on it.
+/// Keeping them in a <c>DbSet</c> would give the change tracker a capability it
+/// does not have in the database — and it would show up on the first <c>SaveChanges</c>.
 /// </remarks>
 public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? log = null) : IAuditReader
 {
-    /// <summary>Довжина <c>aud.CellChange.RowKey</c> зі схеми (<c>11-audit-tables.sql</c>).</summary>
+    /// <summary>The length of <c>aud.CellChange.RowKey</c> from the schema (<c>11-audit-tables.sql</c>).</summary>
     private const int RowKeySize = 100;
 
-    /// <summary>Межа довжини пошукового рядка; обробник обрізає до неї, а розмір параметра рахується від неї.</summary>
+    /// <summary>The search string length bound; the handler truncates to it, and the parameter size is computed from it.</summary>
     private const int QueryMaxLength = 100;
 
-    /// <summary>Довжина <c>aud.CellChange.Origin</c> зі схеми (<c>11-audit-tables.sql</c>).</summary>
+    /// <summary>The length of <c>aud.CellChange.Origin</c> from the schema (<c>11-audit-tables.sql</c>).</summary>
     private const int OriginSize = 32;
 
-    /// <summary>Довжина <c>aud.StructureChange.EntityType</c> зі схеми (<c>11-audit-tables.sql</c>).</summary>
+    /// <summary>The length of <c>aud.StructureChange.EntityType</c> from the schema (<c>11-audit-tables.sql</c>).</summary>
     private const int EntityTypeSize = 64;
 
     /// <inheritdoc />
@@ -46,12 +46,12 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
 
         var where = BuildCellChangeWhere(filter, command, AuditCursor.Decode(page.Cursor, filter.Sort));
 
-        // ⛔ P1-07: порядок — ЗА КЛАСТЕРНИМ КЛЮЧЕМ таблиці `(ChangedAt, Id)`, а не за `Id`. Партиції йдуть за
-        // `ChangedAt`, тож `ORDER BY Id` змушував рушій прочитати ВЕСЬ відсічений вікном (до 92 діб) обсяг і
-        // сортувати його на кожну сторінку; прямий (чи зворотний, для історії комірки — AN-98) обхід індексу
-        // зупиняється після `@take` рядків. `Id` — другий складник: пакет пишеться одним `ChangedAt`.
-        // ⚠ Порядок — з `filter.Sort` (типово найновіші першими; раніше загальний журнал ішов від найстаріших, а
-        // найсвіжіше лежало на останній сторінці). «За користувачем» сортує вікно — див. `AuditPaging`.
+        // ⛔ P1-07: the order is BY THE TABLE'S CLUSTERED KEY `(ChangedAt, Id)`, not by `Id`. Partitions go by
+        // `ChangedAt`, so `ORDER BY Id` forced the engine to read the WHOLE volume cut off by the window (up to 92 days) and
+        // sort it for every page; a forward (or backward, for cell history — AN-98) index walk
+        // stops after `@take` rows. `Id` is the second component: a batch is written with one `ChangedAt`.
+        // ⚠ The order comes from `filter.Sort` (by default newest first; previously the general log went from the oldest, and
+        // the freshest lay on the last page). "By user" sorts the window — see `AuditPaging`.
         var order = AuditPaging.Order(filter.Sort, "ChangedAt", "Id", "ChangedByUserId", "ChangedByUserId");
         var outerOrder = AuditPaging.OuterOrder(filter.Sort, "a", "ChangedAt", "Id", "ChangedByUserId", "ChangedByUserId");
 
@@ -72,8 +72,8 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
         var hasMore = rows.Count > page.Limit;
         var items = rows.Take(page.Limit).Select(r => r.View).ToList();
 
-        // ⚠ TotalCount тут null: підрахунок видимого читачу робить ОБРОБНИК
-        // (`CountCellChangesByColumnAsync` + межі читання S6) — читач порту не знає, що саме читач бачить.
+        // ⚠ TotalCount is null here: counting what is visible to the reader is done by the HANDLER
+        // (`CountCellChangesByColumnAsync` + the S6 read bounds) — the port does not know what exactly the reader sees.
         return new PagedResult<CellChangeView>(
             items,
             hasMore ? EncodeCellCursor(filter.Sort, rows[page.Limit - 1]) : null,
@@ -96,12 +96,12 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
 
         await using var command = connection.CreateCommand();
 
-        // ⚠ Той самий WHERE, що й у читанні сторінки (одне джерело — BuildCellChangeWhere): вікно за
-        // ChangedAt відсікає партиції, і підрахунок читає лише їх. Без курсору.
+        // ⚠ The same WHERE as in the page read (one source — BuildCellChangeWhere): the window by
+        // ChangedAt cuts off partitions, and the count reads only them. Without a cursor.
         var where = BuildCellChangeWhere(filter, command, after: null);
 
-        // ⚠ Розріз за колонкою, а не одне число: відсів за межами читання (S6) — прерогатива виклику,
-        // і сума з прихованих колонок не повинна навіть існувати поруч із відповіддю. Один прохід, без join.
+        // ⚠ A breakdown by column, not a single number: filtering by the read bounds (S6) is the caller's prerogative,
+        // and a sum from hidden columns must not even exist next to the response. One pass, no join.
         var whereText = where.ToString();
         command.Parameters.Add("@today", SqlDbType.DateTime2).Value = todayStartUtc;
 
@@ -131,8 +131,8 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
         await using var connection = new SqlConnection(db.Database.GetConnectionString());
         await connection.OpenAsync(ct).ConfigureAwait(false);
 
-        // ✎ AC-8: той самий шлях, що й сторінка: десятки тисяч видимих Id документа Land спершу звужуються до колонок
-        // журналу вікна, далі — табличною змінною `@visibleSet` (audit-filters-live D1).
+        // ✎ AC-8: the same path as the page: tens of thousands of visible Land document Ids are first narrowed to the log columns
+        // of the window, then — by the table variable `@visibleSet` (audit-filters-live D1).
         filter = await NarrowVisibleToWindowAsync(connection, filter, ct).ConfigureAwait(false);
 
         await using var command = connection.CreateCommand();
@@ -163,10 +163,10 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
     }
 
     /// <summary>
-    /// ✎ AC-8: різні колонки журналу за умовою <see cref="BuildCellChangeWhere"/> (гаряче + архів) з підписами структури.
+    /// ✎ AC-8: distinct log columns by the <see cref="BuildCellChangeWhere"/> condition (hot + archive) with structure captions.
     /// </summary>
-    /// <param name="where">Умова — ОДНА для обох таблиць, разом із межами читання <c>@visibleSet</c>.</param>
-    /// <param name="withArchive"><c>false</c> — лише гарячий журнал.</param>
+    /// <param name="where">The condition — ONE for both tables, together with the <c>@visibleSet</c> read bounds.</param>
+    /// <param name="withArchive"><c>false</c> — only the hot log.</param>
     internal static string ChangedColumnsSql(string where, bool withArchive = true)
     {
         static string Named(string source)
@@ -195,19 +195,19 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
         return WithVisiblePrelude(where, WithArchiveProbe(hot, archive));
     }
 
-    /// <summary>Від скількох видимих колонок перелік спершу звужується до колонок, що змінювались у вікні документа.</summary>
+    /// <summary>From how many visible columns the list is first narrowed to columns that changed in the document window.</summary>
     internal const int NarrowVisibleThreshold = 500;
 
     /// <summary>
-    /// ✎ audit-filters-live D1: межі читання документа Land — десятки тисяч Id (видимі колонки × версії шаблону; копія
-    /// live, документ 96: 125 263), а у вікні змінювались лічені сотні колонок (114). Перелік звужується до тих, що є в
-    /// журналі документа за ВСЕ вікно (гаряче + архів), — результат той самий (рядки поза цими колонками у вікні не
-    /// існують), а в запит сторінки й підрахунку їде кілька сотень Id замість 766 КБ JSON.
+    /// ✎ audit-filters-live D1: the read bounds of a Land document are tens of thousands of Ids (visible columns × template versions; the live
+    /// copy, document 96: 125,263), while only a few hundred columns changed in the window (114). The list is narrowed to those present in the
+    /// document log over the WHOLE window (hot + archive) — the result is the same (rows outside these columns in the window do not
+    /// exist), and the page and count query receive a few hundred Ids instead of 766 KB of JSON.
     /// </summary>
     /// <remarks>
-    /// ⛔ Лише ЗВУЖУЄ <see cref="CellChangeFilter.VisibleColumnIds"/> (перетин), ніколи не розширює: колонка поза
-    /// межами читання не з'явиться, порожній перетин дає <c>1 = 0</c>. Вікно — повне <c>From/To</c> фільтра без
-    /// курсора, тож набір — надмножина колонок будь-якої сторінки.
+    /// ⛔ It only NARROWS <see cref="CellChangeFilter.VisibleColumnIds"/> (an intersection), never widens it: a column outside
+    /// the read bounds will not appear, an empty intersection gives <c>1 = 0</c>. The window is the filter's full <c>From/To</c> without
+    /// the cursor, so the set is a superset of the columns of any page.
     /// </remarks>
     private async Task<CellChangeFilter> NarrowVisibleToWindowAsync(
         SqlConnection connection, CellChangeFilter filter, CancellationToken ct)
@@ -252,7 +252,7 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
         return filter with { VisibleColumnIds = [.. visible.Where(present.Contains)] };
     }
 
-    /// <summary>Читає сторінку журналу з вже підготовленої команди.</summary>
+    /// <summary>Reads a log page from an already prepared command.</summary>
     private static async Task<List<(long Id, CellChangeView View)>> ReadCellRowsAsync(SqlCommand command, CancellationToken ct)
     {
         var rows = new List<(long Id, CellChangeView View)>();
@@ -270,8 +270,8 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
                     reader.IsDBNull(6) ? null : reader.GetString(6),
                     reader.IsDBNull(7) ? null : reader.GetString(7),
 
-                    // Автор — UserId, не SID: у локального користувача SID
-                    // не існує взагалі (R-A2, D-86).
+                    // The author is the UserId, not the SID: a local user has no SID
+                    // at all (R-A2, D-86).
                     reader.GetInt32(8),
                     reader.GetString(9),
                     reader.GetBoolean(10),
@@ -294,11 +294,11 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
                     reader.GetInt64(0),
                     StringOrNull(reader, 25),
 
-                    // Масштаб колонки — щоб клієнт показав значення за правилом сітки (не менше Scale знаків, U-05).
+                    // The column scale — so that the client shows the value by the grid rule (at least Scale digits, U-05).
                     reader.IsDBNull(26) ? null : Convert.ToInt32(reader.GetValue(26), CultureInfo.InvariantCulture),
 
-                    // ⛔ DOCUX (b19, живий прохід): НЕ `doc.TableRow.Ordinal` — у рядка, доданого людиною, він 0, і журнал казав
-                    // «Row 0». Номер на екрані рахує Application (`CellChangeRowPositions`, порядок зрізу); тут — екземпляр.
+                    // ⛔ DOCUX (b19, live walkthrough): NOT `doc.TableRow.Ordinal` — for a row added by a human it is 0, and the log said
+                    // "Row 0". The number on screen is computed by Application (`CellChangeRowPositions`, slice order); here — the instance.
                     RowOrdinal: null,
                     TableInstanceId: reader.IsDBNull(27) ? null : reader.GetInt64(27),
                     RowAddedByUser: reader.GetBoolean(28))));
@@ -308,19 +308,19 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
     }
 
     /// <summary>
-    /// Виконує читання з архівом; відмова в праві <c>SELECT</c> на архівну таблицю знімає архів, а не журнал.
+    /// Performs the read with the archive; a denial of the <c>SELECT</c> permission on the archive table drops the archive, not the log.
     /// </summary>
-    /// <param name="run">Читання: <c>true</c> — пакет з архівом, <c>false</c> — лише гаряче.</param>
-    /// <param name="log">Журнал; <c>null</c> — без запису.</param>
+    /// <param name="run">The read: <c>true</c> — a batch with the archive, <c>false</c> — hot only.</param>
+    /// <param name="log">The log; <c>null</c> — no recording.</param>
     /// <remarks>
-    /// ⛔ Пробник архіву читає <c>arc.AuditCellChange</c> на КОЖНОМУ зверненні до журналу. Обліковий запис
-    /// служби з вузьким переліком прав (<c>D-264</c>: DBA замовника дає лише <c>EXECUTE</c> на <c>arc.usp_*</c>)
-    /// без <c>SELECT</c> на архів дав би відмову 229 на КОЖНЕ читання журналу, зокрема гарячого, — регресія
-    /// відносно стану до НФ-8.9.6. Тому відмова в праві (229/230) повторює читання лише по гарячій таблиці, а
-    /// відсутність архіву видно в журналі служби.
+    /// ⛔ The archive probe reads <c>arc.AuditCellChange</c> on EVERY access to the log. A service account
+    /// with a narrow permission list (<c>D-264</c>: the customer's DBA gives only <c>EXECUTE</c> on <c>arc.usp_*</c>)
+    /// without <c>SELECT</c> on the archive would give a 229 denial on EVERY log read, including the hot one — a regression
+    /// relative to the state before NF-8.9.6. So a permission denial (229/230) repeats the read on the hot table only, and
+    /// the absence of the archive is visible in the service log.
     ///
-    /// ⚠ Безпечний бік: падіння назад на гаряче нічого не відкриває зайвого; повторна відмова вже на гарячій
-    /// таблиці (чужа проблема з правами) пробивається нагору без змін.
+    /// ⚠ The safe side: falling back to hot reveals nothing extra; a repeated denial already on the hot
+    /// table (someone else's permission problem) is propagated upward unchanged.
     /// </remarks>
     internal static async Task<T> WithArchiveFallbackAsync<T>(Func<bool, Task<T>> run, ILogger? log = null)
     {
@@ -346,60 +346,60 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
         Message = "Журнал змін комірок: немає права SELECT на архів аудиту (arc.AuditCellChange), помилка SQL {Number}; читається лише гарячий журнал. Видайте SELECT службовому обліковому запису (runbook п. 7.3).")]
     private static partial void LogArchiveNotReadable(ILogger logger, int number, Exception ex);
 
-    /// <summary>Колонки рядка журналу змін комірок, спільні для <c>aud.CellChange</c> і <c>arc.AuditCellChange</c>.</summary>
+    /// <summary>Columns of a cell change log row shared by <c>aud.CellChange</c> and <c>arc.AuditCellChange</c>.</summary>
     private const string CellChangeColumns =
         "Id, ChangedAt, PeriodKey, DocumentId, RowKey, ColumnDefId, OldValue, NewValue, ChangedByUserId, Origin, IsLateEdit, IsOutOfWindow, IsOverwrite, Reason, TableRowId";
 
     /// <summary>
-    /// Пробник архіву: чи є в <c>arc.AuditCellChange</c> бодай один рядок у вікні запиту.
+    /// Archive probe: whether <c>arc.AuditCellChange</c> has at least one row in the query window.
     /// </summary>
     /// <remarks>
-    /// ⚠ Лише вікно за <c>ChangedAt</c> — перший ключ кластерного індексу <c>(ChangedAt, Id)</c> і ключ
-    /// партиціонування: пробник відсікає партиції так само, як сам запит, тож для вікна «лише гаряче»
-    /// (архівні партиції порожні, а SWITCH перемикає лише старіші за поріг) це одне майже безкоштовне
-    /// звернення до порожніх партицій. Інші звуження (документ, колонка, пошук) у пробник НЕ входять:
-    /// він мусить лишатися вибором між двома ПЛАНАМИ, а не другим запитом.
+    /// ⚠ Only the window by <c>ChangedAt</c> — the first key of the clustered index <c>(ChangedAt, Id)</c> and the
+    /// partitioning key: the probe eliminates partitions the same way the query itself does, so for a "hot only" window
+    /// (archive partitions are empty, and SWITCH switches only those older than the threshold) it is a single nearly free
+    /// access to empty partitions. Other narrowings (document, column, search) are NOT part of the probe:
+    /// it must remain a choice between two PLANS, not a second query.
     ///
-    /// ⛔ Параметри <c>@from</c>/<c>@to</c> — <c>datetime2(3)</c> (див. <see cref="BuildCellChangeWhere"/>): з
-    /// <c>datetime</c> (<c>AddWithValue(DateTime)</c>) <c>EXISTS</c> по партиційованій таблиці НЕ відсікав
-    /// партиції — виміряно <c>Scan count 19</c> проти 1; на повному архіві це заход у кожну його партицію на
-    /// КОЖЕН запит журналу. Сторож — <c>AuditReaderArchiveTests</c> (заходи в таблиці ≤ 1 на гарячому вікні).
+    /// ⛔ The parameters <c>@from</c>/<c>@to</c> are <c>datetime2(3)</c> (see <see cref="BuildCellChangeWhere"/>): with
+    /// <c>datetime</c> (<c>AddWithValue(DateTime)</c>) <c>EXISTS</c> over a partitioned table did NOT eliminate
+    /// partitions — measured <c>Scan count 19</c> versus 1; on a full archive that is a visit to each of its partitions on
+    /// EVERY log query. The guard is <c>AuditReaderArchiveTests</c> (table visits ≤ 1 on a hot window).
     /// </remarks>
     internal const string ArchiveWindowProbe = "ChangedAt >= @from AND ChangedAt < @to";
 
     /// <summary>
-    /// Текст сторінки журналу змін комірок (НФ-8.9.6, D-247).
+    /// The text of a cell change log page (NF-8.9.6, D-247).
     /// </summary>
-    /// <param name="where">Умова з <see cref="BuildCellChangeWhere"/> — ОДНА для обох таблиць.</param>
-    /// <param name="order">Порядок за кластерним ключем <c>(ChangedAt, Id)</c> у запиті над таблицею.</param>
-    /// <param name="outerOrder">Той самий порядок із префіксом <c>a.</c> — для зовнішнього запиту.</param>
+    /// <param name="where">The condition from <see cref="BuildCellChangeWhere"/> — ONE for both tables.</param>
+    /// <param name="order">Order by the clustered key <c>(ChangedAt, Id)</c> in the query over the table.</param>
+    /// <param name="outerOrder">The same order with the <c>a.</c> prefix — for the outer query.</param>
     /// <remarks>
-    /// ⛔ Два плани в одному пакеті. Вікно, що не зачіпає архів (пробник порожній), іде ДОСЛІВНО колишнім
-    /// запитом над самою <c>aud.CellChange</c> — гарячий шлях не змінюється ні планом, ні вартістю. Вікно, що
-    /// зачіпає архів, — <c>UNION ALL</c> двох таблиць, у кожної гілки свій <c>TOP (@take)</c> за тим самим
-    /// порядком, а зовнішній <c>TOP</c> бере сторінку з не більш ніж <c>2 × @take</c> рядків: вартість
-    /// сторінки не росте з розміром архіву.
+    /// ⛔ Two plans in one batch. A window that does not touch the archive (the probe is empty) goes VERBATIM by the former
+    /// query over <c>aud.CellChange</c> alone — the hot path changes neither in plan nor in cost. A window that
+    /// touches the archive is a <c>UNION ALL</c> of two tables, each branch with its own <c>TOP (@take)</c> in the same
+    /// order, and the outer <c>TOP</c> takes the page from at most <c>2 × @take</c> rows: the page cost
+    /// does not grow with the archive size.
     ///
-    /// ⛔ <c>{where}</c> підставляється в ОБИДВІ гілки дослівно, іменованими параметрами тих самих імен: межі
-    /// читання (<c>VisibleColumnIds</c>, R-11), документ, пошук і курсор застосовуються до архіву тим самим
-    /// текстом, що й до гарячого журналу. Окремої «архівної» умови, яку можна забути чи послабити, немає.
+    /// ⛔ <c>{where}</c> is substituted into BOTH branches verbatim, with named parameters of the same names: the read
+    /// bounds (<c>VisibleColumnIds</c>, R-11), the document, search and cursor apply to the archive with the same
+    /// text as to the hot log. There is no separate "archive" condition that could be forgotten or weakened.
     ///
-    /// ⚠ Курсор — пара <c>(ChangedAt, Id)</c>, і він не знає межі «гаряче/архів»: SWITCH зберігає <c>Id</c>
-    /// рядків, тож пара унікальна по обох таблицях разом.
+    /// ⚠ The cursor is a <c>(ChangedAt, Id)</c> pair and does not know the hot/archive boundary: SWITCH preserves the <c>Id</c>
+    /// of rows, so the pair is unique across both tables together.
     ///
-    /// ⚠ <c>OBJECT_ID(...) IS NOT NULL</c> — база, де <c>12-archive-tables.sql</c> іще не виконано, читається
-    /// так само, як до D-247 (без архіву), а не падає на кожному зверненні до журналу.
+    /// ⚠ <c>OBJECT_ID(...) IS NOT NULL</c> — a database where <c>12-archive-tables.sql</c> has not been run yet is read
+    /// the same way as before D-247 (without the archive), rather than failing on every log access.
     /// </remarks>
     internal static string CellChangesPageSql(string where, string order, string outerOrder)
         => WithVisiblePrelude(where, WithArchiveProbe(
             HotPageBody(where, order, outerOrder),
             ArchivePageBody(where, order, outerOrder)));
 
-    /// <summary>План «лише гаряче»: сторінка журналу над самою <c>aud.CellChange</c> (як до НФ-8.9.6).</summary>
+    /// <summary>The "hot only" plan: a log page over <c>aud.CellChange</c> alone (as before NF-8.9.6).</summary>
     internal static string CellChangesHotSql(string where, string order, string outerOrder)
         => WithVisiblePrelude(where, HotPageBody(where, order, outerOrder));
 
-    /// <summary>План «гаряче + архів»: <c>UNION ALL</c> двох таблиць, у кожної гілки свій <c>TOP</c>.</summary>
+    /// <summary>The "hot + archive" plan: <c>UNION ALL</c> of two tables, each branch with its own <c>TOP</c>.</summary>
     internal static string CellChangesWithArchiveSql(string where, string order, string outerOrder)
         => WithVisiblePrelude(where, ArchivePageBody(where, order, outerOrder));
 
@@ -426,10 +426,10 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
             outerOrder);
 
     /// <summary>
-    /// Підрахунок змін у розрізі колонки (НФ-8.9.6): та сама умова й той самий вибір гарячого/архівного плану.
+    /// Count of changes per column (NF-8.9.6): the same condition and the same hot/archive plan choice.
     /// </summary>
-    /// <param name="where">Умова з <see cref="BuildCellChangeWhere"/>.</param>
-    /// <param name="withArchive"><c>false</c> — лише гарячий запит (архів не читається).</param>
+    /// <param name="where">The condition from <see cref="BuildCellChangeWhere"/>.</param>
+    /// <param name="withArchive"><c>false</c> — only the hot query (the archive is not read).</param>
     internal static string CellChangeCountSql(string where, bool withArchive = true)
     {
         const string select = """
@@ -440,8 +440,8 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
                    COUNT_BIG(CASE WHEN Origin = N'Recalculation' THEN 1 END)
             """;
 
-        // ✎ C-1 (D-475): лічильник рахує зміни ЗНАЧЕНЬ — події помилки розрахунку значення не змінюють. Сама вкладка
-        // Cell changes (`ReadCellChangesAsync`) їх показує.
+        // ✎ C-1 (D-475): the counter counts VALUE changes — value calculation error events do not change values. The Cell changes
+        // tab itself (`ReadCellChangesAsync`) shows them.
         const string valueChangesOnly = " AND Origin NOT IN (N'CalcError', N'CalcErrorResolved')";
         var hot = select + "\n  FROM aud.CellChange\n WHERE (" + where + ")" + valueChangesOnly + "\n GROUP BY ColumnDefId;";
         if (!withArchive)
@@ -458,15 +458,15 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
         return WithVisiblePrelude(where, WithArchiveProbe(hot, archive));
     }
 
-    /// <summary>Ім'я табличної змінної видимих колонок, на яку посилається умова з <see cref="BuildCellChangeWhere"/>.</summary>
+    /// <summary>The name of the visible columns table variable referenced by the condition from <see cref="BuildCellChangeWhere"/>.</summary>
     internal const string VisibleSetName = "@visibleSet";
 
     /// <summary>
-    /// ✎ audit-filters-live D1: перелік видимих колонок розбирається з <c>@visibleColumns</c> ОДИН раз — у табличну
-    /// змінну з первинним ключем — на початку пакета, якщо умова на нього посилається.
+    /// ✎ audit-filters-live D1: the list of visible columns is parsed from <c>@visibleColumns</c> ONCE — into a table
+    /// variable with a primary key — at the start of the batch, if the condition references it.
     /// </summary>
-    /// <param name="where">Умова з <see cref="BuildCellChangeWhere"/>.</param>
-    /// <param name="sql">Повний текст пакета.</param>
+    /// <param name="where">The condition from <see cref="BuildCellChangeWhere"/>.</param>
+    /// <param name="sql">The full batch text.</param>
     internal static string WithVisiblePrelude(string where, string sql)
         => where.Contains(VisibleSetName, StringComparison.Ordinal)
             ? "DECLARE " + VisibleSetName + " TABLE (Id int NOT NULL PRIMARY KEY);\n"
@@ -474,7 +474,7 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
               + sql
             : sql;
 
-    /// <summary>Вибір між планом «лише гаряче» і «гаряче + архів» за пробником <see cref="ArchiveWindowProbe"/>.</summary>
+    /// <summary>Choice between the "hot only" and "hot + archive" plans by the <see cref="ArchiveWindowProbe"/> probe.</summary>
     private static string WithArchiveProbe(string hot, string archive)
         => "IF OBJECT_ID(N'arc.AuditCellChange', N'U') IS NOT NULL\n"
            + "BEGIN\n"
@@ -487,9 +487,9 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
            + "BEGIN\n" + hot + "\nEND";
 
     /// <summary>
-    /// <c>R-18</c>: імена — ПІСЛЯ вибору сторінки, у зовнішньому запиті. Вікно й курсор лишаються над самою
-    /// таблицею журналу (відсікання партицій), а три LEFT JOIN торкаються лише <c>@take</c> рядків. LEFT, а не
-    /// INNER: видалений автор, документ чи колонка не мають права ховати сам факт зміни — журнал append-only.
+    /// <c>R-18</c>: names — AFTER selecting the page, in the outer query. The window and cursor remain over the log
+    /// table itself (partition elimination), and the three LEFT JOINs touch only <c>@take</c> rows. LEFT, not
+    /// INNER: a deleted author, document or column has no right to hide the very fact of a change — the log is append-only.
     /// </summary>
     private static string PageWithNames(string pageSource, string fromArchive, string outerOrder)
         => $"""
@@ -519,7 +519,7 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
              ORDER BY {outerOrder}{AuditPaging.Hint(outerOrder)};
             """;
 
-    /// <summary>Екранує спецсимволи <c>LIKE</c> (<c>\ % _ [</c>) під <c>ESCAPE N'\'</c>; довжина — не більше межі.</summary>
+    /// <summary>Escapes <c>LIKE</c> special characters (<c>\ % _ [</c>) under <c>ESCAPE N'\'</c>; the length is no more than the bound.</summary>
     internal static string EscapeLike(string value)
     {
         var text = value.Length > QueryMaxLength ? value[..QueryMaxLength] : value;
@@ -530,7 +530,7 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
             .Replace("[", "\\[", StringComparison.Ordinal);
     }
 
-    /// <summary>Пари «період-власник → колонка» одним JSON-масивом <c>[{"p":…,"c":…}]</c> (параметр <c>@ownerColumns</c>).</summary>
+    /// <summary>"Owner period → column" pairs as one JSON array <c>[{"p":…,"c":…}]</c> (parameter <c>@ownerColumns</c>).</summary>
     private static string OwnerColumnsJson(IReadOnlyList<CellChangeOwnerColumns> owners)
         => "[" + string.Join(
             ",",
@@ -539,21 +539,21 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
                 + ",\"c\":" + c.ToString(CultureInfo.InvariantCulture) + "}"))) + "]";
 
     /// <summary>
-    /// WHERE над <c>aud.CellChange</c> за фільтром: вікно, необов'язковий курсор і звуження.
-    /// Параметри додаються в <paramref name="command"/>.
+    /// WHERE over <c>aud.CellChange</c> by the filter: the window, an optional cursor and narrowings.
+    /// The parameters are added to <paramref name="command"/>.
     /// </summary>
     internal static StringBuilder BuildCellChangeWhere(
         CellChangeFilter filter, SqlCommand command, AuditPosition? after)
     {
-        // ⚠ Вікно за ChangedAt стоїть ПЕРШИМ у WHERE не заради стилю: саме воно
-        // відсікає партиції. Курсор за Id додається до нього, а не замість —
-        // інакше сторінка 20 читала б журнал цілком.
+        // ⚠ The ChangedAt window is FIRST in the WHERE not for style: it is what
+        // eliminates partitions. The Id cursor is added to it, not instead of it —
+        // otherwise page 20 would read the entire log.
         var where = new StringBuilder("ChangedAt >= @from AND ChangedAt < @to");
 
-        // ⛔ НФ-8.9.6: `datetime2(3)` — ширина колонки, а не `datetime`, який дав би `AddWithValue(DateTime)`.
-        // З параметром `datetime` ЗАПИТ ПО ДВОХ ТАБЛИЦЯХ (гаряче + архів, UNION ALL) не відсікав партиції:
-        // виміряно 19 заходів у кожну з таблиць замість 1 (`AuditReaderArchiveTests`). Той самий урок, що в
-        // `@afterAt` нижче й `@since` у `LastChangesSql`.
+        // ⛔ NF-8.9.6: `datetime2(3)` — the column width, not `datetime`, which `AddWithValue(DateTime)` would give.
+        // With a `datetime` parameter the TWO-TABLE QUERY (hot + archive, UNION ALL) did not eliminate partitions:
+        // measured 19 visits to each table instead of 1 (`AuditReaderArchiveTests`). The same lesson as with
+        // `@afterAt` below and `@since` in `LastChangesSql`.
         var (windowFrom, windowTo) = AuditPaging.Window(filter.Sort, filter.From, filter.To, after);
         foreach (var (name, value) in new[] { ("@from", windowFrom), ("@to", windowTo) })
         {
@@ -562,21 +562,21 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
             edge.Value = value;
         }
 
-        // ⚠ Курсор — повний ключ порядку (P1-07): за часом це пара кластерного ключа `(ChangedAt, Id)` (перша умова —
-        // кордон діапазону для seek, друга — точне «строго після»; без неї рядки з тим самим `ChangedAt` (пакет)
-        // повторилися б чи загубилися на межі сторінки), за користувачем — (ім'я, UserId, ChangedAt, Id).
-        // `@afterAt` — `datetime2(3)`, ширина колонки: інша точність змусила б перетворювати КОЛОНКУ.
+        // ⚠ The cursor is the full ordering key (P1-07): by time it is the clustered key pair `(ChangedAt, Id)` (the first condition is
+        // the range boundary for the seek, the second is the exact "strictly after"; without it rows with the same `ChangedAt` (a batch)
+        // would be repeated or lost at the page boundary), by user — (name, UserId, ChangedAt, Id).
+        // `@afterAt` is `datetime2(3)`, the column width: another precision would force converting the COLUMN.
         AuditPaging.AppendKeyset(where, filter.Sort, after, command, "ChangedAt", "Id", "ChangedByUserId", "ChangedByUserId");
 
-        // ⛔ Умова додається ЛИШЕ за наявності значення, і кожна — іменованим
-        // параметром. Правило «жодного значення в текст запиту» винятків не має
-        // (див. коментар у ReadStructureChangesAsync нижче).
+        // ⛔ A condition is added ONLY when there is a value, and each one with a named
+        // parameter. The rule "no value in the query text" has no exceptions
+        // (see the comment in ReadStructureChangesAsync below).
         //
-        // ⚠ Параметри рядків ТИПІЗОВАНІ разом із довжиною, а не через
-        // AddWithValue: нетипізований рядок їде як nvarchar(4000) і дає окремий
-        // план на кожну довжину значення — той самий урок, що `WR-01` у №14.
-        // Довжини взято зі схеми (`11-audit-tables.sql`: RowKey nvarchar(100),
-        // Origin nvarchar(32)), а не з пам'яті.
+        // ⚠ String parameters are TYPED together with the length, not via
+        // AddWithValue: an untyped string goes as nvarchar(4000) and gives a separate
+        // plan per value length — the same lesson as `WR-01` in No. 14.
+        // Lengths are taken from the schema (`11-audit-tables.sql`: RowKey nvarchar(100),
+        // Origin nvarchar(32)), not from memory.
         void And(string clause, string name, object value, SqlDbType type, int size = 0)
         {
             where.Append("\n                   AND ").Append(clause);
@@ -604,8 +604,8 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
         {
             if (filter.ColumnLineage is { Count: > 1 } lineage)
             {
-                // ⛔ V-4: та сама комірка на колонках інших версій шаблону (перенос проєкту) — історія не обривається.
-                // Перелік обмежений кількістю версій шаблону; той самий вид умови, що й `@visibleColumns` нижче.
+                // ⛔ V-4: the same cell on columns of other template versions (a project move) — the history is not cut off.
+                // The list is bounded by the number of template versions; the same kind of condition as `@visibleColumns` below.
                 where.Append("\n                   AND ColumnDefId IN (SELECT CAST([value] AS int) FROM OPENJSON(@columnLineage))");
                 command.Parameters.Add("@columnLineage", SqlDbType.NVarChar, -1).Value =
                     "[" + string.Join(",", lineage.Select(v => v.ToString(CultureInfo.InvariantCulture))) + "]";
@@ -625,9 +625,9 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
         {
             if (filter.OtherPeriodKeys is { Count: > 0 } otherPeriods)
             {
-                // ✎ LAND-YEAR L6 (річний журнал аркуша): інші місяці року, у яких читач бачить УСІ колонки
-                // `@visibleColumns` — умова періоду стає «перегляд АБО один із цих місяців АБО пара власника»; видимі
-                // колонки нижче діють на всі гілки. Місяць із вужчими межами сюди не потрапляє — він іде парами.
+                // ✎ LAND-YEAR L6 (the sheet's annual log): other months of the year in which the reader sees ALL columns of
+                // `@visibleColumns` — the period condition becomes "the view OR one of these months OR the owner pair"; the visible
+                // columns below apply to all branches. A month with narrower bounds does not get here — it goes by pairs.
                 where.Append(
                     "\n                   AND (PeriodKey = @periodKey"
                     + " OR PeriodKey IN (SELECT CAST([value] AS int) FROM OPENJSON(@otherPeriods))");
@@ -646,10 +646,10 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
             }
             else if (filter.OwnerPeriodColumns is { Count: > 0 } owners)
             {
-                // ⛔ Q-17 (LAND-YEAR G1/G2): зміни колонок, якими володіє інший період (якір року / місяць M{m}), лежать
-                // у періоді-власнику. Пари (період, колонка) — ОДНИМ JSON-параметром у тому самому запиті (без N+1),
-                // до `TOP` і курсора; решта звужень (видимі колонки, документ, автор) діє на обидві гілки. Перелік уже
-                // звужений обробником межами читання — тут він нічого не відкриває понад себе.
+                // ⛔ Q-17 (LAND-YEAR G1/G2): changes of columns owned by another period (the year anchor / month M{m}) live
+                // in the owner period. Pairs (period, column) — as ONE JSON parameter in the same query (no N+1),
+                // before `TOP` and the cursor; the remaining narrowings (visible columns, document, author) apply to both branches. The list is already
+                // narrowed by the handler with the read bounds — here it opens nothing beyond itself.
                 And(
                     "(PeriodKey = @periodKey OR EXISTS (SELECT 1 FROM OPENJSON(@ownerColumns) WITH (p int '$.p', c int '$.c') AS o"
                     + " WHERE o.p = PeriodKey AND o.c = ColumnDefId))",
@@ -660,7 +660,7 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
             }
             else
             {
-                // AN-98: період — окрема вісь від вікна `ChangedAt`; відсів на сервері, ДО `TOP` і курсора.
+                // AN-98: the period is a separate axis from the `ChangedAt` window; filtering on the server, BEFORE `TOP` and the cursor.
                 And("PeriodKey = @periodKey", "@periodKey", periodKey, SqlDbType.Int);
             }
         }
@@ -672,19 +672,19 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
 
         if (filter.VisibleColumnIds is { } visible)
         {
-            // ⛔ R-11: межі читання — В ЗАПИТІ, до TOP і курсора. Відсів після читання сторінки робив
-            // nextCursor оракулом «далі є приховані зміни» і давав порожню/коротшу сторінку при limit=1.
-            // Перелік їде ОДНИМ JSON-параметром (OPENJSON), не склеюванням тексту запиту.
+            // ⛔ R-11: the read bounds are IN THE QUERY, before TOP and the cursor. Filtering after reading a page made
+            // nextCursor an oracle for "there are hidden changes further" and gave an empty/shorter page with limit=1.
+            // The list goes as ONE JSON parameter (OPENJSON), not by concatenating the query text.
             if (visible.Count == 0)
             {
                 where.Append("\n                   AND 1 = 0");
             }
             else
             {
-                // ✎ audit-filters-live D1: умова — по ТАБЛИЧНІЙ ЗМІННІЙ @visibleSet (PK), яку заповнює ОДИН розбір
-                // OPENJSON на початку пакета (VisibleColumnsPrelude). Підзапит `IN (… OPENJSON(@visibleColumns))`
-                // оптимізатор ставив внутрішньою стороною вкладених циклів і розбирав JSON НА КОЖЕН рядок журналу:
-                // копія live, документ 96 (125 263 Id із родоводом, 766 КБ JSON) — понад 45 с, на live — тайм-аут 503.
+                // ✎ audit-filters-live D1: the condition is on the TABLE VARIABLE @visibleSet (PK), filled by ONE
+                // OPENJSON parse at the start of the batch (VisibleColumnsPrelude). The subquery `IN (… OPENJSON(@visibleColumns))`
+                // was placed by the optimizer as the inner side of nested loops and parsed the JSON FOR EVERY log row:
+                // live copy, document 96 (125,263 Ids with lineage, 766 KB of JSON) — over 45 s, on live — a 503 timeout.
                 where.Append("\n                   AND ColumnDefId IN (SELECT Id FROM " + VisibleSetName + ")");
                 command.Parameters.Add("@visibleColumns", SqlDbType.NVarChar, -1).Value =
                     "[" + string.Join(",", visible.Select(v => v.ToString(CultureInfo.InvariantCulture))) + "]";
@@ -693,10 +693,10 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
 
         if (filter.Query is { Length: > 0 } query)
         {
-            // ⛔ UI-38, C3: пошук за бізнес-ключем документа, ключем рядка або кодом колонки. Значення —
-            // ПАРАМЕТР, а спецсимволи LIKE екрануються (`\` як ESCAPE): користувач, що ввів `100%` чи `[a`,
-            // шукає ці знаки буквально, а не складає шаблон. Підзапити йдуть у WHERE ДО `TOP`, тож сторінка
-            // й підрахунок бачать однаковий набір; видимість (S6) відсіює обробник так само, як без пошуку.
+            // ⛔ UI-38, C3: search by document business key, row key or column code. The value is a
+            // PARAMETER, and LIKE special characters are escaped (`\` as ESCAPE): a user who typed `100%` or `[a`
+            // searches for these characters literally, rather than composing a pattern. The subqueries go into the WHERE BEFORE `TOP`, so the page
+            // and the count see the same set; visibility (S6) is filtered by the handler the same way as without a search.
             And(
                 """
                 (RowKey LIKE @q ESCAPE N'\'
@@ -711,29 +711,29 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
 
         if (filter.HumanOnly)
         {
-            // ⚠ Константа зі спільного переліку «рішення людини» (не вхід користувача): журнал аркуша не показує
-            // перерахунок, інтеграцію й міграцію як «дії людей».
+            // ⚠ A constant from the shared "human decision" list (not user input): the sheet log does not show
+            // recalculation, integration and migration as "human actions".
             where.Append("\n                   AND Origin IN (" + Ecr.Application.Documents.CellChangeOrigins.HumanOriginsSql + ")");
         }
 
         if (filter.LateOnly)
         {
-            // ⚠ Константа, а не параметр: значення приходить не ззовні, а з
-            // форми самого фільтра — параметризувати літерал `1` нічого не
-            // захищає і лише ховає умову від читача плану.
+            // ⚠ A constant, not a parameter: the value comes not from outside but from
+            // the filter's own form — parameterizing the literal `1` protects
+            // nothing and only hides the condition from the plan reader.
             where.Append("\n                   AND IsLateEdit = 1");
         }
 
         return where;
     }
 
-    /// <summary>Текст запиту історії однієї сутності конфігурації (Q1-05); окремо - щоб тест міряв план бойового тексту.</summary>
-    /// <param name="typeParameterNames">Імена параметрів типів сутностей (<c>@t0</c>, <c>@t1</c>…).</param>
-    /// <returns>T-SQL із параметрами <c>@take</c>, <c>@entityId</c> і переданими <c>@tN</c>.</returns>
+    /// <summary>The query text for the history of one configuration entity (Q1-05); separate so that a test measures the plan of the production text.</summary>
+    /// <param name="typeParameterNames">Names of entity type parameters (<c>@t0</c>, <c>@t1</c>…).</param>
+    /// <returns>T-SQL with the parameters <c>@take</c>, <c>@entityId</c> and the passed <c>@tN</c>.</returns>
     /// <remarks>
-    /// ⚠ Предикат <c>EntityType IN (...) AND EntityId = @entityId</c> обслуговує <c>IX_StructureChange_Entity</c>
-    /// (<c>11-audit-tables.sql</c>): seek по сутності й порядок <c>ChangedAt DESC, Id DESC</c> зворотним проходом
-    /// індексу. Без нього запит йшов зворотним скном кластерного ключа <c>(ChangedAt, Id)</c> усіх партицій.
+    /// ⚠ The predicate <c>EntityType IN (...) AND EntityId = @entityId</c> is served by <c>IX_StructureChange_Entity</c>
+    /// (<c>11-audit-tables.sql</c>): a seek on the entity and the order <c>ChangedAt DESC, Id DESC</c> by a backward pass
+    /// of the index. Without it the query did a backward scan of the clustered key <c>(ChangedAt, Id)</c> of all partitions.
     /// </remarks>
     internal static string StructureHistorySql(IReadOnlyList<string> typeParameterNames)
         => $"""
@@ -764,10 +764,10 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
 
         await using var command = connection.CreateCommand();
 
-        // ⛔ Типи підставляються ІМЕНОВАНИМИ параметрами, а не склеюванням
-        // рядків: перелік приходить із коду, але правило «жодного значення в
-        // текст запиту» не має винятків — виняток «тут же наше» і є тим, як
-        // склеювання потрапляє в місце, де значення вже чуже.
+        // ⛔ Types are substituted with NAMED parameters, not by concatenating
+        // strings: the list comes from code, but the rule "no value in the
+        // query text" has no exceptions — the exception "it's ours here" is exactly how
+        // concatenation gets into a place where the value is already foreign.
         var names = entityTypes.Select((_, i) => $"@t{i.ToString(CultureInfo.InvariantCulture)}").ToList();
         for (var i = 0; i < entityTypes.Count; i++)
         {
@@ -810,8 +810,8 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
 
         await using var command = connection.CreateCommand();
 
-        // ⚠ `ISJSON` — у CASE, а не окремою умовою WHERE: порядок умов SQL Server не гарантує,
-        // і `OPENJSON` над записом старішого формату впав би на всьому читанні.
+        // ⚠ `ISJSON` is in a CASE, not a separate WHERE condition: SQL Server does not guarantee the order of conditions,
+        // and `OPENJSON` over a record of an older format would fail the entire read.
         command.CommandText = """
             SELECT TOP (@take)
                    s.ChangedAt, s.EntityType, s.EntityId, s.Operation,
@@ -867,9 +867,9 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
             where, filter.Sort, after, command,
             "ChangedAt", "Id", "ChangedByUserId", "ChangedByUserId");
 
-        // ⚠ `R-18`: ім'я автора — у зовнішньому запиті, після вибору сторінки
-        // (та сама причина, що в `ReadCellChangesAsync`). Порядок — за кластерним ключем `(ChangedAt, Id)` (типово
-        // найновіші першими; раніше `ORDER BY Id` — найстаріші першими).
+        // ⚠ `R-18`: the author name is in the outer query, after selecting the page
+        // (the same reason as in `ReadCellChangesAsync`). The order is by the clustered key `(ChangedAt, Id)` (by default
+        // newest first; previously `ORDER BY Id` — oldest first).
         var order = AuditPaging.Order(filter.Sort, "ChangedAt", "Id", "ChangedByUserId", "ChangedByUserId");
         var outerOrder = AuditPaging.OuterOrder(filter.Sort, "s", "ChangedAt", "Id", "ChangedByUserId", "ChangedByUserId");
         command.CommandText = $"""
@@ -916,7 +916,7 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
             TotalCount: null);
     }
 
-    /// <summary>Таблиці, чий код/ключ показується замість числа в колонці «Сутність» (тип без префікса схеми → таблиця, колонка).</summary>
+    /// <summary>Tables whose code/key is shown instead of a number in the "Entity" column (a type without a schema prefix → table, column).</summary>
     private static readonly Dictionary<string, (string Table, string Label)> EntityLabelSources =
         new(StringComparer.OrdinalIgnoreCase)
         {
@@ -926,8 +926,8 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
             ["RowDef"] = ("cfg.RowDef", "RowKey"),
             ["RegistryDef"] = ("cfg.RegistryDef", "Code"),
 
-            // Приймальна 08.11 (i5): «Document period reopen · 1» нічого не казав — підпис «номер документа · 2026-01».
-            // Номер — підзапитом за ключем рядка (не join, щоб лишити форму запиту спільною); CONCAT не дає NULL.
+            // Acceptance 08.11 (i5): "Document period reopen · 1" said nothing — the caption is "document number · 2026-01".
+            // The number is a subquery by the row key (not a join, to keep the query shape shared); CONCAT does not produce NULL.
             ["DocumentPeriodReopen"] = (
                 "doc.DocumentPeriodReopen r",
                 "CONCAT((SELECT d.BusinessKey FROM doc.Document d WHERE d.Id = r.DocumentId), N' · ', "
@@ -936,12 +936,12 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
         };
 
     /// <summary>
-    /// Підписи сутностей сторінки: ОДИН запит на тип сутності по ключах СТОРІНКИ (не по журналу), без join.
-    /// Видалена сутність або тип поза переліком — без підпису (клієнт покаже ідентифікатор).
+    /// Page entity captions: ONE query per entity type by the PAGE keys (not the log), without a join.
+    /// A deleted entity or a type outside the list — without a caption (the client will show the identifier).
     /// </summary>
     /// <remarks>
-    /// ⚠ Підпис — ЧИННИЙ код сутності, а не той, що був у момент зміни: журнал-доказ несе <c>EntityType</c>/<c>EntityId</c>
-    /// незмінними, підпис — лише зручність читання.
+    /// ⚠ The caption is the CURRENT entity code, not the one at the time of the change: the log evidence carries <c>EntityType</c>/<c>EntityId</c>
+    /// unchanged, the caption is only a reading convenience.
     /// </remarks>
     private static async Task<IReadOnlyList<StructureChangeView>> WithEntityLabelsAsync(
         SqlConnection connection, List<StructureChangeView> items, CancellationToken ct)
@@ -956,7 +956,7 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
             var (table, column) = EntityLabelSources[group.Key];
             await using var command = connection.CreateCommand();
 
-            // Ім'я таблиці й колонки — з закритого словника вище, не від клієнта; ключі їдуть одним JSON-параметром.
+            // The table and column name come from the closed dictionary above, not from the client; keys go as one JSON parameter.
             command.CommandText =
                 $"SELECT Id, {column} FROM {table} WHERE Id IN (SELECT CAST([value] AS int) FROM OPENJSON(@ids));";
             command.Parameters.Add("@ids", SqlDbType.NVarChar, -1).Value =
@@ -974,17 +974,17 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
             : SnapshotCode(i) is { } code ? i with { EntityLabel = code }
             : i).ToList();
 
-        // (j6) Історія дозволу й поділ місяця: підпис — із JSON самого запису (сегмент міг бути скасований і видалений).
+        // (j6) Permit history and month split: the caption comes from the record's own JSON (a segment could have been cancelled and deleted).
         return await WithPermitHistoryLabelsAsync(connection, labelled, ct).ConfigureAwait(false);
     }
 
     /// <summary>
-    /// Код ВИДАЛЕНОЇ сутності — зі знімка, який журнал записав у момент видалення (<c>OldJson.code</c>, <c>NewJson</c>
-    /// порожній).
+    /// The code of a DELETED entity — from the snapshot that the log wrote at deletion time (<c>OldJson.code</c>, <c>NewJson</c>
+    /// empty).
     /// </summary>
     /// <remarks>
-    /// ⛔ F13 c1 (09.11): рядок видалення проєкту читався «Project · 2 Deleted —»: чинного рядка вже немає, і підпис
-    /// падав на номер, хоча код (<c>DeleteProjectHandler</c>) лежав у самому записі.
+    /// ⛔ F13 c1 (09.11): a project deletion row was read as "Project · 2 Deleted —": the current row no longer exists, and the caption
+    /// fell back to the number although the code (<c>DeleteProjectHandler</c>) lay in the record itself.
     /// </remarks>
     private static string? SnapshotCode(StructureChangeView item)
     {
@@ -1031,11 +1031,11 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
         return (int)(await command.ExecuteScalarAsync(ct).ConfigureAwait(false))!;
     }
 
-    /// <summary>Спільна умова переліку й підрахунку: стеля експорту рахує рівно те, що віддасть перелік.</summary>
+    /// <summary>The shared condition of the list and the count: the export ceiling counts exactly what the list will return.</summary>
     /// <remarks>
-    /// ⚠ Вікно ПЕРШИМ (воно відсікає партиції і є префіксом кластерного ключа
-    /// <c>(ChangedAt, Id)</c>), кожне звуження — лише за наявності значення і лише
-    /// іменованим ТИПІЗОВАНИМ параметром.
+    /// ⚠ The window FIRST (it eliminates partitions and is a prefix of the clustered key
+    /// <c>(ChangedAt, Id)</c>), each narrowing — only when there is a value and only with
+    /// a named TYPED parameter.
     /// </remarks>
     private static StringBuilder StructureJournalWhere(SqlCommand command, StructureChangeFilter filter, AuditPosition? after = null)
     {
@@ -1053,8 +1053,8 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
             command.Parameters.Add("@changedBy", SqlDbType.Int).Value = changedBy;
         }
 
-        // ⚠ `datetime2(3)` — ширина колонки зі схеми: інша точність змусила б
-        // перетворювати КОЛОНКУ, і вікно перестало б відсікати партиції.
+        // ⚠ `datetime2(3)` is the column width from the schema: another precision would force
+        // converting the COLUMN, and the window would stop eliminating partitions.
         var (windowFrom, windowTo) = AuditPaging.Window(filter.Sort, filter.From, filter.To, after);
         foreach (var (name, value) in new[] { ("@from", windowFrom), ("@to", windowTo) })
         {
@@ -1078,10 +1078,10 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
 
         await using var command = connection.CreateCommand();
 
-        // ⚠ `wf.ApprovalEvent` — не партиційована таблиця подій погодження (кластерний ключ `Id`, індексу за `At`
-        // немає): вікно `At` відсікає рядки, але не сторінки, тож сторінка читає вікно й сортує його (Top-N sort).
-        // Подій десятки на аркуш за період, тож це дешево; індекс `(At, Id)` — міграція, потрібна лише за обсягу
-        // понад ~10^6 подій (див. звіт lane/integ-audit-sort).
+        // ⚠ `wf.ApprovalEvent` is not a partitioned approval events table (clustered key `Id`, there is no index on `At`):
+        // the `At` window cuts rows but not pages, so a page reads the window and sorts it (Top-N sort).
+        // There are dozens of events per sheet per period, so this is cheap; an `(At, Id)` index is a migration needed only at a volume
+        // above ~10^6 events (see the lane/integ-audit-sort report).
         var after = AuditCursor.Decode(page.Cursor, filter.Sort);
         var where = WorkflowEventWhere(command, filter, after);
 
@@ -1090,8 +1090,8 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
         var order = AuditPaging.Order(filter.Sort, "At", "Id", "ByUserId", userKey);
         var outerOrder = AuditPaging.OuterOrder(filter.Sort, "a", "At", "Id", "ByUserId", userKey);
 
-        // ⚠ Імена документа/аркуша/автора — у зовнішньому запиті, після вибору сторінки (R-18), LEFT: видалений
-        // документ чи користувач не ховає саму подію.
+        // ⚠ Document/sheet/author names are in the outer query, after selecting the page (R-18), LEFT: a deleted
+        // document or user does not hide the event itself.
         command.CommandText = $"""
             SELECT a.Id, a.At, a.Action, a.FromStatus, a.ToStatus, a.Reason, a.ByUserId, u.DisplayName,
                    a.DocumentId, d.BusinessKey, a.SheetDefId, sd.Code, a.PeriodKey, a.StepOrdinal, a.SheetCopyId
@@ -1142,7 +1142,7 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
             TotalCount: null);
     }
 
-    /// <summary>Спільна умова переліку й підрахунку подій безпеки (вікно першим, звуження — типізованими параметрами).</summary>
+    /// <summary>The shared condition of the list and count of security events (the window first, narrowings by typed parameters).</summary>
     private static StringBuilder SecurityEventWhere(SqlCommand command, SecurityEventFilter filter, AuditPosition? after = null)
     {
         var where = new StringBuilder("ChangedAt >= @from AND ChangedAt < @to");
@@ -1184,14 +1184,14 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
         return (int)(await command.ExecuteScalarAsync(ct).ConfigureAwait(false))!;
     }
 
-    /// <summary>Спільна умова переліку й підрахунку подій погодження.</summary>
+    /// <summary>The shared condition of the list and count of approval events.</summary>
     private static StringBuilder WorkflowEventWhere(SqlCommand command, WorkflowEventFilter filter, AuditPosition? after = null)
     {
         var where = new StringBuilder("At >= @from AND At < @to");
 
         if (filter.Action is { Length: > 0 } action)
         {
-            // Дія зберігається числом (byte); невідоме ім'я — порожня видача, а не помилка.
+            // The action is stored as a number (byte); an unknown name — an empty result, not an error.
             where.Append("\n                   AND Action = @action");
             command.Parameters.Add("@action", SqlDbType.TinyInt).Value =
                 Enum.TryParse<Ecr.Domain.Entities.Workflow.ApprovalAction>(action, ignoreCase: true, out var parsed)
@@ -1249,9 +1249,9 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
 
         await using var command = connection.CreateCommand();
 
-        // ⚠ Вікно ПЕРШИМ (відсікає партиції), звуження — лише за наявності значення
-        // й іменованим типізованим параметром; ім'я автора — у зовнішньому запиті
-        // після вибору сторінки (R-18), як у `ReadStructureJournalAsync`.
+        // ⚠ The window FIRST (eliminates partitions), narrowings — only when there is a value
+        // and with a named typed parameter; the author name is in the outer query
+        // after selecting the page (R-18), as in `ReadStructureJournalAsync`.
         var after = AuditCursor.Decode(page.Cursor, filter.Sort);
         var where = SecurityEventWhere(command, filter, after);
 
@@ -1295,7 +1295,7 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
         var hasMore = rows.Count > page.Limit;
         var last = hasMore ? rows[page.Limit - 1] : default;
 
-        // ✎ debt-1110: пояс майданчика для стовпця часу (`SecurityEventView.SiteTimeZoneId`).
+        // ✎ debt-1110: the site time zone for the time column (`SecurityEventView.SiteTimeZoneId`).
         var siteZone = rows.Count == 0 ? null : SiteTimeZone(await ProjectZonesAsync(connection, ct).ConfigureAwait(false));
 
         return new PagedResult<SecurityEventView>(
@@ -1315,8 +1315,8 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
         => DistinctInWindowAsync("EntityType", "aud.StructureChange", from, to, ct);
 
     /// <summary>
-    /// Різні значення колонки журналу у вікні <c>ChangedAt</c> (✎ P-1124-4). <paramref name="column"/> і
-    /// <paramref name="table"/> — лише константи з цього класу, не з запиту.
+    /// Distinct values of a log column in the <c>ChangedAt</c> window (✎ P-1124-4). <paramref name="column"/> and
+    /// <paramref name="table"/> are only constants of this class, not from the request.
     /// </summary>
     private async Task<IReadOnlyList<string>> DistinctInWindowAsync(
         string column, string table, DateTime from, DateTime to, CancellationToken ct)
@@ -1326,7 +1326,7 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
 
         await using var command = connection.CreateCommand();
 
-        // ⚠ Вікно ПЕРШИМ — читаються лише партиції вікна, як у переліку.
+        // ⚠ The window FIRST — only the window's partitions are read, as in the list.
         command.CommandText = $"""
             SELECT DISTINCT {column}
               FROM {table}
@@ -1358,8 +1358,8 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
 
         await using var command = connection.CreateCommand();
 
-        // ⛔ Номер, ім'я й логін (SID і e-mail не читаються взагалі, R-A2, D-86); логін іде у відповідь ЛИШЕ за збігу
-        // імені (`WithLoginsOnCollision`, AC-7).
+        // ⛔ Number, name and login (SID and e-mail are not read at all, R-A2, D-86); the login goes into the response ONLY on a name
+        // collision (`WithLoginsOnCollision`, AC-7).
         command.CommandText = "SELECT Id, DisplayName, UserName FROM sec.[User] ORDER BY DisplayName, Id;";
 
         var rows = new List<(int Id, string? Name, string Login)>();
@@ -1374,15 +1374,15 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
     }
 
     /// <summary>
-    /// ✎ AC-7: логін — лише авторам, чиє непорожнє ім'я ТОЧНО (ординально, як порівнює клієнт) збігається з ім'ям
-    /// іншого автора переліку; решті — <c>null</c>.
+    /// ✎ AC-7: the login — only for authors whose non-empty name EXACTLY (ordinally, as the client compares) matches the name
+    /// of another author in the list; for the rest — <c>null</c>.
     /// </summary>
     /// <remarks>
-    /// ⛔ Рішення координатора 26.11 (огляд безпеки P-1124-4): логін потрібен лише, щоб розрізнити однакові імена в
-    /// «By user»; логіни людей з унікальним ім'ям тим самим правом не відкриваються. Збіг — ординальний, як у
-    /// <c>disambiguateNames</c> клієнта: «Ivan» і «ivan» розрізняються й самим ім'ям, тож логін не потрібен.
+    /// ⛔ Coordinator's decision 26.11 (security review P-1124-4): the login is needed only to tell identical names apart in
+    /// "By user"; logins of people with a unique name are not disclosed by the same right. The match is ordinal, as in the client's
+    /// <c>disambiguateNames</c>: "Ivan" and "ivan" are distinguished by the name itself, so the login is not needed.
     /// </remarks>
-    /// <param name="rows">Усі користувачі: номер, ім'я (порожнє — <c>null</c>), логін.</param>
+    /// <param name="rows">All users: number, name (empty — <c>null</c>), login.</param>
     internal static IReadOnlyList<AuditAuthorView> WithLoginsOnCollision(IReadOnlyList<(int Id, string? Name, string Login)> rows)
     {
         ArgumentNullException.ThrowIfNull(rows);
@@ -1399,16 +1399,16 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
     }
 
     /// <summary>
-    /// Пояс майданчика для подій безпеки (✎ debt-1110): подія не належить проєкту, тож це пояс, спільний для всіх
-    /// проєктів установки. Різні пояси або жодного проєкту — <c>null</c> (клієнт лишає пояс читача).
-    /// ✎ p3-1110: чернетки (<see cref="Ecr.Domain.Enums.ProjectStatus.Draft"/>) не рахуються — на живій установці
-    /// чернетка в іншому поясі давала <c>null</c>, і журнал падав у пояс браузера.
+    /// Site time zone for security events (✎ debt-1110): an event does not belong to a project, so this is the zone shared by all
+    /// projects of the installation. Different zones or no project at all — <c>null</c> (the client keeps the reader's zone).
+    /// ✎ p3-1110: drafts (<see cref="Ecr.Domain.Enums.ProjectStatus.Draft"/>) are not counted — on a live installation
+    /// a draft in another zone gave <c>null</c>, and the log fell back to the browser zone.
     /// </summary>
-    /// <param name="projects">Різні пари «пояс, стан» проєктів.</param>
+    /// <param name="projects">Distinct "zone, state" pairs of projects.</param>
     public static string? SiteTimeZone(IEnumerable<(string Zone, Ecr.Domain.Enums.ProjectStatus Status)> projects)
-        => Ecr.Application.Security.RoleValidityCalendar.SiteZoneOf(projects); // P-1201-LIMITS: одне правило з датами ролей
+        => Ecr.Application.Security.RoleValidityCalendar.SiteZoneOf(projects); // P-1201-LIMITS: one rule with the role dates
 
-    /// <summary>Різні пари «пояс, стан» проєктів — правило <see cref="SiteTimeZone"/> саме відкидає чернетки.</summary>
+    /// <summary>Distinct "zone, state" pairs of projects — the <see cref="SiteTimeZone"/> rule itself discards drafts.</summary>
     private static async Task<IReadOnlyCollection<(string Zone, Ecr.Domain.Enums.ProjectStatus Status)>> ProjectZonesAsync(
         SqlConnection connection, CancellationToken ct)
     {
@@ -1425,7 +1425,7 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
         return zones;
     }
 
-    /// <summary>Остання зміна кожної адреси рівно за її <c>ColumnDefId</c> (B49: родовід — <see cref="ReadLastChangesAsync"/>).</summary>
+    /// <summary>The last change of each address exactly by its <c>ColumnDefId</c> (B49: lineage — <see cref="ReadLastChangesAsync"/>).</summary>
     private async Task<IReadOnlyDictionary<(long TableRowId, int ColumnDefId), LastCellChange>> ReadLastChangesExactAsync(
         long documentId,
         IReadOnlyCollection<(long TableRowId, int ColumnDefId)> cells,
@@ -1436,9 +1436,9 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
 
         var result = new Dictionary<(long TableRowId, int ColumnDefId), LastCellChange>();
 
-        // ⚠ Дублікати прибираються ТУТ, а не покладаються на словник результату:
-        // повторена адреса в `VALUES` — це зайва засічка в `CROSS APPLY`, тобто
-        // робота бази, а не лише зайвий рядок у відповіді.
+        // ⚠ Duplicates are removed HERE, rather than relying on the result dictionary:
+        // a repeated address in `VALUES` is an extra probe in `CROSS APPLY`, i.e.
+        // database work, not just an extra row in the response.
         var distinct = cells.Distinct().ToList();
         if (distinct.Count == 0)
         {
@@ -1450,11 +1450,11 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
 
         await using var command = connection.CreateCommand();
 
-        // ⛔ Адреси їдуть ІМЕНОВАНИМИ ТИПІЗОВАНИМИ параметрами, а не склеюванням
-        // чисел у текст: правило «жодного значення в текст запиту» винятків не
-        // має (той самий коментар, що в `ReadCellChangesAsync` вище), і
-        // нетипізований параметр дав би окремий план на кожну довжину батчу
-        // понад те, що вже дає сама кількість рядків `VALUES` (`WR-01`).
+        // ⛔ Addresses go as NAMED TYPED parameters, not by concatenating
+        // numbers into the text: the rule "no value in the query text" has no
+        // exceptions (the same comment as in `ReadCellChangesAsync` above), and
+        // an untyped parameter would give a separate plan per batch length
+        // on top of what the number of `VALUES` rows already gives (`WR-01`).
         for (var i = 0; i < distinct.Count; i++)
         {
             var index = i.ToString(CultureInfo.InvariantCulture);
@@ -1466,10 +1466,10 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
 
         command.Parameters.Add("@documentId", SqlDbType.BigInt).Value = documentId;
 
-        // ⚠ `datetime2(3)` — рівно ширина колонки зі схеми (`11-audit-tables.sql:44`).
-        // Параметр іншої точності змусив би СУБД перетворювати КОЛОНКУ, а не
-        // значення, і предикат перестав би бути SARGable — тобто вікно, заради
-        // якого тут усе й написано, перестало б відсікати партиції.
+        // ⚠ `datetime2(3)` is exactly the column width from the schema (`11-audit-tables.sql:44`).
+        // A parameter of another precision would make the DBMS convert the COLUMN, not the
+        // value, and the predicate would stop being SARGable — i.e. the window for
+        // which everything here is written would stop eliminating partitions.
         var sinceParameter = command.Parameters.Add("@since", SqlDbType.DateTime2);
         sinceParameter.Scale = 3;
         sinceParameter.Value = since;
@@ -1480,8 +1480,8 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
             result[(reader.GetInt64(0), reader.GetInt32(1))] = new LastCellChange(
                 DateTime.SpecifyKind(reader.GetDateTime(2), DateTimeKind.Utc),
 
-                // Автор — UserId, не SID: у локального користувача SID не існує
-                // взагалі (R-A2, D-86).
+                // The author is the UserId, not the SID: a local user has no SID
+                // at all (R-A2, D-86).
                 reader.GetInt32(3),
                 reader.IsDBNull(5) ? null : reader.GetString(5),
                 reader.GetString(4));
@@ -1491,34 +1491,34 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
     }
 
     /// <summary>
-    /// Текст запиту «остання зміна кожної з <paramref name="cellCount"/> комірок».
+    /// The text of the "last change of each of <paramref name="cellCount"/> cells" query.
     /// </summary>
-    /// <param name="cellCount">Скільки адрес їде в <c>VALUES</c>; параметри — <c>@rN</c>/<c>@cN</c>.</param>
+    /// <param name="cellCount">How many addresses go into <c>VALUES</c>; the parameters are <c>@rN</c>/<c>@cN</c>.</param>
     /// <remarks>
-    /// ⛔ Винесено окремою фабрикою НЕ заради читабельності, а щоб замір
-    /// відсікання партицій міряв БОЙОВИЙ текст, а не його копію в тесті
-    /// (<c>AuditLastChangePartitionScanTests</c>). Копія розійшлася б із
-    /// оригіналом мовчки — і замір лишився б зеленим, доводячи властивість
-    /// запиту, якого більше немає. Той самий прийом, що <c>RowStore.RowsQuery</c>
-    /// для сторожа <c>WR-05</c>.
+    /// ⛔ Extracted into a separate factory NOT for readability but so that the measurement of
+    /// partition elimination measures the PRODUCTION text, not its copy in a test
+    /// (<c>AuditLastChangePartitionScanTests</c>). A copy would silently diverge from
+    /// the original — and the measurement would stay green, proving a property of
+    /// a query that no longer exists. The same technique as <c>RowStore.RowsQuery</c>
+    /// for the <c>WR-05</c> guard.
     ///
-    /// ⛔ `CROSS APPLY` з `TOP (1)` на КОЖНУ адресу, а не один `GROUP BY` по
-    /// всьому документу: <c>IX_CellChange_Cell (DocumentId, TableRowId,
-    /// ColumnDefId, ChangedAt DESC)</c> дає останню зміну комірки ПЕРШИМ же
-    /// рядком засічки — без сортування й без читання її історії цілком.
+    /// ⛔ `CROSS APPLY` with `TOP (1)` for EACH address, not a single `GROUP BY` over
+    /// the whole document: <c>IX_CellChange_Cell (DocumentId, TableRowId,
+    /// ColumnDefId, ChangedAt DESC)</c> gives the last change of a cell as the FIRST
+    /// row of the probe — without sorting and without reading its entire history.
     ///
-    /// ⛔ <c>a.ChangedAt &gt;= @since</c> стоїть усередині <c>APPLY</c>, і саме
-    /// воно відсікає партиції. Індекс вирівняний по <c>ps_AuditByMonth</c>, тому
-    /// без цього предиката засічка йде по КОЖНІЙ партиції — адреса комірки
-    /// партицію не звужує.
+    /// ⛔ <c>a.ChangedAt &gt;= @since</c> sits inside the <c>APPLY</c>, and it is what
+    /// eliminates partitions. The index is aligned to <c>ps_AuditByMonth</c>, so
+    /// without this predicate the probe goes into EVERY partition — the cell address
+    /// does not narrow the partition.
     ///
-    /// ⚠ <c>LEFT JOIN sec.[User]</c>, а не <c>INNER</c>: видалений (або ще не
-    /// заведений) автор не має права ховати сам факт зміни — журнал append-only,
-    /// а таблиця користувачів живе своїм життям. Ім'я тоді приїде <c>null</c>, і
-    /// назвати його порожнім рядком означало б сказати «змінив ніхто».
+    /// ⚠ <c>LEFT JOIN sec.[User]</c>, not <c>INNER</c>: a deleted (or not yet
+    /// created) author has no right to hide the very fact of a change — the log is append-only,
+    /// while the users table lives its own life. The name then arrives as <c>null</c>, and
+    /// calling it an empty string would mean saying "nobody changed it".
     ///
-    /// ⚠ <c>u.DisplayName</c>, не <c>u.UserName</c>: у діалозі конфлікту стоїть
-    /// ІМ'Я людини, а логін і SID показувати заборонено (R-A2, D-86).
+    /// ⚠ <c>u.DisplayName</c>, not <c>u.UserName</c>: the conflict dialog shows
+    /// the person's NAME, while showing the login and SID is forbidden (R-A2, D-86).
     /// </remarks>
     public static string LastChangesSql(int cellCount)
     {
@@ -1544,7 +1544,7 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
             """;
     }
 
-    /// <summary>Комірки з останньою зміною поза вікном рівно за <c>ColumnDefId</c> журналу (B49: родовід — <see cref="ReadOutOfWindowCellsAsync"/>).</summary>
+    /// <summary>Cells whose last change is outside the window exactly by the log's <c>ColumnDefId</c> (B49: lineage — <see cref="ReadOutOfWindowCellsAsync"/>).</summary>
     private async Task<IReadOnlyCollection<(long TableRowId, int ColumnDefId)>> ReadOutOfWindowCellsExactAsync(
         long documentId, int periodKey, CancellationToken ct)
     {
@@ -1566,31 +1566,31 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
         return result;
     }
 
-    /// <summary>Текст запиту <see cref="ReadOutOfWindowCellsAsync"/>.</summary>
+    /// <summary>The query text of <see cref="ReadOutOfWindowCellsAsync"/>.</summary>
     /// <remarks>
-    /// ⚠ Кандидати — лише рядки з <c>IsOutOfWindow = 1</c>: їх несе
-    /// фільтрований індекс <c>IX_CellChange_OutOfWindow</c> (ключ
-    /// <c>DocumentId, PeriodKey, TableRowId, ColumnDefId</c>, а <c>ChangedAt</c>
-    /// і <c>Id</c> додає сам кластерний ключ), тож звичайні правки документа,
-    /// яких тисячі, зовнішня частина не читає зовсім. Предикат — літерал
-    /// <c>1</c>, а не параметр: інакше оптимізатор не має права взяти
-    /// фільтрований індекс.
+    /// ⚠ Candidates are only rows with <c>IsOutOfWindow = 1</c>: they are carried by the
+    /// filtered index <c>IX_CellChange_OutOfWindow</c> (key
+    /// <c>DocumentId, PeriodKey, TableRowId, ColumnDefId</c>, while <c>ChangedAt</c>
+    /// and <c>Id</c> are added by the clustered key itself), so the ordinary document edits,
+    /// of which there are thousands, are not read by the outer part at all. The predicate is the literal
+    /// <c>1</c>, not a parameter: otherwise the optimizer has no right to take the
+    /// filtered index.
     ///
-    /// ⚠ <c>NOT EXISTS</c> — «пізнішої зміни тієї самої комірки немає»; засічка
-    /// по <c>IX_CellChange_Cell (DocumentId, TableRowId, ColumnDefId,
-    /// ChangedAt DESC)</c>. Однакові <c>ChangedAt</c> (datetime2(3), пакет)
-    /// розводить <c>Id</c>, тож на кожну комірку лишається рівно один рядок —
-    /// без <c>DISTINCT</c>.
+    /// ⚠ <c>NOT EXISTS</c> — "there is no later change of the same cell"; the probe
+    /// is on <c>IX_CellChange_Cell (DocumentId, TableRowId, ColumnDefId,
+    /// ChangedAt DESC)</c>. Identical <c>ChangedAt</c> values (datetime2(3), a batch)
+    /// are told apart by <c>Id</c>, so exactly one row remains per cell —
+    /// without <c>DISTINCT</c>.
     ///
-    /// ⛔ L6-12: нижня межа <c>@since</c> — раніша з двох: початок періоду чи
-    /// розрахункове відкриття (<c>ComputedOpenAt</c>, зсув може бути від'ємним),
-    /// мінус доба на пояс майданчика. Правити період до відкриття не дає
-    /// <c>EditRules</c> (<c>Scheduled</c> → <c>PeriodNotOpenYet</c>), тож
-    /// раніших правок поза вікном не буває. Доти запит на КОЖЕН GET зрізу читав
-    /// усі місячні партиції <c>aud.CellChange</c>; тепер — від <c>@since</c>.
-    /// Періоду в календарі немає або межі не пораховані — межі немає (як доти).
-    /// <c>later.ChangedAt &gt;= o.ChangedAt</c> у <c>NOT EXISTS</c> логічно
-    /// зайве — воно дає оптимізатору ту саму відсічку партицій.
+    /// ⛔ L6-12: the lower bound <c>@since</c> is the earlier of two: the period start or
+    /// the computed opening (<c>ComputedOpenAt</c>, the offset may be negative),
+    /// minus a day for the site time zone. <c>EditRules</c> does not allow editing a period before opening
+    /// (<c>Scheduled</c> → <c>PeriodNotOpenYet</c>), so
+    /// there are no earlier edits outside the window. Until then the query on EVERY slice GET read
+    /// all monthly partitions of <c>aud.CellChange</c>; now — from <c>@since</c>.
+    /// The period is absent from the calendar or the bounds are not computed — there is no bound (as before).
+    /// <c>later.ChangedAt &gt;= o.ChangedAt</c> in <c>NOT EXISTS</c> is logically
+    /// redundant — it gives the optimizer the same partition elimination.
     /// </remarks>
     public const string OutOfWindowCellsSql = """
         DECLARE @open datetime2(3) =
@@ -1622,7 +1622,7 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
     private static string? StringOrNull(SqlDataReader reader, int ordinal)
         => reader.IsDBNull(ordinal) ? null : reader.GetString(ordinal);
 
-    /// <summary>Локалізований текст із JSON-колонки; порожній або відсутній — <c>null</c>.</summary>
+    /// <summary>Localized text from a JSON column; empty or missing — <c>null</c>.</summary>
     private static Ecr.Domain.ValueObjects.LocalizedText? LocalizedOrNull(SqlDataReader reader, int ordinal)
     {
         if (reader.IsDBNull(ordinal))
@@ -1635,7 +1635,7 @@ public sealed partial class AuditReader(EcrDbContext db, ILogger<AuditReader>? l
         return text.Values.Count == 0 ? null : text;
     }
 
-    /// <summary>Формат дати для повідомлень; не для запитів.</summary>
+    /// <summary>Date format for messages; not for queries.</summary>
     internal static string Format(DateTime moment)
         => moment.ToString("O", CultureInfo.InvariantCulture);
 }
