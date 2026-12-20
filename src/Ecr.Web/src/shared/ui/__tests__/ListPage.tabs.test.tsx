@@ -7,10 +7,10 @@ import { ListPage, type ListPageProps } from '@/shared/ui/ListPage';
 import { ListTabs } from '@/shared/ui/ListTabs';
 
 /**
- * Вкладки шаблону переліку: перша вкладка — сам перелік (смуга показників, фільтри, таблиця), решта — власний вміст
- * замість нього. Шапка сторінки й шторка рядка лишаються поза вкладками.
+ * List template tabs: the first tab is the list itself (metrics strip, filters, table), the rest are their own content
+ * instead of it. The page header and the row drawer stay outside the tabs.
  *
- * ⛔ Мутація: малювати перелік поза `Tabs.Panel` — червоний другий тест (фільтри журналу видно на вкладці статистики).
+ * ⛔ Mutation: draw the list outside `Tabs.Panel` - the second test goes red (the log filters are visible on the statistics tab).
  */
 function show(value: string, onChange: (next: string) => void = () => undefined, over: Partial<ListPageProps> = {}, url = '/admin/jobs'): void {
   render(
@@ -66,7 +66,7 @@ describe('ListPage: вкладки', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Statistics' }));
 
     expect(onChange).toHaveBeenCalledWith('stats');
-    // Сторінка значення не змінила — шаблон сам вкладку не перемкнув.
+    // The page did not change the value - the template did not switch the tab itself.
     expect(screen.queryByTestId('stats')).toBeNull();
   });
 

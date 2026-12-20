@@ -5,9 +5,9 @@ import { EmptyState } from '@/shared/ui/AsyncBoundary';
 import { DataTable } from '@/shared/ui/DataTable/DataTable';
 
 /**
- * P3-N8: порожній стан сторінки Permits стояв `h4` одразу після `h1` - axe `heading-order`. Рівень задає виклик, вигляд
- * лишається `h4`; без параметра - як і було (4).
- * Мутаційний доказ (вручну, відновлено): прибрати `order={headingOrder}` - тести на рівень 2 червоні.
+ * P3-N8: the empty state of the Permits page stood as `h4` right after `h1` - axe `heading-order`. The level is set by the call, the look
+ * stays `h4`; without the parameter - as it was (4).
+ * Mutation proof (manual, restored): remove `order={headingOrder}` - the level 2 tests go red.
  */
 afterEach(() => cleanup());
 

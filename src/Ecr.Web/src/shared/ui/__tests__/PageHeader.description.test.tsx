@@ -6,12 +6,12 @@ import { PageHeader } from '@/shared/ui/PageHeader';
 import { PageDescriptionContext } from '@/shared/ui/pageDescription';
 
 /**
- * UI-11: рядок-пояснення під заголовком сторінки (`KIT.md` §6.4 `subtitle`).
+ * UI-11: the explanatory line under the page title (`KIT.md` §6.4 `subtitle`).
  *
- * Що доводиться: (1) пояснення маршруту приходить контекстом і стоїть ПІСЛЯ
- * заголовка; (2) проп перемагає контекст, `null` прибирає пояснення; (3) без
- * контексту й пропа розмітка без пояснення (`D15-06`); (4) фокус лишається на
- * заголовку — пояснення його не перехоплює.
+ * What is proven: (1) the route's explanation comes via context and stands AFTER
+ * the title; (2) the prop beats the context, `null` removes the explanation; (3) without
+ * context and prop the markup has no explanation (`D15-06`); (4) focus stays on
+ * the title - the explanation does not intercept it.
  */
 vi.mock('@/shared/i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/i18n')>()),
@@ -35,7 +35,7 @@ describe('PageHeader: пояснення екрана (UI-11)', () => {
     const heading = screen.getByRole('heading', { name: 'Jobs' });
     const description = screen.getByTestId('page-description');
     expect(description.textContent).toBe('text of nav.jobs.description');
-    // ⚠ Порядок у розмітці = порядок читання: спершу назва, потім пояснення.
+    // ⚠ Order in the markup = reading order: the name first, then the explanation.
     expect(heading.compareDocumentPosition(description) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(document.activeElement).toBe(heading);
   });
@@ -54,17 +54,17 @@ describe('PageHeader: пояснення екрана (UI-11)', () => {
     expect(screen.queryByTestId('page-description')).toBeNull();
   });
 
-  // ✎ DOCUX (огляд UI 27.11, Permit types): пояснення обрізається двома рядками — повний текст у підказці.
+  // ✎ DOCUX (UI review 27.11, Permit types): the explanation is truncated to two lines - the full text is in the hint.
   it('обрізане пояснення — повністю в підказці (title)', () => {
     const long = 'A type says what a permit contains: its fields and its tables with columns. Add a type here and its permits work everywhere.';
     show(<PageHeader title="Permit types" description={long} />);
     expect(screen.getByTestId('page-description').getAttribute('title')).toBe(long);
   });
 
-  // ✎ C-14 (P-1206-FULL-UI-PASS): на сторінці з вкладками (`reserveDescriptionLines`) пояснення займає два рядки —
-  // інакше смуга вкладок стрибала, коли вкладка мала коротше пояснення; на решті сторінок висота — за вмістом.
-  // Мутація (локально): прибрати `mih` у `PageHeader` — перший випадок червоний. Висоту самої смуги вимірює e2e
-  // `menusHeader.spec.ts` (jsdom не розкладає).
+  // ✎ C-14 (P-1206-FULL-UI-PASS): on a page with tabs (`reserveDescriptionLines`) the explanation takes two lines -
+  // otherwise the tab strip jumped when a tab had a shorter explanation; on other pages the height follows the content.
+  // Mutation (local): remove `mih` in `PageHeader` - the first case is red. The height of the strip itself is measured by e2e
+  // `menusHeader.spec.ts` (jsdom does not lay out).
   it('C-14: з вкладками коротке пояснення займає висоту двох рядків', () => {
     show(<PageHeader title="Security" description="Short." reserveDescriptionLines />);
     expect(screen.getByTestId('page-description').style.minHeight).toBe(

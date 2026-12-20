@@ -10,18 +10,18 @@ import { CampaignOverviewPage } from '@/pages/admin/CampaignOverviewPage';
 import { renderWithMantine, testTheme } from '@/test/render';
 
 /**
- * Неповний набір у «Period» не йде ні в `onChange`, ні в мережу.
+ * An incomplete entry in «Period» goes neither to `onChange` nor to the network.
  *
- * ⛔ Живий стенд (2026-09-24): набір `202608` у полі давав на `/` п'ять
- * `GET /api/v1/documents/summary?periodKey=2|20|202|2026|20260` і на
- * `/admin/campaign` п'ять `GET /api/v1/campaign/summary?periodKey=…` (✎ campaign-attention: тепер
- * `/campaign/documents`) — усі
- * `422` від `PeriodKey.Parse`. Предмет перевірки — ЛІЧИЛЬНИК запитів, а не
- * вигляд поля: поле й до виправлення показувало набране правильно.
+ * ⛔ Live stand (2026-09-24): typing `202608` in the field produced five requests on `/`:
+ * `GET /api/v1/documents/summary?periodKey=2|20|202|2026|20260` and on
+ * `/admin/campaign` five `GET /api/v1/campaign/summary?periodKey=…` (✎ campaign-attention: now
+ * `/campaign/documents`) — all
+ * `422` from `PeriodKey.Parse`. The subject of the check is the request COUNTER, not
+ * the look of the field: the field showed the typed text correctly even before the fix.
  *
- * ⛔ Мутаційний доказ: у `PeriodPicker.handleInput` замінити
- * `isCompletePeriodKey(next)` на `true` — червоніють усі тести нижче, що
- * рахують виклики (`onChange` отримує `2`, `20`, …; мережа — п'ять `422`-адрес).
+ * ⛔ Mutation proof: in `PeriodPicker.handleInput` replace
+ * `isCompletePeriodKey(next)` with `true` — all tests below that count calls turn red
+ * (`onChange` receives `2`, `20`, …; network — five `422` URLs).
  */
 
 afterEach(() => {
@@ -61,7 +61,7 @@ describe('PeriodPicker: неповний набір лишається в пол
     const input = screen.getByRole('textbox', { name: '⟦documents.period⟧' });
 
     await user.type(input, '20260');
-    // Поле показує набране — навіть коли далі нічого не пішло.
+    // The field shows what was typed — even when nothing was sent afterwards.
     expect((input as HTMLInputElement).value).toBe('20260');
     expect(onChange).not.toHaveBeenCalled();
 
@@ -78,11 +78,11 @@ describe('PeriodPicker: неповний набір лишається в пол
     await user.type(input, '2026', { initialSelectionStart: 0, initialSelectionEnd: (input as HTMLInputElement).value.length });
     expect((input as HTMLInputElement).value).toBe('2026');
     expect(input.getAttribute('aria-invalid')).not.toBe('true');
-    // Назва попереднього періоду не стоїть у полі з чужим набором.
+    // The previous period name does not stay in the field next to someone else's input.
     expect(screen.queryByDisplayValue('December 2025')).toBeNull();
 
     fireEvent.blur(input);
-    // Поза фокусом поле знову показує людську назву чинного періоду, а не ключ.
+    // Out of focus the field again shows the human name of the current period, not the key.
     expect((input as HTMLInputElement).value).toBe('December 2025');
     expect(onChange).not.toHaveBeenCalled();
   });
@@ -100,7 +100,7 @@ describe('PeriodPicker: неповний набір лишається в пол
   });
 });
 
-/* ── Мережа: той самий лічильник, що на живому стенді ─────────────────── */
+/* ── Network: the same counter as on the live stand ─────────────────── */
 
 const json = (body: unknown): Response =>
   new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
@@ -117,7 +117,7 @@ const me = {
   userName: 'tester',
 };
 
-/** Значення `periodKey` кожного запиту до `summaryPath`, у порядку надходження. */
+/** Value of `periodKey` of each request to `summaryPath`, in order of arrival. */
 function countSummary(summaryPath: string): string[] {
   const seen: string[] = [];
 

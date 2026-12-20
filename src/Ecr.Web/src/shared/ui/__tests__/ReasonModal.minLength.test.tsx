@@ -4,23 +4,23 @@ import { MantineProvider } from '@mantine/core';
 import { ReasonModal } from '@/shared/ui/ReasonModal';
 
 /**
- * `minLength` у діалозі причини (директива №15, §2, Шар 2: `ReasonDialog` —
- * «`minLength`, кнопка вимкнена до валідності»).
+ * `minLength` in the reason dialog (directive No. 15, §2, Layer 2: `ReasonDialog` —
+ * «`minLength`, button disabled until valid»).
  *
- * ⛔ Доводиться саме МЕЖА, обидва її боки. Тест лише на «дев'ять символів —
- * вимкнено» лишився б зеленим у компоненті, який не вмикає кнопку ніколи;
- * тест лише на «десять — увімкнено» — у тому, який не вимикає її взагалі
- * (тобто в чинному, до цієї зміни).
+ * ⛔ What is proven is exactly the BOUNDARY, both sides of it. A test only on «nine characters —
+ * disabled» would stay green in a component that never enables the button;
+ * a test only on «ten — enabled» — in one that never disables it
+ * (i.e. the current one, before this change).
  */
 /**
- * ⚠ `minLength` передається НАПРЯМУ, а не розкладкою
- * `{...(x === undefined ? {} : { minLength: x })}` — хоч саме так у цьому
- * репозиторії й пишуть необов'язкові пропи під `exactOptionalPropertyTypes`
- * (`AsyncBoundary.test.tsx`). Причина названа заміром: TypeScript НЕ
- * перевіряє зайвих полів у розкладці, тож із тим записом прибраний із
- * компонента проп не дав ЖОДНОЇ помилки `tsc` — «пропа немає» читалося б як
- * «проп правильний». Тут проп оголошений як `number | undefined`, тому
- * прямий запис законний і водночас ловить його зникнення.
+ * ⚠ `minLength` is passed DIRECTLY, not via a spread
+ * `{...(x === undefined ? {} : { minLength: x })}` — even though this is how optional props
+ * are written in this repository under `exactOptionalPropertyTypes`
+ * (`AsyncBoundary.test.tsx`). The reason is established by measurement: TypeScript does NOT
+ * check extra fields in a spread, so with that form a prop removed from
+ * the component gave NO `tsc` error at all — «no prop» would read as
+ * «the prop is correct». Here the prop is declared as `number | undefined`, so
+ * a direct assignment is legal and at the same time catches its disappearance.
  */
 function show(props: { minLength?: number; onConfirm?: (reason: string) => void }): void {
   render(
@@ -73,10 +73,10 @@ describe('ReasonModal: minLength — межа рівно на minLength', () => 
   });
 
   /**
-   * ⛔ Пробіли порогу НЕ вдовольняють, і це не дрібниця: на сервер іде
-   * `reason.trim()` (`onConfirm` у компоненті), тож інакше десять натискань
-   * на пробіл вмикали б кнопку, домен отримував би порожній рядок і відмовляв
-   * `ECR-DOC-0422` — рівно те, чого діалог мав не допустити.
+   * ⛔ Whitespace does NOT satisfy the threshold, and this is not a trifle: what goes to the server is
+   * `reason.trim()` (`onConfirm` in the component), so otherwise ten presses
+   * of space would enable the button, the domain would receive an empty string and reject with
+   * `ECR-DOC-0422` — exactly what the dialog was meant to prevent.
    */
   it('десять пробілів порогу не вдовольняють — рахуються символи після trim', () => {
     show({ minLength: 10 });
@@ -98,13 +98,13 @@ describe('ReasonModal: minLength — межа рівно на minLength', () => 
 });
 
 /**
- * ⛔ Друга половина доказу: без `minLength` поведінка лишилася ДОСЛІВНО
- * чинною — поріг один символ, а не нуль. Нуль означав би увімкнену кнопку над
- * порожнім полем, тобто гарантований `422`, заради якого діалог і існує.
+ * ⛔ The second half of the proof: without `minLength` the behaviour stayed VERBATIM
+ * the current one — the threshold is one character, not zero. Zero would mean an enabled button over
+ * an empty field, i.e. a guaranteed `422`, which is why the dialog exists.
  *
- * ⚠ Це й мутаційна проба на «прибрали зовсім»: якщо `minLength` зникне з
- * компонента, тести вище перестануть компілюватися, а цей лишиться зеленим —
- * тобто «пропа немає» ніколи не прочитається як «проп правильний».
+ * ⚠ This is also the mutation probe for «removed entirely»: if `minLength` disappears from
+ * the component, the tests above stop compiling, while this one stays green —
+ * i.e. «no prop» will never be read as «the prop is correct».
  */
 describe('ReasonModal: без minLength поріг — один символ', () => {
   it('порожнє поле — кнопка вимкнена', () => {

@@ -8,11 +8,11 @@ import { DecimalInput } from '../DecimalInput';
 import { DecimalText } from '../DecimalText';
 
 /**
- * Поле й текст десяткового (людина 25.11, LIVE): без фокуса — читабельне подання з точним у підказці, на фокусі — повний
- * збережений рядок; незмінене значення не перетворюється.
+ * Decimal field and text (human 25.11, LIVE): without focus — a readable display with the exact value in the hint, on focus — the full
+ * stored string; an unchanged value is not transformed.
  *
- * ⛔ Доказ: показувати `readable.text` і на фокусі → «на фокусі повний рядок» червоний; писати в `onValueChange`
- * подання на blur → «незмінене значення» червоний.
+ * ⛔ Proof: show `readable.text` on focus too → «on focus the full string» is red; write the display
+ * into `onValueChange` on blur → «unchanged value» is red.
  */
 
 beforeEach(() => setLanguage('en'));
@@ -63,8 +63,8 @@ describe('DecimalInput', () => {
     expect(input.value).toBe('0.0000000000004013');
   });
 
-  // AC-2 (картка number-format-consistent). ⛔ Доказ: прибрати розгортання на blur → «1e-9» червоний; повернути
-  // науковий запис/групування в полі → «без експоненти й розділювача» червоний.
+  // AC-2 (card number-format-consistent). ⛔ Proof: remove the expansion on blur → «1e-9» is red; restore
+  // scientific notation/grouping in the field → «no exponent and separator» is red.
   it('AC-2: без фокуса — без експоненти й без розділювача тисяч', () => {
     render(<Harness initial="75435.9612345" spy={vi.fn()} />);
     const input = screen.getByRole<HTMLInputElement>('textbox', { name: 'T, °C' });
