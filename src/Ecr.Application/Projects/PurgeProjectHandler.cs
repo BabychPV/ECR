@@ -627,6 +627,6 @@ public sealed class PurgeProjectHandler(
         }
 
         throw new ConcurrencyConflictException(
-            "ECR-PRD-0409", $"Проєкт {facts.Code} читають документи інших проєктів: спершу приберіть залежність.", details);
+            "ECR-PRD-0409", $"Project {facts.Code} is read by documents of other projects: remove the dependency first.", details);
     }
 }
