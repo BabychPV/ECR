@@ -13,19 +13,19 @@ import { NoticeLine } from '@/features/documents/notices/NoticeLine';
 import { resetNotices } from '@/features/documents/notices/noticeStore';
 
 /**
- * `decimal` приходить РЯДКОМ (коміт `e470777a`) — шлях цілком: відповідь
- * сервера → модель сітки → екран, і ввід → тіло `PATCH`.
+ * `decimal` arrives as a STRING (commit `e470777a`) - the whole path: server response
+ * -> grid model -> screen, and input -> `PATCH` body.
  *
- * ⚠ Чому все ж компонентний тест, попри те що чиста логіка вже перевірена
- * окремо (`decimalCells.test.ts`): саме ЗЧЕПЛЕННЯ трьох шарів і було місцем
- * втрати — зріз віддавав рядок, `coerce` робив із нього `double`, а показ
- * малював те, що лишилося. Кожен шар окремо при цьому виглядав правильним.
+ * ⚠ Why a component test anyway, even though the pure logic is already verified
+ * separately (`decimalCells.test.ts`): it was the JOINT between the three layers that was the place of
+ * loss - the slice returned a string, `coerce` turned it into a `double`, and the display
+ * drew what was left. Each layer on its own looked correct.
  *
- * ⛔ `RevoGrid` підмінено — як і в решті тестів сітки (справжній веб-компонент
- * у jsdom лише заважає). Але заглушка НЕ вигадує показу: вона кличе
- * `cellTemplate` самих колонок, які склав продуктовий `gridColumns`, і
- * `onAfteredit` із тим самим `detail`, який шле бібліотека. Інакше «на екрані»
- * означало б «у моєму тесті».
+ * ⛔ `RevoGrid` is replaced - as in the rest of the grid tests (the real web component
+ * only gets in the way in jsdom). But the stub does NOT invent the display: it calls
+ * the `cellTemplate` of the columns built by the product `gridColumns`, and
+ * `onAfteredit` with the same `detail` the library sends. Otherwise "on screen"
+ * would mean "in my test".
  */
 vi.mock('@revolist/react-datagrid', () => ({
   RevoGrid: (props: {
@@ -39,10 +39,10 @@ vi.mock('@revolist/react-datagrid', () => ({
           const prop = String(column.prop);
           const value = model[prop];
 
-          // ⚠ І показ, і СТАН комірки беруться з продуктових колонок, а не
-          // вигадуються заглушкою: `cellTemplate` малює значення, а
-          // `cellProperties` віддає `data-cell-state` — той самий атрибут, за
-          // яким позначку незбереженої правки читає решта тестів сітки.
+          // ⚠ Both the display and the cell STATE come from the product columns and are not
+          // invented by the stub: `cellTemplate` draws the value, and
+          // `cellProperties` provides `data-cell-state` - the same attribute from which
+          // the rest of the grid tests read the unsaved-edit marker.
           const cellProps =
             typeof column.cellProperties === 'function'
               ? ((column.cellProperties({ model } as never) ?? {}) as Record<string, unknown>)
@@ -91,11 +91,11 @@ vi.mock('@revolist/react-datagrid', () => ({
 }));
 
 /**
- * Значення, яке `double` ГАРАНТОВАНО псує, і те, на що він його перетворює.
+ * A value that a `double` is GUARANTEED to corrupt, and what it turns it into.
  *
- * ⛔ Не будь-які «16 знаків»: `String(Number('1.2345678901234567'))` повертає
- * той самий рядок, і мутація «пустити через `Number`» лишилася б ЗЕЛЕНОЮ. Тут
- * двадцять значущих цифр; окреме твердження нижче фіксує сам факт псування.
+ * ⛔ Not just any "16 digits": `String(Number('1.2345678901234567'))` returns
+ * the same string, and the mutation "pass through `Number`" would stay GREEN. Here there are
+ * twenty significant digits; a separate assertion below pins the fact of corruption itself.
  */
 const Twenty = '1234.1234567890123456';
 const TwentyThroughDouble = '1234.1234567890124';
@@ -120,8 +120,8 @@ function column(code: string, ordinal: number, scale: number): ColumnDto {
 }
 
 /**
- * Зріз рівно такий, яким його ТЕПЕР віддає сервер: усі `decimal` — рядки в
- * масштабі колонки, з хвостовими нулями.
+ * A slice exactly as the server NOW returns it: all `decimal`s are strings at
+ * the column scale, with trailing zeros.
  */
 function sliceFixture(): TableSliceDto {
   return {
@@ -153,7 +153,7 @@ function sliceFixture(): TableSliceDto {
   };
 }
 
-/** Тіла надісланих `PATCH`. */
+/** Bodies of the sent `PATCH`es. */
 const patched: { rowKey: string; cells: { columnCode: string; value: unknown }[] }[] = [];
 
 function mockServer(): void {
@@ -216,10 +216,10 @@ function clipboard(text: string): {
 }
 
 /**
- * Стан комірки, як його бачить оператор; `null` — жодного.
+ * Cell state as the operator sees it; `null` - none.
  *
- * ⚠ Читається саме `data-cell-state`, а не клас і не колір: так само робить
- * решта тестів сітки (`ФВ-14.18`), і так твердження не залежить від палітри.
+ * ⚠ Exactly `data-cell-state` is read, not a class or a colour: the rest of
+ * the grid tests do the same (`ФВ-14.18`), and so the assertion does not depend on the palette.
  */
 function cellState(testId: string): string | null {
   return screen.getByTestId(testId).getAttribute('data-cell-state');
@@ -239,7 +239,7 @@ afterEach(() => {
 
 describe('А: значення з відповіді доходить до екрана без втрати знаків', () => {
   it('замір: Number(...) на цьому вході ТАКИ псує значення', () => {
-    // ⛔ Без цього твердження наступне доводило б менше, ніж обіцяє.
+    // ⛔ Without this assertion the next one would prove less than it promises.
     expect(String(Number(Twenty))).toBe(TwentyThroughDouble);
   });
 
@@ -250,10 +250,10 @@ describe('А: значення з відповіді доходить до ек�
     const cell = await screen.findByTestId('cell-r1-C1');
 
     /*
-     * ⛔ Мутаційна межа. Будь-який `Number(...)` на шляху «відповідь → екран»
-     * дав би `1,234.1234567890124` — на три знаки коротше, і жодного сліду в
-     * консолі. Тому порівняння РЯДКІВ і точне: `toContain('1,234.12')` був би
-     * зелений і на втраченому хвості.
+     * ⛔ Mutation boundary. Any `Number(...)` on the "response -> screen" path
+     * would give `1,234.1234567890124` - three digits shorter, and no trace in
+     * the console. So the comparison of STRINGS is exact: `toContain('1,234.12')` would be
+     * green even with the tail lost.
      */
     expect(cell.textContent?.replace(/[   ]/g, ' ')).toBe(
       '1,234.1234567890123456',
@@ -264,13 +264,13 @@ describe('А: значення з відповіді доходить до ек�
     mockServer();
     show();
 
-    // ✎ 2026-09-22, свідома зміна: раніше тут стояло «5» і «0» — показ
-    // зрізав УСІ хвостові нулі. Тепер кількість знаків — конфігурація комірки
-    // (як формат у Excel): колонка зі `scale = N` показує рівно N знаків
-    // (`DocumentGrid.fixedScale.test.tsx`). Серверний хвіст `.0000000000`
-    // (10 знаків) при цьому все одно не просочується: C1 має scale 16, C2 — 2.
-    // ✎ 2026-11-02, рішення людини («так, межа 6 знаків підходить»): scale > 6 — точність
-    // сховища, не формат; C1 (scale 16) показує найкоротший точний запис «5».
+    // ✎ 2026-09-22, deliberate change: this used to be "5" and "0" - the display
+    // cut ALL trailing zeros. Now the number of digits is a cell configuration
+    // (like a format in Excel): a column with `scale = N` shows exactly N digits
+    // (`DocumentGrid.fixedScale.test.tsx`). The server tail `.0000000000`
+    // (10 digits) still does not leak through: C1 has scale 16, C2 - 2.
+    // ✎ 2026-11-02, human decision ("yes, the 6-digit limit is fine"): scale > 6 - storage
+    // precision, not a format; C1 (scale 16) shows the shortest exact notation "5".
     expect((await screen.findByTestId('cell-r2-C1')).textContent).toBe('5');
     expect((await screen.findByTestId('cell-r1-C2')).textContent).toBe('12.34');
     expect((await screen.findByTestId('cell-r2-C2')).textContent).toBe('0.00');
@@ -287,12 +287,12 @@ describe('Ctrl+C: у буфер іде число, а не число з хво�
     fireEvent.copy(stub, event);
 
     /*
-     * ⛔ `String(row.cells[...])` клав би сюди `5.0000000000` і `0.0000000000`
-     * — у КОЖНУ комірку аркуша, який оператор потім відкриває в Excel. Число
-     * те саме, аркуш нечитабельний.
+     * ⛔ `String(row.cells[...])` would put `5.0000000000` and `0.0000000000` here
+     * - into EVERY cell of the sheet that the operator then opens in Excel. The number
+     * is the same, the sheet unreadable.
      *
-     * ⚠ І водночас НЕ `formatDecimal`: групування розрядів (`1 234,12…`)
-     * Excel прочитав би як текст, тобто копія перестала б бути копією.
+     * ⚠ And at the same time NOT `formatDecimal`: digit grouping (`1 234,12…`)
+     * would be read by Excel as text, i.e. the copy would stop being a copy.
      */
     expect(event.clipboardData.setData).toHaveBeenCalledWith(
       'text/plain',
@@ -304,12 +304,12 @@ describe('Ctrl+C: у буфер іде число, а не число з хво�
 describe('Б: комірка не лишається брудною', () => {
   it('ввід «5» поверх серверного «5.0000000000» позначки НЕ ставить', async () => {
     /*
-     * ⛔ Суть вимоги. Рядок `r2` містить `"5.0000000000"`, оператор бачить `5`
-     * (див. Г вище) і набирає `5`; RevoGrid повідомляє `afteredit` на кожен
-     * вихід із редактора, змінився текст чи ні. Порівняння ТЕКСТУ назвало б це
-     * правкою — і комірка отримала б позначку незбереженої на порожньому
-     * місці, а лічильник «змінено комірок: N» показував би роботу, якої не
-     * було.
+     * ⛔ The essence of the requirement. Row `r2` contains `"5.0000000000"`, the operator sees `5`
+     * (see Г above) and types `5`; RevoGrid reports `afteredit` on every
+     * exit from the editor, whether the text changed or not. Comparing the TEXT would call this
+     * an edit - and the cell would get an unsaved marker out of thin air,
+     * and the "changed cells: N" counter would show work that never
+     * happened.
      */
     mockServer();
     show();
@@ -325,9 +325,9 @@ describe('Б: комірка не лишається брудною', () => {
 
   it('справжня зміна значення позначку ставить і після збереження знімає', async () => {
     /*
-     * ⚠ Дзеркало попереднього: без нього воно було б зелене й на коді, який не
-     * помічає ЖОДНОЇ правки. І водночас друга половина вимоги — позначка
-     * мусить ЗНИКНУТИ, коли сервер відповів.
+     * ⚠ The mirror of the previous one: without it that one would be green even on code that
+     * notices NO edit at all. And at the same time the second half of the requirement - the marker
+     * must DISAPPEAR once the server has responded.
      */
     mockServer();
     show();
@@ -337,7 +337,7 @@ describe('Б: комірка не лишається брудною', () => {
 
     await waitFor(() => expect(cellState('cell-r2-C1')).toBe('dirty'));
 
-    // Автозбереження шле пакет через 500 мс тиші.
+    // Autosave sends a batch after 500 ms of quiet.
     await waitFor(() => expect(patched).toHaveLength(1), { timeout: 5000 });
     expect(patched[0]?.cells[0]?.value).toBe('7');
 
@@ -352,17 +352,17 @@ describe('В: вставка шле на сервер РІВНО той рядо
 
     const stub = await screen.findByTestId('revogrid-stub');
 
-    // Масштаб `C1` — 16, а в буфері 17 знаків дробу: округлення СПРАЦЮЄ, тобто
-    // перевіряється саме та гілка, де стояв `Number(fixed)`.
+    // The scale of `C1` is 16, and the buffer has 17 fractional digits: rounding WILL fire, i.e.
+    // exactly the branch where `Number(fixed)` used to be is verified.
     fireEvent.paste(stub, clipboard('1234.12345678901234567\n'));
 
     await waitFor(() => expect(patched).toHaveLength(1));
 
     /*
-     * ⛔ Мутаційна межа. До 2026-09-21 на межі відправлення стояв
-     * `Number(fixed)`, і в тілі запиту опинявся `1234.1234567890124` — інше
-     * число, ніж показане оператору. `toBe` над РЯДКОМ: `toBeCloseTo` тут не
-     * помітив би нічого.
+     * ⛔ Mutation boundary. Until 2026-09-21 the send boundary had
+     * `Number(fixed)`, and the request body ended up with `1234.1234567890124` - a different
+     * number than the one shown to the operator. `toBe` over a STRING: `toBeCloseTo` would
+     * notice nothing here.
      */
     expect(patched[0]?.cells[0]?.value).toBe('1234.1234567890123457');
     expect(typeof patched[0]?.cells[0]?.value).toBe('string');
@@ -378,9 +378,9 @@ describe('В: вставка шле на сервер РІВНО той рядо
 
     await waitFor(() => expect(patched).toHaveLength(1));
 
-    // ⚠ Тут `roundToScale` віддає `null` (16 знаків при масштабі 16), тож
-    // значення йде шляхом `coerce` — другою з двох гілок вставки. Обидві
-    // зобов'язані донести той самий рядок.
+    // ⚠ Here `roundToScale` returns `null` (16 digits at scale 16), so the
+    // value goes via `coerce` - the second of the two paste branches. Both
+    // must deliver the same string.
     expect(patched[0]?.cells[0]?.value).toBe(Twenty);
   });
 
@@ -390,15 +390,15 @@ describe('В: вставка шле на сервер РІВНО той рядо
 
     const stub = await screen.findByTestId('revogrid-stub');
 
-    // Колонка `C2` має масштаб 2; якір за замовчуванням — кут таблиці, тож
-    // вставляємо два стовпці й дивимось на другий.
+    // Column `C2` has scale 2; the default anchor is the table corner, so
+    // we paste two columns and look at the second.
     fireEvent.paste(stub, clipboard('1\t12.345\n'));
 
     await waitFor(() => expect(patched).toHaveLength(1));
 
     const c2 = patched[0]?.cells.find((cell) => cell.columnCode === 'C2');
 
-    // Половина від нуля — як на сервері (`MidpointRounding.AwayFromZero`).
+    // Half away from zero - as on the server (`MidpointRounding.AwayFromZero`).
     expect(c2?.value).toBe('12.35');
     expect(typeof c2?.value).toBe('string');
   });
@@ -412,10 +412,10 @@ describe('В: вставка шле на сервер РІВНО той рядо
 
     await waitFor(() => expect(patched).toHaveLength(1));
 
-    // ⚠ «Мовчки округлювати не можна ніде» (`ФВ-9.16c`): оператор бачить
-    // перелік, і в ньому має стояти рівно те, що поїхало. Кнопку шукаємо за
-    // ключем каталогу — у тестовому прогоні каталог не завантажений, і `t()`
-    // віддає сам ключ.
+    // ⚠ "Never round silently anywhere" (`ФВ-9.16c`): the operator sees
+    // the list, and it must contain exactly what went out. We look for the button by
+    // catalog key - in a test run the catalog is not loaded, and `t()`
+    // returns the key itself.
     fireEvent.click(await screen.findByRole('button', { name: /roundedShow|Show|Показ/u }));
     expect(await screen.findByText(/12\.345 → 12\.35/u)).toBeTruthy();
   });

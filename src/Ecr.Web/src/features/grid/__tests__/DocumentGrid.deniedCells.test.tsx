@@ -9,15 +9,15 @@ import { putPendingEdit, resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
- * Живий прохід 10.11: правка комірки, яку не можна писати (обчислювана колонка `SNAME = SHEETNAME()` свіжого
- * динамічного рядка), давала банер без колонки й рядка («Cells you may not edit in this batch: 1. Reason for the
- * first: CalculatedCell»). Тепер:
- *  1. `403 deniedCells` — банер називає «колонка · row N: причина» (текст причини, не назву enum) і не показує
- *     шістнадцятковий ключ рядка;
- *  2. правка обчислюваної комірки взагалі НЕ надсилається (`computedEditsOf`) — і банер так само її називає.
+ * Live pass 10.11: an edit of a cell that cannot be written (calculated column `SNAME = SHEETNAME()` of a fresh
+ * dynamic row) produced a banner without column and row ("Cells you may not edit in this batch: 1. Reason for the
+ * first: CalculatedCell"). Now:
+ *  1. `403 deniedCells`: the banner names "column · row N: reason" (the reason text, not the enum name) and does not show
+ *     the hexadecimal row key;
+ *  2. an edit of a calculated cell is NOT sent at all (`computedEditsOf`), and the banner names it the same way.
  *
- * Мутації: (1) прибрати `deniedCellReasons` у `DocumentGrid.save` — перелік зникає; (2) прибрати `computedEditsOf`
- * перед `withKnownVersions` — `PATCH` іде на сервер.
+ * Mutations: (1) remove `deniedCellReasons` in `DocumentGrid.save`: the list disappears; (2) remove `computedEditsOf`
+ * before `withKnownVersions`: the `PATCH` goes to the server.
  */
 
 const HexRow = 'abcdef0123456789abcdef0123456789';

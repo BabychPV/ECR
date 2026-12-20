@@ -11,16 +11,16 @@ import {
 } from '../selection';
 
 /**
- * Розбір подій виділення RevoGrid (аудит §10.1).
+ * Parsing of RevoGrid selection events (audit §10.1).
  *
- * ⚠ Чистий модуль перевіряється без сітки — так само, як `clipboard.ts` і
- * `undo.ts`, і з тієї самої причини: саме ці індекси визначають, у які комірки
- * ляже вставка, а логіка, схована в колбеку веб-компонента, перевірялася б
- * лише через його тіньове дерево.
+ * ⚠ A pure module is verified without the grid, the same as `clipboard.ts` and
+ * `undo.ts`, and for the same reason: these very indexes determine which cells
+ * the paste lands in, whereas logic hidden in a web-component callback would be verified
+ * only through its shadow tree.
  *
- * ⚠ Форма `detail` — дослівно та, що в типах бібліотеки:
- * `focuscell` → `ApplyFocusEvent & FocusRenderEvent` (`focus`/`end` типу `Cell
- * {x, y}`, плюс `rowType`/`colType`), `setrange` → `RangeArea & { type }`
+ * ⚠ The shape of `detail` is verbatim what the library types say:
+ * `focuscell` -> `ApplyFocusEvent & FocusRenderEvent` (`focus`/`end` of type `Cell
+ * {x, y}`, plus `rowType`/`colType`), `setrange` -> `RangeArea & { type }`
  * (`{x, y, x1, y1}`).
  */
 describe('selectionOfFocusEvent: клік по комірці', () => {
@@ -48,7 +48,7 @@ describe('selectionOfFocusEvent: клік по комірці', () => {
   });
 
   it('виділення вгору/вліво нормалізується: `from` завжди менший кут', () => {
-    // Shift+↑: фокус лишається в комірці, з якої почали, а `end` вище неї.
+    // Shift+Up: focus stays in the cell where it started, and `end` is above it.
     const selection = selectionOfFocusEvent({
       focus: { x: 3, y: 7 },
       end: { x: 1, y: 4 },
@@ -56,14 +56,14 @@ describe('selectionOfFocusEvent: клік по комірці', () => {
 
     expect(selection?.range).toEqual({ fromRow: 4, toRow: 7, fromColumn: 1, toColumn: 3 });
 
-    // ⚠ Якір — саме кут прямокутника, а не комірка фокуса: вставка від
-    // «нижнього» кінця виділення пішла б у протилежний бік від видимого.
+    // ⚠ The anchor is the corner of the rectangle, not the focus cell: paste from the
+    // "lower" end of the selection would go in the direction opposite to the visible one.
     expect(selection?.anchor).toEqual({ rowIndex: 4, columnIndex: 1 });
   });
 
   it('подія закріплених РЯДКІВ і колонок справа ІГНОРУЄТЬСЯ', () => {
-    // ⛔ Індекси там відлічуються від своєї секції, не від зрізу: прийняти їх
-    // як звичайні означало б записати вставку в зовсім інший рядок.
+    // ⛔ Indexes there are counted from their own section, not from the slice: accepting them
+    // as ordinary ones would write the paste into a completely different row.
     expect(
       selectionOfFocusEvent({ rowType: 'rowPinStart', colType: 'rgCol', focus: { x: 0, y: 0 } }),
     ).toBeNull();
@@ -73,8 +73,8 @@ describe('selectionOfFocusEvent: клік по комірці', () => {
   });
 
   it('закріплені колонки зліва: `colPinStart` -> x, `rgCol` -> x + кількість закріплених', () => {
-    // ⛔ `x` відлічується від початку СВОГО в'юпорту. Без зсуву клік по 3-й прокручуваній колонці
-    // при 2 закріплених вказував би на 1-шу (глобальний індекс 0 замість 2).
+    // ⛔ `x` is counted from the start of ITS viewport. Without the offset a click on the 3rd scrollable column
+    // with 2 pinned would point to the 1st (global index 0 instead of 2).
     const pinned = selectionOfFocusEvent(
       { rowType: 'rgRow', colType: 'colPinStart', focus: { x: 1, y: 4 }, end: { x: 1, y: 4 } },
       3,
@@ -161,8 +161,8 @@ describe('trackSelection: підписка на події, що виходят�
     const report = vi.fn();
     const stop = trackSelection(container, report);
 
-    // ⚠ Саме `bubbles: true, composed: true` — рівно так їх оголошує
-    // `revogr-overlay-selection`, і саме тому слухач на контейнері їх бачить.
+    // ⚠ Exactly `bubbles: true, composed: true`: this is exactly how
+    // `revogr-overlay-selection` declares them, and that is why the listener on the container sees them.
     grid.dispatchEvent(
       new CustomEvent('focuscell', {
         bubbles: true,
@@ -199,8 +199,8 @@ describe('trackSelection: підписка на події, що виходят�
       }),
     );
 
-    // ⚠ Після відписки — жодного виклику: інакше перехід на іншу таблицю
-    // лишав би живого слухача на знятому вузлі.
+    // ⚠ After unsubscribing there must be no calls: otherwise switching to another table
+    // would leave a live listener on a detached node.
     expect(report).toHaveBeenCalledTimes(2);
 
     document.body.removeChild(container);
@@ -232,7 +232,7 @@ describe('trackSelection: підписка на події, що виходят�
       range: { fromRow: 3, toRow: 4, fromColumn: 0, toColumn: 1 },
     });
 
-    // Людина змінила закріплення: наступна подія рахується з новим зсувом.
+    // The person changed the pinning: the next event is computed with the new offset.
     pinned = 4;
     main.dispatchEvent(new CustomEvent('setrange', { bubbles: true, composed: true, detail: range }));
     expect(report).toHaveBeenLastCalledWith({
@@ -274,14 +274,14 @@ describe('trackSelection: підписка на події, що виходят�
 describe('focusedCellOfEvent: АКТИВНА комірка, не кут виділення (UI-08)', () => {
   it('віддає саме `focus`, хоч би де був другий кінець діапазону', () => {
     /*
-     * ⛔ Це не те саме, що `GridSelection.anchor`, і різниця видима.
-     * Виділяючи Shift+↑ знизу вгору, оператор лишає фокус у комірці, з якої
-     * почав, тобто в НИЖНЬОМУ кінці; якір — верхній лівий кут. Рядок формули
-     * показує те, на чому стоїть курсор, як в Excel, — інакше він підписував
-     * би комірку, у якій курсора немає.
+     * ⛔ This is not the same as `GridSelection.anchor`, and the difference is visible.
+     * When selecting with Shift+Up from bottom to top, the operator leaves focus in the cell they
+     * started from, i.e. at the LOWER end; the anchor is the top-left corner. The formula bar
+     * shows what the cursor is on, as in Excel; otherwise it would label
+     * a cell the cursor is not in.
      *
-     * ⚠ Мутація, яку це ловить: `focusedCellOfEvent = selectionOfFocusEvent(…)
-     * ?.anchor` — падає `expected { rowIndex: 4, … } to equal { rowIndex: 7, … }`.
+     * ⚠ Mutation this catches: `focusedCellOfEvent = selectionOfFocusEvent(…)
+     * ?.anchor` fails with `expected { rowIndex: 4, … } to equal { rowIndex: 7, … }`.
      */
     expect(focusedCellOfEvent({ focus: { x: 3, y: 7 }, end: { x: 1, y: 4 } })).toEqual({
       rowIndex: 7,
@@ -290,8 +290,8 @@ describe('focusedCellOfEvent: АКТИВНА комірка, не кут вид�
   });
 
   it('подія закріпленого рядка (підсумки) і колонок справа ігнорується — індекси там від своєї секції', () => {
-    // ⛔ Рядок 0 закріпленої знизу секції — це рядок ПІДСУМКІВ (`UI-08`), а не
-    // перший рядок таблиці.
+    // ⛔ Row 0 of the bottom-pinned section is the TOTALS row (`UI-08`), not the
+    // first row of the table.
     expect(
       focusedCellOfEvent({ rowType: 'rowPinEnd', colType: 'rgCol', focus: { x: 1, y: 0 } }),
     ).toBeNull();
@@ -337,9 +337,9 @@ describe('focusedCellOfEvent: АКТИВНА комірка, не кут вид�
 describe('trackFocusedCell: підписка лише на `focuscell`', () => {
   it('ловить `focuscell` і НЕ реагує на `setrange`', () => {
     /*
-     * ⛔ `setrange` координат фокуса не несе взагалі (`{x, y, x1, y1}` — це
-     * прямокутник), тож прийняти його кут за активну комірку означало б
-     * посунути рядок формули туди, куди курсор не ставав.
+     * ⛔ `setrange` carries no focus coordinates at all (`{x, y, x1, y1}` is a
+     * rectangle), so taking its corner as the active cell would mean
+     * moving the formula bar to where the cursor never stood.
      */
     const container = document.createElement('div');
     const grid = document.createElement('div');

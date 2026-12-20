@@ -1,13 +1,13 @@
 import { useEffect, type RefObject } from 'react';
 
 /**
- * ✎ DOCUX (живий прохід 27.11): Esc закриває відкриту довідку під таблицею («Cell markers», «Keyboard shortcuts») і повертає
- * фокус на її кнопку.
+ * ✎ DOCUX (live pass 27.11): Esc closes an open help under the table ("Cell markers", "Keyboard shortcuts") and returns
+ * focus to its button.
  *
- * ⚠ Чому не `closeOnEscape` Mantine: він слухає клавіші лише ВСЕРЕДИНІ випадного вікна, а в цих довідках немає жодного
- * елемента, що бере фокус (`trapFocus` вимкнено) — фокус лишається на кнопці чи в сітці, і Esc не доходив. Тут — слухач
- * документа (capture, до RevoGrid), лише поки вікно відкрите; `preventDefault` — щоб той самий Esc не вийшов із повного
- * екрана (`SheetWorkspace.shouldExitOnEscape`) і не скасував правку комірки.
+ * ⚠ Why not Mantine's `closeOnEscape`: it listens to keys only INSIDE the popup, and these helps have no
+ * element that takes focus (`trapFocus` is off) - focus stays on the button or in the grid, and Esc never arrived. Here - a document
+ * listener (capture, before RevoGrid), only while the popup is open; `preventDefault` - so that the same Esc does not leave full
+ * screen (`SheetWorkspace.shouldExitOnEscape`) and does not cancel a cell edit.
  */
 export function usePopoverEscape(opened: boolean, close: () => void, target: RefObject<HTMLElement | null>): void {
   useEffect(() => {

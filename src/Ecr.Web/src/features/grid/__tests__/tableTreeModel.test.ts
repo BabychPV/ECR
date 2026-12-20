@@ -12,10 +12,10 @@ import {
 } from '../tableTreeModel';
 
 /**
- * Модель дерева таблиць (`UI-22`): стан таблиці, фільтр, ключ в адресі.
+ * Table tree model (`UI-22`): table state, filter, key in the address.
  *
- * ⛔ Найдорожча помилка тут — показати стан, якого не знаємо: «порожня» про таблицю без
- * статусу і «заповнена» про таблицю, де людині нічого заповнювати (`R-13`, `A7-28`).
+ * ⛔ The most expensive mistake here is to show a state we do not know: "empty" about a table with no
+ * status and "filled" about a table where there is nothing for a person to fill (`R-13`, `A7-28`).
  */
 function table(ordinal: number, code = `T${String(ordinal)}`, instance = 100 + ordinal, def = ordinal): DocumentTableDto {
   return {
@@ -152,11 +152,11 @@ describe('ключ таблиці в адресі', () => {
 });
 
 /*
- * ✎ integ-sheet-open-table AC-2 (людина 29.11, doc 96 Dust: T6_01…T6_10 — 0 рядків, T6_11/T6_12 — по рядку; аркуш
- * відкривався на порожній 6.01). Без фіксу червоні: без ключа завжди `ordered[0]`.
+ * ✎ integ-sheet-open-table AC-2 (human 29.11, doc 96 Dust: T6_01…T6_10 have 0 rows, T6_11/T6_12 one row each; the sheet
+ * opened on the empty 6.01). Without the fix these are red: without a key it is always `ordered[0]`.
  */
 describe('вибір таблиці аркуша без адреси: пам\'ять > проблеми > дані > перша', () => {
-  // Dust: 6.01, 6.02, 6.05 (динамічні, 0 рядків), 6.11 (рядок, дані), 6.12 (рядок, дані + проблеми).
+  // Dust: 6.01, 6.02, 6.05 (dynamic, 0 rows), 6.11 (row, data), 6.12 (row, data + problems).
   const dust = [table(1, 'T6_01'), table(2, 'T6_02'), table(3, 'T6_05'), table(4, 'T6_11'), table(5, 'T6_12')];
   const statuses = [status(1, 0, 0), status(2, 0, 0), status(3, 0, 0), status(4, 3, 8), status(5, 2, 8)];
 

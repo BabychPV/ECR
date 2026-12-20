@@ -9,60 +9,60 @@ import { resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
- * Аудит 2026-09-16, §10.2 (High, тиха втрата даних): успішне збереження
- * очищало ВСІ незбережені правки, а не лише щойно збережені.
+ * Audit 2026-09-16, §10.2 (High, silent data loss): a successful save
+ * cleared ALL unsaved edits, not just the ones just saved.
  *
- * ⛔ `setPending(new Map())` / `setOverrides(new Map())` не дивилися на
- * `touchedRowKeys` — на відміну від `requiredInputBlocked`/`saveErrorCells`
- * кількома рядками нижче, які фільтрують саме за ними. А `save()` кличуть
- * чотири НЕЗАЛЕЖНІ, несеріалізовані шляхи (автозбереження, Ctrl+S, вставка,
- * undo/redo), і ніщо не забороняє двом запитам бути в дорозі одночасно.
+ * ⛔ `setPending(new Map())` / `setOverrides(new Map())` did not look at
+ * `touchedRowKeys`, unlike `requiredInputBlocked`/`saveErrorCells`
+ * a few lines below, which filter by exactly that. And `save()` is called by
+ * four INDEPENDENT, non-serialized paths (autosave, Ctrl+S, paste,
+ * undo/redo), and nothing prevents two requests from being in flight at once.
  *
- * **Сценарій:** правка A в дорозі (повільний PATCH) → правка B зберігається
- * швидко і коректно чистить `pending` → правка C потрапляє в `pending` і ще
- * НЕ надіслана → повільний A нарешті завершується і безумовно чистить
- * `pending`, відкидаючи C. Той самий resolve запускає `invalidateQueries`,
- * тож `rows` перерахунковується з `data` — і введене значення зникає з екрана
- * без помилки, без позначки «незбережено», без відновлення.
+ * **Scenario:** edit A is in flight (slow PATCH) -> edit B saves
+ * quickly and correctly clears `pending` -> edit C lands in `pending` and is
+ * NOT yet sent -> slow A finally completes and unconditionally clears
+ * `pending`, discarding C. The same resolve triggers `invalidateQueries`,
+ * so `rows` is recomputed from `data` and the entered value disappears from the screen
+ * with no error, no "unsaved" marker, no recovery.
  *
- * ⚠ Спостережуване — саме позначка «незбережено» (`data-cell-state="dirty"`,
- * `ФВ-14.18`), і читається вона через СПРАВЖНІЙ `cellProperties` колонки —
- * той самий колбек, який у застосунку викликає RevoGrid. Не через кнопку
- * «Зберегти»: Mantine вимикає її ще й на `loading`, тож у момент, коли в
- * дорозі є хоч один запит, її стан не відрізняє «нічого не збережено» від
- * «зберігається».
+ * ⚠ What is observable is the "unsaved" marker (`data-cell-state="dirty"`,
+ * `ФВ-14.18`), and it is read through the REAL `cellProperties` of the column,
+ * the same callback RevoGrid calls in the app. Not via the "Save"
+ * button: Mantine also disables it on `loading`, so while at least one request
+ * is in flight its state does not distinguish "nothing saved" from
+ * "saving".
  */
 type CellProps = { class?: string; 'data-cell-state'?: string };
 
 /**
- * ⛔ Автозбереження в ЦЬОМУ файлі не планується взагалі — і це не послаблення
- * перевірки, а відновлення того, що файл про себе й каже вище: «порядок
- * їхнього завершення задає ТЕСТ, а не випадок».
+ * ⛔ Autosave is not scheduled in THIS file at all, and this is not a weakening
+ * of the check but a restoration of what the file says about itself above: "the order
+ * of their completion is set by the TEST, not by chance".
  *
- * ⛔ Чому без цього не можна. Сценарій нижче звертається до запитів за
- * НОМЕРОМ (`settle(0)`, `settle(1)`, `inFlight[2]`): номер — це і є спосіб
- * сказати «повільний A» чи «швидкий B». Справжній дебаунс тим часом ставить
- * `setTimeout` на 500 мс РЕАЛЬНОГО часу після кожної правки, і під повним
- * набором (де файл легко чекає своєї черги довше за півсекунди) цей таймер
- * устигає спрацювати посеред сценарію й дописати в `inFlight` зайвий патч.
- * Далі номери означали б уже не те, що написано: `settle(1)` завершував би не
- * «швидкий B», а автозбереження.
+ * ⛔ Why this is needed. The scenario below addresses requests by
+ * NUMBER (`settle(0)`, `settle(1)`, `inFlight[2]`): the number is the way
+ * to say "slow A" or "fast B". Meanwhile the real debounce sets a
+ * `setTimeout` of 500 ms of REAL time after each edit, and under the full
+ * suite (where the file easily waits its turn for longer than half a second) that timer
+ * manages to fire mid-scenario and append an extra patch to `inFlight`.
+ * Then the numbers would mean something other than what is written: `settle(1)` would complete not
+ * "fast B" but the autosave.
  *
- * ⚠ Саме так і виглядало падіння «expected 1 but got 3»: у журналі опинялися
- * три запити — явне збереження (`r1`,`r2`), чужий автозбережений `r3` із
- * таймера ПОПЕРЕДНЬОГО тесту і власне автозбереження цього. Останнє —
- * КОРЕКТНА поведінка продукту, тож прибрати його можна лише тут, у тесті, і
- * жодна перевірка від цього не слабшає.
+ * ⚠ This is exactly how the "expected 1 but got 3" failure looked: the log ended up with
+ * three requests: the explicit save (`r1`,`r2`), a foreign autosaved `r3` from the
+ * PREVIOUS test's timer, and this test's own autosave. The latter is
+ * CORRECT product behavior, so it can be removed only here, in the test, and
+ * no check gets weaker because of it.
  *
- * ✎ `D14-12`: заглушкою накрито `scheduleAutosave`, а не `createDebouncer`.
- * Дебаунсер тепер один на документ і створюється при завантаженні модуля
- * (`autosave.ts`), тож підміна фабрики вже нічого не глушила б — реальний
- * таймер усе одно стояв би на місці.
+ * ✎ `D14-12`: the stub covers `scheduleAutosave`, not `createDebouncer`.
+ * The debouncer is now one per document and is created at module load
+ * (`autosave.ts`), so replacing the factory would no longer silence anything: the real
+ * timer would still be in place.
  *
- * ⚠ Сам дебаунс без нагляду не лишається: його тримають `autosave.test.ts`
- * (таймер як такий) і `DocumentGrid.autosaveUnmount.test.tsx` — і те, що він
- * спрацьовує на змонтованій сітці, і те, що правка переживає її розмонтування.
- * Тут перевіряється ІНШЕ — обробник УСПІХУ патчу.
+ * ⚠ The debounce itself is not left unwatched: it is held by `autosave.test.ts`
+ * (the timer as such) and `DocumentGrid.autosaveUnmount.test.tsx`, both the fact that it
+ * fires on a mounted grid and the fact that an edit survives its unmount.
+ * Here something DIFFERENT is checked: the patch SUCCESS handler.
  */
 const scheduled = vi.hoisted(() => ({ count: 0 }));
 
@@ -71,8 +71,8 @@ vi.mock('@/features/grid/autosave', async (importOriginal) => {
 
   return {
     ...actual,
-    // ⚠ Лічильник, а не таймер: AN-104 перевіряє, що відкладена правка ПРОСИТЬ
-    // автозбереження, коли звільняється запит у дорозі.
+    // ⚠ A counter, not a timer: AN-104 checks that a deferred edit ASKS for
+    // autosave when the in-flight request is released.
     scheduleAutosave: (): void => {
       scheduled.count += 1;
     },
@@ -99,7 +99,7 @@ vi.mock('@revolist/react-datagrid', () => ({
         </button>
       ))}
 
-      {/* AN-104: друга комірка ТОГО САМОГО рядка r1. */}
+      {/* AN-104: a second cell of the SAME row r1. */}
       <button
         type="button"
         onClick={() =>
@@ -111,7 +111,7 @@ vi.mock('@revolist/react-datagrid', () => ({
         edit-r1-C2
       </button>
 
-      {/* Дзеркало станів комірок: рівно те, що грід намалював би сам. */}
+      {/* Mirror of cell states: exactly what the grid would paint itself. */}
       {['r1', 'r2', 'r3'].map((rowKey) => {
         const column = (props.columns ?? []).find((candidate) => candidate.prop === 'C1');
         const cellProperties = column?.cellProperties as
@@ -167,14 +167,14 @@ function sliceFixture(): TableSliceDto {
 }
 
 /**
- * Кожен `PATCH` лишається в дорозі, доки тест сам його не завершить.
+ * Every `PATCH` stays in flight until the test itself completes it.
  *
- * ⛔ Саме так відтворюється сценарій аудиту: два незалежні збереження в дорозі
- * ОДНОЧАСНО, і порядок їхнього завершення задає тест, а не випадок.
+ * ⛔ This is how the audit scenario is reproduced: two independent saves in flight
+ * AT THE SAME TIME, and the order of their completion is set by the test, not by chance.
  */
 interface InFlightPatch {
   rowKeys: string[];
-  /** `rowKey:columnCode` надісланих комірок. */
+  /** `rowKey:columnCode` of the cells sent. */
   cells: string[];
   settle: () => void;
 }
@@ -237,7 +237,7 @@ function show(): void {
   );
 }
 
-/** Завершує запит із указаним номером і дає React домалювати наслідки. */
+/** Completes the request with the given number and lets React paint the consequences. */
 async function settle(index: number): Promise<void> {
   const patch = inFlight[index];
   expect(patch, `запит №${index} має бути в дорозі`).toBeDefined();
@@ -253,21 +253,21 @@ function stateOf(rowKey: string): string {
 }
 
 /**
- * Явне збереження оператором — `Ctrl+S`.
+ * Explicit save by the operator: `Ctrl+S`.
  *
- * ⛔ Не кнопка «Зберегти», і причина не стилістична. Mantine вимикає кнопку на
- * `loading={isPending}`, а `isPending` істинний, доки в дорозі є ХОЧ ОДИН
- * запит. Тобто другий клік по ній у цьому сценарії — тихий no-op: він не
- * створює другого збереження, а просто нічого не робить. Сценарій §10.2 весь
- * побудований на ДВОХ одночасних запитах, тож кнопкою його не відтворити в
- * принципі.
+ * ⛔ Not the "Save" button, and the reason is not stylistic. Mantine disables the button on
+ * `loading={isPending}`, and `isPending` is true while AT LEAST ONE
+ * request is in flight. So a second click on it in this scenario is a silent no-op: it does
+ * not create a second save, it simply does nothing. The §10.2 scenario is entirely
+ * built on TWO simultaneous requests, so it cannot be reproduced with the button
+ * in principle.
  *
- * ⛔ Попередня версія файлу все-таки клікала кнопку — і «другим запитом»
- * насправді ставало не те, що клікнули, а 500-мс автозбереження, яке встигало
- * спрацювати всередині `waitFor`. Тобто тест і спирався на годинник машини, і
- * називав цей запит чужим ім'ям. `Ctrl+S` (`onKeyDown` у `DocumentGrid.tsx`)
- * НЕ дивиться на `isPending` — це один із чотирьох незалежних шляхів, названих
- * у преамбулі, і саме він робить сценарій детермінованим без очікування часу.
+ * ⛔ The previous version of the file did click the button, and the "second request"
+ * was actually not what was clicked but the 500 ms autosave, which managed to
+ * fire inside `waitFor`. That is, the test both depended on the machine clock and
+ * called that request by the wrong name. `Ctrl+S` (`onKeyDown` in `DocumentGrid.tsx`)
+ * does NOT look at `isPending`: it is one of the four independent paths named
+ * in the preamble, and it is what makes the scenario deterministic without waiting for time.
  */
 async function pressCtrlS(): Promise<void> {
   await act(async () => {
@@ -277,11 +277,11 @@ async function pressCtrlS(): Promise<void> {
 }
 
 afterEach(() => {
-  // ⛔ `D14-12`: незбережені правки живуть у МОДУЛЬНОМУ сховищі, тобто
-  // переживають не лише розмонтування сітки, а й кінець тесту. Перший
-  // сценарій навмисно лишає `r3` ненадісланим — без цього скидання він
-  // потрапив би в перший же `PATCH` наступного тесту, і той почав би
-  // перевіряти зовсім не те, що написано. Той самий урок, що з
+  // ⛔ `D14-12`: unsaved edits live in a MODULE-level store, so they
+  // survive not only grid unmount but also the end of the test. The first
+  // scenario deliberately leaves `r3` unsent; without this reset it
+  // would end up in the very first `PATCH` of the next test, and that one would start
+  // checking something quite different from what is written. The same lesson as with
   // `resetStaleVersion`.
   cancelAutosave();
   resetPending();
@@ -295,35 +295,35 @@ describe('DocumentGrid: успіх одного збереження не вик
 
     await screen.findByTestId('revogrid-stub');
 
-    // Правка A: рядок r1, збереження ПОВІЛЬНЕ — лишається в дорозі.
+    // Edit A: row r1, the save is SLOW and stays in flight.
     fireEvent.click(screen.getByRole('button', { name: 'edit-r1' }));
     await pressCtrlS();
     await waitFor(() => expect(inFlight).toHaveLength(1));
     expect(inFlight[0]?.rowKeys).toEqual(['r1']);
 
-    // Правка B: рядок r2, окреме збереження — теж у дорозі, завершиться ПЕРШИМ.
+    // Edit B: row r2, a separate save, also in flight, will complete FIRST.
     fireEvent.click(screen.getByRole('button', { name: 'edit-r2' }));
     await pressCtrlS();
     await waitFor(() => expect(inFlight).toHaveLength(2));
 
-    // B завершується: обидва рядки цього патчу коректно перестають бути dirty.
+    // B completes: both rows of this patch correctly stop being dirty.
     await settle(1);
     await waitFor(() => expect(stateOf('r2')).toBe('none'));
 
-    // Правка C: рядок r3 — у `pending`, НЕ надіслана.
+    // Edit C: row r3 is in `pending`, NOT sent.
     fireEvent.click(screen.getByRole('button', { name: 'edit-r3' }));
     await waitFor(() => expect(stateOf('r3')).toBe('dirty'));
 
-    // І лише тепер завершується повільний A — патч, що стосувався ЛИШЕ r1.
+    // Only now does slow A complete: a patch that concerned ONLY r1.
     await settle(0);
 
-    // ⛔ Мутаційний доказ (RED до фіксу): `setPending(new Map())` у обробнику
-    // успіху A викидав і C — позначка «незбережено» на r3 гасла, значення
-    // зникало з екрана (той самий resolve інвалідує зріз), і жодної помилки
-    // оператор не бачив.
+    // ⛔ Mutation proof (RED before the fix): `setPending(new Map())` in the success
+    // handler of A also threw out C: the "unsaved" marker on r3 went out and the value
+    // disappeared from the screen (the same resolve invalidates the slice), and the
+    // operator saw no error.
     await waitFor(() => expect(stateOf('r3')).toBe('dirty'));
 
-    // ⚠ І воно справді ще надсилається: наступне збереження несе саме r3.
+    // ⚠ And it really is still sent: the next save carries r3.
     await pressCtrlS();
     await waitFor(() => expect(inFlight).toHaveLength(3));
     expect(inFlight[2]?.rowKeys).toEqual(['r3']);
@@ -346,28 +346,28 @@ describe('DocumentGrid: успіх одного збереження не вик
 
     await settle(0);
 
-    // ⚠ Зворотний бік того самого фільтра: рядки ЦЬОГО патчу мусять
-    // очиститися, інакше фікс лише перетворив би одну неправду на іншу —
-    // «незбережено» на тому, що вже збережено.
+    // ⚠ The flip side of the same filter: rows of THIS patch must
+    // be cleared, otherwise the fix would merely turn one falsehood into another:
+    // "unsaved" on something already saved.
     await waitFor(() => expect(stateOf('r1')).toBe('none'));
     expect(stateOf('r2')).toBe('none');
   });
 });
 
 /**
- * `keyboardPath.spec.ts` (`ФВ-14.16`), крок 6, живцем на стенді: Ctrl+V шле
- * патч НЕГАЙНО (`saveThroughStore`), а рефлекторний Ctrl+S одразу за ним
- * (`ФВ-4.1`) кличе `save([...pending.values()])` — той самий `onKeyDown`, що
- * навмисно НЕ дивиться на `isPending` (див. `pressCtrlS` вище, §10.2). Обидва
- * читають версію рядка з ОДНОГО кеша зрізу, який підніме лише відповідь
- * ПЕРШОГО запиту, — другий іде слідом із тією самою, вже застарілою версією.
- * Раніше це гасилося вдало: перший (сам патч вставки) майже завжди
- * встигав відповісти 200 РАНІШЕ, ніж другий встигав хоч щось надіслати
- * серверу. Коли зв'язана з методологією колонка додала успішному шляху
- * реальну роботу (`EnforceRequiredInputsAsync`, `F-02`), швидкий шлях
- * відмови версії (`EnsureNoVersionConflictsAsync`, першим кроком обробника)
- * почав випереджати повільніший успішний — і другий запит почав РЕГУЛЯРНО
- * діставати `409` на власних, щойно надісланих значеннях.
+ * `keyboardPath.spec.ts` (`ФВ-14.16`), step 6, live on the stand: Ctrl+V sends
+ * the patch IMMEDIATELY (`saveThroughStore`), and a reflexive Ctrl+S right after it
+ * (`ФВ-4.1`) calls `save([...pending.values()])`, the same `onKeyDown` that
+ * deliberately does NOT look at `isPending` (see `pressCtrlS` above, §10.2). Both
+ * read the row version from ONE slice cache, which only the response to the
+ * FIRST request will bump; the second goes right behind it with the same, already stale version.
+ * Previously this was masked: the first (the paste patch itself) almost always
+ * managed to answer 200 BEFORE the second managed to send anything to the
+ * server. When the methodology-linked column added real work to the success path
+ * (`EnforceRequiredInputsAsync`, `F-02`), the fast version-rejection path
+ * (`EnsureNoVersionConflictsAsync`, the handler's first step)
+ * began to outrun the slower success path, and the second request began REGULARLY
+ * getting `409` on its own, just-sent values.
  */
 describe('keyboardPath 409: рефлекторний Ctrl+S не дублює запит, що вже летить', () => {
   it('друге Ctrl+S за тим самим ще не підтвердженим значенням не шле другий PATCH', async () => {
@@ -376,15 +376,15 @@ describe('keyboardPath 409: рефлекторний Ctrl+S не дублює з
 
     await screen.findByTestId('revogrid-stub');
 
-    // Правка r1, перше Ctrl+S — патч летить, r1 у дорозі.
+    // Edit r1, first Ctrl+S: the patch flies, r1 is in flight.
     fireEvent.click(screen.getByRole('button', { name: 'edit-r1' }));
     await pressCtrlS();
     await waitFor(() => expect(inFlight).toHaveLength(1));
 
-    // ⛔ Мутаційний доказ (RED без дедуплікації в `save()`, `DocumentGrid.tsx`):
-    // без фільтра за `inFlightEdits` це друге Ctrl+S додало б ДРУГИЙ PATCH тієї
-    // самої комірки з тим самим значенням — рівно той запит, що на реальному
-    // сервері приїжджає слідом за першим зі старою версією й ловить `409`.
+    // ⛔ Mutation proof (RED without dedup in `save()`, `DocumentGrid.tsx`):
+    // without the `inFlightEdits` filter this second Ctrl+S would add a SECOND PATCH of the
+    // same cell with the same value, exactly the request that on a real
+    // server arrives right behind the first with a stale version and catches `409`.
     await pressCtrlS();
     expect(inFlight).toHaveLength(1);
 
@@ -394,12 +394,12 @@ describe('keyboardPath 409: рефлекторний Ctrl+S не дублює з
 });
 
 /**
- * AN-104 / `D1-01`: ІНША комірка того самого рядка, поки перший запит у дорозі.
+ * AN-104 / `D1-01`: ANOTHER cell of the same row while the first request is in flight.
  *
- * ⛔ Доти дедуплікація ловила лише «ту саму комірку з тим самим значенням»: друга
- * комірка рядка `r1` летіла другим PATCH із тією самою старою версією (кеш підніме
- * лише відповідь першого), і сховище відповідало `409` на власну щойно збережену
- * правку — а клієнт показував «рядка більше немає» з єдиною дією «Discard».
+ * ⛔ Until then dedup caught only "the same cell with the same value": the second
+ * cell of row `r1` flew as a second PATCH with the same old version (the cache will bump
+ * only on the first's response), and the store answered `409` to its own just-saved
+ * edit, while the client showed "the row no longer exists" with a single action "Discard".
  */
 describe('AN-104: другий запит у рядок, чий PATCH летить, чекає відповіді', () => {
   it('правка r1.C2 під час PATCH r1.C1 не йде, доки не прийде відповідь, і після неї просить автозбереження', async () => {
@@ -416,17 +416,17 @@ describe('AN-104: другий запит у рядок, чий PATCH летит
     fireEvent.click(screen.getByRole('button', { name: 'edit-r1-C2' }));
     await pressCtrlS();
 
-    // ⛔ Мутація: прибрати `splitByInFlight` у `save()` — тут уже другий PATCH
-    // (r1.C2 зі старою версією `v0`).
+    // ⛔ Mutation: remove `splitByInFlight` in `save()` and here already the second PATCH
+    // (r1.C2 with the stale version `v0`) goes out.
     expect(inFlight).toHaveLength(1);
 
     const before = scheduled.count;
     await settle(0);
 
-    // Звільнення запиту будить відкладене: автозбереження заплановано.
+    // Releasing a request wakes the deferred one: autosave is scheduled.
     expect(scheduled.count).toBeGreaterThan(before);
 
-    // І правка справді йде — тепер, коли рядок вільний.
+    // And the edit really goes out, now that the row is free.
     await pressCtrlS();
     await waitFor(() => expect(inFlight).toHaveLength(2));
     expect(inFlight[1]?.cells).toEqual(['r1:C2']);

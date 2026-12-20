@@ -20,9 +20,9 @@ import {
 import { isPiCell, piManualHint, piSourceHint } from '@/features/grid/piCellText';
 
 /**
- * ✎ D-603 (крок 7): PI-комірки на сітці. Сценарій: колонка формули F1 (дозволяє ручне), місячна колонка M1, прив'язана
- * до PI в рядках r1..r3; r2 — ручне значення замість PI, r3 — ручне з прив'язкою, що вже не дозволяє ручного; r4 — M1 без
- * прив'язки. Механіка — та сама, що D-461 (`formulaOverride.test.ts`), тут — позначка, слова і повернення значення PI.
+ * ✎ D-603 (step 7): PI cells on the grid. Scenario: formula column F1 (allows manual), monthly column M1 bound
+ * to PI in rows r1..r3; r2 is a manual value instead of PI, r3 is manual with a binding that no longer allows manual; r4 is M1 without
+ * a binding. The mechanics are the same as D-461 (`formulaOverride.test.ts`); here: the marker, the wording and restoring the PI value.
  */
 function column(code: string, dataType: string): ColumnDto {
   return { code, dataType, header: code, isReadOnly: false } as unknown as ColumnDto;
@@ -78,7 +78,7 @@ function slice(withSources = true): TableSliceDto {
   } as unknown as TableSliceDto;
 }
 
-/** Що `cellProperties` справжньої колонки дає комірці. */
+/** What `cellProperties` of the real column gives the cell. */
 function propsOf(data: TableSliceDto, rowKey: string, code: string): Record<string, string | undefined> {
   const columns = gridColumns(data, false, NoLocalFlags, {}, { blocked: new Map(), warning: new Map() });
   const found = columns.find((candidate) => candidate.prop === code);
@@ -96,7 +96,7 @@ function propsOf(data: TableSliceDto, rowKey: string, code: string): Record<stri
   return props ?? {};
 }
 
-// ⚠ Тексти PI — лінивий модуль; сітка вантажить його, коли в зрізі є PI-комірки (`usePiText`).
+// ⚠ PI texts are a lazy module; the grid loads it when the slice has PI cells (`usePiText`).
 beforeAll(async () => {
   await loadPiText();
 });

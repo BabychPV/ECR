@@ -3,24 +3,24 @@ import { queryKeys } from '@/api/queryKeys';
 import type { PatchCellStylesResponse, TableSliceDto } from '@/api/types';
 import type { CellStylesVariables } from './cellStylesMutation';
 
-// ⛔ Бюджет чанка сітки (`check-bundle-budget.mjs`): тіло запису — окремим чанком, вантажиться першим записом.
+// ⛔ Grid chunk budget (`check-bundle-budget.mjs`): the write body is a separate chunk, loaded with the first write.
 const loadMutation = () => import('./cellStylesMutation');
 
 /**
- * Запис користувацького кольору комірок (L4): `PATCH …/tables/{tid}/cell-styles`
+ * Writing the user color of cells (L4): `PATCH …/tables/{tid}/cell-styles`
  * (`PatchCellStylesRequest`: `periodKey`, `items`, `reset`).
  *
- * Семантика сервера: `null`/відсутнє поле — не чіпати, `""` — зняти, `reset: true` —
- * зняти все оформлення з перелічених комірок.
+ * Server semantics: `null`/absent field means do not touch, `""` means clear, `reset: true` means
+ * clear all formatting from the listed cells.
  *
- * - Область «рядок/колонка/таблиця» (`area`) йде ОДНИМ запитом зі `scope` (сервер розгортає, стеля 50 000,
- *   часткова відмова — `deniedCells`); `cells` тоді лише для оптимістичного оновлення.
- * - Виділення понад стелю сервера (2000) йде ПОРЦІЯМИ ≤ 1000, послідовно.
- * - Оптимістичне оновлення — лише після перевірки значень (`isValidPatch`).
- * - Після відмови (і завжди після завершення) зріз інвалідується: відкат іде на
- *   АКТУАЛЬНИЙ стан сервера, а не на знімок, що міг застаріти (409, часткове
- *   застосування порцій). `previous` — лише миттєвий відкат до відповіді сервера.
- * - Тост відмови один: `onError` оголошений, глобальний обробник мовчить.
+ * - The "row/column/table" area (`area`) goes in ONE request with `scope` (the server expands it, ceiling 50,000,
+ *   partial refusal is `deniedCells`); `cells` is then only for the optimistic update.
+ * - A selection above the server ceiling (2000) goes in BATCHES of ≤ 1000, sequentially.
+ * - The optimistic update happens only after the values are validated (`isValidPatch`).
+ * - After a refusal (and always after completion) the slice is invalidated: rollback goes to
+ *   the CURRENT server state, not to a snapshot that may be stale (409, partial
+ *   application of batches). `previous` is only an instant rollback until the server responds.
+ * - One refusal toast: `onError` is declared, the global handler stays silent.
  */
 export function useCellStyles(documentId: number, tableInstanceId: number, periodKey: number) {
   const queryClient = useQueryClient();
@@ -54,9 +54,9 @@ export function useCellStyles(documentId: number, tableInstanceId: number, perio
     },
     onSettled: async (response, error, variables, context) => {
       const { confirmedDenied, revertCellStyles } = await loadMutation();
-      // ⛔ Perf: раніше ТУТ завжди йшов `invalidateQueries` зрізу = `GET /tables/{id}` (5,8 МБ на Land) після КОЖНОГО
-      // кольору. Тепер успішний запис, який відповідь сервера підтвердила, лишає кеш як є (оптимістика == результат);
-      // відмовлені сервером комірки (часткова відмова області) відкочуються точково, без перечитування.
+      // ⛔ Perf: previously HERE `invalidateQueries` of the slice always ran = `GET /tables/{id}` (5.8 MB on Land) after EVERY
+      // color. Now a successful write confirmed by the server response leaves the cache as is (optimistic == result);
+      // cells refused by the server (partial refusal of an area) are rolled back pointwise, without re-reading.
       const current = error === null ? queryClient.getQueryData<TableSliceDto>(sliceKey) : undefined;
       const denied = current === undefined ? null : confirmedDenied(current, response ?? null, variables);
 
@@ -67,14 +67,14 @@ export function useCellStyles(documentId: number, tableInstanceId: number, perio
           );
         }
 
-        // Але `GET`, що почався ПІСЛЯ `onMutate` (а отже міг прочитати стару БД), перезаписав би підтверджене —
-        // тоді перезапит, як у `applyPatchLocally` (G1-01).
+        // But a `GET` that started AFTER `onMutate` (and so could have read the old DB) would overwrite the confirmed value;
+        // then a re-request, as in `applyPatchLocally` (G1-01).
         if (queryClient.getQueryState(sliceKey)?.fetchStatus !== 'fetching') return undefined;
 
         return queryClient.invalidateQueries({ queryKey: sliceKey, refetchType: 'all' });
       }
 
-      // Відмова/409, часткова відмова, розбіжність лічильників, область без оптимістики — актуальний стан сервера.
+      // Refusal/409, partial refusal, counter mismatch, an area without optimistics: the current server state.
       return queryClient.invalidateQueries({ queryKey: sliceKey });
     },
   });

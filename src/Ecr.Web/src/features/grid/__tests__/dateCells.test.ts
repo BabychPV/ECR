@@ -7,11 +7,11 @@ import { gridColumns } from '../DocumentGrid';
 import { NoLocalFlags } from '../cellState';
 
 /**
- * Дата в сітці після перезавантаження.
+ * A date in the grid after reload.
  *
- * ⛔ Комірка `Date` показувала сирий запис сховища `2026-09-15T00:00:00`.
- * Тепер — `formatDate` (`shared/format`), як і решта продукту; редактор
- * отримує саму дату, а вихід із нього без змін не стає правкою.
+ * ⛔ A `Date` cell showed the raw storage record `2026-09-15T00:00:00`.
+ * Now - `formatDate` (`shared/format`), like the rest of the product; the editor
+ * receives the date itself, and leaving it unchanged does not become an edit.
  */
 
 function column(overrides: Partial<ColumnDto>): ColumnDto {
