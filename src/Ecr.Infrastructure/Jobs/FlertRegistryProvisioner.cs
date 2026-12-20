@@ -172,7 +172,7 @@ public const string ProvisionOperation = "ProvisionFlert";
         ArgumentNullException.ThrowIfNull(codes);
 
         var userId = currentUser.UserId
-                     ?? throw new InvalidOperationException("Провізія довідників складу газу без автора (svc-integration).");
+                     ?? throw new InvalidOperationException("Gas composition registry provisioning without an author (svc-integration).");
         var created = new List<string>();
         var problems = new List<string>();
         var warnings = new List<string>();
@@ -308,7 +308,7 @@ public const string ProvisionOperation = "ProvisionFlert";
         if (byCode.SystemRole is not null)
         {
             throw new InvalidOperationException(
-                $"Довідник «{code}» має роль «{byCode.SystemRole}», а не «{role}»: задайте інший код у {SystemRegistryCodes.Section}.");
+                $"Registry '{code}' has role '{byCode.SystemRole}', not '{role}': set a different code in {SystemRegistryCodes.Section}.");
         }
 
         await MarkRoleAsync(byCode, role, ct).ConfigureAwait(false);

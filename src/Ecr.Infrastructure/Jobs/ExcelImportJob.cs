@@ -119,6 +119,6 @@ internal static class ImportPayload
 
         return System.Text.Json.JsonSerializer.Deserialize<ExcelImportTask>(json, Options)
                ?? throw new InvalidOperationException(
-                   "Завдання застосування імпорту не розбирається: невідома форма payload.");
+                   "Import apply job cannot be parsed: unknown payload shape.");
     }
 }

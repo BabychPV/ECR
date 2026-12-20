@@ -305,7 +305,7 @@ internal static partial class WorkerProgram
     private static ChildCommand SelfAsChild(IReadOnlyList<string> extra)
     {
         var path = Environment.ProcessPath
-            ?? throw new InvalidOperationException("Шлях до власного exe невідомий — дочірній воркер не запустити.");
+            ?? throw new InvalidOperationException("Path to the own exe is unknown - the child worker cannot be started.");
         var arguments = new List<string>();
         if (string.Equals(Path.GetFileNameWithoutExtension(path), "dotnet", StringComparison.OrdinalIgnoreCase))
         {

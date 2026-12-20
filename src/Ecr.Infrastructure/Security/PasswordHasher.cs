@@ -44,7 +44,7 @@ public sealed class PasswordHasher : IPasswordHasher
         if (password.Length > MaxPasswordLength)
         {
             throw new ArgumentException(
-                $"Пароль довший за {MaxPasswordLength} символів.", nameof(password));
+                $"The password is longer than {MaxPasswordLength} characters.", nameof(password));
         }
 
         var salt = RandomNumberGenerator.GetBytes(SaltSize);

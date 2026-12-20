@@ -66,6 +66,6 @@ public sealed class CalcSubjectSyncJob(CalcSubjectSyncHandler handler) : ICalcSu
 
         var json = payload as string ?? JsonSerializer.Serialize(payload);
         return JsonSerializer.Deserialize<CalcSubjectSyncRequest>(json, PayloadOptions)
-               ?? throw new InvalidOperationException("Завдання синку потоку не розбирається: невідома форма payload.");
+               ?? throw new InvalidOperationException("Stream sync job cannot be parsed: unknown payload shape.");
     }
 }

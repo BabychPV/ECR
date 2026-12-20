@@ -487,19 +487,19 @@ public static partial class AuthenticationSetup
                                                          or UnauthorizedAccessException)
         {
             throw new InvalidOperationException(
-                $"{CertificateThumbprintKey} = '{thumbprint}': сховище LocalMachine\\My недоступне "
-                + $"({unreachable.GetType().Name}: {unreachable.Message}). Або зроби його доступним "
-                + "обліковому запису служби, або (лише поза Production) прибери ключ — тоді ключі кільця "
-                + "лежатимуть у sec.DataProtectionKey відкрито, і /health/db про це скаже.",
+                $"{CertificateThumbprintKey} = '{thumbprint}': the LocalMachine\\My store is unavailable "
+                + $"({unreachable.GetType().Name}: {unreachable.Message}). Either make it accessible to "
+                + "the service account, or (outside Production only) remove the key - then the key-ring keys "
+                + "will lie unprotected in sec.DataProtectionKey, and /health/db will report it.",
                 unreachable);
         }
 
         if (found is null)
         {
             throw new InvalidOperationException(
-                $"{CertificateThumbprintKey} = '{thumbprint}': сертифіката з таким відбитком немає в "
-                + "LocalMachine\\My. Або постав сертифікат, або (лише поза Production) прибери ключ — тоді "
-                + "ключі кільця лежатимуть у sec.DataProtectionKey відкрито, і /health/db про це скаже.");
+                $"{CertificateThumbprintKey} = '{thumbprint}': no certificate with this thumbprint in "
+                + "LocalMachine\\My. Either install the certificate, or (outside Production only) remove the key - then "
+                + "the key-ring keys will lie unprotected in sec.DataProtectionKey, and /health/db will report it.");
         }
 
         return found;

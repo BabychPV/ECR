@@ -490,7 +490,7 @@ public sealed partial class QuartzJobScheduler(
 
         if (TargetPrefixOfJobId(failedJobId) is not { } prefix)
         {
-            throw new ArgumentException("Не ідентифікатор задачі з ціллю.", nameof(failedJobId));
+            throw new ArgumentException("Not a job identifier with a target.", nameof(failedJobId));
         }
 
         using var payload = JsonDocument.Parse(payloadJson);
@@ -1047,7 +1047,7 @@ public sealed partial class QuartzJobScheduler(
         if (!IsValidCron(cronExpression, out var cronError))
         {
             throw new ArgumentException(
-                $"Невалідний cron-вираз «{cronExpression}»: {cronError}", nameof(cronExpression));
+                $"Invalid cron expression '{cronExpression}': {cronError}", nameof(cronExpression));
         }
 
         var scheduler = Scheduler(typeof(TJob).Name);

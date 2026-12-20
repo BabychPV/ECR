@@ -84,7 +84,7 @@ public sealed class CalcSubjectRunJob(RunCalcSubjectHandler handler) : ICalcSubj
 
         var json = payload as string ?? JsonSerializer.Serialize(payload);
         return JsonSerializer.Deserialize<CalcSubjectRunRequest>(json, PayloadOptions)
-               ?? throw new InvalidOperationException("Завдання прогону розрахунку не розбирається: невідома форма payload.");
+               ?? throw new InvalidOperationException("Calculation run job cannot be parsed: unknown payload shape.");
     }
 }
 

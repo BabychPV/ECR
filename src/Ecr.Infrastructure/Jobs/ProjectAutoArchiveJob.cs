@@ -80,7 +80,7 @@ public sealed partial class ProjectAutoArchiveJob(
         if (summary.Errors.Count > 0)
         {
             throw new AggregateException(
-                $"Автоматична позначка архіву: збій на {summary.Errors.Count} проєктах.", summary.Errors.Select(e => e.Error));
+                $"Automatic archive marking: failure on {summary.Errors.Count} projects.", summary.Errors.Select(e => e.Error));
         }
     }
 

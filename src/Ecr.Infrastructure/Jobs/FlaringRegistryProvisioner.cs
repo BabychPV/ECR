@@ -125,7 +125,7 @@ public sealed class FlaringRegistryProvisioner(
     {
         ArgumentNullException.ThrowIfNull(codes);
         var userId = currentUser.UserId
-                     ?? throw new InvalidOperationException("Провізія довідників факелів без автора (svc-integration).");
+                     ?? throw new InvalidOperationException("Flaring registry provisioning without an author (svc-integration).");
         var created = new List<string>();
         var warnings = new List<string>();
         var rows = 0;

@@ -189,7 +189,7 @@ public sealed partial class RegistryImpactRecalculationJob(
         if (failed > 0)
         {
             throw new InvalidOperationException(
-                $"Не вдалось поставити перерахунок для документів: {string.Join(", ", failedDocuments)}; решту поставлено ({queued}).",
+                $"Could not enqueue recalculation for documents: {string.Join(", ", failedDocuments)}; the rest enqueued ({queued}).",
                 new AggregateException(errors));
         }
     }

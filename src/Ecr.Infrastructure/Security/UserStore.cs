@@ -204,7 +204,7 @@ public sealed class UserStore(EcrDbContext db, SelfStampRotation? selfRotation =
             // без seed, — і мовчазне «не призначили» дало б адміністратора без
             // жодного права, а це гірше, ніж явна зупинка.
             throw new InvalidOperationException(
-                $"Роль '{roleCode}' відсутня. Виконайте seed перед першим стартом.");
+                $"Role '{roleCode}' is missing. Run the seed before the first start.");
         }
 
         // Навігація, а не UserId: користувача могли ще не зберегти, і тоді

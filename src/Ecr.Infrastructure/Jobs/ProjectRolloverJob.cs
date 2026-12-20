@@ -141,7 +141,7 @@ public sealed partial class ProjectRolloverJob(
         if (summary.Errors.Count > 0)
         {
             throw new AggregateException(
-                $"Перехід року: збій на {summary.Errors.Count} проєктах.", summary.Errors.Select(e => e.Error));
+                $"Year rollover: failure on {summary.Errors.Count} projects.", summary.Errors.Select(e => e.Error));
         }
     }
 

@@ -97,12 +97,12 @@ public sealed class SmtpNotificationSender(
         if (!settings.IsConfigured)
         {
             throw new InvalidOperationException(
-                "SMTP не налаштовано: задайте його в адмін-налаштуваннях або ECR_Smtp__Host і ECR_Smtp__From. Події лишаються в черзі.");
+                "SMTP is not configured: set it in the admin settings or ECR_Smtp__Host and ECR_Smtp__From. Events stay in the queue.");
         }
 
         if (recipients.Count == 0)
         {
-            throw new InvalidOperationException("Адресатів не визначено.");
+            throw new InvalidOperationException("No recipients determined.");
         }
 
         // ⛔ S4 (ент6): політика напрямку діє на КОЖНЕ відправлення (і пробу, і чергу; БД і запасний Smtp:*):
@@ -206,7 +206,7 @@ public sealed class SmtpNotificationSender(
             // почув, задачу покидаємо (клієнт закриється `using`), але її виняток не лишається неспостереженим.
             Observe(sending);
             throw new TimeoutException(
-                string.Create(CultureInfo.InvariantCulture, $"SMTP: сервер не відповів за {deadline.TotalSeconds:0.#} с."),
+                string.Create(CultureInfo.InvariantCulture, $"SMTP: the server did not respond within {deadline.TotalSeconds:0.#} s."),
                 error);
         }
     }
@@ -340,7 +340,7 @@ public sealed class SmtpNotificationSender(
             {
                 // ⚠ Без розшифровувача блоб прочитати нічим: це помилка збірки, а не «вхід без пароля».
                 return owner._protector?.Unprotect(blob)
-                       ?? throw new InvalidOperationException("Пароль SMTP збережено, а розшифровувача немає.");
+                       ?? throw new InvalidOperationException("The SMTP password is stored but there is no decryptor.");
             }
 
             // ⚠ Ім'я секрету, а не пароль. Порожній секрет — це помилка
@@ -348,10 +348,10 @@ public sealed class SmtpNotificationSender(
             // перетворив би автентифіковану відправку на анонімну.
             var secretName = SecretName
                              ?? throw new InvalidOperationException(
-                                 "ECR_Smtp__User задано, а ECR_Smtp__SecretName — ні.");
+                                 "ECR_Smtp__User is set but ECR_Smtp__SecretName is not.");
 
             return owner._secrets.Find(secretName)
-                   ?? throw new InvalidOperationException($"Секрет '{secretName}' не знайдено.");
+                   ?? throw new InvalidOperationException($"Secret '{secretName}' not found.");
         }
     }
 }

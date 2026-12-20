@@ -404,7 +404,7 @@ public static partial class StartupSequence
         }
 
         var connectionString = db.Database.GetConnectionString()
-            ?? throw new InvalidOperationException("У контексту немає рядка підключення.");
+            ?? throw new InvalidOperationException("The context has no connection string.");
 
         // ⛔ Q-223: раніше тут БУВ хардкод `SqlEditionMode.Auto` — ключ
         // `Database:EditionMode` існував у appsettings.json (з іншим

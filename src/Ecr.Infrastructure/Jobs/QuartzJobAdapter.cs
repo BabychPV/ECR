@@ -71,7 +71,7 @@ public sealed partial class QuartzJobAdapter(
             // нікому виконувати, інакше просто зникав би: клієнт бачив би
             // «виконується» вічно.
             LogUnknownJob(logger, typeName ?? "—", jobId);
-            throw new JobExecutionException($"Задача «{typeName}» не зареєстрована.");
+            throw new JobExecutionException($"Job '{typeName}' is not registered.");
         }
 
         var progress = provider.GetService<IJobProgressStore>();
@@ -182,7 +182,7 @@ public sealed partial class QuartzJobAdapter(
         await using var distributedLock = isRecurring
             ? await SqlDistributedLock.TryAcquireAsync(
                     provider.GetRequiredService<EcrDbContext>().Database.GetConnectionString()
-                        ?? throw new InvalidOperationException("У контексту немає рядка підключення."),
+                        ?? throw new InvalidOperationException("The context has no connection string."),
                     QuartzJobScheduler.LockNameOf(jobId), context.CancellationToken)
                 .ConfigureAwait(false)
             : null;

@@ -25,6 +25,6 @@ public sealed class UnconfiguredNotificationSender : INotificationSender
     public Task SendAsync(
         IReadOnlyList<string> recipients, string subject, string body, CancellationToken ct)
         => throw new InvalidOperationException(
-            "Транспорт сповіщень не налаштований: ні SMTP, ні іншого відправника не зареєстровано. " +
-            "Події лишаються в черзі itg.NotificationOutbox.");
+            "Notification transport is not configured: neither SMTP nor another sender is registered. " +
+            "Events stay in the itg.NotificationOutbox queue.");
 }

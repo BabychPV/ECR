@@ -228,7 +228,7 @@ public sealed partial class ReportViewsJob(
         var task = System.Text.Json.JsonSerializer.Deserialize<ReportViewsTask>(json, Options);
         return task is { TemplateId: > 0 } || task is { AllTemplates: true }
             ? task
-            : throw new InvalidOperationException("Завдання перегенерації вʼюх не розбирається: немає шаблону.");
+            : throw new InvalidOperationException("View regeneration job cannot be parsed: no template.");
     }
 
     /// <summary>

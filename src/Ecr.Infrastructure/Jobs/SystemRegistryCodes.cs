@@ -42,6 +42,6 @@ public static class SystemRegistryCodes
         ArgumentNullException.ThrowIfNull(configuration);
         return configuration[KeyFor(role)] is { Length: > 0 } code
             ? code
-            : throw new InvalidOperationException($"Немає коду системного довідника «{KeyFor(role)}» у налаштуваннях.");
+            : throw new InvalidOperationException($"No system registry code '{KeyFor(role)}' in settings.");
     }
 }

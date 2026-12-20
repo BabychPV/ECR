@@ -2988,7 +2988,7 @@ public sealed partial class RecalculationJob(
         if (pairs.Count > MaxBindings)
         {
             throw new InvalidOperationException(
-                $"Пар «таблиця × методологія» у прогоні більше за {MaxBindings}: прогін не обрізає прив'язки мовчки.");
+                $"More than {MaxBindings} 'table x methodology' pairs in the run: the run does not silently truncate bindings.");
         }
 
         return [.. pairs.Select(p => new BindingRow(p.TableDefId, p.MethodologyId))];
@@ -4402,7 +4402,7 @@ public sealed partial class RecalculationJob(
 
         return JsonSerializer.Deserialize<RecalculationRequest>(json, PayloadOptions)
                ?? throw new InvalidOperationException(
-                   "Завдання перерахунку не розбирається: невідома форма payload.");
+                   "Recalculation job cannot be parsed: unknown payload shape.");
     }
 
     /// <summary>

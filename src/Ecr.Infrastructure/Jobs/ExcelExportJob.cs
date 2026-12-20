@@ -105,7 +105,7 @@ public sealed class ExcelExportJob(
     {
         if (calculationYear is null || sheetWriter is null)
         {
-            throw new InvalidOperationException("Експорт огляду року не зареєстровано в контейнері.");
+            throw new InvalidOperationException("Year overview export is not registered in the container.");
         }
 
         var profile = await access.BuildProfileAsync(ownerUserId, ct).ConfigureAwait(false);
@@ -149,7 +149,7 @@ public sealed class ExcelExportJob(
             var remaining = book.Length - book.Position;
             if (remaining > Array.MaxLength)
             {
-                throw new InvalidOperationException("Книга експорту завелика для одного буфера.");
+                throw new InvalidOperationException("The export workbook is too large for a single buffer.");
             }
 
             var exact = new byte[(int)remaining];
@@ -229,6 +229,6 @@ internal static class ExportPayload
 
         return System.Text.Json.JsonSerializer.Deserialize<ExcelExportTask>(json, Options)
                ?? throw new InvalidOperationException(
-                   "Завдання експорту не розбирається: невідома форма payload.");
+                   "Export job cannot be parsed: unknown payload shape.");
     }
 }

@@ -230,7 +230,7 @@ internal static class MaterializationTargets
             if (attempt == 2)
             {
                 throw new InvalidOperationException(
-                    "Екземпляри таблиць не заведено: "
+                    "Table instances not created: "
                     + string.Join(
                         ", ",
                         missing.Take(5).Select(m =>

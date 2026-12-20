@@ -177,13 +177,13 @@ public sealed partial class FlertCompositionSyncJob(
                              .FirstOrDefaultAsync(s => s.Code == options.DataSourceCode && s.IsActive, ct)
                              .ConfigureAwait(false)
                          ?? throw Unavailable(
-                             $"Джерела складу газу «{options.DataSourceCode}» ({FlertCompositionSyncOptions.DataSourceCodeKey}) немає або воно вимкнене.",
+                             $"Gas composition source '{options.DataSourceCode}' ({FlertCompositionSyncOptions.DataSourceCodeKey}) does not exist or is disabled.",
                              "err.ECR-INT-0503.sourceMissing",
                              ("dataSourceId", options.DataSourceCode!));
 
         var adapter = sources.FirstOrDefault(s => s.Transport == dataSource.Transport)
                       ?? throw Unavailable(
-                          $"Транспорт {dataSource.Transport} не читає таблиць-довідників.",
+                          $"Transport {dataSource.Transport} does not read registry tables.",
                           "err.ECR-INT-0503.transportNotRegistered",
                           ("transport", dataSource.Transport.ToString()));
 
@@ -473,7 +473,7 @@ public sealed partial class FlertCompositionSyncJob(
         if (result.Errors.Count > 0)
         {
             throw new InvalidOperationException(
-                $"Синк складу газу: увімкнення/вимкнення записів довідника {registryDefId} відхилено ({result.Errors[0].MessageKey}).");
+                $"Gas composition sync: enabling/disabling records of registry {registryDefId} was rejected ({result.Errors[0].MessageKey}).");
         }
 
         return (updates.Count(u => u.IsActive == false), updates.Count(u => u.IsActive == true));
@@ -488,7 +488,7 @@ public sealed partial class FlertCompositionSyncJob(
         if (codes.ByRole)
         {
             return FlaringRegistryCodes.FromConfiguration(
-                configuration ?? throw new ArgumentNullException(nameof(configuration), "Робочі довідники факелів — коди з налаштувань."));
+                configuration ?? throw new ArgumentNullException(nameof(configuration), "Working flaring registries - codes from settings."));
         }
 
         // Тестові коди «<код>_<мітка>»: довідники факелів — з тією самою міткою.
@@ -552,7 +552,7 @@ public sealed partial class FlertCompositionSyncJob(
         }
 
         return await SqlDistributedLock.TryAcquireAsync(connectionString, LockResource, ct).ConfigureAwait(false)
-               ?? throw new JobDeferredException(TimeSpan.FromSeconds(60), "Синк складу газу уже виконується; відкладено на 60 с.", LockResource);
+               ?? throw new JobDeferredException(TimeSpan.FromSeconds(60), "Gas composition sync is already running; deferred by 60 s.", LockResource);
     }
 
     private static BusinessRuleException Unavailable(string message, string messageKey, (string Key, string Value) param)

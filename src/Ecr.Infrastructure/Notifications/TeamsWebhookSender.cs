@@ -82,7 +82,7 @@ public sealed class TeamsWebhookSender(
         if (!webhooks.IsAllowed(url))
         {
             throw new InvalidOperationException(
-                $"Канал «{channel.Name}»: адреса вебхука не належить до дозволених хостів "
+                $"Channel '{channel.Name}': the webhook address is not in the allowed hosts "
                 + "(Notifications:WebhookAllowedHostSuffixes).");
         }
 
@@ -146,7 +146,7 @@ public sealed class TeamsWebhookSender(
         if (channel.SecretProtected is not { Length: > 0 })
         {
             throw new InvalidOperationException(
-                $"Канал «{channel.Name}»: адресу вебхука не задано (PUT …/channels/{{id}}/secret).");
+                $"Channel '{channel.Name}': the webhook address is not set (PUT .../channels/{{id}}/secret).");
         }
 
         try
@@ -159,8 +159,8 @@ public sealed class TeamsWebhookSender(
             // але відновлення бази без нього робить блоб нечитабельним. Це
             // стан конфігурації, а не дефект, і він має бути названий.
             throw new InvalidOperationException(
-                $"Канал «{channel.Name}»: адресу вебхука не вдалося розшифрувати — "
-                + "кільце ключів DataProtection змінилося, задайте адресу заново.",
+                $"Channel '{channel.Name}': the webhook address could not be decrypted - "
+                + "the DataProtection key ring changed, set the address again.",
                 error);
         }
     }

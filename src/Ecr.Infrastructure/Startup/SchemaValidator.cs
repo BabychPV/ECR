@@ -229,8 +229,8 @@ public sealed class SchemaValidator(
         if (levels.Count > 0 && levels[0] < MinimumCompatibilityLevel)
         {
             throw Incompatible(
-                $"Рівень сумісності бази {levels[0]} нижчий за {MinimumCompatibilityLevel}: " +
-                "без нього немає OPENJSON, і пошук, збір та читання даних не працюватимуть. Виконайте (DBA): " +
+                $"Database compatibility level {levels[0]} is lower than {MinimumCompatibilityLevel}: " +
+                "without it there is no OPENJSON, and search, collection and data reads will not work. Run (DBA): " +
                 $"ALTER DATABASE CURRENT SET COMPATIBILITY_LEVEL = {MinimumCompatibilityLevel}; " +
                 "або вище, до рівня версії сервера.");
         }
@@ -419,9 +419,9 @@ public sealed class SchemaValidator(
         if (code < 0)
         {
             throw Incompatible(
-                $"Не вдалося отримати блокування міграції схеми (Ecr.Migrate) за {lockTimeoutMs / 1000} с " +
-                $"(sp_getapplock повернув {code}): інший вузол ще мігрує базу. Старт зупинено — повторіть запуск, " +
-                "коли міграція завершиться.");
+                $"Could not acquire the schema migration lock (Ecr.Migrate) within {lockTimeoutMs / 1000} s " +
+                $"(sp_getapplock returned {code}): another node is still migrating the database. Startup stopped - retry the launch " +
+                "when the migration finishes.");
         }
     }
 
@@ -439,8 +439,8 @@ public sealed class SchemaValidator(
         if (missingGroups.Count > 0)
         {
             throw Incompatible(
-                $"Немає файлових груп: {string.Join(", ", missingGroups)}. " +
-                "Виконайте src/Ecr.Infrastructure/Persistence/Sql/01-filegroups.sql.");
+                $"Missing filegroups: {string.Join(", ", missingGroups)}. " +
+                "Run src/Ecr.Infrastructure/Persistence/Sql/01-filegroups.sql.");
         }
 
         var functions = await db.Database
@@ -454,8 +454,8 @@ public sealed class SchemaValidator(
         if (missingFunctions.Count > 0)
         {
             throw Incompatible(
-                $"Немає функцій партиціонування: {string.Join(", ", missingFunctions)}. " +
-                "Виконайте src/Ecr.Infrastructure/Persistence/Sql/02-partitions.sql.");
+                $"Missing partition functions: {string.Join(", ", missingFunctions)}. " +
+                "Run src/Ecr.Infrastructure/Persistence/Sql/02-partitions.sql.");
         }
 
         var schemes = await db.Database
@@ -469,8 +469,8 @@ public sealed class SchemaValidator(
         if (missingSchemes.Count > 0)
         {
             throw Incompatible(
-                $"Немає схем партиціонування: {string.Join(", ", missingSchemes)}. " +
-                "Виконайте src/Ecr.Infrastructure/Persistence/Sql/02-partitions.sql.");
+                $"Missing partition schemes: {string.Join(", ", missingSchemes)}. " +
+                "Run src/Ecr.Infrastructure/Persistence/Sql/02-partitions.sql.");
         }
     }
 

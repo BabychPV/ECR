@@ -130,7 +130,7 @@ public sealed partial class SourceEventSyncJob(
                          .FirstOrDefaultAsync(e => e.Id == request.SourceEntityId && e.IsActive, ct)
                          .ConfigureAwait(false)
                      ?? throw Unavailable(
-                         $"Сутність джерела {request.SourceEntityId} не існує або вимкнена: синхронізувати нічого.",
+                         $"Source entity {request.SourceEntityId} does not exist or is disabled: nothing to synchronize.",
                          "err.ECR-INT-0503.sourceEntityUnavailable",
                          ("sourceEntityId", request.SourceEntityId.ToString(CultureInfo.InvariantCulture)));
 
@@ -149,13 +149,13 @@ public sealed partial class SourceEventSyncJob(
                              .FirstOrDefaultAsync(s => s.Id == entity.DataSourceId && s.IsActive, ct)
                              .ConfigureAwait(false)
                          ?? throw Unavailable(
-                             $"Джерело {entity.DataSourceId} не існує або вимкнене.",
+                             $"Source {entity.DataSourceId} does not exist or is disabled.",
                              "err.ECR-INT-0503.sourceMissing",
                              ("dataSourceId", entity.DataSourceId.ToString(CultureInfo.InvariantCulture)));
 
         var adapter = sources.FirstOrDefault(s => s.Transport == dataSource.Transport)
                       ?? throw Unavailable(
-                          $"Транспорт {dataSource.Transport} не зареєстровано.",
+                          $"Transport {dataSource.Transport} is not registered.",
                           "err.ECR-INT-0503.transportNotRegistered",
                           ("transport", dataSource.Transport.ToString()));
 

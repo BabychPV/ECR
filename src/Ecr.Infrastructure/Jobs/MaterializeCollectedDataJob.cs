@@ -719,7 +719,7 @@ public sealed partial class MaterializeCollectedDataJob(
                 // нерозривна і на рівні домену, і обмеженням у базі.
                 var kind = map.Aggregation
                     ?? throw new InvalidOperationException(
-                        $"Мапінг {map.Id} не називає способу згортання: конфігурація неповна.");
+                        $"Mapping {map.Id} names no aggregation method: the configuration is incomplete.");
 
                 var label = $"{field} (map {map.Id.ToString(CultureInfo.InvariantCulture)})";
 
@@ -813,7 +813,7 @@ internal static class MaterializePayload
 
         return System.Text.Json.JsonSerializer.Deserialize<MaterializeTask>(json, Options)
                ?? throw new InvalidOperationException(
-                   "Завдання матеріалізації не розбирається: невідома форма payload.");
+                   "Materialization job cannot be parsed: unknown payload shape.");
     }
 }
 

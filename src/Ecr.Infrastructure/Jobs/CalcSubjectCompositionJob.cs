@@ -42,7 +42,7 @@ public sealed class CalcSubjectCompositionJob(CalcSubjectCompositionSweep sweep)
         if (result.FirstError is not null)
         {
             throw new InvalidOperationException(
-                $"Перерахунок за зміною складу: не поставлено {result.Failed} період(ів); решту поставлено ({result.Queued}).",
+                $"Recalculation on composition change: {result.Failed} period(s) not enqueued; the rest enqueued ({result.Queued}).",
                 result.FirstError);
         }
     }

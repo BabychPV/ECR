@@ -47,7 +47,7 @@ public sealed class MaterializationScheduler(
         if (db.Database.CurrentTransaction is not null && !EnlistsInCallerTransaction)
         {
             throw new InvalidOperationException(
-                "Матеріалізацію з переходу періоду ставлять лише після коміту переходу: транзакція ще відкрита.");
+                "Materialization from a period transition is enqueued only after the transition commits: the transaction is still open.");
         }
 
         // ⛔ RC14B P3-2: екземпляри свіжого документа ще не створені (ліниві) - заводимо, інакше
@@ -84,7 +84,7 @@ public sealed class MaterializationScheduler(
         if (db.Database.CurrentTransaction is not null && !EnlistsInCallerTransaction)
         {
             throw new InvalidOperationException(
-                "Матеріалізацію після повернення аркуша ставлять лише після коміту переходу: транзакція ще відкрита.");
+                "Materialization after a sheet return is enqueued only after the transition commits: the transaction is still open.");
         }
 
         // D-464: мапінги подій аркуша — негайний синк (правило — SourceEventSyncTrigger).
