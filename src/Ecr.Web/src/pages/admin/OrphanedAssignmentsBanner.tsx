@@ -13,10 +13,10 @@ type ReassignResult = components['schemas']['OrphanedReassignResultDto'];
 const OrphansKey = ['health', 'orphaned-edit-assignments'] as const;
 
 /**
- * ✎ access-gaps AC-19: передачі, чий видавець вимкнений, — за R7 вони не діють, і виконавці мовчки втрачають доступ.
- * «Стан системи» показує їхню кількість і дає адміністраторові одну дію: переприв'язати всі до власників документів
- * (сервер пише подію аудиту на кожну; право `Document.AdministerAll` перевіряє сервер). Нуль або немає права
- * `System.ViewHealth` на цей запит — банера немає.
+ * ✎ access-gaps AC-19: delegations whose issuer is disabled — under R7 they do not apply, and assignees silently lose access.
+ * "System health" shows their count and gives the administrator one action: re-bind all to the document owners
+ * (the server writes an audit event for each; the `Document.AdministerAll` right is checked by the server). Zero or no
+ * `System.ViewHealth` right for this request — no banner.
  */
 export function OrphanedAssignmentsBanner(): JSX.Element | null {
   const queryClient = useQueryClient();

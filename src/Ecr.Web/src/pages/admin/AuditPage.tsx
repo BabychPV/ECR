@@ -37,19 +37,19 @@ import { todayDateOnly } from '@/shared/format';
 
 export { auditValueText } from '@/features/audit/CellChangesTable';
 
-/** A1-02: поле дати — за `import()` (`D-132`), той самий прийом, що `DocumentHeaderPanel`. */
+/** A1-02: the date field is behind `import()` (`D-132`), the same technique as `DocumentHeaderPanel`. */
 const DateOnlyInput = lazy(async () => ({
   default: (await import('@/shared/dates/DateInputWithStyles')).DateOnlyInput,
 }));
 
 /*
- * Вкладки «Structure» і «Security» — лінивими чанками (D-132, бюджет маршруту `AuditPage`): відкриваються кліком по
- * перемикачу (чи адресою `?view=`), а журнал комірок, з яким сторінка відкривається, їх не потребує.
+ * The "Structure" and "Security" tabs as lazy chunks (D-132, route budget of `AuditPage`): opened by a click on
+ * the switcher (or by the `?view=` address), while the cell log, with which the page opens, does not need them.
  *
- * ⚠ «Export» і журнал структурних змін — під ОДНІЄЮ межею `Suspense`: React показує їх разом, коли приїхали обидва
- * чанки, тож кнопка не з'являється над порожнім місцем і не зсуває журнал, що приїде слідом.
+ * ⚠ "Export" and the structure change log are under ONE `Suspense` boundary: React shows them together when both
+ * chunks arrive, so the button does not appear above an empty place and does not shift the log that arrives after.
  *
- * ⚠ Чанки передзавантажуються, щойно прийшов журнал комірок (`preloadAuditTabs`) — перемикання вкладки не чекає мережі.
+ * ⚠ Chunks are preloaded as soon as the cell log arrives (`preloadAuditTabs`) - switching a tab does not wait for the network.
  */
 const loadStructureChangesPanel = () => import('@/features/audit/StructureChangesPanel');
 const loadStructureExportButton = () => import('@/features/audit/StructureExportButton');
@@ -69,7 +69,7 @@ const WorkflowEventsPanel = lazy(async () => ({
   default: (await loadWorkflowEventsPanel()).WorkflowEventsPanel,
 }));
 
-/** Чанки вкладок «Structure»/«Security» — заздалегідь, щоб перемикач не чекав мережі. */
+/** Chunks of the "Structure"/"Security" tabs - in advance, so the switcher does not wait for the network. */
 function preloadAuditTabs(): void {
   void loadStructureChangesPanel().catch(() => undefined);
   void loadStructureExportButton().catch(() => undefined);
@@ -78,31 +78,31 @@ function preloadAuditTabs(): void {
 }
 
 /**
- * Журнал змін комірок (`ФВ-6.13`).
+ * Cell change log (`FV-6.13`).
  *
- * ⛔ Екрана не було: право `Security.ViewAudit` видавалося ролям, ендпоінт
- * працював — а подивитися журнал через інтерфейс було неможливо. Тобто
- * відповідь на питання «хто змінив це число» існувала і була недосяжна, а це
- * головне питання, заради якого аудит взагалі ведуть.
+ * ⛔ There was no screen: the `Security.ViewAudit` right was granted to roles, the endpoint
+ * worked - but viewing the log through the interface was impossible. That is,
+ * the answer to "who changed this number" existed and was unreachable, and this is
+ * the main question for which audit is kept at all.
  *
- * ⛔ Вікно часу **обов'язкове**. Таблиця партиційована за `ChangedAt`, і запит
- * без вікна пішов би по всіх партиціях — на журналі за роки це не «повільно»,
- * а «сервер зайнятий». Тому поля дат заповнені за замовчуванням останнім
- * тижнем, а не порожні.
+ * ⛔ The time window is **mandatory**. The table is partitioned by `ChangedAt`, and a query
+ * without a window would go across all partitions - on a multi-year log that is not "slow"
+ * but "server busy". So the date fields are filled by default with the last
+ * week, not empty.
  *
- * ⚠ Журнал **тільки читається**: ані правки, ані видалення тут немає і не
- * буде. Журнал, який можна відредагувати, не є доказом.
+ * ⚠ The log is **read-only**: neither editing nor deletion is here and will not
+ * be. A log that can be edited is not evidence.
  *
- * ⛔ `BE-03`: фільтри `author`/`origin`/`lateOnly` і адреса комірки
- * (`rowKey` + `columnDefId`). До цього журнал умів лише «документ за вікном»,
- * тобто на питання «хто змінив ЦЕ число» доводилося гортати тисячі рядків —
- * а це і є головне питання, заради якого аудит ведуть.
+ * ⛔ `BE-03`: filters `author`/`origin`/`lateOnly` and the cell address
+ * (`rowKey` + `columnDefId`). Before this the log could only do "document by window",
+ * i.e. for the question "who changed THIS number" one had to scroll thousands of rows -
+ * and that is the main question for which audit is kept.
  *
- * ⚠ Документ + рядок + колонка разом — це історія ОДНІЄЇ комірки, і сервер
- * приймає її за іншим правом (`Document.View` замість `Security.ViewAudit`) і
- * з ширшим вікном (13 місяців замість 92 днів, `D15-16`). Той самий екран, те
- * саме читання — інша межа доступу, і вона виражена САМИМ фільтром, а не
- * окремим маршрутом.
+ * ⚠ Document + row + column together are the history of ONE cell, and the server
+ * accepts it under a different right (`Document.View` instead of `Security.ViewAudit`) and
+ * with a wider window (13 months instead of 92 days, `D15-16`). The same screen, the
+ * same reading - a different access boundary, and it is expressed by the filter ITSELF, not by
+ * a separate route.
  */
 export function AuditPage(): JSX.Element {
   const [from, setFrom] = useUrlState('from');
@@ -110,7 +110,7 @@ export function AuditPage(): JSX.Element {
   const [documentId, setDocumentId] = useUrlNumber('documentId');
   const [rowKey, setRowKey] = useUrlState('rowKey');
   const [columnDefId, setColumnDefId] = useUrlNumber('columnDefId');
-  // ✎ fx-admin-polish-2 (AC-3): у адресі — ключ автора, а не номер (`?author=9` ще читається).
+  // ✎ fx-admin-polish-2 (AC-3): the address holds the author key, not the number (`?author=9` is still read).
   const [authorParam, setAuthorParam] = useUrlState('author');
   const { idToKey, keyToId } = useAuthorKeys();
   const parsedAuthor = parseAuthorParam(authorParam);
@@ -119,7 +119,7 @@ export function AuditPage(): JSX.Element {
   const [origin, setOrigin] = useUrlState('origin');
   const [lateOnly, setLateOnly] = useUrlState('lateOnly');
   const [view, setView] = useUrlState('view');
-  // ⛔ Порядок — серверний і в адресі (`?sort=`), спільний для вкладок; типово найновіші першими.
+  // ⛔ Order is server-side and in the address (`?sort=`), shared across tabs; by default newest first.
   const [sort, setSort] = useAuditSort();
   const setParams = useUrlParamsSetter();
 
@@ -127,13 +127,13 @@ export function AuditPage(): JSX.Element {
   const toDate = to ?? isoDaysAgo(0);
 
   /*
-   * ⛔ Поля вводу показують ВЛАСНЕ значення (`useFieldDraft`), а не адресу:
-   * адреса — похідна від поля й у нього не пише, поки воно у фокусі. Живий
-   * стенд (2026-09-24, процесор 4×, 5 з 5): «Row key», кероване значенням з
-   * адреси, при наборі `R12345` лишало `"R"` чи `"5"` — навігація
-   * застосовується переходом, адреса запізнюється, і React повертав полю
-   * старе значення між натисканнями. Зовнішня зміна (кнопка «Reset»,
-   * навігація) приймається, коли поле не у фокусі.
+   * ⛔ Input fields show their OWN value (`useFieldDraft`), not the address:
+   * the address is derived from the field and does not write to it while it is focused. Live
+   * stand (2026-09-24, processor 4x, 5 of 5): "Row key", driven by the value from the
+   * address, when typing `R12345` left `"R"` or `"5"` - navigation
+   * is applied by a transition, the address lags, and React returned the old
+   * value to the field between keystrokes. An external change ("Reset" button,
+   * navigation) is accepted when the field is not focused.
    */
   const fromField = useFieldDraft(fromDate);
   const toField = useFieldDraft(toDate);
@@ -142,10 +142,10 @@ export function AuditPage(): JSX.Element {
   const appliedDocumentSearch = useDebouncedFilter(documentSearch);
 
   /*
-   * ⛔ Поля, що набираються з клавіатури, йдуть у запит ПІСЛЯ паузи
-   * (`useDebouncedFilter`): набір `R12345` у «Row key» давав шість запитів
-   * по партиціонованому журналу замість одного. Поле й адреса — одразу.
-   * Дати, «Origin» і «Late only» — дискретний вибір, їм чекати нічого.
+   * ⛔ Fields typed from the keyboard go into the request AFTER a pause
+   * (`useDebouncedFilter`): typing `R12345` in "Row key" gave six requests
+   * against the partitioned log instead of one. Field and address - immediately.
+   * Dates, "Origin" and "Late only" are a discrete choice, nothing to wait for.
    */
   const appliedDocumentId = useDebouncedFilter(documentId);
   const appliedRowKey = useDebouncedFilter(rowKey);
@@ -154,11 +154,11 @@ export function AuditPage(): JSX.Element {
   const appliedAuthor = parseAuthorParam(appliedAuthorParam);
 
   /*
-   * ⛔ «Row key»/«Column» без «Document» у запит НЕ йдуть: сервер на такий
-   * запит гарантовано відповідає `422 ECR-REQ-0422` (ключ рядка унікальний
-   * лише в межах документа). Поля лишаються активними — людина може набрати
-   * їх раніше за документ, і значення з адреси не ховається, — а причину
-   * показує виділене пояснення `audit.cellHint` під рядом фільтрів.
+   * ⛔ "Row key"/"Column" without "Document" do NOT go into the request: the server answers such a
+   * request with a guaranteed `422 ECR-REQ-0422` (the row key is unique
+   * only within a document). The fields stay active - a person may type
+   * them before the document, and the value from the address is not hidden - and the reason
+   * is shown by the highlighted explanation `audit.cellHint` under the filter row.
    */
   const cellNeedsDocument = appliedDocumentId === null;
   const cellWithoutDocument =
@@ -178,43 +178,43 @@ export function AuditPage(): JSX.Element {
     limit: 100,
   };
 
-  // ✎ W-3b (рішення PO 11.11): курсор — параметр сторінки `useInfiniteQuery`; ключ — ЗАСТОСОВАНИЙ фільтр без курсора,
-  // тож нова видача починається з першої сторінки в тому самому рендері, що й новий фільтр (раніше — `useFilterCursor`).
+  // ✎ W-3b (PO decision 11.11): the cursor is a `useInfiniteQuery` page parameter; the key is the APPLIED filter without the cursor,
+  // so a new result set starts from the first page in the same render as the new filter (previously `useFilterCursor`).
   const listKey = cellChangesQuery(applied);
 
-  // ⚠ `BE-16`: друга вкладка — журнал структурних змін. Вкладка живе в адресі
-  // (`?view=structure`), бо саме адресу людина надсилає колезі. Журнал комірок
-  // на ній НЕ запитується: зайвий запит по партиціях заради невидимої таблиці.
+  // ⚠ `BE-16`: the second tab is the structure change log. The tab lives in the address
+  // (`?view=structure`), because the address is what a person sends to a colleague. The cell log
+  // is NOT requested on it: an extra query across partitions for an invisible table.
   const structure = view === 'structure';
-  // ФВ-5.24: третя вкладка — журнал подій безпеки (`?view=security`), з тих самих міркувань.
+  // FV-5.24: the third tab is the security event log (`?view=security`), for the same reasons.
   const security = view === 'security';
-  // Журнал подій погодження (`?view=workflow`): `wf.ApprovalEvent` — подання, затвердження, відхилення, повернення.
+  // Approval event log (`?view=workflow`): `wf.ApprovalEvent` - submission, approval, rejection, return.
   const workflow = view === 'workflow';
   const other = structure || security || workflow;
   const changes = useCellChangePages(applied, !other);
   const cellPage = useMemo(() => mergePages(changes.data?.pages), [changes.data]);
 
-  // ⛔ `R-18`: попередня сторінка лишається на екрані, доки їде нова. Раніше кожен
-  // застосований debounce фільтра клав скелет на місце таблиці й будував її
-  // наново — саме ці кадри й давали затримку друку до 117 мс. Відмова й перше
-  // завантаження показуються як і досі.
+  // ⛔ `R-18`: the previous page stays on screen while the new one is on its way. Previously every
+  // applied filter debounce put a skeleton in place of the table and rebuilt it
+  // anew - exactly these frames gave the typing delay of up to 117 ms. Failure and first
+  // load are shown as before.
   const shownChanges = useLastData(cellPage, changes.error === null || changes.isFetchNextPageError);
 
-  // Журнал комірок приїхав — сторінка вже показана, тож чанки вкладок можна тягнути (див. `preloadAuditTabs`).
+  // The cell log arrived - the page is already shown, so tab chunks can be pulled (see `preloadAuditTabs`).
   const changesArrived = changes.data !== undefined;
   useEffect(() => {
     if (changesArrived) preloadAuditTabs();
   }, [changesArrived]);
 
   /**
-   * ⚠ Курсор скидається на КОЖНУ зміну фільтра — він позначає позицію в
-   * конкретній видачі, і сторінка 5 попереднього фільтра не є сторінкою 5
-   * нового. Без цього зміна фільтра давала б порожню сторінку замість перших
-   * результатів, і це читалося б як «нічого не знайдено».
+   * ⚠ The cursor is reset on EVERY filter change - it marks a position in
+   * a specific result set, and page 5 of the previous filter is not page 5
+   * of the new one. Without this a filter change would give an empty page instead of the first
+   * results, and that would read as "nothing found".
    */
   const single = isSingleCell(applied);
 
-  // ✎ AC-11: підписи щойно обраних пунктів — поле не показує «#id», поки журнал перезавантажується з новим фільтром.
+  // ✎ AC-11: labels of just-chosen items - the field does not show "#id" while the log reloads with the new filter.
   const [picked, setPicked] = useState<Record<'document' | 'column' | 'author', FilterOption | null>>({
     document: null,
     column: null,
@@ -222,7 +222,7 @@ export function AuditPage(): JSX.Element {
   });
   const authorOptions = useAuthorOptions(cellPage?.items, author, picked.author);
   const documentOptions = useDocumentOptions(appliedDocumentSearch, cellPage?.items, documentId, picked.document);
-  // ✎ AC-8: колонки документа, змінені у вікні, — з сервера, а не лише з завантажених сторінок журналу.
+  // ✎ AC-8: document columns changed within the window come from the server, not only from the loaded log pages.
   const changedColumns = useChangedColumns(fromDate, toDate, documentId, !other);
   const columnChoices = columnOptions(cellPage?.items, documentId, columnDefId, picked.column, changedColumns);
 
@@ -274,10 +274,10 @@ export function AuditPage(): JSX.Element {
               />
             </Suspense>
 
-            {/* ✎ audit-filters-live AC-9 (рішення людини 26.11): «Clear filters» — у шапці, на КОЖНІЙ вкладці, і знімає
-                ВСЕ разом: документ, дати (назад до типового вікна), адресу комірки, походження, автора, «Late» і фільтри
-                вкладок (тип сутності, тип події, дія, автор). Вкладка й порядок лишаються.
-                ⛔ ОДИН перехід на всі параметри: два синхронні `setSearchParams` в одному тіку гублять обидві зміни
+            {/* ✎ audit-filters-live AC-9 (human decision 26.11): "Clear filters" is in the header, on EVERY tab, and clears
+                EVERYTHING together: document, dates (back to the default window), cell address, origin, author, "Late" and the
+                tab filters (entity type, event type, action, author). The tab and order stay.
+                ⛔ ONE navigation for all parameters: two synchronous `setSearchParams` in one tick lose both changes
                 (`useUrlParamsSetter`). */}
             <FilterInline>
               <Button
@@ -325,25 +325,25 @@ export function AuditPage(): JSX.Element {
         </Suspense>
       )}
 
-      {/* ⚠ Відступ усередині цієї обгортки НАВМИСНО не зсунуто: зсув — це
-          форматування 160 рядків, а воно йде окремим PR (CLAUDE.md, правило 4). */}
+      {/* ⚠ The indentation inside this wrapper is DELIBERATELY not shifted: shifting is
+          formatting of 160 lines, and that goes in a separate PR (CLAUDE.md, rule 4). */}
       {!other && (
       <>
-      {/* ⚠ Фільтри ОКРЕМИМ рядком, а не в шапці: їх шість, і в шапці вони
-          витіснили б заголовок за край на ноутбучній ширині. */}
+      {/* ⚠ Filters in a SEPARATE row, not in the header: there are six, and in the header they
+          would push the heading off the edge at laptop width. */}
       <FilterRow mb="xs" data-audit-filter-row="cells">
-        {/* ✎ audit-filters-followup AC-10 (людина 26.11, UI-прохід): «перенеси це поле сюди, це логічно» — «Document»
-            ПЕРШИМ у рядку фільтрів комірки: «Row key» і «Column» залежать від нього. Лише на вкладці комірок (на інших
-            документа немає — мертвий фільтр читався б як «за цим документом змін не було»).
-            audit-filters-live D2: документ — ВИБОРОМ за назвою/кодом (як у «Documents»), у адресі — Id. Набраний
-            текст лише шукає: «P1-V9-0001» більше не стає документом 190001. */}
+        {/* ✎ audit-filters-followup AC-10 (human 26.11, UI pass): "move this field here, it is logical" - "Document"
+            FIRST in the cell filter row: "Row key" and "Column" depend on it. Only on the cell tab (on the others
+            there is no document - a dead filter would read as "no changes for this document").
+            audit-filters-live D2: the document is a CHOICE by name/code (as in "Documents"), the address holds the Id. Typed
+            text only searches: "P1-V9-0001" no longer becomes document 190001. */}
         <Select
           size="xs"
           miw={220}
           searchable
           clearable
           label={t('audit.document')}
-          // ⚠ `U-21`: пояснення лишається для читалки, а видиме — під рядом фільтрів (`FilterHints`).
+          // ⚠ `U-21`: the explanation stays for the screen reader, and the visible one is under the filter row (`FilterHints`).
           description={t('audit.documentHint')}
           styles={readerOnlyDescription}
           nothingFoundMessage={t('audit.filterNothing')}
@@ -356,8 +356,8 @@ export function AuditPage(): JSX.Element {
             setDocumentId(value === null ? null : Number(value));
           }}
         />
-        {/* ⛔ `R-18`: автор — ВИБОРОМ за іменем (`useAuthorOptions`), а не
-            номером `UserId`, якого людина не знає. */}
+        {/* ⛔ `R-18`: the author is a CHOICE by name (`useAuthorOptions`), not by
+            the `UserId` number, which a person does not know. */}
         <Select
           size="xs"
           miw={180}
@@ -381,7 +381,7 @@ export function AuditPage(): JSX.Element {
           clearable
           label={t('audit.origin')}
           placeholder={t('audit.originAny')}
-          // UI-38: походження словом макета («Typed by a user», «Excel import»…), значення — код сервера.
+          // UI-38: origin in the mockup's words ("Typed by a user", "Excel import"...), value is the server code.
           data={cellChangeOrigins.map((value) => ({ value, label: originLabel(value) }))}
           value={origin}
           onChange={(value) => {
@@ -402,8 +402,8 @@ export function AuditPage(): JSX.Element {
             setRowKey(event.currentTarget.value);
           }}
         />
-        {/* audit-filters-live D3: колонка — ВИБОРОМ за підписом (аркуш / таблиця / заголовок) серед колонок обраного
-            документа в журналі; «M10» лише шукає і більше не стає колонкою 10 з хибним «No changes». */}
+        {/* audit-filters-live D3: the column is a CHOICE by label (sheet / table / header) among the columns of the selected
+            document in the log; "M10" only searches and no longer becomes column 10 with a false "No changes". */}
         <Select
           size="xs"
           miw={180}
@@ -429,10 +429,10 @@ export function AuditPage(): JSX.Element {
             }}
           />
         </FilterInline>
-        {/* ⚠ Значок «історія однієї комірки» — не прикраса: саме в цьому стані
-            сервер приймає запит за `Document.View` і з вікном у 13 місяців, а
-            не за `Security.ViewAudit` і 92 дні. Без видимої ознаки людина не
-            розуміє, чому те саме вікно то приймається, то ні. */}
+        {/* ⚠ The "single cell history" badge is not decoration: only in this state
+            does the server accept the request under `Document.View` and with a 13-month window, and
+            not under `Security.ViewAudit` and 92 days. Without a visible indicator a person does not
+            understand why the same window is sometimes accepted and sometimes not. */}
         {single && (
           <FilterInline>
             <Badge size="sm" variant="light" color="brand">
@@ -442,19 +442,19 @@ export function AuditPage(): JSX.Element {
         )}
       </FilterRow>
 
-      {/* ⚠ `U-21`: пояснення ПІД рядом, а не під підписами — інакше підписи
-          полів із поясненням і без нього стоять на різній висоті. Пояснення
-          до «Document» теж тут: поле живе в шапці поруч із датами, і його
-          `description` зсував так само вже ряд шапки. */}
+      {/* ⚠ `U-21`: the explanation is UNDER the row, not under the labels - otherwise the labels
+          of fields with an explanation and without it stand at different heights. The explanation
+          for "Document" is also here: the field lives in the header next to the dates, and its
+          `description` shifted the header row in the same way. */}
       <FilterHints
         texts={[t('audit.documentHint'), t('audit.authorHint'), t('audit.cellHint')]}
         active={cellWithoutDocument ? t('audit.cellHint') : null}
       />
 
-      {/* НФ-8.9.6 / D-247: вікно за межею «гарячого» журналу — читається з архіву аудиту. Дати лишаються звичайними
-          полями «From/To»: кнопка лише ставить їх на 90 днів перед межею архіву.
-          ✎ AC-3 (C-10): НЕ в рядку фільтрів і не червона «дія» — це не архівація (нічого не змінюється й не видаляється),
-          а перехід до старого вікна; тому окремим рядком, словом «Show», з поясненням поруч і без діалогу підтвердження. */}
+      {/* NF-8.9.6 / D-247: a window beyond the boundary of the "hot" log is read from the audit archive. Dates stay ordinary
+          "From/To" fields: the button only sets them to 90 days before the archive boundary.
+          ✎ AC-3 (C-10): NOT in the filter row and not a red "action" - this is not archiving (nothing is changed or deleted),
+          but a jump to an old window; hence a separate row, the word "Show", with an explanation next to it and without a confirmation dialog. */}
       <Group gap="xs" mb="xs" data-audit-archive-row="">
         <Button
           variant="subtle"
@@ -472,8 +472,8 @@ export function AuditPage(): JSX.Element {
         </Text>
       </Group>
 
-      {/* Експорт — серверний потік із тими самими фільтрами й порядком; адреса комірки (історія однієї
-          комірки за Document.View) експорту не має. */}
+      {/* Export is a server stream with the same filters and order; the cell address (single
+          cell history under Document.View) has no export. */}
       {!single && (
         <AuditExportButton
           tab="cells"
@@ -486,7 +486,7 @@ export function AuditPage(): JSX.Element {
 
       <AsyncBoundary<CellChangePage>
         isPending={changes.isPending && shownChanges === undefined}
-        // ✎ W-3b: відмова НАСТУПНОЇ сторінки не ховає вже показані рядки — її показує підвал із «Повторити».
+        // ✎ W-3b: failure of the NEXT page does not hide the rows already shown - it is shown by the footer with "Retry".
         error={changes.isFetchNextPageError ? null : changes.error}
         data={shownChanges}
         isEmpty={(page) => page.items.length === 0}
@@ -497,13 +497,13 @@ export function AuditPage(): JSX.Element {
       >
         {(page) => (
           <>
-            {/* ⛔ `memo`-таблиця (`R-18`), форма макета `UI-38` — див. `CellChangesTable`. */}
+            {/* ⛔ `memo` table (`R-18`), mockup form `UI-38` - see `CellChangesTable`. */}
             <CellChangesTable items={page.items} sort={sort} onSort={setSort} />
 
-            {/* ⚠ Курсорна пагінація: журнал за рік — мільйони рядків, і
-                `OFFSET` на сторінці 200 сканував би все, що до неї. */}
-            {/* ✎ W-3b: сторінки ДОПИСУЮТЬСЯ. Підвал — лише над даними ПОТОЧНОГО фільтра: під `useLastData` (старий
-                фільтр показано, нова видача в дорозі) курсора нової видачі ще немає. */}
+            {/* ⚠ Cursor pagination: a year's log is millions of rows, and
+                `OFFSET` on page 200 would scan everything before it. */}
+            {/* ✎ W-3b: pages are APPENDED. The footer is only over data of the CURRENT filter: under `useLastData` (the old
+                filter is shown, the new result set is on its way) the cursor of the new result set does not exist yet. */}
             {changes.data !== undefined && (
               <InfiniteListFooter key={listKey} pager={changes} shown={page.items.length} total={page.totalCount} />
             )}
@@ -516,7 +516,7 @@ export function AuditPage(): JSX.Element {
   );
 }
 
-/** Останні отримані дані — поки нові ще в дорозі; відмова скидає запам'ятоване. */
+/** Last received data - while new data is still on its way; a failure resets what was remembered. */
 function useLastData<T>(data: T | undefined, healthy: boolean): T | undefined {
   const last = useRef<T | undefined>(undefined);
 
@@ -527,11 +527,11 @@ function useLastData<T>(data: T | undefined, healthy: boolean): T | undefined {
 }
 
 /**
- * Дата у форматі `YYYY-MM-DD` за N днів до сьогодні.
+ * Date in `YYYY-MM-DD` format N days before today.
  *
- * ⚠ Через локальні складники, а не `toISOString()`: той переводить у UTC і
- * ввечері зсуває дату на добу назад — журнал за «сьогодні» показував би
- * учорашній.
+ * ⚠ Via local components, not `toISOString()`: that converts to UTC and
+ * in the evening shifts the date a day back - the log for "today" would show
+ * yesterday's.
  */
 function isoDaysAgo(days: number): string {
   const date = new Date();

@@ -1,7 +1,7 @@
 import type { JSX } from 'react';
 import { NaeStructurePage } from '@/features/permits/nae/NaeStructurePage';
 
-/** Структура НАВ (`/admin/permits/nae`): дерево регіон › район › майданчик › обладнання › НАВ, панель вузла. */
+/** NAE structure (`/admin/permits/nae`): tree region › district › site › equipment › NAE, node panel. */
 export function PermitNaePage(): JSX.Element {
   return <NaeStructurePage />;
 }

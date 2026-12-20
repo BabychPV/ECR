@@ -100,41 +100,41 @@ import { VersionMoreMenu } from '@/features/templates/ctor/VersionMoreMenu';
 import { CtorIcon as Icon } from '@/features/templates/ctor/CtorIcon';
 
 /**
- * Редактори, що відкриваються ЛИШЕ дією — за `import()`.
+ * Editors that open ONLY by an action — behind `import()`.
  *
- * ⛔ Причина не в тому, що #388 додав кілограм спільного коду. Маршрут мав
- * **нуль запасу**: 249.8 КБ зі стелі 250 (`D-132`). Будь-який приріст
- * спільного коду — `AsyncBoundary`, `notify`, `PageHeader`, байдуже чий —
- * ламав його наступного разу так само. Підняти межу означало б прибрати
- * термометр замість причини.
+ * ⛔ The reason is not that #388 added a kilogram of shared code. The route had
+ * **zero headroom**: 249.8 KB of the 250 ceiling (`D-132`). Any growth of
+ * shared code — `AsyncBoundary`, `notify`, `PageHeader`, no matter whose —
+ * broke it the next time the same way. Raising the limit would mean removing
+ * the thermometer instead of the cause.
  *
- * ⚠ Що саме винесено і чому це чесно: кожен із цих редакторів монтується
- * лише всередині `<Modal>`, і кожна модалка вже стоїть за станом
- * (`sheetDraft !== null`, `periodRulesOpen` тощо). Тобто РАНІШЕ їх код
- * завантажували всі, хто відкривав сторінку, а показували — одиниці, що
- * натиснули кнопку. `import()` не міняє ні моменту монтування, ні поведінки —
- * лише момент завантаження байтів.
+ * ⚠ What exactly was moved out and why this is honest: each of these editors is mounted
+ * only inside a `<Modal>`, and each modal already sits behind state
+ * (`sheetDraft !== null`, `periodRulesOpen`, etc.). That is, BEFORE their code
+ * was loaded by everyone who opened the page, but shown to the few who
+ * pressed the button. `import()` changes neither the moment of mounting nor behavior —
+ * only the moment the bytes are loaded.
  *
- * ⚠ `fallback={null}` — свідомо. Рамку діалогу з заголовком малює сама
- * `Modal`, тобто дія користувача вже має видимий відгук; чанк приходить із
- * того самого походження за десятки мілісекунд. Копія вмісту в заглушці була
- * б гіршою за порожнечу: підміна заглушки справжньою формою перемонтовує
- * піддерево і скидає щойно введене.
+ * ⚠ `fallback={null}` — deliberate. The dialog frame with a title is drawn by
+ * `Modal`, i.e. the user's action already has visible feedback; the chunk arrives from
+ * the same origin within tens of milliseconds. A copy of the content in the placeholder would have been
+ * worse than emptiness: swapping the placeholder for the real form remounts the
+ * subtree and discards what was just typed.
  *
- * ⛔ Одна межа — ОДИН компонент, і межа існує лише поки діалог відкритий. Це
- * та сама форма, що вже працює в `ColumnEditor.tsx` (лінивий `StyleEditor`),
- * і навмисно НЕ та, що дала livelock у #295: там під однією межею стояла 91
- * лінива сітка (`SheetTables.tsx`).
+ * ⛔ One boundary — ONE component, and the boundary exists only while the dialog is open. This is
+ * the same shape that already works in `ColumnEditor.tsx` (lazy `StyleEditor`),
+ * and deliberately NOT the one that caused the livelock in #295: there a single boundary wrapped 91
+ * lazy grids (`SheetTables.tsx`).
  */
 const ColumnEditor = lazy(async () => ({
   default: (await import('@/features/templates/ColumnEditor')).ColumnEditor,
 }));
 
 /**
- * Редактор поля шапки документа (рівень усього документа, не таблиці) — той
- * самий лінивий патерн, що `ColumnEditor` вище, і з тієї самої причини
- * (`D-132`, коментар над `ColumnEditor`): монтується лише всередині своєї
- * `<Modal>`, чанк вантажиться, коли форму справді відкрили.
+ * Editor of the document header field (whole-document level, not a table) — the same
+ * lazy pattern as `ColumnEditor` above, and for the same reason
+ * (`D-132`, comment above `ColumnEditor`): it is mounted only inside its own
+ * `<Modal>`, the chunk loads when the form is actually opened.
  */
 const HeaderFieldEditor = lazy(async () => ({
   default: (await import('@/features/templates/HeaderFieldEditor')).HeaderFieldEditor,
@@ -160,9 +160,9 @@ const ValidationRuleEditor = lazy(async () => ({
   default: (await import('@/features/templates/ValidationRuleEditor')).ValidationRuleEditor,
 }));
 
-// ⚠ Два експорти одного модуля — два `lazy`, але ОДИН чанк: обидва `import()`
-// вказують на той самий шлях, і Rollup зводить їх до одного файла, а
-// рантайм — до одного завантаження.
+// ⚠ Two exports of one module — two `lazy`, but ONE chunk: both `import()`
+// point to the same path, and Rollup merges them into one file, and the
+// runtime into one load.
 const PeriodAccessRuleEditor = lazy(async () => ({
   default: (await import('@/features/templates/PeriodAccessRuleEditor')).PeriodAccessRuleEditor,
 }));
@@ -172,8 +172,8 @@ const PeriodAccessRuleManager = lazy(async () => ({
 }));
 
 /**
- * Умовне форматування (`ФВ-2.7`) — лінивий чанк, як і решта редакторів
- * вище. Правила читаються й зберігаються на сервері (`If-Match`,
+ * Conditional formatting (`FV-2.7`) — a lazy chunk, like the rest of the editors
+ * above. Rules are read and stored on the server (`If-Match`,
  * `conditionalFormatApi.ts`).
  */
 const ConditionalFormatPanel = lazy(async () => ({
@@ -185,20 +185,20 @@ const TemplateColumnUsage = lazy(async () => ({
 }));
 
 /**
- * ⛔ `PresentationEditor` — єдиний із цих редакторів, що НЕ стоїть за
- * `{умова && …}`: він сам носить усередині `<Modal opened={column !== null}>`.
- * Тому гейт тут окремий — і він ОДНОСТОРОННІЙ (`presentationUsed`), а не
- * `editing !== null`. Різниця не косметична: гейт `editing !== null` знімав би
- * компонент із дерева в ту саму мить, коли діалог починає закриватися, тобто
- * вбивав би анімацію закриття й робив би `lazy` видимою зміною поведінки.
- * Односторонній прапорець дає рівно те, що було: доки не відкривали — у дереві
- * нічого (закрита `Modal` і так не рендерить ані рамки), відкрили один раз —
- * далі як раніше.
+ * ⛔ `PresentationEditor` — the only one of these editors that is NOT behind
+ * `{condition && …}`: it carries `<Modal opened={column !== null}>` inside itself.
+ * So the gate here is separate — and it is ONE-WAY (`presentationUsed`), not
+ * `editing !== null`. The difference is not cosmetic: an `editing !== null` gate would remove the
+ * component from the tree the moment the dialog starts closing, i.e. it
+ * would kill the closing animation and make `lazy` a visible behavior change.
+ * A one-way flag gives exactly what there was before: until opened — nothing in the tree
+ * (a closed `Modal` renders not even a frame anyway), once opened — from then on
+ * as before.
  */
 /**
- * UI-36: робоча область таблиці (вкладки Columns / Rows / Formulas / Rules / Preview) —
- * лінивий чанк. Маршрут уже стоїть біля стелі `D-132` (250 КБ), а `Tabs` і
- * вкладки потрібні лише після того, як структура прийшла.
+ * UI-36: the table workspace (tabs Columns / Rows / Formulas / Rules / Preview) —
+ * a lazy chunk. The route is already near the `D-132` ceiling (250 KB), and `Tabs` and
+ * tabs are needed only after the structure has arrived.
  */
 const TableWorkspace = lazy(async () => ({
   default: (await import('@/features/templates/ctor/TableWorkspace')).TableWorkspace,
@@ -213,35 +213,35 @@ const PresentationEditor = lazy(async () => ({
 }));
 
 /**
- * ✎ D-474: «Layout» версії — лінивий чанк, як і решта редакторів вище: `Select` тягне `Combobox`/`Popover`, а маршрут
- * стоїть біля стелі `D-132`. Показується лише коли структура вже приїхала, тож заглушка — `null`.
+ * ✎ D-474: the version "Layout" — a lazy chunk, like the rest of the editors above: `Select` pulls in `Combobox`/`Popover`, and the route
+ * is near the `D-132` ceiling. Shown only when the structure has already arrived, so the placeholder is `null`.
  */
 const TemplateLayoutControl = lazy(async () => ({
   default: (await import('@/features/templates/TemplateLayoutControl')).TemplateLayoutControl,
 }));
 
 /**
- * Діалоги причини (публікація, виведення з обігу), підтвердження видалення і блок «версію не
- * опубліковано» — теж за `import()` (`D-132`: маршрут 244.9 КБ, тягнули `Textarea` з autosize, `List`,
- * `useRestoreFocus`). Кожен відкривається лише дією або відмовою сервера.
+ * Reason dialogs (publish, withdraw from use), delete confirmation and the "version is not
+ * published" block — also behind `import()` (`D-132`: route 244.9 KB, they pulled in `Textarea` with autosize, `List`,
+ * `useRestoreFocus`). Each opens only by an action or a server refusal.
  *
- * ⚠ Ті самі правила, що для `PresentationEditor` вище: ці компоненти самі носять `<Modal opened>`, тож
- * гейт — ОДНОСТОРОННІЙ (`useEverOpened`): доки не відкривали, у дереві нічого (закрита `Modal` і так
- * нічого не малює); відкрили раз — компонент лишається, і закриття анімується, як доти. Фокус після
- * закриття повертає `useRestoreFocus` усередині обох модалок — він і зроблений для діалогів, що
- * монтуються вже відкритими; для «Withdraw from use» (пункт меню) — ще й хук сторінки, див. `deprecating`.
+ * ⚠ The same rules as for `PresentationEditor` above: these components carry `<Modal opened>` themselves, so
+ * the gate is ONE-WAY (`useEverOpened`): until opened, nothing in the tree (a closed `Modal` renders
+ * nothing anyway); once opened — the component stays, and closing animates as before. Focus after
+ * closing is returned by `useRestoreFocus` inside both modals — it is built for dialogs that are
+ * mounted already open; for "Withdraw from use" (a menu item) — also the page hook, see `deprecating`.
  *
- * ⛔ Матриця доступу лишилася статичною навмисно: вона покладається на власний `returnFocus` Mantine,
- * а той запам'ятовує елемент лише на зміні `opened` false → true — діалог, змонтований уже відкритим,
- * після закриття лишив би фокус на `BODY`.
+ * ⛔ The access matrix intentionally stays static: it relies on Mantine's own `returnFocus`,
+ * which remembers the element only on an `opened` false → true change — a dialog mounted already open
+ * would leave focus on `BODY` after closing.
  *
- * ⚠ Чанки вантажаться заздалегідь, щойно приїхала структура (`preloadDialogs`): кнопка публікації й
- * видалення — головні дії конструктора, і перше натискання не має чекати мережі.
+ * ⚠ Chunks are preloaded as soon as the structure has arrived (`preloadDialogs`): the publish and
+ * delete buttons are the main actions of the designer, and the first click must not wait for the network.
  */
 /*
- * ✎ G1 (картка integ-fx-ui-dialogs-fields): діалоги дизайнера — в оболонці `FormModal` (Enter, «Discard?», липкий
- * футер, стала висота). ⚠ Лінивим чанком, як `ReasonModal`/`ConfirmModal` нижче: маршрут на межі бюджету D-132
- * (250 КБ gzip), а закрита модалка нічого не малює — чанк приходить, доки людина дивиться на сторінку.
+ * ✎ G1 (card integ-fx-ui-dialogs-fields): designer dialogs — in the `FormModal` shell (Enter, "Discard?", sticky
+ * footer, fixed height). ⚠ As a lazy chunk, like `ReasonModal`/`ConfirmModal` below: the route is at the D-132 budget limit
+ * (250 KB gzip), and a closed modal renders nothing — the chunk arrives while the person looks at the page.
  */
 const loadFormModal = () => import('@/shared/ui/FormModal');
 const LazyFormModal = lazy(async () => ({ default: (await loadFormModal()).FormModal }));
@@ -255,7 +255,7 @@ function FormModal(props: FormModalProps): JSX.Element {
   );
 }
 
-// Вікна формул — тим самим лінивим чанком оболонки (ResizableModal бере Enter/«Discard?» з FormModal).
+// Formula windows — via the same lazy shell chunk (ResizableModal takes Enter/"Discard?" from FormModal).
 const LazyResizableModal = lazy(async () => ({ default: (await import('@/shared/ui/ResizableModal')).ResizableModal }));
 
 function ResizableModal(props: ResizableModalProps): JSX.Element {
@@ -288,14 +288,14 @@ const PublishProblemsAlert = lazy(async () => ({
 }));
 
 /**
- * ✎ R3 F2: «Rows excluded when» — лінивий чанк (`D-132`: `MultiSelect` виводив маршрут за стелю, 257.4 КБ). Видно одразу у
- * вкладці колонок, тож чанк вантажиться заздалегідь разом із діалогами, а заглушка тримає висоту панелі (без стрибка).
+ * ✎ R3 F2: "Rows excluded when" — a lazy chunk (`D-132`: `MultiSelect` pushed the route over the ceiling, 257.4 KB). Visible immediately in
+ * the columns tab, so the chunk is preloaded together with the dialogs, and the placeholder holds the panel height (no jump).
  */
 const loadRowExclusionEditor = () => import('@/features/templates/ctor/RowExclusionEditor');
 
 const RowExclusionEditor = lazy(async () => ({ default: (await loadRowExclusionEditor()).RowExclusionEditor }));
 
-/** Передзавантаження чанків діалогів; невдача мовчить — `lazy` при відкритті спробує сам. */
+/** Preloading dialog chunks; a failure is silent — `lazy` will try itself on open. */
 function preloadDialogs(): void {
   void loadReasonModal().catch(() => undefined);
   void loadConfirmModal().catch(() => undefined);
@@ -303,8 +303,8 @@ function preloadDialogs(): void {
 }
 
 /**
- * «Цей діалог уже відкривали»: `true` з першого відкриття і назавжди (односторонній гейт ледачого
- * діалогу — див. коментар над `ReasonModal`). Той самий прийом, що `everOpened` у
+ * "This dialog has been opened before": `true` from the first opening and forever (the one-way gate of a lazy
+ * dialog — see the comment above `ReasonModal`). The same technique as `everOpened` in
  * `BusinessKeyChangeAction.tsx`.
  */
 function useEverOpened(opened: boolean): boolean {
@@ -314,15 +314,15 @@ function useEverOpened(opened: boolean): boolean {
   return opened || ever;
 }
 
-/** Стан форми «правка правила доступу за id». */
+/** State of the "edit access rule by id" form. */
 
 /**
- * Що саме чекає підтвердження видалення (R-06/X-01, четвертий раунд UX).
+ * What exactly awaits delete confirmation (R-06/X-01, fourth UX round).
  *
- * ⛔ Доти аркуш, таблиця, колонка, рядок і правило валідації видалялися ОДНИМ
- * натисканням, без жодного питання, — а кнопка «Remove» стоїть поруч з
- * «Edit», за піксель від звичайної дії. Одне підтвердження на сторінку, а не
- * по одному на рядок: відкритим буває лише одне.
+ * ⛔ Until now a sheet, table, column, row and validation rule were deleted with ONE
+ * click, with no question at all — and the "Remove" button sits next to
+ * "Edit", a pixel away from a normal action. One confirmation per page, not
+ * one per row: only one can be open at a time.
  */
 type DeleteTarget =
   | { readonly kind: 'sheet'; readonly code: string; readonly name: string }
@@ -358,29 +358,29 @@ function emptyManageSeed(templateVersionId: number): ManageSeed {
 }
 
 /**
- * Редактор структури версії.
+ * Version structure editor.
  *
- * ⛔ Чернетки діалогів — НЕ стан цієї сторінки (`LocalDraft`): тут лише
- * «що відкрито і з чого почати». Інакше кожне натискання клавіші в діалозі
- * перерендерювало б усе дерево структури — на версії з 91 таблицею це
- * секунди на символ (замір 2026-09-23).
+ * ⛔ Dialog drafts are NOT state of this page (`LocalDraft`): here only
+ * "what is open and what to start from". Otherwise every keystroke in a dialog
+ * would re-render the whole structure tree — on a version with 91 tables that is
+ * seconds per character (measured 2026-09-23).
  *
- * ⛔ Опублікована версія структурно незмінна — це тримає тригер у базі, а не
- * лише інтерфейс. Кнопка публікації ховається не «щоб не заплутати», а тому
- * що сервер однаково відхилить: показана й непрацездатна кнопка гірша за
- * відсутню.
+ * ⛔ A published version is structurally immutable — this is held by a trigger in the database, not
+ * just the interface. The publish button is hidden not "to avoid confusion" but because
+ * the server would reject it anyway: a shown but non-working button is worse than
+ * an absent one.
  *
- * ⛔ Шапка (`PageHeader`) рендериться ЗАВЖДИ, включно з версією без жодного
- * аркуша: до цього вона стояла всередині `AsyncBoundary`, і порожня версія
- * лишалася без жодної кнопки взагалі — глухий кут (`S-03`). `AsyncBoundary`
- * тепер стосується лише переліку аркушів і таблиць нижче.
+ * ⛔ The header (`PageHeader`) is rendered ALWAYS, including for a version with no
+ * sheets: before that it sat inside `AsyncBoundary`, and an empty version
+ * was left with no buttons at all — a dead end (`S-03`). `AsyncBoundary`
+ * now covers only the list of sheets and tables below.
  */
 export function TemplateVersionPage(): JSX.Element {
   const { versionId } = useParams();
 
-  // ⚠ `key={versionId}`: перехід на іншу версію (клон, посилання, «Назад») — це ІНША сторінка, а не та сама з новим
-  // `id`. Без ключа локальний стан (проблеми публікації `publishProblems`, відкриті діалоги, чернетки,
-  // `manageSeed`) переживав перехід і показував відмову ПОПЕРЕДНЬОЇ версії над наступною.
+  // ⚠ `key={versionId}`: navigating to another version (clone, link, "Back") is a DIFFERENT page, not the same one with a new
+  // `id`. Without the key, local state (publish problems `publishProblems`, open dialogs, drafts,
+  // `manageSeed`) survived the navigation and showed the refusal of the PREVIOUS version over the next one.
   return <TemplateVersionEditor key={versionId} />;
 }
 
@@ -392,9 +392,9 @@ function TemplateVersionEditor(): JSX.Element {
   const session = useSession();
 
   /*
-   * UI-36: вибраний вузол дерева й вкладка — в адресі (`?node=`, `?tab=`), як у макеті.
-   * ⚠ `replace`: перемикання вузлів не засмічує історію так, що «Назад» веде по
-   * кожній відкритій таблиці, — але посилання на таблицю відкривається на ній.
+   * UI-36: the selected tree node and tab — in the address (`?node=`, `?tab=`), as in the mockup.
+   * ⚠ `replace`: switching nodes does not clutter history so that "Back" walks through
+   * every opened table — but a link to a table opens on it.
    */
   const [search, setSearch] = useSearchParams();
   const selectNode = (next: CtorNode): void =>
@@ -421,7 +421,7 @@ function TemplateVersionEditor(): JSX.Element {
     );
   const tab = parseTab(search.get('tab'));
 
-  // ⚠ На ≤ 900 px дерево — шар поверх робочої області (KIT §4), закритий за замовчуванням.
+  // ⚠ At ≤ 900 px the tree is a layer over the workspace (KIT §4), closed by default.
   const narrow = useMediaQuery('(max-width: 900px)') ?? false;
   const [treeOpenWide, setTreeOpenWide] = useState(true);
   const [treeOpenNarrow, setTreeOpenNarrow] = useState(false);
@@ -442,7 +442,7 @@ function TemplateVersionEditor(): JSX.Element {
     </button>
   );
 
-  // «Saved HH:MM» (`VersionStateLine`): час останнього успішного запису в цьому сеансі.
+  // "Saved HH:MM" (`VersionStateLine`): time of the last successful write in this session.
   const [savedAt, setSavedAt] = useState<Date | null>(null);
   const saved = (text: string): void => {
     setSavedAt(new Date());
@@ -450,11 +450,11 @@ function TemplateVersionEditor(): JSX.Element {
   };
 
   /*
-   * ⛔ L9-23: перелік версій живе під ДВОМА ключами — `versionsOf(id)` (ця сторінка, картка,
-   * `ExpressionsPage`…) і пакетний `versionsBatch(ids)` переліку `/admin/templates`
-   * (`queryKeys.ts`: навмисно не префікс одне одного). Публікація, клон і виведення з обігу
-   * змінюють обидва; без пакетного повернення на перелік протягом `staleTime` (30 с) показувало
-   * старий статус, а «New version» клонувала зі старої «останньої» версії.
+   * ⛔ L9-23: the version list lives under TWO keys — `versionsOf(id)` (this page, card,
+   * `ExpressionsPage`…) and the batch `versionsBatch(ids)` of the `/admin/templates` list
+   * (`queryKeys.ts`: deliberately not a prefix of one another). Publish, clone and withdrawal from use
+   * change both; without the batch one, returning to the list within `staleTime` (30 s) showed
+   * the old status, and "New version" cloned from the old "latest" version.
    */
   const invalidateVersionLists = (): Promise<unknown> =>
     Promise.all([
@@ -469,61 +469,61 @@ function TemplateVersionEditor(): JSX.Element {
   const [discarding, setDiscarding] = useState(false);
   const [editing, setEditing] = useState<TemplateColumnDto | null>(null);
 
-  // ⚠ «Презентаційний редактор уже відкривали». Назад у `false` не вертається
-  // навмисно — див. коментар біля `PresentationEditor` вище.
+  // ⚠ "The presentation editor has been opened before". It does not return to `false`
+  // intentionally — see the comment near `PresentationEditor` above.
   const [presentationUsed, setPresentationUsed] = useState(false);
   const [sheetDraft, setSheetDraft] = useState<SheetDraft | null>(null);
   const [formulaDraft, setFormulaDraft] = useState<FormulaDraft | null>(null);
 
-  // ⚠ Чернетка таблиці несе код аркуша окремо від самого `TableDraft`
-  // (W5.1): таблиця адресується ДВОМА кодами (`sheets/{sheetCode}/tables/{code}`),
-  // а форма керує лише другим — код аркуша задає контекст, у якому її
-  // відкрили, і сам не редагується.
+  // ⚠ A table draft carries the sheet code separately from `TableDraft` itself
+  // (W5.1): a table is addressed by TWO codes (`sheets/{sheetCode}/tables/{code}`),
+  // and the form controls only the second — the sheet code sets the context in which it was
+  // opened, and is not edited itself.
   const [tableDraft, setTableDraft] = useState<{ sheetCode: string; draft: TableDraft } | null>(
     null,
   );
 
-  // ⚠ Чернетки колонки й рядка несуть `tableId`: на відміну від аркуша, вони
-  // адресуються не лише кодом, а й таблицею-власником (`W5.2`).
-  // ⛔ X-02: правка НАЯВНОЇ колонки несе лише адресу (`draft: null`) — форма
-  // чекає повну відповідь `GET …/columns/{code}` (`ExistingColumn`), а не
-  // стартує з бідного опису структури, як доти.
+  // ⚠ Column and row drafts carry `tableId`: unlike a sheet, they are
+  // addressed not only by code but also by the owner table (`W5.2`).
+  // ⛔ X-02: editing an EXISTING column carries only the address (`draft: null`) — the form
+  // waits for the full `GET …/columns/{code}` response (`ExistingColumn`), rather than
+  // starting from the poor structure description, as before.
   const [columnEdit, setColumnEdit] = useState<
     { tableId: number; code: string; draft: ColumnDraft | null } | null
   >(null);
   const [pendingDelete, setPendingDelete] = useState<DeleteTarget | null>(null);
   const [rowEdit, setRowEdit] = useState<{ tableId: number; draft: RowDraft } | null>(null);
 
-  // ⚠ Поле шапки документа (рівень усього документа, не таблиці) не
-  // адресується `tableId` — на відміну від чернеток колонки й рядка вище.
+  // ⚠ The document header field (whole-document level, not a table) is not
+  // addressed by `tableId` — unlike the column and row drafts above.
   const [headerFieldEdit, setHeaderFieldEdit] = useState<HeaderFieldDraft | null>(null);
 
-  // ФВ-8.14: id колонки, для якої зараз відкрито «де використовується».
-  // ⛔ Кнопка показується для КОЖНОЇ колонки завжди, незалежно від того, чи є
-  // в неї використання (`total: 0` теж чинний, а не привід ховати афордансу).
+  // FV-8.14: id of the column for which "where used" is currently open.
+  // ⛔ The button is shown for EVERY column always, regardless of whether it has
+  // any usages (`total: 0` is also valid, not a reason to hide the affordance).
   const [columnUsageFor, setColumnUsageFor] = useState<number | null>(null);
 
-  // ⛔ Кеш повних відповідей ЦЬОГО сеансу, ключ — `tableId:код`. Структура
-  // версії (`GET …/structure`) віддає рядок бідніше, ніж його приймає й
-  // повертає `PUT` (`Q-012`, докладніше в `row.ts`): без цього кешу повторне
-  // відкриття форми правки губило б переклади підпису рядка. Колонці такий
-  // кеш більше не потрібен — її форма читає `GET …/columns/{code}` (X-02).
+  // ⛔ Cache of full responses of THIS session, key — `tableId:code`. The version
+  // structure (`GET …/structure`) returns a row poorer than `PUT` accepts and
+  // returns (`Q-012`, details in `row.ts`): without this cache, reopening
+  // the edit form would lose the translations of the row label. A column no longer needs such
+  // a cache — its form reads `GET …/columns/{code}` (X-02).
   const [savedRows, setSavedRows] = useState<Record<string, RowDefDto>>({});
 
-  // ⚠ Правило валідації (W5.4) адресується ТАБЛИЦЕЮ: чернетка тримається
-  // разом із таблицею, для якої відкрили форму — той самий tableId їде і в
-  // PUT, і в DELETE.
+  // ⚠ A validation rule (W5.4) is addressed BY TABLE: the draft is kept
+  // together with the table for which the form was opened — the same tableId goes in both
+  // PUT and DELETE.
   const [validationRuleTable, setValidationRuleTable] = useState<number | null>(null);
 
-  // ФВ-2.7: таблиця, для якої відкрито умовне форматування.
+  // FV-2.7: the table for which conditional formatting is open.
   const [conditionalFormatTable, setConditionalFormatTable] = useState<TemplateTable | null>(null);
   const [groupsTable, setGroupsTable] = useState<TemplateTable | null>(null);
 
-  // ⛔ Правила доступу до періоду (`ФВ-2.15`) не мають коду — форма
-  // створення і форма правки наявного за `id` навмисно окремі, за тією самою
-  // причиною, що описана в `PeriodAccessRuleEditor.tsx`. Самі чернетки живуть
-  // у діалозі (`LocalDraft`); тут — лише ключі, якими сторінка підставляє
-  // нове початкове значення.
+  // ⛔ Period access rules (`FV-2.15`) have no code — the create form
+  // and the edit form of an existing one by `id` are deliberately separate, for the same
+  // reason described in `PeriodAccessRuleEditor.tsx`. The drafts themselves live
+  // in the dialog (`LocalDraft`); here — only the keys by which the page substitutes
+  // a new initial value.
   const [periodRulesOpen, setPeriodRulesOpen] = useState(false);
   const [accessMatrixOpen, setAccessMatrixOpen] = useState(false);
   const [periodCreateKey, setPeriodCreateKey] = useState(0);
@@ -537,8 +537,8 @@ function TemplateVersionEditor(): JSX.Element {
     queryFn: () => apiFetch<TemplateStructureDto>(`/api/v1/template-versions/${id}/structure`),
   });
 
-  // ⚠ Структура приїхала — сторінка робоча: підтягнути чанки діалогів публікації й видалення
-  // (коментар над `ReasonModal`).
+  // ⚠ The structure has arrived — the page is operational: pull in the publish and delete dialog chunks
+  // (comment above `ReasonModal`).
   const structureLoaded = structure.data !== undefined;
   useEffect(() => {
     if (structureLoaded) preloadDialogs();
@@ -549,21 +549,21 @@ function TemplateVersionEditor(): JSX.Element {
   const discardMounted = useEverOpened(discarding);
   const confirmMounted = useEverOpened(pendingDelete !== null);
 
-  // ⛔ WCAG 2.4.3: відкривача «Withdraw from use» запам'ятовує сторінка — вона змонтована й бачить перехід на коміті
-  // кліку. `useRestoreFocus` усередині `ReasonModal` читає фокус лише тоді, коли приїхав чанк, а пункт «More» →
-  // «Withdraw from use», що за цей час згас разом із меню, там уже не знайти: фокус після закриття падав на `BODY`.
-  // Коли чанк уже є, обидва повертають на ту саму кнопку «More». «Publish» і видалення відкривають кнопки, що лишаються
-  // у фокусі, поки чанк їде, — їм досить хука модалки (`TemplateVersionPage.lazyDialogFocus.test.tsx`).
+  // ⛔ WCAG 2.4.3: the opener of "Withdraw from use" is remembered by the page — it is mounted and sees the transition on click
+  // commit. `useRestoreFocus` inside `ReasonModal` reads focus only when the chunk has arrived, and the "More" →
+  // "Withdraw from use" item, which has meanwhile vanished along with the menu, can no longer be found there: focus after closing fell onto `BODY`.
+  // When the chunk is already present, both return to the same "More" button. "Publish" and delete are opened by buttons that stay
+  // focused while the chunk is on its way — the modal's hook is enough for them (`TemplateVersionPage.lazyDialogFocus.test.tsx`).
   useRestoreFocus(deprecating);
 
   const node: CtorNode =
     structure.data === undefined ? { kind: 'root' } : parseNode(search.get('node'), structure.data);
 
   /**
-   * Поля шапки документа версії (рівень усього документа, не таблиці) —
-   * окремий ендпоінт від `…/structure` (контракт серверної сесії): відповідь
-   * несе повний `HeaderFieldDefDto` без бідної структури-проти-PUT, яку
-   * компенсує `savedColumns` для колонок (`headerField.ts`).
+   * Header fields of the version document (whole-document level, not a table) —
+   * a separate endpoint from `…/structure` (server-session contract): the response
+   * carries the full `HeaderFieldDefDto` without the poor structure-vs-PUT that
+   * `savedColumns` compensates for columns (`headerField.ts`).
    */
   const headerFields = useQuery({
     queryKey: queryKeys.templates.headerFieldsOf(id),
@@ -571,14 +571,14 @@ function TemplateVersionEditor(): JSX.Element {
   });
 
   /**
-   * Публікація версії. Право `Template.Publish`.
+   * Version publish. Right `Template.Publish`.
    *
-   * ⛔ Причина обов'язкова — той самий патерн, що й публікація методології
-   * (`MethodologiesPage.tsx`, ФВ-14.7) і сусідня кнопка «вивести з обігу»
-   * нижче: до цього поля не було взагалі, і журнал публікацій ніс літерал
-   * `"Publish"` — рядок, що ВИГЛЯДАЄ як причина, але однаковий для кожного
-   * виклику. За рік «Publish» у журналі не відповідає на питання «чому саме
-   * цю версію ввели в обіг».
+   * ⛔ The reason is mandatory — the same pattern as methodology publish
+   * (`MethodologiesPage.tsx`, FV-14.7) and the adjacent "withdraw from use" button
+   * below: before that the field did not exist at all, and the publish log carried the literal
+   * `"Publish"` — a string that LOOKS like a reason but is identical for every
+   * call. A year later "Publish" in the log does not answer the question "why exactly was
+   * this version put into circulation".
    */
   const publish = useMutation({
     mutationFn: (reason: string) =>
@@ -587,9 +587,9 @@ function TemplateVersionEditor(): JSX.Element {
         body: JSON.stringify({ reason } satisfies PublishVersionRequest),
       }),
     onSuccess: async () => {
-      // ⛔ X-33: стан версії (а з ним «Publish» / «Withdraw from use») сторінка
-      // читає з ПЕРЕЛІКУ версій шаблону — без його інвалідації після публікації
-      // лишалася кнопка «Publish», а «Withdraw» з'являлася лише після reload.
+      // ⛔ X-33: the version state (and with it "Publish" / "Withdraw from use") the page
+      // reads from the template's version LIST — without invalidating it after publish
+      // the "Publish" button remained, and "Withdraw" appeared only after reload.
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.templates.version(id) }),
         invalidateVersionLists(),
@@ -599,10 +599,10 @@ function TemplateVersionEditor(): JSX.Element {
       saved(t('version.published'));
     },
 
-    // ⚠ Публікація падає з переліком проблем структури: показуємо саме його,
-    // а не «не вдалося опублікувати». A2-01: перелік — блок на сторінці (код і
-    // причина кожної проблеми); тост із першим реченням («… at position 0»)
-    // лишається лише для відмов без переліку.
+    // ⚠ Publish fails with a list of structure problems: we show exactly that,
+    // not "failed to publish". A2-01: the list is a block on the page (code and
+    // reason of each problem); the toast with the first sentence ("… at position 0")
+    // remains only for refusals without a list.
     onError: (error: unknown) => {
       const problems = publishProblemsOf(error);
 
@@ -618,15 +618,15 @@ function TemplateVersionEditor(): JSX.Element {
   });
 
   /**
-   * Клон версії (`ФВ-2.8`).
+   * Version clone (`FV-2.8`).
    *
-   * ⛔ Єдиний спосіб внести СТРУКТУРНУ зміну в опубліковану версію: вона
-   * заморожена тригером у базі, і кнопки «розморозити» не існує навмисно.
-   * До аудиту клону не було в інтерфейсі зовсім (`A7-39`), тобто після першої
-   * ж публікації шаблон ставав незмінним назавжди.
+   * ⛔ The only way to make a STRUCTURAL change to a published version: it is
+   * frozen by a trigger in the database, and an "unfreeze" button deliberately does not exist.
+   * Before the audit there was no clone in the interface at all (`A7-39`), i.e. after the first
+   * publish a template became immutable forever.
    *
-   * ⚠ `Code` і `RowKey` зберігаються при клонуванні — інакше формули клону
-   * посилалися б у порожнечу.
+   * ⚠ `Code` and `RowKey` are preserved on cloning — otherwise the clone's formulas
+   * would point into the void.
    */
   const clone = useMutation({
     mutationFn: (newVersion: string) =>
@@ -639,26 +639,26 @@ function TemplateVersionEditor(): JSX.Element {
       setCloning(false);
       saved(t('version.cloned'));
 
-      // Одразу відкриваємо клон: інакше користувач лишається на замороженій
-      // версії й шукає нову в переліку.
+      // Open the clone immediately: otherwise the user stays on the frozen
+      // version and looks for the new one in the list.
       await navigate(`/admin/templates/${templateId ?? ''}/versions/${result.versionId}`);
     },
     onError: showApiError,
   });
 
-  // ⚠ `ФВ-14.26`: спінер на кнопці — лише після 100 мс дії, не з першого кадру.
+  // ⚠ `FV-14.26`: the spinner on the button — only after 100 ms of the action, not from the first frame.
   const cloneLoading = usePendingLoading(clone.isPending);
 
   /**
-   * Виведення версії з обігу (`ФВ-7.8`).
+   * Withdraw version from use (`FV-7.8`).
    *
-   * ⛔ Це відкат БЕЗ видалення: на версію посилаються проєкти, подані
-   * форми, зрізи звітності й аудит. Стан `Deprecated` існував від Етапу 1
-   * і був недосяжний — перевести версію в нього не міг ніхто, тобто
-   * єдиним «відкатом» лишалося видалення.
+   * ⛔ This is a rollback WITHOUT deletion: the version is referenced by projects, submitted
+   * forms, reporting snapshots and the audit. The `Deprecated` state has existed since Stage 1
+   * and was unreachable — nobody could move a version into it, so
+   * deletion remained the only "rollback".
    *
-   * ⚠ Проєкти, прив'язані до цієї версії, працюють далі: інакше відкат
-   * зупинив би заповнення форм посеред періоду (`ФВ-1.2`).
+   * ⚠ Projects bound to this version keep working: otherwise the rollback
+   * would halt form filling mid-period (`FV-1.2`).
    */
   const deprecate = useMutation({
     mutationFn: (reason: string) =>
@@ -675,11 +675,11 @@ function TemplateVersionEditor(): JSX.Element {
   });
 
   /**
-   * Відкинути незавершену чернетку (`DELETE /template-versions/{id}`). Право `Template.Publish`.
+   * Discard an unfinished draft (`DELETE /template-versions/{id}`). Right `Template.Publish`.
    *
-   * ⛔ Лише `Draft`; сервер відмовляє `409`, якщо на чернетку посилаються проєкт, документ чи клон,
-   * і перелік використань іде в текст відмови. Після видалення сторінки версії вже немає —
-   * повертаємося на картку шаблону.
+   * ⛔ `Draft` only; the server refuses with `409` if the draft is referenced by a project, document or clone,
+   * and the list of usages goes into the refusal text. After deletion the version page no longer exists —
+   * we return to the template card.
    */
   const discard = useMutation({
     mutationFn: () => apiFetch(`/api/v1/template-versions/${id}`, { method: 'DELETE' }),
@@ -696,8 +696,8 @@ function TemplateVersionEditor(): JSX.Element {
   });
 
   /**
-   * Запис аркуша (`ФВ-2.1`) — перший вертикальний зріз авторства структури
-   * шаблону через API.
+   * Sheet write (`FV-2.1`) — the first vertical slice of structure authoring
+   * of a template through the API.
    */
   const saveSheetMutation = useMutation({
     mutationFn: (draft: SheetDraft) => saveSheet(id, draft),
@@ -709,7 +709,7 @@ function TemplateVersionEditor(): JSX.Element {
     onError: showApiError,
   });
 
-  /** Видалення аркуша — м'яко, `ФВ-7.6`. */
+  /** Sheet deletion — soft, `FV-7.6`. */
   const deleteSheetMutation = useMutation({
     mutationFn: (code: string) => deleteSheet(id, code),
     onSuccess: async () => {
@@ -723,8 +723,8 @@ function TemplateVersionEditor(): JSX.Element {
   const deleteSheetMutationLoading = usePendingLoading(deleteSheetMutation.isPending);
 
   /**
-   * Запис таблиці (`W5.1`) — другий вертикальний зріз авторства структури
-   * шаблону через API, той самий патерн, що й аркуш вище.
+   * Table write (`W5.1`) — the second vertical slice of structure authoring
+   * of a template through the API, the same pattern as the sheet above.
    */
   const saveTableMutation = useMutation({
     mutationFn: (args: { sheetCode: string; draft: TableDraft }) =>
@@ -737,7 +737,7 @@ function TemplateVersionEditor(): JSX.Element {
     onError: showApiError,
   });
 
-  /** Видалення таблиці — м'яко, `ФВ-7.6`. */
+  /** Table deletion — soft, `FV-7.6`. */
   const deleteTableMutation = useMutation({
     mutationFn: (args: { sheetCode: string; code: string }) =>
       deleteTable(id, args.sheetCode, args.code),
@@ -750,8 +750,8 @@ function TemplateVersionEditor(): JSX.Element {
   });
 
   /**
-   * Запис колонки (`W5.2`) — третій вертикальний зріз авторства структури
-   * шаблону через API, за зразком запису аркуша й таблиці вище.
+   * Column write (`W5.2`) — the third vertical slice of structure authoring
+   * of a template through the API, modeled on the sheet and table writes above.
    */
   const saveColumnMutation = useMutation({
     mutationFn: ({ tableId, draft }: { tableId: number; draft: ColumnDraft }) =>
@@ -765,9 +765,9 @@ function TemplateVersionEditor(): JSX.Element {
   });
 
   /**
-   * Перестановка колонок (`ФВ-2.6`): перетягування або кнопки «вище/нижче».
-   * Порядок — презентаційне поле, тож запис законний і в опублікованій версії
-   * (`ФВ-7.2`) і йде тим самим `PATCH …/presentation`, що «Оформлення».
+   * Column reordering (`FV-2.6`): drag-and-drop or "up/down" buttons.
+   * Order is a presentation field, so the write is legal on a published version too
+   * (`FV-7.2`) and goes through the same `PATCH …/presentation` as "Formatting".
    */
   const reorderColumnsMutation = useMutation({
     mutationFn: (args: {
@@ -790,7 +790,7 @@ function TemplateVersionEditor(): JSX.Element {
     onError: showApiError,
   });
 
-  /** Перестановка рядків фіксованої таблиці (AN-15): `RowDef.Ordinal` тим самим `PATCH …/presentation`. */
+  /** Reordering rows of a fixed table (AN-15): `RowDef.Ordinal` through the same `PATCH …/presentation`. */
   const reorderRowsMutation = useMutation({
     mutationFn: (args: {
       rows: TemplateStructureDto['sheets'][number]['tables'][number]['rows'];
@@ -812,7 +812,7 @@ function TemplateVersionEditor(): JSX.Element {
     onError: showApiError,
   });
 
-  /** Видалення колонки — м'яко, `ФВ-7.6`. */
+  /** Column deletion — soft, `FV-7.6`. */
   const deleteColumnMutation = useMutation({
     mutationFn: ({ tableId, code }: { tableId: number; code: string }) => deleteColumn(id, tableId, code),
     onSuccess: async () => {
@@ -824,10 +824,10 @@ function TemplateVersionEditor(): JSX.Element {
   });
 
   /**
-   * Запис поля шапки документа — той самий draft→publish контракт, що
-   * колонка (`W5.2`), рівень усього документа. DELETE не існує (свідоме
-   * рішення серверної сесії, `docs/build/02-contracts.md` §9) — тому, на
-   * відміну від колонки, для полів шапки нижче немає мутації видалення.
+   * Document header field write — the same draft→publish contract as
+   * the column (`W5.2`), whole-document level. DELETE does not exist (a deliberate
+   * decision of the server session, `docs/build/02-contracts.md` §9) — so, unlike
+   * the column, there is no delete mutation for header fields below.
    */
   const saveHeaderFieldMutation = useMutation({
     mutationFn: (draft: HeaderFieldDraft) => saveHeaderField(id, draft),
@@ -840,8 +840,8 @@ function TemplateVersionEditor(): JSX.Element {
   });
 
   /**
-   * Запис рядка (`W5.2`) — четвертий вертикальний зріз авторства структури
-   * шаблону через API.
+   * Row write (`W5.2`) — the fourth vertical slice of structure authoring
+   * of a template through the API.
    */
   const saveRowMutation = useMutation({
     mutationFn: ({ tableId, draft }: { tableId: number; draft: RowDraft }) => saveRow(id, tableId, draft),
@@ -854,7 +854,7 @@ function TemplateVersionEditor(): JSX.Element {
     onError: showApiError,
   });
 
-  /** Видалення рядка — м'яко, `ФВ-7.6`. */
+  /** Row deletion — soft, `FV-7.6`. */
   const deleteRowMutation = useMutation({
     mutationFn: ({ tableId, rowKey }: { tableId: number; rowKey: string }) => deleteRow(id, tableId, rowKey),
     onSuccess: async () => {
@@ -866,16 +866,16 @@ function TemplateVersionEditor(): JSX.Element {
   });
 
   /**
-   * Запис формули колонки чи рядка (`W5.3`) — наступний зріз авторства
-   * структури шаблону через API, за зразком аркуша вище.
+   * Column or row formula write (`W5.3`) — the next slice of structure
+   * authoring of a template through the API, modeled on the sheet above.
    *
-   * ⚠ Структура версії (`GET …/structure`) поки не показує наявних формул —
-   * той самий рід пропуску, що й `SheetDto.tables` у W5.0 («заводить наступний
-   * зріз»): додати `Formulas` до `TableDto` означало б правити
-   * `TemplateStructureDto.cs`/`GetTemplateStructureHandler.cs`, а вони поза
-   * межами цього зрізу (SCOPE). Тому кнопка нижче завжди відкриває ПОРОЖНЮ
-   * форму: побачити наявний текст формули, не пам'ятаючи його, поки не можна —
-   * записати новий (що замінить старий) можна.
+   * ⚠ The version structure (`GET …/structure`) does not yet show existing formulas —
+   * the same kind of gap as `SheetDto.tables` in W5.0 ("the next slice
+   * introduces it"): adding `Formulas` to `TableDto` would mean editing
+   * `TemplateStructureDto.cs`/`GetTemplateStructureHandler.cs`, which are outside
+   * the bounds of this slice (SCOPE). So the button below always opens an EMPTY
+   * form: you cannot yet see the existing formula text without remembering it —
+   * but you can write a new one (which replaces the old).
    */
   const saveFormulaMutation = useMutation({
     mutationFn: (draft: FormulaDraft) => saveFormula(id, draft),
@@ -889,7 +889,7 @@ function TemplateVersionEditor(): JSX.Element {
 
 
   /**
-   * Запис правила валідації таблиці (W5.4, продовження `ФВ-2.1` на
+   * Validation rule write for a table (W5.4, continuation of `FV-2.1` on
    * `ValidationRule`).
    */
   const saveValidationRuleMutation = useMutation({
@@ -906,7 +906,7 @@ function TemplateVersionEditor(): JSX.Element {
     onError: showApiError,
   });
 
-  /** Видалення правила валідації — фізичне (на відміну від аркуша). */
+  /** Validation rule deletion — physical (unlike the sheet). */
   const deleteValidationRuleMutation = useMutation({
     mutationFn: ({ tableId, code }: { tableId: number; code: string }) =>
       deleteValidationRule(id, tableId, code),
@@ -922,10 +922,10 @@ function TemplateVersionEditor(): JSX.Element {
   });
 
   /**
-   * Заводить нове правило доступу до періоду (`ФВ-2.15`).
+   * Creates a new period access rule (`FV-2.15`).
    *
-   * ⛔ `POST`, а не `PUT` за кодом: `PeriodAccessRuleDef` не має природного
-   * коду (`periodAccessRule.ts`).
+   * ⛔ `POST`, not `PUT` by code: `PeriodAccessRuleDef` has no natural
+   * code (`periodAccessRule.ts`).
    */
   const createPeriodRuleMutation = useMutation({
     mutationFn: (draft: CreatePeriodAccessRuleDraft) => createPeriodAccessRule(id, draft),
@@ -933,9 +933,9 @@ function TemplateVersionEditor(): JSX.Element {
       await queryClient.invalidateQueries({ queryKey: queryKeys.templates.version(id) });
       setPeriodCreateKey((n) => n + 1);
 
-      // ⚠ Щойно створене правило одразу підставляється у форму «правка за
-      // id» нижче: інакше побачений на екрані id довелося б передруковувати
-      // руками, щоб одразу ж його відредагувати чи прибрати.
+      // ⚠ A just-created rule is immediately substituted into the "edit by
+      // id" form below: otherwise the id seen on screen would have to be retyped
+      // by hand to edit or remove it right away.
       setManageSeed((seed) => ({
         key: seed.key + 1,
         value: { ruleId: created.id, draft: updatePeriodAccessRuleDraftOf(created) },
@@ -945,7 +945,7 @@ function TemplateVersionEditor(): JSX.Element {
     onError: showApiError,
   });
 
-  /** Змінює прив'язку й поведінку наявного правила доступу до періоду. */
+  /** Changes the binding and behavior of an existing period access rule. */
   const savePeriodRuleMutation = useMutation({
     mutationFn: ({ ruleId, draft }: { ruleId: number; draft: UpdatePeriodAccessRuleDraft }) =>
       savePeriodAccessRule(id, ruleId, draft),
@@ -955,7 +955,7 @@ function TemplateVersionEditor(): JSX.Element {
     onError: showApiError,
   });
 
-  /** Прибирає правило доступу до періоду (фізично). */
+  /** Removes a period access rule (physically). */
   const deletePeriodRuleMutation = useMutation({
     mutationFn: (ruleId: number) => deletePeriodAccessRule(id, ruleId),
     onSuccess: async () => {
@@ -964,19 +964,19 @@ function TemplateVersionEditor(): JSX.Element {
     },
     onError: showApiError,
   });
-  // ⛔ UI-аудит, lane 7: `editable` тут БУВ зашитий у `true` — коментар-
-  // попередник пояснював це тим, що `TemplateStructureDto` не несе статусу
-  // версії, а перелік версій живе на ІНШІЙ сторінці. Наслідок — «Publish» і
-  // «Withdraw from use» лишалися повністю активними НАЗАВЖДИ, включно з уже
-  // опублікованою чи виведеною з обігу версією, хоча сервер (`ECR-TMPL-0409`)
-  // однаково відхилив би обидві дії поза їхнім єдиним допустимим станом
-  // (`TemplateVersion.cs`: `Publish` вимагає `Draft`, `Deprecate` — саме
-  // `Published`, ніколи не `Draft`). Перелік версій — той самий ендпоінт,
-  // що вже working на `ExpressionsPage`/`TemplateVersionsPage` — дає статус
-  // без потреби розширювати контракт `TemplateStructureDto` заради одного
-  // поля.
-  // ⚠ `ФВ-14.26`: спінер видалення в рядку — лише після 100 мс дії, не з першого кадру
-  // (UI-36 переніс ці кнопки в `features/templates/ctor/*`; затримка — тут, де мутації).
+  // ⛔ UI audit, lane 7: `editable` here WAS hardcoded to `true` — the predecessor
+  // comment explained this by `TemplateStructureDto` not carrying the version
+  // status, while the version list lives on ANOTHER page. As a result "Publish" and
+  // "Withdraw from use" stayed fully active FOREVER, including for an already
+  // published or withdrawn version, although the server (`ECR-TMPL-0409`)
+  // would reject both actions anyway outside their only valid state
+  // (`TemplateVersion.cs`: `Publish` requires `Draft`, `Deprecate` — exactly
+  // `Published`, never `Draft`). The version list — the same endpoint
+  // already working on `ExpressionsPage`/`TemplateVersionsPage` — gives the status
+  // without having to extend the `TemplateStructureDto` contract for a single
+  // field.
+  // ⚠ `FV-14.26`: the row delete spinner — only after 100 ms of the action, not from the first frame
+  // (UI-36 moved these buttons into `features/templates/ctor/*`; the delay is here, where the mutations are).
   const deleteTableLoading = usePendingLoading(deleteTableMutation.isPending);
   const deleteColumnLoading = usePendingLoading(deleteColumnMutation.isPending);
   const deleteRowLoading = usePendingLoading(deleteRowMutation.isPending);
@@ -984,10 +984,10 @@ function TemplateVersionEditor(): JSX.Element {
 
   const templateIdNumber = Number(templateId);
 
-  // ⛔ PSS-19c: усі версії шаблону (`templateVersionsQuery`): 101-ша версія інакше не мала б стану на цій сторінці.
-  // ⚠ Опис запиту — ледачим `import()` із делегуванням (рецензія L10, M3): маршрут стоїть на 249,6 КБ при межі
-  // 250 (`D-132`), і навіть окремий крихітний чанк `templateQueries` у статичному графі виводив його за межу. Ключ
-  // той самий, читання — те саме (`templateVersionsQuery`), сторож `templateQueries.guard.test.ts` це перевіряє.
+  // ⛔ PSS-19c: all template versions (`templateVersionsQuery`): the 101st version would otherwise have no state on this page.
+  // ⚠ The query description — a lazy `import()` with delegation (review L10, M3): the route stands at 249.6 KB against a limit of
+  // 250 (`D-132`), and even a separate tiny `templateQueries` chunk in the static graph pushed it over the limit. The key is
+  // the same, the read is the same (`templateVersionsQuery`), the guard `templateQueries.guard.test.ts` verifies this.
   const versionsList = useQuery({
     queryKey: queryKeys.templates.versionsOf(templateIdNumber),
     queryFn: async (context) =>
@@ -999,9 +999,9 @@ function TemplateVersionEditor(): JSX.Element {
   const versionStatus = versionSummary?.status;
 
   /*
-   * ⛔ X-15: ролі правила доступу до періоду вибираються зі списку, а не
-   * вводяться ідентифікатором. Перелік ролей — право `Security.ManageRoles`;
-   * без нього (чи при відмові) форма лишає числове поле (`roles: null`).
+   * ⛔ X-15: period access rule roles are chosen from a list, not
+   * typed in as an identifier. The role list needs the right `Security.ManageRoles`;
+   * without it (or on refusal) the form keeps the numeric field (`roles: null`).
    */
   const canListRoles = can(session.data, 'Security.ManageRoles');
   const roles = useQuery({
@@ -1017,14 +1017,14 @@ function TemplateVersionEditor(): JSX.Element {
   const canWithdraw = versionStatus === 'Published';
   const noSheets = structure.data !== undefined && structure.data.sheets.length === 0;
 
-  // ⛔ Форма аркуша, на відміну від кнопки публікації вище, ХОВАЄТЬСЯ на
-  // опублікованій версії: `isEditable` рахує СЕРВЕР (той самий прапорець,
-  // що й `TableRelationsDto.isEditable` на сторінці зв'язків) — інакше
-  // показана форма означала б обіцянку, яку `ECR-TMPL-0409` однаково не
-  // виконає.
+  // ⛔ The sheet form, unlike the publish button above, is HIDDEN on a
+  // published version: `isEditable` is computed by the SERVER (the same flag
+  // as `TableRelationsDto.isEditable` on the relations page) — otherwise
+  // a shown form would be a promise that `ECR-TMPL-0409` would not
+  // keep anyway.
   const canEditSheets = can(session.data, 'Template.Edit') && (structure.data?.isEditable ?? false);
 
-  // Коди колонок усієї версії — для умовного форматування (L9-22); `undefined`, поки структура не приїхала.
+  // Column codes of the whole version — for conditional formatting (L9-22); `undefined` until the structure has arrived.
   const versionColumnCodes = structure.data?.sheets.flatMap((sheet) =>
     sheet.tables.flatMap((table) => table.columns.map((column) => column.code)),
   );
@@ -1037,37 +1037,37 @@ function TemplateVersionEditor(): JSX.Element {
   return (
     <>
       <PageHeader
-        // ⛔ X-17: тут стояв ІДЕНТИФІКАТОР версії («Template version 10»), а не її
-        // номер — людина шукала версію «10», якої в шаблоні немає.
+        // ⛔ X-17: here stood the version IDENTIFIER ("Template version 10"), not its
+        // number — a person looked for version "10", which does not exist in the template.
         title={
           versionSummary === undefined
             ? t('version.title')
             : t('version.titleOf', { version: versionSummary.version })
         }
         actions={
-          /* ✎ b4b, макет `screens-templates.js` (шапка версії: Compare · More · Publish)
-              і KIT §1.2: одна головна дія, ≤ 2 другорядні, решта — у меню «More».
-              Було шість кнопок поспіль. Права й умови показу кожної дії — ті самі,
-              що й до переходу в меню (коментарі до кожної — у `VersionMoreItems`). */
+          /* ✎ b4b, mockup `screens-templates.js` (version header: Compare · More · Publish)
+              and KIT §1.2: one primary action, ≤ 2 secondary, the rest — in the "More" menu.
+              There used to be six buttons in a row. The rights and display conditions of each action are the same
+              as before the move into the menu (comments for each — in `VersionMoreItems`). */
           <Group gap="xs">
-            {/* ⚠ Порівняння версій доступне за правом ПЕРЕГЛЯДУ: питання
-                «що зміниться» законне й для того, хто нічого не править —
-                саме з нього починається рішення про міграцію. */}
+            {/* ⚠ Version comparison is available with the VIEW right: the question
+                "what will change" is legitimate also for someone who edits nothing —
+                it is exactly where the migration decision starts. */}
             {can(session.data, 'Template.View') && (
               <VersionDiffButton templateVersionId={id} versions={versionsList.data?.items} />
             )}
 
             <VersionMoreMenu
               items={[
-                // ⛔ Матриця доступу (`ФВ-2.18`) — право ПЕРЕГЛЯДУ.
+                // ⛔ Access matrix (`FV-2.18`) — the VIEW right.
                 can(session.data, 'Template.View')
                   ? { key: 'matrix', label: t('version.accessMatrix'), onClick: () => setAccessMatrixOpen(true) }
                   : null,
-                // ⛔ Правила доступу до періоду (`ФВ-2.15`) — поруч із матрицею.
+                // ⛔ Period access rules (`FV-2.15`) — next to the matrix.
                 canEditSheets
                   ? { key: 'period-rules', label: t('periodRules.title'), onClick: () => setPeriodRulesOpen(true) }
                   : null,
-                // ⛔ Зв'язки таблиць (`ФВ-2.12`, `ФВ-2.13`) — окрема сторінка.
+                // ⛔ Table relations (`FV-2.12`, `FV-2.13`) — a separate page.
                 can(session.data, 'Template.View')
                   ? {
                       key: 'relations',
@@ -1076,15 +1076,15 @@ function TemplateVersionEditor(): JSX.Element {
                         void navigate(`/admin/templates/${templateId ?? ''}/versions/${String(id)}/relations`),
                     }
                   : null,
-                // ⛔ Клон — єдиний спосіб змінити структуру після публікації (`ФВ-7.1`).
+                // ⛔ Clone — the only way to change the structure after publication (`FV-7.1`).
                 can(session.data, 'Template.Edit')
                   ? { key: 'clone', label: t('version.clone'), onClick: () => setCloning(true) }
                   : null,
-                // ⚠ Вивести з обігу — лише опубліковану версію, право публікації.
+                // ⚠ Withdraw from use — only a published version, publish right.
                 canWithdraw && can(session.data, 'Template.Publish')
                   ? { key: 'deprecate', label: t('version.deprecate'), onClick: () => setDeprecating(true), danger: true }
                   : null,
-                // ⚠ Відкинути — лише чернетку, право публікації: дія незворотна.
+                // ⚠ Discard — only a draft, publish right: the action is irreversible.
                 canPublish && can(session.data, 'Template.Publish')
                   ? { key: 'discard', label: t('version.discard'), onClick: () => setDiscarding(true), danger: true }
                   : null,
@@ -1092,8 +1092,8 @@ function TemplateVersionEditor(): JSX.Element {
             />
 
             {canPublish && can(session.data, 'Template.Publish') && (
-              // B-11: версію без аркушів публікувати нічого — кнопка вимкнена з поясненням (поки структура не приїхала — активна).
-              // ⚠ Пояснення — `title` обгортки, а не `Tooltip`: маршрут стоїть на межі 250 КБ (D-132), `Tooltip` виводив його за неї.
+              // B-11: there is nothing to publish in a version without sheets — the button is disabled with an explanation (until the structure arrives — active).
+              // ⚠ The explanation is the wrapper's `title`, not a `Tooltip`: the route is at the 250 KB limit (D-132), `Tooltip` pushed it over.
               <span title={noSheets ? t('version.publishNoSheets') : undefined}>
                 <Button onClick={() => setPublishing(true)} disabled={noSheets} data-testid="version-publish">
                   {t('version.publish')}
@@ -1118,8 +1118,8 @@ function TemplateVersionEditor(): JSX.Element {
         savedAt={savedAt}
       />
 
-      {/* ✎ D-474: розкладка версії. Чернетка з правом `Template.Edit` (`canEditSheets`: право + `isEditable` сервера) —
-          список; інакше — значок лише для читання. Сервер без поля `layout` — нічого не показуємо. */}
+      {/* ✎ D-474: version layout. A draft with the `Template.Edit` right (`canEditSheets`: right + server `isEditable`) —
+          a list; otherwise — a read-only badge. A server without the `layout` field — we show nothing. */}
       {structure.data?.layout !== undefined && (
         <Suspense fallback={null}>
           <TemplateLayoutControl
@@ -1132,32 +1132,32 @@ function TemplateVersionEditor(): JSX.Element {
       )}
 
       {/*
-       * ⛔ Аудит-пас 8, lane7, п.11: опублікована версія коректно не дає
-       * редагувати структуру, але ЄДИНЕ пояснення до фіксу жило ВСЕРЕДИНІ
-       * діалогу клонування (`version.cloneHint`), який треба здогадатися
-       * відкрити. Мітка `· Fixed` біля таблиці (`tableDef.rowModeFixed`) —
-       * про ІНШЕ (спосіб формування рядків, не стан заморозки) і оманливо
-       * виглядає як пояснення. Банер тут — НА самій сторінці, а не лише в
-       * діалозі клонування, показується за тим самим прапорцем, що вже
-       * ховає форму аркуша (`canEditSheets` вище читає той самий
+       * ⛔ Audit pass 8, lane7, item 11: a published version correctly does not allow
+       * editing the structure, but the ONLY explanation before the fix lived INSIDE the
+       * clone dialog (`version.cloneHint`), which one has to guess to
+       * open. The `· Fixed` label next to the table (`tableDef.rowModeFixed`) is
+       * about SOMETHING ELSE (the way rows are formed, not the freeze state) and misleadingly
+       * looks like an explanation. The banner here is ON the page itself, not only in
+       * the clone dialog, shown by the same flag that already
+       * hides the sheet form (`canEditSheets` above reads the same
        * `structure.data?.isEditable`).
        */}
       {/*
-        ⛔ Директива D15 §0, правило L10: стан версії рахується як
-        `versionsList.data?.items.find(…)?.status`, тож при відмові
-        `GET /templates/{id}/versions` він `undefined` — рівно те саме
-        значення, що й «версії немає в переліку». Обидві кнопки нижче
-        (`canPublish`, `canWithdraw`) через це ЗНИКАЛИ, і адміністратор із
-        правом `Template.Publish` читав це як «версію вже опубліковано» або
-        «права немає» — і йшов шукати іншу версію чи іншу людину.
+        ⛔ Directive D15 §0, rule L10: the version state is computed as
+        `versionsList.data?.items.find(…)?.status`, so on a refusal of
+        `GET /templates/{id}/versions` it is `undefined` — exactly the same
+        value as "the version is not in the list". Both buttons below
+        (`canPublish`, `canWithdraw`) therefore DISAPPEARED, and an administrator with
+        the `Template.Publish` right read this as "the version is already published" or
+        "no right" — and went looking for another version or another person.
 
-        ⚠ Самі кнопки лишаються схованими: коли стан невідомий, дія має
-        деградувати в бік ЗАБОРОНИ (той самий висновок, що в `PeriodsPage`,
-        #452). Нове тут — видима причина замість мовчання.
+        ⚠ The buttons themselves stay hidden: when the state is unknown, the action must
+        degrade toward DENIAL (the same conclusion as in `PeriodsPage`,
+        #452). What is new here is a visible reason instead of silence.
 
-        ⚠ Банер лише тому, хто має право публікувати: решта цих кнопок не
-        бачить ніколи, і повідомлення про перелік, яким вони не
-        користуються, було б шумом.
+        ⚠ The banner only for those with the publish right: the others never
+        see these buttons, and a message about a list they do not
+        use would be noise.
       */}
       {publishProblems.length > 0 && (
         <Suspense fallback={null}>
@@ -1169,8 +1169,8 @@ function TemplateVersionEditor(): JSX.Element {
         <ErrorAlert error={versionsList.error} onRetry={() => void versionsList.refetch()} />
       )}
 
-      {/* UI-36: банер — з дією «Clone to new draft» прямо в ньому (макет `tv-frozen`), а не
-          лише пояснення, куди йти по кнопку в шапці. */}
+      {/* UI-36: the banner — with the "Clone to new draft" action right in it (mockup `tv-frozen`), not
+          just an explanation of where to find the button in the header. */}
       {can(session.data, 'Template.Edit') && structure.data?.isEditable === false && (
         <Alert color="statusWarning" variant="light" mb="sm" data-testid="ctor-frozen">
           <Group justify="space-between" wrap="nowrap" gap="sm">
@@ -1183,9 +1183,9 @@ function TemplateVersionEditor(): JSX.Element {
       )}
 
       {/*
-       * ⚠ Поля шапки документа живуть в огляді версії (корінь дерева). Версія без
-       * аркушів дерева не має — тоді вони стоять тут, над порожнім станом, інакше
-       * до них не було б входу взагалі.
+       * ⚠ Document header fields live in the version overview (tree root). A version with no
+       * sheets has no tree — then they stand here, above the empty state, otherwise
+       * there would be no way into them at all.
        */}
       {structure.data?.sheets.length === 0 && (
         <HeaderFieldsSection
@@ -1197,11 +1197,11 @@ function TemplateVersionEditor(): JSX.Element {
       )}
 
       {/*
-       * ⚠ Версія без аркушів — окремий стан: опублікувати таку не можна, і
-       * дізнатися про це з відмови публікації гірше, ніж побачити на екрані.
-       * `emptyAction` дає ЗІ ВХОДУ вихід із цього стану: кнопка «додати
-       * аркуш» показана й тут — інакше порожня версія лишалася б глухим
-       * кутом (`S-03`), бо самого переліку немає, чого показувати.
+       * ⚠ A version without sheets is a separate state: such a version cannot be published, and
+       * learning this from a publish refusal is worse than seeing it on screen.
+       * `emptyAction` gives a way OUT of this state right FROM the entry: the "add
+       * sheet" button is shown here too — otherwise an empty version would remain a dead
+       * end (`S-03`), since there is no list itself to show.
        */}
       <AsyncBoundary<TemplateStructureDto>
         isPending={structure.isPending}
@@ -1265,7 +1265,7 @@ function TemplateVersionEditor(): JSX.Element {
                       sheetCount={sheets.length}
                       treeToggle={treeToggle}
                       canEdit={canEditSheets}
-                      // ⛔ Лише натиснута кнопка: доти `loading` крутився на кнопках УСІХ аркушів.
+                      // ⛔ Only the pressed button: before that `loading` spun on the buttons of ALL sheets.
                       deleting={deleteSheetMutationLoading && deleteSheetMutation.variables === sheet.code}
                       onEdit={() => setSheetDraft(draftOf(sheet))}
                       onDelete={() =>
@@ -1341,7 +1341,7 @@ function TemplateVersionEditor(): JSX.Element {
                       onDeleteRule={(code) => setPendingDelete({ kind: 'rule', tableId: table.id, code })}
                       columns={
                         <>
-                        {/* B-12: правило «Rows excluded when» читає колонки-довідники — над порожнім списком колонок його немає. */}
+                        {/* B-12: the "Rows excluded when" rule reads lookup columns — over an empty column list it does not exist. */}
                         {table.columns.length > 0 && (
                           <Suspense fallback={<Skeleton height={280} mb="sm" radius="sm" />}>
                             <RowExclusionEditor
@@ -1444,7 +1444,7 @@ function TemplateVersionEditor(): JSX.Element {
             onConfirm={(reason) => publish.mutate(reason)}
             onClose={() => setPublishing(false)}
           >
-            {/* Наслідки для звітних наборів: лише показ, публікації не блокує (PLAN.md звітних наборів, 6.2). */}
+            {/* Consequences for report sets: display only, does not block publishing (PLAN.md of report sets, 6.2). */}
             <Suspense fallback={null}>
               <TemplateVersionImpactNote templateVersionId={id} enabled={publishing} />
             </Suspense>
@@ -1688,11 +1688,11 @@ function TemplateVersionEditor(): JSX.Element {
 
 
       {/*
-       * ⛔ Правило валідації (W5.4). Форма PUT-за-кодом стоїть поруч із
-       * компактним видаленням за тим самим кодом: список наявних правил
-       * структура версії не несе (він живе лише в кешованому знімку, який
-       * читає рушій валідації, а не GET-відповідь), тому редагування — це
-       * ввести код і перезаписати, а не обрати рядок зі списку.
+       * ⛔ Validation rule (W5.4). The PUT-by-code form stands next to
+       * the compact deletion by the same code: the list of existing rules
+       * is not carried by the version structure (it lives only in a cached snapshot read
+       * by the validation engine, not by the GET response), so editing means
+       * typing the code and overwriting, not picking a row from a list.
        */}
       <ResizableModal
         guard
@@ -1707,7 +1707,7 @@ function TemplateVersionEditor(): JSX.Element {
             <ConditionalFormatPanel
               templateVersionId={id}
               canEdit={canEditSheets}
-              // L9-22: коди ВСІХ колонок версії — правила зниклих колонок («сироти») не вертаються в PUT.
+              // L9-22: codes of ALL columns of the version — rules of vanished columns ("orphans") are not returned in PUT.
               versionColumnCodes={versionColumnCodes}
               columns={conditionalFormatTable.columns.map((column) => ({
                 code: column.code,
@@ -1739,8 +1739,8 @@ function TemplateVersionEditor(): JSX.Element {
       >
         {validationRuleTable !== null && (
           <Stack gap="md">
-            {/* UI-36: наявні правила (X-15: перелік із видаленням) — у вкладці
-                «Validation rules» робочої області; тут лише форма нового правила. */}
+            {/* UI-36: existing rules (X-15: a list with deletion) — in the
+                "Validation rules" tab of the workspace; here only the form of a new rule. */}
             <LocalDraft initial={emptyValidationRuleDraft()}>
               {(draft, setDraft) => (
                 <Suspense fallback={null}>
@@ -1766,11 +1766,11 @@ function TemplateVersionEditor(): JSX.Element {
       </ResizableModal>
 
       {/*
-       * ⛔ Правила доступу до періоду (`ФВ-2.15`, W5.4). Дві форми в одному
-       * вікні — заведення нового (`POST`) і правка/видалення наявного за
-       * `id` (`PUT`/`DELETE`) — з тієї самої причини, що описана в
-       * `PeriodAccessRuleEditor.tsx`: сутність не має коду, і адресувати
-       * наявний рядок можна лише тим, що вже показав сервер.
+       * ⛔ Period access rules (`FV-2.15`, W5.4). Two forms in one
+       * window — creating a new one (`POST`) and editing/deleting an existing one by
+       * `id` (`PUT`/`DELETE`) — for the same reason described in
+       * `PeriodAccessRuleEditor.tsx`: the entity has no code, and an existing
+       * row can be addressed only by what the server has already shown.
        */}
       <FormModal
         opened={periodRulesOpen}
@@ -1778,19 +1778,19 @@ function TemplateVersionEditor(): JSX.Element {
         title={t('periodRules.title')}
         size="lg"
       >
-        {/* ⚠ Одна межа на обидві форми, а не дві: вони живуть в одному модулі,
-            тобто в одному чанку — друга межа дала б другий порожній кадр без
-            жодної користі. */}
-        {/* ⚠ Обидві чернетки — локальні (`LocalDraft`), як і решта діалогів:
-            сторінка лише підставляє нове початкове значення через `key`
-            (щойно створене правило, скидання після видалення). Недозбережене
-            введення при закритті вікна тепер не зберігається — як у кожному
-            іншому діалозі цієї сторінки. */}
+        {/* ⚠ One boundary for both forms, not two: they live in one module,
+            i.e. in one chunk — a second boundary would give a second empty frame with
+            no benefit. */}
+        {/* ⚠ Both drafts are local (`LocalDraft`), like the rest of the dialogs:
+            the page only substitutes a new initial value through `key`
+            (a just-created rule, reset after deletion). Unsaved
+            input is now not preserved when the window closes — as in every
+            other dialog of this page. */}
         <Suspense fallback={null}>
         <Stack gap="lg">
-          {/* ⛔ R-21: обидві `LocalDraft` — сиблінги з числовим `key` від нуля,
-              тобто ОДНАКОВИМ ключем «0» (React: «Encountered two children with
-              the same key»). Префікс розводить їх. */}
+          {/* ⛔ R-21: both `LocalDraft`s are siblings with a numeric `key` starting from zero,
+              i.e. with the SAME key "0" (React: "Encountered two children with
+              the same key"). A prefix tells them apart. */}
           <LocalDraft key={`create-${String(periodCreateKey)}`} initial={emptyPeriodAccessRuleDraft()}>
             {(draft, setDraft) => (
               <PeriodAccessRuleEditor
@@ -1801,7 +1801,7 @@ function TemplateVersionEditor(): JSX.Element {
                 saving={createPeriodRuleMutation.isPending}
                 onChange={setDraft}
                 onSubmit={() => {
-                  // ⛔ B149 (KIT §6.9): вікно правил змонтоване завжди — закритий `Modal` ще ~200 мс у DOM із формою.
+                  // ⛔ B149 (KIT §6.9): the rules window is always mounted — a closed `Modal` stays in the DOM with the form for ~200 ms.
                   if (!periodRulesOpen || createPeriodRuleMutation.isPending) return;
                   createPeriodRuleMutation.mutate(draft);
                 }}
@@ -1885,7 +1885,7 @@ function TemplateVersionEditor(): JSX.Element {
   );
 }
 
-/** Заголовок підтвердження — з назвою об'єкта (`ConfirmModal`, правило `L6`). */
+/** Confirmation title — with the object name (`ConfirmModal`, rule `L6`). */
 function deleteTitle(target: DeleteTarget | null): string {
   switch (target?.kind) {
     case 'sheet':
@@ -1903,7 +1903,7 @@ function deleteTitle(target: DeleteTarget | null): string {
   }
 }
 
-/** Дієслово кнопки підтвердження — той самий підпис, що на кнопці в рядку. */
+/** Verb of the confirm button — the same label as on the button in the row. */
 function deleteVerb(target: DeleteTarget | null): string {
   switch (target?.kind) {
     case 'sheet':

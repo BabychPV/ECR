@@ -17,22 +17,22 @@ import { categoryLabel, categoryOptions, filterTypes, listStats } from '@/featur
 import { useAllPermitTypes } from '@/features/permits/types/useTypes';
 
 /*
- * ⚠ Майстер — лінивим чанком: `Modal` Mantine і поля форми не потрібні, доки людина не натисне
- * «New type», а чанк маршруту стоїть під бюджетом D-132.
+ * ⚠ The wizard is a lazy chunk: Mantine `Modal` and form fields are not needed until the person clicks
+ * "New type", and the route chunk is under the D-132 budget.
  */
 const NewTypeWizard = lazy(async () => ({
   default: (await import('@/features/permits/types/NewTypeWizard')).NewTypeWizard,
 }));
 
 /**
- * Типи пермітів (`/admin/permits/types`, PM-08a; макет `screens-permits.js` §3): шапка з єдиною
- * дією «New type», смуга розділів, смуга показників (types · tables · with unpublished changes),
- * пошук і фільтр категорій, таблиця; клік по рядку відкриває редактор типу.
+ * Permit types (`/admin/permits/types`, PM-08a; mockup `screens-permits.js` §3): a header with the single
+ * action "New type", a section strip, a stats strip (types · tables · with unpublished changes),
+ * search and category filter, a table; clicking a row opens the type editor.
  *
- * ⚠ Будова `ListPage` (шапка → смуга → фільтри → таблиця), зібрана без нього самого, як у
- * `RegistriesList`: смуга розділів Permits стоїть МІЖ шапкою і показниками, а в `ListPage` для неї
- * немає місця; `data-list-*` ті самі. Пошук, категорія й показник живуть в адресі (`?q=`, `?category=`,
- * `?stat=`, ФВ-14.29).
+ * ⚠ The `ListPage` structure (header → strip → filters → table), assembled without it, as in
+ * `RegistriesList`: the Permits section strip sits BETWEEN the header and the stats, and `ListPage` has
+ * no room for it; `data-list-*` are the same. Search, category and stat live in the URL (`?q=`, `?category=`,
+ * `?stat=`, FV-14.29).
  */
 export function PermitTypesPage(): JSX.Element {
   const navigate = useNavigate();
@@ -47,7 +47,7 @@ export function PermitTypesPage(): JSX.Element {
   const stat = statParam === 'draft' ? statParam : null;
   const all = useMemo(() => types.data ?? [], [types.data]);
   const hasTypes = all.length > 0;
-  // ⛔ `undefined` лишається `undefined`: «ще не приїхало» ≠ «типів немає».
+  // ⛔ `undefined` stays `undefined`: "not arrived yet" ≠ "no types".
   const rows = useMemo(
     () =>
       types.data === undefined
@@ -56,7 +56,7 @@ export function PermitTypesPage(): JSX.Element {
     [types.data, query, category, stat],
   );
   const stats = useMemo(() => listStats(all), [all]);
-  // ⛔ У симуляції сеанс лише читає (`isSimulation`): створення типу заблоковане, як і решта записів.
+  // ⛔ In simulation the session is read-only (`isSimulation`): creating a type is blocked, like the rest of the writes.
   const mayCreate = useMayEditPermitTypes();
   const columns = useMemo(
     () =>
@@ -81,7 +81,7 @@ export function PermitTypesPage(): JSX.Element {
       />
       <PermitsSubnav current="types" />
 
-      {/* `D15-06`: без жодного типу ні показників, ні фільтрів — лише порожній стан таблиці. */}
+      {/* `D15-06`: with no type at all, no stats and no filters - only the table empty state. */}
       {hasTypes && (
         <StatStrip
           label={t('permits.types.stats.aria')}
@@ -129,7 +129,7 @@ export function PermitTypesPage(): JSX.Element {
           emptyHeadingOrder={2}
           emptyAction={mayCreate ? <Button onClick={openWizard}>{t('permits.types.new')}</Button> : undefined}
           noMatchTitle={t('permits.types.noMatches')}
-          // ⛔ Один перехід на всі параметри: кілька сеттерів поспіль губили б зміни (`useUrlState.ts`).
+          // ⛔ One navigation for all parameters: several setters in a row would lose changes (`useUrlState.ts`).
           onClearFilters={() => setParams({ q: null, category: null, stat: null })}
           clearFiltersLabel={t('filters.clear')}
           onRowClick={(item) => void navigate(typeEditorPath(item.code))}

@@ -29,7 +29,7 @@ import {
   type TemplateView,
 } from '@/features/dependencyGraph/graphView';
 
-/** Назви шаблонів за кодом (B-15): Назва (КОД) замість голого коду; без назви — код. */
+/** Template names by code (B-15): Name (CODE) instead of a bare code; without a name — the code. */
 const NamesContext = createContext<ReadonlyMap<string, string>>(new Map());
 
 function useTemplateLabel(): (code: string) => string {
@@ -42,7 +42,7 @@ function useTemplateLabel(): (code: string) => string {
   };
 }
 
-/** Місяці 1…12 з бітової маски обсягу ребра (`PeriodScope.MonthMask`). */
+/** Months 1…12 from the bit mask of the edge scope (`PeriodScope.MonthMask`). */
 export function monthsOfMask(mask: number): string {
   const months: number[] = [];
 
@@ -53,7 +53,7 @@ export function monthsOfMask(mask: number): string {
   return months.join(', ');
 }
 
-/** Підпис обсягу ребра за періодом. */
+/** Label of the edge scope by period. */
 export function scopeLabel(link: ReadLink['link']): string {
   if (link.scope === 'month') return t('dependencyGraph.scope.month');
   if (link.scope === 'year') {
@@ -65,7 +65,7 @@ export function scopeLabel(link: ReadLink['link']): string {
   return t('dependencyGraph.scope.all');
 }
 
-/** Підпис джерела доказу (відомий — за каталогом; невідомий — як прийшов, це службове слово сервера). */
+/** Label of the evidence source (known — from the catalog; unknown — as it came, it is a server service word). */
 function evidenceSourceLabel(source: string): string {
   switch (source) {
     case 'formulaDependency':
@@ -79,7 +79,7 @@ function evidenceSourceLabel(source: string): string {
   }
 }
 
-/** Підпис зауваження побудови (відоме — за каталогом; невідоме — службове слово сервера). */
+/** Label of the build remark (known — from the catalog; unknown — a server service word). */
 function diagnosticLabel(key: string): string {
   switch (key) {
     case 'cycle':
@@ -95,7 +95,7 @@ function diagnosticLabel(key: string): string {
   }
 }
 
-/** Зміна, яку людина просить підтвердити. */
+/** The change the person is asked to confirm. */
 interface PendingChange {
   readonly change: SourceChange;
   readonly source: DocumentSource;
@@ -129,7 +129,7 @@ interface ControlsProps {
   readonly onRequest: (pending: PendingChange) => void;
 }
 
-/** Перемикачі джерела прямого посилання: стан-ворота й «перераховувати залежних». */
+/** Direct-link source toggles: the gate state and «recalculate dependents». */
 function SourceControls({ source, busy, onRequest }: ControlsProps): JSX.Element {
   return (
     <Stack gap="xs" data-testid={`source-controls-${String(source.templateId)}`}>
@@ -206,7 +206,7 @@ function ReadsBlock({
   openEvidence = false,
 }: {
   readonly reads: readonly ReadLink[];
-  /** Подробиці стрілки: «Чим доведено» одразу розгорнуто — людина клікнула саме на цей зв'язок. */
+  /** Arrow details: «Proven by» is expanded right away — the person clicked exactly this link. */
   readonly openEvidence?: boolean;
 }): JSX.Element | null {
   const label = useTemplateLabel();
@@ -287,7 +287,7 @@ function ReadsBlock({
   );
 }
 
-/** Значення `?panel=`: подробиці шаблону (`t-<id>`) або стрілки (`l-<джерело>-<споживач>`). */
+/** Value of `?panel=`: template details (`t-<id>`) or arrow details (`l-<source>-<consumer>`). */
 function parsePanel(panel: string | null): DiagramSelection | null {
   if (panel === null) return null;
   const template = /^t-(\d+)$/.exec(panel);
@@ -300,7 +300,7 @@ function parsePanel(panel: string | null): DiagramSelection | null {
 const templatePanel = (id: number): string => `t-${String(id)}`;
 const linkPanel = (key: string): string => `l-${key}`;
 
-/** Як споживач читає джерело — коротко, для тексту стрілки. */
+/** How the consumer reads the source — short, for the arrow text. */
 function howLabel(read: ReadLink): string {
   return [
     scopeLabel(read.link),
@@ -309,7 +309,7 @@ function howLabel(read: ReadLink): string {
   ].join(', ');
 }
 
-/** Подробиці шаблону: рівень, джерело з перемикачами, що читає і чим доведено. */
+/** Template details: level, source with toggles, what it reads and how it is proven. */
 function TemplateDetails({
   template,
   source,
@@ -340,7 +340,7 @@ function TemplateDetails({
   );
 }
 
-/** Подробиці стрілки: як споживач читає джерело, чим доведено, і перемикачі самого джерела. */
+/** Arrow details: how the consumer reads the source, how it is proven, and the source's own toggles. */
 function LinkDetails({
   link,
   source,
@@ -437,7 +437,7 @@ function GraphBody({
         />
       ) : null}
 
-      {/* B-15: без жодного зв'язку «граф» — лише група «Без зв'язків»; пояснюємо, чому нічого не з'єднано. */}
+      {/* B-15: with no link at all the «graph» is only the «No links» group; we explain why nothing is connected. */}
       {view.linkCount === 0 ? (
         <Banner tone="info" testId="dependency-graph-no-links" title={t('dependencyGraph.noLinksPage')} />
       ) : null}
@@ -548,7 +548,7 @@ function GraphBody({
         </section>
       )}
 
-      {/* Текстова альтернатива схеми для читалки: кожна стрілка — рядком. */}
+      {/* Text alternative of the diagram for the screen reader: each arrow is one line. */}
       {model.links.length === 0 ? null : (
         <VisuallyHidden>
           <section aria-labelledby="dependency-graph-text">
@@ -629,20 +629,20 @@ function GraphBody({
 }
 
 /**
- * «Граф залежностей» (`B179 L5`): які документи читають дані яких документів-джерел.
+ * «Dependency graph» (`B179 L5`): which documents read data of which source documents.
  *
- * ⚠ Граф будує сервер із того, що вже пише публікація (формули шаблонів і методології); екран нічого не обчислює, лише
- * показує рівні порядку обчислення, докази ребер, цикли й зауваження — і дає перемикачі зв'язок джерел (`any` /
- * `approvedOnly`, «читати з документа», «перераховувати залежних»). Кожне перемикання — через підтвердження з наслідками.
+ * ⚠ The graph is built by the server from what publication already writes (template and methodology formulas); the screen computes nothing, only
+ * shows calculation-order levels, edge evidence, cycles and remarks — and provides source link toggles (`any` /
+ * `approvedOnly`, «read from document», «recalculate dependents»). Each toggle goes through a confirmation with consequences.
  *
- * ✎ P-1208-DEPGRAPH-A (макет A): рівні — колонки схеми, шаблони — компактні вузли, зв'язки — стрілки. Подробиці,
- * докази й перемикачі — у правій шторці (`?panel=t-<id>` / `?panel=l-<джерело>-<споживач>`); ендпоінти й права ті самі.
+ * ✎ P-1208-DEPGRAPH-A (mockup A): levels are diagram columns, templates are compact nodes, links are arrows. Details,
+ * evidence and toggles are in the right drawer (`?panel=t-<id>` / `?panel=l-<source>-<consumer>`); endpoints and rights are the same.
  */
 export function DependencyGraphPage(): JSX.Element {
   const graph = useDependencyGraph();
   const sources = useDocumentSources();
 
-  // B-15: назви шаблонів — для людини (код лишається поруч); перелік не блокує екран: без нього показуємо коди.
+  // B-15: template names are for the person (the code stays alongside); the list does not block the screen: without it we show codes.
   const templates = useQuery(templatesListQuery);
   const names = useMemo(() => {
     const map = new Map<string, string>();

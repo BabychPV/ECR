@@ -12,34 +12,34 @@ import { useUrlNumber } from '@/shared/ui/useUrlState';
 import { t } from '@/shared/i18n';
 
 /**
- * Конвеєр сутності — окремим чанком (`D-132`): без обраної сутності екран показує лише вибір, а конвеєр тягнув у
- * маршрут редактор розкладу (`NumberInput`/`Switch`), рядки й прогалини мапінгу, діалог нового мапінгу з каталогом
- * PI AF. Вантажиться заздалегідь — щойно в адресі є `?entity=` або приїхав перелік сутностей (див. `useEffect`
- * нижче), тобто паралельно із запитом переліку, а не після нього. Стиль — `loadX`/`lazy(async () => ...)`, як
+ * The entity pipeline is a separate chunk (`D-132`): without a selected entity the screen shows only the selection, and the pipeline would pull into
+ * the route the schedule editor (`NumberInput`/`Switch`), mapping rows and gaps, the new mapping dialog with the PI AF
+ * catalog. It is preloaded - as soon as the URL has `?entity=` or the entity list arrives (see `useEffect`
+ * below), i.e. in parallel with the list request, not after it. Style - `loadX`/`lazy(async () => ...)`, as
  * `GroupsPage.tsx`.
  */
 const loadEntityPipeline = () => import('@/features/pipeline/EntityPipeline');
 const EntityPipeline = lazy(async () => ({ default: (await loadEntityPipeline()).EntityPipeline }));
 
 /**
- * Редактор конвеєра даних (`ФВ-14.3`, область 9; `B21` §7).
+ * Data pipeline editor (`FV-14.3`, area 9; `B21` §7).
  *
- * ⚠ Конвеєр — той, що система СПРАВДІ виконує для сутності джерела:
- * з'єднання → розклад → збір → мапінг → запис у документ. Декларативного
- * конвеєра `B22` §2 (`join`/`group`/`compute`/`script`) на сервері немає
- * (`BE-21c` не визначено, `D-235`), і вигадувати його екраном без ендпоінтів
- * не можна: такий редактор нічого б не зберігав.
+ * ⚠ The pipeline is the one the system ACTUALLY executes for a source entity:
+ * connection → schedule → collection → mapping → write to document. The declarative
+ * pipeline of `B22` §2 (`join`/`group`/`compute`/`script`) does not exist on the server
+ * (`BE-21c` is undefined, `D-235`), and inventing it in a screen without endpoints
+ * is not allowed: such an editor would save nothing.
  *
- * ⛔ Кожен крок показує реальні точки вікна ПІСЛЯ себе (`B21` §7: «попередній
- * перегляд даних після кожного кроку на реальній вибірці»), а крок, що
- * звужує набір до нуля, підсвічено. Редагування — наявними компонентами на
- * наявних ендпоінтах: розклад (`/api/v1/collection-schedules`), мапінги
- * (`/api/v1/entity-field-maps`: завести, призупинити, відновити, прибрати).
+ * ⛔ Each step shows the real window points AFTER itself (`B21` §7: "preview
+ * of data after each step on a real sample"), and a step that
+ * narrows the set to zero is highlighted. Editing - with existing components on
+ * existing endpoints: schedule (`/api/v1/collection-schedules`), mappings
+ * (`/api/v1/entity-field-maps`: create, pause, resume, remove).
  */
 export function PipelinePage(): JSX.Element {
   const [entityId, setEntityId] = useUrlNumber('entity');
   const session = useSession();
-  // ⛔ L9-18: під симуляцією сервер відхиляє КОЖЕН не-GET (`ECR-SIM-0403`); `can()` бачить права ЦІЛІ.
+  // ⛔ L9-18: under simulation the server rejects EVERY non-GET (`ECR-SIM-0403`); `can()` sees the TARGET's permissions.
   const mayManage = can(session.data, 'Integration.Manage') && session.data?.isSimulation !== true;
 
   const sources = useQuery({
@@ -49,7 +49,7 @@ export function PipelinePage(): JSX.Element {
 
   const entity = (sources.data ?? []).find((source) => source.id === entityId);
 
-  // Чанк конвеєра — заздалегідь: сутність уже обрана в адресі або перелік для вибору приїхав.
+  // Pipeline chunk - in advance: the entity is already selected in the URL or the list to choose from has arrived.
   const likely = entityId !== null || sources.data !== undefined;
   useEffect(() => {
     if (likely) void loadEntityPipeline();
@@ -59,9 +59,9 @@ export function PipelinePage(): JSX.Element {
     <>
       <PageHeader
         title={t('pipeline.title')}
-        // LOW: екран без опису — одне речення, що це й для чого.
+        // LOW: a screen without a description - one sentence on what it is and what it is for.
         meta={t('pipeline.description')}
-        // ✎ DOCUX (огляд UI 27.11): джерел немає — вибору сутності немає (порожній стан нижче веде до Sources).
+        // ✎ DOCUX (UI review 27.11): no sources - there is no entity selection (the empty state below leads to Sources).
         actions={
           noSourcesYet(sources.data) ? undefined : (
           <Select
@@ -80,8 +80,8 @@ export function PipelinePage(): JSX.Element {
         }
       />
 
-      {/* ⛔ Відмова переліку сутностей — окремо: інакше порожній вибір читався
-          б як «джерел не налаштовано» (`ФВ-14.22`). */}
+      {/* ⛔ Entity list failure - separately: otherwise an empty selection would be read
+          as "no sources configured" (`FV-14.22`). */}
       <AsyncBoundary<SourceEntityStatus[]>
         isPending={sources.isPending}
         error={sources.error}

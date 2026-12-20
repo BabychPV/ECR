@@ -29,8 +29,8 @@ import { showApiError, showDone } from '@/shared/ui/notify';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 
 /*
- * ⛔ Панелі методології — за `import()` (бюджет маршруту `D-132`): режими, прив'язки, журнал публікацій і прапор
- * трасування вантажаться паралельно із запитом версій. Усі з `MethodologyContentPanels` резолвляться в ОДИН чанк.
+ * ⛔ Methodology panels are behind `import()` (route budget `D-132`): modes, bindings, publication log and the
+ * trace flag load in parallel with the versions request. All from `MethodologyContentPanels` resolve into ONE chunk.
  */
 const MethodologyModesForm = lazy(async () => ({
   default: (await import('@/features/methodologies/MethodologyContentPanels')).MethodologyModesForm,
@@ -40,33 +40,33 @@ const MethodologyBindingsPanel = lazy(async () => ({
   default: (await import('@/features/methodologies/MethodologyContentPanels')).MethodologyBindingsPanel,
 }));
 
-/** Журнал публікацій (F-16) — власний чанк. */
+/** Publication log (F-16) — its own chunk. */
 const MethodologyPublicationsPanel = lazy(async () => ({
   default: (await import('@/features/methodologies/MethodologyPublicationsPanel')).MethodologyPublicationsPanel,
 }));
 
-/** Прапор «трасувати проміжні кроки» (`D-565`) — власний чанк. */
+/** The "trace intermediate steps" flag (`D-565`) — its own chunk. */
 const MethodologyTraceStepsPanel = lazy(async () => ({
   default: (await import('@/features/methodologies/TraceStepsPanel')).MethodologyTraceStepsPanel,
 }));
 
-/** Адреса редактора скрипта версії. */
+/** Address of the version script editor. */
 function scriptHref(methodologyId: number, versionId: number): string {
   return `/admin/methodologies/${String(methodologyId)}/versions/${String(versionId)}/script`;
 }
 
 /**
- * Методологія: версії-скрипти й методологічні налаштування (`METHODOLOGY-SCRIPT-PLAN.md`).
+ * Methodology: script versions and methodology settings (`METHODOLOGY-SCRIPT-PLAN.md`).
  *
- * ✎ 24.11, рішення людини: «загалом мене цікавить реальний перехід а не сідити на 2 стульях має бути тільки наш новий
- * редакор». Екран більше не конфігуратор формул: робочі версії — лише скрипти, їх правлять у редакторі скрипта
- * (`/versions/:vid/script` — там же тести, обов'язкові колонки, входи й виходи). Тут лишилося те, що належить
- * МЕТОДОЛОГІЇ, а не тексту скрипта: перелік версій із публікацією й видаленням чернетки, режими поточної версії
- * (скрипт їх читає — `NumericPolicy`, `CalendarContext`), прив'язки виходів до колонок, трасування й журнал публікацій.
+ * ✎ 24.11, human decision: "overall I am interested in a real transition, not sitting on two chairs, only our new
+ * editor must remain". The screen is no longer a formula configurator: working versions are scripts only, edited in the script editor
+ * (`/versions/:vid/script` — with tests, required columns, inputs and outputs there). What remains here is what belongs to the
+ * METHODOLOGY, not to the script text: the version list with publishing and draft deletion, modes of the current version
+ * (the script reads them — `NumericPolicy`, `CalendarContext`), output-to-column bindings, tracing and the publication log.
  *
- * ⚠ Версії формульного рушія лишаються в базі (на них посилаються минулі прогони), але в інтерфейсі їх немає зовсім
- * (людина 24.11: жодного перегляду на читання). Методологія, у якої поки лише формульні версії (до вікна перенесення
- * P-1124-2), показує пояснення «переноситься» — без редактора.
+ * ⚠ Formula engine versions remain in the database (past runs refer to them), but are absent from the interface entirely
+ * (human 24.11: no read-only view at all). A methodology that so far has only formula versions (until the migration window
+ * P-1124-2) shows the explanation "being migrated" — without an editor.
  */
 export function MethodologyVersionsPage(): JSX.Element {
   const params = useParams();
@@ -78,17 +78,17 @@ export function MethodologyVersionsPage(): JSX.Element {
   const session = useSession();
   const mayEdit = can(session.data, 'Calculation.EditFormula');
 
-  // ⛔ Право небезпечне (`sec.Permission.IsDangerous`): публікація змінює числа, які вже подані регуляторові.
+  // ⛔ The right is dangerous (`sec.Permission.IsDangerous`): publishing changes numbers already submitted to the regulator.
   const mayPublish = can(session.data, 'Calculation.Publish');
 
   const [creating, setCreating] = useState(false);
   const [newVersion, setNewVersion] = useState('');
   const [copyFrom, setCopyFrom] = useState<string | null>(null);
 
-  // ⛔ Рівень драбини виразності (`ФВ-9.2`) — вибір лише для ПОРОЖНЬОЇ чернетки: клон бере його з джерела.
+  // ⛔ Expressiveness ladder level (`FV-9.2`) — a choice only for an EMPTY draft: a clone takes it from the source.
   const [level, setLevel] = useState<CalculationLevel>('Configuration');
 
-  // ⛔ Публікація — спільний потік зі сторінкою скрипта (`PublishVersionFlow`): причина й дата обов'язкові.
+  // ⛔ Publishing — a flow shared with the script page (`PublishVersionFlow`): reason and date are required.
   const publishFlow = usePublishVersion(methodologyId);
 
   const versions = useQuery({
@@ -100,10 +100,10 @@ export function MethodologyVersionsPage(): JSX.Element {
   const all = useMemo(() => versions.data ?? [], [versions.data]);
   const scripts = useMemo(() => scriptVersions(all), [all]);
   const current = useMemo(() => currentScriptVersion(all, todayIso()), [all]);
-  // ⚠ Режими править чернетка: є чернетка-скрипт — форма її (редагована), інакше — поточної (на читання).
+  // ⚠ Modes are edited by the draft: if there is a script draft — its form (editable), otherwise — the current one's (read-only).
   const modesTarget = useMemo(() => modesVersion(all, current), [all, current]);
 
-  // ✎ P-1124-1 (замір 25.11): звідси людина йде в редактор скрипта — Monaco прогрівається у вільний час браузера.
+  // ✎ P-1124-1 (measurement 25.11): from here the person goes to the script editor — Monaco warms up in the browser's idle time.
   useEffect(() => preloadScriptEditorWhenIdle(), []);
 
   const versionDeletion = useDeleteVersionAction({ methodologyId, allowed: mayEdit });
@@ -115,7 +115,7 @@ export function MethodologyVersionsPage(): JSX.Element {
         versionNumber: newVersion,
         copyFromVersionId: copyFrom === null ? null : Number(copyFrom),
 
-        // ⛔ Рушій — завжди явно і лише скрипт: пропущений сервер колись читав як `Formulas`.
+        // ⛔ The engine — always explicit and script only: an omitted one the server once read as `Formulas`.
         engine: NewVersionEngine,
         level,
       }),
@@ -128,13 +128,13 @@ export function MethodologyVersionsPage(): JSX.Element {
       setCopyFrom(null);
       showDone(t('methodologies.versionCreated'));
 
-      // Версію-скрипт править лише редактор скрипта: ведемо туди одразу.
+      // A script version is edited only by the script editor: we lead there at once.
       void navigate(scriptHref(methodologyId, draft.id));
     },
     onError: showApiError,
   });
 
-  // ⚠ `ФВ-14.26`: спінер на кнопці — лише після 100 мс дії, не з першого кадру.
+  // ⚠ `FV-14.26`: spinner on the button — only after 100 ms of the action, not from the first frame.
   const createLoading = usePendingLoading(create.isPending);
 
   return (
@@ -154,8 +154,8 @@ export function MethodologyVersionsPage(): JSX.Element {
 
       <ErrorAlert error={versions.error} onRetry={() => void versions.refetch()} />
 
-      {/* ⛔ Поточна версія-скрипт — головне на екрані: саме нею рахують сьогодні, і саме з неї людина йде в редактор.
-          Формульна V1 поточною не буває ніколи, навіть коли вона перша в переліку сервера. */}
+      {/* ⛔ The current script version is the main thing on the screen: it is what calculates today, and the person goes from it to the editor.
+          A formula V1 is never current, even when it is first in the server list. */}
       {known && versions.data !== undefined && current !== undefined && (
         <Alert
           color="statusInfo"
@@ -175,7 +175,7 @@ export function MethodologyVersionsPage(): JSX.Element {
                 {t('methodologyScript.versions.openEditor')}
               </Button>
             </Group>
-            {/* ⛔ UI-прохід 24.11: чернетка ще нічим не рахує — «розрахунки використовують цю версію» було б неправдою. */}
+            {/* ⛔ UI pass 24.11: a draft calculates nothing yet — "calculations use this version" would be untrue. */}
             <Text size="sm" data-testid="current-script-hint">
               {t(current.status === 'Published' ? 'methodologies.currentScript.hint' : 'methodologies.currentScript.draftHint')}
             </Text>
@@ -183,7 +183,7 @@ export function MethodologyVersionsPage(): JSX.Element {
         </Alert>
       )}
 
-      {/* ⛔ Лише формульні версії (до вікна перенесення P-1124-2): редактора для них немає — пояснення, а не порожнеча. */}
+      {/* ⛔ Formula versions only (until the migration window P-1124-2): there is no editor for them — an explanation, not emptiness. */}
       {known && versions.data !== undefined && current === undefined && all.length > 0 && (
         <Alert color="statusWarning" title={t('methodologies.converting.title')} data-testid="methodology-converting">
           {t('methodologies.converting.hint')}
@@ -199,7 +199,7 @@ export function MethodologyVersionsPage(): JSX.Element {
       {versions.isPending && known && <Skeleton height={120} data-testid="versions-loading" />}
 
       {scripts.length > 0 && (
-        // ⚠ Вузький екран (500 px): таблиця прокручується сама, сторінка — ні (e2e methodologyUi.spec.ts).
+        // ⚠ Narrow screen (500 px): the table scrolls by itself, the page does not (e2e methodologyUi.spec.ts).
         <Table.ScrollContainer minWidth={640} type="native">
         <Table striped className="ecr-sticky-head" data-testid="script-versions">
           <Table.Thead>
@@ -219,13 +219,13 @@ export function MethodologyVersionsPage(): JSX.Element {
                   <StatusBadge kind="version" state={version.status} />
                 </Table.Td>
                 <Table.Td>
-                  {/* ⚠ Режими поруч зі статусом: вони визначають числа (`ФВ-9.9`, `ФВ-16.11`), і клон їх переносить. */}
-                  {/* ✎ DOCUX (огляд UI 27.11): режими словами, пояснення — у підказці. */}
+                  {/* ⚠ Modes next to the status: they determine the numbers (`FV-9.9`, `FV-16.11`), and a clone carries them over. */}
+                  {/* ✎ DOCUX (UI review 27.11): modes in words, explanation — in the hint. */}
                   <Text size="sm" c="dimmed" title={versionModes(version).hint} data-version-modes="">
                     {versionModes(version).label}
                   </Text>
                 </Table.Td>
-                {/* ⚠ `dateOnly`: дата набуття чинності порівнюється з календарем періодів, а не з годинником. */}
+                {/* ⚠ `dateOnly`: the effective date is compared with the period calendar, not with the clock. */}
                 <Table.Td>
                   <Timestamp value={version.effectiveFrom} dateOnly />
                 </Table.Td>
@@ -246,7 +246,7 @@ export function MethodologyVersionsPage(): JSX.Element {
                       </Button>
                     )}
 
-                    {/* ⚠ Лише коли є з чим порівнювати: з однією версією діалог відкривався б без базової. */}
+                    {/* ⚠ Only when there is something to compare with: with one version the dialog would open without a base. */}
                     {scripts.length > 1 && (
                       <Button size="xs" variant="subtle" onClick={() => setCompareTarget(version)}>
                         {t('methodologies.compare')}
@@ -263,7 +263,7 @@ export function MethodologyVersionsPage(): JSX.Element {
         </Table.ScrollContainer>
       )}
 
-      {/* ⚠ Режими — поточної версії-скрипта: скрипт їх читає. Правити — лише чернетку (сервер тримає те саме). */}
+      {/* ⚠ Modes of the current script version: the script reads them. Edit — the draft only (the server holds the same). */}
       {modesTarget !== undefined && (
         <Suspense fallback={null}>
           <MethodologyModesForm
@@ -274,7 +274,7 @@ export function MethodologyVersionsPage(): JSX.Element {
         </Suspense>
       )}
 
-      {/* ⚠ Належать МЕТОДОЛОГІЇ, не версії: переживають усі версії й клонуванням не копіюються. */}
+      {/* ⚠ They belong to the METHODOLOGY, not the version: they survive all versions and are not copied by cloning. */}
       {known && (
         <Suspense fallback={null}>
           <MethodologyBindingsPanel
@@ -293,7 +293,7 @@ export function MethodologyVersionsPage(): JSX.Element {
         title={t('methodologies.newVersionTitle')}
       >
         <Stack gap="sm">
-          {/* ⛔ Клон — єдиний спосіб змінити опубліковану версію (`ФВ-9.1`). */}
+          {/* ⛔ A clone is the only way to change a published version (`FV-9.1`). */}
           <Alert color="statusWarning">{t('methodologies.cloneHint')}</Alert>
 
           <TextInput
@@ -304,8 +304,8 @@ export function MethodologyVersionsPage(): JSX.Element {
             data-autofocus
           />
 
-          {/* ⛔ Відмова `GET …/versions` не має читатися як «копіювати нема з чого» (`D15-00`, L10).
-              ⚠ Джерело копії — лише версія-скрипт: клон бере рушій джерела, а формульний рушій виведено. */}
+          {/* ⛔ A refusal of `GET …/versions` must not read as "nothing to copy from" (`D15-00`, L10).
+              ⚠ The copy source is only a script version: a clone takes the source's engine, and the formula engine is retired. */}
           {versions.error !== null ? (
             <ErrorAlert error={versions.error} onRetry={() => void versions.refetch()} />
           ) : (
@@ -324,14 +324,14 @@ export function MethodologyVersionsPage(): JSX.Element {
             />
           )}
 
-          {/* ⛔ FP-3: коли версії-скрипти вже є, а джерело не обрано, — пряме попередження про порожню чернетку. */}
+          {/* ⛔ FP-3: when script versions already exist and no source is chosen — a direct warning about an empty draft. */}
           {copyFrom === null && versions.error === null && !versions.isPending && scripts.length > 0 && (
             <Alert color="statusWarning" data-testid="empty-draft-warning">
               {t('methodologies.emptyDraftWarning')}
             </Alert>
           )}
 
-          {/* ⛔ Лише для ПОРОЖНЬОЇ чернетки: клон бере рівень із джерела. */}
+          {/* ⛔ Only for an EMPTY draft: a clone takes the level from the source. */}
           {copyFrom === null && (
             <Select
               label={t('methodologies.level')}
@@ -350,7 +350,7 @@ export function MethodologyVersionsPage(): JSX.Element {
             disabled={newVersion.trim().length === 0}
             loading={createLoading}
             onClick={() => {
-              // ⛔ B149 (KIT §6.9): кнопка закритого `Modal` (~200 мс у DOM) заводила версію вже після відмови.
+              // ⛔ B149 (KIT §6.9): the button of a closed `Modal` (~200 ms in the DOM) created the version even after the refusal.
               if (!creating || create.isPending) return;
               create.mutate();
             }}
