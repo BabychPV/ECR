@@ -558,4 +558,12 @@ public interface IJobLeaseContext
     /// <param name="work">Робота; токен — зупинка процесу. Збій лише в журнал виконавця.</param>
     /// <returns><c>false</c> — виконавця, що це вміє, немає (Quartz, HTTP, тести): робота лишається викликачу.</returns>
     public bool TryRunAfterSettle(Func<CancellationToken, Task> work) => false;
+
+    /// <summary>
+    /// Whether a job of this scope may continue in place (<see cref="IJobQueue.TryContinueInPlaceAsync"/>), which rewrites
+    /// the claimed row's payload. <c>false</c> when the claim belongs to an outer job that runs this scope as one unit of its
+    /// own work (a template batch): the row's payload is the outer job's, and the inner job must yield through an exception
+    /// instead, so the outer job can persist its own cursor.
+    /// </summary>
+    public bool AllowsInPlaceContinuation => true;
 }

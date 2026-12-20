@@ -20,6 +20,9 @@ public sealed class JobLeaseContext : IJobLeaseContext
     /// <inheritdoc />
     public JobClaimToken? Current { get; private set; }
 
+    /// <inheritdoc />
+    public bool AllowsInPlaceContinuation { get; private set; } = true;
+
     /// <summary>Прив'язує оренду до scope — один раз.</summary>
     /// <param name="claim">Оренда задачі, яку виконуватиме scope.</param>
     /// <exception cref="InvalidOperationException">Scope уже виконує іншу задачу.</exception>
@@ -28,7 +31,12 @@ public sealed class JobLeaseContext : IJobLeaseContext
     /// означав би спільний <c>DbContext</c>, і fencing однієї задачі перевіряв
     /// би оренду іншої.
     /// </remarks>
-    public void Bind(JobClaimToken claim)
+    public void Bind(JobClaimToken claim) => Bind(claim, allowsInPlaceContinuation: true);
+
+    /// <summary>Binds the claim of an OUTER job that runs this scope as one unit of its work (<see cref="AllowsInPlaceContinuation"/>).</summary>
+    /// <param name="claim">The outer job's claim.</param>
+    /// <param name="allowsInPlaceContinuation"><c>false</c> — the row's payload belongs to the outer job.</param>
+    public void Bind(JobClaimToken claim, bool allowsInPlaceContinuation)
     {
         ArgumentNullException.ThrowIfNull(claim);
 
@@ -39,6 +47,7 @@ public sealed class JobLeaseContext : IJobLeaseContext
         }
 
         Current = claim;
+        AllowsInPlaceContinuation = allowsInPlaceContinuation;
     }
 
     /// <inheritdoc />

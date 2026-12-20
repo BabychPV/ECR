@@ -290,7 +290,7 @@ public sealed partial class TemplateBatchRecalculationJob(
             {
                 if (claim is not null)
                 {
-                    scope.ServiceProvider.GetService<JobLeaseContext>()?.Bind(claim);
+                    scope.ServiceProvider.GetService<JobLeaseContext>()?.Bind(claim, allowsInPlaceContinuation: false);
                 }
 
                 var job = scope.ServiceProvider.GetRequiredService<IRecalculationJob>();

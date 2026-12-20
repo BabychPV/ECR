@@ -242,7 +242,9 @@ public sealed partial class RecalculationJob(
     public async Task ExecuteAsync(object? payload, IJobProgress progress, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(progress);
-        if (StepBudgetMs <= 0 || queue is not { SupportsContinuation: true } || lease?.Current is not { } claim)
+        if (StepBudgetMs <= 0
+            || queue is not { SupportsContinuation: true }
+            || lease is not { Current: { } claim, AllowsInPlaceContinuation: true })
         {
             await ExecuteStepAsync(payload, progress, null, ct).ConfigureAwait(false);
             return;
