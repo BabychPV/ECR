@@ -131,6 +131,74 @@ public sealed class TableRowsPagingApiTests(PagingDatabase database) : IClassFix
         }
     }
 
+    /// <summary>
+    /// doc-server-paging §4 (R5): <c>GET …/totals</c> over 2 500 rows (two server chunks) equals the sum of the full slice
+    /// the user sees (Deny column absent), and its <c>watermark</c> decides whether an own edit is inside: an edit made
+    /// after totals A has a version above A's watermark (the client adds its delta), and the next totals contain it with a
+    /// watermark at or above its version (the client drops the delta) - counted exactly once.
+    /// </summary>
+    [Fact]
+    public async Task Totals_equal_the_masked_slice_and_the_watermark_counts_an_own_edit_exactly_once()
+    {
+        var (doc, keys) = await SeedAsync(2500, yearly: false).ConfigureAwait(true);
+        var (user, deniedCode) = await ReaderAsync(doc, denyColumn: true).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignInAsync(app, user).ConfigureAwait(true);
+        var table = $"/api/v1/documents/{doc.DocumentId}/tables/{doc.TableInstanceId}";
+
+        using var full = await GetAsync(client, $"{table}/compact").ConfigureAwait(true);
+        var f = full.RootElement;
+        var summed = f.GetProperty("slice").GetProperty("columns").EnumerateArray()
+            .Where(c => c.GetProperty("dataType").GetString() is "Decimal" or "Int" or "Formula" or "Calculated")
+            .Select(c => c.GetProperty("code").GetString()!).ToHashSet(StringComparer.Ordinal);
+        var columns = f.GetProperty("cellColumns").EnumerateArray().Select(c => c.GetString()!).ToList();
+        var expected = new Dictionary<string, (decimal Sum, int Count)>(StringComparer.Ordinal);
+        foreach (var row in f.GetProperty("rows").EnumerateArray())
+        {
+            var cells = row.GetProperty("c").EnumerateArray().ToList();
+            for (var i = 0; i < cells.Count; i += 2)
+            {
+                var code = columns[cells[i].GetInt32()];
+                if (summed.Contains(code) && cells[i + 1].ValueKind == JsonValueKind.Number)
+                {
+                    var (sum, count) = expected.GetValueOrDefault(code);
+                    expected[code] = (sum + cells[i + 1].GetDecimal(), count + 1);
+                }
+            }
+        }
+
+        using var before = await GetAsync(client, $"{table}/totals").ConfigureAwait(true);
+        var a = before.RootElement;
+        Assert.Equal(2500, a.GetProperty("totalRows").GetInt32());
+        Assert.DoesNotContain(deniedCode, a.GetRawText(), StringComparison.Ordinal);
+        var totals = a.GetProperty("columns").EnumerateObject()
+            .ToDictionary(c => c.Name, c => (c.Value.GetProperty("sum").GetDecimal(), c.Value.GetProperty("count").GetInt32()), StringComparer.Ordinal);
+        Assert.Equal(expected.OrderBy(e => e.Key, StringComparer.Ordinal), totals.OrderBy(e => e.Key, StringComparer.Ordinal));
+
+        // Own edit of C2 in row 8 (+1000): value and row version change in one transaction, as a PATCH does.
+        var c2 = await CodeOfAsync(doc.ColumnDefIds[1]).ConfigureAwait(true);
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"""
+                BEGIN TRAN;
+                UPDATE doc.CellValue SET ValueNumeric = ValueNumeric + 1000 WHERE PeriodKey = {doc.PeriodKey.Value} AND TableRowId = {doc.RowIds[7]} AND ColumnDefId = {doc.ColumnDefIds[1]};
+                UPDATE doc.TableRow SET Ordinal = Ordinal WHERE PeriodKey = {doc.PeriodKey.Value} AND Id = {doc.RowIds[7]};
+                COMMIT;
+                """).ConfigureAwait(true);
+        }
+
+        using var edited = await PostAsync(client, $"{table}/rows/by-keys", new { rowKeys = new[] { keys[7] } }).ConfigureAwait(true);
+        var editVersion = edited.RootElement.GetProperty("page").GetProperty("rows")[0].GetProperty("v").GetString();
+        using var after = await GetAsync(client, $"{table}/totals").ConfigureAwait(true);
+        var b = after.RootElement;
+        static ulong order(string? v) => System.Buffers.Binary.BinaryPrimitives.ReadUInt64BigEndian(Convert.FromBase64String(v!));
+        Assert.True(order(editVersion) > order(a.GetProperty("watermark").GetString()), "the edit is newer than totals A: the client adds it");
+        Assert.True(order(editVersion) <= order(b.GetProperty("watermark").GetString()), "totals B contain the edit: the client drops it");
+        Assert.Equal(totals[c2].Item1 + 1000, b.GetProperty("columns").GetProperty(c2).GetProperty("sum").GetDecimal());
+        Assert.Equal(totals[c2].Item2, b.GetProperty("columns").GetProperty(c2).GetProperty("count").GetInt32());
+    }
+
     /// <summary>Rows of a compact slice or page as row key to a canonical text of the row and every per-cell map entry of it.</summary>
     internal static List<KeyValuePair<string, string>> Expand(JsonElement compact)
     {
@@ -276,6 +344,12 @@ public sealed class TableRowsPagingApiTests(PagingDatabase database) : IClassFix
     private Task<(TestDocument Doc, List<string> Keys)> SeedAsync(int rowCount, bool yearly) => SeedAsync(sql, rowCount, yearly);
 
     private Task<(string User, string DeniedCode)> ReaderAsync(TestDocument doc, bool denyColumn) => ReaderAsync(sql, doc, denyColumn);
+
+    private async Task<string> CodeOfAsync(int columnDefId)
+    {
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        return await db.ColumnDefs.AsNoTracking().Where(c => c.Id == columnDefId).Select(c => c.Code).SingleAsync().ConfigureAwait(false);
+    }
 
     private async Task SetDeletedAsync(TestDocument doc, string rowKey, bool deleted)
     {
