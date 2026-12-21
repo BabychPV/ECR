@@ -74,7 +74,9 @@ describe('usePagedSlice (DESIGN §1/§6)', () => {
     act(() => result.current.onViewport(950, 999));
 
     await waitFor(() => expect(result.current.data?.rows[975]?.rowKey).toBe('r975'));
-    expect(pageReads()[0]).toContain('rows?from=900&count=100&rowset=t1');
+    expect(pageReads().some((url) => url.includes('rows?from=900&count=100&rowset=t1'))).toBe(true);
+    // Only the pages around the viewport (and the open's neighbour prefetch) - never the ones it jumped over.
+    expect(pageReads().every((url) => /from=(100|[89]00)&/.test(url))).toBe(true);
     expect(result.current.data?.rows).toHaveLength(Total);
   });
 
