@@ -49,7 +49,9 @@ public sealed class TablePagedOpenConcurrentUsersLoadTests(PagedOpenLoadDatabase
                 Assert.Equal(data.Rows, json.RootElement.GetProperty("rows").GetArrayLength());
             }
 
-            await Task.WhenAll(clients.Select(c => GetAsync(app, c, whole))).ConfigureAwait(true);
+            // Warm-up outside the measurement: the whole table once (JIT, plan cache), the head per user (per-user caches).
+            // 100 concurrent whole tables as a warm-up would be a second measurement of the same thing.
+            await Task.WhenAll(clients.Select(c => GetAsync(app, c, head))).ConfigureAwait(true);
             var wire = await BrotliBytesAsync(clients[0], whole).ConfigureAwait(true);
             output.WriteLine(string.Create(CultureInfo.InvariantCulture,
                 $"before: {data.Rows} rows x {data.Columns} columns; whole /compact Brotli {wire / 1024} KB on the wire"));

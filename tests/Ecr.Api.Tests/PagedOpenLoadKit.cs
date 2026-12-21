@@ -119,7 +119,7 @@ internal static partial class PagedOpenLoadKit
         var client = app.CreateClient();
 
         // 100 concurrent full slices take longer than the default 100 s; the time is reported, not capped.
-        client.Timeout = TimeSpan.FromMinutes(15);
+        client.Timeout = TimeSpan.FromMinutes(60);
         using var login = await client.PostAsJsonAsync(
             new Uri("/api/v1/login/local", UriKind.Relative), new { userName, password = Password }).ConfigureAwait(false);
         Assert.True(login.IsSuccessStatusCode, $"Sign-in {userName}: {login.StatusCode}: {app.ErrorsText}");
@@ -244,7 +244,7 @@ internal static partial class PagedOpenLoadKit
     }
 
     public static string FormatReads(Dictionary<string, long> reads) =>
-        string.Join(", ", reads.OrderByDescending(r => r.Value).Select(r => string.Create(CultureInfo.InvariantCulture, $"{r.Key} {r.Value}")));
+        string.Join(", ", reads.Where(r => r.Value > 0).OrderByDescending(r => r.Value).Select(r => string.Create(CultureInfo.InvariantCulture, $"{r.Key} {r.Value}")));
 
     public static async Task DropAsync(SqlServerFixture database)
     {
@@ -253,6 +253,9 @@ internal static partial class PagedOpenLoadKit
         await using var connection = new SqlConnection(master.ConnectionString);
         await connection.OpenAsync().ConfigureAwait(false);
         await using var command = connection.CreateCommand();
+
+        // A database of ~1 M cells on a busy server takes longer than the default 30 s to drop.
+        command.CommandTimeout = 600;
         command.CommandText =
             $"IF DB_ID(N'{database.DatabaseName}') IS NOT NULL BEGIN ALTER DATABASE [{database.DatabaseName}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{database.DatabaseName}]; END";
         await command.ExecuteNonQueryAsync().ConfigureAwait(false);

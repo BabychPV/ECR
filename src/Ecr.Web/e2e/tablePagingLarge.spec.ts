@@ -260,6 +260,7 @@ test.describe('doc-server-paging: 6 500-row document', () => {
     await scrollToRow(page, Rows - 1);
     await expect(cellAt(page, 0, Rows - 1)).toHaveText(nameOf(Rows), { timeout: 10_000 });
     await expect(cellAt(page, 1, Rows - 1)).toContainText('6');
+    await expect(page.locator('revo-grid .rgCell.ecr-cell-placeholder')).toHaveCount(0, { timeout: 10_000 });
     expect(tableCalls.some((call) => call.includes('/rows?')), `no page fetch: ${JSON.stringify(tableCalls)}`).toBe(true);
 
     // 3. Edit a row far down (position 6 200, not loaded before): saved under its rowKey.
