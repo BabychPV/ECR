@@ -287,6 +287,9 @@ public sealed class DataProtectionProductionStartupTests(SqlServerFixture sql)
             Environment.SetEnvironmentVariable("ECR_Auth__StampCacheSeconds", "0");
 
             builder.UseEnvironment("Production");
+
+            // fx-recalc-queue-mode-fail-closed: Production states the queue mode explicitly (no silent Quartz default).
+            builder.UseSetting(Ecr.Infrastructure.Jobs.DbBackgroundJobScheduler.ModeKey, "Quartz");
             builder.ConfigureLogging(logging => logging.ClearProviders());
 
             // Розклади стоять, але не спрацьовують (RecurringTriggerVeto, як у EcrApiFactory).

@@ -1,0 +1,174 @@
+# MSI services started under SCM (coordinator request on PR #1437, 2026-12-21).
+#
+# `msi (windows)` and `msi-install (windows)` in ci.yml build, install and register
+# EcrApi/EcrWorker but never start them. This job installs the built MSI on
+# windows-latest, writes the service environment the way tools/deploy-ecr.ps1 does
+# (connection string, Jobs:Queue:Mode = Database, Executor = Worker), runs
+# Start-Service and waits for Running and GET /health/live = 200
+# (tools/ci-msi-service-start.ps1). On failure it dumps the service logs and the
+# Event Log entries.
+#
+# NOT a required check: it is in no ruleset list and not in the `windows` aggregator
+# of ci.yml. Making it required is the repo owner's decision.
+#
+# Entry points:
+#   - workflow_call from ci.yml (after `msi (windows)`, MSI from the `ecr-msi` artifact);
+#   - workflow_dispatch with `ref` (builds the MSI itself from that ref).
+
+name: msi-service-start
+
+on:
+  workflow_call:
+    inputs:
+      msi-artifact:
+        description: 'Name of an MSI artifact of the calling run; empty = build the MSI here'
+        type: string
+        default: ''
+      break-start:
+        description: 'Negative proof: point the services at a missing database (the job must fail)'
+        type: boolean
+        default: false
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 'Commit SHA, branch or tag to build, install and start'
+        type: string
+        required: true
+      break-start:
+        description: 'Negative proof: point the services at a missing database (the job must fail)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  msi-service-start:
+    name: msi-service-start (windows)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || '' }}
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: src/Ecr.Web/package-lock.json
+
+      - name: MSI (artifact of the calling run)
+        if: ${{ inputs.msi-artifact != '' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.msi-artifact }}
+          path: msi-current
+
+      # Same build as `msi (windows)` in ci.yml, for workflow_dispatch on any ref.
+      - name: MSI (build-msi.ps1)
+        if: ${{ inputs.msi-artifact == '' }}
+        shell: pwsh
+        run: |
+          dotnet tool install --global wix --version 5.0.2
+          $env:PATH = "$env:USERPROFILE\.dotnet\tools;$env:PATH"
+          pwsh -File tools/build-msi.ps1 -Version "0.0.${{ github.run_number }}"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force -Path msi-current | Out-Null
+          Get-ChildItem artifacts/msi -Filter '*.msi' -Recurse | Copy-Item -Destination msi-current
+
+      # Same as `worker (windows)` in ci.yml.
+      - name: SQL Server LocalDB
+        shell: pwsh
+        run: |
+          if (-not (Get-Command sqllocaldb -ErrorAction SilentlyContinue)) {
+            choco install sqllocaldb -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "choco install sqllocaldb: exit $LASTEXITCODE" }
+            $tools = Get-ChildItem 'C:\Program Files\Microsoft SQL Server\*\Tools\Binn\SqlLocalDB.exe' | Select-Object -First 1
+            if (-not $tools) { throw 'SqlLocalDB.exe not found after install' }
+            Add-Content -Path $env:GITHUB_PATH -Value $tools.DirectoryName
+            $env:PATH = "$($tools.DirectoryName);$env:PATH"
+          }
+          sqllocaldb start MSSQLLocalDB
+          if ($LASTEXITCODE -ne 0) { throw "sqllocaldb start: exit $LASTEXITCODE" }
+
+      # setup-dev-db.ps1 runs the schema scripts with the ODBC sqlcmd (P-17).
+      - name: sqlcmd
+        shell: pwsh
+        run: |
+          if (-not (Get-Command sqlcmd -ErrorAction SilentlyContinue)) {
+            choco install sqlserver-cmdlineutils -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "choco install sqlserver-cmdlineutils: exit $LASTEXITCODE" }
+            $tools = Get-ChildItem 'C:\Program Files\Microsoft SQL Server\Client SDK\ODBC\*\Tools\Binn\SQLCMD.EXE' | Select-Object -First 1
+            if (-not $tools) { throw 'SQLCMD.EXE not found after install' }
+            Add-Content -Path $env:GITHUB_PATH -Value $tools.DirectoryName
+            $env:PATH = "$($tools.DirectoryName);$env:PATH"
+          }
+          (Get-Command sqlcmd).Source
+          sqlcmd -?  | Select-Object -First 3
+
+      - name: dotnet ef
+        shell: pwsh
+        run: |
+          dotnet tool install --global dotnet-ef --version 10.0.16
+          "$env:USERPROFILE\.dotnet\tools" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+
+      - name: dotnet restore
+        run: dotnet restore Ecr.sln
+
+      - name: Install MSI, start services, wait for /health/live
+        shell: pwsh
+        run: |
+          $extra = @()
+          if ('${{ inputs.break-start }}' -eq 'true') { $extra += '-BreakConnectionString' }
+          pwsh -File tools/ci-msi-service-start.ps1 -MsiDir msi-current -LogDir "$env:RUNNER_TEMP\svc-logs" @extra
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Dump service logs and Event Log
+        if: failure()
+        shell: pwsh
+        run: |
+          $dir = "$env:RUNNER_TEMP\svc-logs"
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          foreach ($name in 'EcrApi', 'EcrWorker') {
+            $svc = Get-CimInstance Win32_Service -Filter "Name = '$name'" -ErrorAction SilentlyContinue
+            if ($svc) { Write-Host "$name : state $($svc.State), exit $($svc.ExitCode), service exit $($svc.ServiceSpecificExitCode), account $($svc.StartName)" }
+            else { Write-Host "$name : not registered" }
+          }
+          $logs = Join-Path $env:ProgramData 'ECR\logs'
+          if (Test-Path $logs) {
+            Copy-Item "$logs\*" $dir -Recurse -ErrorAction SilentlyContinue
+            Get-ChildItem $logs -File -Recurse | ForEach-Object {
+              Write-Host "::group::$($_.FullName) (last 200 lines)"
+              Get-Content $_.FullName -Tail 200
+              Write-Host '::endgroup::'
+            }
+          }
+          else { Write-Host "No $logs" }
+          $since = (Get-Date).AddHours(-2)
+          Write-Host '::group::Event Log Application (ECR, Ecr.Worker, .NET Runtime, Application Error)'
+          Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = $since } -ErrorAction SilentlyContinue |
+            Where-Object { $_.ProviderName -match '^(ECR|Ecr\.Worker|EcrWorker|EcrApi|\.NET Runtime|Application Error|Windows Error Reporting)$' } |
+            Select-Object -First 60 | Format-List TimeCreated, ProviderName, Id, LevelDisplayName, Message |
+            Out-String -Width 400 | Tee-Object -FilePath "$dir\eventlog-application.txt"
+          Write-Host '::endgroup::'
+          Write-Host '::group::Event Log System (Service Control Manager)'
+          Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Service Control Manager'; StartTime = $since } -ErrorAction SilentlyContinue |
+            Where-Object { $_.Message -match 'Ecr' } |
+            Select-Object -First 40 | Format-List TimeCreated, Id, LevelDisplayName, Message |
+            Out-String -Width 400 | Tee-Object -FilePath "$dir\eventlog-system.txt"
+          Write-Host '::endgroup::'
+          if (Test-Path artifacts) { Copy-Item artifacts\setup-dev-db.api.log* $dir -ErrorAction SilentlyContinue }
+
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: msi-service-start-logs${{ inputs.break-start && '-negative' || '' }}
+          path: ${{ runner.temp }}/svc-logs
+          retention-days: 14
+          if-no-files-found: ignore
