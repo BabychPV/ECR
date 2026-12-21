@@ -255,7 +255,7 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
                 RowStore.TableInstancesInPeriodQuery(db, [tableInstanceId], periodKey), byInstance: false, ct)
             .ConfigureAwait(false);
 
-        return FormulaOverlay.Apply(tableInstanceId, await SliceOrArchiveAsync(tableInstanceId, rows, ct).ConfigureAwait(false));
+        return FormulaOverlay.Apply(tableInstanceId, await SliceOrArchiveAsync(tableInstanceId, rows, ct).ConfigureAwait(false), periodKey: periodKey.Value);
     }
 
     /// <inheritdoc />
@@ -278,7 +278,7 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
             .ConfigureAwait(false);
 
         // Архів (гаряча вибірка порожня чи частина року) — той самий вибір джерела, що й для всього зрізу, лише цих рядків.
-        var cells = FormulaOverlay.Apply(tableInstanceId, await SliceOrArchiveAsync(tableInstanceId, rows, ct).ConfigureAwait(false), rowIds);
+        var cells = FormulaOverlay.Apply(tableInstanceId, await SliceOrArchiveAsync(tableInstanceId, rows, ct).ConfigureAwait(false), rowIds, periodKey.Value);
         return [.. cells.Where(c => rowIds.Contains(c.Address.TableRowId))];
     }
 
@@ -321,7 +321,7 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
                 RowStore.TableInstancesInPeriodQuery(db, tableInstanceIds, periodKey), byInstance: true, ct)
             .ConfigureAwait(false);
 
-        return FormulaOverlay.Apply(tableInstanceIds, await SlicesOrArchiveAsync(tableInstanceIds, rows, ct).ConfigureAwait(false));
+        return FormulaOverlay.Apply(tableInstanceIds, await SlicesOrArchiveAsync(tableInstanceIds, rows, ct).ConfigureAwait(false), periodKey.Value);
     }
 
     /// <summary>
