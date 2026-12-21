@@ -71,18 +71,20 @@ function installPagingStand(config: { documentId: number; tableInstanceId: numbe
 
     if (url.pathname === `${base}/compact` && url.searchParams.has('rows')) {
       const rows = Number(url.searchParams.get('rows'));
-      return json({ slice: meta, cellColumns, rows: range(0, rows), totalRows: config.rows, rowsetToken: token, pageRows: config.pageRows });
+      const paging = { cellBudget: config.pageRows * 2, minRows: 1, maxRows: 2000, pageRows: config.pageRows };
+      return json({ slice: meta, cellColumns, rows: range(0, rows), totalRows: config.rows, rowsetToken: token, paging });
     }
     if (url.pathname === `${base}/rows` && method === 'GET') {
       const from = Number(url.searchParams.get('from'));
       const count = Number(url.searchParams.get('count'));
       await new Promise((resolve) => setTimeout(resolve, config.latencyMs));
-      return json({ from, cellColumns, rows: range(from, count), totalRows: config.rows, rowsetToken: token, rowsetChanged: url.searchParams.get('rowset') !== token });
+      const page = { slice: { ...meta, columns: [] }, cellColumns, rows: range(from, count) };
+      return json({ from, page, totalRows: config.rows, rowsetToken: token, rowsetChanged: url.searchParams.get('rowset') !== token });
     }
     if (url.pathname === `${base}/rows/by-keys` && method === 'POST') {
       const keys = (JSON.parse(String(init?.body)) as { rowKeys: string[] }).rowKeys;
       const rows = keys.map((key) => Number(key.slice(1)) - 1).filter((i) => i >= 0 && i < config.rows).map(row);
-      return json({ from: 0, cellColumns, rows, totalRows: config.rows, rowsetToken: token, rowsetChanged: false });
+      return json({ from: null, page: { slice: { ...meta, columns: [] }, cellColumns, rows }, totalRows: config.rows, rowsetToken: token, rowsetChanged: false });
     }
     if (url.pathname === `/api/v1/documents/${String(config.documentId)}/cells` && method === 'PATCH') {
       const body = JSON.parse(String(init?.body)) as { rows: PagingProbe['__patches'] };

@@ -145,8 +145,12 @@ function stubServer(meUserId: number, signedIn = false): void {
       if (/\/tables\/\d+\/rows\/by-keys$/u.test(url) && init?.method === 'POST') {
         const keys = (JSON.parse(String(init.body)) as { rowKeys: string[] }).rowKeys;
         return json({
-          from: 0,
-          rows: keys.filter((key) => key in versions).map((k) => ({ k, v: versions[k], c: [], t: 'Item' })),
+          from: null,
+          page: {
+            slice: { columns: [], rows: [], tableInstanceId: TableInstanceId, periodKey: PeriodKey, cellPermissions: {}, cellConfirmations: {} },
+            cellColumns: [],
+            rows: keys.filter((key) => key in versions).map((k) => ({ k, v: versions[k], c: [], t: 'Item' })),
+          },
           totalRows: 3,
           rowsetToken: '',
           rowsetChanged: false,

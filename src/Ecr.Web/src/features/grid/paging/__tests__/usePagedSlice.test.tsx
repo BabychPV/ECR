@@ -33,8 +33,8 @@ function server(opts: { scale?: () => number; hold?: (from: number) => Promise<v
         cellPermissions: {},
         cellConfirmations: {},
       };
-      // One cell column: the frame alone (rows=0) names it too, so page rows (`c: [0, …]`) expand against it.
-      return { ...compactSlice(slice as never), cellColumns: ['amount'], totalRows: Total, rowsetToken: 't1', pageRows: PageRows };
+      // ⚠ PR 1: a frame alone (rows=0) has no cell columns (no rows) - a page brings its own `cellColumns`.
+      return { ...compactSlice(slice as never), totalRows: Total, rowsetToken: 't1', paging: { cellBudget: 0, minRows: 0, maxRows: 2000, pageRows: PageRows } };
     }
     const page = /rows\?from=(\d+)&count=(\d+)/.exec(url);
     if (page !== null) {
@@ -145,7 +145,7 @@ describe('usePagedSlice (DESIGN §1/§6)', () => {
         cellPermissions: {},
         cellConfirmations: {},
       };
-      return { ...compactSlice(slice as never), totalRows: 30, rowsetToken: 't1', pageRows: PageRows };
+      return { ...compactSlice(slice as never), totalRows: 30, rowsetToken: 't1', paging: { cellBudget: 0, minRows: 0, maxRows: 2000, pageRows: PageRows } };
     });
     const { result } = mount();
 

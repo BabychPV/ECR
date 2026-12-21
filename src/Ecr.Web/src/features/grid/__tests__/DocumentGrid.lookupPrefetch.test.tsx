@@ -60,7 +60,7 @@ function renderWithHead(dataType: 'Lookup' | 'Decimal'): string[] {
       }
       if (url.includes('/api/v1/registries/REG_A/entries')) return json([]);
       if (url.includes('/tables/1/compact?rows=')) {
-        return json({ ...compactSlice(headOf(dataType)), totalRows: 500, rowsetToken: 't1', pageRows: 100 });
+        return json({ ...compactSlice(headOf(dataType)), totalRows: 500, rowsetToken: 't1', paging: { cellBudget: 0, minRows: 0, maxRows: 2000, pageRows: 100 } });
       }
 
       // ✎ Paging: the table's rows (pages) do not respond: the check - that the list does not wait for them.
