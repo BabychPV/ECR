@@ -178,6 +178,19 @@ public sealed class SourceCascadePendingGate(
     /// <inheritdoc />
     public async Task<CascadePendingReason> GetPendingReasonAsync(long documentId, int periodKey, CancellationToken ct)
     {
+        // integ-submitted-sheet-receives-pi (DESIGN §5): a pending "refresh from PI" of this period holds it - one seek on
+        // IX_SheetSourceRefresh_DocPeriodStatus. Its recalculation, once queued, is held by the own-job branch below.
+        if (await db.SheetSourceRefreshes.AsNoTracking()
+                .AnyAsync(
+                    r => r.DocumentId == documentId && r.PeriodKey == periodKey
+                         && (r.Status == Domain.Entities.Workflow.SheetSourceRefreshStatus.Queued
+                             || r.Status == Domain.Entities.Workflow.SheetSourceRefreshStatus.Running),
+                    ct)
+                .ConfigureAwait(false))
+        {
+            return CascadePendingReason.SourceRefresh;
+        }
+
         var year = periodKey / 100;
         var documentPrefix = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"doc{documentId}-");
 

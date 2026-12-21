@@ -40,4 +40,10 @@ public enum CascadePendingReason
 
     /// <summary>Власна жива задача перерахунку чи формул самого документа (натискання, <c>-auto</c>, формули, SHEETNAME…).</summary>
     OwnRecalculation = 2,
+
+    /// <summary>
+    /// integ-submitted-sheet-receives-pi (DESIGN §5): a "refresh from PI" of the document period is still queued or running
+    /// (<c>wf.SheetSourceRefresh</c>); its values and recalculation have not landed yet.
+    /// </summary>
+    SourceRefresh = 3,
 }

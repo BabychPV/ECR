@@ -25,6 +25,9 @@ public static class SourceCascadePendingCheck
     /// </summary>
     public const string OwnRecalculationMessageKey = "err.ECR-SUB-4221.ownRecalculationPending";
 
+    /// <summary>integ-submitted-sheet-receives-pi: refusal key while a refresh from PI of the period is still running.</summary>
+    public const string SourceRefreshMessageKey = "err.ECR-SUB-4221.sourceRefreshPending";
+
     /// <summary>Кидає <see cref="BusinessRuleException"/>, якщо місяць документа ще чекає каскаду від зміни джерела.</summary>
     /// <param name="gate">Ворота; <c>null</c> (тестові фабрики обробників) — перевірки немає.</param>
     /// <param name="documentId">Документ-споживач.</param>
@@ -57,6 +60,21 @@ public static class SourceCascadePendingCheck
         if (reason == CascadePendingReason.None)
         {
             return null;
+        }
+
+        // integ-submitted-sheet-receives-pi (DESIGN §5): a refresh from PI is still running - its own text.
+        if (reason == CascadePendingReason.SourceRefresh)
+        {
+            return new BusinessRuleException(
+                ErrorCodes.SubmitBlocked,
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"{action}: period {periodKey} of document {documentId} is still being refreshed from PI."),
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = SourceRefreshMessageKey,
+                    ["periodKey"] = periodKey.ToString(CultureInfo.InvariantCulture),
+                });
         }
 
         var own = reason == CascadePendingReason.OwnRecalculation;

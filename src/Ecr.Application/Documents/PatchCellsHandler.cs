@@ -1,4 +1,4 @@
-﻿using Ecr.Application.Calculations;
+using Ecr.Application.Calculations;
 using Ecr.Application.Common;
 using Ecr.Application.Documents.Dto;
 using Ecr.Application.Documents.RequiredInputs;
@@ -9,6 +9,7 @@ using Ecr.Domain.Abstractions;
 using Ecr.Domain.Enums;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Errors;
 using Ecr.Domain.ValueObjects;
 
@@ -107,7 +108,11 @@ public sealed partial class PatchCellsHandler(
 
     // ✎ D-603 (крок 5): прив'язки комірок до PI і значення PI — ручне значення замість PI й повернення до PI. `null`
     // (прямий конструктор у тестах) — прив'язок немає, поведінка до D-603.
-    ICellSourceCatalog? cellSources = null)
+    ICellSourceCatalog? cellSources = null,
+
+    // integ-submitted-sheet-receives-pi (DESIGN §4): the history row "updated from PI after submission" goes into the
+    // transition log in the same transaction as the values. `null` (direct constructor in tests) - no history row.
+    IWorkflowStore? workflow = null)
 {
     /// <summary>Застосовує зміни.</summary>
     /// <exception cref="ConcurrencyConflictException">
@@ -1049,6 +1054,12 @@ public sealed partial class PatchCellsHandler(
         /// submitted sheet accepts it under the sheet lock; an approved one does not.
         /// </summary>
         public bool IntegrationValuesOnly { get; init; }
+
+        /// <summary>
+        /// integ-submitted-sheet-receives-pi (DESIGN §4): this attempt writes PI values into the instance's own SUBMITTED sheet
+        /// (state read under the sheet lock) - the transaction adds a <c>SourceRefreshed</c> history row. Set on every attempt.
+        /// </summary>
+        public bool WritesSubmittedSheet { get; set; }
 
         /// <summary>
         /// <c>ColumnDefId</c> колонок, комірки яких дозволено САМЕ передачею зрізу
@@ -3731,6 +3742,8 @@ public sealed partial class PatchCellsHandler(
                     innerCt).ConfigureAwait(false);
             }
 
+            await AddSourceRefreshedEventsAsync(writers, now, innerCt).ConfigureAwait(false);
+
             await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
 
             // ⛔ MI-02 (в): постановка — ОСТАННІЙ оператор транзакції, після
@@ -3754,6 +3767,41 @@ public sealed partial class PatchCellsHandler(
             item.Changes = item.Applied!;
         }
     }
+
+    /// <summary>
+    /// integ-submitted-sheet-receives-pi (DESIGN §4): PI values written into a SUBMITTED sheet leave one history row per
+    /// instance write - action <see cref="ApprovalAction.SourceRefreshed"/>, status unchanged, system actor, reason = number of
+    /// changed cells (the UI renders it as text). Same transaction as the values.
+    /// </summary>
+    private async Task AddSourceRefreshedEventsAsync(List<PatchItem> writers, DateTime now, CancellationToken ct)
+    {
+        if (workflow is null)
+        {
+            return;
+        }
+
+        foreach (var item in writers.Where(i => i.Context.WritesSubmittedSheet))
+        {
+            var changed = item.Applied!.Upserts.Count + item.Applied.Deletes.Count;
+            if (changed == 0)
+            {
+                continue;
+            }
+
+            await workflow.AddEventAsync(
+                    new ApprovalEvent(
+                        item.Context.Instance.DocumentId, item.Context.Table.SheetDefId, item.Context.PeriodKey.Value,
+                        DocumentStatus.Submitted, DocumentStatus.Submitted, ApprovalAction.SourceRefreshed, byUserId: null, now,
+                        reason: changed.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                        sheetCopyId: item.Context.Instance.SheetCopyId),
+                    ct)
+                .ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Whether this write puts PI values into the instance's own submitted sheet (state read under the lock).</summary>
+    private static bool WritesSubmittedSheet(RequestContext context, DocumentStatus lockedStatus)
+        => context.IntegrationValuesOnly && context.InstancePeriodGoverns && lockedStatus == DocumentStatus.Submitted;
 
     /// <summary>Записи аудиту екземпляра (Q-17 — на фізичних адресах власників).</summary>
     private List<CellChangeRecord> AuditRecordsOf(
@@ -3856,6 +3904,8 @@ public sealed partial class PatchCellsHandler(
                 CheckSheetStatus(lockedStatus, changes, context.IntegrationValuesOnly);
             }
 
+            context.WritesSubmittedSheet = WritesSubmittedSheet(context, lockedStatus);
+
             CheckLockedColumnPeriods(
                 new Dictionary<int, DocumentStatus> { [context.PeriodKey.Value] = lockedStatus },
                 context.ColumnPeriods, context.AnnualPeriods, changes, context.AnnualTextOnly, context.DependentInputWritten,
@@ -3922,6 +3972,8 @@ public sealed partial class PatchCellsHandler(
         {
             CheckSheetStatus(status, changes, context.IntegrationValuesOnly);
         }
+
+        context.WritesSubmittedSheet = WritesSubmittedSheet(context, status);
 
         CheckLockedColumnPeriods(
             lockedStatuses, context.ColumnPeriods, context.AnnualPeriods, changes, context.AnnualTextOnly,
