@@ -17,6 +17,20 @@ public sealed class FormulaOverlayTests
         => new(new CellAddress(Period, row, column), 7, new CellValueData { ValueNumeric = value, IsCalculated = true });
 
     [Fact]
+    public void A_read_of_one_period_gets_no_added_cell_of_another_period()
+    {
+        // Review LOW-2: a layer may hold cells of an instance in two periods (a year-layout instance read per period).
+        using var scope = FormulaOverlay.Begin();
+        var other = new PeriodKey(202604);
+        FormulaOverlay.Put(5, [Cell(2, 10, 42m), new CellRecord(new CellAddress(other, 3, 10), 7, new CellValueData { ValueNumeric = 7m })]);
+
+        var result = FormulaOverlay.Apply(5, [], periodKey: Period.Value);
+
+        Assert.Equal([42m], result.Select(c => c.Value.ValueNumeric!.Value));
+        Assert.Equal(2, FormulaOverlay.Apply(5, []).Count);
+    }
+
+    [Fact]
     public void Without_a_layer_the_slice_is_returned_unchanged()
     {
         IReadOnlyList<CellRecord> slice = [Cell(1, 10, 1m)];
