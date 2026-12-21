@@ -567,8 +567,10 @@ public sealed class RecalculationService(
     /// context are computed but not written; the caller writes each period with <see cref="ApplyDeferredAsync"/> inside the
     /// transaction that switches the period's methodology run. Disposing without applying discards them (cancel, failure).
     /// </summary>
+    /// <param name="maxCells">Unwritten cell limit of the step (<see cref="FormulaWriteDeferral.MaxCellsKey"/>, DESIGN 2).</param>
     /// <returns>The deferral scope.</returns>
-    public FormulaWriteDeferral BeginDeferredWrites() => FormulaWriteDeferral.Begin();
+    public FormulaWriteDeferral BeginDeferredWrites(int maxCells = FormulaWriteDeferral.DefaultMaxCells)
+        => FormulaWriteDeferral.Begin(maxCells);
 
     /// <summary>
     /// integ-recalc-atomic-visibility: writes the deferred formula passes of one period (values, audit, error state) in the
@@ -578,9 +580,18 @@ public sealed class RecalculationService(
     /// <param name="periodKey">Period.</param>
     /// <param name="outputs">Where to collect changed columns and written submitted sheets (per attempt).</param>
     /// <param name="ct">Cancellation token.</param>
+    /// <param name="inSwitch">
+    /// Written in the switch of the period's methodology run (review MED-3): a sheet approved since its values were computed,
+    /// whose values the methodologies read through the overlay, refuses the switch (<c>ECR-CALC-0409</c> recalcStateChanged)
+    /// instead of being skipped - skipped, its old values would stay next to results computed from the new ones.
+    /// </param>
+    /// <param name="sheetsHeld">
+    /// The caller already holds sheet locks in this transaction (review MED-2, X6-02): no sheet lock is waited for here.
+    /// </param>
     /// <returns>Number of cells written.</returns>
     public async Task<int> ApplyDeferredAsync(
-        FormulaWriteDeferral deferral, int periodKey, FormulaWriteOutputs outputs, CancellationToken ct)
+        FormulaWriteDeferral deferral, int periodKey, FormulaWriteOutputs outputs, CancellationToken ct,
+        bool inSwitch = false, bool sheetsHeld = false)
     {
         ArgumentNullException.ThrowIfNull(deferral);
         ArgumentNullException.ThrowIfNull(outputs);
@@ -595,7 +606,9 @@ public sealed class RecalculationService(
                         SubmittedWritten = outputs.SubmittedWritten,
                         SubmittedYearWritten = outputs.SubmittedYearWritten,
                     },
-                    ct)
+                    ct,
+                    sheetsHeld,
+                    inSwitch ? sheet => deferral.Overlaid(periodKey, sheet) : null)
                 .ConfigureAwait(false);
         }
 
@@ -1276,8 +1289,11 @@ public sealed class RecalculationService(
     /// </summary>
     /// <param name="pending">The computed pass.</param>
     /// <param name="ct">Cancellation token.</param>
+    /// <param name="sheetsHeld">The caller holds sheet locks already: no sheet lock is waited for (X6-02).</param>
+    /// <param name="refuseIfApproved">Sheets whose approval refuses the write instead of skipping it (review MED-3).</param>
     /// <returns>Number of cells written.</returns>
-    private async Task<int> ApplyAsync(PendingFormulaWrite pending, CancellationToken ct)
+    private async Task<int> ApplyAsync(
+        PendingFormulaWrite pending, CancellationToken ct, bool sheetsHeld = false, Func<int, bool>? refuseIfApproved = null)
     {
         var (instance, periodKey, instances, tables, byInstance, errorDelta, stored, rowKeyByRowIdByInstance,
             evaluationState, openAnchorYear, crossPeriodPass, overridesActive, heldSheet, approverEditSheets,
@@ -1418,7 +1434,9 @@ public sealed class RecalculationService(
                     writeApproved,
                     annualWritable is null ? null : (openAnchorYear!, annualSheets!, annualWritable),
                     submittedSheets,
-                    submittedMonths)
+                    submittedMonths,
+                    sheetsHeld,
+                    refuseIfApproved)
                 .ConfigureAwait(false);
 
             // ⛔ O2 (ФВ-9.8, замір I2). Доти тіло нижче виконувалося НА КОЖЕН
@@ -1881,6 +1899,8 @@ public sealed class RecalculationService(
     /// <c>null</c> — не збирати.
     /// </param>
     /// <param name="writeApproved">✎ B80 N5 (D-554): писати й ЗАТВЕРДЖЕНІ аркуші — лише явне перекриття адміністратора (<c>Calculation.RecalculateApprovedDependents</c>); інакше затверджені не пишуться ніколи.</param>
+    /// <param name="sheetsHeld">The caller holds sheet locks already (the methodology switch): no wait at all (X6-02).</param>
+    /// <param name="refuseIfApproved">Review MED-3: approved sheets that refuse instead of being skipped.</param>
     private async Task<IReadOnlySet<(int SheetDefId, long? CopyId)>> EnterSheetsAsync(
         long documentId, PeriodKey periodKey, IEnumerable<(int SheetDefId, long? CopyId)> sheets,
         (int SheetDefId, long? CopyId)? heldSheet, CancellationToken ct,
@@ -1888,10 +1908,14 @@ public sealed class RecalculationService(
         (IReadOnlyList<int> Months, IReadOnlySet<(int SheetDefId, long? CopyId)> Sheets,
             HashSet<(int SheetDefId, long? CopyId)> Writable)? openAnchor = null,
         HashSet<(int SheetDefId, long? CopyId)>? submittedByFlag = null,
-        Dictionary<(int SheetDefId, long? CopyId), List<int>>? submittedMonths = null)
+        Dictionary<(int SheetDefId, long? CopyId), List<int>>? submittedMonths = null,
+        bool sheetsHeld = false,
+        Func<int, bool>? refuseIfApproved = null)
     {
         var writable = new HashSet<(int SheetDefId, long? CopyId)>();
-        var holdsAny = false;
+
+        // ⛔ X6-02 (review MED-2): the switch of a methodology run enters here holding its guard sheets - no wait at all then.
+        var holdsAny = sheetsHeld;
 
         // ✎ B79: подані місяці аркуша річної розкладки — для позначки при записі не-місячної комірки.
         // ✎ Квіз 16.11 (дефект): правка погоджувача (D-442) знімає позначку лише своєму аркушу × МІСЯЦЮ — періоду прогону,
@@ -1974,6 +1998,26 @@ public sealed class RecalculationService(
             }
 
             holdsAny = true;
+
+            // ⛔ Review MED-3 (data integrity): approved after the step computed it, its new values already went into the
+            // methodology results of this switch through the overlay - skipping it would commit results next to the old values.
+            if (status == Domain.Enums.DocumentStatus.Approved
+                && !writeApproved
+                && refuseIfApproved?.Invoke(sheetDefId) == true)
+            {
+                throw new Errors.ConcurrencyConflictException(
+                    "ECR-CALC-0409",
+                    $"Sheet {sheetDefId.ToString(System.Globalization.CultureInfo.InvariantCulture)} of document "
+                    + $"{documentId.ToString(System.Globalization.CultureInfo.InvariantCulture)} was approved during the recalculation: "
+                    + "the results were not applied.",
+                    new Dictionary<string, object?>
+                    {
+                        ["messageKey"] = "err.ECR-CALC-0409.recalcStateChanged",
+                        ["documentId"] = documentId,
+                        ["periodKey"] = periodKey.Value,
+                        ["sheetDefId"] = sheetDefId,
+                    });
+            }
 
             // ✎ UAT-recalc-ux (слово людини 07.11: «тільки погоджені не мають перераховуватися»): ЯВНИЙ повний
             // перерахунок (`RecalculationJob`, `writeSubmitted`) пише й поданий аркуш; затверджений — ніколи.

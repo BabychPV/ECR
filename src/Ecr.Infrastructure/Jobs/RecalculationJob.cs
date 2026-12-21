@@ -559,7 +559,7 @@ public sealed partial class RecalculationJob(
         // (DESIGN step 4).
         using var deferredFormulas = request.DocumentId > 0
                                      && (chain || request is { PeriodKey: not null, CascadePeriods: null })
-            ? formulas.BeginDeferredWrites()
+            ? formulas.BeginDeferredWrites(PendingFormulaMaxCells)
             : null;
 
         try
@@ -1049,6 +1049,10 @@ public sealed partial class RecalculationJob(
 
                         // integ-recalc-atomic-visibility: what this attempt wrote of the period's deferred formulas.
                         FormulaWriteOutputs? formulaOutputs = null;
+
+                        // Review LOW-3: a newer run of the document is already current - this switch is refused as
+                        // superseded, and its (older) formulas are discarded, not written over the newer state.
+                        var formulasSuperseded = false;
                         await runs
                             .CompleteAsync(
                                 run.Id, profile, ct, carryOvers.GetValueOrDefault(period),
@@ -1056,14 +1060,38 @@ public sealed partial class RecalculationJob(
                                 {
                                     periodUnchanged = false;
                                     formulaOutputs = null;
+                                    formulasSuperseded = false;
+                                    var pendingFormulas = deferredFormulas?.HasPending(period) == true;
+
+                                    // ⛔ Review MED-2 (AN-139, X6-02): the formulas take the document structure - first, while
+                                    // nothing is held, then the sheets (guards below, then the formula sheets without waiting).
+                                    // Before, the guards held their sheets and the formula write then queued for the structure
+                                    // behind a version move: submit (structure S, its sheet X) -> switch -> move -> submit.
+                                    if (pendingFormulas && sheetGate is not null)
+                                    {
+                                        await sheetGate
+                                            .EnterStructureForPeriodAsync(request.DocumentId, exclusive: false, period, token)
+                                            .ConfigureAwait(false);
+                                    }
+
                                     await GuardCompletionAsync(projectId, period, guards, request, token).ConfigureAwait(false);
+
+                                    if (pendingFormulas
+                                        && await NewerCurrentRunAsync(projectId, request.DocumentId, period, run.Id, token)
+                                            .ConfigureAwait(false))
+                                    {
+                                        formulasSuperseded = true;
+                                        pendingFormulas = false;
+                                    }
 
                                     // integ-recalc-atomic-visibility: the period's formulas - in this transaction, after the
                                     // gates and before the change checks, carry-over and the switch (one publication per month).
-                                    if (deferredFormulas?.HasPending(period) == true)
+                                    if (pendingFormulas)
                                     {
                                         var attemptOutputs = new FormulaWriteOutputs();
-                                        await formulas.ApplyDeferredAsync(deferredFormulas, period, attemptOutputs, token)
+                                        await formulas.ApplyDeferredAsync(
+                                                deferredFormulas!, period, attemptOutputs, token, inSwitch: true,
+                                                sheetsHeld: sheetGate is not null && guards.Any(g => g.Sheets.Count > 0))
                                             .ConfigureAwait(false);
                                         formulaOutputs = attemptOutputs;
                                         if (attemptOutputs.ChangedColumns.Count > 0)
@@ -1100,6 +1128,11 @@ public sealed partial class RecalculationJob(
                         if (periodUnchanged)
                         {
                             unchangedPeriods.Add(period);
+                        }
+
+                        if (formulasSuperseded)
+                        {
+                            deferredFormulas!.Committed(period);
                         }
 
                         if (formulaOutputs is not null)
@@ -3684,6 +3717,36 @@ public sealed partial class RecalculationJob(
         }
     }
 
+    /// <summary>
+    /// Review LOW-3: a newer run of the same document and period is current - the switch of <paramref name="runId"/> is
+    /// refused as superseded (<c>SwitchCurrentRunAsync</c>, the same rule: same document axis, larger Id).
+    /// </summary>
+    private Task<bool> NewerCurrentRunAsync(int projectId, long documentId, int period, long runId, CancellationToken ct)
+        => db.CalculationRuns
+            .AsNoTracking()
+            .AnyAsync(
+                r => r.ProjectId == projectId
+                     && r.PeriodKey == period
+                     && r.DocumentId == documentId
+                     && r.Id > runId
+                     && r.Status == Domain.Entities.Calculations.CalculationRun.CurrentStatus,
+                ct);
+
+    /// <summary>Configuration key of <see cref="PendingFormulaMaxCells"/> (DESIGN 2).</summary>
+    public const string PendingFormulaMaxCellsKey = FormulaWriteDeferral.MaxCellsKey;
+
+    /// <summary>Default of <see cref="PendingFormulaMaxCellsKey"/>.</summary>
+    public const int DefaultPendingFormulaMaxCells = FormulaWriteDeferral.DefaultMaxCells;
+
+    /// <summary>Value of <see cref="PendingFormulaMaxCellsKey"/> for new instances.</summary>
+    public static int ConfiguredPendingFormulaMaxCells { get; private set; } = DefaultPendingFormulaMaxCells;
+
+    /// <summary>
+    /// Review LOW-1 (DESIGN 2): unwritten formula cells one step may hold until its switches; past it the step fails closed
+    /// (nothing written, the previous state stays).
+    /// </summary>
+    public int PendingFormulaMaxCells { get; init; } = ConfiguredPendingFormulaMaxCells;
+
     /// <summary>Configuration key of <see cref="CellChangeSkewSeconds"/>.</summary>
     public const string CellChangeSkewSecondsKey = "Jobs:Recalculation:CellChangeSkewSeconds";
 
@@ -3756,6 +3819,14 @@ public sealed partial class RecalculationJob(
             : DefaultYieldToQueuedAfterMs;
         ArgumentOutOfRangeException.ThrowIfNegative(wait);
         ConfiguredYieldToQueuedAfterMs = wait;
+
+        var maxCells = int.TryParse(
+            configuration[PendingFormulaMaxCellsKey], System.Globalization.NumberStyles.Integer,
+            System.Globalization.CultureInfo.InvariantCulture, out var maxCellsValue)
+            ? maxCellsValue
+            : DefaultPendingFormulaMaxCells;
+        ArgumentOutOfRangeException.ThrowIfNegative(maxCells);
+        ConfiguredPendingFormulaMaxCells = maxCells;
     }
 
     /// <summary>Applies <see cref="CellChangeSkewSecondsKey"/> (absent — <see cref="DefaultCellChangeSkewSeconds"/>).</summary>
