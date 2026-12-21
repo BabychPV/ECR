@@ -31,6 +31,8 @@ public sealed class DeployLiveScriptTests
     [InlineData("03:15", false)]
     [InlineData("04:14", false)]
     [InlineData("04:15", true)]
+    [InlineData("02:46", true)]
+    [InlineData("04:16", true)]
     public void DL_01_тихий_час_live_0200_0245_і_0315_0415(string hhmm, bool allowed)
     {
         var output = RunLib($"if (Test-DeployQuietTime ([datetime]'2026-12-13T{hhmm}:00')) {{ 'ALLOWED' }} else {{ 'REFUSED' }}");
@@ -152,6 +154,27 @@ public sealed class DeployLiveScriptTests
     [InlineData("02:46", 1500, true)]
     [InlineData("04:15", 1800, true)]
     [InlineData("23:59", 1800, true)]
+
+    // Межі вікон 02:00–02:45 і 03:15–04:15 з обох боків: старт із простоєм 60 с і простій, що впирається в межу (інтервал напіввідкритий).
+    [InlineData("01:59", 60, true)]
+    [InlineData("01:59", 61, false)]
+    [InlineData("02:00", 60, false)]
+    [InlineData("02:44", 60, false)]
+    [InlineData("02:45", 60, true)]
+    [InlineData("02:46", 60, true)]
+    [InlineData("02:45", 1800, true)]
+    [InlineData("02:45", 1801, false)]
+    [InlineData("03:14", 60, true)]
+    [InlineData("03:14", 61, false)]
+    [InlineData("03:15", 60, false)]
+    [InlineData("04:14", 60, false)]
+    [InlineData("04:15", 60, true)]
+    [InlineData("04:16", 60, true)]
+    [InlineData("23:59", 7260, true)]
+    [InlineData("23:59", 7261, false)]
+
+    // Нульовий простій не перетинає вікна навіть від 02:00. Сам старт о 02:00 забороняє Test-DeployQuietTime (DL_01), а Deploy-Live викликає обидва.
+    [InlineData("02:00", 0, true)]
     public void DL_09_бюджет_простою_не_заходить_у_тихий_час(string hhmm, int budget, bool fits)
     {
         var output = RunLib($"if (Test-DeployDowntimeFits ([datetime]'2026-12-13T{hhmm}:00') {budget}) {{ 'FITS' }} else {{ 'NOFIT' }}");
