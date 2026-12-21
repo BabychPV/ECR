@@ -16,8 +16,10 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// journalled in <c>aud.RowChange</c> (Deleted, Integration), so the stale predicate and the submit gate see it.
 /// </summary>
 /// <remarks>
-/// The job clock is the real time here: the sync writes its cells through the patcher with the system clock, so the
-/// Current run must start after those writes and before the removal to tell the two apart.
+/// Timestamps are explicit, with no sleeps: the sync writes its cells through the patcher with the system clock, so the
+/// runs and the removal are placed one hour past both the real time and the latest journal entry of the document
+/// (run 1 &lt; removal &lt; run 2, a minute apart). Cell writes of the second sync land before run 1 and cannot make the
+/// results stale on their own: only the journalled removal (job clock) can.
 /// Mutation proof (local, not committed): drop the <c>INSERT INTO aud.RowChange</c> before the row delete in
 /// <c>SourceEventSyncJob</c> - red.
 /// </remarks>
@@ -38,20 +40,19 @@ public sealed partial class SourceEventSyncJobTests
         var version = await StaleVersionAsync(db);
         try
         {
-            await Task.Delay(20);
-            await CurrentRunAsync(db, stand, version, Period, DateTime.UtcNow);
+            var firstRun = (await LatestInputAsync(db, stand)).AddHours(1);
+            var removal = firstRun.AddMinutes(1);
+            await CurrentRunAsync(db, stand, version, Period, firstRun);
             Assert.False(await StaleAsync(db, stand, Period));
 
             // E1 is gone from the source: the full reconciliation hard-deletes its row.
-            await Task.Delay(20);
             source.Result = new SourceEventResult([Ev("E2", Start.AddHours(1), End.AddHours(1))], false, null);
-            await RunAsync(stand, source, to: Now, now: DateTime.UtcNow);
+            await RunAsync(stand, source, to: Now, now: removal);
             Assert.Equal(["EF-E2"], (await RowsAsync(stand)).Select(r => r.RowKey));
 
             Assert.True(await StaleAsync(db, stand, Period));
 
-            await Task.Delay(20);
-            await CurrentRunAsync(db, stand, version, Period, DateTime.UtcNow);
+            await CurrentRunAsync(db, stand, version, Period, removal.AddMinutes(1));
             Assert.False(await StaleAsync(db, stand, Period));
         }
         finally
@@ -69,6 +70,15 @@ public sealed partial class SourceEventSyncJobTests
         Assert.Equal(listed, freshness.IsStale);
         return listed;
     }
+
+    /// <summary>The later of the real time and the latest cell or row journal entry of the document.</summary>
+    private static Task<DateTime> LatestInputAsync(EcrDbContext db, Stand stand)
+        => db.Database.SqlQuery<DateTime>($"""
+            SELECT MAX(v.At) AS Value
+              FROM (VALUES (CAST(SYSUTCDATETIME() AS datetime2(3))),
+                           ((SELECT MAX(cc.ChangedAt) FROM aud.CellChange AS cc WHERE cc.DocumentId = {stand.DocumentId})),
+                           ((SELECT MAX(rc.ChangedAt) FROM aud.RowChange AS rc WHERE rc.DocumentId = {stand.DocumentId}))) AS v (At)
+            """).SingleAsync();
 
     private static async Task<int> StaleVersionAsync(EcrDbContext db)
     {
