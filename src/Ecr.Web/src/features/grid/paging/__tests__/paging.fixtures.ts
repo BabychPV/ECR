@@ -1,6 +1,7 @@
 import { QueryClient } from '@tanstack/react-query';
 import type { TableSliceDto } from '@/api/types';
 import type { CompactRowsPageDto, SliceFrame } from '../pageFetch';
+import { storeOpened } from '../pageCache';
 
 /** Synthetic table: `total` rows `r0…`, one numeric column `amount` = row position × `scale`. */
 export const At = { tableInstanceId: 7, periodKey: 202601 } as const;
@@ -34,4 +35,19 @@ export function pageDto(from: number, count: number, total: number, opts: { toke
 
 export function client(): QueryClient {
   return new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+}
+
+/**
+ * A whole table in the paged cache, as the grid's open of a table that fits one page leaves it: frame (length, columns, maps) +
+ * page 0 with every row. For tests that used to seed `['table-slice', inst, period]` with a whole slice.
+ */
+export function seedSlice(c: QueryClient, slice: TableSliceDto, rowsetToken = ''): void {
+  const frame: SliceFrame = {
+    slice: { ...slice, rows: [] },
+    cellColumns: [],
+    totalRows: slice.rows.length,
+    rowsetToken,
+    pageRows: Math.max(1, slice.rows.length),
+  };
+  storeOpened(c, { tableInstanceId: slice.tableInstanceId, periodKey: slice.periodKey }, frame, { from: 0, rowsetToken, slice });
 }

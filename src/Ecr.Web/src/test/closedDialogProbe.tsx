@@ -68,7 +68,8 @@ export function holdWrites(
       const url = String(input).split('?')[0] ?? '';
       const method = String(init?.method ?? 'GET').toUpperCase();
 
-      if (method === 'GET') return json(options.read?.(url) ?? {});
+      // ✎ Paging: rows by key are a READ sent as POST (`…/rows/by-keys`, the key list is the body).
+      if (method === 'GET' || url.endsWith('/rows/by-keys')) return json(options.read?.(url) ?? {});
 
       const index = sent.length;
       sent.push(`${method} ${url}`);

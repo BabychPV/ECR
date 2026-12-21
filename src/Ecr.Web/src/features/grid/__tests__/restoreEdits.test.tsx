@@ -127,16 +127,29 @@ function stubServer(meUserId: number, signedIn = false): void {
 
       if (url.includes('/tables/status')) return json([]);
 
-      // Table slice: row versions are checked against it.
-      if (/\/tables\/\d+(\/compact)?$/u.test(url)) {
+      // Table rows: row versions are checked against them. ✎ Paging: the table is opened (`compact?rows=`) and the rows of the
+      // edits are read by key (`rows/by-keys`) - the restore asks the server, not the cache.
+      const versions: Record<string, string> = { r1: BaseVersion, r2: BaseVersion, r3: ChangedVersion };
+      if (/\/tables\/\d+\/compact\?rows=\d+$/u.test(url)) {
         return json({
           columns: [],
-          rows: [
-            { cells: {}, isOrphaned: false, label: null, ordinal: 0, rowKey: 'r1', rowKind: 'Item', rowVersion: BaseVersion },
-            { cells: {}, isOrphaned: false, label: null, ordinal: 1, rowKey: 'r2', rowKind: 'Item', rowVersion: BaseVersion },
-            { cells: {}, isOrphaned: false, label: null, ordinal: 2, rowKey: 'r3', rowKind: 'Item', rowVersion: ChangedVersion },
-          ],
+          rows: Object.entries(versions).map(([rowKey, rowVersion], ordinal) => ({
+            cells: {}, isOrphaned: false, label: null, ordinal, rowKey, rowKind: 'Item', rowVersion,
+          })),
           tableInstanceId: TableInstanceId,
+          periodKey: PeriodKey,
+          cellPermissions: {},
+          cellConfirmations: {},
+        });
+      }
+      if (/\/tables\/\d+\/rows\/by-keys$/u.test(url) && init?.method === 'POST') {
+        const keys = (JSON.parse(String(init.body)) as { rowKeys: string[] }).rowKeys;
+        return json({
+          from: 0,
+          rows: keys.filter((key) => key in versions).map((k) => ({ k, v: versions[k], c: [], t: 'Item' })),
+          totalRows: 3,
+          rowsetToken: '',
+          rowsetChanged: false,
         });
       }
 

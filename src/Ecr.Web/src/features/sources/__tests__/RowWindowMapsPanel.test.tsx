@@ -102,7 +102,7 @@ function respond({
           { tableDefId: 201, tableInstanceId: 301, allowsDynamicRows: false, tableCode: 'FIXED', sheetCode: 'S1' },
         ]);
       }
-      if (path === '/api/v1/documents/100/tables/300') {
+      if (path === '/api/v1/documents/100/tables/300/compact') {
         return json({
           columns: [
             { id: 1, code: 'Start', header: 'Start', dataType: 'Date', lookupRegistryDefId: null, unitId: null },
@@ -260,7 +260,7 @@ describe('RowWindowMapsPanel', () => {
     expect(form.querySelector<HTMLInputElement>('[data-row-window-target]')?.disabled).toBe(true);
 
     await pick(form.querySelector('[data-row-window-document]'), 'DOC-000123');
-    await waitFor(() => expect(sent.some((s) => s.path === '/api/v1/documents/100/tables/300')).toBe(true));
+    await waitFor(() => expect(sent.some((s) => s.path === '/api/v1/documents/100/tables/300/compact')).toBe(true));
     await waitFor(() => expect(save.hasAttribute('disabled')).toBe(false));
 
     fireEvent.click(save);
@@ -288,7 +288,7 @@ describe('RowWindowMapsPanel', () => {
 
     await pick(form.querySelector('[data-row-window-document]'), 'DOC-000123');
     await pick(form.querySelector('[data-row-window-table]'), 'FLARE_RECORD · S1');
-    await waitFor(() => expect(sent.some((s) => s.path === '/api/v1/documents/100/tables/300')).toBe(true));
+    await waitFor(() => expect(sent.some((s) => s.path === '/api/v1/documents/100/tables/300/compact')).toBe(true));
     await pick(form.querySelector('[data-row-window-target]'), 'Volume · Volume (Decimal)');
     await pick(form.querySelector('[data-row-window-start]'), 'Start · Start (Date)');
     await pick(form.querySelector('[data-row-window-end]'), 'End · End (Date)');

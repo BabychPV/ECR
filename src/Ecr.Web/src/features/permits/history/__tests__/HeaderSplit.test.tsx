@@ -3,7 +3,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { queryKeys } from '@/api/queryKeys';
-import type { DocumentTableDto } from '@/api/types';
+import type { DocumentTableDto, TableSliceDto } from '@/api/types';
+import { seedSlice } from '@/features/grid/paging/__tests__/paging.fixtures';
 import { testTheme } from '@/test/render';
 import { permitHistoryKey, type DocumentPermitHistory } from '../api';
 import { HeaderPermitSection } from '../HeaderPermitSection';
@@ -85,7 +86,8 @@ const airSlice = {
 function client(): QueryClient {
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   queries.setQueryData(permitHistoryKey(3, 202602), history);
-  queries.setQueryData(queryKeys.slices.one(51, 202602), airSlice);
+  // ✎ Paging: the rows the grid has loaded (frame + page).
+  seedSlice(queries, airSlice as unknown as TableSliceDto);
   return queries;
 }
 

@@ -55,7 +55,7 @@ describe('createPageLoader', () => {
       const shownFrame = c.getQueryData<SliceFrame>(queryKeys.slices.frame(At.tableInstanceId, At.periodKey))!;
       return composeSlice(shownFrame, new Map([...loadedPages(c, At, 't1')].map(([n, e]) => [n, e.page]))).rows[i];
     };
-    return { loader, started, aborted, peak: () => peak, rowAt };
+    return { loader, started, aborted, peak: () => peak, rowAt, c };
   }
 
   it('AC-P: a jump to the end fills the visible placeholders within 0.2 s against a 200 ms server; scrolling is not blocked', async () => {
@@ -91,6 +91,50 @@ describe('createPageLoader', () => {
     expect(aborted).toEqual([20]);
     expect(started).toEqual([20, 80]);
     await vi.advanceTimersByTimeAsync(ServerMs);
+    loader.dispose();
+  });
+
+  it('refresh: a visible page that went stale is read again for the same viewport; nothing in flight is aborted', async () => {
+    const { loader, started, aborted, c } = harness();
+    loader.onViewport(5_050, 5_060, 100, 10_000);
+    await vi.advanceTimersByTimeAsync(ServerMs * 3);
+    const before = started.length;
+
+    await c.invalidateQueries({ queryKey: queryKeys.slices.page(At.tableInstanceId, At.periodKey, 't1', 50), refetchType: 'none' });
+    loader.refresh();
+
+    expect(started.slice(before)).toEqual([50]);
+    expect(aborted).toEqual([]);
+    await vi.advanceTimersByTimeAsync(ServerMs);
+    loader.refresh();
+    expect(started.slice(before)).toEqual([50]);
+    loader.dispose();
+  });
+
+  it('a failing page is not asked again in a loop: parked until the next viewport or cache change', async () => {
+    const calls: number[] = [];
+    let answer: 'fail' | 'again' = 'fail';
+    const loader = createPageLoader({
+      isLoaded: () => false,
+      load: async (n) => {
+        calls.push(n);
+        if (answer === 'again') return 'again';
+        throw new Error('500');
+      },
+    });
+    loader.onViewport(0, 10, 100, 100);
+    await vi.advanceTimersByTimeAsync(PrefetchIdleMs * 3);
+    expect(calls).toEqual([0]);
+
+    loader.refresh();
+    await vi.advanceTimersByTimeAsync(PrefetchIdleMs * 3);
+    expect(calls).toEqual([0, 0]);
+
+    // A response dropped on purpose (own write raced it) is asked again at once - a bounded number of times.
+    answer = 'again';
+    loader.onViewport(0, 10, 100, 100);
+    await vi.advanceTimersByTimeAsync(PrefetchIdleMs * 3);
+    expect(calls).toEqual([0, 0, 0, 0, 0]);
     loader.dispose();
   });
 });

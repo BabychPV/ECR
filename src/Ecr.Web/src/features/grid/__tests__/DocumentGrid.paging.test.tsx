@@ -1,0 +1,182 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { MantineProvider } from '@mantine/core';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { TableSliceDto } from '@/api/types';
+import { cancelAutosave } from '../autosave';
+import { resetPending } from '../pendingStore';
+import { DocumentGrid, forgetAsOfRequired } from '../DocumentGrid';
+import { compactSlice } from '../sliceFetch';
+
+/**
+ * DESIGN-doc-server-paging PR 2 in the grid (replaces the perf-doc93 first-screen preview, `SliceHeadPreview`): a table opens
+ * with ONE request (`…/compact?rows=N`: frame + first rows), the grid gets a FULL-LENGTH source at once (rows not loaded are
+ * placeholders), the rows in view are read by position when the grid reports its viewport (`viewportscroll`), and the whole
+ * slice (`GET …/tables/{id}`, `…/compact` without `rows`) is never asked.
+ *
+ * Mutations: read the whole slice again → red 1/3; give the grid only the loaded rows → red 1 (length); ignore `viewportscroll`
+ * → red 2; open a small table with two requests → red 3.
+ */
+interface GridProps {
+  readonly?: boolean;
+  source?: { __rowKey?: string }[];
+  pinnedBottomSource?: unknown[];
+  onViewportscroll?: (event: CustomEvent<{ dimension: string; coordinate: number }>) => void;
+}
+const gridProps: GridProps[] = [];
+
+vi.mock('@revolist/react-datagrid', () => ({
+  RevoGrid: (props: GridProps) => {
+    gridProps.push(props);
+    return <div data-testid="revogrid-stub" data-readonly={String(props.readonly === true)} data-rows={String(props.source?.length ?? 0)} />;
+  },
+}));
+
+afterEach(() => {
+  cleanup();
+  forgetAsOfRequired();
+  cancelAutosave();
+  resetPending();
+  vi.unstubAllGlobals();
+  gridProps.length = 0;
+});
+
+const Total = 500;
+const PageRows = 50;
+
+function sliceOf(from: number, count: number): TableSliceDto {
+  return {
+    cellConfirmations: {},
+    cellPermissions: {},
+    periodKey: 202609,
+    tableInstanceId: 1,
+    columns: [
+      {
+        id: 1, code: 'V', header: 'Value', dataType: 'Decimal', defaultValue: null, displayFormat: null, isReadOnly: false,
+        isRequired: false, isRequiredByMethodology: false, lookupRegistryDefId: null, ordinal: 1, unitId: null, unitSymbol: null,
+      },
+    ],
+    rows: Array.from({ length: count }, (_, i) => ({
+      rowKey: `R${String(from + i + 1)}`, ordinal: from + i + 1, rowKind: 'Dynamic', label: null, rowVersion: 'AA==',
+      cells: { V: String(from + i + 1) }, isOrphaned: false, style: null, defaults: null,
+    })),
+  } as unknown as TableSliceDto;
+}
+
+const json = (body: unknown): Response =>
+  new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+
+/** The paging server of a `total`-row table: open (frame + first rows) and pages by position. */
+function stubPagingServer(total: number): string[] {
+  const requested: string[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      requested.push(url);
+      const open = /\/tables\/1\/compact\?rows=(\d+)$/.exec(url);
+      if (open !== null) {
+        const rows = Math.min(total, Number(open[1]), PageRows);
+        return json({ ...compactSlice(sliceOf(0, rows)), totalRows: total, rowsetToken: 't1', pageRows: PageRows });
+      }
+      const page = /\/tables\/1\/rows\?from=(\d+)&count=(\d+)&rowset=t1$/.exec(url);
+      if (page !== null) {
+        const from = Number(page[1]);
+        const count = Math.max(0, Math.min(Number(page[2]), total - from));
+        const compact = compactSlice(sliceOf(from, count));
+        return json({ from, cellColumns: compact.cellColumns, rows: compact.rows, totalRows: total, rowsetToken: 't1', rowsetChanged: false });
+      }
+
+      return json([]);
+    }),
+  );
+
+  return requested;
+}
+
+function renderGrid(client: QueryClient): void {
+  render(
+    <MantineProvider>
+      <QueryClientProvider client={client}>
+        <DocumentGrid
+          documentId={1}
+          tableInstanceId={1}
+          tableDefId={1}
+          periodKey={202609}
+          periodEnd="2026-09-30"
+          readOnly={false}
+          allowsDynamicRows
+          maxDynamicRows={null}
+        />
+      </QueryClientProvider>
+    </MantineProvider>,
+  );
+}
+
+const lastProps = (): GridProps => gridProps[gridProps.length - 1] ?? {};
+const tableReads = (requested: string[]): string[] => requested.filter((url) => url.includes('/tables/1'));
+const wholeSliceReads = (requested: string[]): string[] => requested.filter((url) => /\/tables\/1(\/compact)?$/.test(url));
+
+describe('DocumentGrid: paging (DESIGN-doc-server-paging PR 2)', () => {
+  it('opens with one request; the grid is full-length at once and editable, rows not loaded are placeholders', async () => {
+    const requested = stubPagingServer(Total);
+
+    renderGrid(new QueryClient({ defaultOptions: { queries: { retry: false } } }));
+
+    await waitFor(() => expect(screen.getByTestId('revogrid-stub').dataset.rows).toBe(String(Total)));
+    // Not a read-only preview: the real grid, over the whole length.
+    expect(screen.getByTestId('revogrid-stub').dataset.readonly).toBe('false');
+    expect(document.querySelector('[data-slice-head-preview]')).toBeNull();
+
+    const reads = tableReads(requested);
+    expect(reads[0]).toMatch(/\/tables\/1\/compact\?rows=\d+$/);
+    expect(reads.filter((url) => url.includes('/compact'))).toHaveLength(1);
+    expect(wholeSliceReads(requested)).toEqual([]);
+
+    // A loaded row has its key; the end of the table is a placeholder (empty key) until its page is read.
+    const source = lastProps().source ?? [];
+    expect(source[0]?.__rowKey).toBe('R1');
+    expect(source[Total - 1]?.__rowKey).toBe('');
+    // Totals are not summed over loaded pages only (a wrong number): no totals row until every row is there (PR 5: server totals).
+    expect(lastProps().pinnedBottomSource ?? []).toEqual([]);
+  });
+
+  it('the viewport reports the rows in view: their pages are read by position and the placeholders fill', async () => {
+    const requested = stubPagingServer(Total);
+
+    renderGrid(new QueryClient({ defaultOptions: { queries: { retry: false } } }));
+    await waitFor(() => expect(screen.getByTestId('revogrid-stub').dataset.rows).toBe(String(Total)));
+
+    // Before any scroll: the first viewport (open rows + the page under them), nothing near the end.
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    const beforeScroll = requested.length;
+    expect(tableReads(requested).every((url) => !url.includes(`from=${String(Total - PageRows)}&`))).toBe(true);
+
+    const scroll = lastProps().onViewportscroll;
+    expect(scroll).toBeTypeOf('function');
+    // Jump to the end: the coordinate is in pixels (row index × row height).
+    await act(async () => {
+      scroll?.(new CustomEvent('viewportscroll', { detail: { dimension: 'rgRow', coordinate: 1_000_000 } }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    await waitFor(() => expect(lastProps().source?.[Total - 1]?.__rowKey).toBe(`R${String(Total)}`));
+    const pages = tableReads(requested.slice(beforeScroll)).filter((url) => url.includes('/rows?'));
+    expect(pages.some((url) => url.includes(`from=${String(Total - PageRows)}&`))).toBe(true);
+    // Never the rows it flew past, never the whole slice.
+    expect(pages.every((url) => Number(/from=(\d+)/.exec(url)?.[1]) >= Total - 4 * PageRows)).toBe(true);
+    expect(wholeSliceReads(requested)).toEqual([]);
+  });
+
+  it('a table that fits the open request: one request, every row', async () => {
+    const requested = stubPagingServer(3);
+
+    renderGrid(new QueryClient({ defaultOptions: { queries: { retry: false } } }));
+
+    await waitFor(() => expect(screen.getByTestId('revogrid-stub').dataset.rows).toBe('3'));
+    expect(lastProps().source?.map((row) => row.__rowKey)).toEqual(['R1', 'R2', 'R3']);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(tableReads(requested)).toHaveLength(1);
+    expect(wholeSliceReads(requested)).toEqual([]);
+  });
+});

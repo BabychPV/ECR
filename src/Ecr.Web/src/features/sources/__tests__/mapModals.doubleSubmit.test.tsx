@@ -47,7 +47,7 @@ const EventMap: SourceEventMap = {
 function read(url: string): unknown {
   if (url === '/api/v1/row-window-maps') return [Window];
   if (url === '/api/v1/documents/100/tables') return Tables;
-  if (url === '/api/v1/documents/100/tables/300') return Columns;
+  if (url === '/api/v1/documents/100/tables/300/compact') return Columns;
   if (url === '/api/v1/units') return [{ id: 9, code: 'Sm3' }, { id: 8, code: 'kg' }];
   if (url === '/api/v1/data-sources/7/event-templates') return [{ templateName: 'FLARE_EVENTS', attributes: [] }];
 
