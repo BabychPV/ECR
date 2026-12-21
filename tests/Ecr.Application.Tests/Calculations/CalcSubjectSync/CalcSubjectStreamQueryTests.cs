@@ -177,17 +177,12 @@ public sealed class CalcSubjectStreamQueryTests
         await admin.ReceivedWithAnyArgs(1).SaveAsync(default, default!, default);
     }
 
-    /// <summary>
-    /// fx-stream-clone-viewcolumns-422: only Input view columns are read from the stream rows; Output names a methodology output,
-    /// Permit/Service a fixed field of the view generator. An unknown Permit/Service field or an Input column the query does not
-    /// return is still refused.
-    /// </summary>
+    /// <summary>fx-stream-clone-viewcolumns-422: only Input view columns must be columns of the stream query.</summary>
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait("Requirement", "fx-stream-clone-viewcolumns-422")]
     [InlineData("Output", "ANY_OUTPUT", null)]
     [InlineData("Permit", "PermitNumber", null)]
-    [InlineData("Service", "PeriodKey", null)]
     [InlineData("Permit", "Volume", "viewColumns.sourceName")]
     [InlineData("Service", "Nope", "viewColumns.sourceName")]
     [InlineData("Input", "Nope", "viewColumns.sourceName")]

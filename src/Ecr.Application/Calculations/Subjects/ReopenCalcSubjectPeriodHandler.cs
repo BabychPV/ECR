@@ -140,8 +140,8 @@ public sealed class ReopenCalcSubjectPeriodHandler(
 
     /// <summary>
     /// fx-stream-clone-viewcolumns-422 (AC-2): every project that reads the month (its dates hold the first day of the month,
-    /// the same test as <see cref="StreamOwner.OwnerOf"/>) must be active and inside its window — otherwise a refusal that names
-    /// the project. A month read by no project has no window to protect and is returned; the single reader is the owner.
+    /// the same test as <see cref="StreamOwner.OwnerOf"/>) must be active and inside its window. A month read by no project has
+    /// no window to protect and is returned; the single reader is the owner written to the audit.
     /// </summary>
     private async Task<CalcSubjectOwnerProject?> RequireReadersInWindowAsync(
         CalcSubjectInfo subject, int periodKey, DateTime now, CancellationToken ct)
@@ -152,34 +152,41 @@ public sealed class ReopenCalcSubjectPeriodHandler(
             .ToList();
         foreach (var reader in readers)
         {
-            if (reader.Status == ProjectStatus.Archived || reader.IsArchiving)
-            {
-                throw Refuse(
-                    OwnerArchivedKey,
-                    $"Project {reader.ProjectCode} reads month {periodKey} of calculation {subject.Code} and is archived: the month cannot be returned to work.",
-                    subject,
-                    periodKey,
-                    reader);
-            }
-
-            var window = await windowResolver
-                .ResolveAsync(
-                    windowDefaults,
-                    new ProjectWindowFacts(reader.PeriodStart, reader.PeriodEnd, reader.WindowOffsetDays, reader.TimeZoneId),
-                    ct)
-                .ConfigureAwait(false);
-            if (now < window.StartsAtUtc || now >= window.EndsAtUtc)
-            {
-                throw Refuse(
-                    OwnerOutsideWindowKey,
-                    $"The window of project {reader.ProjectCode}, which reads month {periodKey} of calculation {subject.Code}, is closed: the month cannot be returned to work.",
-                    subject,
-                    periodKey,
-                    reader);
-            }
+            await RequireOwnerInWindowAsync(subject, periodKey, reader, now, ct).ConfigureAwait(false);
         }
 
         return readers.Count == 1 ? readers[0] : null;
+    }
+
+    /// <summary>A project reading the month: not archived and inside its window, otherwise a refusal that names it.</summary>
+    private async Task RequireOwnerInWindowAsync(
+        CalcSubjectInfo subject, int periodKey, CalcSubjectOwnerProject owner, DateTime now, CancellationToken ct)
+    {
+        if (owner.Status == ProjectStatus.Archived || owner.IsArchiving)
+        {
+            throw Refuse(
+                OwnerArchivedKey,
+                $"Проєкт {owner.ProjectCode} — власник місяця {periodKey} розрахунку {subject.Code} — в архіві: повернути в роботу не можна.",
+                subject,
+                periodKey,
+                owner);
+        }
+
+        var window = await windowResolver
+            .ResolveAsync(
+                windowDefaults,
+                new ProjectWindowFacts(owner.PeriodStart, owner.PeriodEnd, owner.WindowOffsetDays, owner.TimeZoneId),
+                ct)
+            .ConfigureAwait(false);
+        if (now < window.StartsAtUtc || now >= window.EndsAtUtc)
+        {
+            throw Refuse(
+                OwnerOutsideWindowKey,
+                $"Вікно проєкту {owner.ProjectCode} — власника місяця {periodKey} розрахунку {subject.Code} — закрите: повернути в роботу не можна.",
+                subject,
+                periodKey,
+                owner);
+        }
     }
 
     private static BusinessRuleException Refuse(

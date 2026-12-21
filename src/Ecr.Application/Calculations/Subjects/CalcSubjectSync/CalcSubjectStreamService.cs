@@ -548,7 +548,6 @@ public sealed class CalcSubjectStreamService(
         AddIf(needed, config.PermitFormColumn, "permitFormColumn");
         needed.AddRange(config.RowMethodologies.Select(r => (r.Column!, "rowMethodologies.column")));
         needed.AddRange(config.Projects.SelectMany(p => p.Filter).Select(r => (r.Column!, "projects.filter.column")));
-        // Only Input columns read the stream rows; Output/Permit/Service sources are checked above (ViewSourceKnown).
         needed.AddRange(config.ViewColumns
             .Where(c => Enum.Parse<CalcSubjectViewColumnKind>(c.Kind, true) == CalcSubjectViewColumnKind.Input)
             .Select(c => (c.SourceName, "viewColumns.sourceName")));

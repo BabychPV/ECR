@@ -288,10 +288,7 @@ public sealed class StreamRulesAndPeriodReopenApiTests(SqlServerFixture sql)
         Assert.Equal(0L, await ScalarAsync(PeriodStatus(stream.Id, current)));
     }
 
-    /// <summary>
-    /// fx-stream-clone-viewcolumns-422 (AC-2): a month read by no project — a stream without project links, or a month outside
-    /// the dates of its only project — has no project window to protect, so it is returned to work.
-    /// </summary>
+    /// <summary>AC-2: a month read by no project (no links, or outside the dates of the only project) has no window to protect.</summary>
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-stream-clone-viewcolumns-422")]
@@ -320,10 +317,7 @@ public sealed class StreamRulesAndPeriodReopenApiTests(SqlServerFixture sql)
         }
     }
 
-    /// <summary>
-    /// fx-stream-clone-viewcolumns-422 (AC-2): a month read by two projects (no single owner) is returned to work when every
-    /// project reading it is active and in its window; otherwise the refusal names the project that blocks it.
-    /// </summary>
+    /// <summary>AC-2: a month read by two projects is returned when each is active and in its window; else the refusal names it.</summary>
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-stream-clone-viewcolumns-422")]
