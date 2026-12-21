@@ -72,6 +72,9 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
     /// <summary>PR5: budget of a chain step continued in place (0 — one month per step, as before).</summary>
     private int _stepBudget;
 
+    /// <summary>PR5 evidence: the orchestrator stand-in of the next jobs (<c>null</c> - <see cref="WritingRunner"/>).</summary>
+    private Func<DateTime, ICalculationRunner>? _runnerFactory;
+
     /// <summary>The job of the last executed claim (PR5: per-press counters).</summary>
     private RecalculationJob? _lastJob;
 
@@ -829,7 +832,8 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
         var clock = new TestClock(at);
         return new RecalculationJob(
             db,
-            new WritingRunner(builder, _methodologyVersionId, _unitId, at, _failPeriod, _versionsByMethodology, _valueShift),
+            _runnerFactory?.Invoke(at)
+                ?? new WritingRunner(builder, _methodologyVersionId, _unitId, at, _failPeriod, _versionsByMethodology, _valueShift),
             RunHandler(db, clock),
             FormulaService(),
             clock,
