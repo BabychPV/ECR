@@ -63,12 +63,12 @@ public sealed class FormulaWriteDeferral : IDisposable
     }
 
     /// <summary>The period's passes were written and committed: forget them.</summary>
-    /// <param name="periodKey">Period.</param>
-    public void Committed(int periodKey)
+    /// <param name="month">Period key of the committed month.</param>
+    public void Committed(int month)
     {
         lock (_gate)
         {
-            _byPeriod.Remove(periodKey);
+            _byPeriod.Remove(month);
         }
     }
 
