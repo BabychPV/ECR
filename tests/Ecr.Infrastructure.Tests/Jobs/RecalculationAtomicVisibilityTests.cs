@@ -87,6 +87,91 @@ public sealed class RecalculationAtomicVisibilityTests(SqlServerFixture sql)
         Assert.Equal(0, await CurrentRunsAsync(world));
     }
 
+    /// <summary>
+    /// AC-U (human decision 21.12: a year switches month by month): a three-month year whose methodology phase fails in
+    /// month two - month one is new (formulas and results), months two and three keep the previous state. Both modes: the
+    /// database queue chain (one step per month) and the in-process run without the queue (Quartz).
+    /// </summary>
+    /// <param name="databaseQueue">Run as a database-queue chain; <c>false</c> - without the queue.</param>
+    /// <param name="january">First month of the test's own year.</param>
+    [Theory]
+    [InlineData(false, 202701)]
+    [InlineData(true, 202801)]
+    public async Task Year_failing_in_month_two_leaves_month_one_new_and_later_months_previous(bool databaseQueue, int january)
+    {
+        var world = await ArrangeAsync(periodKey: january, input: 3m, factor: 4m);
+        var months = new List<(int PeriodKey, long RowId)> { (january, world.Doc.RowIds[0]) };
+        foreach (var period in new[] { january + 1, january + 2 })
+        {
+            var instance = await world.Builder.AddPeriodInstanceAsync(world.Doc, new PeriodKey(period));
+            await ExecuteAsync(
+                "INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated, IsEmpty) VALUES " +
+                $"({period}, {instance.RowIds[0]}, {world.Doc.ColumnDefIds[1]}, {world.Doc.TableDefId}, 3, 0, 0), " +
+                $"({period}, {instance.RowIds[0]}, {world.Doc.ColumnDefIds[2]}, {world.Doc.TableDefId}, {Stale}, 1, 0);");
+            months.Add((period, instance.RowIds[0]));
+        }
+
+        var probe = new YearProbeRunner(world, months, failAt: january + 1);
+        var steps = await RunYearAsync(world, probe, databaseQueue);
+
+        // At month two's methodology phase another reader saw month one switched and month two still previous.
+        Assert.Equal([12m, Stale], probe.VisibleAtFailure);
+        Assert.Equal(databaseQueue ? 2 : 1, steps);
+
+        var outputs = new List<decimal?>();
+        foreach (var (period, rowId) in months)
+        {
+            outputs.Add(await OutputAsync(world, period, rowId));
+        }
+
+        Assert.Equal([12m, Stale, Stale], outputs);
+        Assert.Equal(1, await CurrentRunsAsync(world));
+        Assert.Equal(0, await CountAsync(
+            $"SELECT COUNT(*) FROM calc.CalculationRun WHERE DocumentId = {world.Doc.DocumentId} AND PeriodKey > {january} " +
+            $"AND Status = N'{Ecr.Domain.Entities.Calculations.CalculationRun.CurrentStatus}'"));
+    }
+
+    /// <summary>Runs the year; returns the number of executions (database-queue steps; one without the queue).</summary>
+    private static async Task<int> RunYearAsync(World world, ICalculationRunner runner, bool databaseQueue)
+    {
+        IJobQueue? queue = null;
+        IJobLeaseContext? lease = null;
+        if (databaseQueue)
+        {
+            queue = Substitute.For<IJobQueue>();
+            queue.SupportsContinuation.Returns(true);
+            queue.ListQueuedForDocumentAsync(default, default)
+                .ReturnsForAnyArgs(Task.FromResult<IReadOnlyList<QueuedDocumentJob>>([]));
+            queue.TryContinueInPlaceAsync(default!, default!, default, default, default).ReturnsForAnyArgs(false);
+            lease = new FixedLease(new JobClaimToken($"IRecalculationJob-atomic-{Guid.NewGuid():N}", Guid.NewGuid()));
+        }
+
+        object payload = new RecalculationRequest(world.Doc.ProjectId, world.Doc.DocumentId, PeriodKey: null, TriggeredByUserId: 7)
+        {
+            Year = world.PeriodKey / 100,
+        };
+        for (var steps = 1; ; steps++)
+        {
+            await using var db = world.Builder.CreateContext();
+            var clock = new TestClock(Now);
+            var job = new RecalculationJob(
+                db, runner, Runs(db, clock), Formulas(db, world, clock), clock, audit: new AuditWriter(db), lease: lease, queue: queue);
+            try
+            {
+                await job.ExecuteAsync(payload, new Progress(), CancellationToken.None);
+                Assert.Fail("month two must fail");
+            }
+            catch (JobContinuedException next) when (databaseQueue)
+            {
+                payload = next.PayloadJson;
+            }
+            catch (InvalidOperationException)
+            {
+                return steps;
+            }
+        }
+    }
+
     private async Task<World> ArrangeAsync(int periodKey, decimal input, decimal factor)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
@@ -103,7 +188,16 @@ public sealed class RecalculationAtomicVisibilityTests(SqlServerFixture sql)
     {
         await using var db = world.Builder.CreateContext();
         var clock = new TestClock(Now);
-        var runs = new RunCalculationHandler(
+        var job = new RecalculationJob(db, runner, Runs(db, clock), Formulas(db, world, clock), clock, audit: new AuditWriter(db));
+
+        await job.ExecuteAsync(
+            new RecalculationRequest(world.Doc.ProjectId, world.Doc.DocumentId, world.PeriodKey, TriggeredByUserId: 7),
+            new Progress(),
+            ct);
+    }
+
+    private static RunCalculationHandler Runs(EcrDbContext db, TestClock clock)
+        => new(
             Substitute.For<IPeriodStore>(),
             Substitute.For<IWorkflowStore>(),
             new CalculationResultStore(db, clock),
@@ -112,13 +206,6 @@ public sealed class RecalculationAtomicVisibilityTests(SqlServerFixture sql)
             Substitute.For<Ecr.Application.Security.IAccessDecisionService>(),
             Substitute.For<ICurrentUser>(),
             clock);
-        var job = new RecalculationJob(db, runner, runs, Formulas(db, world, clock), clock, audit: new AuditWriter(db));
-
-        await job.ExecuteAsync(
-            new RecalculationRequest(world.Doc.ProjectId, world.Doc.DocumentId, world.PeriodKey, TriggeredByUserId: 7),
-            new Progress(),
-            ct);
-    }
 
     private static RecalculationService Formulas(EcrDbContext db, World world, TestClock clock)
     {
@@ -132,12 +219,15 @@ public sealed class RecalculationAtomicVisibilityTests(SqlServerFixture sql)
         headers.GetExpressionValuesAsync(Arg.Any<long>(), Arg.Any<CancellationToken>())
             .Returns(new Dictionary<string, ExpressionValue>());
 
-        var key = new PeriodKey(world.PeriodKey);
         var periods = Substitute.For<IPeriodStore>();
         periods.FindPeriodBoundsAsync(doc.DocumentId, Arg.Any<int>(), Arg.Any<CancellationToken>())
-            .Returns(new PeriodBounds(
-                new DateOnly(key.Year, key.Sequence, 1),
-                new DateOnly(key.Year, key.Sequence, DateTime.DaysInMonth(key.Year, key.Sequence))));
+            .Returns(call =>
+            {
+                var key = new PeriodKey(call.ArgAt<int>(1));
+                return Task.FromResult<PeriodBounds?>(new PeriodBounds(
+                    new DateOnly(key.Year, key.Sequence, 1),
+                    new DateOnly(key.Year, key.Sequence, DateTime.DaysInMonth(key.Year, key.Sequence))));
+            });
         periods.FindPeriodStateAsync(doc.DocumentId, Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(Task.FromResult<PeriodState?>(PeriodState.Open));
 
@@ -196,15 +286,20 @@ public sealed class RecalculationAtomicVisibilityTests(SqlServerFixture sql)
 
     private static LocalizedText Text(string value) => new(new Dictionary<string, string> { ["en"] = value });
 
-    private async Task<decimal?> OutputAsync(World world)
+    private Task<decimal?> OutputAsync(World world) => OutputAsync(world, world.PeriodKey, world.Doc.RowIds[0]);
+
+    private Task<decimal?> OutputAsync(World world, int periodKey, long rowId)
+        => ReadOutputAsync(sql.ConnectionString, world, periodKey, rowId);
+
+    private static async Task<decimal?> ReadOutputAsync(string connectionString, World world, int periodKey, long rowId)
     {
-        await using var connection = new SqlConnection(sql.ConnectionString);
-        await connection.OpenAsync();
+        await using var connection = new SqlConnection(connectionString);
+        await connection.OpenAsync(CancellationToken.None);
         await using var command = connection.CreateCommand();
         command.CommandText =
-            $"SELECT ValueNumeric FROM doc.CellValue WHERE PeriodKey = {world.PeriodKey} AND TableRowId = {world.Doc.RowIds[0]} " +
+            $"SELECT ValueNumeric FROM doc.CellValue WHERE PeriodKey = {periodKey} AND TableRowId = {rowId} " +
             $"AND ColumnDefId = {world.Doc.ColumnDefIds[2]}";
-        var result = await command.ExecuteScalarAsync();
+        var result = await command.ExecuteScalarAsync(CancellationToken.None);
         return result is null or DBNull ? null : (decimal)result;
     }
 
@@ -289,6 +384,35 @@ public sealed class RecalculationAtomicVisibilityTests(SqlServerFixture sql)
 
             return new ModuleProfile();
         }
+    }
+
+    /// <summary>The methodology phase of a year: in <paramref name="failAt"/> looks at months one and two, then fails.</summary>
+    private sealed class YearProbeRunner(World world, IReadOnlyList<(int PeriodKey, long RowId)> months, int failAt)
+        : ICalculationRunner
+    {
+        public List<decimal?> VisibleAtFailure { get; } = [];
+
+        public async Task<ModuleProfile> RunAsync(
+            long calculationRunId, long documentId, PeriodKey periodKey,
+            IReadOnlyList<CalculationBindingRef> bindings, IJobProgress progress, CancellationToken ct)
+        {
+            if (periodKey.Value != failAt)
+            {
+                return new ModuleProfile();
+            }
+
+            foreach (var (period, rowId) in months.Take(2))
+            {
+                VisibleAtFailure.Add(await ReadOutputAsync(world.ConnectionString, world, period, rowId));
+            }
+
+            throw new InvalidOperationException("methodology failed in month two (test)");
+        }
+    }
+
+    private sealed class FixedLease(JobClaimToken claim) : IJobLeaseContext
+    {
+        public JobClaimToken? Current { get; } = claim;
     }
 
     private sealed class Progress : IJobProgress, IJobIdentity
