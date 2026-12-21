@@ -1,0 +1,545 @@
+// tests/Ecr.Infrastructure.Tests/Reporting/ReportViewGenerationWorkTests.cs
+using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.TestKit;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace Ecr.Infrastructure.Tests.Reporting;
+
+/// <summary>
+/// perf-report-views-job-blocks-recalc (RECALC-SQL-PROFILE-1219 S6): the background regeneration of the rpt views of all
+/// templates took 624 s (column-by-column loop, 143 k iterations) and slowed a month recalculation from 4 s to 36 s.
+/// Rule: for any number of templates and columns the generation is set-based (statements per view do not grow with columns),
+/// runs only for changed template versions, gives byte-identical views and holds nothing the calculation needs.
+/// </summary>
+/// <remarks>
+/// Own database: the "all templates" run reads every published template, and the shared collection database holds
+/// deliberately clashing templates (50409). Mutations (local only): (1) in <c>05-rpt-views.sql</c> drop the per-version skip
+/// (<c>AND 1 = 0</c> in its condition) - the AC-2 test turns red; (2) put a per-column statement back into the column
+/// fragment step (e.g. a <c>WHILE</c> over <c>@cols</c> with one <c>SELECT</c>) - the AC-P test turns red; (3) change one
+/// literal in a column fragment (<c>N' AS v'</c> -> <c>N' AS w'</c>) - the AC-4 parity test turns red.
+/// </remarks>
+[Trait(TestCategories.Category, TestCategories.Integration)]
+public sealed class ReportViewGenerationWorkTests : IAsyncLifetime
+{
+    private static readonly DateTime Now = new(2026, 2, 1, 10, 0, 0, DateTimeKind.Utc);
+
+    private const string GoldenProcedure = "rpt.usp_GenerateTemplateViews_GoldenMain1221";
+
+    private readonly SqlServerFixture _sql = SqlServerFixture.WithOwnDatabase("_viewwork");
+
+    public Task InitializeAsync() => _sql.InitializeAsync();
+
+    public Task DisposeAsync() => _sql.DisposeAsync();
+
+    /// <summary>A published template version built by <see cref="CreateTemplateAsync"/>.</summary>
+    private sealed record Built(int TemplateId, string TemplateCode, List<int> VersionIds, List<int> TableIds);
+
+    /// <summary>Column specification: type, month (null - not a month column).</summary>
+    private sealed record Col(string Code, CellDataType Type, byte? Month = null);
+
+    /// <summary>
+    /// AC-4 + AC-U: a template with several column types and TWO published versions (per-month copies and year layout, with
+    /// month Calculated columns), and a second template created here (PerPeriodInstance with a predicate binding: the per-row
+    /// rv branch). The procedure of main (golden, per-column loop) builds the views first; the current procedure, run on the
+    /// same input, must find every view text identical ("Unchanged": no DDL) and leave <c>sys.sql_modules</c> and the slot map
+    /// byte-for-byte as they were. Both values of the month-routing flag.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "ФВ-10.2")]
+    public async Task Views_are_byte_identical_to_the_main_procedure_for_several_columns_versions_and_templates()
+    {
+        var a = await CreateTemplateAsync("PA", [
+            (TemplateLayout.PerMonthCopies, TableLayoutKind.MonthsInColumns, MixedColumns(withMonthCalc: false)),
+            (TemplateLayout.YearWithMonthColumns, TableLayoutKind.MonthsInColumns, MixedColumns(withMonthCalc: true)),
+        ], extraYearTable: true);
+        var b = await CreateTemplateAsync("PB", [
+            (TemplateLayout.PerMonthCopies, TableLayoutKind.PerPeriodInstance,
+             [new Col("S1", CellDataType.String), new Col("N1", CellDataType.Decimal), new Col("K1", CellDataType.Calculated),
+              new Col("K2", CellDataType.Calculated), new Col("F1", CellDataType.Formula), new Col("F1_Text", CellDataType.String)]),
+        ]);
+        await BindAsync(b.TableIds[0], "K1", "{}");
+        await BindAsync(b.TableIds[0], "K2", "{\"1\":\"x\"}");
+        await BindAsync(a.TableIds[0], "C8", "{}");
+
+        await InstallGoldenAsync();
+        var versions = a.VersionIds.Concat(b.VersionIds).ToList();
+        var prefixes = new[] { $"v_{a.TemplateCode}_", $"v_{b.TemplateCode}_" };
+
+        foreach (var routing in new[] { false, true })
+        {
+            foreach (var v in versions)
+            {
+                await ExecAsync($"EXEC {GoldenProcedure} @TemplateVersionId = {v}, @MonthRouting = {(routing ? 1 : 0)}");
+            }
+
+            var golden = await SnapshotAsync(prefixes);
+            Assert.True(golden.Views.Count >= 8, $"views: {golden.Views.Count}");
+
+            var actions = new List<string>();
+            foreach (var v in versions)
+            {
+                actions.AddRange(await ActionsAsync(
+                    $"EXEC rpt.usp_GenerateTemplateViews @TemplateVersionId = {v}, @MonthRouting = {(routing ? 1 : 0)}", 2));
+            }
+
+            var current = await SnapshotAsync(prefixes);
+            Assert.All(actions, x => Assert.Equal("Unchanged", x));
+            Assert.Equal(golden.Views.Keys.Order(StringComparer.Ordinal), current.Views.Keys.Order(StringComparer.Ordinal));
+            foreach (var (name, text) in golden.Views)
+            {
+                Assert.True(string.Equals(text, current.Views[name], StringComparison.Ordinal), $"view {name} differs (routing {routing})");
+            }
+
+            Assert.Equal(golden.Slots, current.Slots);
+        }
+    }
+
+    /// <summary>
+    /// AC-2 + AC-U: the "all templates, only if changed" run (application start, ReportViewsJob) regenerates only the
+    /// template versions whose inputs changed. A new template elsewhere (the global fingerprint changes) leaves the unchanged
+    /// versions and templates untouched: no DDL (modify_date unchanged), rows "Skipped"; a changed column regenerates only
+    /// its own version; a re-run with no change is skipped as a whole.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "ФВ-10.2")]
+    public async Task Only_changed_template_versions_are_regenerated_and_a_rerun_without_changes_does_no_work()
+    {
+        var a = await CreateTemplateAsync("SA", [
+            (TemplateLayout.PerMonthCopies, TableLayoutKind.MonthsInColumns, MixedColumns(withMonthCalc: false)),
+            (TemplateLayout.YearWithMonthColumns, TableLayoutKind.MonthsInColumns, MixedColumns(withMonthCalc: true)),
+        ]);
+        var b = await CreateTemplateAsync("SB", [
+            (TemplateLayout.PerMonthCopies, TableLayoutKind.PerPeriodInstance, [new Col("N1", CellDataType.Decimal), new Col("N2", CellDataType.Decimal)]),
+        ]);
+
+        var first = await RunAllAsync();
+        Assert.Contains("Created", first.Template);
+        var aViews = await ViewsAsync($"v_{a.TemplateCode}_");
+        var bViews = await ViewsAsync($"v_{b.TemplateCode}_");
+        var aDates = await ModifyDatesAsync(aViews);
+        var bDates = await ModifyDatesAsync(bViews);
+        Assert.Equal(["Skipped"], (await RunAllAsync()).Template);
+
+        // A third template: the global inputs changed, A and B did not.
+        var c = await CreateTemplateAsync("SC", [
+            (TemplateLayout.PerMonthCopies, TableLayoutKind.PerPeriodInstance, [new Col("N1", CellDataType.Decimal)]),
+        ]);
+        var afterNew = await RunAllAsync();
+        Assert.Contains("Created", afterNew.Template);
+        Assert.Equal(a.TableIds.Count + b.TableIds.Count, afterNew.Template.Count(x => x == "Skipped"));
+        Assert.DoesNotContain("Altered", afterNew.Template);
+        Assert.DoesNotContain("Unchanged", afterNew.Template);
+        Assert.Contains(afterNew.Stable, x => x.View.StartsWith($"v_{a.TemplateCode}_", StringComparison.Ordinal) && x.Action == "Skipped");
+        Assert.Contains(afterNew.Stable, x => x.View.StartsWith($"v_{b.TemplateCode}_", StringComparison.Ordinal) && x.Action == "Skipped");
+        Assert.Contains(afterNew.Stable, x => x.View.StartsWith($"v_{c.TemplateCode}_", StringComparison.Ordinal) && x.Action == "Created");
+        Assert.Equal(aDates, await ModifyDatesAsync(aViews));
+        Assert.Equal(bDates, await ModifyDatesAsync(bViews));
+
+        // Nothing changed since: the whole run is skipped.
+        Assert.Equal(["Skipped"], (await RunAllAsync()).Template);
+
+        // A column of B's version is dropped (soft delete): only B is regenerated.
+        await ExecAsync($"UPDATE cfg.ColumnDef SET IsDeleted = 1 WHERE TableDefId = {b.TableIds[0]} AND Code LIKE N'N2%'");
+        var afterDrop = await RunAllAsync();
+        Assert.Contains("Altered", afterDrop.Template);
+        Assert.Equal(a.TableIds.Count + 1, afterDrop.Template.Count(x => x == "Skipped"));
+        Assert.Equal(aDates, await ModifyDatesAsync(aViews));
+        Assert.Contains(afterDrop.Stable, x => x.View.StartsWith($"v_{a.TemplateCode}_", StringComparison.Ordinal) && x.Action == "Skipped");
+        Assert.DoesNotContain(afterDrop.Stable, x => x.View.StartsWith($"v_{b.TemplateCode}_", StringComparison.Ordinal) && x.Action == "Skipped");
+    }
+
+    /// <summary>
+    /// Review HIGH (#1446): a view written by anything other than this generator since it stored the fingerprint - an older
+    /// generator after a rollback (deploy N+1, roll back to N, redeploy N+1), a manual ALTER VIEW - is regenerated, not
+    /// skipped, although the inputs did not change. The other template stays skipped.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "ФВ-10.2")]
+    public async Task A_view_rewritten_outside_the_generator_is_regenerated_not_skipped()
+    {
+        var a = await CreateTemplateAsync("RA", [
+            (TemplateLayout.PerMonthCopies, TableLayoutKind.PerPeriodInstance, [new Col("N1", CellDataType.Decimal), new Col("S1", CellDataType.String)]),
+        ]);
+        var b = await CreateTemplateAsync("RB", [
+            (TemplateLayout.PerMonthCopies, TableLayoutKind.PerPeriodInstance, [new Col("N1", CellDataType.Decimal)]),
+        ]);
+        var first = await RunAllAsync();
+        Assert.Equal(["Skipped"], (await RunAllAsync()).Template);
+
+        var stableA = first.Stable.Where(x => x.View.StartsWith($"v_{a.TemplateCode}_", StringComparison.Ordinal)).Select(x => x.View).ToList();
+        var templateA = (await ViewsAsync($"v_{a.TemplateCode}_"))
+            .Where(v => !v.EndsWith("_m", StringComparison.Ordinal) && !stableA.Contains(v)).ToList();
+        Assert.NotEmpty(stableA);
+        Assert.NotEmpty(templateA);
+        var before = await SnapshotAsync([$"v_{a.TemplateCode}_"]);
+        var bDates = await ModifyDatesAsync(await ViewsAsync($"v_{b.TemplateCode}_"));
+
+        // "Rollback": another writer leaves both views in a different shape (same inputs, same fingerprint).
+        foreach (var view in new[] { templateA[0], stableA[0] })
+        {
+            var old = new System.Text.RegularExpressions.Regex(@"CREATE\s+(OR\s+ALTER\s+)?VIEW", System.Text.RegularExpressions.RegexOptions.IgnoreCase)
+                .Replace(before.Views[view], "ALTER VIEW", 1);
+            await ExecAsync(old + "\n-- written by an older generator");
+        }
+
+        var after = await RunAllAsync();
+        Assert.Contains("Altered", after.Template);
+        Assert.Contains(after.Stable, x => x.View == stableA[0] && x.Action == "Altered");
+        Assert.Equal(before.Views, (await SnapshotAsync([$"v_{a.TemplateCode}_"])).Views);
+        Assert.Contains(after.Stable, x => x.View.StartsWith($"v_{b.TemplateCode}_", StringComparison.Ordinal) && x.Action == "Skipped");
+        Assert.Equal(bDates, await ModifyDatesAsync(await ViewsAsync($"v_{b.TemplateCode}_")));
+        Assert.Equal(["Skipped"], (await RunAllAsync()).Template);
+    }
+
+    /// <summary>
+    /// AC-P: the number of SQL statements the procedure executes for a view is the same for a table of 1 column and of 40
+    /// columns (each executed statement returns its plan under <c>SET STATISTICS XML ON</c>). Before the set-based rewrite the
+    /// column loop ran ~4 statements per column.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "ФВ-10.2")]
+    public async Task Statements_per_generated_view_do_not_grow_with_the_number_of_columns()
+    {
+        var one = await CreateTemplateAsync("QA", [
+            (TemplateLayout.PerMonthCopies, TableLayoutKind.PerPeriodInstance, [new Col("N1", CellDataType.Decimal)]),
+        ]);
+        var many = await CreateTemplateAsync("QB", [
+            (TemplateLayout.PerMonthCopies, TableLayoutKind.PerPeriodInstance,
+             Enumerable.Range(1, 40).Select(i => new Col($"N{i}", CellDataType.Decimal)).ToList()),
+        ]);
+
+        var oneCount = await StatementCountAsync($"EXEC rpt.usp_GenerateTemplateViews @TemplateVersionId = {one.VersionIds[0]}");
+        var manyCount = await StatementCountAsync($"EXEC rpt.usp_GenerateTemplateViews @TemplateVersionId = {many.VersionIds[0]}");
+
+        Assert.True(oneCount > 0, "no statements counted");
+        Assert.Equal(oneCount, manyCount);
+    }
+
+    /// <summary>
+    /// Guard, not evidence of the speed-up (review MED #1446): it passes on main too. The generation never held a lock the
+    /// calculation needs - the 36 s month press during IReportViewsJob was CPU/IO contention of the per-column loop, which
+    /// AC-3 measures on a copy of live. The guard keeps it that way: a generation of both procedures held open in a
+    /// transaction (Sch-M on its views, rpt.ViewSlot and rpt.ViewFingerprint rows, the template applock) does not stop what a
+    /// recalculation step does - cell writes, reads of the template metadata and the calc tables - within a 2 s lock timeout.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "ФВ-10.2")]
+    public async Task Guard_an_open_generation_holds_no_lock_the_calculation_needs()
+    {
+        var doc = await new TestDocumentBuilder(_sql.ConnectionString).BuildAsync(columnCount: 3, rowCount: 2,
+            layoutKind: TableLayoutKind.MonthsInColumns, monthColumns: 12);
+        await PublishAsync(doc.TemplateVersionId);
+
+        await using var generation = new SqlConnection(_sql.ConnectionString);
+        await generation.OpenAsync();
+        await using var tran = (SqlTransaction)await generation.BeginTransactionAsync();
+        await using (var run = generation.CreateCommand())
+        {
+            run.Transaction = tran;
+            run.CommandTimeout = 300;
+            run.CommandText = $"""
+                EXEC rpt.usp_GenerateTemplateViews @TemplateVersionId = {doc.TemplateVersionId}, @MonthRouting = 1;
+                EXEC rpt.usp_GenerateStableViews @TemplateVersionId = {doc.TemplateVersionId}, @MonthRouting = 1;
+                """;
+            await using var reader = await run.ExecuteReaderAsync();
+            while (await reader.NextResultAsync())
+            {
+            }
+        }
+
+        await using var calc = new SqlConnection(_sql.ConnectionString);
+        await calc.OpenAsync();
+        await using var step = calc.CreateCommand();
+        step.CommandTimeout = 30;
+        step.CommandText = $"""
+            SET XACT_ABORT ON;
+            SET LOCK_TIMEOUT 2000;
+            BEGIN TRANSACTION;
+            INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric)
+            VALUES (202601, {doc.RowIds[0]}, {doc.ColumnDefIds[1]}, {doc.TableDefId}, 1.5);
+            UPDATE doc.CellValue SET ValueNumeric = 2.5
+             WHERE PeriodKey = 202601 AND TableRowId = {doc.RowIds[0]} AND ColumnDefId = {doc.ColumnDefIds[1]};
+            SELECT COUNT(*) FROM cfg.ColumnDef AS c JOIN cfg.TableDef AS t ON t.Id = c.TableDefId
+              JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId WHERE s.TemplateVersionId = {doc.TemplateVersionId};
+            SELECT COUNT(*) FROM cfg.CalculationBinding WHERE TableDefId = {doc.TableDefId};
+            SELECT COUNT(*) FROM calc.CalculationResult WHERE PeriodKey = 202601 AND DocumentId = {doc.DocumentId};
+            SELECT COUNT(*) FROM calc.CalculationRun WHERE PeriodKey = 202601 AND DocumentId = {doc.DocumentId};
+            DELETE FROM doc.CellValue
+             WHERE PeriodKey = 202601 AND TableRowId = {doc.RowIds[0]} AND ColumnDefId = {doc.ColumnDefIds[1]};
+            COMMIT TRANSACTION;
+            """;
+        // A lock the generation holds and the step needs fails the step with 1222 (lock request time out), not a slow pass.
+        await step.ExecuteNonQueryAsync();
+
+        await tran.RollbackAsync();
+    }
+
+    // ── fixture helpers ─────────────────────────────────────────────────────────────────────────────────────────────────
+
+    /// <summary>String, Int, Decimal, Bool, Date, Formula, Calculated and 12 month Decimal columns (+ month Calculated).</summary>
+    private static List<Col> MixedColumns(bool withMonthCalc)
+    {
+        var list = new List<Col>
+        {
+            new("C0", CellDataType.String), new("C1", CellDataType.Int), new("C2", CellDataType.Decimal),
+            new("C3", CellDataType.Bool), new("C4", CellDataType.Date), new("C6", CellDataType.Formula),
+            new("C8", CellDataType.Calculated),
+        };
+        for (byte m = 1; m <= 12; m++)
+        {
+            list.Add(new Col($"V_M{m:00}", CellDataType.Decimal, m));
+        }
+
+        if (withMonthCalc)
+        {
+            for (byte m = 1; m <= 3; m++)
+            {
+                list.Add(new Col($"K_M{m:00}", CellDataType.Calculated, m));
+                list.Add(new Col($"G_M{m:00}", CellDataType.Formula, m));
+            }
+        }
+
+        return list;
+    }
+
+    /// <summary>
+    /// One template; each entry is a published version with one sheet SH and one table TB (same codes in every version: one
+    /// stable group). <paramref name="extraYearTable"/> - also a PerPeriodInstance table YT in every version (year-scoped in
+    /// the year layout).
+    /// </summary>
+    private async Task<Built> CreateTemplateAsync(
+        string prefix, List<(TemplateLayout Layout, TableLayoutKind Table, List<Col> Columns)> versions, bool extraYearTable = false)
+    {
+        await using var db = _sql.CreateContext();
+        var code = prefix + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        var template = new Template(EcrCode.Create(code), Text(code), 1, Now);
+        db.Templates.Add(template);
+        await db.SaveChangesAsync();
+
+        var versionIds = new List<int>();
+        var tableIds = new List<int>();
+        var n = 0;
+        foreach (var (layout, tableLayout, columns) in versions)
+        {
+            n++;
+            var version = new TemplateVersion(template.Id, $"{n}.0", 1, Now);
+            version.SetLayout(layout);
+            db.TemplateVersions.Add(version);
+            await db.SaveChangesAsync();
+
+            var sheet = new SheetDef(version.Id, EcrCode.Create("SH"), Text("Sheet"), 1);
+            db.SheetDefs.Add(sheet);
+            await db.SaveChangesAsync();
+
+            var tables = new List<(TableDef Table, List<Col> Columns)> { (new TableDef(sheet.Id, EcrCode.Create("TB"), Text("Table"), 1, tableLayout, TableRowMode.Fixed), columns) };
+            if (extraYearTable)
+            {
+                tables.Add((new TableDef(sheet.Id, EcrCode.Create("YT"), Text("Year"), 2, TableLayoutKind.PerPeriodInstance, TableRowMode.Fixed),
+                    [new Col("Y1", CellDataType.Decimal), new Col("Y2", CellDataType.String)]));
+            }
+
+            foreach (var (table, cols) in tables)
+            {
+                db.TableDefs.Add(table);
+                await db.SaveChangesAsync();
+                tableIds.Add(table.Id);
+                var ordinal = 0;
+                foreach (var col in cols)
+                {
+                    var column = new ColumnDef(table.Id, EcrCode.Create(col.Code), Text(col.Code), ++ordinal, col.Type);
+                    if (col.Month is { } month)
+                    {
+                        column.SetMonth(true, month);
+                    }
+
+                    db.ColumnDefs.Add(column);
+                }
+
+                await db.SaveChangesAsync();
+            }
+
+            version.Publish(publishedByUserId: 1, Now);
+            await db.SaveChangesAsync();
+            versionIds.Add(version.Id);
+        }
+
+        return new Built(template.Id, code, versionIds, tableIds);
+    }
+
+    private static LocalizedText Text(string en) => new(new Dictionary<string, string> { ["en"] = en });
+
+    /// <summary>An active calculation binding of column <paramref name="code"/> of a table (methodology created here).</summary>
+    private async Task BindAsync(int tableDefId, string code, string matchJson)
+    {
+        await using var db = _sql.CreateContext();
+        var methodology = new Methodology(EcrCode.Create("BM" + Guid.NewGuid().ToString("N")[..8].ToUpperInvariant()), Text("m"));
+        db.Methodologies.Add(methodology);
+        await db.SaveChangesAsync();
+        var column = await db.ColumnDefs.SingleAsync(c => c.TableDefId == tableDefId && c.Code == code);
+        db.CalculationBindings.Add(new CalculationBinding(tableDefId, column.Id, methodology.Id, "OUT", matchJson));
+        await db.SaveChangesAsync();
+    }
+
+    private async Task PublishAsync(int templateVersionId)
+    {
+        await using var db = _sql.CreateContext();
+        var version = await db.TemplateVersions.SingleAsync(v => v.Id == templateVersionId);
+        version.Publish(publishedByUserId: 1, Now);
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>
+    /// Installs the golden procedure (main 1b6a4a22f). Its line ends follow the deployed procedure: the view text carries the
+    /// procedure's own literals, so a different line end would be a false difference.
+    /// </summary>
+    private async Task InstallGoldenAsync()
+    {
+        var script = await File.ReadAllTextAsync(Path.Combine(
+            AppContext.BaseDirectory, "Reporting", "Golden", "usp_GenerateTemplateViews.main-1b6a4a22f.sql"));
+        var deployed = await ScalarAsync("SELECT OBJECT_DEFINITION(OBJECT_ID(N'rpt.usp_GenerateTemplateViews'))") as string ?? "";
+        script = script.Replace("\r\n", "\n", StringComparison.Ordinal);
+        if (deployed.Contains("\r\n", StringComparison.Ordinal))
+        {
+            script = script.Replace("\n", "\r\n", StringComparison.Ordinal);
+        }
+
+        await ExecAsync(script);
+    }
+
+    private sealed record Snapshot(Dictionary<string, string> Views, List<string> Slots);
+
+    /// <summary>Definitions (<c>sys.sql_modules</c>) of the rpt views with the given name prefixes and their slot-map rows.</summary>
+    private async Task<Snapshot> SnapshotAsync(IEnumerable<string> prefixes)
+    {
+        var views = new Dictionary<string, string>(StringComparer.Ordinal);
+        var slots = new List<string>();
+        await using var connection = new SqlConnection(_sql.ConnectionString);
+        await connection.OpenAsync();
+        foreach (var prefix in prefixes)
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = """
+                SELECT o.name, m.definition FROM sys.sql_modules AS m JOIN sys.objects AS o ON o.object_id = m.object_id
+                 WHERE o.schema_id = SCHEMA_ID(N'rpt') AND o.type = 'V' AND LEFT(o.name, LEN(@p)) = @p;
+                SELECT CONCAT(ViewName, N'|', ColumnDefId, N'|', Slot, N'|', Mo, N'|', Scope) FROM rpt.ViewSlot
+                 WHERE LEFT(ViewName, LEN(@p)) = @p ORDER BY ViewName, ColumnDefId, Slot, Scope;
+                """;
+            command.Parameters.AddWithValue("@p", prefix);
+            await using var reader = await command.ExecuteReaderAsync();
+            while (await reader.ReadAsync())
+            {
+                views[reader.GetString(0)] = reader.GetString(1);
+            }
+
+            await reader.NextResultAsync();
+            while (await reader.ReadAsync())
+            {
+                slots.Add(reader.GetString(0));
+            }
+        }
+
+        return new Snapshot(views, slots);
+    }
+
+    private async Task<List<string>> ViewsAsync(string prefix)
+        => (await SnapshotAsync([prefix])).Views.Keys.Order(StringComparer.Ordinal).ToList();
+
+    private async Task<List<DateTime>> ModifyDatesAsync(IEnumerable<string> views)
+    {
+        var result = new List<DateTime>();
+        foreach (var view in views)
+        {
+            result.Add((DateTime)(await ScalarAsync(
+                $"SELECT modify_date FROM sys.objects WHERE object_id = OBJECT_ID(N'rpt.' + QUOTENAME(N'{view}'))"))!);
+        }
+
+        return result;
+    }
+
+    /// <summary>The "all templates, only if changed" run of both procedures (as ReportViewsJob at start-up).</summary>
+    private async Task<(List<string> Template, List<(string View, string Action)> Stable)> RunAllAsync()
+    {
+        var template = await ActionsAsync("EXEC rpt.usp_GenerateTemplateViews @TemplateVersionId = NULL, @OnlyIfChanged = 1", 2);
+        var stable = new List<(string, string)>();
+        await using var connection = new SqlConnection(_sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandTimeout = 300;
+        command.CommandText = "EXEC rpt.usp_GenerateStableViews @TemplateVersionId = NULL, @OnlyIfChanged = 1";
+        await using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+        {
+            stable.Add((reader.GetString(0), reader.GetString(1)));
+        }
+
+        return (template, stable);
+    }
+
+    private async Task<List<string>> ActionsAsync(string text, int actionColumn)
+    {
+        var result = new List<string>();
+        await using var connection = new SqlConnection(_sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandTimeout = 300;
+        command.CommandText = text;
+        await using var reader = await command.ExecuteReaderAsync();
+        while (await reader.ReadAsync())
+        {
+            result.Add(reader.GetString(actionColumn));
+        }
+
+        return result;
+    }
+
+    /// <summary>Statements executed by <paramref name="text"/>: one showplan result set per statement under STATISTICS XML.</summary>
+    private async Task<int> StatementCountAsync(string text)
+    {
+        await using var connection = new SqlConnection(_sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandTimeout = 300;
+        command.CommandText = "SET STATISTICS XML ON; " + text + "; SET STATISTICS XML OFF;";
+        var count = 0;
+        await using var reader = await command.ExecuteReaderAsync();
+        do
+        {
+            if (reader.FieldCount == 1 && reader.GetName(0).Contains("Showplan", StringComparison.OrdinalIgnoreCase))
+            {
+                count++;
+            }
+
+            while (await reader.ReadAsync())
+            {
+            }
+        }
+        while (await reader.NextResultAsync());
+
+        return count;
+    }
+
+    private async Task ExecAsync(string text)
+    {
+        await using var connection = new SqlConnection(_sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandTimeout = 300;
+        command.CommandText = text;
+        await command.ExecuteNonQueryAsync();
+    }
+
+    private async Task<object?> ScalarAsync(string text)
+    {
+        await using var connection = new SqlConnection(_sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText = text;
+        var value = await command.ExecuteScalarAsync();
+        return value is DBNull ? null : value;
+    }
+}
