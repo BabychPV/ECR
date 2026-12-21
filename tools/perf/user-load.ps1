@@ -468,15 +468,15 @@ function Write-Report($engine, [string] $mode, [int] $targetCount, [int] $patchT
 
 # --- 3. Dry run: same engine, fake transport ------------------------------------------------------------------------------
 if ($DryRun) {
+    if (-not $PeriodKey) { $now = Get-Date; $PeriodKey = $now.Year * 100 + $now.Month }  # synthetic targets: the current month
     $t = New-Object EcrUserLoad.Target
-    $t.DocumentId = 1; $t.PeriodKey = 209912; $t.TableInstanceId = 1; $t.RowKey = [string][char]0x0420 + '"1+'; $t.ColumnCode = 'N1'; $t.IntColumn = $false
+    $t.DocumentId = 1; $t.PeriodKey = $PeriodKey; $t.TableInstanceId = 1; $t.RowKey = [string][char]0x0420 + '"1+'; $t.ColumnCode = 'N1'; $t.IntColumn = $false
     $ro = New-Object EcrUserLoad.Target
-    $ro.DocumentId = 2; $ro.PeriodKey = 209912; $ro.TableInstanceId = 2
+    $ro.DocumentId = 2; $ro.PeriodKey = $PeriodKey; $ro.TableInstanceId = 2
     $RampSeconds = [math]::Min($RampSeconds, 1); $ThinkMs = [math]::Min($ThinkMs, 50)  # fake transport: short ramp and think
     $engine = New-Object EcrUserLoad.Engine ((New-Object EcrUserLoad.FakeTransport), [EcrUserLoad.Target[]]@($t, $ro), $Users, $Sessions,
         $RampSeconds, $DurationSeconds, $ThinkMs, $PatchShare, $FirstRows, $Seed)
     $engine.Run()
-    $PeriodKey = 209912
     $report = Write-Report $engine 'dry-run' 2 1
     $names = @($report.steps | ForEach-Object { $_.name })
     foreach ($need in 'list', 'document', 'tables', 'slice-first', 'open', 'issues-year') {
