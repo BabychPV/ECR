@@ -201,6 +201,13 @@ const slices = {
   /** Per-view state that never goes through the page LRU (#1434 hatch set, ordered keys of a query). */
   view: (tableInstanceId: number, periodKey: number, queryHash: string) =>
     ['table-slice', tableInstanceId, periodKey, 'view', queryHash] as const,
+
+  /**
+   * Named rows of one table read by key for a dialog (frame + `POST …/rows/by-keys`, DESIGN §6 R2): under the table's prefix, so
+   * the same invalidation that re-reads the grid re-reads them.
+   */
+  rowsByKey: (tableInstanceId: number, periodKey: number, rowKeys: readonly string[]) =>
+    ['table-slice', tableInstanceId, periodKey, 'by-key', [...rowKeys].sort()] as const,
 };
 
 /** Which paging resource a slice key names; `null` - the prefix or another domain. */

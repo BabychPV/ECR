@@ -1,5 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/api/queryKeys';
+import type { TableSliceDto } from '@/api/types';
+import { countNonMatching, type QueryContext, type TableQuery } from '../tableQuery';
 import type { SliceAddress } from './pageCache';
 
 /**
@@ -38,4 +40,27 @@ export function mergeHatch(client: QueryClient, at: SliceAddress, queryHash: str
 /** «Refresh»: the view is re-queried, its marks start empty. */
 export function clearView(client: QueryClient, at: SliceAddress, queryHash: string): void {
   client.removeQueries({ queryKey: queryKeys.slices.view(at.tableInstanceId, at.periodKey, queryHash), exact: true });
+}
+
+/**
+ * #1434 after an edit in a filtered view (DESIGN §3 R4): the LOCAL predicate runs on the edited rows only (they are loaded - an
+ * edit needs its row), and the verdicts go into the view's hatch set, which outlives the page LRU. Rows that are not in `slice`
+ * keep their mark.
+ */
+export function hatchAfterEdit(
+  client: QueryClient,
+  at: SliceAddress,
+  queryHash: string,
+  slice: TableSliceDto,
+  query: TableQuery,
+  rowKeys: Iterable<string>,
+  context: QueryContext = {},
+): ViewState {
+  const loaded = new Set(slice.rows.map((row) => row.rowKey));
+  const verdicts = new Map<string, boolean>();
+  for (const rowKey of rowKeys) {
+    if (loaded.has(rowKey)) verdicts.set(rowKey, countNonMatching(slice, [rowKey], query, context) === 0);
+  }
+
+  return mergeHatch(client, at, queryHash, verdicts);
 }

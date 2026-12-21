@@ -22,6 +22,9 @@ export function isPlaceholderRow(row: RowDto | undefined): boolean {
   return row === PlaceholderRow;
 }
 
+/** Cell class of a placeholder row (`placeholderRows.css`): grey, «loading» cursor, no lock - it is on its way, not forbidden. */
+export const PlaceholderCellClass = 'ecr-cell-placeholder';
+
 type CellMap = 'cellPermissions' | 'cellConfirmations' | 'cellFormats' | 'cellStyles' | 'calcErrors' | 'dependentMonths' | 'sourceCells';
 const CellMaps: readonly CellMap[] = ['cellPermissions', 'cellConfirmations', 'cellFormats', 'cellStyles', 'calcErrors', 'dependentMonths', 'sourceCells'];
 
@@ -31,15 +34,66 @@ const CellMaps: readonly CellMap[] = ['cellPermissions', 'cellConfirmations', 'c
  */
 export function composeSlice(frame: SliceFrame, pages: ReadonlyMap<number, SlicePage>): TableSliceDto {
   const rows: RowDto[] = new Array<RowDto>(frame.totalRows).fill(PlaceholderRow);
-  const maps: Partial<Record<CellMap, Record<string, unknown>>> = {};
-  const outOfWindow: string[] = [...(frame.slice.outOfWindowCells ?? [])];
-  let manual: Record<string, unknown> | null = null;
-
   for (const page of pages.values()) {
     page.slice.rows.forEach((row, i) => {
       const at = page.from + i;
       if (at < rows.length) rows[at] = row;
     });
+  }
+
+  return withPageMaps(frame, [...pages.values()], rows);
+}
+
+/** Positions of the rows of a slice built by `loadedSliceOf` (rows read by key have none). */
+const positions = new WeakMap<TableSliceDto, ReadonlyMap<string, number>>();
+
+/**
+ * Frame + the LOADED rows only (pages of the natural order in position order, then rows read by key that no page holds):
+ * what edits, dialogs and names read instead of the whole slice. Not for display: positions are not indexes here
+ * (`rowPositionIn`).
+ */
+export function mergeLoaded(frame: SliceFrame, ordered: readonly SlicePage[], keyed: readonly SlicePage[]): TableSliceDto {
+  const rows: RowDto[] = [];
+  const at = new Map<string, number>();
+  for (const page of [...ordered].sort((a, b) => a.from - b.from)) {
+    page.slice.rows.forEach((row, i) => {
+      if (at.has(row.rowKey)) return;
+      at.set(row.rowKey, page.from + i);
+      rows.push(row);
+    });
+  }
+  const seen = new Set(at.keys());
+  for (const page of keyed) {
+    for (const row of page.slice.rows) {
+      if (seen.has(row.rowKey)) continue;
+      seen.add(row.rowKey);
+      rows.push(row);
+    }
+  }
+  const slice = withPageMaps(frame, [...keyed, ...ordered], rows);
+  positions.set(slice, at);
+
+  return slice;
+}
+
+/**
+ * 0-based position of the row in the natural order: from `mergeLoaded` when the slice came from there (`-1` - read by key, position
+ * unknown), otherwise its index.
+ */
+export function rowPositionIn(slice: TableSliceDto | undefined, rowKey: string): number {
+  if (slice === undefined) return -1;
+  const known = positions.get(slice);
+  if (known !== undefined) return known.get(rowKey) ?? -1;
+
+  return slice.rows.findIndex((row) => row.rowKey === rowKey);
+}
+
+function withPageMaps(frame: SliceFrame, pages: readonly SlicePage[], rows: RowDto[]): TableSliceDto {
+  const maps: Partial<Record<CellMap, Record<string, unknown>>> = {};
+  const outOfWindow: string[] = [...(frame.slice.outOfWindowCells ?? [])];
+  let manual: Record<string, unknown> | null = null;
+
+  for (const page of pages) {
     for (const name of CellMaps) {
       const map = page.slice[name] as Record<string, unknown> | null | undefined;
       if (map != null) Object.assign((maps[name] ??= { ...(frame.slice[name] as Record<string, unknown> | null | undefined) }), map);
@@ -58,7 +112,7 @@ export function composeSlice(frame: SliceFrame, pages: ReadonlyMap<number, Slice
     cellPermissions: (maps.cellPermissions ?? frame.slice.cellPermissions) as TableSliceDto['cellPermissions'],
     cellConfirmations: (maps.cellConfirmations ?? frame.slice.cellConfirmations) as TableSliceDto['cellConfirmations'],
     rows,
-    outOfWindowCells: outOfWindow.length === 0 ? frame.slice.outOfWindowCells : outOfWindow,
+    outOfWindowCells: outOfWindow.length === 0 ? frame.slice.outOfWindowCells : [...new Set(outOfWindow)],
     formulaOverride,
   } as TableSliceDto;
 }

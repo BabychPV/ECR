@@ -2,9 +2,9 @@ import { NoticeSlot } from '@/features/documents/notices/NoticeSlot';
 import { useEffect, useState, type JSX } from 'react';
 import { Stack, Text } from '@mantine/core';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { fetchTableSlice } from './sliceFetch';
-import { queryKeys } from '@/api/queryKeys';
-import type { TableSliceDto } from '@/api/types';
+import { ensureRows, loadedSliceOf } from './paging/pagedRows';
+import { findLoadedRow } from './paging/pageCache';
+import { rowPositionIn } from './paging/pagedSource';
 import { Banner } from '@/shared/ui/Banner';
 import { t } from '@/shared/i18n';
 import { isOpaqueRowKey } from './rowKeyText';
@@ -60,31 +60,31 @@ interface RestoreOutcome {
 const ShownConflicts = 20;
 
 /**
- * Fresh versions of the slice rows; `null` - could not be read.
+ * Fresh versions of the rows the edits name; `null` - could not be read.
  *
- * ⛔ `fetchQuery` with `staleTime: 0`, not `getQueryData`. The slice in the cache lives
- * five minutes (`SliceStaleTime`), and on it the version check would become
- * a fiction: we would compare the edit's `baseVersion` with what was in the cache BEFORE
- * the session broke, i.e. with itself. The price is one `GET` per slice, and it is paid
- * exactly when the person pressed "Restore".
+ * ⛔ A read from the SERVER, not the cache. The table in the cache lives five minutes (`SliceStaleTime`), and on it the version
+ * check would become a fiction: we would compare the edit's `baseVersion` with what was in the cache BEFORE the session broke,
+ * i.e. with itself. The price is one request per table (≤ `MaxRowsPerRequest` rows), paid exactly when the person pressed "Restore".
  *
- * ⚠ The address is the same as in `DocumentGrid` (`tableInstanceId` already determines
- * the period, the server does not read `?periodKey=`), and the cache key is the same: what is read here
- * is not wasted, but goes to the grid when it mounts.
+ * ✎ Paging (DESIGN §3): only the EDITED rows (`POST …/rows/by-keys`), not the whole slice - they may sit on pages never loaded.
+ * What is read goes into the cache (rows by key), so the restored edits are then saved with these versions.
  */
 async function loadVersions(
   queryClient: QueryClient,
   documentId: number,
   slice: RestoreSlice,
 ): Promise<SliceVersions> {
+  const at = { tableInstanceId: slice.tableInstanceId, periodKey: slice.periodKey };
+  const keys = [...new Set(slice.edits.map((edit) => edit.rowKey))];
   try {
-    const data = await queryClient.fetchQuery({
-      queryKey: queryKeys.slices.one(slice.tableInstanceId, slice.periodKey),
-      queryFn: () => fetchTableSlice(documentId, slice.tableInstanceId),
-      staleTime: 0,
-    });
+    await ensureRows(queryClient, documentId, at, keys, { fresh: true });
+    const versions = new Map<string, string>();
+    for (const rowKey of keys) {
+      const found = findLoadedRow(queryClient, at, rowKey, true);
+      if (found !== undefined) versions.set(rowKey, found.row.rowVersion);
+    }
 
-    return new Map(data.rows.map((row) => [row.rowKey, row.rowVersion]));
+    return versions;
   } catch {
     // Specifically `null`, not an empty map: "we do not know" and "there are no rows" are
     // different statements, and the second would allow applying edits that create
@@ -240,8 +240,9 @@ function conflictRowText(queryClient: QueryClient, conflict: RestoreConflict): s
   const rowKey = conflict.edit.rowKey;
   if (!isOpaqueRowKey(rowKey)) return rowKey;
 
-  const slice = queryClient.getQueryData<TableSliceDto>(queryKeys.slices.one(conflict.tableInstanceId, conflict.periodKey));
-  const index = slice?.rows.findIndex((row) => row.rowKey === rowKey) ?? -1;
+  // ✎ Paging: the position comes from a loaded page; a row read only by key has none known here.
+  const slice = loadedSliceOf(queryClient, { tableInstanceId: conflict.tableInstanceId, periodKey: conflict.periodKey });
+  const index = rowPositionIn(slice, rowKey);
 
   return index >= 0 ? String(index + 1) : '…';
 }

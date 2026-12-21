@@ -5,9 +5,15 @@ export const MaxInFlight = 2;
 /** Neighbour prefetch waits for this long a pause in `viewportscroll` (visible pages do not wait). */
 export const PrefetchIdleMs = 80;
 
+/** Consecutive `'again'` answers for one page before it is parked like a failure. */
+export const MaxAgain = 3;
+
 export interface PageLoaderDeps {
-  /** Reads and stores page `n`; must honour `signal`. */
-  readonly load: (n: number, signal: AbortSignal) => Promise<void>;
+  /**
+   * Reads and stores page `n`; must honour `signal`. `'again'` - the response was dropped on purpose (an own write raced it) and
+   * the page should be read again at once.
+   */
+  readonly load: (n: number, signal: AbortSignal) => Promise<void | 'again'>;
   /** Whether page `n` is in the cache and fresh (stale = needs a re-read, R6). */
   readonly isLoaded: (n: number) => boolean;
 }
@@ -15,6 +21,11 @@ export interface PageLoaderDeps {
 export interface PageLoader {
   /** Visible rows `[first, last]` (from RevoGrid `viewportscroll`); `totalRows`/`pageRows` from the frame. */
   onViewport(first: number, last: number, pageRows: number, totalRows: number): void;
+  /**
+   * The cache changed (a page became stale or left the LRU, the frame was re-read): ask again what is still wanted, for the SAME
+   * viewport - no new scroll direction, nothing aborted.
+   */
+  refresh(): void;
   dispose(): void;
 }
 
@@ -30,16 +41,37 @@ export function createPageLoader(deps: PageLoaderDeps): PageLoader {
   let lastFirst: number | null = null;
   let idle: ReturnType<typeof setTimeout> | null = null;
   let disposed = false;
+  // ⛔ A page whose read failed (or that a read did not make loaded) is PARKED: the slot-freed pump does not ask it again, or
+  // a failing server would be asked in a tight loop. It is asked again on the next viewport or cache change (`refresh`).
+  const parked = new Set<number>();
+  const again = new Map<number, number>();
+
+  const settle = (n: number, outcome: 'failed' | 'done' | 'again'): void => {
+    const tries = outcome === 'again' ? (again.get(n) ?? 0) + 1 : 0;
+    if (outcome === 'again' && tries < MaxAgain) {
+      again.set(n, tries);
+      return;
+    }
+    again.delete(n);
+    if (outcome !== 'done' || !deps.isLoaded(n)) parked.add(n);
+  };
 
   const pump = (queue: readonly number[]): void => {
     for (const n of queue) {
       if (disposed || inFlight.size >= MaxInFlight) return;
-      if (inFlight.has(n) || deps.isLoaded(n)) continue;
+      if (inFlight.has(n) || parked.has(n) || deps.isLoaded(n)) continue;
       const controller = new AbortController();
       inFlight.set(n, controller);
       void deps
         .load(n, controller.signal)
-        .catch(() => undefined)
+        .then(
+          (result) => {
+            if (!controller.signal.aborted) settle(n, result === 'again' ? 'again' : 'done');
+          },
+          () => {
+            if (!controller.signal.aborted) settle(n, 'failed');
+          },
+        )
         .finally(() => {
           if (inFlight.get(n) === controller) inFlight.delete(n);
           // A slot freed: the rest of what is still wanted (visible first).
@@ -55,6 +87,7 @@ export function createPageLoader(deps: PageLoaderDeps): PageLoader {
       const plan = wantedPages(first, last, pageRows, totalRows, direction);
       wanted = plan.visible;
       ahead = plan.ahead;
+      parked.clear();
       const keep = new Set([...wanted, ...ahead]);
       for (const [n, controller] of inFlight) {
         if (keep.has(n)) continue;
@@ -67,6 +100,11 @@ export function createPageLoader(deps: PageLoaderDeps): PageLoader {
         idle = null;
         pump([...wanted, ...ahead]);
       }, PrefetchIdleMs);
+    },
+    refresh() {
+      parked.clear();
+      pump(wanted);
+      if (idle === null) pump([...wanted, ...ahead]);
     },
     dispose() {
       disposed = true;

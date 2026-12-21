@@ -7,16 +7,10 @@ import type { ColumnRegular } from '@revolist/revogrid';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { apiFetch, EcrApiError, isSessionClosed, type RequiredInputCell } from '@/api/client';
-import {
-  PagedFromRows,
-  fetchTableSlice,
-  fetchTableSliceHead,
-  fetchTableSlicePaged,
-  fetchTableSliceRest,
-  headCoversSlice,
-} from './sliceFetch';
-import { tableStatusKey } from '@/features/documents/tableStatusKey';
-import { SliceHeadPreview } from './SliceHeadPreview';
+import { usePagedSlice } from './paging/usePagedSlice';
+import { loadedSliceOf, sliceForRows } from './paging/pagedRows';
+import { PlaceholderCellClass } from './paging/pagedSource';
+import './paging/placeholderRows.css';
 import { queryKeys } from '@/api/queryKeys';
 import type {
   CellConflictDto,
@@ -173,7 +167,7 @@ function CellColorMenuPlaceholder({ scope }: { scope: StyleScope }): JSX.Element
     </div>
   );
 }
-import { markSliceHidden, takeMissedInvalidation } from './sliceCache';
+import { markSliceHidden } from './sliceCache';
 import { useHeldWhileEditing } from './heldWhileEditing';
 import { installGridKeyNav, pageRowsOf, type GridExtent } from './gridKeyNav';
 import { UndoStack, type CellEdit } from './undo';
@@ -551,75 +545,19 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   } = props;
   const rowsReadOnly = pageReadOnly || rowsLockedBySheet(sheetState);
 
-  // ✎ debts-1216-perf: a table that fits in the first screen (table states are already read by the tree) — the first screen is the whole slice:
-  // two identical requests in parallel only shared the server (Land: 2 × 387 KB on open). Then — the slice only.
-  const statusClient = useQueryClient();
-  const headIsWhole =
-    sheetCopyId === null && headCoversSlice(statusClient.getQueryData(tableStatusKey(documentId, periodKey)), tableDefId);
-  const headKey = ['table-slice-head', tableInstanceId, periodKey] as const;
-
-  const slice = useQuery({
-    // ⚠ The period stays in the CACHE KEY but not in the address. A table instance
-    // exists for each period separately (R-A6), so `tableInstanceId` already
-    // determines the period unambiguously — and the server takes it from there.
-    queryKey: ['table-slice', tableInstanceId, periodKey],
-
-    // Perf: see `applySliceCachePolicy` — `replaceEqualDeep` on maps with tens of thousands of keys = O(n²). Set here too,
-    // so as not to depend on client defaults (test clients without a policy).
-    structuralSharing: false,
-
-    // ⛔ `?periodKey=` was here, and the server did NOT READ it: the action has no such
-    // parameter at all. It did no harm only by accident — because it
-    // matched the instance's period. But it looked like a promise: a reader
-    // assumed the period could be set, while another period would silently give the same
-    // data (`A7-48`). The query-parameter guard catches this.
-    // ✎ perf-open (all1217): the FIRST read of a table with added rows — first the first screen (`?rows=N`), then, only if
-    // the table is bigger, the whole slice. Previously both requests went in PARALLEL: on the live copy the HSE401 first screen alone is ~0.2–0.3 s,
-    // and next to the whole slice ~1–3.5 s (they shared the server and the browser connections), and a table that fit in the first screen when
-    // the table states had not arrived yet (Land 3 rows × 439 columns) was read twice. A first screen that holds the whole table
-    // (`totalRows` ≤ rows) is the whole slice: same handler, same permissions (`TableSliceHeadTests`). A re-read
-    // (data already in cache) — one request, as before.
-    // ✎ perf-open (all1217): a table bigger than the first screen — continued in PAGES in parallel (`fetchTableSliceRest`), not
-    // in one request for the whole slice: the server does only its page's work per request. A re-read of a table that is already
-    // bigger than a page — also in pages (`fetchTableSlicePaged`). Pages did not match — the whole slice, as before.
-    // ✎ perf-open (all1217): pages — only from `PagedFromRows` rows; a smaller table — the rest in ONE request (server CPU
-    // time per open does not grow).
-    queryFn: async () => {
-      const cached = statusClient.getQueryData<TableSliceDto>(['table-slice', tableInstanceId, periodKey]);
-      if (allowsDynamicRows && !hidden && !headIsWhole && cached === undefined) {
-        // The first screen was not read — the whole slice, as without it (its failure, if it is the same, will be shown by the slice).
-        const first = await fetchTableSliceHead(documentId, tableInstanceId).catch(() => undefined);
-        if (first !== undefined && first.totalRows <= first.slice.rows.length) return first.slice;
-        if (first !== undefined) {
-          statusClient.setQueryData(headKey, first);
-          return fetchTableSliceRest(documentId, tableInstanceId, first);
-        }
-      }
-
-      if (cached !== undefined && cached.rows.length >= PagedFromRows) return fetchTableSlicePaged(documentId, tableInstanceId);
-      return fetchTableSlice(documentId, tableInstanceId);
-    },
-  });
-
-  // ✎ perf-doc93: the first screen of a table with added rows (HSE401 — 6,430 rows, ~2.7 s for the whole slice) while the whole
-  // slice is not there yet. Fixed tables are bounded by the template — one request is enough for them.
-  // ⛔ Display only (`SliceHeadPreview`): everything that computes, edits or searches waits for the whole slice.
-  // ✎ perf-open (all1217): the first screen is read by the slice's own `queryFn` (above); here — only its cache for display.
-  const head = useQuery({
-    queryKey: headKey,
-    queryFn: () => fetchTableSliceHead(documentId, tableInstanceId),
-    enabled: false,
-    structuralSharing: false,
-    staleTime: Infinity,
-    gcTime: 0,
-  });
+  // ✎ Paging (DESIGN-doc-server-paging, PR 2): the table is a frame (columns, maps, length) + pages of rows read as they come into
+  // view. `paged.data` is FULL-LENGTH (grey placeholders where rows are not loaded yet), so indexes, selection and navigation
+  // work as before; `slice` is the frame query - pending, error and «re-read the table» are the table's, not a page's.
+  // ⛔ The whole slice (`['table-slice', inst, period]`, `GET …/tables/{id}`) is never read by the grid again (guard test).
+  const paged = usePagedSlice(documentId, tableInstanceId, periodKey, { hidden });
+  const slice = paged.frame;
 
   // ✎ D-461: "Only rows with manual values". The manual cell index — once per slice (not per render nor per
   // cell); the filter is a VIEW of the slice (`view`), not a second cache: everything that addresses rows by index (selection,
   // paste, colour, "Restore formula", navigation) works with the same rows the grid shows. Writing is
   // by `rowKey`, so it does not touch hidden rows. Without manual cells the filter has no effect.
   const [manualOnly, setManualOnly] = useState(false);
-  const fullSlice = slice.data;
+  const fullSlice = paged.data;
   const manualIndex = useMemo(() => manualIndexOf(fullSlice), [fullSlice]);
   const filteringManual = manualOnly && manualIndex.rowKeys.size > 0;
   const view = useMemo(
@@ -629,11 +567,20 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         : { ...fullSlice, rows: fullSlice.rows.filter((row) => manualIndex.rowKeys.has(row.rowKey)) },
     [fullSlice, filteringManual, manualIndex],
   );
+  // Paging: grid row index → position in the natural order (pages are addressed by position); `null` - the same.
+  const viewPositions = useMemo(() => {
+    if (fullSlice === undefined || !filteringManual) return null;
+    const positions: number[] = [];
+    fullSlice.rows.forEach((row, at) => {
+      if (manualIndex.rowKeys.has(row.rowKey)) positions.push(at);
+    });
+    return positions;
+  }, [fullSlice, filteringManual, manualIndex]);
 
   // AN-142: a submitted sheet with a cell editable (by the server's decision) — the anchor text — is not locked entirely.
   const readOnly = useMemo(
-    () => gridReadOnlyFor(pageReadOnly, sheetState, slice.data),
-    [pageReadOnly, sheetState, slice.data],
+    () => gridReadOnlyFor(pageReadOnly, sheetState, paged.data),
+    [pageReadOnly, sheetState, paged.data],
   );
 
   const { patch, isPending, status: saveStatus, recalculationJobId } = useCellPatch(documentId);
@@ -693,24 +640,9 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     [hidden, tableInstanceId, periodKey],
   );
 
-  // C1-01: shown again — re-read the slice if it was INVALIDATED while the grid was not visible.
-  // ⚠ Exactly `isInvalidated`, not `isStale`: ordinary ageing by `staleTime` does not change behaviour
-  // (a hidden grid was not re-read by time before either), the request goes only where
-  // `invalidateSlices` skipped it. ⚠ Only on the "hidden → visible" transition.
-  const wasHidden = useRef(hidden);
+  // C1-01 / X2-05: shown again — the table is re-read if an invalidation was SKIPPED while the grid was hidden; with paging this
+  // lives next to the page loader (`usePagedSlice`, `hidden`): the re-read must start before the loader asks for stale pages.
   const { refetch: refetchSlice } = slice;
-  useEffect(() => {
-    const shownNow = wasHidden.current && !hidden;
-    wasHidden.current = hidden;
-    if (!shownNow) return;
-    // ⛔ X2-05: `isInvalidated` also stays after every own save (`applyPatchLocally`), so going back to the grid
-    // by it alone would cost a slice `GET` every time. We re-read if the invalidation was SKIPPED
-    // while the grid was hidden (`invalidateSlices`).
-    const missed = takeMissedInvalidation(tableInstanceId, periodKey);
-    if (missed && queryClient.getQueryState(['table-slice', tableInstanceId, periodKey])?.isInvalidated === true) {
-      void refetchSlice();
-    }
-  }, [hidden, queryClient, tableInstanceId, periodKey, refetchSlice]);
 
   /**
    * A version conflict the person has not yet resolved (`B-09`).
@@ -857,7 +789,9 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       // ⛔ `B-09`: the row version is taken at the moment of SENDING, not of typing. An edit that
       // waited for a retry would otherwise go with the old version and get a `409` on
       // its own changes — on every retry, forever (`withKnownVersions`).
-      const cached = queryClient.getQueryData<TableSliceDto>(queryKeys.slices.one(tableInstanceId, periodKey));
+      // ✎ Paging: rows held by edits whose page left the cache (LRU) or went stale are read by key first (DESIGN §3).
+      const materialized = sliceForRows(queryClient, documentId, { tableInstanceId, periodKey }, requested.map((edit) => edit.rowKey));
+      const cached = materialized instanceof Promise ? await materialized : materialized;
 
       // ⛔ Live pass 10.11: an edit of a computed cell (formula, e.g. `SHEETNAME()` of a fresh dynamic row)
       // is NOT sent — the server would reject the whole batch with `403 deniedCells`. It stays unsaved with a reason, and
@@ -1054,7 +988,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         await saveInParts(edits, savePart, {
           tableInstanceId,
           periodKey,
-          slice: () => queryClient.getQueryData<TableSliceDto>(queryKeys.slices.one(tableInstanceId, periodKey)),
+          slice: () => loadedSliceOf(queryClient, { tableInstanceId, periodKey }),
           versionOverrides,
         });
       } finally {
@@ -1064,7 +998,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         endInFlight();
       }
     },
-    [patch, periodKey, tableInstanceId, queryClient],
+    [patch, periodKey, tableInstanceId, queryClient, documentId],
   );
 
   /**
@@ -1193,7 +1127,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const outOfWindow = useOutOfWindowMarks(
     tableInstanceId,
     periodKey,
-    slice.data?.outOfWindowCells,
+    paged.data?.outOfWindowCells,
   );
 
   // ⚠ History change counter. The stack lives in a `ref` — otherwise every edit
@@ -1322,7 +1256,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   // columns may share the same registry, `gridColumns` above).
   // ✎ debts-1216 (#2): columns — from the whole slice, and before it from the first screen (the same columns): registry entries
   // are requested in parallel with the slice, not after it.
-  const lookupSourceColumns = data?.columns ?? head.data?.slice.columns;
+  const lookupSourceColumns = data?.columns;
   const lookupRegistryDefIds = useMemo(
     () => [
       ...new Set(
@@ -1344,7 +1278,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   // `prefetchQuery` does not throw errors and gives no banner: the banner is still only in `registriesList`, when Lookup columns exist.
   // ✎ review #1079: only when the table HAS Lookup columns — known from the first screen (dynamic tables, ~0.6 s) earlier than the
   // whole slice; a table without Lookup does not ask for the list at all.
-  const hasLookupColumns = (head.data?.slice.columns ?? data?.columns ?? []).some(
+  const hasLookupColumns = (data?.columns ?? []).some(
     (column) => column.dataType === 'Lookup' && column.lookupRegistryDefId !== null,
   );
   useEffect(() => {
@@ -2005,9 +1939,12 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
    * ⚠ An empty array until the slice exists: the library reads `undefined` as
    * "property not set" and on some paths fails on `.length`.
    */
+  // ✎ Paging: local sums are exact only over the whole table; a table with rows not loaded shows no totals row until the server
+  // totals arrive (DESIGN §4, PR 5) - a sum of the loaded pages would be a wrong number, not a partial one.
+  const totalsComplete = paged.complete;
   const pinnedTotals = useMemo<GridTotalsRow[]>(
     () =>
-      data === undefined || totals.size === 0
+      data === undefined || totals.size === 0 || !totalsComplete
         ? []
         : [
             totalsRow(
@@ -2017,7 +1954,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
               hasRowLabels(data) ? RowLabelProp : null,
             ),
           ],
-    [data, totals],
+    [data, totals, totalsComplete],
   );
 
   /**
@@ -3095,6 +3032,27 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const gridListenersCleanup = useRef<(() => void)[]>([]);
   const gridContainer = useRef<HTMLDivElement | null>(null);
 
+  // ✎ Paging: the rows in view → the pages to read (prefetch, aborts, LRU - `pageLoader.ts`). ⛔ Nothing here waits: scrolling over
+  // rows that are not loaded shows grey placeholders, filled when their page lands.
+  const { onViewport } = paged;
+  const onViewportScroll = useCallback(
+    (event: CustomEvent<{ dimension?: unknown; coordinate?: unknown }>) => {
+      if (event.detail.dimension !== 'rgRow' || typeof event.detail.coordinate !== 'number' || rowSize <= 0) return;
+      const node = gridContainer.current;
+      const visible = node === null ? 1 : pageRowsOf(node, rowSize) + 1;
+      const first = Math.max(0, Math.floor(event.detail.coordinate / rowSize));
+      const last = first + visible;
+      const positions = viewPositions;
+      if (positions === null) {
+        onViewport(first, last);
+        return;
+      }
+      if (positions.length === 0) return;
+      onViewport(positions[Math.min(first, positions.length - 1)] ?? 0, positions[Math.min(last, positions.length - 1)] ?? 0);
+    },
+    [onViewport, rowSize, viewPositions],
+  );
+
   // AN-39/L8-16: a paste 70-250 ms after Enter (macro, scanner) landed in the PREVIOUS cell -
   // focus had not moved yet. Here it is deferred until the end of the commit window (`keyCommitGate`); the buffer
   // text is read synchronously (`clipboardData` is unavailable afterwards).
@@ -3474,11 +3432,6 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           renderFull: () => patchBlock,
         },
   );
-
-  // ✎ perf-doc93: the slice is not there yet, the first screen is, and it is not the whole table: showing the first rows (read-only).
-  if (data === undefined && slice.isPending && head.data !== undefined && head.data.totalRows > head.data.slice.rows.length) {
-    return <SliceHeadPreview slice={head.data.slice} totalRows={head.data.totalRows} />;
-  }
 
   return (
     /*
@@ -3951,6 +3904,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           onBeforerangeedit={onBeforeRangeEdit}
           onAfteredit={onAfterEdit}
           onAftercolumnresize={onColumnResize}
+          onViewportscroll={onViewportScroll}
           style={{ height: GridHeight }}
         />
       </div>
@@ -4396,6 +4350,8 @@ export function gridColumns(
         }
 
         const rowKey = rowKeyOf(model);
+        // ✎ Paging: a row that is not loaded yet - grey, not editable (`decide`), no states or markers of its own.
+        if (rowKey === '') return { class: PlaceholderCellClass, title: t('grid.rowLoading') };
         const state = cellStateOf(slice, rowKey, column, flags, readOnly);
         const key = cellKey(rowKey, column.code);
 

@@ -1,7 +1,8 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { apiFetch, isSessionClosed, sessionUserHeaders } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
-import type { PatchCell, PatchCellsRequest, PatchCellsResponse, TableSliceDto } from '@/api/types';
+import type { PatchCell, PatchCellsRequest, PatchCellsResponse } from '@/api/types';
+import { updatePagesWithRows } from './paging/pageCache';
 import { applyPatchToSlice } from './sliceApply';
 import { hasConfirmed } from './confirmedEdits';
 import { overrideReasonOf } from './overrideReasons';
@@ -152,42 +153,30 @@ export function applyPatchLocally(
   request: PatchCellsRequest,
   response: PatchCellsResponse,
 ): void {
-  const key = queryKeys.slices.one(request.tableInstanceId, request.periodKey);
+  const at = { tableInstanceId: request.tableInstanceId, periodKey: request.periodKey };
+  const frameKey = queryKeys.slices.frame(request.tableInstanceId, request.periodKey);
 
-  // ⛔ `G1-01`: a slice `GET` that started BEFORE this `PATCH` committed (refetch after
-  // recalculation, `addRow`, "Keep mine") is NOT cancelled by `setQueryData`: its
-  // response, read from the old DB, would overwrite the cache with old values and
-  // OLD row versions - the value "disappears" from the screen, and the next own
-  // edit of the row gets `409`. So if the slice is being read right now, after the
-  // local application the read is RESTARTED: `refetchType: 'all'`
-  // cancels the in-flight request (`cancelRefetch`, silently - no error state) and
-  // issues a new one that reads after the commit. An extra `GET` only when the
-  // windows really overlapped; in the normal case `CL-01` stays request-free.
-  const racing = queryClient.getQueryState(key)?.fetchStatus === 'fetching';
+  // ⛔ `G1-01`: a table read that started BEFORE this `PATCH` committed (refetch after recalculation, `addRow`, "Keep mine") is
+  // NOT cancelled by a cache write: its response, read from the old DB, would bring back old values and OLD row versions - the
+  // value "disappears" from the screen, and the next own edit of the row gets `409`. ✎ Paging: the frame read is RESTARTED
+  // (`refetchType: 'all'` cancels it silently and reads after the commit); a page read in flight is dropped by the grid's loader
+  // itself (`writeCountOf` moved) and read again. In the normal case `CL-01` stays request-free.
+  const racing = queryClient.getQueryState(frameKey)?.fetchStatus === 'fetching';
 
-  queryClient.setQueryData<TableSliceDto>(key, (slice) =>
-    slice === undefined
-      ? slice
-      : applyPatchToSlice(
-          slice,
-          request,
-          response,
-          // ✎ D-461: author of the manual value for the hint - from the already-read `/me` (no request).
-          queryClient.getQueryData<{ userName?: string | null }>(['me'])?.userName ?? null,
-        ),
-  );
+  // ✎ Paging (`applyPatchToPage`, DESIGN §3): every page entry holding one of the rows - the natural order, a filtered view,
+  // rows read by key. Rows that are not loaded have nothing to update: they are read with the saved values when they come into view.
+  // ✎ D-461: author of the manual value for the hint - from the already-read `/me` (no request).
+  const author = queryClient.getQueryData<{ userName?: string | null }>(['me'])?.userName ?? null;
+  updatePagesWithRows(queryClient, at, new Set(request.rows.map((row) => row.rowKey)), (slice) => applyPatchToSlice(slice, request, response, author));
 
-  // ⚠ And the slice is marked stale - WITHOUT a request (`refetchType: 'none'`).
-  // A judgment worth stating aloud: local application does not know the
-  // computed columns, and the slices' `staleTime` is 5 min (`CL-02`), so without this
-  // line the recalculation result would not appear until re-entry. This way it
-  // appears on the next grid mount (sheet switch), costing
-  // no request right now.
-  //
-  // ⛔ Specifically AFTER `setQueryData`: a successful cache write clears the
-  // `isInvalidated` mark, so the reverse order would mark nothing.
+  // ⚠ And the table is marked stale - WITHOUT a request (`refetchType: 'none'`). A judgment worth stating aloud: local
+  // application does not know the computed columns, and the slices' `staleTime` is 5 min (`CL-02`), so without this line the
+  // recalculation result would not appear until re-entry. This way it appears on the next grid mount (sheet switch), costing
+  // no request right now. ⚠ Only the FRAME: a stale page is re-read by the loader at once when visible, i.e. a `GET` per save.
+  // The frame's re-read marks every page stale itself (`frameQueryOptions`).
   void queryClient.invalidateQueries({
-    queryKey: key,
+    queryKey: frameKey,
+    exact: true,
     refetchType: racing ? 'all' : 'none',
   });
 

@@ -1,6 +1,6 @@
 import { apiFetch } from '@/api/client';
 import type { CompactTableSliceDto, TableSliceDto } from '@/api/types';
-import { expandCompactSlice } from '../sliceFetch';
+import { expandCompactSlice, isCompact } from '../sliceFetch';
 
 /**
  * Server paging contract (DESIGN-doc-server-paging §7). ⚠ Local types until PR 1 regenerates `schema.d.ts`:
@@ -64,7 +64,9 @@ export function pageOf(frame: SliceFrame, dto: CompactRowsPageDto): SlicePage {
 
 /** `GET …/compact?rows=N`: frame + the first `rows` rows (`rows = 0` - the frame alone, the frame query's own `queryFn`). */
 export async function fetchOpen(documentId: number, tableInstanceId: number, rows: number, signal?: AbortSignal): Promise<OpenedSlice> {
-  const body = await apiFetch<CompactFrame>(`${base(documentId, tableInstanceId)}/compact?rows=${String(rows)}`, { signal: signal ?? null });
+  const body = await apiFetch<CompactFrame | TableSliceDto>(`${base(documentId, tableInstanceId)}/compact?rows=${String(rows)}`, { signal: signal ?? null });
+  // The full form (test stubs of the old route): the whole table in one page.
+  if (!isCompact(body)) return wholeTable(body, rows);
   const totalRows = body.totalRows ?? body.rows.length;
   const frame: SliceFrame = {
     slice: { ...body.slice, rows: [] },
@@ -77,6 +79,18 @@ export async function fetchOpen(documentId: number, tableInstanceId: number, row
   const page = pageOf(frame, { from: 0, rows: body.rows, permissions: body.permissions, formats: body.formats, totalRows, rowsetToken: frame.rowsetToken });
 
   return { frame, page };
+}
+
+function wholeTable(slice: TableSliceDto, rows: number): OpenedSlice {
+  const frame: SliceFrame = {
+    slice: { ...slice, rows: [] },
+    cellColumns: [],
+    totalRows: slice.rows.length,
+    rowsetToken: '',
+    pageRows: Math.max(1, slice.rows.length, rows),
+  };
+
+  return { frame, page: rows === 0 ? null : { from: 0, rowsetToken: '', slice } };
 }
 
 /** `GET …/rows?from&count&rowset` - rows by position in the order of `rowset`. */
