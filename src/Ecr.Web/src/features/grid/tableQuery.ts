@@ -3,11 +3,11 @@ import { cellKey } from './permissions';
 import { effectiveDefault } from './rowDefaults';
 
 /**
- * Фільтри й сортування рядків таблиці (integ-table-filter-sort, фаза 1).
+ * Table row filtering and sorting (integ-table-filter-sort, phase 1).
  *
- * ⛔ Це лише ПОГЛЯД на зріз: модуль повертає порядок `rowKey`, і нічого не пише — ні значень комірок, ні `Ordinal`,
- * ні `RowKey` (AC-D). Жодних запитів до сервера (AC-P): зріз уже в пам'яті браузера.
- * ⛔ Нічого не знає про шаблони: оператори виводяться лише з `ColumnDto.dataType`, ієрархія — з `RowDto.rowKind`.
+ * This is only a VIEW over the slice: the module returns a `rowKey` order and writes nothing - no cell values, no
+ * `Ordinal`, no `RowKey` (AC-D). No server requests (AC-P): the slice is already in browser memory.
+ * It knows nothing about templates: operators come only from `ColumnDto.dataType`, hierarchy only from `RowDto.rowKind`.
  */
 
 export type FilterKind = 'number' | 'text' | 'date' | 'set' | 'bool';
@@ -23,7 +23,7 @@ export interface QueryFilter {
   readonly op: FilterOp;
   readonly v?: string;
   readonly v2?: string;
-  /** Для `in`: значення (id довідника / `true` / `false` / `''` — порожнє). */
+  /** For `in`: values (lookup id / `true` / `false` / `''` for blank). */
   readonly vs?: readonly string[];
 }
 
@@ -43,17 +43,17 @@ export function isEmptyQuery(query: TableQuery): boolean {
   return query.filters.length === 0 && query.sort.length === 0;
 }
 
-/** Джерела значень поверх зрізу — ті самі, що бачить сітка (правка → підтверджене → комірка → дефолт). */
+/** Value sources over the slice - the same the grid shows (pending edit -> confirmed -> cell -> default). */
 export interface QueryContext {
   readonly pending?: ReadonlyMap<string, { readonly value: unknown }>;
   readonly overrides?: ReadonlyMap<string, unknown>;
-  /** Підпис значення довідника (для сортування й чипів); без нього — саме значення. */
+  /** Display label of a lookup value (for sorting and chips); without it the raw value is used. */
   readonly labelOf?: (column: ColumnDto, value: string) => string;
 }
 
 const NumericTypes: ReadonlySet<string> = new Set(['Int', 'Decimal', 'Calculated']);
 
-/** Тип фільтра колонки — лише з `dataType` (Formula без явного типу — за зразком значень). */
+/** Filter kind of a column - only from `dataType` (Formula without an explicit type: inferred from sample values). */
 export function filterKindOf(column: ColumnDto, sample?: readonly unknown[]): FilterKind {
   if (NumericTypes.has(column.dataType)) return 'number';
   switch (column.dataType) {
@@ -88,7 +88,7 @@ function isBlank(value: unknown): boolean {
   return value === null || value === undefined || (typeof value === 'string' && value.trim() === '');
 }
 
-/** Число з комірки чи з поля вводу (кома або крапка, пробіли-розділювачі); `null` — не число. */
+/** Number from a cell or an input field (comma or dot, space separators); `null` if not a number. */
 export function parseNumber(value: unknown): number | null {
   if (typeof value === 'number') return Number.isFinite(value) ? value : null;
   if (typeof value !== 'string') return null;
@@ -99,7 +99,7 @@ export function parseNumber(value: unknown): number | null {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-/** Значення комірки, ЯК ЙОГО ВИДНО в сітці (той самий порядок, що `gridTotals.valueAt`). */
+/** Cell value AS SHOWN in the grid (same precedence as `gridTotals.valueAt`). */
 export function shownValue(row: RowDto, column: ColumnDto, context: QueryContext): unknown {
   const key = cellKey(row.rowKey, column.code);
   const edit = context.pending?.get(key);
@@ -122,7 +122,7 @@ function textOf(value: unknown): string {
 
 type Predicate = (value: unknown) => boolean;
 
-/** Збирає предикат умови. Умова з незаповненим операндом не обмежує (`null`). */
+/** Builds the condition predicate. A condition with an empty operand does not restrict (`null`). */
 export function compileFilter(filter: QueryFilter, column: ColumnDto, kind: FilterKind): Predicate | null {
   if (filter.op === 'empty') return isBlank_;
   if (filter.op === 'notEmpty') return (value) => !isBlank_(value);
@@ -192,7 +192,7 @@ interface Compiled {
   readonly test: Predicate;
 }
 
-/** Колонки зрізу за кодом із типом фільтра (зразок для Formula — перші 50 заповнених рядків). */
+/** Slice columns by code with their filter kind (Formula sample: the first 50 rows). */
 export function kindsOf(slice: TableSliceDto, context: QueryContext = {}): Map<string, { column: ColumnDto; kind: FilterKind }> {
   const map = new Map<string, { column: ColumnDto; kind: FilterKind }>();
   for (const column of slice.columns) {
@@ -204,18 +204,18 @@ export function kindsOf(slice: TableSliceDto, context: QueryContext = {}): Map<s
 }
 
 export interface QueryResult {
-  /** `rowKey` у порядку показу. */
+  /** `rowKey`s in display order. */
   readonly order: readonly string[];
-  /** Показано / усього рядків даних (не Group/Balance/Note). */
+  /** Shown / total data rows (not Group/Balance/Note). */
   readonly matched: number;
   readonly total: number;
-  /** Для рядка-групи: скільки її рядків показано з скількох. */
+  /** For a group row: how many of its rows are shown out of how many. */
   readonly groups: ReadonlyMap<string, { readonly shown: number; readonly total: number }>;
-  /** Коди колонок з умов/сортування, яких у зрізі немає (прихована колонка): їх умова ігнорується. */
+  /** Column codes from filters/sorts that are not in the slice (hidden column): their condition is ignored. */
   readonly dropped: readonly string[];
 }
 
-/** Рядок, що несе дані (а не структуру): не Group/Header/Balance/Note. */
+/** A row that carries data (not structure): not Group/Header/Balance/Note. */
 export function isDataRow(row: Pick<RowDto, 'rowKind'>): boolean {
   const kind = row.rowKind;
   return kind !== 'Group' && kind !== 'Header' && kind !== 'Balance' && kind !== 'Note';
@@ -226,11 +226,11 @@ function isHead(row: Pick<RowDto, 'rowKind'>): boolean {
 }
 
 /**
- * Застосовує запит до зрізу.
+ * Applies the query to the slice.
  *
- * Ієрархія за порядком рядків: Group/Header відкриває блок до наступної групи; Balance/Note лишаються з блоком.
- * Група зникає, коли жоден її рядок не збігся; сортування — лише серед рядків даних одного блоку (структурні рядки
- * лишаються на місцях).
+ * Hierarchy follows row order: Group/Header opens a block until the next group; Balance/Note stay with their block.
+ * A group disappears when none of its rows matched; sorting reorders only data rows within one block (structural rows
+ * keep their places).
  */
 export function applyQuery(slice: TableSliceDto, query: TableQuery, context: QueryContext = {}): QueryResult {
   const kinds = kindsOf(slice, context);
@@ -255,7 +255,7 @@ export function applyQuery(slice: TableSliceDto, query: TableQuery, context: Que
     return true;
   };
 
-  // Сортувальні ключі — раз на рядок, не на кожне порівняння.
+  // Sort keys are computed once per row, not on every comparison.
   const keyed = new Map<string, unknown[]>();
   const keysOf = (row: RowDto): unknown[] => {
     let keys = keyed.get(row.rowKey);
@@ -278,7 +278,7 @@ export function applyQuery(slice: TableSliceDto, query: TableQuery, context: Que
       const x = ka[i];
       const y = kb[i];
       if (x === y) continue;
-      if (x === null || x === undefined) return 1; // порожні — завжди в кінці
+      if (x === null || x === undefined) return 1; // blanks always last
       if (y === null || y === undefined) return -1;
       const diff = typeof x === 'number' && typeof y === 'number' ? x - y : Collator.compare(String(x), String(y));
       if (diff !== 0) return diff * sorts[i]!.dir;
@@ -326,7 +326,7 @@ export function applyQuery(slice: TableSliceDto, query: TableQuery, context: Que
   return { order, matched, total, groups, dropped };
 }
 
-/** Скільки з показаних рядків ТЕПЕР не відповідають умовам (після правок) — для індикатора «Refresh». */
+/** How many shown rows NO LONGER match the conditions (after edits) - for the "Refresh" indicator. */
 export function countNonMatching(
   slice: TableSliceDto,
   keys: readonly string[],
@@ -353,7 +353,7 @@ export function countNonMatching(
   return count;
 }
 
-/** Значення колонки з лічильниками — для умови `in` (до 200 найчастіших; порожнє — під ключем `''`). */
+/** Column values with counts - for the `in` condition (up to 200 most frequent; blank under key `''`). */
 export function distinctValues(
   slice: TableSliceDto,
   column: ColumnDto,
@@ -372,8 +372,8 @@ export function distinctValues(
 }
 
 /**
- * Наступний стан сортування після кліку по заголовку: asc → desc → знято.
- * Без Shift — єдиний рівень (замінює решту); з Shift — додає/перемикає рівень цієї колонки, решту лишає.
+ * Next sort state after a header click: asc -> desc -> removed.
+ * Without Shift - a single level (replaces the rest); with Shift - adds/toggles this column's level, keeps the rest.
  */
 export function nextSort(sort: readonly QuerySort[], col: string, additive: boolean): readonly QuerySort[] {
   const current = sort.find((item) => item.col === col);
