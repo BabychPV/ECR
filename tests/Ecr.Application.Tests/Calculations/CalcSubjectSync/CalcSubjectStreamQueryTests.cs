@@ -177,6 +177,38 @@ public sealed class CalcSubjectStreamQueryTests
         await admin.ReceivedWithAnyArgs(1).SaveAsync(default, default!, default);
     }
 
+    /// <summary>
+    /// fx-stream-clone-viewcolumns-422: only Input view columns are read from the stream rows; Output names a methodology output,
+    /// Permit/Service a fixed field of the view generator. An unknown Permit/Service field or an Input column the query does not
+    /// return is still refused.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "fx-stream-clone-viewcolumns-422")]
+    [InlineData("Output", "ANY_OUTPUT", null)]
+    [InlineData("Permit", "PermitNumber", null)]
+    [InlineData("Service", "PeriodKey", null)]
+    [InlineData("Permit", "Volume", "viewColumns.sourceName")]
+    [InlineData("Service", "Nope", "viewColumns.sourceName")]
+    [InlineData("Input", "Nope", "viewColumns.sourceName")]
+    [InlineData("Other", "EFID", "viewColumns.kind")]
+    public async Task View_column_source_is_checked_by_its_kind(string kind, string source, string? refusedField)
+    {
+        var (service, admin, _) = Create();
+        var config = Config(Query) with { ViewColumns = [new CalcSubjectViewColumnDto(kind, source, "Col", "Text", true)] };
+
+        if (refusedField is null)
+        {
+            await service.CreateAsync(config, default);
+            await admin.ReceivedWithAnyArgs(1).SaveAsync(default, default!, default);
+            return;
+        }
+
+        var error = await Assert.ThrowsAsync<BusinessRuleException>(() => service.CreateAsync(config, default));
+        Assert.Equal(refusedField, error.Details!["field"]);
+        await admin.DidNotReceiveWithAnyArgs().SaveAsync(default, default!, default);
+    }
+
     private static IBackgroundJobScheduler Scheduler(TimeSpan shortest)
     {
         var jobs = Substitute.For<IBackgroundJobScheduler>();
