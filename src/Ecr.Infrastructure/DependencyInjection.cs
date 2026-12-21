@@ -541,6 +541,12 @@ public static class DependencyInjection
         // ✎ integ-recalc-coalesce (AC-3): позначки перерахунку, що лишились без прогону (процес зник), — знову в чергу.
         services.AddHostedService<Jobs.DocumentRecalcMarkSweeper>();
 
+        // integ-recalc-self-heal (E1): recalculation intents written in the change's transaction; the dispatcher loop enqueues
+        // them after the commit in both queue modes and retries a failed enqueue (Api only, like the mark sweeper).
+        services.AddScoped<Jobs.RecalcOutbox>();
+        services.AddScoped<IRecalcOutbox>(sp => sp.GetRequiredService<Jobs.RecalcOutbox>());
+        services.AddHostedService<Jobs.RecalcOutboxService>();
+
         // MI-02 (F1c): черга в базі. Порти реєструються завжди (fencing читає оренду
         // й у режимі Quartz — там вона null); виконавець і адаптер — лише за
         // `Jobs:Queue:Mode = Database`. Дефолт — Quartz до зеленого F1d.
