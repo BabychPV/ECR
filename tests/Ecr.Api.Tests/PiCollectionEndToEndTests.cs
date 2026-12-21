@@ -202,6 +202,9 @@ public sealed class PiCollectionEndToEndTests(SqlServerFixture sql)
             Assert.NotEqual(first.RunId, refreshed.RunId);
             Assert.Equal(DocumentStatus.Submitted, await stand.SheetStatusAsync());
 
+            // History (DESIGN §4): one "updated from PI after submission" row with the number of changed cells.
+            Assert.Equal(["1"], await stand.SourceRefreshedEventsAsync());
+
             // A person still cannot edit the submitted sheet (P-1201-SUBMIT-LOCK).
             var human = await stand.HumanPatchAsync(stand.ColumnACode, 100m);
             var body = await human.Content.ReadAsStringAsync();
@@ -216,6 +219,7 @@ public sealed class PiCollectionEndToEndTests(SqlServerFixture sql)
 
             Assert.Equal(8m, await stand.CellAsync(stand.ColumnA));
             Assert.Equal(refreshed.RunId, (await stand.EmissionAsync()).RunId);
+            Assert.Equal(["1"], await stand.SourceRefreshedEventsAsync());
         }
         finally
         {
@@ -987,6 +991,18 @@ public sealed class PiCollectionEndToEndTests(SqlServerFixture sql)
                 s => s.DocumentId == doc.DocumentId && s.SheetDefId == doc.SheetDefId && s.PeriodKey == doc.PeriodKey.Value);
             state.Approve(userId, DateTime.UtcNow);
             await db.SaveChangesAsync();
+        }
+
+        /// <summary>integ-submitted-sheet-receives-pi: reasons (changed-cell counts) of the SourceRefreshed history rows.</summary>
+        public async Task<List<string?>> SourceRefreshedEventsAsync()
+        {
+            await using var db = builder.CreateContext();
+            return await db.ApprovalEvents.AsNoTracking()
+                .Where(e => e.DocumentId == doc.DocumentId && e.SheetDefId == doc.SheetDefId
+                            && e.Action == Ecr.Domain.Entities.Workflow.ApprovalAction.SourceRefreshed)
+                .OrderBy(e => e.Id)
+                .Select(e => e.Reason)
+                .ToListAsync();
         }
 
         /// <summary>integ-submitted-sheet-receives-pi: state of the stand sheet.</summary>

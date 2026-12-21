@@ -257,6 +257,46 @@ public sealed class SourceCascadePendingGateTests(SqlServerFixture sql)
         return "{" + string.Join(',', parts) + "}";
     }
 
+    /// <summary>
+    /// integ-submitted-sheet-receives-pi (AC-D, DESIGN §5): a pending "refresh from PI" of the document period
+    /// (<c>wf.SheetSourceRefresh</c> Queued/Running) holds approving that period; another period of the document, a finished
+    /// refresh and another document - not.
+    /// </summary>
+    /// <remarks>Red before the fix: the gate did not read <c>wf.SheetSourceRefresh</c>.</remarks>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "integ-submitted-sheet-receives-pi")]
+    public async Task Pending_refresh_from_pi_holds_the_period()
+    {
+        var doc = NextDocument();
+        var refreshId = await InsertRefreshAsync(doc, 202603);
+
+        Assert.True(await PendingAsync(doc, 202603));
+        Assert.False(await PendingAsync(doc, 202604));
+        Assert.False(await PendingAsync(NextDocument(), 202603));
+
+        await using (var db = new EcrDbContext(
+                         new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options))
+        {
+            var refresh = await db.SheetSourceRefreshes.SingleAsync(r => r.Id == refreshId);
+            refresh.Finish(Ecr.Domain.Entities.Workflow.SheetSourceRefreshStatus.Completed, 2, DateTime.UtcNow);
+            await db.SaveChangesAsync();
+        }
+
+        Assert.False(await PendingAsync(doc, 202603));
+    }
+
+    private async Task<long> InsertRefreshAsync(long doc, int periodKey)
+    {
+        await using var db = new EcrDbContext(
+            new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options);
+        var refresh = new Ecr.Domain.Entities.Workflow.SheetSourceRefresh(
+            doc, periodKey, $"pi-refresh-test-{Guid.NewGuid():N}", requestedByUserId: null, DateTime.UtcNow);
+        db.SheetSourceRefreshes.Add(refresh);
+        await db.SaveChangesAsync();
+        return refresh.Id;
+    }
+
     private async Task<bool> PendingAsync(long doc, int periodKey)
     {
         await using var db = new EcrDbContext(
