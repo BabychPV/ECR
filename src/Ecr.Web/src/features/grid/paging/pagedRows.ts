@@ -6,7 +6,6 @@ import {
   findLoadedRow,
   loadedPages,
   markPagesStale,
-  noteDocumentOf,
   pageEntriesOf,
   storeKeyedRows,
   storeOpened,
@@ -42,7 +41,6 @@ export function frameQueryOptions(client: QueryClient, documentId: number, at: S
     // Perf: see `applySliceCachePolicy` (`replaceEqualDeep` on maps with tens of thousands of keys).
     structuralSharing: false,
     queryFn: async ({ signal }: { signal?: AbortSignal }): Promise<SliceFrame> => {
-      noteDocumentOf(client, at, documentId);
       const cached = client.getQueryData<SliceFrame>(queryKey);
       const rows = cached === undefined ? OpenRows : cached.totalRows <= cached.pageRows ? cached.pageRows : 0;
       const before = writeCountOf(client, at);
