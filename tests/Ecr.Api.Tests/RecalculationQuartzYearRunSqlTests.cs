@@ -37,9 +37,11 @@ namespace Ecr.Api.Tests;
 /// <c>IN_Mm</c>, a template formula <c>F_Mm = IN_Mm * 3</c> and a script methodology <c>output Mm: kg = row.F[m] * 2</c>
 /// bound to <c>X_Mm</c>. The measured press is the second one (the first computes the year from nothing), as on a live
 /// document pressed again.
-/// ⛔ Ceiling = the command count of main (1b6a4a22f, one job computing the whole year) on this world: 1331. The in-process
+/// ⛔ Ceiling = the command count of main (1b6a4a22f, one job computing the whole year) on this world: 1159. The in-process
 /// month chain of #1431 must not cost more SQL than the year job it replaced. 53cccb63e (each month a full step: lock,
-/// registry wait, watermark, period states, approvals, bindings, owner year prefetch, S1 comparison) - 1561.
+/// registry wait, watermark, period states, approvals, bindings, owner year prefetch, S1 comparison) - 1431.
+/// The template metadata cache is pinned (<see cref="Ecr.Infrastructure.Caching.CacheLifetimes"/>): with the default 5 s
+/// revision window the count followed the wall clock (+-33 on a loaded machine).
 /// </remarks>
 [Collection("SqlServer")]
 [Trait(TestCategories.Stage, TestCategories.Stage6)]
@@ -51,7 +53,7 @@ public sealed class RecalculationQuartzYearRunSqlTests(SqlServerFixture sql, ITe
     private const int Rows = 20;
 
     /// <summary>SQL commands of main's Quartz year press on this world (1b6a4a22f, measured locally).</summary>
-    private const int MainCommandCeiling = 1331;
+    private const int MainCommandCeiling = 1159;
 
     private static readonly DateTime Now = new(Year, 1, 15, 9, 0, 0, DateTimeKind.Utc);
 
@@ -168,6 +170,11 @@ public sealed class RecalculationQuartzYearRunSqlTests(SqlServerFixture sql, ITe
         services.AddSingleton<ICurrentUser>(Substitute.For<ICurrentUser>());
         services.AddSingleton<Ecr.Domain.Abstractions.IClock>(new TestClock(Now));
         services.AddScoped(_ => Substitute.For<IBackgroundJobScheduler>());
+
+        // A draft template's metadata snapshot lives the revision window (5 s): on a slow machine the press reloaded it
+        // more often (10..15 loads of 10 queries) - the count must not depend on the wall clock.
+        services.AddSingleton(new Ecr.Infrastructure.Caching.CacheLifetimes(
+            TimeSpan.FromMinutes(240), TimeSpan.FromMinutes(60), TimeSpan.FromHours(1)));
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = false });
     }
 
