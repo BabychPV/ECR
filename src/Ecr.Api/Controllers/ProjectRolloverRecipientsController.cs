@@ -6,8 +6,8 @@ using Microsoft.AspNetCore.Mvc;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// ✎ project-window (етап 6, §9): отримувачі сповіщень переходу року — проєкту і системні типові. Права перевіряє
-/// обробник (<see cref="ProjectRolloverRecipientHandlers"/>).
+/// ✎ project-window (stage 6, §9): recipients of year rollover notifications — project and system defaults. Rights are checked by
+/// the handler (<see cref="ProjectRolloverRecipientHandlers"/>).
 /// </summary>
 [ApiController]
 [Route("api/v1")]

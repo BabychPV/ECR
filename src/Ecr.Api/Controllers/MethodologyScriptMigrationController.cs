@@ -99,7 +99,7 @@ public sealed class MethodologyScriptMigrationController(
     /// помилки кроків. <c>mismatchCount = 0</c> при <c>targets &gt; 0</c> — шляхи збігаються на цих даних.
     /// </remarks>
     [HttpPost("{id:int}/versions/{vid:int}/script/parity")]
-    [EnableRateLimiting(ScriptAuthoringRateLimitPolicy.PolicyName)] // PSS-21: кошик прогонів, спільний із переглядом
+    [EnableRateLimiting(ScriptAuthoringRateLimitPolicy.PolicyName)] // PSS-21: the runs bucket, shared with preview
     [ProducesResponseType<ScriptParityDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

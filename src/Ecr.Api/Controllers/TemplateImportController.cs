@@ -6,9 +6,9 @@ using Microsoft.AspNetCore.RateLimiting;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>Імпорт пакета шаблону <c>ecr-template-package</c> v1.</summary>
+/// <summary>Import of a <c>ecr-template-package</c> v1 template package.</summary>
 /// <remarks>
-/// ⚠ Окремий контролер: імпорт не адресується жодною версією чи шаблоном — він їх створює (як імпорт методологій).
+/// ⚠ A separate controller: import is not addressed to any version or template — it creates them (like methodology import).
 /// </remarks>
 [ApiController]
 [Route("api/v1/templates")]
@@ -29,10 +29,10 @@ public sealed class TemplateImportController(ImportTemplatePackageHandler import
     /// </remarks>
     [HttpPost("import")]
 
-    // ⛔ Право — ДО читання тіла (`RequirePermissionsBeforeBody`): без права пакет до 32 МБ не приймається й не
-    // розбирається. Обробник перевіряє його повторно. Звичайним коментарем, щоб не потрапило в контракт OpenAPI.
-    // ✎ D-588: стеля 8 → 32 МБ — запит імпорту реального Land уже 7,1 МБ (пакет без відступів; з відступами 13,3 МБ), а
-    // прив'язки розрахунку його ще збільшують: 8 МБ запасу не лишали. Кількісні межі пакета — `TemplatePackageLimits`.
+    // ⛔ The right is checked BEFORE reading the body (`RequirePermissionsBeforeBody`): without the right a package of up to 32 MB is not accepted or
+    // parsed. The handler checks it again. An ordinary comment, so as not to get into the OpenAPI contract.
+    // ✎ D-588: ceiling 8 → 32 MB — the import request of the real Land is already 7.1 MB (package without indentation; with indentation 13.3 MB), and
+    // calculation bindings increase it further: 8 MB left no margin. The package count limits are `TemplatePackageLimits`.
     [RequirePermissionsBeforeBody(ImportTemplatePackageHandler.Permission)]
     [RequestSizeLimit(32 * 1024 * 1024)]
     [EnableRateLimiting(TemplateImportRateLimitPolicy.PolicyName)]

@@ -13,7 +13,7 @@ namespace Ecr.Api.Controllers;
 [ApiController]
 [Route("api/v1/data-sources/{id:int}/objects")]
 [Authorize]
-[RejectTrashedSource(SourceDeletionKind.DataSource)] // ✎ L-рев'ю #1300 MED-4: у кошику — не змінюється й не запускається
+[RejectTrashedSource(SourceDeletionKind.DataSource)] // ✎ L-review #1300 MED-4: in the trash — not changed and not run
 public sealed class SourceObjectsController(SourceObjectCatalogHandler handler) : ControllerBase
 {
     /// <summary>Колонки вʼюхи (<c>TemplateView</c>) чи табличної функції (<c>TableFunction</c>) з підказками ролей.</summary>

@@ -7,17 +7,17 @@ namespace Ecr.Api.Contracts;
 /// ⚠ Файла немає в дереві <c>05-skeleton.md</c> §1: він з'явився з аудиту
 /// (<c>A7-44</c>).
 ///
-/// ⛔ Чотирнадцять дій повертали <b>анонімний об'єкт</b>
-/// (<c>return Created(…, new { projectId })</c>). У схемі OpenAPI на його
-/// місці лишалося порожнє тіло, тому згенерувати клієнтський тип не було з
-/// чого — і клієнт описував відповідь рукописним літералом
-/// <c>apiFetch&lt;{ projectId: number }&gt;(…)</c>. Це той самий дефект, що
-/// <c>A7-16</c>, <c>A7-32</c>, <c>A7-34</c>…<c>A7-38</c>: форма живе у двох
-/// місцях, і ніщо їх не звіряє. Помилка в назві поля тут нічого не ламає —
-/// вона просто дає <c>undefined</c> там, де компілятор обіцяв число.
+/// ⛔ Fourteen actions returned an <b>anonymous object</b>
+/// (<c>return Created(…, new { projectId })</c>). In the OpenAPI schema an empty body
+/// stayed in its place, so there was nothing to generate the client type
+/// from — and the client described the response with a hand-written literal
+/// <c>apiFetch&lt;{ projectId: number }&gt;(…)</c>. This is the same defect as
+/// <c>A7-16</c>, <c>A7-32</c>, <c>A7-34</c>…<c>A7-38</c>: the shape lives in two
+/// places, and nothing reconciles them. A mistake in a field name breaks nothing here —
+/// it simply yields <c>undefined</c> where the compiler promised a number.
 ///
-/// ⚠ Записи named, а не <c>record struct</c>: у схемі вони мають бути
-/// об'єктами з іменованими полями, і саме за цими іменами клієнт їх читає.
+/// ⚠ Named records, not <c>record struct</c>: in the schema they must be
+/// objects with named fields, and the client reads them by exactly those names.
 /// </remarks>
 /// <param name="JobId">Ідентифікатор фонової задачі для опитування стану.</param>
 public sealed record JobAcceptedResponse(string JobId);

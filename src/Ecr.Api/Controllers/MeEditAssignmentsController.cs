@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>«Мої задачі» за передачами місяця: «Assigned to me» і «Awaiting my validation».</summary>
+/// <summary>"My tasks" by month handovers: "Assigned to me" and "Awaiting my validation".</summary>
 [ApiController]
 [Route("api/v1/me/edit-assignments")]
 [Authorize]

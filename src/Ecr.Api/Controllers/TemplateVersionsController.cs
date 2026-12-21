@@ -205,9 +205,9 @@ public sealed class TemplateVersionsController(
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        // Цикл у графі формул, нерозв'язані посилання, несумісні одиниці і
-        // порожня причина — помилки ПУБЛІКАЦІЇ, і кидає їх обробник.
-        // Контролер лише передає.
+        // A cycle in the formula graph, unresolved references, incompatible units and
+        // an empty reason are PUBLICATION errors, and the handler throws them.
+        // The controller only passes through.
         await publish.PublishAsync(id, UserId, request.Reason, ct).ConfigureAwait(false);
         return NoContent();
     }
@@ -253,15 +253,15 @@ public sealed class TemplateVersionsController(
     /// саме тому ключ кешу <c>v{id}:r{rev}</c> не потребує інвалідації.
     /// </remarks>
     [HttpPatch("presentation")]
-    // ⛔ Тип відповіді оголошений ЯВНО, а тіло — іменований запис, а не
-    // анонімний об'єкт. Інакше в схемі OpenAPI лишається порожня 200-ка,
-    // згенерувати клієнтський тип ні з чого, і клієнт описує відповідь
-    // рукописним інтерфейсом — з помилкою в назві поля, яку ніхто не
-    // побачить (`A7-16`, `A7-32`).
+    // ⛔ The response type is declared EXPLICITLY, and the body is a named record, not an
+    // anonymous object. Otherwise the OpenAPI schema is left with an empty 200,
+    // there is nothing to generate a client type from, and the client describes the response
+    // with a handwritten interface — with an error in a field name that nobody
+    // will notice (`A7-16`, `A7-32`).
     [ProducesResponseType<PresentationRevisionResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
-    // `expectedPresentationRevision` — масова правка «Edit selected…» (PERMITES §3): ревізія, яку бачив клієнт;
-    // інша — 409 `ECR-TMPL-0409` `presentationRevisionConflict`, нічого не змінено. Без параметра — як раніше.
+    // `expectedPresentationRevision` — the bulk edit "Edit selected…" (PERMITES §3): the revision the client saw;
+    // a different one — 409 `ECR-TMPL-0409` `presentationRevisionConflict`, nothing changed. Without the parameter — as before.
     public async Task<IActionResult> PatchPresentation(
         int id, [FromBody] JsonElement patch, [FromQuery] int? expectedPresentationRevision, CancellationToken ct)
     {
@@ -269,8 +269,8 @@ public sealed class TemplateVersionsController(
             .PatchAsync(id, patch.GetRawText(), UserId, expectedPresentationRevision, ct)
             .ConfigureAwait(false);
 
-        // Нова ревізія — це новий ключ кешу v{id}:r{rev}. Клієнт має її
-        // отримати, інакше він і далі питатиме структуру за старим ключем.
+        // A new revision is a new cache key v{id}:r{rev}. The client must
+        // receive it, otherwise it will keep asking for the structure by the old key.
         return Ok(new PresentationRevisionResponse(revision));
     }
 
@@ -311,17 +311,17 @@ public sealed class TemplateVersionsController(
     {
         var dto = await structure.HandleAsync(id, ct).ConfigureAwait(false);
 
-        // ⛔ `D-16` каже «опублікована версія структурно незмінна» — і саме
-        // тому кешувати за `PresentationRevision` безпечно: воно піднімається
-        // на КОЖНУ зміну, яку опублікована версія взагалі може зазнати. Але
-        // `W5` додав структурні правки ЧЕРНЕТКИ (`PUT …/sheets`,
-        // `…/tables`, `…/columns`…) — вони НЕ підіймають `PresentationRevision`
-        // (це не презентаційна правка), тож `ETag` чернетки лишається
-        // «дійсним» для клієнта, хоча структура за ним уже інша. Знайдено
-        // живим прогоном (`W5.9`): аркуш, щойно доданий через `PUT`, зникав
-        // із наступного ж `GET` — 304 повертав старе тіло з довіри до ETag,
-        // якого структурний запис не міняв. Кеш чинний лише там, де інваріант
-        // `D-16` і досі правда, — на опублікованій версії.
+        // ⛔ `D-16` says "a published version is structurally immutable" — and that is exactly
+        // why caching by `PresentationRevision` is safe: it is raised
+        // on EVERY change a published version can undergo at all. But
+        // `W5` added structural edits of a DRAFT (`PUT …/sheets`,
+        // `…/tables`, `…/columns`…) — they do NOT raise `PresentationRevision`
+        // (this is not a presentational edit), so the draft's `ETag` stays
+        // "valid" for the client although the structure behind it is already different. Found
+        // by a live run (`W5.9`): a sheet just added via `PUT` disappeared
+        // from the very next `GET` — a 304 returned the old body out of trust in the ETag,
+        // which the structural write did not change. The cache is valid only where the `D-16`
+        // invariant is still true — on a published version.
         if (!dto.IsEditable)
         {
             var etag = $"\"v{dto.TemplateVersionId}:r{dto.PresentationRevision}\"";
@@ -982,10 +982,10 @@ public sealed class TemplateVersionsController(
         return NoContent();
     }
 
-    /// <summary>Розбирає сегмент маршруту в область формули.</summary>
+    /// <summary>Parses a route segment into a formula scope.</summary>
     /// <remarks>
-    /// ⚠ Захист на випадок, якщо обмеження маршруту (<c>regex</c>) колись
-    /// послаблять: без нього невідоме значення провалилося б у switch мовчки.
+    /// ⚠ A safeguard in case the route constraint (<c>regex</c>) is ever
+    /// loosened: without it an unknown value would fall through the switch silently.
     /// </remarks>
     private static Ecr.Domain.Enums.FormulaScope ParseFormulaScope(string scope) => scope switch
     {

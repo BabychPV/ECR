@@ -7,8 +7,8 @@ using Microsoft.AspNetCore.Mvc;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// Типи дозволів: перелік, визначення, чернетка складу, нова версія, атомарна публікація (Permits, PM-03).
-/// Права: читання <c>Registry.View</c>, зміна <c>Permit.EditType</c>, публікація <c>Permit.PublishType</c>.
+/// Permit types: list, definition, draft composition, new version, atomic publication (Permits, PM-03).
+/// Rights: read <c>Registry.View</c>, change <c>Permit.EditType</c>, publish <c>Permit.PublishType</c>.
 /// </summary>
 [ApiController]
 [Route("api/v1/permit-types")]

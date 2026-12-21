@@ -43,8 +43,8 @@ public sealed class ArchiveTransferManualRunController(ArchiveTransferManualRunH
     {
         if (!handler.Enabled)
         {
-            // ⚠ Не NotFound(): [ApiController] обгорнув би його в ProblemDetails, а маршрут, якого немає, відповідає 404 без
-            // тіла — вимкнена ручка має виглядати саме так.
+            // ⚠ Not NotFound(): [ApiController] would wrap it in ProblemDetails, while a route that does not exist answers 404 with no
+            // body — a disabled endpoint must look exactly like that.
             Response.StatusCode = StatusCodes.Status404NotFound;
             return new EmptyResult();
         }

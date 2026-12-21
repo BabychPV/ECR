@@ -8,15 +8,15 @@ using Microsoft.AspNetCore.Mvc;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// Методології розрахунку: перелік, версії, формули, публікація, симуляція.
+/// Calculation methodologies: list, versions, formulas, publication, simulation.
 /// </summary>
 /// <remarks>
-/// ⛔ Дві половини цього контролера відповідають на різні питання. Читання для
-/// РОЗРАХУНКУ бачить лише опубліковане (<c>GET /methodologies</c>), бо рахувати
-/// чернеткою не можна ніколи. Читання для РЕДАГУВАННЯ бачить чернетки
-/// (<c>GET /methodologies/{id}/versions</c>), бо правити можна лише їх
-/// (ФВ-9.15). Злити їх в один маршрут із прапорцем означало б, що одна
-/// необережна зміна фільтра пускає незавершену версію в числа звіту.
+/// ⛔ The two halves of this controller answer different questions. Reading for
+/// CALCULATION sees only the published (<c>GET /methodologies</c>), because calculating
+/// with a draft is never allowed. Reading for EDITING sees drafts
+/// (<c>GET /methodologies/{id}/versions</c>), because only they can be edited
+/// (FR-9.15). Merging them into one route with a flag would mean that one
+/// careless filter change lets an unfinished version into the report numbers.
 /// </remarks>
 [ApiController]
 [Route("api/v1/methodologies")]
@@ -48,11 +48,11 @@ public sealed class MethodologiesController(
     SaveMethodologySubstancesHandler saveSubstances,
     MethodologyVersionScope scope) : ControllerBase
 {
-    // ⛔ B-07 (UX-прохід, четвертий раунд): кожна дія з `{vid}` спершу
-    // звіряє, що версія належить методології `{id}` (`MethodologyVersionScope`,
-    // право → належність). Обробники приймають лише `vid`, і без цього
-    // `{id}` у маршруті був декоративним: формули, публікація, видалення й
-    // константи чужої методології діяли через будь-яку адресу.
+    // ⛔ B-07 (UX pass, fourth round): every action with `{vid}` first
+    // verifies that the version belongs to methodology `{id}` (`MethodologyVersionScope`,
+    // right -> ownership). Handlers accept only `vid`, and without this
+    // `{id}` in the route was decorative: formulas, publication, deletion and
+    // constants of another methodology worked through any address.
 
     /// <summary>
     /// Заводить методологію-контейнер. Право <c>Calculation.EditFormula</c>.
@@ -210,8 +210,8 @@ public sealed class MethodologiesController(
         ArgumentNullException.ThrowIfNull(request);
         await scope.RequireAsync(id, vid, SaveMethodologyRuleHandler.Permission, ct).ConfigureAwait(false);
 
-        // ✎ c11-10: заборону ручної правки версії-скрипта тримає обробник — він же пропускає єдиний виняток (вимкнення
-        // наявного правила з тим самим предикатом), якого контроллер без читання правила не розрізнив би.
+        // ✎ c11-10: the ban on manual editing of a script version is held by the handler - which also lets through the one exception (disabling
+        // an existing rule with the same predicate), which the controller could not distinguish without reading the rule.
         return Ok(await saveRule
             .HandleAsync(vid, code, request.MatchJson, request.Priority, request.IsActive, ct)
             .ConfigureAwait(false));
@@ -582,8 +582,8 @@ public sealed class MethodologiesController(
         ArgumentNullException.ThrowIfNull(request);
         await scope.RequireAsync(id, vid, PublishMethodologyHandler.Permission, ct).ConfigureAwait(false);
 
-        // Diff РЕЗУЛЬТАТІВ повертається клієнтові, а не лише пишеться в журнал:
-        // той, хто щойно опублікував, має побачити, що саме змінилося в числах.
+        // The RESULTS diff is returned to the client, not only written to the journal:
+        // whoever has just published must see what exactly changed in the numbers.
         var diff = await publish
             .HandleAsync(vid, request.ChangeReason, request.EffectiveFrom, ct)
             .ConfigureAwait(false);
@@ -609,7 +609,7 @@ public sealed class MethodologiesController(
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        // ⚠ Той самий клас, що й маршрути з `{vid}` (B-07): версія тут у тілі.
+        // ⚠ The same class as the routes with `{vid}` (B-07): the version is in the body here.
         await scope.RequireAsync(id, request.MethodologyVersionId, SimulateMethodologyHandler.Permission, ct)
             .ConfigureAwait(false);
 

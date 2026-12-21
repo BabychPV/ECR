@@ -3,27 +3,27 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Ecr.Adapters.Excel;
 
-/// <summary>Реєстрація адаптерів Excel.</summary>
+/// <summary>Registration of the Excel adapters.</summary>
 public static class DependencyInjection
 {
-    /// <summary>Додає експорт, імпорт і їхні допоміжні класи.</summary>
+    /// <summary>Adds export, import and their helper classes.</summary>
     /// <remarks>
-    /// ⚠ Імпорт реєструється ЛИШЕ разом із <see cref="ImportDiffBuilder"/>:
-    /// імпорт без попереднього перегляду diff заборонений (ФВ-4.3), і
-    /// відсутність будівника diff зробила б цю заборону непрацездатною —
-    /// контейнер просто не створив би імпортера, а помилку побачили б на
-    /// живому запиті.
+    /// ⚠ Import is registered ONLY together with <see cref="ImportDiffBuilder"/>:
+    /// import without a diff preview is forbidden (FR-4.3), and
+    /// a missing diff builder would make this ban unenforceable -
+    /// the container simply would not create the importer, and the error would be seen on
+    /// a live request.
     ///
-    /// ⚠ Scoped, а не Singleton: обидва працюють із <c>DbContext</c> через
-    /// порти, а той scoped. Singleton тримав би один контекст на всі
-    /// одночасні експорти.
+    /// ⚠ Scoped, not Singleton: both work with <c>DbContext</c> through
+    /// ports, and that one is scoped. A Singleton would hold one context for all
+    /// concurrent exports.
     /// </remarks>
     public static IServiceCollection AddExcelAdapters(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
 
-        // Без стану — тому Singleton: стиль і трансляція формули є чистими
-        // функціями від своїх аргументів.
+        // Stateless - hence Singleton: style and formula translation are pure
+        // functions of their arguments.
         services.AddSingleton<StyleMapper>();
         services.AddSingleton<FormulaTranslator>();
 
@@ -41,7 +41,7 @@ public static class DependencyInjection
         // «Import file…» of a permit table: one .xlsx sheet as text, same safety gate. Stateless.
         services.AddSingleton<IPermitImportWorkbook, RegistryImport.PermitImportWorkbook>();
 
-        // Книга експорту довідника (RT-16): так само без стану й без портів.
+        // Reference-book export workbook (RT-16): likewise stateless and without ports.
         services.AddSingleton<IRegistryWorkbookWriter, RegistryWorkbookWriter>();
 
         return services;

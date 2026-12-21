@@ -6,61 +6,61 @@ using Ecr.Expressions.Parsing;
 
 namespace Ecr.Adapters.Excel;
 
-// ⚠ CA1822 (методи можна зробити статичними) вимкнено свідомо. Обидва класи
-// названі КОНСТРУКТОРОМ `ExcelExporter` у контракті пакета (`05g` §1) і
-// живуть у контейнері як співавтори. Статичні методи зробили б параметри
-// конструктора зайвими — і контракт, і можливість підмінити поведінку в
-// тестах зникли б заради економії, якої не існує: обидва класи без стану і
-// створюються один раз як Singleton.
+// ⚠ CA1822 (methods can be made static) is disabled deliberately. Both classes
+// are named by the CONSTRUCTOR `ExcelExporter` in the package contract (`05g` §1) and
+// live in the container as collaborators. Static methods would make the constructor
+// parameters redundant - and both the contract and the ability to substitute behaviour in
+// tests would disappear for the sake of a saving that does not exist: both classes are stateless and
+// created once as a Singleton.
 #pragma warning disable CA1822
 
 /// <summary>
-/// Транслює наші вирази в синтаксис Excel і назад.
+/// Translates our expressions into Excel syntax and back.
 /// </summary>
 /// <remarks>
-/// Це найпідступніша частина експорту: наша мова адресує рядки за
-/// <c>RowKey</c>, Excel — за координатами. Тому потрібен **зворотний мапер
-/// координат**, і будувати його треба на етапі експорту, а не «якось потім»
-/// (ТЗ §13.5 п.6 — окрема пастка, яку легко недооцінити).
+/// This is the trickiest part of export: our language addresses rows by
+/// <c>RowKey</c>, Excel by coordinates. So a **reverse coordinate
+/// mapper** is needed, and it must be built at export time, not "somehow later"
+/// (spec §13.5 item 6 - a separate trap that is easy to underestimate).
 /// </remarks>
 public sealed class FormulaTranslator
 {
     /// <summary>
-    /// Що повертається замість посилання, якого немає в мапі координат.
+    /// What is returned instead of a reference that is missing from the coordinate map.
     /// </summary>
     /// <remarks>
-    /// ⚠ <c>#REF!</c>, а не порожнє місце і не нуль. Посилання на рядок, який
-    /// в експорт не потрапив, — це втрачений зв'язок; Excel показує його як
-    /// помилку, і людина бачить, що формула неповна. Нуль виглядав би як
-    /// значення.
+    /// ⚠ <c>#REF!</c>, not an empty place and not zero. A reference to a row that
+    /// did not make it into the export is a lost link; Excel shows it as an
+    /// error, and the person sees that the formula is incomplete. Zero would look like a
+    /// value.
     /// </remarks>
     public const string MissingReference = "#REF!";
 
-    /// <summary>Наш вираз → формула Excel.</summary>
-    /// <param name="expression">Вираз у нашій граматиці.</param>
-    /// <param name="coordinates">Мапа <c>(TableCode, RowKey, ColumnCode)</c> → адреса комірки Excel.</param>
+    /// <summary>Our expression → Excel formula.</summary>
+    /// <param name="expression">Expression in our grammar.</param>
+    /// <param name="coordinates">Map <c>(TableCode, RowKey, ColumnCode)</c> → Excel cell address.</param>
     /// <remarks>
-    /// ⚠ Мапа ключується <b>кодами</b>, а не ідентифікаторами. Вираз адресує
-    /// комірку саме кодами (<c>[T1].[R10].[C3]</c>), і щоб перевести їх в
-    /// ідентифікатори, транслятору знадобився б знімок структури — тобто ще
-    /// одна залежність, яка вміє розходитися з тією, за якою будували книгу.
+    /// ⚠ The map is keyed by <b>codes</b>, not identifiers. An expression addresses a
+    /// cell precisely by codes (<c>[T1].[R10].[C3]</c>), and to convert them into
+    /// identifiers the translator would need a structure snapshot - i.e. yet
+    /// another dependency that can diverge from the one the workbook was built with.
     /// </remarks>
     public string ToExcel(string expression, IReadOnlyDictionary<(string, string, string), string> coordinates)
         => ToExcel(expression, coordinates, new FormulaContext(null, null));
 
-    /// <summary>Наш вираз → формула Excel для КОНКРЕТНОЇ комірки книги.</summary>
-    /// <param name="expression">Вираз у нашій граматиці.</param>
-    /// <param name="coordinates">Мапа <c>(TableCode, RowKey, ColumnCode)</c> → адреса комірки Excel.</param>
+    /// <summary>Our expression → Excel formula for a SPECIFIC workbook cell.</summary>
+    /// <param name="expression">Expression in our grammar.</param>
+    /// <param name="coordinates">Map <c>(TableCode, RowKey, ColumnCode)</c> → Excel cell address.</param>
     /// <param name="context">
-    /// Таблиця й рядок комірки, куди лягає формула: ними розв'язуються
-    /// посилання без таблиці (<c>[A]</c> — «колонка A моєї таблиці») і
-    /// поточний рядок (<c>[A]</c> у формулі колонки — «A цього ж рядка»).
+    /// Table and row of the cell the formula goes into: they resolve
+    /// references without a table (<c>[A]</c> - "column A of my table") and
+    /// the current row (<c>[A]</c> in a column formula - "A of the same row").
     /// </param>
     /// <remarks>
-    /// ⛔ `V-10`. Без контексту обидва види посилань — а це саме те, як пишуться
-    /// формули шаблону (<c>[CDEC] * 2</c>, <c>[R1].[CDEC] + [R2].[CDEC]</c>) —
-    /// ставали <c>#REF!</c>, і книга показувала помилку там, де в системі
-    /// стоїть число.
+    /// ⛔ `V-10`. Without context both kinds of references - and this is exactly how
+    /// template formulas are written (<c>[CDEC] * 2</c>, <c>[R1].[CDEC] + [R2].[CDEC]</c>) -
+    /// became <c>#REF!</c>, and the workbook showed an error where the system
+    /// holds a number.
     /// </remarks>
     public string ToExcel(
         string expression,
@@ -77,9 +77,9 @@ public sealed class FormulaTranslator
 
         var parsed = new Parser().Parse(expression, ExpressionDialect.Template);
 
-        // ⚠ Нерозібраний вираз НЕ переноситься «як є». Текст нашої граматики
-        // в комірці Excel — це або #NAME?, або, гірше, випадково валідна
-        // формула, яка порахує щось своє.
+        // ⚠ An unparsed expression is NOT carried over "as is". The text of our grammar
+        // in an Excel cell is either #NAME? or, worse, an accidentally valid
+        // formula that would compute something of its own.
         if (!parsed.IsSuccess || parsed.Expression is null)
         {
             return string.Empty;
@@ -91,14 +91,14 @@ public sealed class FormulaTranslator
         return builder.Length == 0 ? string.Empty : "=" + builder;
     }
 
-    /// <summary>Формула Excel → наш вираз (для імпорту структури з довільного файлу).</summary>
-    /// <param name="excelFormula">Формула з книги.</param>
-    /// <param name="reverseCoordinates">Адреса Excel → <c>(TableCode, RowKey, ColumnCode)</c>.</param>
+    /// <summary>Excel formula → our expression (for importing structure from an arbitrary file).</summary>
+    /// <param name="excelFormula">Formula from the workbook.</param>
+    /// <param name="reverseCoordinates">Excel address → <c>(TableCode, RowKey, ColumnCode)</c>.</param>
     /// <remarks>
-    /// ⚠ Зворотна трансляція — best-effort, і нерозпізнане вона **не вгадує**:
-    /// повертає <c>null</c>, щоб користувач побачив формулу, яку система не
-    /// зрозуміла. Мовчазна здогадка створила б неправильне правило обчислення,
-    /// і помилку знайшли б у числах, а не в конфігурації.
+    /// ⚠ Reverse translation is best-effort, and it **does not guess** what it fails to recognise:
+    /// it returns <c>null</c> so the user sees the formula the system did not
+    /// understand. A silent guess would create a wrong calculation rule,
+    /// and the error would be found in the numbers, not in the configuration.
     /// </remarks>
     public string? FromExcel(
         string excelFormula, IReadOnlyDictionary<string, (string, string, string)> reverseCoordinates)
@@ -127,13 +127,13 @@ public sealed class FormulaTranslator
 
             var start = index;
 
-            // ⛔ Усередині ЦИТОВАНОЇ назви аркуша токен не завершується на
-            // пробілі (аудит 2026-09-16, §8.4). Токенізатор завершував його
-            // завжди, тож `'Sheet Name'!B3` розпадалося на два нерозпізнані
-            // токени і переклад повертав `null` — при тому, що прямий напрямок
-            // (`ExcelExporter`) ЦИТУЄ назви з пробілами саме тому, що вони
-            // «бувають із пробілами». Тобто експорт умів писати те, чого
-            // зворотний розбір не вмів прочитати.
+            // ⛔ Inside a QUOTED sheet name the token does not end at
+            // a space (audit 2026-09-16, §8.4). The tokenizer always ended it,
+            // so `'Sheet Name'!B3` fell apart into two unrecognised
+            // tokens and the translation returned `null` - even though the forward direction
+            // (`ExcelExporter`) QUOTES names with spaces precisely because they
+            // "can contain spaces". That is, export could write what the
+            // reverse parse could not read.
             var inQuotes = false;
 
             while (index < text.Length)
@@ -147,9 +147,9 @@ public sealed class FormulaTranslator
                     continue;
                 }
 
-                // Поза лапками токен — це літери, цифри й розділювачі посилання.
-                // У лапках — усе, крім самої лапки: назва аркуша може містити
-                // пробіли, дефіси, дужки.
+                // Outside quotes a token is letters, digits and reference separators.
+                // In quotes - everything except the quote itself: a sheet name may contain
+                // spaces, hyphens, parentheses.
                 if (inQuotes || char.IsLetterOrDigit(current) || current is '$' or '!' or '.' or '_')
                 {
                     index++;
@@ -167,8 +167,8 @@ public sealed class FormulaTranslator
                 continue;
             }
 
-            // Ім'я, яке не є ані нашим посиланням, ані відомою функцією, —
-            // привід відмовитися цілком, а не лишити половину виразу.
+            // A name that is neither our reference nor a known function is
+            // a reason to refuse entirely, not to leave half of an expression.
             if (!IsKnownFunction(token))
             {
                 return null;
@@ -180,12 +180,12 @@ public sealed class FormulaTranslator
         return builder.ToString();
     }
 
-    /// <summary>Функції, що мають однойменний відповідник в Excel.</summary>
+    /// <summary>Functions that have a same-named counterpart in Excel.</summary>
     /// <remarks>
-    /// ⛔ <c>CONVERT</c> у переліку немає: в Excel такої функції немає, і
-    /// експорт «із формулами» саме тут втрачає частину семантики. Це
-    /// говориться користувачеві, а не приховується — при зворотному імпорті
-    /// множення на константу назад у <c>CONVERT</c> не перетворюється.
+    /// ⛔ <c>CONVERT</c> is not in the list: Excel has no such function, and
+    /// export "with formulas" loses part of the semantics exactly here. This is
+    /// told to the user, not hidden - on reverse import
+    /// multiplication by a constant does not turn back into <c>CONVERT</c>.
     /// </remarks>
     private static readonly HashSet<string> ExcelFunctions = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -194,14 +194,14 @@ public sealed class FormulaTranslator
 
     private static bool IsKnownFunction(string token) => ExcelFunctions.Contains(token);
 
-    /// <summary>Пише вузол у синтаксисі Excel.</summary>
+    /// <summary>Writes a node in Excel syntax.</summary>
     private static void Write(
         AstNode node,
         IReadOnlyDictionary<(string, string, string), string> coordinates,
         FormulaContext context,
         System.Text.StringBuilder builder)
     {
-        // ⛔ L7-01: лівий гребінь ланцюга — рекурсія глибиною в кількість ланок.
+        // ⛔ L7-01: the left spine of a chain - recursion as deep as the number of links.
         RuntimeHelpers.EnsureSufficientExecutionStack();
 
         switch (node)
@@ -211,8 +211,8 @@ public sealed class FormulaTranslator
                 break;
 
             case UnaryNode { Operator: UnaryOperator.Not } negation:
-                // ⚠ Заперечення в Excel — функція NOT, а не `!`: знак оклику
-                // там відділяє ім'я аркуша, і формула з ним не відкривається.
+                // ⚠ Negation in Excel is the NOT function, not `!`: the exclamation mark
+                // there separates the sheet name, and a formula with it does not open.
                 builder.Append("NOT(");
                 Write(negation.Operand, coordinates, context, builder);
                 builder.Append(')');
@@ -229,9 +229,9 @@ public sealed class FormulaTranslator
                 break;
 
             case BinaryNode { Operator: BinaryOperator.Modulo } modulo:
-                // ⚠ Остача в Excel — функція MOD, а не оператор. Інфіксного
-                // відповідника немає, і '%' в Excel означає відсоток: вираз
-                // a % b порахував би зовсім інше й не впав би.
+                // ⚠ Remainder in Excel is the MOD function, not an operator. There is no infix
+                // counterpart, and '%' in Excel means percent: the expression
+                // a % b would compute something entirely different and would not fail.
                 builder.Append("MOD(");
                 Write(modulo.Left, coordinates, context, builder);
                 builder.Append(',');
@@ -266,9 +266,9 @@ public sealed class FormulaTranslator
                 break;
 
             default:
-                // Діалект методологій (<c>@Arg</c>, <c>CST.X</c>) і календарний
-                // контекст в Excel відповідника не мають: вони живуть у
-                // методології, а не в книзі.
+                // The methodology dialect (<c>@Arg</c>, <c>CST.X</c>) and the calendar
+                // context have no counterpart in Excel: they live in the
+                // methodology, not in the workbook.
                 builder.Append(MissingReference);
                 break;
         }
@@ -280,10 +280,10 @@ public sealed class FormulaTranslator
         FormulaContext context,
         System.Text.StringBuilder builder)
     {
-        // ⚠ CONVERT перетворюється на саме значення без множника: коефіцієнт
-        // живе в довіднику одиниць, і вписати його числом у книгу означало б
-        // зафіксувати конверсію на момент експорту. Користувача про втрату
-        // семантики попереджає експортер.
+        // ⚠ CONVERT turns into just the value without a multiplier: the coefficient
+        // lives in the unit reference book, and writing it as a number into the workbook would mean
+        // freezing the conversion at export time. The user is warned about the loss of
+        // semantics by the exporter.
         if (string.Equals(function.Name, "CONVERT", StringComparison.OrdinalIgnoreCase)
             && function.Arguments.Count > 0)
         {
@@ -312,14 +312,14 @@ public sealed class FormulaTranslator
         builder.Append(')');
     }
 
-    /// <summary>Посилання на комірку або діапазон у координатах книги.</summary>
+    /// <summary>Reference to a cell or range in workbook coordinates.</summary>
     private static string Reference(
         CellReferenceNode reference,
         IReadOnlyDictionary<(string, string, string), string> coordinates,
         FormulaContext context)
     {
-        // ⚠ Посилання на ІНШИЙ період (`PeriodOffset`) у книзі одного періоду
-        // координати не має: попереднього місяця в ній немає.
+        // ⚠ A reference to ANOTHER period (`PeriodOffset`) has no coordinate
+        // in a single-period workbook: the previous month is not in it.
         if (reference.IsCrossPeriod)
         {
             return MissingReference;
@@ -343,9 +343,9 @@ public sealed class FormulaTranslator
             case RowSelector.Range
                 when context.PublishedRanges is { } published
                      && published.TryGetValue(reference.Position, out var publishedKeys):
-                // ⛔ ФВ-0.2: рядки діапазону — ті, що розкрила ПУБЛІКАЦІЯ й читає розрахунок, а не все
-                // між кінцями за поточним макетом книги: презентаційна правка порядку (ФВ-7.2) міняє
-                // макет, але не склад діапазону формули.
+                // ⛔ FR-0.2: the range rows are those that PUBLICATION expanded and the calculation reads, not everything
+                // between the ends per the current workbook layout: a presentational reorder (FR-7.2) changes the
+                // layout, but not the composition of the formula's range.
                 return PublishedRange(table, publishedKeys, column, coordinates);
 
             case RowSelector.Range range:
@@ -354,34 +354,34 @@ public sealed class FormulaTranslator
                     : null;
                 var to = coordinates.TryGetValue((table, range.ToRowKey, column), out var tail) ? tail : null;
 
-                // Діапазон, у якого відомий лише один кінець, — не діапазон.
-                // Excel прийняв би A5:A5 і мовчки порахував один рядок замість
-                // десяти.
+                // A range with only one known end is not a range.
+                // Excel would accept A5:A5 and silently compute one row instead of
+                // ten.
                 return from is not null && to is not null ? $"{from}:{to}" : MissingReference;
 
             default:
-                // Предикат обчислюється в рантаймі за даними, а поточний рядок
-                // залежить від того, куди формулу поклали: обидва в статичну
-                // координату не перетворюються.
+                // The predicate is evaluated at runtime from data, and the current row
+                // depends on where the formula is placed: neither turns into a static
+                // coordinate.
                 return MissingReference;
         }
     }
 
-    /// <summary>Адреса комірки Excel: необов'язковий префікс аркуша, колонка, рядок.</summary>
+    /// <summary>Excel cell address: optional sheet prefix, column, row.</summary>
     private static readonly System.Text.RegularExpressions.Regex AddressPattern = new(
         @"^(?<sheet>.*!)?\$?(?<col>[A-Za-z]{1,3})\$?(?<row>\d+)$",
         System.Text.RegularExpressions.RegexOptions.CultureInvariant,
         TimeSpan.FromSeconds(1));
 
     /// <summary>
-    /// Ключі діапазону, розкриті публікацією, у координатах книги: <c>A3:A5</c>, якщо вони йдуть у книзі
-    /// суцільно й за зростанням, інакше — об'єднання посилань <c>(A3,A6,A5)</c>.
+    /// Range keys expanded by publication, in workbook coordinates: <c>A3:A5</c> if they run contiguously and ascending
+    /// in the workbook, otherwise a union of references <c>(A3,A6,A5)</c>.
     /// </summary>
     /// <remarks>
-    /// ⚠ Об'єднання — єдиний спосіб віддати Excel РІВНО ті рядки, які рахує система, коли макет книги
-    /// вже не збігається з порядком публікації. Діапазон між кінцями порахував би чужі рядки й мовчки
-    /// дав би інше число. Якщо хоч один ключ не має координати — <see cref="MissingReference"/>:
-    /// формула в книгу не пишеться, комірка лишається значенням (<c>V-10</c>).
+    /// ⚠ A union is the only way to give Excel EXACTLY the rows the system calculates when the workbook layout
+    /// no longer matches the publication order. A range between the ends would count other rows and silently
+    /// give a different number. If even one key has no coordinate - <see cref="MissingReference"/>:
+    /// the formula is not written to the workbook, the cell stays a value (<c>V-10</c>).
     /// </remarks>
     private static string PublishedRange(
         string table,
@@ -411,7 +411,7 @@ public sealed class FormulaTranslator
             : "(" + string.Join(',', cells) + ")";
     }
 
-    /// <summary>Чи йдуть адреси в одній колонці одного аркуша суцільно, рядок за рядком, зростаючи.</summary>
+    /// <summary>Whether addresses in one column of one sheet run contiguously, row by row, ascending.</summary>
     private static bool IsContiguous(List<string> cells)
     {
         string? sheet = null;
@@ -473,27 +473,27 @@ public sealed class FormulaTranslator
         _ => "+",
     };
 
-    /// <summary>Чи містить формула посилання, якого книга не має.</summary>
+    /// <summary>Whether the formula contains a reference the workbook does not have.</summary>
     /// <remarks>
-    /// ⛔ `V-10`: така формула в книгу НЕ пишеться — комірка лишається зі
-    /// значенням. Excel не має показувати <c>#REF!</c> там, де система тримає
-    /// число, а формула, яка «майже» відтворює правило, гірша за її відсутність.
+    /// ⛔ `V-10`: such a formula is NOT written to the workbook - the cell stays with its
+    /// value. Excel must not show <c>#REF!</c> where the system holds
+    /// a number, and a formula that "almost" reproduces the rule is worse than its absence.
     /// </remarks>
     public static bool IsBroken(string formula)
         => formula.Contains(MissingReference, StringComparison.Ordinal);
 
-    /// <summary>Адреса без знаків абсолютності: <c>$B$7</c> і <c>B7</c> — одна комірка.</summary>
+    /// <summary>Address without absolute markers: <c>$B$7</c> and <c>B7</c> are one cell.</summary>
     private static string Normalize(string address)
         => address.Replace("$", string.Empty, StringComparison.Ordinal).ToUpperInvariant();
 }
 #pragma warning restore CA1822
 
-/// <summary>Комірка книги, для якої транслюється формула.</summary>
-/// <param name="TableCode">Таблиця комірки; <c>null</c> — невідома.</param>
-/// <param name="RowKey">Рядок комірки; <c>null</c> — невідомий.</param>
+/// <summary>Workbook cell the formula is translated for.</summary>
+/// <param name="TableCode">Cell's table; <c>null</c> - unknown.</param>
+/// <param name="RowKey">Cell's row; <c>null</c> - unknown.</param>
 /// <param name="PublishedRanges">
-/// Діапазони формули за позицією посилання в тексті виразу → ключі рядків, які розкрила публікація
-/// (<c>cfg.FormulaDependency</c>, ФВ-0.2); <c>null</c> чи відсутня позиція — діапазон за макетом книги.
+/// Formula ranges by reference position in the expression text → row keys expanded by publication
+/// (<c>cfg.FormulaDependency</c>, FR-0.2); <c>null</c> or a missing position - the range follows the workbook layout.
 /// </param>
 public sealed record FormulaContext(
     string? TableCode,

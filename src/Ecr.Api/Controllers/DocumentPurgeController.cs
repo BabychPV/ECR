@@ -5,9 +5,9 @@ using Microsoft.AspNetCore.Mvc;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// ✎ 29.11 (document-purge): видалення документа будь-якого стану З ДАНИМИ — дзеркало
-/// <c>ProjectsController.DeletionPreview</c>/<c>Purge</c> для одного документа. Окремий контролер, а не ще два параметри
-/// конструктора <see cref="DocumentsController"/>: рідкісна адміністративна дія, власний обробник.
+/// ✎ 29.11 (document-purge): deleting a document of any state WITH DATA — a mirror of
+/// <c>ProjectsController.DeletionPreview</c>/<c>Purge</c> for a single document. A separate controller, not two more constructor
+/// parameters of <see cref="DocumentsController"/>: a rare administrative action, its own handler.
 /// </summary>
 [ApiController]
 [Route("api/v1/documents")]

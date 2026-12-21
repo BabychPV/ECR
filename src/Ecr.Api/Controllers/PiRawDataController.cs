@@ -115,7 +115,7 @@ public sealed class PiRawDataController(RawDataHandler rawData, IConfiguration c
     {
         var maxRows = configuration.GetValue("Integration:RawDataExportMaxRows", RawDataHandler.RawExportMaxRowsDefault);
 
-        // Усі відмови (403/404/422) — тут, до першого байта відповіді.
+        // All refusals (403/404/422) - here, before the first byte of the response.
         var export = await rawData.PrepareExportAsync(id, path, fromUtc, toUtc, maxRows, ct).ConfigureAwait(false);
 
         Response.ContentType = "text/csv; charset=utf-8";

@@ -4,50 +4,50 @@ using Ecr.Application.Ports;
 namespace Ecr.Adapters.PiAf;
 
 /// <summary>
-/// Читає каталог елементів і атрибутів PI AF для конфігуратора.
+/// Reads the catalog of PI AF elements and attributes for the configurator.
 /// </summary>
 /// <remarks>
-/// Потрібен, щоб імена сутностей джерела **обиралися зі списку**, а не
-/// вводилися руками: друкарська помилка в шляху AF виявляється не при
-/// налаштуванні, а через місяць порожнім збором.
+/// Needed so that source entity names are **chosen from a list** rather than
+/// typed by hand: a typo in an AF path shows up not during
+/// setup but a month later as an empty collection.
 ///
-/// ⛔ Тільки читання. Методів, які створюють щось у базі джерела, тут немає і
-/// не буде (<c>D-44</c>, ФВ-11.2: «адаптер не створює артефактів у базі джерела»).
+/// ⛔ Read-only. There are no methods here that create anything in the source database, and there
+/// never will be (<c>D-44</c>, FR-11.2: "the adapter creates no artifacts in the source database").
 /// </remarks>
 public sealed class PiAfCatalogReader(IEnumerable<IExternalDataSource> sources, ICollectionStore store)
     : ISearchableSourceCatalogReader, IViewListingSourceCatalogReader
 {
-    /// <summary>Скільки вузлів одного рівня має сенс показати.</summary>
+    /// <summary>How many nodes of one level make sense to show.</summary>
     /// <remarks>
-    /// Рівень із тисячею вузлів людина не переглядає — вона шукає. Стеля тут
-    /// існує, щоб конфігуратор не намагався намалювати те, чим не можна
-    /// скористатися.
+    /// A person does not browse a level of a thousand nodes - they search. The ceiling here
+    /// exists so that the configurator does not try to draw what cannot be
+    /// used.
     /// </remarks>
     public const int MaxNodesPerLevel = 1_000;
 
     private const string SourceUnavailable = "ECR-INT-0503";
 
-    /// <summary>Дерево елементів бази AF.</summary>
-    /// <param name="dataSourceId">Джерело, з якого читаємо.</param>
-    /// <param name="parentPath">Вузол; <c>null</c> — корінь.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <summary>Tree of elements of the AF database.</summary>
+    /// <param name="dataSourceId">Source we read from.</param>
+    /// <param name="parentPath">Node; <c>null</c> - the root.</param>
+    /// <param name="ct">Cancellation.</param>
     /// <remarks>
-    /// ⚠ Обхід **порівнями**, а не вглиб: база AF велика, і повний обхід у
-    /// конфігураторі означав би хвилини очікування на дереві, у якому
-    /// користувач відкриє два вузли.
+    /// ⚠ Traversal is **level by level**, not depth-first: an AF database is large, and a full traversal in
+    /// the configurator would mean minutes of waiting on a tree in which the
+    /// user will open two nodes.
     /// </remarks>
     public Task<IReadOnlyList<SourceEntityDescriptor>> BrowseAsync(
         int dataSourceId, string? parentPath, CancellationToken ct)
         => BrowseAsync(dataSourceId, parentPath, null, ct);
 
-    /// <summary>Дерево елементів бази AF з пошуком, який адаптер може виконати в самому запиті.</summary>
-    /// <param name="dataSourceId">Джерело, з якого читаємо.</param>
-    /// <param name="parentPath">Вузол; <c>null</c> — корінь.</param>
-    /// <param name="search">Рядок пошуку; <c>null</c> — без пошуку.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <summary>Tree of AF database elements with a search the adapter can run in the query itself.</summary>
+    /// <param name="dataSourceId">Source we read from.</param>
+    /// <param name="parentPath">Node; <c>null</c> - the root.</param>
+    /// <param name="search">Search string; <c>null</c> - no search.</param>
+    /// <param name="ct">Cancellation.</param>
     /// <remarks>
-    /// ⛔ Рівень понад <see cref="MaxNodesPerLevel"/> (чи обрізаний самим адаптером) закінчується однією позицією
-    /// <see cref="SourceCatalogKinds.Truncated"/> — «список обрізано, уточніть пошук», а не мовчки зрізаним списком.
+    /// ⛔ A level above <see cref="MaxNodesPerLevel"/> (or truncated by the adapter itself) ends with a single
+    /// <see cref="SourceCatalogKinds.Truncated"/> entry - "list truncated, refine the search", not a silently cut list.
     /// </remarks>
     public async Task<IReadOnlyList<SourceEntityDescriptor>> BrowseAsync(
         int dataSourceId, string? parentPath, string? search, CancellationToken ct)
@@ -64,23 +64,23 @@ public sealed class PiAfCatalogReader(IEnumerable<IExternalDataSource> sources, 
         return Level(
             descriptors.Where(d => adapter is IHierarchicalCatalogSource || IsChildOf(d.EntityPath, parentPath)),
 
-            // PI-FLOW-A: спершу шаблони, далі вʼюхи, шаблони подій, елементи — а не впереміш за абеткою.
+            // PI-FLOW-A: templates first, then views, event templates, elements - not mixed alphabetically.
             items => items
                 .OrderBy(d => SourceCatalogKinds.Rank(d.Kind ?? (d.DataType is "Element" ? SourceCatalogKinds.Element : null)))
                 .ThenBy(d => d.Code, StringComparer.Ordinal));
     }
 
     /// <summary>
-    /// ✎ debts-1216: чи адаптер з'єднання перелічує вʼюхи кореня. Адаптер без поняття вʼюх (<see cref="IViewListingCatalogSource"/>
-    /// не реалізує) — <c>true</c>: вʼюх у його каталозі не буває, «немає» тут правда.
+    /// ✎ debts-1216: whether the connection adapter lists root views. An adapter with no concept of views (does not implement <see cref="IViewListingCatalogSource"/>
+    /// ) - <c>true</c>: its catalog has no views, "none" is the truth here.
     /// </summary>
-    /// <param name="dataSourceId">З'єднання.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="dataSourceId">Connection.</param>
+    /// <param name="ct">Cancellation.</param>
     public async Task<bool> ListsViewsAsync(int dataSourceId, CancellationToken ct)
         => await AdapterAsync(dataSourceId, ct).ConfigureAwait(false) is not IViewListingCatalogSource views
            || await views.ListsViewsAsync(dataSourceId, ct).ConfigureAwait(false);
-    /// <summary>Позначка «рівень обрізано» (<see cref="SourceCatalogKinds.Truncated"/>): підпис — скільки показано.</summary>
-    /// <param name="shown">Скільки позицій рівня показано.</param>
+    /// <summary>"Level truncated" marker (<see cref="SourceCatalogKinds.Truncated"/>): the caption says how many are shown.</summary>
+    /// <param name="shown">How many level entries are shown.</param>
     public static SourceEntityDescriptor TruncatedMarker(int shown)
         => new(
             SourceCatalogKinds.TruncatedCode,
@@ -92,8 +92,8 @@ public sealed class PiAfCatalogReader(IEnumerable<IExternalDataSource> sources, 
             SourceCatalogKinds.Truncated);
 
     /// <summary>
-    /// Рівень каталогу: впорядковані позиції, не більше <see cref="MaxNodesPerLevel"/>, і ОДНА позначка обрізання
-    /// останньою — якщо обрізав адаптер або стеля тут.
+    /// Catalog level: ordered entries, no more than <see cref="MaxNodesPerLevel"/>, and ONE truncation marker
+    /// last - if truncated by the adapter or the ceiling here.
     /// </summary>
     private static List<SourceEntityDescriptor> Level(
         IEnumerable<SourceEntityDescriptor> descriptors,
@@ -124,29 +124,29 @@ public sealed class PiAfCatalogReader(IEnumerable<IExternalDataSource> sources, 
         return shown;
     }
 
-    /// <summary>Атрибути елемента разом із їхнім UOM.</summary>
-    /// <param name="dataSourceId">Джерело, з якого читаємо.</param>
-    /// <param name="elementPath">Елемент, чиї атрибути потрібні.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <summary>Attributes of an element together with their UOM.</summary>
+    /// <param name="dataSourceId">Source we read from.</param>
+    /// <param name="elementPath">Element whose attributes are needed.</param>
+    /// <param name="ct">Cancellation.</param>
     /// <remarks>
-    /// UOM обов'язковий у результаті: одиниця джерела — «найчастіше джерело
-    /// мовчазних розбіжностей у числах» (ФВ-16.9), і побачити її треба вже
-    /// при налаштуванні, а не при звірці.
+    /// UOM is mandatory in the result: the source unit is "the most frequent source of
+    /// silent number discrepancies" (FR-16.9), and it must be visible already
+    /// at setup, not at reconciliation.
     /// <para>
-    /// ⚠ Атрибут без UOM віддається з <c>SourceUnitSymbol = null</c> —
-    /// відсутність одиниці **видно**. Підставлена мовчки безрозмірність
-    /// виглядала б як свідоме рішення того, хто налаштовував.
+    /// ⚠ An attribute without a UOM is returned with <c>SourceUnitSymbol = null</c> -
+    /// the absence of a unit is **visible**. A silently substituted dimensionless unit
+    /// would look like a deliberate decision by whoever configured it.
     /// </para>
     /// </remarks>
     public Task<IReadOnlyList<SourceEntityDescriptor>> AttributesAsync(
         int dataSourceId, string elementPath, CancellationToken ct)
         => AttributesAsync(dataSourceId, elementPath, null, ct);
 
-    /// <summary>Атрибути елемента з пошуком, який адаптер може виконати в самому запиті.</summary>
-    /// <param name="dataSourceId">Джерело, з якого читаємо.</param>
-    /// <param name="elementPath">Елемент, чиї атрибути потрібні.</param>
-    /// <param name="search">Рядок пошуку; <c>null</c> — без пошуку.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <summary>Attributes of an element with a search the adapter can run in the query itself.</summary>
+    /// <param name="dataSourceId">Source we read from.</param>
+    /// <param name="elementPath">Element whose attributes are needed.</param>
+    /// <param name="search">Search string; <c>null</c> - no search.</param>
+    /// <param name="ct">Cancellation.</param>
     public async Task<IReadOnlyList<SourceEntityDescriptor>> AttributesAsync(
         int dataSourceId, string elementPath, string? search, CancellationToken ct)
     {
@@ -177,7 +177,7 @@ public sealed class PiAfCatalogReader(IEnumerable<IExternalDataSource> sources, 
             items => items.OrderBy(d => d.Code, StringComparer.Ordinal));
     }
 
-    /// <summary>Адаптер, обраний за транспортом джерела.</summary>
+    /// <summary>Adapter chosen by the source transport.</summary>
     private async Task<IExternalDataSource> AdapterAsync(
         int dataSourceId, CancellationToken ct)
     {
@@ -187,32 +187,32 @@ public sealed class PiAfCatalogReader(IEnumerable<IExternalDataSource> sources, 
                          $"Джерело {dataSourceId} не існує або вимкнене.",
                          new Dictionary<string, object?>
                          {
-                             // Той самий ключ, що SqlDataSource.cs/CollectionRunner.cs:
-                             // той самий факт «джерела немає або воно вимкнене».
+                             // The same key as SqlDataSource.cs/CollectionRunner.cs:
+                             // the same fact "the source does not exist or is disabled".
                              ["messageKey"] = "err.ECR-INT-0503.sourceMissing",
                              ["dataSourceId"] = dataSourceId.ToString(System.Globalization.CultureInfo.InvariantCulture),
                          });
 
-        // Транспорт — налаштування, не гілка коду (ФВ-11.2): каталог читає той
-        // самий адаптер, який потім збиратиме дані. Інакше конфігуратор
-        // показував би список, з якого частина позицій не збирається.
+        // Transport is a setting, not a code branch (FR-11.2): the catalog is read by the same
+        // adapter that will later collect the data. Otherwise the configurator
+        // would show a list some of whose entries are not collectable.
         return sources.FirstOrDefault(s => s.Transport == source.Transport)
                ?? throw new BusinessRuleException(
                    SourceUnavailable,
                    $"Транспорт {source.Transport} не зареєстровано.",
                    new Dictionary<string, object?>
                    {
-                       // Той самий ключ, що CollectionRunner.cs.
+                       // The same key as CollectionRunner.cs.
                        ["messageKey"] = "err.ECR-INT-0503.transportNotRegistered",
                        ["transport"] = source.Transport.ToString(),
                    });
     }
 
-    /// <summary>Чи є вузол прямою дитиною батька (не онуком).</summary>
+    /// <summary>Whether the node is a direct child of the parent (not a grandchild).</summary>
     /// <remarks>
-    /// Корінь — без фільтра (плаский каталог адаптера вже кореневий). Порівняння
-    /// без урахування регістру: AF регістру в іменах не розрізняє. Дитина —
-    /// рівно один непорожній сегмент після <c>parent\</c>.
+    /// The root has no filter (the adapter's flat catalog is already root-level). Comparison
+    /// is case-insensitive: AF does not distinguish case in names. A child is
+    /// exactly one non-empty segment after <c>parent\</c>.
     /// </remarks>
     private static bool IsChildOf(string? path, string? parentPath)
     {
@@ -231,28 +231,28 @@ public sealed class PiAfCatalogReader(IEnumerable<IExternalDataSource> sources, 
 }
 
 /// <summary>
-/// Ієрархічний каталог, що виконує пошук у самому запиті до джерела (огляд #1089: вузол обрізався стелею ДО
-/// фільтра в пам'яті, і шукане за стелею не знаходилося).
+/// Hierarchical catalog that runs the search in the source query itself (review #1089: a node was truncated by the ceiling BEFORE
+/// the in-memory filter, and the sought item beyond the ceiling was not found).
 /// </summary>
 public interface ISearchableCatalogSource : IHierarchicalCatalogSource
 {
-    /// <summary>Прямі дочірні вузла, відфільтровані пошуком; <c>null</c> — корінь.</summary>
+    /// <summary>Direct children of a node filtered by the search; <c>null</c> - the root.</summary>
     public Task<IReadOnlyList<SourceEntityDescriptor>> BrowseAsync(
         int dataSourceId, string? parentPath, string? search, CancellationToken ct);
 
-    /// <summary>Атрибути елемента, відфільтровані пошуком.</summary>
+    /// <summary>Attributes of an element filtered by the search.</summary>
     public Task<IReadOnlyList<SourceEntityDescriptor>> AttributesAsync(
         int dataSourceId, string elementPath, string? search, CancellationToken ct);
 }
 
 /// <summary>
-/// ✎ debts-1216 (огляд #1274 LOW): адаптер, чий корінь каталогу містить вʼюхи, лише якщо драйвер їх віддає (PI SQL Client:
-/// метадані ODBC <c>Views</c>); <c>false</c> — вʼюхи невідомі, а не відсутні.
+/// ✎ debts-1216 (review #1274 LOW): an adapter whose catalog root contains views only if the driver returns them (PI SQL Client:
+/// ODBC metadata <c>Views</c>); <c>false</c> - views are unknown, not absent.
 /// </summary>
 public interface IViewListingCatalogSource
 {
-    /// <summary><c>true</c> — вʼюхи кореня перелічуються.</summary>
-    /// <param name="dataSourceId">З'єднання.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <summary><c>true</c> - root views are listed.</summary>
+    /// <param name="dataSourceId">Connection.</param>
+    /// <param name="ct">Cancellation.</param>
     public Task<bool> ListsViewsAsync(int dataSourceId, CancellationToken ct);
 }

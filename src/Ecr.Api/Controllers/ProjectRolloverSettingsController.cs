@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>✎ project-window (етап 5b, §8.1): системні типові переходу року (<c>Projects.Rollover.*</c>).</summary>
+/// <summary>✎ project-window (stage 5b, §8.1): system defaults for year rollover (<c>Projects.Rollover.*</c>).</summary>
 [ApiController]
 [Route("api/v1/settings/project-rollover")]
 [Authorize]

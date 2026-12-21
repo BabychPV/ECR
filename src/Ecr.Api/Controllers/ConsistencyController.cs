@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>Журнал знахідок перевірки узгодженості і прогін її на вимогу.</summary>
+/// <summary>Consistency check findings log and running the check on demand.</summary>
 /// <remarks>
 /// ⛔ Сам ЖУРНАЛ лишається тільки для читання, як і аудит: знахідку закриває
 /// той, хто усунув причину, а не той, хто на неї дивиться. Дії «взяти до
@@ -64,10 +64,10 @@ public sealed class ConsistencyController(
     [ProducesResponseType<ConsistencyIssuePage>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
 
-    // ⚠ `422`, а не `400`: розмір сторінки поза межами — це порушення
-    // ПРАВИЛА (`BusinessRuleException` → `ECR-REQ-0422`), а не синтаксично
-    // непридатний запит. Оголошено те, що конвеєр справді віддає: перевірено
-    // тестом `Розмір_сторінки_понад_максимум_відхиляється_а_не_обрізається_мовчки`.
+    // ⚠ `422`, not `400`: a page size outside the limits is a violation of a
+    // RULE (`BusinessRuleException` → `ECR-REQ-0422`), not a syntactically
+    // invalid request. What the pipeline really returns is declared: verified
+    // by the test `Розмір_сторінки_понад_максимум_відхиляється_а_не_обрізається_мовчки`.
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
     public async Task<ActionResult<ConsistencyIssuePage>> Issues(
         [FromQuery] string? ruleCode,
@@ -78,10 +78,10 @@ public sealed class ConsistencyController(
         [FromQuery] string? cursor,
         CancellationToken ct)
     {
-        // ⚠ `limit == 0` означає «клієнт не назвав розміру» — типове значення
-        // `int`, яке приходить із відсутнього параметра. Та сама форма, що в
-        // `AuditController`: межі перевіряє обробник, бо правило про розмір
-        // сторінки має діяти незалежно від того, звідки його викликали.
+        // ⚠ `limit == 0` means "the client did not name a size" — the default
+        // `int` value that comes from a missing parameter. The same shape as in
+        // `AuditController`: the limits are checked by the handler, because the rule about page
+        // size must hold regardless of where it was called from.
         var page = new CursorRequest(limit == 0 ? 50 : limit, cursor);
 
         return Ok(await issues
@@ -114,8 +114,8 @@ public sealed class ConsistencyController(
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        // Право перевіряє обробник (архітектурне правило 7): воно небезпечне,
-        // і рішення має ухвалюватися там само, де ставиться задача.
+        // The permission is checked by the handler (architecture rule 7): it is dangerous,
+        // and the decision must be made in the same place where the job is queued.
         var jobId = await run.HandleAsync(request.Reason, ct).ConfigureAwait(false);
 
         return Accepted(new Contracts.JobAcceptedResponse(jobId));

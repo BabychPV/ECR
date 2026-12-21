@@ -139,7 +139,7 @@ public sealed class DocumentEditAssignmentsController(
         => Ok(await batch.CopyAsync(documentId, request, ct).ConfigureAwait(false));
     /// <summary>Пошук кандидатів у виконавці (≥ 2 символи, ≤ 20; без email і SID).</summary>
     [HttpGet("candidates")]
-    [EnableRateLimiting(SearchRateLimitPolicy.PolicyName)] // T8: межа на користувача, 429
+    [EnableRateLimiting(SearchRateLimitPolicy.PolicyName)] // T8: per-user limit, 429
     [ProducesResponseType<IReadOnlyList<EditAssignmentCandidateDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]

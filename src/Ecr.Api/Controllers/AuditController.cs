@@ -5,10 +5,10 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>Читання аудиту.</summary>
+/// <summary>Audit reading.</summary>
 /// <remarks>
-/// Аудит **тільки читається**: записів на зміну чи видалення тут немає і не
-/// буде — журнал, який можна відредагувати, не є доказом.
+/// The audit is **read-only**: there are no write, change or delete operations here and there
+/// will not be — a log that can be edited is not evidence.
 /// </remarks>
 [ApiController]
 [Route("api/v1/audit")]
@@ -72,10 +72,10 @@ public sealed class AuditController(
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
 
-    // ⚠ 422, а не лише 400. Обидві перевірки вікна і перевірка адреси комірки
-    // кидають `BusinessRuleException` з `ECR-REQ-0422`, і це вже сьогоднішня
-    // поведінка — контракт її просто не оголошував. 400 лишається: він
-    // приходить зі ЗВ'ЯЗУВАННЯ (нерозбірлива дата в query), ще до обробника.
+    // ⚠ 422, not only 400. Both window checks and the cell address check
+    // throw `BusinessRuleException` with `ECR-REQ-0422`, and this is already today's
+    // behavior — the contract simply did not declare it. 400 remains: it
+    // comes from BINDING (an unparseable date in the query), before the handler.
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
     public async Task<IActionResult> Cells(
         [FromQuery] DateTime from, [FromQuery] DateTime to,
@@ -87,10 +87,10 @@ public sealed class AuditController(
     {
         var page = new CursorRequest(limit == 0 ? 50 : limit, cursor);
 
-        // ⚠ Порожній рядок у query (`?rowKey=`) — це НЕ фільтр: браузер
-        // надсилає його, коли поле очистили. Без цього зведення очищене поле
-        // шукало б рядок із порожнім ключем і давало б порожню видачу там, де
-        // людина щойно зняла фільтр.
+        // ⚠ An empty string in the query (`?rowKey=`) is NOT a filter: the browser
+        // sends it when the field was cleared. Without this normalization the cleared field
+        // would search for a row with an empty key and give an empty result where
+        // the person has just removed the filter.
         var filter = new Ecr.Application.Ports.CellChangeFilter(
             from, to, documentId,
             string.IsNullOrWhiteSpace(rowKey) ? null : rowKey,
@@ -103,9 +103,9 @@ public sealed class AuditController(
             Sort: sort,
             AuthorKey: string.IsNullOrWhiteSpace(authorKey) ? null : authorKey);
 
-        // Вікно, його ширина, розмір сторінки й обидва рівні доступу
-        // перевіряються в обробнику: правило «без вікна запит іде по всіх
-        // партиціях» має діяти незалежно від того, звідки його викликали.
+        // The window, its width, the page size and both access levels
+        // are checked in the handler: the rule "without a window the query scans all
+        // partitions" must hold regardless of where it was called from.
         return Ok(await cellChanges.HandleAsync(filter, page, ct).ConfigureAwait(false));
     }
 
@@ -324,7 +324,7 @@ public sealed class AuditController(
 
         var maxRows = configuration.GetValue("Audit:ExportMaxRows", ExportStructureChangesHandler.DefaultMaxRows);
 
-        // Усі відмови (403/422) — тут, до першого байта відповіді.
+        // All denials (403/422) — here, before the first byte of the response.
         var export = await exportStructure.PrepareAsync(filter, maxRows, ct).ConfigureAwait(false);
 
         await StreamCsvAsync(

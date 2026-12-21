@@ -5,37 +5,37 @@ using ClosedXML.Excel;
 namespace Ecr.Adapters.Excel;
 
 /// <summary>
-/// Відбиток обчислюваних комірок рядка книги на момент експорту (P3 імпорту).
+/// Fingerprint of the calculated cells of a workbook row at export time (import P3).
 /// </summary>
 /// <remarks>
-/// ⛔ Навіщо. Обчислювана комірка, що не збігається з поточним значенням
-/// системи, відхиляється (<c>ECR-CELL-4221</c>), але причин дві, і людині вони
-/// кажуть протилежне: «ви змінили число, яке рахує система» — поверніть його;
-/// «система перерахувала комірку після експорту» — книга застаріла,
-/// вивантажте її наново. Без того, що стояло в комірці при ЕКСПОРТІ, їх не
-/// розрізнити: обидві виглядають як «у файлі не те, що в базі». Тому експорт
-/// кладе в карту книги відбиток кожної обчислюваної комірки рядка, а імпорт
-/// порівнює з ним те, що в книзі зараз: збіг — книгу не чіпали, змінилася
-/// система; розбіжність — змінив користувач.
+/// ⛔ Why. A calculated cell that differs from the system's current value
+/// is rejected (<c>ECR-CELL-4221</c>), but there are two causes, and they tell
+/// the person opposite things: "you changed a number the system calculates" - put it back;
+/// "the system recalculated the cell after export" - the workbook is stale,
+/// export it again. Without what was in the cell at EXPORT time they cannot
+/// be told apart: both look like "the file differs from the database". So export
+/// puts a fingerprint of every calculated cell of the row into the workbook map, and import
+/// compares it with what is in the workbook now: match - the workbook was not touched, the
+/// system changed; mismatch - the user changed it.
 ///
-/// ⚠ Відбиток — 16 біт на комірку (4 hex-символи), а не саме значення: карта
-/// книги на 91 таблиці вже сягає сотень кілобайт (<see cref="ExcelWorkbookMap.ChunkSize"/>),
-/// і значення read-only колонок бувають довгими текстами. Ціна колізії —
-/// лише формулювання причини (відмова лишається відмовою), тож 1/65 536 тут
-/// прийнятна.
+/// ⚠ The fingerprint is 16 bits per cell (4 hex characters), not the value itself: the workbook
+/// map for 91 tables already reaches hundreds of kilobytes (<see cref="ExcelWorkbookMap.ChunkSize"/>),
+/// and values of read-only columns can be long texts. The price of a collision is
+/// only the wording of the reason (a rejection stays a rejection), so 1/65 536 is
+/// acceptable here.
 /// </remarks>
 public static class CalculatedCellFingerprint
 {
-    /// <summary>Довжина відбитка однієї комірки в рядку карти.</summary>
+    /// <summary>Length of one cell's fingerprint in a map row.</summary>
     public const int Width = 4;
 
     /// <summary>
-    /// Відбиток рядка: відбитки обчислюваних (за картою) колонок блоку в їхньому порядку;
-    /// <c>null</c> — у блоці немає обчислюваних колонок.
+    /// Row fingerprint: fingerprints of the block's calculated (per the map) columns in their order;
+    /// <c>null</c> - the block has no calculated columns.
     /// </summary>
-    /// <param name="worksheet">Аркуш книги.</param>
-    /// <param name="columns">Колонки блоку з карти.</param>
-    /// <param name="rowNumber">Номер рядка в книзі.</param>
+    /// <param name="worksheet">Workbook worksheet.</param>
+    /// <param name="columns">Block columns from the map.</param>
+    /// <param name="rowNumber">Row number in the workbook.</param>
     public static string? OfRow(IXLWorksheet worksheet, IReadOnlyList<ExcelColumnRef> columns, int rowNumber)
     {
         ArgumentNullException.ThrowIfNull(worksheet);
@@ -58,16 +58,16 @@ public static class CalculatedCellFingerprint
     }
 
     /// <summary>
-    /// Чи збігається комірка книги з відбитком експорту.
+    /// Whether the workbook cell matches the export fingerprint.
     /// </summary>
-    /// <param name="row">Рядок карти.</param>
-    /// <param name="columns">Колонки блоку з карти.</param>
-    /// <param name="column">Колонка комірки.</param>
-    /// <param name="cell">Комірка книги.</param>
+    /// <param name="row">Map row.</param>
+    /// <param name="columns">Block columns from the map.</param>
+    /// <param name="column">Cell column.</param>
+    /// <param name="cell">Workbook cell.</param>
     /// <returns>
-    /// <c>true</c> — у книзі те саме, що поклав експорт; <c>false</c> — змінено
-    /// або відбитка немає (книга до цієї правки, колонка стала обчислюваною
-    /// після експорту): тоді причина лишається колишньою — «змінили».
+    /// <c>true</c> - the workbook holds what export put there; <c>false</c> - changed
+    /// or there is no fingerprint (workbook predates this change, the column became calculated
+    /// after export): then the reason stays the former one - "changed".
     /// </returns>
     public static bool Unchanged(
         ExcelRowRef row, IReadOnlyList<ExcelColumnRef> columns, ExcelColumnRef column, IXLCell cell)
@@ -102,11 +102,11 @@ public static class CalculatedCellFingerprint
                && string.CompareOrdinal(stored, offset, Of(cell), 0, Width) == 0;
     }
 
-    /// <summary>Відбиток однієї комірки.</summary>
+    /// <summary>Fingerprint of one cell.</summary>
     /// <remarks>
-    /// ⚠ Формула дає сталий відбиток, а не відбиток тексту формули: формулу в
-    /// обчислюваній колонці імпорт пропускає й так, а значення на її місці —
-    /// завжди правка користувача.
+    /// ⚠ A formula gives a constant fingerprint, not a fingerprint of the formula text: import skips a formula in
+    /// a calculated column anyway, and a value in its place is
+    /// always a user edit.
     /// </remarks>
     public static string Of(IXLCell cell)
     {
@@ -116,12 +116,12 @@ public static class CalculatedCellFingerprint
     }
 
     /// <summary>
-    /// Канонічний текст комірки, з якого рахуються відбитки — і обчислюваних
-    /// комірок (тут), і введених (<see cref="EnteredCellFingerprint"/>, AN-118).
+    /// Canonical cell text from which fingerprints are computed - both for calculated
+    /// cells (here) and entered ones (<see cref="EnteredCellFingerprint"/>, AN-118).
     /// </summary>
     /// <remarks>
-    /// ⚠ Одне правило на обидва відбитки: «що вважати тим самим вмістом
-    /// комірки» не має розходитися між ними.
+    /// ⚠ One rule for both fingerprints: "what counts as the same cell
+    /// content" must not diverge between them.
     /// </remarks>
     internal static string Canonical(IXLCell cell)
     {
@@ -145,11 +145,11 @@ public static class CalculatedCellFingerprint
     }
 
     /// <summary>
-    /// Текст із самих пробілів — те саме, що порожньо: так його читає й імпорт.
+    /// Text of only spaces is the same as empty: import reads it that way too.
     /// </summary>
     private static string TextOrBlank(string text) => string.IsNullOrWhiteSpace(text) ? "b:" : "s:" + text;
 
-    /// <summary>FNV-1a 32 біти, згорнутий до 16 — 4 hex-символи.</summary>
+    /// <summary>FNV-1a 32 bits, folded to 16 - 4 hex characters.</summary>
     private static string Hash(string text)
     {
         var hash = 2166136261u;

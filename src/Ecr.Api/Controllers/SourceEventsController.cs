@@ -12,8 +12,8 @@ using Ecr.Domain.Entities.External;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// Події джерела (PI Event Frames) → рядки динамічних таблиць: каталог шаблонів, проба, мапінг,
-/// таблиця подій, «Отримати з PI зараз» (HSE301 A6, FEATURE-HSE301-VIEW §4.7).
+/// Source events (PI Event Frames) → dynamic table rows: template catalog, probe, mapping,
+/// events table, "Fetch from PI now" (HSE301 A6, FEATURE-HSE301-VIEW §4.7).
 /// </summary>
 /// <remarks>
 /// ⚠ Один контролер на всю родину: усі дії ходять у обробники подій, що діляться сховищем
@@ -131,7 +131,7 @@ public sealed class SourceEventsController(
         [FromBody] Contracts.SourceEventSyncBody? body,
         CancellationToken ct)
     {
-        // ⚠ 202 з jobId (сторож ApiConventionTests читає саме літерал у тілі дії).
+        // ⚠ 202 with jobId (the ApiConventionTests guard reads exactly the literal in the action body).
         var jobId = await sync.HandleAsync(id, ct, body?.ConfirmRemovals).ConfigureAwait(false);
 
         return Accepted(new Contracts.JobAcceptedResponse(jobId));

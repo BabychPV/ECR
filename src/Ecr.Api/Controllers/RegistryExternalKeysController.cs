@@ -9,8 +9,8 @@ using Ecr.Domain.Entities.External;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// Зовнішні ідентифікатори записів довідника (<c>ФВ-8.10</c>, FEATURE-REGISTRY-SYNC S2):
-/// зв'язок «запис × елемент джерела», за яким синк знаходить запис.
+/// External identifiers of registry entries (<c>FR-8.10</c>, FEATURE-REGISTRY-SYNC S2):
+/// the "entry × source element" link by which sync finds the entry.
 /// </summary>
 /// <remarks>
 /// ⚠ Довідник — у шляху, як у решти маршрутів довідників: право й грант
@@ -63,7 +63,7 @@ public sealed class RegistryExternalKeysController(
     /// елемент джерела не може вказувати на два записи. Запис чужого довідника або
     /// видалений — <c>404</c>.
     /// </remarks>
-    [RejectTrashedSource(SourceDeletionKind.DataSource, Body = "DataSourceId")] // ✎ #1300: з'єднання з кошика — не ціль
+    [RejectTrashedSource(SourceDeletionKind.DataSource, Body = "DataSourceId")] // ✎ #1300: a connection from the trash is not a target
     [HttpPost]
     [ProducesResponseType<RegistryExternalKeyView>(StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]

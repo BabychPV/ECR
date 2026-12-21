@@ -10,7 +10,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>Факти про піднятий процес і команда для DBA (<c>BE-18</c>).</summary>
+/// <summary>Facts about the running process and a command for the DBA (<c>BE-18</c>).</summary>
 /// <remarks>
 /// ⚠ Префікс <c>/api/v1/health</c>, а не <c>/health</c>: <c>/health/*</c> —
 /// middleware перевірок для моніторингу (<c>Program.cs</c>), яке не знає про
@@ -39,8 +39,8 @@ public sealed class SystemHealthController(
     {
         using var process = Process.GetCurrentProcess();
 
-        // Режим входу — за фактично зареєстрованими схемами, як в анонімному
-        // `/public/bootstrap`, а не за ключем конфігурації.
+        // The sign-in mode follows the actually registered schemes, as in the anonymous
+        // `/public/bootstrap`, not the configuration key.
         var registered = await schemes.GetAllSchemesAsync().ConfigureAwait(false);
         var names = registered.Select(scheme => scheme.Name).ToHashSet(StringComparer.Ordinal);
 

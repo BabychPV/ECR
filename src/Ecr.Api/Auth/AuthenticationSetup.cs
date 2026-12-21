@@ -13,7 +13,7 @@ using Microsoft.AspNetCore.DataProtection.KeyManagement;
 namespace Ecr.Api.Auth;
 
 /// <summary>
-/// Два провайдери автентифікації, **одна** cookie застосунку (ФВ-6.1).
+/// Two authentication providers, **one** application cookie (FR-6.1).
 /// </summary>
 /// <remarks>
 /// ⚠ Пастка розгортання, яка коштує дня на першому деплої (ТЗ §13.5 п.7).
@@ -22,22 +22,22 @@ namespace Ecr.Api.Auth;
 /// автентифікації, інакше локальні користувачі не дійдуть навіть до форми
 /// входу (браузер попросить доменні облікові дані на будь-якому запиті).
 ///
-/// ⛔ Q-222 (аудит): цей коментар раніше описував модель IIS-фронтування
-/// (анонімний доступ увімкнено, Windows Authentication на рівні сайту
-/// вимкнено) — застаріло. Застосунок самостійно хоститься на Kestrel як
-/// Windows-служба, без IIS/nginx (`docs/build/10-installer.md` §11.2);
-/// той самий принцип обмеження Negotiate одним маршрутом лишається, просто
-/// немає окремого рівня IIS, де його ще й треба вимкнути вручну.
+/// ⛔ Q-222 (audit): this comment used to describe the IIS-fronting model
+/// (anonymous access enabled, Windows Authentication at the site level
+/// disabled) — outdated. The application is self-hosted on Kestrel as a
+/// Windows service, without IIS/nginx (`docs/build/10-installer.md` §11.2);
+/// the same principle of restricting Negotiate to a single route remains, there is simply
+/// no separate IIS level where it would also have to be disabled manually.
 /// </remarks>
 public static partial class AuthenticationSetup
 {
-    /// <summary>Claim із <c>SecurityStamp</c>: перевіряється на кожен запит.</summary>
+    /// <summary>Claim with the <c>SecurityStamp</c>: checked on every request.</summary>
     public const string SecurityStampClaim = "ecr:stamp";
 
-    /// <summary>Claim з ідентифікатором користувача в нашій базі.</summary>
+    /// <summary>Claim with the user identifier in our database.</summary>
     public const string UserIdClaim = "ecr:uid";
 
-    /// <summary>Claim «пароль виданий разово» (ФВ-6.18).</summary>
+    /// <summary>Claim "password issued one-time" (FR-6.18).</summary>
     /// <remarks>
     /// ⚠ У cookie, а не запитом до бази на кожен запит. Прапорець знімається
     /// лише зміною пароля, а вона крутить <c>SecurityStamp</c> — тобто стара
@@ -55,10 +55,10 @@ public static partial class AuthenticationSetup
 
     /// <summary>Claim із моментом ВХОДУ (Unix-секунди, UTC) — для абсолютної межі сесії (S21).</summary>
     /// <remarks>
-    /// ⚠ Не <c>AuthenticationProperties.IssuedUtc</c>: за ковзного строку той
-    /// оновлюється на кожному продовженні cookie і входу вже не пам'ятає.
-    /// Claim ставиться один раз на вході (<c>OnSigningIn</c>) і переноситься
-    /// перевиданнями cookie (штамп, симуляція), бо ті копіюють усі заявки.
+    /// ⚠ Not <c>AuthenticationProperties.IssuedUtc</c>: with a sliding lifetime it
+    /// is renewed on every cookie renewal and no longer remembers the sign-in.
+    /// The claim is set once at sign-in (<c>OnSigningIn</c>) and carried over
+    /// by cookie reissues (stamp, simulation), since those copy all claims.
     /// </remarks>
     public const string AuthTimeClaim = "ecr:authtime";
 
@@ -70,7 +70,7 @@ public static partial class AuthenticationSetup
     public const string SessionIdClaim = "ecr:sid";
 
     /// <summary>
-    /// Абсолютна межа сесії від входу, незалежно від активності (S21).
+    /// Absolute session limit from sign-in, regardless of activity (S21).
     /// </summary>
     /// <remarks>
     /// ⛔ Ковзний строк (<c>Auth:SlidingHours</c>) сам по собі продовжує
@@ -83,19 +83,19 @@ public static partial class AuthenticationSetup
     public static readonly TimeSpan AbsoluteSessionLifetime = TimeSpan.FromHours(12);
 
     /// <summary>
-    /// Відбиток сертифіката, яким шифруються ключі кільця (`MI-01`, `D14-08`).
+    /// Thumbprint of the certificate used to encrypt the key ring keys (`MI-01`, `D14-08`).
     /// </summary>
     /// <remarks>
-    /// ⚠ Окремий ключ, а не `Kestrel:Endpoints:Https`, і це судження, а не
-    /// недогляд: кроку «Транспорт» у майстрі ще немає (`W0.1`), а прив'язатися
-    /// до того, чого немає, означало б написати читання неіснуючої форми
-    /// конфігурації й назвати це підтримкою. Коли `W0.1` заведе транспорт,
-    /// цей рядок отримає значення з того самого відбитка — заміна одного
-    /// рядка, не переробка.
+    /// ⚠ A separate key, not `Kestrel:Endpoints:Https`, and this is a judgment call, not
+    /// an oversight: the "Transport" step in the wizard does not exist yet (`W0.1`), and binding
+    /// to something that does not exist would mean writing a read of a nonexistent configuration
+    /// shape and calling it support. When `W0.1` introduces transport,
+    /// this line will get its value from the same thumbprint — a one-line
+    /// replacement, not a rework.
     /// </remarks>
     public const string CertificateThumbprintKey = "Auth:DataProtection:CertificateThumbprint";
 
-    /// <summary>Налаштовує схеми автентифікації.</summary>
+    /// <summary>Configures the authentication schemes.</summary>
     public static IServiceCollection AddEcrAuthentication(
         this IServiceCollection services,
         IConfiguration configuration,
@@ -106,8 +106,8 @@ public static partial class AuthenticationSetup
 
         AddEcrDataProtection(services, configuration, certificateLookup ?? FindInLocalMachine);
 
-        // Дефолт = значення з appsettings.json: у продукт завжди їхало `ecr.auth`,
-        // зміна імені розлогінила б усіх при оновленні.
+        // Default = the value from appsettings.json: the product has always shipped `ecr.auth`,
+        // changing the name would sign everyone out on upgrade.
         var cookieName = configuration["Auth:CookieName"] ?? "ecr.auth";
         var requireHttps = configuration.GetValue("Auth:RequireHttps", defaultValue: true);
         var slidingHours = configuration.GetValue("Auth:SlidingHours", defaultValue: 8);
@@ -124,11 +124,11 @@ public static partial class AuthenticationSetup
                 options.ExpireTimeSpan = TimeSpan.FromHours(slidingHours);
                 options.SlidingExpiration = true;
 
-                // ⚠ Це API, а не MVC: редирект на сторінку входу перетворив би
-                // 401 на 302 з HTML, і клієнт побачив би «успіх» замість відмови.
+                // ⚠ This is an API, not MVC: a redirect to the sign-in page would turn
+                // 401 into 302 with HTML, and the client would see "success" instead of a denial.
                 options.Events.OnRedirectToLogin = context =>
                 {
-                    // D-471: сеанс щойно відкинуто через бездіяльність — відповідь із причиною, а не порожній 401.
+                    // D-471: the session was just rejected due to inactivity — respond with the reason, not an empty 401.
                     IdleSession.ThrowIfExpired(context.HttpContext);
                     context.Response.StatusCode = StatusCodes.Status401Unauthorized;
                     return Task.CompletedTask;
@@ -139,25 +139,25 @@ public static partial class AuthenticationSetup
                     return Task.CompletedTask;
                 };
 
-                // S21: момент входу — у cookie, абсолютна межа — на кожному запиті.
+                // S21: the sign-in moment goes into the cookie, the absolute limit is checked on every request.
                 options.Events.OnSigningIn = StampAuthTime;
                 options.Events.OnValidatePrincipal = RejectIfPastAbsoluteLifetimeAsync;
             });
 
-        // ⚠ Negotiate реєструється УМОВНО, і це не зручність для тестів.
-        // NegotiateHandler реалізує IAuthenticationRequestHandler, тобто його
-        // HandleRequestAsync виконується на КОЖЕН запит, а не лише на
-        // /api/v1/login/windows. Він вимагає IConnectionItemsFeature, якого
-        // немає ні в TestServer, ні в reverse-proxy без Kestrel/HTTP.sys, — і
-        // тоді 500 отримує будь-який запит, включно з /health/live (`Q-054`).
+        // ⚠ Negotiate is registered CONDITIONALLY, and this is not a convenience for tests.
+        // NegotiateHandler implements IAuthenticationRequestHandler, i.e. its
+        // HandleRequestAsync runs on EVERY request, not only on
+        // /api/v1/login/windows. It requires IConnectionItemsFeature, which
+        // neither TestServer nor a reverse proxy without Kestrel/HTTP.sys has, and
+        // then any request gets a 500, including /health/live (`Q-054`).
         //
-        // За замовчуванням увімкнено: у проді за IIS він потрібен.
+        // Enabled by default: in production behind IIS it is needed.
         if (configuration.GetValue("Auth:EnableNegotiate", defaultValue: true))
         {
-            // ⛔ PT-4 (пентест 2026-11; рішення людини 16.11: за замовчуванням NTLM ЗАБОРОНЕНО, налаштовується):
-            // Negotiate мовчки відкочується до NTLM, а NTLM не прив'язаний до адресата — чужу спробу входу можна
-            // переслати сюди й отримати сеанс жертви. Kestrel прив'язки до TLS-каналу не перевіряє. Тому
-            // приймається лише Kerberos, доки майданчик явно не дозволив NTLM.
+            // ⛔ PT-4 (pentest 2026-11; human decision 16.11: NTLM is FORBIDDEN by default, configurable):
+            // Negotiate silently falls back to NTLM, and NTLM is not bound to the target — someone else's sign-in attempt can be
+            // relayed here to obtain the victim's session. Kestrel does not check binding to the TLS channel. Therefore
+            // only Kerberos is accepted until the site explicitly allows NTLM.
             var allowNtlm = configuration.GetValue(AllowNtlmKey, defaultValue: false);
             builder.AddNegotiate(options =>
             {
@@ -176,7 +176,7 @@ public static partial class AuthenticationSetup
             });
         }
 
-        // ✎ integ-ad-email (16.12): пошта з AD під час Windows-входу; вимикач — Auth:Windows:SyncEmailFromDirectory.
+        // ✎ integ-ad-email (16.12): email from AD during Windows sign-in; switch — Auth:Windows:SyncEmailFromDirectory.
         services.AddMemoryCache();
         services.AddSingleton<Ecr.Application.Ports.IDirectoryEmailLookup, ActiveDirectoryEmailLookup>();
 
@@ -184,7 +184,7 @@ public static partial class AuthenticationSetup
         return services;
     }
 
-    /// <summary>Чи приймати NTLM на вході Windows. За замовчуванням — ні (PT-4): NTLM ретранслюється.</summary>
+    /// <summary>Whether to accept NTLM at Windows sign-in. By default — no (PT-4): NTLM is relayable.</summary>
     public const string AllowNtlmKey = "Auth:Negotiate:AllowNtlm";
 
     /// <summary>Чи пройшла автентифікація через Kerberos (а не через відкат на NTLM).</summary>
@@ -192,8 +192,8 @@ public static partial class AuthenticationSetup
     /// <remarks>Усе, що не Kerberos (NTLM, «Negotiate» без уточнення, порожньо), — відмова.</remarks>
     public static bool IsKerberos(ClaimsPrincipal? principal)
     {
-        // ⚠ Без перевірки OperatingSystem.IsWindows() аналізатор CA1416 зупиняє збірку:
-        // WindowsIdentity.AuthenticationType існує лише у Windows.
+        // ⚠ Without the OperatingSystem.IsWindows() check the CA1416 analyzer stops the build:
+        // WindowsIdentity.AuthenticationType exists only on Windows.
         var package = OperatingSystem.IsWindows() && principal?.Identity is System.Security.Principal.WindowsIdentity windows
             ? windows.AuthenticationType
             : principal?.Identity?.AuthenticationType;
@@ -201,8 +201,8 @@ public static partial class AuthenticationSetup
         return string.Equals(package, "Kerberos", StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>Ставить момент входу, якщо його ще немає (перший вхід, не перевидання).</summary>
-    /// <param name="context">Контекст підпису cookie.</param>
+    /// <summary>Sets the sign-in moment if it is not there yet (first sign-in, not a reissue).</summary>
+    /// <param name="context">Cookie signing context.</param>
     private static Task StampAuthTime(CookieSigningInContext context)
     {
         if (context.Principal?.Identity is ClaimsIdentity identity)
@@ -219,19 +219,19 @@ public static partial class AuthenticationSetup
                 identity.AddClaim(new Claim(SessionIdClaim, Guid.NewGuid().ToString("N")));
             }
 
-            // D-471: вхід — теж дія людини; відлік бездіяльності починається з нього.
+            // D-471: sign-in is also a human action; the inactivity countdown starts from it.
             IdleSession.StampOnSignIn(identity, now);
         }
 
         return Task.CompletedTask;
     }
 
-    /// <summary>Відкидає cookie, чий вхід старший за <see cref="AbsoluteSessionLifetime"/>.</summary>
-    /// <param name="context">Контекст перевірки cookie.</param>
+    /// <summary>Rejects a cookie whose sign-in is older than <see cref="AbsoluteSessionLifetime"/>.</summary>
+    /// <param name="context">Cookie validation context.</param>
     /// <remarks>
-    /// ⚠ Cookie без моменту входу теж відкидається: інакше cookie, видана до
-    /// появи межі, жила б за ковзним строком безкінечно. Ціна одноразова —
-    /// після розгортання кожен увійде заново.
+    /// ⚠ A cookie without a sign-in moment is also rejected: otherwise a cookie issued before
+    /// the limit appeared would live on its sliding lifetime indefinitely. The cost is one-time —
+    /// after deployment everyone signs in again.
     /// </remarks>
     private static async Task RejectIfPastAbsoluteLifetimeAsync(CookieValidatePrincipalContext context)
     {
@@ -241,7 +241,7 @@ public static partial class AuthenticationSetup
         if (long.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var seconds)
             && now - DateTimeOffset.FromUnixTimeSeconds(seconds) < AbsoluteSessionLifetime)
         {
-            // PT2-1: сеанс відкликано виходом через бездіяльність — cookie і її копії мертві, інші сеанси живуть.
+            // PT2-1: the session was revoked by an inactivity sign-out — the cookie and its copies are dead, other sessions live.
             if (await IdleSession.IsRevokedAsync(context).ConfigureAwait(false))
             {
                 context.RejectPrincipal();
@@ -250,24 +250,24 @@ public static partial class AuthenticationSetup
                 return;
             }
 
-            // D-471: у межах 12 год — ще й межа бездіяльності (її відмова сама стирає cookie й пише журнал).
+            // D-471: within the 12 h — there is also an inactivity limit (its denial itself clears the cookie and writes the log).
             await IdleSession.ValidateAsync(context, now).ConfigureAwait(false);
             return;
         }
 
-        // Принципал знятий — запит іде далі анонімним і на [Authorize] отримує
-        // 401 (`OnRedirectToLogin`); мертва cookie стирається тією ж відповіддю.
+        // The principal is cleared — the request goes on anonymously and gets 401 on [Authorize]
+        // (`OnRedirectToLogin`); the dead cookie is erased by the same response.
         context.RejectPrincipal();
         await context.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme)
                      .ConfigureAwait(false);
     }
 
     /// <summary>
-    /// Спільне кільце ключів DataProtection у базі (`MI-01`, `D-32`).
+    /// Shared DataProtection key ring in the database (`MI-01`, `D-32`).
     /// </summary>
     /// <remarks>
-    /// ⛔ Три виклики, і кожен закриває свою відмову, а не «налаштовує
-    /// бібліотеку»:
+    /// ⛔ Three calls, and each closes its own failure, rather than "configuring
+    /// the library":
     /// <list type="bullet">
     /// <item><c>SetApplicationName</c> — без нього ім'я застосунку береться з
     /// <c>IHostEnvironment.ApplicationName</c> і входить у ланцюжок призначення
@@ -284,17 +284,17 @@ public static partial class AuthenticationSetup
     /// не хоче.</item>
     /// </list>
     ///
-    /// ⛔ S11 (аудит безпеки): у Production незахищене кільце — відмова старту
-    /// (<see cref="UnprotectedInProductionMessage"/>), бо відкритий ключ у
-    /// таблиці чи бекапі дає підробку cookie <c>ecr.auth</c> з <c>ecr:uid</c>
-    /// будь-кого. Захист — лише сертифікат: <c>ProtectKeysWithDpapi</c> (ключ
-    /// машини) на двох вузлах за балансувальником (D-32) дав би кожному вузлу
-    /// ключі, яких інший не розшифрує. Development і тести — як були.
+    /// ⛔ S11 (security audit): in Production an unprotected ring is a startup refusal
+    /// (<see cref="UnprotectedInProductionMessage"/>), because a clear key in the
+    /// table or backup allows forging the <c>ecr.auth</c> cookie with anyone's <c>ecr:uid</c>.
+    /// Protection is certificate only: <c>ProtectKeysWithDpapi</c> (machine
+    /// key) on two nodes behind a balancer (D-32) would give each node
+    /// keys the other cannot decrypt. Development and tests — as before.
     ///
-    /// ⚠ Відбиток заданий, а сертифіката немає — це відмова старту, а не
-    /// відкат до незахищеного режиму. Мовчазний відкат дав би систему, яка
-    /// вважає себе захищеною, і адміністратор дізнався б про це не з health, а
-    /// з аудиту.
+    /// ⚠ A thumbprint is set but the certificate is missing — this is a startup refusal, not a
+    /// fallback to the unprotected mode. A silent fallback would produce a system that
+    /// believes itself protected, and the administrator would learn about it not from health but
+    /// from an audit.
     /// </remarks>
     private static void AddEcrDataProtection(
         IServiceCollection services, IConfiguration configuration, Func<string, X509Certificate2?> lookup)
@@ -303,10 +303,10 @@ public static partial class AuthenticationSetup
             .SetApplicationName("Ecr")
             .PersistKeysToDbContext<EcrDbContext>();
 
-        // ⛔ S11: у Production незахищене кільце — відмова старту, а не рядок у
-        // health. Перевіряється ФАКТ (`XmlEncryptor` зібраних опцій), а не
-        // наявність ключа конфігурації — тим самим принципом, що й
-        // `DataProtectionKeyProtection`: «що застосунок зробив».
+        // ⛔ S11: in Production an unprotected ring is a startup refusal, not a line in
+        // health. The FACT is checked (the `XmlEncryptor` of the assembled options), not
+        // the presence of a configuration key — by the same principle as
+        // `DataProtectionKeyProtection`: "what the application did".
         var allowUnprotected = configuration.GetValue(AllowUnprotectedKeysKey, defaultValue: false);
         services.AddOptions<KeyManagementOptions>()
             .Validate<IHostEnvironment, ILoggerFactory>(
@@ -324,10 +324,10 @@ public static partial class AuthenticationSetup
         var current = FindCertificate(thumbprint, lookup);
         builder.ProtectKeysWithCertificate(current);
 
-        // D-267: після заміни сертифіката старі ключі кільця лишаються зашифрованими
-        // СТАРИМ сертифікатом. Без `UnprotectKeysWithAnyCertificate` вони нечитабельні
-        // безповоротно (сеанси, секрети каналів), і відмова тиха. Ненайдений попередній
-        // відбиток — Warning, не відмова старту: поточний сертифікат уже обов'язковий.
+        // D-267: after a certificate replacement the old ring keys remain encrypted
+        // with the OLD certificate. Without `UnprotectKeysWithAnyCertificate` they are unreadable
+        // irrevocably (sessions, channel secrets), and the failure is silent. A not-found previous
+        // thumbprint is a Warning, not a startup refusal: the current certificate is already required.
         var readable = new List<string> { HttpsTransport.Normalize(thumbprint) };
         var missingPrevious = new List<string>();
         var previousCertificates = new List<X509Certificate2>();
@@ -366,12 +366,12 @@ public static partial class AuthenticationSetup
     }
 
     /// <summary>
-    /// Відбитки сертифікатів, якими раніше шифрувалось кільце ключів Data Protection
-    /// (масив або список через <c>;</c>/<c>,</c>). Порожньо — поведінка без змін (D-267).
+    /// Thumbprints of certificates that previously encrypted the Data Protection key ring
+    /// (array or list via <c>;</c>/<c>,</c>). Empty — behavior unchanged (D-267).
     /// </summary>
     public const string PreviousCertificateThumbprintsKey = "Auth:DataProtection:PreviousCertificateThumbprints";
 
-    /// <summary>Нормалізовані відбитки попередніх сертифікатів із конфігурації.</summary>
+    /// <summary>Normalized thumbprints of previous certificates from configuration.</summary>
     public static IReadOnlyList<string> ParsePreviousThumbprints(IConfiguration configuration)
     {
         var section = configuration.GetSection(PreviousCertificateThumbprintsKey);
@@ -403,8 +403,8 @@ public static partial class AuthenticationSetup
     }
 
     /// <summary>
-    /// Явна згода на незахищене кільце в Production — лише для одноразових
-    /// стендів (`tools/smoke.ps1`, `tools/e2e-stand.ps1`, `tools/setup-dev-db.ps1`).
+    /// Explicit consent to an unprotected ring in Production — only for one-off
+    /// stands (`tools/smoke.ps1`, `tools/e2e-stand.ps1`, `tools/setup-dev-db.ps1`).
     /// </summary>
     /// <remarks>
     /// ⚠ Не тиха лазівка для майданчика: із цим ключем у Production старт
@@ -414,7 +414,7 @@ public static partial class AuthenticationSetup
     /// </remarks>
     public const string AllowUnprotectedKeysKey = "Auth:DataProtection:AllowUnprotectedKeys";
 
-    /// <summary>Текст відмови старту в Production без захисту ключів (S11).</summary>
+    /// <summary>Startup refusal text in Production without key protection (S11).</summary>
     public const string UnprotectedInProductionMessage =
         "Production: ключі кільця DataProtection у sec.DataProtectionKey не захищені — служба не стартує. "
         + "Хто читає базу або її бекап, той підробляє cookie сеансу будь-якого користувача. "
@@ -424,7 +424,7 @@ public static partial class AuthenticationSetup
         + "Лише для одноразового стенда: " + AllowUnprotectedKeysKey + " = true (тоді старт пише Critical, "
         + "а /health/db — Degraded).";
 
-    /// <summary>Текст Critical на старті, коли Production іде без захисту за явною згодою (S11).</summary>
+    /// <summary>Critical text at startup when Production runs unprotected by explicit consent (S11).</summary>
     public const string UnprotectedByConsentMessage =
         "Production: ключі кільця DataProtection у sec.DataProtectionKey НЕ захищені — старт дозволено лише "
         + "явною згодою " + AllowUnprotectedKeysKey + " = true (одноразовий стенд). Хто читає базу або її бекап, "
@@ -432,8 +432,8 @@ public static partial class AuthenticationSetup
         + CertificateThumbprintKey + ".";
 
     /// <summary>
-    /// Перевірка вимоги захисту ключів на старті (S11): <c>false</c> — відмова
-    /// старту; згода в Production — Critical у журнал і старт.
+    /// Check of the key protection requirement at startup (S11): <c>false</c> — startup
+    /// refusal; consent in Production — Critical in the log and startup proceeds.
     /// </summary>
     /// <param name="environment">Середовище хоста.</param>
     /// <param name="options">Зібрані опції керування ключами.</param>
@@ -460,24 +460,24 @@ public static partial class AuthenticationSetup
     [LoggerMessage(Level = LogLevel.Critical, Message = "{Message}")]
     private static partial void LogUnprotectedByConsent(ILogger logger, string message);
 
-    /// <summary>Сертифікат за відбитком у <c>LocalMachine\My</c> (`D14-08`).</summary>
+    /// <summary>Certificate by thumbprint in <c>LocalMachine\My</c> (`D14-08`).</summary>
     private static X509Certificate2 FindCertificate(string thumbprint, Func<string, X509Certificate2?> lookup)
     {
-        // Пробіли й нерозривні пробіли: відбиток зазвичай копіюють із вікна
-        // сертифіката Windows, де він надрукований групами по два символи.
+        // Spaces and non-breaking spaces: the thumbprint is usually copied from the Windows
+        // certificate window, where it is printed in groups of two characters.
         var normalized = new string(thumbprint.Where(char.IsLetterOrDigit).ToArray());
 
         X509Certificate2? found;
 
-        // ⛔ Недосяжне сховище — той самий наслідок, що й відсутній сертифікат:
-        // налаштований захист застосувати НЕМОЖЛИВО. Тому й відмова та сама, а
-        // не сирий `CryptographicException` із конвеєра старту.
+        // ⛔ An unreachable store has the same consequence as a missing certificate:
+        // the configured protection CANNOT be applied. So the refusal is the same, and
+        // not a raw `CryptographicException` from the startup pipeline.
         //
-        // ⚠ Знайдено гейтом, не міркуванням: на Linux-раннері CI
-        // `LocalMachine\My` не відкривається взагалі, і тест «заданий, але
-        // відсутній відбиток валить старт» падав — не тому, що продукт не
-        // валив старт, а тому, що валив його ІНШИМ винятком. Локально на
-        // Windows цього не видно.
+        // ⚠ Found by the gate, not by reasoning: on the Linux CI runner
+        // `LocalMachine\My` cannot be opened at all, and the test "thumbprint set but
+        // missing fails startup" failed — not because the product did not
+        // fail startup, but because it failed it with a DIFFERENT exception. Locally on
+        // Windows this is not visible.
         try
         {
             found = lookup(normalized);

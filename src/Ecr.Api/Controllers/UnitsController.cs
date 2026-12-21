@@ -7,7 +7,7 @@ using Microsoft.Net.Http.Headers;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>Одиниці вимірювання і конверсії.</summary>
+/// <summary>Units of measure and conversions.</summary>
 [ApiController]
 [Route("api/v1/units")]
 [Authorize]
@@ -95,15 +95,15 @@ public sealed class UnitsController(
     /// </summary>
     /// <param name="request">Код, позначення, назва, розмірність, коефіцієнти.</param>
     /// <param name="ct">Токен скасування.</param>
-    // ⚠ `201 Created`, а не `200 OK` (аудит 2026-09-16, §9): усі решта
-    // створювальних маршрутів API віддають `201` із `Location`
+    // ⚠ `201 Created`, not `200 OK` (audit 2026-09-16, §9): all the other
+    // creating routes of the API return `201` with `Location`
     // (`RegistriesController.Create`, `ProjectsController`, `SecurityController`,
-    // `DocumentsController`). Один маршрут, що відповідає інакше, змушує
-    // клієнта тримати виняток саме на нього.
+    // `DocumentsController`). A single route that answers differently forces the
+    // client to keep an exception just for it.
     //
-    // ⛔ Коментар саме `//`, а не `<remarks>`: XML-doc дії потрапляє в
-    // `description` документа OpenAPI і звідти в знімок контракту — історія
-    // нашого аудиту клієнтському контракту не належить.
+    // ⛔ The comment is deliberately `//`, not `<remarks>`: the action's XML doc ends up in the
+    // OpenAPI document `description` and from there in the contract snapshot — the history
+    // of our audit does not belong in the client contract.
     [HttpPost]
     [ProducesResponseType<UnitRef>(StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
@@ -123,9 +123,9 @@ public sealed class UnitsController(
             unit.Id, unit.Code, unit.DimensionId, unit.FactorToBase, unit.OffsetToBase,
             SymbolL10n: unit.SymbolL10n.Values, NameL10n: unit.NameL10n.Values, IsBase: unit.IsBase);
 
-        // `Location` вказує на перелік: окремого маршруту «одна одиниця» в API
-        // немає, і вигадувати його заради заголовка означало б додати
-        // ендпоінт, якого ніхто не просив.
+        // `Location` points to the list: there is no separate "single unit" route in the API,
+        // and inventing one just for the header would mean adding an
+        // endpoint nobody asked for.
         return CreatedAtAction(nameof(List), null, created);
     }
 
@@ -141,11 +141,11 @@ public sealed class UnitsController(
     /// (ФВ-16.5, <c>D-75</c>).
     /// </remarks>
     [HttpPost("convert")]
-    // ⛔ Тип відповіді оголошений ЯВНО, а тіло — іменований запис, а не
-    // анонімний об'єкт. Інакше в схемі OpenAPI лишається порожня 200-ка,
-    // згенерувати клієнтський тип ні з чого, і клієнт описує відповідь
-    // рукописним інтерфейсом — з помилкою в назві поля, яку ніхто не
-    // побачить (`A7-16`, `A7-32`).
+    // ⛔ The response type is declared EXPLICITLY, and the body is a named record, not an
+    // anonymous object. Otherwise the OpenAPI schema is left with an empty 200,
+    // there is nothing to generate a client type from, and the client describes the response
+    // with a handwritten interface — with an error in a field name that nobody
+    // will notice (`A7-16`, `A7-32`).
     [ProducesResponseType<ConvertUnitResponse>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
     public async Task<IActionResult> Convert(

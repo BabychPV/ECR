@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>Стан фонових задач.</summary>
+/// <summary>State of background jobs.</summary>
 [ApiController]
 [Route("api/v1/jobs")]
 [Authorize]

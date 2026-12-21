@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>Версії документа (зрізи подання) і їх порівняння (ФВ-5.22).</summary>
+/// <summary>Document versions (submission slices) and their comparison (FR-5.22).</summary>
 [ApiController]
 [Route("api/v1/documents")]
 [Authorize]

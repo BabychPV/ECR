@@ -4,19 +4,19 @@ using Microsoft.Extensions.Diagnostics.HealthChecks;
 namespace Ecr.Api.Health;
 
 /// <summary>
-/// Короткий TTL-кеш результатів важких health-перевірок: анонімний <c>/health/ready</c>
-/// не має ходити в сховище на кожну пробу. Кешується будь-який статус, але не довше
-/// <see cref="Ttl"/> — стан, що змінився, видно за ≤ 10 с.
+/// Short TTL cache of heavy health-check results: anonymous <c>/health/ready</c>
+/// must not hit the storage on every probe. Any status is cached, but no longer than
+/// <see cref="Ttl"/> — a changed state is visible within ≤ 10 s.
 /// </summary>
 public sealed class HealthResultCache(TimeProvider? time = null, TimeSpan? ttl = null)
 {
-    /// <summary>TTL за замовчуванням.</summary>
+    /// <summary>Default TTL.</summary>
     public static readonly TimeSpan DefaultTtl = TimeSpan.FromSeconds(5);
 
     private readonly TimeProvider _time = time ?? TimeProvider.System;
     private readonly ConcurrentDictionary<string, (DateTimeOffset At, HealthCheckResult Value)> _entries = new();
 
-    /// <summary>Обчислення, що вже йдуть, — для single-flight (P1-03).</summary>
+    /// <summary>Computations already in progress — for single-flight (P1-03).</summary>
     private readonly ConcurrentDictionary<string, Lazy<Task<HealthCheckResult>>> _inflight = new();
 
     /// <summary>
@@ -27,18 +27,18 @@ public sealed class HealthResultCache(TimeProvider? time = null, TimeSpan? ttl =
     /// </summary>
     public const int MaxEntries = 32;
 
-    /// <summary>Скільки живе запис.</summary>
+    /// <summary>How long an entry lives.</summary>
     public TimeSpan Ttl { get; } = ttl ?? DefaultTtl;
 
-    /// <summary>Кількість записів (для тестів стелі).</summary>
+    /// <summary>Number of entries (for ceiling tests).</summary>
     public int Count => _entries.Count;
 
-    /// <summary>Повертає свіжий запис або обчислює й запам'ятовує новий.</summary>
+    /// <summary>Returns a fresh entry or computes and stores a new one.</summary>
     /// <remarks>
-    /// ⛔ P1-03 (AUDIT-2026-10-09b): single-flight. Без нього після спливу TTL кожна
-    /// одночасна проба <c>/health/ready</c> обчислювала перевірку сама (stampede): сто
-    /// анонімних проб — сто прогонів важких запитів і сто з'єднань із пулу. Тепер
-    /// одночасні промахи за одним ключем чекають ОДНОГО обчислення.
+    /// ⛔ P1-03 (AUDIT-2026-10-09b): single-flight. Without it, after the TTL expired every
+    /// concurrent <c>/health/ready</c> probe computed the check itself (stampede): a hundred
+    /// anonymous probes meant a hundred runs of heavy queries and a hundred pool connections. Now
+    /// concurrent misses on one key wait for ONE computation.
     ///
     /// ⚠ Обчислення веде перший («ведучий») виклик і на СВОЄМУ токені та у своєму
     /// DI-scope: <c>compute</c> замикає scoped-служби (DbContext) того, хто прийшов
@@ -70,13 +70,13 @@ public sealed class HealthResultCache(TimeProvider? time = null, TimeSpan? ttl =
             {
                 var result = await shared.Value.ConfigureAwait(false);
 
-                // ⚠ Запис — ДО зняття з `_inflight`: інакше проба, що прийшла між ними,
-                // не застала б ні запису, ні обчислення й рахувала б удруге.
+                // ⚠ The write happens BEFORE removal from `_inflight`: otherwise a probe that arrived in between
+                // would find neither an entry nor a computation and would compute a second time.
                 //
-                // ⛔ R2-06: мітка — момент ЗАВЕРШЕННЯ обчислення, а не його початку (`now` вище). Довга перевірка
-                // (база відповідає повільно) з початковою міткою застарівала б ще до запису: результат, який
-                // рахували довше за TTL, жив би «мінус скільки рахували» і кожна наступна проба рахувала б знову —
-                // рівно той шторм, який кеш і single-flight мали прибрати.
+                // ⛔ R2-06: the stamp is the moment the computation FINISHED, not its start (`now` above). A long check
+                // (the database responds slowly) with the start stamp would go stale before being written: a result that
+                // took longer than the TTL to compute would live "minus the time spent computing" and every next probe would compute again —
+                // exactly the storm the cache and single-flight were meant to remove.
                 Store(key, _time.GetUtcNow(), result);
                 return result;
             }
@@ -87,12 +87,12 @@ public sealed class HealthResultCache(TimeProvider? time = null, TimeSpan? ttl =
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
-                // Скасували ведучого, а не цю пробу: рахуємо самі, у своєму scope.
+                // The leader was cancelled, not this probe: we compute on our own, in our own scope.
                 return await compute(ct).ConfigureAwait(false);
             }
             catch (ObjectDisposedException) when (!ct.IsCancellationRequested)
             {
-                // Scope ведучого звільнено посеред обчислення: те саме — рахуємо самі.
+                // The leader's scope was released mid-computation: same — we compute on our own.
                 return await compute(ct).ConfigureAwait(false);
             }
         }

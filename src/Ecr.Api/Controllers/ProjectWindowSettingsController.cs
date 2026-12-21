@@ -6,8 +6,8 @@ using Microsoft.AspNetCore.Mvc;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// ✎ project-window (етап 2): системне типове зміщення вікна проєктів і перемикач автоповернення місяців після кінця року.
-/// Право — глобальне <c>Project.Manage</c> (як створення проєктів і політик періодів).
+/// ✎ project-window (stage 2): system default project window offset and the switch for auto-returning months after the year ends.
+/// Right: global <c>Project.Manage</c> (like creating projects and period policies).
 /// </summary>
 [ApiController]
 [Route("api/v1/settings/project-window")]

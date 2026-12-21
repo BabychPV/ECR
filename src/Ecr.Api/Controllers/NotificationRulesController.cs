@@ -6,13 +6,13 @@ using Microsoft.AspNetCore.Mvc;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// Правила сповіщень і журнал доставок (<c>BE-33</c>). Право
+/// Notification rules and the delivery journal (<c>BE-33</c>). Right
 /// <c>System.ManageNotifications</c>.
 /// </summary>
 /// <remarks>
-/// ⚠ Окремий контролер від <see cref="NotificationChannelsController"/>: той
-/// прив'язаний маршрутом до <c>…/channels</c>, а правила й журнал лежать поруч
-/// із каналами, не всередині них.
+/// ⚠ A separate controller from <see cref="NotificationChannelsController"/>: that one
+/// is bound by route to <c>…/channels</c>, while rules and the journal sit next
+/// to channels, not inside them.
 /// </remarks>
 [ApiController]
 [Route("api/v1/notifications")]

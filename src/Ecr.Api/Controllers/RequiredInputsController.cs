@@ -6,7 +6,7 @@ using Microsoft.Net.Http.Headers;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>✎ D-577 (L6): порожні обов'язкові входи методологій таблиці — одразу при відкритті.</summary>
+/// <summary>✎ D-577 (L6): empty required methodology inputs of a table — immediately on open.</summary>
 [ApiController]
 [Route("api/v1/documents")]
 [Authorize]

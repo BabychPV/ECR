@@ -6,7 +6,7 @@ using Microsoft.Net.Http.Headers;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>Каталог рядків інтерфейсу.</summary>
+/// <summary>UI strings catalog.</summary>
 /// <remarks>
 /// ⚠ Файла немає в дереві <c>05-skeleton.md</c> §1, але ендпоінти
 /// <c>/api/v1/ui-strings/…</c> оголошені в <c>02-contracts.md</c> §9, а
@@ -14,11 +14,11 @@ namespace Ecr.Api.Controllers;
 /// існують. Розміщувати їх в іншому контролері не можна: локалізація — власна
 /// область, і єдиний контролер із анонімним доступом, крім входу (Q-015).
 ///
-/// Каталог розділений на дві області (<c>D-114</c>). <c>scope=public</c>
-/// анонімний — сторінка входу потребує підписів кнопок раніше, ніж хтось
-/// автентифікований. <c>scope=private</c> — лише після входу: назви
-/// адміністративних областей і прав не мають бути видимі тому, хто ще не
-/// увійшов (ФВ-14.2).
+/// The catalog is split into two scopes (<c>D-114</c>). <c>scope=public</c> is
+/// anonymous — the login page needs button labels before anyone is
+/// authenticated. <c>scope=private</c> — only after login: the names of
+/// administrative areas and permissions must not be visible to someone who has not
+/// logged in yet (FR-14.2).
 /// </remarks>
 [ApiController]
 [Route("api/v1/ui-strings")]
@@ -72,14 +72,14 @@ public sealed class UiStringsController(
 
         var maxBytes = configuration.GetValue("Localization:ImportMaxBytes", UiStringImportHandler.DefaultMaxBytes);
 
-        // Понад стелю файл не читається — обробник відмовить після перевірки права.
+        // Beyond the ceiling the file is not read — the handler will refuse after the permission check.
         var content = string.Empty;
         var notUtf8 = false;
         if (file.Length <= maxBytes)
         {
-            // ⛔ S1-03 (L5-11 для перекладів): строге декодування. Файл, пересохранений Excel у cp1251,
-            // раніше читався з підстановкою «�» і мовчки перезаписував переклад мови для всіх; тепер —
-            // 422 `uiStringCsvNotUtf8` (після перевірки права в обробнику), як у RegistriesController.
+            // ⛔ S1-03 (L5-11 for translations): strict decoding. A file re-saved by Excel in cp1251
+            // used to be read with the substitution "�" and silently overwrote the language's translation for everyone; now —
+            // 422 `uiStringCsvNotUtf8` (after the permission check in the handler), as in RegistriesController.
             using var reader = new StreamReader(
                 file.OpenReadStream(), new System.Text.UTF8Encoding(false, throwOnInvalidBytes: true));
             try
@@ -144,10 +144,10 @@ public sealed class UiStringsController(
     [HttpGet("{lang}")]
     [AllowAnonymous]
 
-    // ⛔ Тип відповіді оголошений явно. Без нього в схемі OpenAPI лишалася
-    // порожня 200-ка, клієнт описував каталог рукописним інтерфейсом і
-    // помилявся в назві поля: чекав `language`, а сервер віддає `languageCode`
-    // (`A7-16`). Помилка нічого не ламала — і саме тому жила.
+    // ⛔ The response type is declared explicitly. Without it the OpenAPI schema was left with an
+    // empty 200, the client described the catalog with a handwritten interface and
+    // got a field name wrong: it expected `language`, while the server returns `languageCode`
+    // (`A7-16`). The error broke nothing — and that is exactly why it lived.
     [ProducesResponseType<Ecr.Application.Ports.UiStringCatalog>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status304NotModified)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
@@ -155,11 +155,11 @@ public sealed class UiStringsController(
     {
         var publicOnly = IsPublicOnly(scope, User.Identity?.IsAuthenticated == true);
 
-        // Анонімний запит приватної області відхиляється в обробнику (ФВ-14.2);
-        // тут лише умовний запит.
+        // An anonymous request for the private scope is rejected in the handler (FR-14.2);
+        // here only the conditional request.
         var catalog = await get.HandleAsync(lang, publicOnly, ct).ConfigureAwait(false);
-        // PT2-3: мова — та, яку сховище вже звело до чинної, а не сире значення маршруту: не-ASCII у заголовку
-        // давало анонімний 500, а невідома мова отримувала ETag мови, якої у відповіді немає.
+        // PT2-3: the language is the one the store has already reduced to the effective one, not the raw route value: non-ASCII in the header
+        // gave an anonymous 500, and an unknown language got the ETag of a language that is not in the response.
         var etag = GetUiStringsHandler.ETag(publicOnly, catalog.LanguageCode, catalog.Revision);
 
         Response.Headers[HeaderNames.ETag] = etag;
@@ -173,12 +173,12 @@ public sealed class UiStringsController(
     }
 
     /// <summary>
-    /// Яку область віддавати. T2-09: у контракті <c>scope</c> необов'язковий (раніше запит без нього — 422).
-    /// Відсутній: анонім — ПУБЛІЧНА область (екран входу не ламається), автентифікований — приватна.
-    /// Явне значення: усе, крім "public", — приватне (помилка в написанні закриває каталог).
+    /// Which scope to return. T2-09: in the contract <c>scope</c> is optional (previously a request without it was 422).
+    /// Absent: an anonymous caller gets the PUBLIC scope (the login screen does not break), an authenticated one gets the private scope.
+    /// Explicit value: anything other than "public" is private (a typo closes the catalog).
     /// </summary>
-    /// <param name="scope">Значення запиту.</param>
-    /// <param name="authenticated">Чи автентифікований запит.</param>
+    /// <param name="scope">Request value.</param>
+    /// <param name="authenticated">Whether the request is authenticated.</param>
     public static bool IsPublicOnly(string? scope, bool authenticated)
         => scope is null ? !authenticated : string.Equals(scope, "public", StringComparison.OrdinalIgnoreCase);
 

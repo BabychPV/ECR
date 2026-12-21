@@ -7,7 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>Проєкти: перелік, створення, клон, поточний період, календар.</summary>
+/// <summary>Projects: list, create, clone, current period, calendar.</summary>
 [ApiController]
 [Route("api/v1/projects")]
 [Authorize]
@@ -116,13 +116,13 @@ public sealed class ProjectsController(
 
     /// <summary>Перелік проєктів. Право <c>Document.View</c>.</summary>
     [HttpGet]
-    // ⛔ Тип відповіді оголошений явно — інакше клієнт описує її рукописним
-    // інтерфейсом і помиляється в назві поля (`A7-16`, `A7-32`).
+    // ⛔ The response type is declared explicitly — otherwise the client describes it with a handwritten
+    // interface and gets a field name wrong (`A7-16`, `A7-32`).
     [ProducesResponseType<PagedResult<Ecr.Application.Projects.ProjectSummary>>(StatusCodes.Status200OK)]
     public async Task<IActionResult> List(
         [FromQuery] int limit, [FromQuery] string? cursor, CancellationToken ct)
-        // Видимість за AccessProfile — в обробнику: перелік проєктів, до яких
-        // немає доступу, це вже розвідка структури підприємства.
+        // Visibility by AccessProfile is in the handler: a list of projects the user
+        // has no access to is already reconnaissance of the enterprise structure.
         => Ok(await list.HandleAsync(new CursorRequest(limit == 0 ? 50 : limit, cursor), ct)
             .ConfigureAwait(false));
 
@@ -208,7 +208,7 @@ public sealed class ProjectsController(
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<Ecr.Application.Documents.DocumentTemplateDto>> DocumentTemplate(
         int id, [FromQuery] int? templateId, CancellationToken ct)
-        // ✎ B74 P3 (D-576): `templateId` — шаблон проєкту для кроку «Template» майстра; без нього — основний шаблон.
+        // ✎ B74 P3 (D-576): `templateId` — the project template for the wizard's "Template" step; without it, the primary template.
         => await documentTemplate.HandleAsync(id, templateId, ct).ConfigureAwait(false);
 
     /// <summary>
@@ -221,8 +221,8 @@ public sealed class ProjectsController(
     /// </remarks>
     [HttpGet("{id:int}/approval-route")]
     [ProducesResponseType<Ecr.Application.Workflow.ApprovalRouteDto>(StatusCodes.Status200OK)]
-    // ⚠ S17: 404 — лише «проєкту немає або він невидимий» (`ECR-PRJ-0404`);
-    // «маршруту немає» лишається 200 із порожнім набором.
+    // ⚠ S17: 404 only means "the project does not exist or is invisible" (`ECR-PRJ-0404`);
+    // "no route" stays 200 with an empty set.
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<Ecr.Application.Workflow.ApprovalRouteDto>> ApprovalRoute(
         int id, CancellationToken ct)
@@ -284,11 +284,11 @@ public sealed class ProjectsController(
         var projectId = await create
             .HandleAsync(
                 request.Code, request.NameL10n, request.TimeZoneId, kind,
-                // ⛔ Рік за замовчуванням підставляє ОБРОБНИК: час у системі
-                // береться лише через IClock (архітектурне правило), інакше
-                // тест на «зараз» залежав би від годинника машини.
+                // ⛔ The default year is supplied by the HANDLER: time in the system
+                // is taken only through IClock (an architectural rule), otherwise
+                // a test on "now" would depend on the machine clock.
                 request.Year,
-                // ✎ B74 P3 (D-576): основний шаблон — `templateVersionId`, інакше перша з `templateVersionIds`.
+                // ✎ B74 P3 (D-576): the primary template is `templateVersionId`, otherwise the first of `templateVersionIds`.
                 request.TemplateVersionId ?? (request.TemplateVersionIds is { Count: > 0 } ids ? ids[0] : 0),
                 request.PeriodPolicyId ?? 0,
                 ct,
@@ -524,7 +524,7 @@ public sealed class ProjectsController(
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        // ⛔ Число поза переліком JSON пропускає: невідомий режим — 422, а не «якось збережеться».
+        // ⛔ JSON lets a number outside the list through: an unknown mode is 422, not "it will somehow be saved".
         if (request.Mode is not { } mode || !Enum.IsDefined(mode))
         {
             throw InvalidAccessMode();
@@ -563,18 +563,18 @@ public sealed class ProjectsController(
     {
         ArgumentNullException.ThrowIfNull(request);
 
-        // ✎ 07.11 (D-468): погоджень перерахунку закритого періоду більше немає — закритий місяць спершу
-        // відкривають повторно (Reopen), далі звичайний перерахунок; закритий у запиті — 422 periodClosed.
+        // ✎ 07.11 (D-468): approvals for recalculating a closed period are gone — a closed month is first
+        // reopened (Reopen), then an ordinary recalculation; a closed period in the request is 422 periodClosed.
         var outcome = await recalculate
             .RequestAsync(id, request.PeriodKey, ct)
             .ConfigureAwait(false);
 
-        // ⚠ Конвенція 202 (ApiConventionTests): 202 несе jobId; 200 — лише «рахувати нічого», задачі немає.
+        // ⚠ 202 convention (ApiConventionTests): 202 carries a jobId; 200 only means "nothing to calculate", no job.
         var jobId = outcome.JobId;
         var body = new Contracts.ProjectRecalculationAcceptedResponse(
             jobId, id, request.PeriodKey, outcome.Skipped, outcome.SkippedTruncated, outcome.NothingToRecalculate);
 
-        // ✎ UAT-recalc-ux: «рахувати нічого» — 200 без задачі, з переліком пропущених.
+        // ✎ UAT-recalc-ux: "nothing to calculate" is 200 without a job, with a list of skipped items.
         return outcome.NothingToRecalculate ? Ok(body) : Accepted(body);
     }
 
@@ -587,19 +587,19 @@ public sealed class ProjectsController(
     /// <param name="ct">Токен скасування.</param>
     [HttpGet("{id:int}/periods")]
     [ProducesResponseType<Ecr.Application.Periods.Dto.PeriodCalendarDto>(StatusCodes.Status200OK)]
-    // ⚠ S17: невидимий проєкт — 404, як неіснуючий.
+    // ⚠ S17: an invisible project is 404, like a nonexistent one.
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Periods(int id, [FromQuery] bool withSheetCounts, CancellationToken ct)
     {
-        // Календар добудовується перед читанням: проєкт міг бути створений до
-        // того, як задача станів відпрацювала, і порожній список періодів
-        // виглядав би як «проєкт зламаний». Виклик ідемпотентний — повторно
-        // нічого не створює.
-        // ⛔ A1-01: добудова — лише для того, хто може писати в проєкт (грант Write+), і ніколи в симуляції; для
-        // решти (зокрема ролі, звуженої аркушами чи періодами, D-214) GET лише читає й не відмовляє на цьому кроці.
+        // The calendar is completed before reading: the project may have been created before
+        // the states job ran, and an empty list of periods
+        // would look like "the project is broken". The call is idempotent — it creates
+        // nothing again.
+        // ⛔ A1-01: completion is only for someone who can write to the project (Write+ grant), and never in simulation; for
+        // the rest (including a role narrowed by sheets or periods, D-214) GET only reads and does not fail at this step.
         await buildCalendar.HandleAsync(id, ct).ConfigureAwait(false);
 
-        // ⚠ Межі віддаються в поясі майданчика, а не в UTC (D-68).
+        // ⚠ Boundaries are returned in the site time zone, not UTC (D-68).
         return Ok(await getCalendar.HandleAsync(id, ct, withSheetCounts).ConfigureAwait(false));
     }
 }
@@ -697,8 +697,8 @@ public sealed record ProjectRecalculationRequest(int? PeriodKey);
 /// <param name="HardCloseOffsetDays">Коли період закривається остаточно.</param>
 /// <param name="YearGraceOffsetDays">Пільговий строк після кінця року.</param>
 /// <remarks>
-/// ✎ debt-1109 x2: як і <see cref="UpdatePeriodPolicyRequest"/> — без <c>JsonRequired</c> тіло лише з <c>code</c>
-/// створювало політику з нульовими зсувами (201). Відсутнє поле — 422 <c>err.ECR-REQ-0422.malformedRequest</c>.
+/// ✎ debt-1109 x2: like <see cref="UpdatePeriodPolicyRequest"/> — without <c>JsonRequired</c> a body with only <c>code</c>
+/// created a policy with zero offsets (201). A missing field is 422 <c>err.ECR-REQ-0422.malformedRequest</c>.
 /// </remarks>
 public sealed record CreatePeriodPolicyRequest(
     [property: System.Text.Json.Serialization.JsonRequired] string Code,
@@ -713,8 +713,8 @@ public sealed record CreatePeriodPolicyRequest(
 /// <param name="HardCloseOffsetDays">Коли період закривається остаточно.</param>
 /// <param name="YearGraceOffsetDays">Пільговий строк після кінця року.</param>
 /// <remarks>
-/// ⛔ UAT 08.11 (лінія f/g): без <c>JsonRequired</c> тіло <c>{}</c> чи з частиною полів зв'язувалось
-/// нулями, і PUT мовчки обнуляв зсуви політики (200). Тепер відсутнє поле — 422
+/// ⛔ UAT 08.11 (line f/g): without <c>JsonRequired</c> a body of <c>{}</c> or with some of the fields bound to
+/// zeros, and PUT silently zeroed the policy offsets (200). Now a missing field is 422
 /// <c>err.ECR-REQ-0422.malformedRequest</c> (<c>InvalidModelStateResponseFactory</c>, <c>Program.cs</c>).
 /// </remarks>
 public sealed record UpdatePeriodPolicyRequest(

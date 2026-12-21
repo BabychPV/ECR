@@ -4,12 +4,12 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Ecr.Api.Controllers;
 
-/// <summary>Мови інтерфейсу з реєстру.</summary>
+/// <summary>Interface languages from the registry.</summary>
 /// <remarks>
-/// ⛔ Окремий контролер, а не дія в <c>UiStringsController</c>: там маршрут
-/// <c>{lang}</c> займає перший сегмент, і <c>/api/v1/ui-strings/languages</c>
-/// читалося б як «каталог мовою languages». Літерал виграв би в маршрутизації,
-/// але тільки доти, доки хтось не переставить атрибути.
+/// ⛔ A separate controller rather than an action in <c>UiStringsController</c>: there the route
+/// <c>{lang}</c> takes the first segment, and <c>/api/v1/ui-strings/languages</c>
+/// would read as "the catalog in language languages". The literal would win in routing,
+/// but only until someone reorders the attributes.
 ///
 /// ⚠ Ендпоінт з'явився через `ФВ-14.9`: «додавання мови — запис у реєстр, не
 /// збірка клієнта». Обіцянку тримав сервер (переклад приймається будь-якою

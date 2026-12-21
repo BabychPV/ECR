@@ -5,8 +5,8 @@ using Microsoft.AspNetCore.Mvc;
 namespace Ecr.Api.Controllers;
 
 /// <summary>
-/// Склад газу (D-NEW, людина 24.11): потоки, кейси й версії складу — власник ECR. Право читання
-/// <c>GasComposition.View</c>, змін — <c>GasComposition.Edit</c>.
+/// Gas composition (D-NEW, human 24.11): streams, cases and composition versions - owned by ECR. Read right
+/// <c>GasComposition.View</c>, changes - <c>GasComposition.Edit</c>.
 /// </summary>
 /// <remarks>⚠ У FLERT тут не пишеться нічого: FLERT лише читається один раз імпортом (<c>POST import</c>).</remarks>
 [ApiController]
