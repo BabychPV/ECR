@@ -245,10 +245,12 @@ public sealed class Hse400CompositionCrossDocScanTests(SqlServerFixture sql)
         {
             ArgumentNullException.ThrowIfNull(command);
             ArgumentNullException.ThrowIfNull(eventData);
-            TotalRows += eventData.ReadCount;
-            if (command.CommandText.Contains("CellValue", StringComparison.OrdinalIgnoreCase))
+            // ReadCount counts every Read() call, including the last one that returns false (measured: 6 cells → 7).
+            var rows = Math.Max(eventData.ReadCount - 1, 0);
+            TotalRows += rows;
+            if (command.CommandText.Contains("[doc].[CellValue]", StringComparison.Ordinal))
             {
-                CellRows += eventData.ReadCount;
+                CellRows += rows;
             }
 
             return base.DataReaderDisposing(command, eventData, result);

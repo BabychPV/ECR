@@ -243,18 +243,29 @@ public sealed class Hse400CompositionReader(
 
         var tableRows = await db.TableRows.AsNoTracking()
             .Where(r => periodKeys.Contains(r.PeriodKeyValue) && instanceIds.Contains(r.TableInstanceId) && !r.IsDeleted)
-            .Select(r => new { r.Id, r.TableInstanceId, r.RowKeyValue })
+            .Select(r => new { r.Id, r.PeriodKeyValue, r.TableInstanceId, r.RowKeyValue })
             .ToListAsync(ct).ConfigureAwait(false);
         var rowById = tableRows.ToDictionary(r => r.Id);
 
-        var cells = await db.CellValues.AsNoTracking()
-            .Where(c => periodKeys.Contains(c.PeriodKeyValue)
-                        && chosenTableIds.Contains(c.TableDefId)
-                        && monthColumnIds.Contains(c.ColumnDefId)
-                        && c.ValueNumeric != null
-                        && !c.IsEmpty)
-            .Select(c => new { c.TableRowId, c.ColumnDefId, Value = c.ValueNumeric!.Value })
-            .ToListAsync(ct).ConfigureAwait(false);
+        // ✎ perf-cellvalue-cross-doc-scan (P1): комірки — лише рядків ОБРАНИХ екземплярів, пошуком за ключем
+        // (PeriodKey, TableRowId). Доти фільтр був лише період × таблиця × колонка: читались комірки КОЖНОГО документа з тими
+        // самими таблицями (інші проєкти, старші документи) і відкидались у пам'яті, а індексу за TableDefId немає — скан
+        // doc.CellValue (16,8 млн рядків на копії live, крок місяця 78–255 с). Списки — одним JSON-параметром (OPENJSON, як
+        // штамп вище): стелі 2100 параметрів немає, текст запиту сталий; LOOP JOIN — зовнішній перелік рядків, пошук у PK.
+        List<CellRead> cells = [];
+        if (tableRows.Count > 0 && monthColumnIds.Count > 0)
+        {
+            var rowsJson = System.Text.Json.JsonSerializer.Serialize(tableRows.Select(r => new[] { (long)r.PeriodKeyValue, r.Id }));
+            var columnsJson = System.Text.Json.JsonSerializer.Serialize(monthColumnIds);
+            cells = await db.Database.SqlQuery<CellRead>($"""
+                    SELECT c.TableRowId, c.ColumnDefId, c.ValueNumeric AS Value
+                    FROM OPENJSON({rowsJson}) WITH (PeriodKey int '$[0]', TableRowId bigint '$[1]') AS r
+                    INNER LOOP JOIN [doc].[CellValue] AS c ON c.PeriodKey = r.PeriodKey AND c.TableRowId = r.TableRowId
+                    WHERE c.ColumnDefId IN (SELECT CAST([value] AS int) FROM OPENJSON({columnsJson}))
+                      AND c.ValueNumeric IS NOT NULL
+                      AND c.IsEmpty = 0
+                    """).ToListAsync(ct).ConfigureAwait(false);
+        }
 
         var instanceById = chosen.ToDictionary(i => i.Id);
         var found = new List<(int Year, int TableDefId, int Ordinal, Hse400DocumentCell Cell, long InstanceId)>();
@@ -483,6 +494,9 @@ public sealed class Hse400CompositionReader(
 
     /// <summary>Штамп рядків (<c>COUNT</c>, <c>MAX</c> і сума версій) для відбитка кешу.</summary>
     private sealed record RowStamp(long Cnt, byte[]? MaxVersion, decimal? SumVersion);
+
+    /// <summary>Комірка місяця рядка обраного екземпляра (читання складу).</summary>
+    private sealed record CellRead(long TableRowId, int ColumnDefId, decimal Value);
 
     /// <summary>
     /// Область кешу: сервер + база + шаблон + довідник (інша база чи зв'язка не ділять запису) + ✎ hse400-direct-ref P1:
