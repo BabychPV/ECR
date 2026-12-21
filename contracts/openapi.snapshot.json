@@ -8496,6 +8496,13 @@
               "integer"
             ]
           },
+          "p": {
+            "description": "string? RowDto.ParentRowKey; absent - `null`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "s": {
             "oneOf": [
               {
@@ -34675,6 +34682,13 @@
             "description": "Позиція.",
             "format": "int32",
             "type": "integer"
+          },
+          "parentRowKey": {
+            "description": "fx-table-filter-nested-groups: row key of the template parent (`RowDef.ParentRowDefId`) in the same table, so groups\nnest (Group -&gt; Group -&gt; Item). `null` - a root template row, a parent that is deleted, or a user-added row (no\n`RowDef`): the client then places the row by row order.",
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "rowKey": {
             "description": "Ідентичність рядка.",
