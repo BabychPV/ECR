@@ -242,7 +242,13 @@ public sealed partial class RecalculationJob(
     public async Task ExecuteAsync(object? payload, IJobProgress progress, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(progress);
-        if (StepBudgetMs <= 0 || queue is not { SupportsContinuation: true } || lease?.Current is not { } claim)
+        if (queue is not { SupportsContinuation: true } || lease?.Current is null)
+        {
+            await ExecuteInProcessChainAsync(payload, progress, ct).ConfigureAwait(false);
+            return;
+        }
+
+        if (StepBudgetMs <= 0 || lease?.Current is not { } claim)
         {
             await ExecuteStepAsync(payload, progress, null, ct).ConfigureAwait(false);
             return;
@@ -278,9 +284,48 @@ public sealed partial class RecalculationJob(
     /// <summary>Steps this instance ran in place (<see cref="ExecuteAsync"/>, PR5) — for tests and the progress log.</summary>
     internal int InPlaceSteps { get; private set; }
 
+    /// <summary>
+    /// integ-recalc-atomic-visibility step 4 (human decision 21.12: a year switches month by month): without the database
+    /// queue (Quartz, no queue) a document run over several months is the same chain as in the database queue, run in this
+    /// execution - each month computes its formulas and methodologies and switches before the next month starts, so later
+    /// months read the switched earlier ones and a failure in month k leaves months before k new and k onwards previous.
+    /// </summary>
+    /// <param name="payload">Job payload.</param>
+    /// <param name="progress">Progress.</param>
+    /// <param name="ct">Cancellation token.</param>
+    private async Task ExecuteInProcessChainAsync(object? payload, IJobProgress progress, CancellationToken ct)
+    {
+        var first = Parse(payload);
+        if (first.DocumentId <= 0 || first.PeriodKey is not null)
+        {
+            await ExecuteStepAsync(payload, progress, null, ct).ConfigureAwait(false);
+            return;
+        }
+
+        // The plan stays the one this mode had: the whole open year (a cascade - its months). "Only changed months" needs
+        // the database queue, where a claim yields to the document's formula job; here a cascade of a nearby edit could be
+        // missed by the decision (YearPressSkipsUnchangedMonthsTests).
+        payload = first with { SkipUnchanged = false };
+        using var shared = CalculationJobCache.Begin(first.DocumentId);
+        while (true)
+        {
+            try
+            {
+                await ExecuteStepAsync(payload, progress, shared, ct, inProcessChain: true).ConfigureAwait(false);
+                return;
+            }
+            catch (JobContinuedException next)
+            {
+                payload = next.PayloadJson;
+                InPlaceSteps++;
+            }
+        }
+    }
+
     /// <summary>One step (or the whole job outside a chain); <paramref name="shared"/> — the job cache of the press (PR5).</summary>
     private async Task ExecuteStepAsync(
-        object? payload, IJobProgress progress, CalculationJobCache.Scope? shared, CancellationToken ct)
+        object? payload, IJobProgress progress, CalculationJobCache.Scope? shared, CancellationToken ct,
+        bool inProcessChain = false)
     {
 
         // PR4 (W1): the reads of this execution get the recalculation MAXDOP hint (RecalcQueryHintInterceptor).
@@ -366,10 +411,11 @@ public sealed partial class RecalculationJob(
         // по одному періоду: крок рахує формули й методології свого періоду, робить його актуальним (CompleteAsync),
         // звільняє лок документа й місце виконавця і продовжується наступним кроком (JobContinuedException → той самий
         // рядок черги з новим payload). Межа тривалості — на крок; між кроками йдуть інші задачі документа (правка комірки).
-        // Порядок періодів — за зростанням, як і доти ([Period:-1]). Quartz і збірка без черги — як доти, одна задача.
+        // Порядок періодів — за зростанням, як і доти ([Period:-1]).
+        // Without the database queue (Quartz, no queue) the same chain runs in process (ExecuteInProcessChainAsync).
         var claim = lease?.Current;
         var chain = request.DocumentId > 0 && request.PeriodKey is null
-                    && claim is not null && queue is { SupportsContinuation: true };
+                    && ((claim is not null && queue is { SupportsContinuation: true }) || inProcessChain);
 
         // ✎ L1b / D5 (стенд Land 21.11): прибирання прогонів, які крок зняв з актуальності (D-560, ~141 тис. рядків на
         // прогін, DELETE TOP пакетами), ішло ВСЕРЕДИНІ лока документа: +47–111 с (~40 %) на крок, і правка комірки та
@@ -473,6 +519,10 @@ public sealed partial class RecalculationJob(
         int? stepPeriod = null;
         IReadOnlyList<int> remaining = [];
 
+        // integ-recalc-atomic-visibility step 4: "recalculated after submission" entries the chain already wrote (an
+        // earlier step's year-level write marks later months too) - one entry per sheet-month per chain, as one job had.
+        var sheetLogged = chain ? new HashSet<string>(request.ChainSheetLogged ?? [], StringComparer.Ordinal) : null;
+
         // ✎ PERF-01/02: відкриті періоди скоупу ланцюжка і рішення плану (одне на виконання кроку).
         IReadOnlyList<int> openPeriods = [];
 
@@ -553,12 +603,10 @@ public sealed partial class RecalculationJob(
         // period's switch transaction, together with its methodology results (beforeSwitch below). Mid-run readers see the
         // previous full state; cancel or failure disposes the scope and leaves it. Methodologies read the new values through
         // FormulaOverlay. The cell-edit path (FormulaRecalculationJob) does not use this scope.
-        // A one-period run or a chain step (one period per step) only: a multi-period job without the database queue (Quartz
-        // year, cascade) computes all its months before any switch, and later months read earlier months' computed owner
-        // cells outside the overlay (MonthRoutedCellStore) - it keeps the immediate write until it runs month by month
-        // (DESIGN step 4).
+        // A one-period run or a chain step (one period per step): without the database queue a multi-period document run is
+        // an in-process chain (ExecuteInProcessChainAsync, DESIGN step 4), so each month switches before the next reads it.
         using var deferredFormulas = request.DocumentId > 0
-                                     && (chain || request is { PeriodKey: not null, CascadePeriods: null })
+                                     && (chain || request.PeriodKey is not null)
             ? formulas.BeginDeferredWrites()
             : null;
 
@@ -1207,7 +1255,8 @@ public sealed partial class RecalculationJob(
             // ✎ UAT-recalc-ux: журнал аркушів — пропущені затверджені й перераховані подані (журнал змін + повідомлення
             // задачі). Після перемикання: записується лише те, що справді стало актуальним.
             // ✎ B79: поданий аркуш — лише якщо прогін змінив у ньому хоч одне число (`submittedChanges`).
-            var sheetLog = await SheetLogAsync(request, scopeByDocument, submittedChanges, ct, blockedReaders).ConfigureAwait(false);
+            var sheetLog = await SheetLogAsync(request, scopeByDocument, submittedChanges, ct, blockedReaders, sheetLogged)
+                .ConfigureAwait(false);
             submittedMarksWritten = true;
 
             // L-4: «No matching rule … row N». Не помилка й не відмова - решта рядків уже
@@ -1490,6 +1539,7 @@ public sealed partial class RecalculationJob(
                 ChainPlan = [.. remaining],
                 ChainSkipped = chainDecision is { Skipped.Count: > 0 } skippedSoFar ? [.. skippedSoFar.Skipped] : null,
                 ChainRecheck = false,
+                ChainSheetLogged = sheetLogged is { Count: > 0 } ? [.. sheetLogged.Order(StringComparer.Ordinal)] : null,
 
                 // ✎ PERF-06 (D-566): злиті періоди каскаду й затравки вже в плані (решті) — наступний крок їх не дописує вдруге.
                 CascadeAppend = null,
@@ -2712,6 +2762,7 @@ public sealed partial class RecalculationJob(
     /// <param name="changes">✎ B79: подані аркуші, у яких прогін змінив хоч одне число.</param>
     /// <param name="ct">Токен скасування.</param>
     /// <param name="blockedReaders">✎ MS: затверджені аркуші читачів, яких не перераховано (див. <c>BindingPlan.BlockedReaders</c>), за документами.</param>
+    /// <param name="chainLogged">Chain (step 4): submitted sheet-months already logged by this chain; filled with new ones.</param>
     /// <returns>Скільки пропущено і скільки поданих перераховано зі зміною чисел.</returns>
     /// <remarks>
     /// ⚠ Запис на АРКУШ, а не один на задачу: позначку «перераховано після подання» читає картка документа саме за
@@ -2726,7 +2777,8 @@ public sealed partial class RecalculationJob(
     /// </remarks>
     private async Task<(int Skipped, int RecalculatedSubmitted)> SheetLogAsync(
         RecalculationRequest request, Dictionary<long, int[]> scopeByDocument, SubmittedSheetChanges changes,
-        CancellationToken ct, Dictionary<long, IReadOnlySet<(int Period, int SheetDefId)>>? blockedReaders = null)
+        CancellationToken ct, Dictionary<long, IReadOnlySet<(int Period, int SheetDefId)>>? blockedReaders = null,
+        HashSet<string>? chainLogged = null)
     {
         var entries = new List<StructureChangeRecord>();
         var skipped = 0;
@@ -2789,6 +2841,14 @@ public sealed partial class RecalculationJob(
 
                 // ✎ B79: поданий аркуш, у якому прогін не змінив жодного числа, — без запису й без позначки.
                 if (!approvedRow && !changes.Contains(documentId, row.PeriodKey, row.SheetDefId, row.SheetCopyId))
+                {
+                    continue;
+                }
+
+                // Chain (step 4): an earlier step already wrote this sheet-month's entry.
+                if (!approvedRow && chainLogged is not null
+                    && !chainLogged.Add(string.Create(
+                        CultureInfo.InvariantCulture, $"{row.PeriodKey}:{row.SheetDefId}:{row.SheetCopyId}")))
                 {
                     continue;
                 }
@@ -5114,6 +5174,10 @@ public sealed partial class RecalculationJob(
 /// ✎ AC-45 (P-1130-ADMIN-LITERAL): закриті періоди, які адміністратор усього наказав рахувати без перевідкриття
 /// (<see cref="AllowsClosed"/>); злиття постановок — об'єднанням.
 /// </param>
+/// <param name="ChainSheetLogged">
+/// integ-recalc-atomic-visibility step 4: sheet-months ("period:sheet:copy") whose "recalculated after submission" entry an
+/// earlier step of this chain already wrote; a later step does not write it again.
+/// </param>
 public sealed record RecalculationRequest(
     int ProjectId,
     long DocumentId,
@@ -5146,7 +5210,8 @@ public sealed record RecalculationRequest(
     int[]? SourceMonths = null,
     bool SkipIfFresh = false,
     int[]? ApproverSheets = null,
-    int[]? AdminClosedPeriods = null)
+    int[]? AdminClosedPeriods = null,
+    string[]? ChainSheetLogged = null)
 {
     /// <summary>
     /// ✎ AC-45 (P-1130-ADMIN-LITERAL): закриті періоди, які адміністратор усього наказав рахувати без перевідкриття
