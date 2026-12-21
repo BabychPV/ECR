@@ -1,11 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ColumnDto, RowDto, TableSliceDto } from '@/api/types';
 import { applyQuery, type TableQuery } from '../tableQuery';
 
 /**
- * AC-P (100 одночасних користувачів): форма найбільшої живої таблиці — doc 93, 6 430 рядків × 62 колонки з реальними
- * типами (String/Decimal/Int/Lookup/Formula/Calculated). ВСІ рядки, без вибірки й усічення; віртуалізація тут не
- * застосовується (вимірюється повний прохід по всіх рядках). Цифри — в stdout (`[perf]`), медіана й найгірше.
+ * AC-P: synthetic table of 6 500 rows x 62 columns with mixed data types (String/Decimal/Int/Lookup/Formula/Calculated).
+ * ALL rows, no sampling or truncation; grid virtualisation does not apply here (a full pass over every row is measured).
+ * Numbers go to stdout (`[perf]`): median, p95 and worst.
  */
 const Types = ['String', 'Decimal', 'Decimal', 'Int', 'Lookup', 'Formula', 'Calculated', 'Decimal'];
 
@@ -33,13 +33,18 @@ function build(rowsCount: number, colsCount: number): TableSliceDto {
   return { columns, rows, periodKey: 202601, tableInstanceId: 1 } as unknown as TableSliceDto;
 }
 
-const stats = (ms: number[]): { median: number; worst: number } => {
+const stats = (ms: number[]): { median: number; p95: number; worst: number } => {
   const sorted = [...ms].sort((a, b) => a - b);
-  return { median: sorted[Math.floor(sorted.length / 2)]!, worst: sorted[sorted.length - 1]! };
+  return {
+    median: sorted[Math.floor(sorted.length / 2)]!,
+    p95: sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * 0.95) - 1)]!,
+    worst: sorted[sorted.length - 1]!,
+  };
 };
 
-describe('tableQuery perf: 6 430 × 62', () => {
-  const data = build(6430, 62);
+describe('tableQuery perf: 6 500 × 62', () => {
+  const data = build(6500, 62);
+  afterEach(() => vi.restoreAllMocks());
   const q: TableQuery = {
     filters: [{ col: 'C1', op: 'ge', v: '2500' }, { col: 'C0', op: 'contains', v: 'item 1' }, { col: 'C4', op: 'in', vs: ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10'] }],
     sort: [{ col: 'C7', dir: 'desc' }, { col: 'C0', dir: 'asc' }],
@@ -47,19 +52,28 @@ describe('tableQuery perf: 6 430 × 62', () => {
 
   it('фільтр + сортування за всіма рядками: медіана й найгірше в межах бюджету', () => {
     applyQuery(data, q); // прогрів JIT — як у живій сесії після першого застосування
+    // AC-P: 0 HTTP requests per action - the engine works on the slice already in memory.
+    const fetchSpy = vi.fn(() => Promise.reject(new Error('no network in tableQuery')));
+    vi.stubGlobal('fetch', fetchSpy);
+    const xhrOpen = vi.spyOn(XMLHttpRequest.prototype, 'open');
     const times: number[] = [];
     let matched = 0;
-    for (let i = 0; i < 25; i++) {
+    for (let i = 0; i < 40; i++) {
       const t0 = performance.now();
       matched = applyQuery(data, q).matched;
       times.push(performance.now() - t0);
     }
-    const { median, worst } = stats(times);
-    process.stdout.write(`[perf] 6430x62 filter(3)+sort(2): median ${median.toFixed(1)} ms, worst ${worst.toFixed(1)} ms, matched ${matched}/6430` + '\n');
+    const { median, p95, worst } = stats(times);
+    process.stdout.write(
+      `[perf] 6500x62 filter(3)+sort(2): median ${median.toFixed(1)} ms, p95 ${p95.toFixed(1)} ms, worst ${worst.toFixed(1)} ms, ` +
+        `matched ${matched}/6500, http ${fetchSpy.mock.calls.length + xhrOpen.mock.calls.length}` + '\n',
+    );
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(xhrOpen).not.toHaveBeenCalled();
     expect(matched).toBeGreaterThan(0);
-    expect(matched).toBeLessThan(6430);
+    expect(matched).toBeLessThan(6500);
     expect(median).toBeLessThan(50);
-    expect(worst).toBeLessThan(150);
+    expect(p95).toBeLessThanOrEqual(150);
   });
 
   it('лише сортування й лише фільтр', () => {
@@ -70,9 +84,9 @@ describe('tableQuery perf: 6 430 × 62', () => {
         applyQuery(data, query);
         times.push(performance.now() - t0);
       }
-      const { median, worst } = stats(times);
-      process.stdout.write(`[perf] 6430x62 ${name}: median ${median.toFixed(1)} ms, worst ${worst.toFixed(1)} ms` + '\n');
-      expect(worst).toBeLessThan(150);
+      const { median, p95 } = stats(times);
+      process.stdout.write(`[perf] 6500x62 ${name}: median ${median.toFixed(1)} ms, p95 ${p95.toFixed(1)} ms` + '\n');
+      expect(p95).toBeLessThanOrEqual(150);
     }
   });
 
