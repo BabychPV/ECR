@@ -18,10 +18,23 @@ public sealed class FormulaWriteDeferral : IDisposable
     private readonly Lock _gate = new();
     private readonly SortedDictionary<int, List<RecalculationService.PendingFormulaWrite>> _byPeriod = [];
     private readonly IDisposable _overlay;
+    private readonly Dictionary<int, HashSet<int>> _overlaid = [];
+    private readonly int _maxCells;
     private Dictionary<int, HashSet<int>> _neverWritten = [];
+    private long _cells;
     private bool _disposed;
 
-    private FormulaWriteDeferral(IDisposable overlay) => _overlay = overlay;
+    private FormulaWriteDeferral(IDisposable overlay, int maxCells)
+    {
+        _overlay = overlay;
+        _maxCells = maxCells;
+    }
+
+    /// <summary>Configuration key of the pending cell limit (DESIGN 2).</summary>
+    public const string MaxCellsKey = "Recalculation:PendingFormulaMaxCells";
+
+    /// <summary>Default of <see cref="MaxCellsKey"/>: one million unwritten cells per step.</summary>
+    public const int DefaultMaxCells = 1_000_000;
 
     /// <summary>Periods with formula passes still to be written, ascending.</summary>
     public IReadOnlyList<int> PendingPeriods
@@ -62,7 +75,22 @@ public sealed class FormulaWriteDeferral : IDisposable
         }
     }
 
-    /// <summary>The period's passes were written and committed: forget them.</summary>
+    /// <summary>
+    /// Whether the step's readers (methodologies, later formulas) saw the sheet's unwritten values of the period through the
+    /// overlay (review MED-3): such a sheet must be written in the switch, or the switch must not happen.
+    /// </summary>
+    /// <param name="periodKey">Period.</param>
+    /// <param name="sheetDefId">Sheet definition.</param>
+    /// <returns><c>true</c> if a value of the sheet was put into the overlay.</returns>
+    public bool Overlaid(int periodKey, int sheetDefId)
+    {
+        lock (_gate)
+        {
+            return _overlaid.TryGetValue(periodKey, out var sheets) && sheets.Contains(sheetDefId);
+        }
+    }
+
+    /// <summary>The period's passes were written and committed (or discarded): forget them.</summary>
     /// <param name="month">Period key of the committed month.</param>
     public void Committed(int month)
     {
@@ -93,14 +121,15 @@ public sealed class FormulaWriteDeferral : IDisposable
         }
     }
 
-    internal static FormulaWriteDeferral Begin()
+    internal static FormulaWriteDeferral Begin(int maxCells)
     {
+        ArgumentOutOfRangeException.ThrowIfNegative(maxCells);
         if (Scope.Value is { _disposed: false })
         {
             throw new InvalidOperationException("A formula write deferral is already active in this execution context.");
         }
 
-        var deferral = new FormulaWriteDeferral(FormulaOverlay.Begin());
+        var deferral = new FormulaWriteDeferral(FormulaOverlay.Begin(), maxCells);
         Scope.Value = deferral;
         return deferral;
     }
@@ -111,6 +140,16 @@ public sealed class FormulaWriteDeferral : IDisposable
         HashSet<int>? hidden;
         lock (_gate)
         {
+            // DESIGN 2 (review LOW-1): the unwritten cells live in memory until the switch - fail closed past the limit;
+            // disposing the scope discards them and nothing is written.
+            _cells += pending.ByInstance.Values.Sum(cells => (long)cells.Count);
+            if (_cells > _maxCells)
+            {
+                throw new InvalidOperationException(
+                    $"The recalculation step holds more than {_maxCells.ToString(System.Globalization.CultureInfo.InvariantCulture)} "
+                    + $"unwritten formula cells ({MaxCellsKey}). Nothing was written; recalculate fewer months at once or raise the limit.");
+            }
+
             if (!_byPeriod.TryGetValue(period, out var list))
             {
                 _byPeriod[period] = list = [];
@@ -134,6 +173,18 @@ public sealed class FormulaWriteDeferral : IDisposable
             }
 
             FormulaOverlay.Put(instanceId, cells.Values);
+            if (sheetOfInstance.GetValueOrDefault(instanceId) is { } overlaidSheet)
+            {
+                lock (_gate)
+                {
+                    if (!_overlaid.TryGetValue(period, out var sheets))
+                    {
+                        _overlaid[period] = sheets = [];
+                    }
+
+                    sheets.Add(overlaidSheet);
+                }
+            }
         }
     }
 
