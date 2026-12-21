@@ -22,7 +22,7 @@ describe('paging cache (DESIGN-doc-server-paging §6)', () => {
 
     const slice = shown(c);
     expect(slice.rows).toHaveLength(1000);
-    expect(slice.rows[99].rowKey).toBe('r99');
+    expect(slice.rows[99]?.rowKey).toBe('r99');
     expect(isPlaceholderRow(slice.rows[100])).toBe(true);
     expect(slice.rows[100]).toBe(slice.rows[999]);
   });
@@ -38,7 +38,7 @@ describe('paging cache (DESIGN-doc-server-paging §6)', () => {
       [1, 40, true],
       [2, 80, false],
     ]);
-    expect(shown(c).rows[99].rowKey).toBe('r99');
+    expect(shown(c).rows[99]?.rowKey).toBe('r99');
   });
 
   it('R7: a page with rowsetChanged writes totalRows/rowsetToken into the frame first and drops old-token pages', () => {
@@ -126,8 +126,8 @@ describe('paging cache (DESIGN-doc-server-paging §6)', () => {
       ['r100', '42', 'n100'],
       ['r101', '42', 'n101'],
     ]);
-    expect(rows[97].cells.amount).toBe('97');
-    expect(rows[102].cells.amount).toBe('102');
+    expect(rows[97]?.cells.amount).toBe('97');
+    expect(rows[102]?.cells.amount).toBe('102');
   });
 
   it('AC-D (R6): after settle the non-settled cached pages are stale without a request; scroll-back shows new values', async () => {
@@ -155,7 +155,7 @@ describe('paging cache (DESIGN-doc-server-paging §6)', () => {
       queryFn: () => pageOf(frame, pageDto(300, 100, 1000, { scale: 10 })),
       staleTime: Infinity,
     });
-    expect(page3.slice.rows[0].cells.amount).toBe('3000');
-    expect(shown(c).rows[300].cells.amount).toBe('3000');
+    expect(page3.slice.rows[0]?.cells.amount).toBe('3000');
+    expect(shown(c).rows[300]?.cells.amount).toBe('3000');
   });
 });

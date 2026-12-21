@@ -83,8 +83,8 @@ export function wantedPages(first: number, last: number, pageRows: number, total
   const visible = pagesOfRange(first, last, pageRows, totalRows);
   if (visible.length === 0) return { visible, ahead: [] };
   const lastPage = Math.floor((totalRows - 1) / pageRows);
-  const lo = visible[0];
-  const hi = visible[visible.length - 1];
+  const lo = visible[0] ?? 0;
+  const hi = visible[visible.length - 1] ?? lo;
   const candidates = direction < 0 ? [lo - 1, hi + 1, lo - 2] : direction > 0 ? [hi + 1, lo - 1, hi + 2] : [hi + 1, lo - 1];
   const ahead = candidates.filter((n) => n >= 0 && n <= lastPage && !visible.includes(n));
 
