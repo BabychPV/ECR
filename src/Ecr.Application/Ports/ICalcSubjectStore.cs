@@ -258,6 +258,26 @@ public interface ICalcSubjectStore
     public Task<IReadOnlyList<CalcSubjectResultRow>> ReadResultsAsync(int subjectId, int periodKey, int maxRows, CancellationToken ct);
 
     /// <summary>
+    /// ✎ fx-flert-sync-months-outside-project (AC-2, AC-D): the last FINISHED run of each period of the subject (also periods whose
+    /// runs all failed and that have no <c>calc.CalcSubjectPeriod</c> row) with its rejected-row count. Three queries in all.
+    /// </summary>
+    /// <param name="subjectId">Subject.</param>
+    /// <param name="ct">Cancellation.</param>
+    public Task<IReadOnlyList<CalcSubjectAttemptInfo>> LastAttemptsAsync(int subjectId, CancellationToken ct)
+        => Task.FromResult<IReadOnlyList<CalcSubjectAttemptInfo>>([]);
+
+    /// <summary>
+    /// ✎ fx-flert-sync-months-outside-project (AC-2): rejected rows of the last finished run of the period, by row number, with the
+    /// name of the missing source template (from the template catalog); <c>null</c> — the period has no finished run.
+    /// </summary>
+    /// <param name="subjectId">Subject.</param>
+    /// <param name="periodKey">Period.</param>
+    /// <param name="maxRows">Row cap.</param>
+    /// <param name="ct">Cancellation.</param>
+    public Task<CalcSubjectAttemptRejections?> LastAttemptRejectionsAsync(int subjectId, int periodKey, int maxRows, CancellationToken ct)
+        => Task.FromResult<CalcSubjectAttemptRejections?>(null);
+
+    /// <summary>
     /// ✎ project-window (screen "year → source project"): <c>calc.CalcSubjectSourceProject</c> records of the subject with the project and
     /// the number of approved months of the year, from old years to new.
     /// </summary>
@@ -722,6 +742,30 @@ public sealed record CalcSubjectPeriodInfo(
     int? ApprovedByUserId,
     string? CompositionStamp);
 
+/// <summary>✎ fx-flert-sync-months-outside-project (AC-D): the last finished run of a period.</summary>
+/// <param name="PeriodKey">Period.</param>
+/// <param name="RunId">Run.</param>
+/// <param name="Failed">The run failed (its results, if any, were not written; the period keeps its previous current run).</param>
+/// <param name="FinishedAt">When it finished (UTC).</param>
+/// <param name="RowsRejected">Rejected rows recorded for the run.</param>
+public sealed record CalcSubjectAttemptInfo(int PeriodKey, long RunId, bool Failed, DateTime FinishedAt, int RowsRejected);
+
+/// <summary>✎ fx-flert-sync-months-outside-project (AC-2): rejected rows of a run.</summary>
+/// <param name="RunId">Run.</param>
+/// <param name="Failed">The run failed.</param>
+/// <param name="Total">All rejected rows recorded for the run.</param>
+/// <param name="Rows">The first rows by row number.</param>
+public sealed record CalcSubjectAttemptRejections(long RunId, bool Failed, int Total, IReadOnlyList<CalcSubjectRejectionRow> Rows);
+
+/// <summary>✎ fx-flert-sync-months-outside-project (AC-2): one rejected row with its reason.</summary>
+/// <param name="RowNumber">Row number in the source, from 1; 0 — unknown.</param>
+/// <param name="RowKey">Source row key.</param>
+/// <param name="Rule">The script reason (the <c>reject when</c> condition or the <c>registry as of</c> reason).</param>
+/// <param name="MissingSourceCode">Source template whose value of the period month was missing; <c>null</c> — none.</param>
+/// <param name="MissingSourceName">Its name from the template catalog; <c>null</c> — no such template.</param>
+public sealed record CalcSubjectRejectionRow(
+    int RowNumber, string RowKey, string? Rule, string? MissingSourceCode, Ecr.Domain.ValueObjects.LocalizedText? MissingSourceName);
+
 /// <summary>Один результат суб'єкта.</summary>
 /// <param name="SourceRowKey">Ключ рядка джерела.</param>
 /// <param name="OutputCode">Вихід.</param>
@@ -865,7 +909,22 @@ public sealed record CalcSubjectEvaluation(
 /// <param name="RowKey">Ключ рядка джерела.</param>
 /// <param name="Reason">Причина: умова <c>reject when</c> або причина <c>registry as of</c>.</param>
 /// <param name="RowNumber">✎ AC-7: номер рядка в результаті запиту джерела, з 1; 0 — невідомо.</param>
-public sealed record CalcSubjectRejection(string RowKey, string Reason, int RowNumber = 0);
+public sealed record CalcSubjectRejection(string RowKey, string Reason, int RowNumber = 0)
+{
+    /// <summary>
+    /// ✎ fx-flert-sync-months-outside-project (AC-2): the source document template whose value the row read and did not get
+    /// (<c>DOCVALUE</c> gave no number) before the script rejected it; <c>null</c> — the row read every source value it asked for.
+    /// The month is the run month: a run without a document reads the source document of its own month.
+    /// </summary>
+    public string? MissingSourceTemplate { get; init; }
+}
+
+/// <summary>✎ fx-flert-sync-months-outside-project (AC-2): the stored marker of a rejection caused by a missing source value.</summary>
+public static class CalcSubjectRejectionCodes
+{
+    /// <summary><c>calc.CalculationIssue.ErrorCode</c> of such a rejection; <c>StepCode</c> holds the source template code.</summary>
+    public const string MissingSource = "#NOSOURCE";
+}
 
 /// <summary>✎ fx-flert-fg-new-version (AC-2, MED-1): періоди на заміщених версіях і позначка набору версій суб'єкта.</summary>
 /// <param name="Periods">Відкриті й погоджені періоди, чиї актуальні результати — на заміщеній версії.</param>

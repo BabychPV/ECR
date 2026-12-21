@@ -236,7 +236,8 @@ public sealed class CalcSubjectStore(
             .ConfigureAwait(false);
         db.CalculationIssues.AddRange(rejections.Take(ICalcSubjectStore.MaxIssues).Select(r => CalculationIssue.ForSubject(
             subjectId, periodKey, r.RowKey.Length > 0 ? r.RowKey : "-", r.RowNumber, methodologyId, run.Id, utcNow,
-            CalculationIssue.CategoryRuleRejectedKind, r.Reason)));
+            CalculationIssue.CategoryRuleRejectedKind, r.Reason, r.MissingSourceTemplate,
+            r.MissingSourceTemplate is null ? null : CalcSubjectRejectionCodes.MissingSource)));
     }
 
     /// <inheritdoc />
@@ -481,6 +482,86 @@ public sealed class CalcSubjectStore(
             .ConfigureAwait(false);
         return rows;
     }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<CalcSubjectAttemptInfo>> LastAttemptsAsync(int subjectId, CancellationToken ct)
+    {
+        // IX_CalculationRun_CalcSubject (CalcSubjectId, PeriodKey): one seek per subject, not per period.
+        var lastIds = await db.CalculationRuns.AsNoTracking()
+            .Where(r => r.CalcSubjectId == subjectId && r.PeriodKey != null && r.FinishedAt != null)
+            .GroupBy(r => r.PeriodKey)
+            .Select(g => g.Max(r => r.Id))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        if (lastIds.Count == 0)
+        {
+            return [];
+        }
+
+        var runs = await db.CalculationRuns.AsNoTracking()
+            .Where(r => r.CalcSubjectId == subjectId && lastIds.Contains(r.Id))
+            .Select(r => new { r.Id, PeriodKey = r.PeriodKey!.Value, r.Status, FinishedAt = r.FinishedAt!.Value })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        var rejected = await db.CalculationIssues.AsNoTracking()
+            .Where(i => i.CalcSubjectId == subjectId && lastIds.Contains(i.CalculationRunId)
+                        && i.Kind == CalculationIssue.CategoryRuleRejectedKind)
+            .GroupBy(i => i.CalculationRunId)
+            .Select(g => new { RunId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(x => x.RunId, x => x.Count, ct)
+            .ConfigureAwait(false);
+        return [.. runs.OrderByDescending(r => r.PeriodKey).Select(r => new CalcSubjectAttemptInfo(
+            r.PeriodKey, r.Id, r.Status == FailedStatus, r.FinishedAt, rejected.GetValueOrDefault(r.Id)))];
+    }
+
+    /// <inheritdoc />
+    public async Task<CalcSubjectAttemptRejections?> LastAttemptRejectionsAsync(
+        int subjectId, int periodKey, int maxRows, CancellationToken ct)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxRows);
+        var run = await db.CalculationRuns.AsNoTracking()
+            .Where(r => r.CalcSubjectId == subjectId && r.PeriodKey == periodKey && r.FinishedAt != null)
+            .OrderByDescending(r => r.Id)
+            .Select(r => new { r.Id, r.Status })
+            .FirstOrDefaultAsync(ct)
+            .ConfigureAwait(false);
+        if (run is null)
+        {
+            return null;
+        }
+
+        var issues = db.CalculationIssues.AsNoTracking()
+            .Where(i => i.CalculationRunId == run.Id && i.CalcSubjectId == subjectId && i.Kind == CalculationIssue.CategoryRuleRejectedKind);
+        var total = await issues.CountAsync(ct).ConfigureAwait(false);
+        var rows = await issues
+            .OrderBy(i => i.RowNumber).ThenBy(i => i.Id)
+            .Take(maxRows)
+            .Select(i => new { i.RowNumber, i.RowKey, i.Reason, Source = i.ErrorCode == CalcSubjectRejectionCodes.MissingSource ? i.StepCode : null })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        // The source name is data: the template with that code (one query for the distinct codes).
+        var codes = rows.Select(r => r.Source).OfType<string>().Distinct().ToList();
+        var templates = codes.Count == 0
+            ? []
+            : await db.Templates.AsNoTracking()
+                .Where(t => codes.Contains(t.Code))
+                .OrderBy(t => t.Id)
+                .Select(t => new { t.Code, t.NameL10n })
+                .ToListAsync(ct)
+                .ConfigureAwait(false);
+        var names = templates.GroupBy(t => t.Code, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => g.First().NameL10n, StringComparer.OrdinalIgnoreCase);
+        return new CalcSubjectAttemptRejections(
+            run.Id,
+            run.Status == FailedStatus,
+            total,
+            [.. rows.Select(r => new CalcSubjectRejectionRow(
+                r.RowNumber, r.RowKey, r.Reason, r.Source, r.Source is { } code ? names.GetValueOrDefault(code) : null))]);
+    }
+
+    /// <summary>Status of a failed run (<see cref="CalculationRun.Complete"/>).</summary>
+    private const string FailedStatus = "Failed";
 
     /// <inheritdoc />
     /// <remarks>
