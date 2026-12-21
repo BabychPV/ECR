@@ -1,14 +1,15 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 import type { TableSliceDto } from '@/api/types';
-import { applyQuery, isEmptyQuery, type QueryContext, type QueryResult, type TableQuery } from './tableQuery';
+import type { QueryContext, QueryResult, TableQuery } from './tableQuery';
+import { isEmptyQuery, type TableQueryEngine } from './tableQueryBasics';
 
 export interface TableQueryView {
-  /** Зріз, який бачить сітка (той самий об'єкт, що й `base`, коли запиту немає). */
+  /** The slice the grid shows (the same object as `base` when there is no query). */
   readonly view: TableSliceDto | undefined;
   readonly result: QueryResult | null;
-  /** Ключі нових рядків, що з'явились після застосування (внизу, з позначкою). */
+  /** Keys of rows added after the query was applied (at the bottom, marked). */
   readonly newKeys: ReadonlySet<string>;
-  /** Застосувати запит наново (за поточними значеннями). */
+  /** Re-apply the query (with the current values). */
   readonly refresh: () => void;
 }
 
@@ -20,17 +21,19 @@ interface Baseline {
 }
 
 /**
- * Погляд на зріз за запитом (AC-D).
+ * The view of a slice under a query (AC-D).
  *
- * ⛔ Членство й порядок рахуються ОДИН раз — при зміні запиту, першому зрізі чи «Refresh» — і далі тримаються за
- * `rowKey`: правка рядка, що перестав відповідати умові, його не прибирає й не пересуває, доки запит не застосовано
- * наново. Нові рядки (не було при застосуванні) — унизу. Значення правок береться з `contextRef` у момент
- * застосування, тож `pending` НЕ в залежностях: набір тексту в комірці не перебудовує погляд.
+ * ⛔ Membership and order are computed ONCE — on a query change, the first slice or "Refresh" — and then held by
+ * `rowKey`: editing a row so it no longer matches neither removes nor moves it until the query is applied again.
+ * New rows (absent when applied) go to the bottom. Edited values are read from `contextRef` at the moment of
+ * applying, so `pending` is NOT a dependency: typing in a cell does not rebuild the view.
+ * The engine is lazy (`tableQueryBasics.ts`): while it loads, the grid shows the unfiltered slice.
  */
 export function useTableQueryView(
   base: TableSliceDto | undefined,
   query: TableQuery,
   contextRef: { readonly current: QueryContext },
+  engine: TableQueryEngine | null,
 ): TableQueryView {
   const [seq, setSeq] = useState(0);
   const baseline = useRef<Baseline | null>(null);
@@ -38,13 +41,13 @@ export function useTableQueryView(
   const queryKey = useMemo(() => JSON.stringify(query), [query]);
 
   return useMemo(() => {
-    if (base === undefined || isEmptyQuery(query)) {
+    if (base === undefined || isEmptyQuery(query) || engine === null) {
       baseline.current = null;
       return { view: base, result: null, newKeys: EmptyKeys, refresh };
     }
     let current = baseline.current;
     if (current === null || current.queryKey !== queryKey || current.seq !== seq) {
-      const result = applyQuery(base, query, contextRef.current);
+      const result = engine.applyQuery(base, query, contextRef.current);
       current = { queryKey, seq, result, known: new Set(base.rows.map((row) => row.rowKey)) };
       baseline.current = current;
     }
@@ -63,7 +66,7 @@ export function useTableQueryView(
     }
 
     return { view: { ...base, rows }, result: current.result, newKeys, refresh };
-  }, [base, query, queryKey, seq, refresh, contextRef]);
+  }, [base, query, queryKey, seq, refresh, contextRef, engine]);
 }
 
 const EmptyKeys: ReadonlySet<string> = new Set();

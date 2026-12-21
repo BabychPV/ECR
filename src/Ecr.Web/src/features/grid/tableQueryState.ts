@@ -1,10 +1,11 @@
 import { useCallback, useState } from 'react';
-import { EmptyQuery, type TableQuery } from './tableQuery';
+import type { TableQuery } from './tableQuery';
+import { EmptyQuery } from './tableQueryBasics';
 
 /**
- * Стан запиту таблиці: сеанс (`sessionStorage`) + посилання (`?tq=`), не БД і не між входами (Q5).
- * Ключ — `TableDefId`: той самий фільтр бачать інші місяці й копії аркуша цієї таблиці (Q2).
- * ⛔ Зміна запиту НЕ чіпає React Query: ні ключів, ні запитів (AC-P, 100 користувачів).
+ * Table query state: the session (`sessionStorage`) + the link (`?tq=`), not the database and not across sign-ins (Q5).
+ * Key — `TableDefId`: other months and sheet copies of this table see the same filter (Q2).
+ * ⛔ A query change does NOT touch React Query: no keys, no requests (AC-P, 100 users).
  */
 const UrlParam = 'tq';
 const StoragePrefix = 'ecr.tq.';
@@ -44,7 +45,7 @@ function readUrlMap(): Record<string, unknown> {
   return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
 }
 
-/** Початковий запит таблиці: посилання → сеанс → порожній. */
+/** Initial table query: link → session → empty. */
 export function loadQuery(tableDefId: number | undefined): TableQuery {
   if (tableDefId === undefined) return EmptyQuery;
   const fromUrl = sane(readUrlMap()[String(tableDefId)]);
@@ -57,14 +58,14 @@ export function loadQuery(tableDefId: number | undefined): TableQuery {
   }
 }
 
-/** Пише запит у сеанс і в посилання (replaceState — без запису в історію й без перерендеру роутера). */
+/** Writes the query to the session and the link (replaceState — no history entry and no router re-render). */
 export function saveQuery(tableDefId: number | undefined, query: TableQuery): void {
   if (tableDefId === undefined || typeof window === 'undefined') return;
   const empty = query.filters.length === 0 && query.sort.length === 0;
   try {
     if (empty) window.sessionStorage.removeItem(StoragePrefix + String(tableDefId));
     else window.sessionStorage.setItem(StoragePrefix + String(tableDefId), JSON.stringify(query));
-  } catch { /* сховище недоступне — лишається посилання */ }
+  } catch { /* storage unavailable — the link remains */ }
   const map = readUrlMap();
   if (empty) delete map[String(tableDefId)];
   else map[String(tableDefId)] = query;

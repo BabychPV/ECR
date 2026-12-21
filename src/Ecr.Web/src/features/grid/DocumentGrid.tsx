@@ -151,6 +151,12 @@ const NoReasons: readonly RejectedCellReason[] = [];
 const GridBindingHost = lazy(() => import('@/features/piBinding/GridBindingHost'));
 // ✎ doc-header-1366-4 (PSS-20 budget, the RowLockDialog chunk pulls in the grid): colour palette is a lazy module; while loading -
 // a placeholder with the same markup and size (buttons disabled), so the panel does not jump. Loading starts when the grid mounts.
+// ✎ integ-table-filter-sort: the query bar and the filter engine are lazy (grid chunk budget); preloaded on grid mount.
+const loadTableQueryBar = async (): Promise<{ default: typeof import('./TableQueryBar').TableQueryBar }> => {
+  const [bar] = await Promise.all([import('./TableQueryBar'), loadTableQueryEngine()]);
+  return { default: bar.TableQueryBar };
+};
+const TableQueryBar = lazy(loadTableQueryBar);
 const RequiredInputsBlockedAlert = lazy(async () => ({ default: (await import('./requiredInputsAlert')).RequiredInputsBlockedAlert }));
 const loadCellColorMenu = () => import('./CellColorMenu');
 const CellColorMenu = lazy(async () => ({ default: (await loadCellColorMenu()).CellColorMenu }));
@@ -339,10 +345,10 @@ import { gridBindingTargetOf, PiBindPermission } from '@/features/piBinding/grid
 import type { GridBindingRequest } from '@/features/piBinding/GridBindingHost';
 import { can, MeQueryKey, type MeDto } from '@/shared/session/useSession';
 import { GridHeight } from '@/features/grid/gridFitHeight';
-import { TableQueryBar } from './TableQueryBar';
 import { useTableQueryState } from './tableQueryState';
 import { useTableQueryView } from './useTableQueryView';
-import { countNonMatching, nextSort, type QueryContext } from './tableQuery';
+import type { QueryContext } from './tableQuery';
+import { isEmptyQuery, loadTableQueryEngine, nextSort, useTableQueryEngine } from './tableQueryBasics';
 
 /** Grid properties. */
 interface DocumentGridProps {
@@ -637,11 +643,15 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         : { ...fullSlice, rows: fullSlice.rows.filter((row) => manualIndex.rowKeys.has(row.rowKey)) },
     [fullSlice, filteringManual, manualIndex],
   );
-  // ✎ integ-table-filter-sort: фільтри/сортування колонок — ще один ПОГЛЯД поверх `baseView` (0 запитів до сервера,
-  // ключ запиту таблиці не змінюється; збережене, `Ordinal`, `RowKey` не чіпаються). Значення правок — з `queryContextRef`.
+  // ✎ integ-table-filter-sort: column filters/sorting — one more VIEW over `baseView` (0 server requests, the table
+  // query key does not change; stored values, `Ordinal`, `RowKey` are untouched). Edited values come from `queryContextRef`.
   const [tableQuery, setTableQuery] = useTableQueryState(tableDefId);
   const queryContextRef = useRef<QueryContext>({});
-  const queryView = useTableQueryView(baseView, tableQuery, queryContextRef);
+  const queryEngine = useTableQueryEngine(!isEmptyQuery(tableQuery));
+  useEffect(() => {
+    void loadTableQueryBar();
+  }, []);
+  const queryView = useTableQueryView(baseView, tableQuery, queryContextRef, queryEngine);
   const view = queryView.view;
 
   // AN-142: a submitted sheet with a cell editable (by the server's decision) — the anchor text — is not locked entirely.
@@ -1686,7 +1696,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   // tooltip, and a new map (deferred computation, every edit) would rebuild
   // 232 column definitions and make RevoGrid process them again. We read the tooltip at the moment of
   // drawing from a `ref`; the totals cell itself is redrawn with a `pinnedTotals` change.
-  // ✎ integ-table-filter-sort: клік по заголовку — сортування, Shift — наступний рівень (лише колонки зрізу).
+  // ✎ integ-table-filter-sort: a header click sorts, with Shift — adds the next level (slice columns only).
   const headerShift = useRef(false);
   const onHeaderSort = useCallback(
     (event: { detail?: { prop?: unknown } }) => {
@@ -1699,14 +1709,14 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const focusGrid = useCallback(() => {
     document.activeElement?.closest('[data-table-query-bar]')?.parentElement?.querySelector<HTMLElement>('revo-grid')?.focus();
   }, []);
-  // Скільки показаних рядків після правок більше не відповідають умовам (лише при активних фільтрах).
+  // How many shown rows no longer match the conditions after edits (only with active filters).
   const deferredPending = useDeferredValue(pending);
   const staleCount = useMemo(
     () =>
-      baseView === undefined || tableQuery.filters.length === 0 || view === undefined
+      baseView === undefined || tableQuery.filters.length === 0 || view === undefined || queryEngine === null
         ? 0
-        : countNonMatching(baseView, view.rows.map((row) => row.rowKey), tableQuery, { ...queryContextRef.current, pending: deferredPending }),
-    [baseView, view, tableQuery, deferredPending],
+        : queryEngine.countNonMatching(baseView, view.rows.map((row) => row.rowKey), tableQuery, { ...queryContextRef.current, pending: deferredPending }),
+    [baseView, view, tableQuery, deferredPending, queryEngine],
   );
   const shownSum = useMemo(() => {
     if (view === undefined || queryView.result === null) return null;
@@ -1884,7 +1894,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   // ✎ D-603: PI hint texts — a lazy module, only for a slice with bindings (grid chunk budget).
   const piText = usePiText(data?.sourceCells);
 
-  // Лише при активних ФІЛЬТРАХ: «k з n» не потрібне, коли діє самo сортування.
+  // Only with active FILTERS: "k of n" is not needed when only sorting is applied.
   const groupCounts = useMemo(
     () => (tableQuery.filters.length === 0 || queryView.result === null ? undefined : queryView.result.groups),
     [tableQuery.filters.length, queryView.result],
@@ -3817,17 +3827,19 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           would be covered by the pinned totals row. */}
       {/* ✎ fx-live-b64-meds AC-3: the hint and the status row — in ONE row (status on the right), without a separate 28 px strip between the hint and the column headers. */}
       {baseView !== undefined && (
-        <TableQueryBar
-          slice={baseView}
-          query={tableQuery}
-          onChange={setTableQuery}
-          shown={queryView.result?.matched ?? 0}
-          total={queryView.result?.total ?? 0}
-          staleCount={staleCount}
-          onRefresh={queryView.refresh}
-          onEscape={focusGrid}
-          context={queryContextRef.current}
-        />
+        <Suspense fallback={null}>
+          <TableQueryBar
+            slice={baseView}
+            query={tableQuery}
+            onChange={setTableQuery}
+            shown={queryView.result?.matched ?? 0}
+            total={queryView.result?.total ?? 0}
+            staleCount={staleCount}
+            onRefresh={queryView.refresh}
+            onEscape={focusGrid}
+            context={queryContextRef.current}
+          />
+        </Suspense>
       )}
       <div className="ecr-grid-hintrow">
       {data !== undefined && (
@@ -4173,10 +4185,10 @@ export function gridColumns(
   // ✎ D-603: lazy PI texts module (`usePiText`); `null` — not loaded yet (the mark exists, the tooltip is generic).
   piText: PiText | null = loadedPiText(),
 
-  // ✎ integ-table-filter-sort: колонка → напрям сортування погляду (`aria-sort` заголовка); решта колонок — без ознаки.
+  // ✎ integ-table-filter-sort: column → sort direction of the view (header `aria-sort`); other columns have no attribute.
   sortDirs: ReadonlyMap<string, 'ascending' | 'descending'> = new Map(),
 
-  // ✎ integ-table-filter-sort AC-1: рядок-група → «k з n» показаних рядків (лише при активному фільтрі).
+  // ✎ integ-table-filter-sort AC-1: group row → "k of n" shown rows (only with an active filter).
   groupCounts: ReadonlyMap<string, { readonly shown: number; readonly total: number }> = new Map(),
 ): ColumnRegular[] {
   // ⚠ The type is declared EXPLICITLY, not inferred from `map`. Without it the lambdas

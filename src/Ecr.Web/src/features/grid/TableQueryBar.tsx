@@ -15,29 +15,47 @@ import {
 import './tableQueryBar.css';
 
 export interface TableQueryBarProps {
-  /** Зріз БЕЗ запиту (метадані колонок уже завантажені — нових запитів немає). */
+  /** The slice WITHOUT the query (column metadata is already loaded — no new requests). */
   readonly slice: TableSliceDto;
   readonly query: TableQuery;
   readonly onChange: (next: TableQuery) => void;
   readonly shown: number;
   readonly total: number;
-  /** Скільки показаних рядків після правок більше не відповідають умовам. */
+  /** How many shown rows no longer match the conditions after edits. */
   readonly staleCount: number;
   readonly onRefresh: () => void;
-  /** Esc у рядку повертає фокус у сітку. */
+  /** Esc in the bar returns focus to the grid. */
   readonly onEscape: () => void;
-  /** Рядок «Σ …» для рядка стану — лише коли запит активний; готує батько. */
+  /** Value sources (pending edits, lookup labels) — the same the grid shows. */
   readonly context: QueryContext;
 }
 
 interface Draft {
-  readonly index: number; // -1 — нова умова
+  readonly index: number; // -1 — a new condition
   readonly col: string;
   readonly op: FilterOp;
   readonly v: string;
   readonly v2: string;
   readonly vs: readonly string[];
 }
+
+/** Operator labels; literal keys so the key scanners (seed, endpoint coverage) see every one of them. */
+const OpLabels: Readonly<Record<FilterOp, () => string>> = {
+  eq: () => t('grid.query.op.eq'),
+  ne: () => t('grid.query.op.ne'),
+  lt: () => t('grid.query.op.lt'),
+  le: () => t('grid.query.op.le'),
+  gt: () => t('grid.query.op.gt'),
+  ge: () => t('grid.query.op.ge'),
+  between: () => t('grid.query.op.between'),
+  contains: () => t('grid.query.op.contains'),
+  equals: () => t('grid.query.op.equals'),
+  startsWith: () => t('grid.query.op.startsWith'),
+  in: () => t('grid.query.op.in'),
+  inPeriod: () => t('grid.query.op.inPeriod'),
+  empty: () => t('grid.query.op.empty'),
+  notEmpty: () => t('grid.query.op.notEmpty'),
+};
 
 function kindOf(column: ColumnDto, slice: TableSliceDto): FilterKind {
   return filterKindOf(column, column.dataType === 'Formula' ? slice.rows.slice(0, 50).map((row) => row.cells[column.code]) : undefined);
@@ -63,7 +81,7 @@ function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
   const byCode = useMemo(() => new Map(columns.map((column) => [column.code, column])), [columns]);
   const active = query.filters.length > 0 || query.sort.length > 0;
 
-  // Ctrl+Shift+L — до рядка фільтрів (як в Excel/KIT); Esc — назад у сітку.
+  // Ctrl+Shift+L — to the filter bar (as in Excel); Esc — back to the grid.
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
       if (event.ctrlKey && event.shiftKey && event.key.toLowerCase() === 'l') {
@@ -176,7 +194,7 @@ function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
               <NativeSelect
                 label={t('grid.query.operator')}
                 value={draft.op}
-                data={operatorsFor(draftKind).map((op) => ({ value: op, label: t(`grid.query.op.${op}`) }))}
+                data={operatorsFor(draftKind).map((op) => ({ value: op, label: OpLabels[op]() }))}
                 onChange={(event) => setDraft({ ...draft, op: event.currentTarget.value as FilterOp })}
                 data-tq-operator=""
               />
@@ -225,7 +243,7 @@ function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
 
       {query.filters.map((filter, index) => {
         const column = byCode.get(filter.col);
-        const label = `${column?.header ?? filter.col} ${t(`grid.query.op.${filter.op}`)} ${valueText(filter, column, context)}`.trim();
+        const label = `${column?.header ?? filter.col} ${OpLabels[filter.op]()} ${valueText(filter, column, context)}`.trim();
 
         return (
           <span className="ecr-tq-chip" key={`${filter.col}:${index}`} data-tq-chip={filter.col}>
@@ -288,5 +306,7 @@ function TableQueryBarView(props: TableQueryBarProps): JSX.Element {
   );
 }
 
-/** Рядок-запит; `memo` — перерендер сітки його не чіпає, а його стан не перерендерує сітку. */
+/** The query bar; `memo` — a grid re-render does not touch it, and its state does not re-render the grid. Lazy-loaded by the grid. */
 export const TableQueryBar = memo(TableQueryBarView);
+
+export default TableQueryBar;

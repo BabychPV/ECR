@@ -17,7 +17,7 @@ interface GridStatusBarProps {
   readonly rows: readonly Record<string, unknown>[];
   /** Unsaved edits of the slice, key - `rowKey:columnCode`. */
   readonly pending?: ReadonlyMap<string, TotalsEdit>;
-  /** Сума колонки запиту за ПОКАЗАНИМИ рядками (лише при активному фільтрі): «Σ Назва: 12 of 40 shown». */
+  /** Sum of the query column over the SHOWN rows (only with an active filter): "Σ Name: 12 of 40 shown". */
   readonly shownSum?: { readonly header: string; readonly sum: string; readonly shown: number; readonly total: number } | null;
 }
 

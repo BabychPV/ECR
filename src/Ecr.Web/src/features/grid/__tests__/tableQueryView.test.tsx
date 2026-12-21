@@ -5,6 +5,7 @@ import type { RowDto, TableSliceDto } from '@/api/types';
 import { TableQueryBar } from '../TableQueryBar';
 import { columnTotals } from '../gridTotals';
 import { useTableQueryView } from '../useTableQueryView';
+import * as engine from '../tableQuery';
 import type { QueryContext, TableQuery } from '../tableQuery';
 
 const column = (code: string, dataType: string, id: number): Record<string, unknown> => ({
@@ -24,7 +25,7 @@ describe('useTableQueryView: рядок, що перестав відповід�
   it('правка не прибирає й не пересуває рядок до Refresh; нові рядки — внизу; Refresh застосовує наново', () => {
     const ctx: { current: QueryContext } = { current: {} };
     let base = mk({ a: '9', b: '6', c: '1' });
-    const { result, rerender } = renderHook(() => useTableQueryView(base, q, ctx));
+    const { result, rerender } = renderHook(() => useTableQueryView(base, q, ctx, engine));
     expect(result.current.view?.rows.map((r) => r.rowKey)).toEqual(['b', 'a']);
 
     // користувач змінив b: 6 → 0 (слайс оновлено «на місці»), та й з'явився новий рядок d
@@ -39,14 +40,14 @@ describe('useTableQueryView: рядок, що перестав відповід�
 
   it('без запиту — той самий зріз (жодних копій)', () => {
     const base = mk({ a: '1' });
-    const { result } = renderHook(() => useTableQueryView(base, { filters: [], sort: [] }, { current: {} }));
+    const { result } = renderHook(() => useTableQueryView(base, { filters: [], sort: [] }, { current: {} }, engine));
     expect(result.current.view).toBe(base);
   });
 
   it('вхідний зріз не змінюється (дані, Ordinal, RowKey)', () => {
     const base = mk({ a: '9', b: '6', c: '1' });
     const before = JSON.stringify(base);
-    renderHook(() => useTableQueryView(base, q, { current: {} }));
+    renderHook(() => useTableQueryView(base, q, { current: {} }, engine));
     expect(JSON.stringify(base)).toBe(before);
   });
 });
@@ -56,7 +57,7 @@ describe('підсумки (Q1): рядок підсумків — за всім
     const base = mk({ a: '9', b: '6', c: '1' });
     const all = columnTotals(base).get('A')?.sum;
     const ctx: { current: QueryContext } = { current: {} };
-    const { result } = renderHook(() => useTableQueryView(base, q, ctx));
+    const { result } = renderHook(() => useTableQueryView(base, q, ctx, engine));
     expect(result.current.view?.rows.length).toBe(2);
     expect(columnTotals(base).get('A')?.sum).toBe(all);
     expect(all).toBe('16');

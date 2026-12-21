@@ -1,4 +1,4 @@
-/* integ-table-filter-sort: рядок-запит над сіткою (варіант D). Лише токени теми; висота — як сусідні кнопки панелі. */
+/* integ-table-filter-sort: the query bar above the grid (variant D). Theme tokens only; height as the neighbouring toolbar buttons. */
 .ecr-tq-bar {
   display: flex;
   flex-wrap: wrap;
