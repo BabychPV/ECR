@@ -536,6 +536,13 @@ async function runScenario(page: Page, browser: Browser, created: { roleId: numb
     await publish.getByRole('button', { name: 'Publish', exact: true }).click();
     await expect(publish).toBeHidden({ timeout: 120_000 });
 
+    // fx-publish-failed-run-counts AC-2: the diff dialog tells what the publish queued for recalculation, and no failure.
+    const diffDialog = ui.getByRole('dialog', { name: 'What the publication changed in the numbers' });
+    const recalculation = diffDialog.getByTestId('publish-recalculation');
+    await expect(recalculation).toHaveText(/Recalculation queued: \d+ calculated periods \(\d+ jobs\)\.|No calculated periods of this version to recalculate\./);
+    await expect(recalculation.getByRole('alert')).toHaveCount(0);
+    await shot(ui, 'ms-ui-publish-recalculation-light');
+
     const versions = await ok<{ id: number; status: string; engine?: string }[]>(
       await ui.request.get(`/api/v1/methodologies/${String(arranged.methodologyId)}/versions`),
       'версії методології',

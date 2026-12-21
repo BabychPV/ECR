@@ -91,6 +91,10 @@ const Strings = {
   'methodologies.diffCalendar': 'Calendar convention',
   'methodologies.diffChanges': 'Differences on the golden set',
   'methodologies.diffNone': 'No number changed.',
+  'methodologies.recalcQueued': 'Recalculation queued: {periods} calculated periods ({jobs} jobs).',
+  'methodologies.recalcNone': 'No calculated periods of this version to recalculate.',
+  'methodologies.recalcFailedPeriods': 'Recalculation could not be queued for {periods} periods.',
+  'methodologies.recalcFailed': 'The recalculation could not be queued.',
   'common.cancel': 'Cancel',
 };
 
@@ -98,6 +102,7 @@ const Strings = {
 function mockApi(options: {
   versions: (typeof DraftVersion)[];
   permissions: string[];
+  recalculation?: { queuedPeriods: number; queuedJobs: number; failedPeriods: number; failed: boolean };
 }): { publishCalls: { url: string; body: unknown }[] } {
   const publishCalls: { url: string; body: unknown }[] = [];
   let versions = options.versions;
@@ -157,6 +162,12 @@ function mockApi(options: {
           calendar: { before: 'Actual', after: 'Actual' },
           changes: [],
           warnings: [],
+          recalculation: options.recalculation ?? {
+            queuedPeriods: 3,
+            queuedJobs: 1,
+            failedPeriods: 0,
+            failed: false,
+          },
         });
       }
 
@@ -288,12 +299,62 @@ describe('MethodologyVersionsPage: публікація версії', () => {
       });
 
       // The diff is shown AFTER publishing: the diff modal title is visible.
-      await screen.findByRole('dialog', { name: 'What the publication changed in the numbers' });
+      const diff = await screen.findByRole('dialog', {
+        name: 'What the publication changed in the numbers',
+      });
+
+      // fx-publish-failed-run-counts AC-2: the publisher sees what was queued for recalculation.
+      expect(within(diff).getByTestId('publish-recalculation').textContent).toBe(
+        'Recalculation queued: 3 calculated periods (1 jobs).',
+      );
+      expect(within(diff).queryByRole('alert')).toBeNull();
 
       // The version is re-read as published: the row "Publish" button is gone.
       await waitFor(() => {
         expect(screen.queryByRole('button', { name: 'Publish' })).toBeNull();
       });
+    },
+    30_000,
+  );
+  it.each([
+    [
+      { queuedPeriods: 0, queuedJobs: 0, failedPeriods: 12, failed: false },
+      'No calculated periods of this version to recalculate.',
+      'Recalculation could not be queued for 12 periods.',
+    ],
+    [
+      { queuedPeriods: 0, queuedJobs: 0, failedPeriods: 0, failed: true },
+      null,
+      'The recalculation could not be queued.',
+    ],
+  ])(
+    'fx-publish-failed-run-counts: збій постановки перерахунку видно в діалозі diff (%#)',
+    async (recalculation, info, alert) => {
+      mockApi({ versions: [DraftVersion], permissions: ['Calculation.Publish'], recalculation });
+      await loadCatalog('en', 'public');
+      await loadCatalog('en', 'private');
+      const user = userEvent.setup();
+      show();
+
+      await screen.findByTestId('script-versions');
+      const [publishButton] = await screen.findAllByRole('button', { name: 'Publish' });
+      await user.click(publishButton!);
+      const dialog = await screen.findByRole('dialog', { name: 'Publish methodology version' });
+      await user.type(within(dialog).getByLabelText('Reason for the change'), 'synthetic');
+      await user.type(
+        await within(dialog).findByLabelText('Effective from', {}, { timeout: 10_000 }),
+        '2026-01-01',
+      );
+      await user.click(within(dialog).getByRole('button', { name: 'Publish' }));
+
+      const diff = await screen.findByRole('dialog', {
+        name: 'What the publication changed in the numbers',
+      });
+      const block = within(diff).getByTestId('publish-recalculation');
+      expect(within(block).getByRole('alert').textContent).toBe(alert);
+      // A failed read of the candidates has no count: no «queued»/«none» line that would look like a success.
+      if (info === null) expect(block.textContent).toBe(alert);
+      else expect(block.textContent).toBe(`${info}${alert}`);
     },
     30_000,
   );

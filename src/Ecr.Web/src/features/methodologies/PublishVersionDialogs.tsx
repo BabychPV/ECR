@@ -127,6 +127,8 @@ export function PublishVersionDialogs({
               </Table>
             )}
 
+            <PublishRecalculation outcome={publishDiff.recalculation ?? null} />
+
             {(publishDiff.warnings ?? []).length > 0 && (
               <>
                 <Text fw={600}>{t('methodologies.warnings')}</Text>
@@ -137,5 +139,36 @@ export function PublishVersionDialogs({
         )}
       </ResizableModal>
     </>
+  );
+}
+
+/**
+ * fx-publish-failed-run-counts AC-2: what the publish queued for recalculation (calculated periods of the version's range)
+ * and what it could not queue — a failure is shown here, not only written to the server log.
+ */
+function PublishRecalculation({
+  outcome,
+}: {
+  readonly outcome: MethodologyPublicationDiff['recalculation'] | null;
+}): JSX.Element | null {
+  if (outcome === null || outcome === undefined) return null;
+  const queued =
+    outcome.queuedPeriods > 0
+      ? t('methodologies.recalcQueued', { periods: outcome.queuedPeriods, jobs: outcome.queuedJobs })
+      : t('methodologies.recalcNone');
+  return (
+    <Stack gap="xs" data-testid="publish-recalculation">
+      {!outcome.failed && <Text size="sm">{queued}</Text>}
+      {outcome.failed && (
+        <Text size="sm" c="statusError" role="alert">
+          {t('methodologies.recalcFailed')}
+        </Text>
+      )}
+      {!outcome.failed && outcome.failedPeriods > 0 && (
+        <Text size="sm" c="statusError" role="alert">
+          {t('methodologies.recalcFailedPeriods', { periods: outcome.failedPeriods })}
+        </Text>
+      )}
+    </Stack>
   );
 }
