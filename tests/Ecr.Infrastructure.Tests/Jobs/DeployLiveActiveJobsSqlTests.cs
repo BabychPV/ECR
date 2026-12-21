@@ -1,4 +1,4 @@
-// tests/Ecr.Infrastructure.Tests/Jobs/DeployLiveActiveJobsSqlTests.cs
+﻿// tests/Ecr.Infrastructure.Tests/Jobs/DeployLiveActiveJobsSqlTests.cs
 using System.Text.RegularExpressions;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
@@ -53,13 +53,26 @@ public sealed class DeployLiveActiveJobsSqlTests(SqlServerFixture sql)
     /// <summary>The one double-quoted string that <c>Get-DeployActiveJobsSql</c> returns.</summary>
     private static string ActiveJobsSql()
     {
-        var lib = File.ReadAllText(Path.Combine(SourceTree.Root, "tools", "live", "DeployLive-Lib.ps1"));
+        var lib = File.ReadAllText(Path.Combine(RepoRoot(), "tools", "live", "DeployLive-Lib.ps1"));
         var m = Regex.Match(lib, @"function Get-DeployActiveJobsSql \{\s*""(?<sql>[^""]+)""\s*\}");
         Assert.True(m.Success, "tools/live/DeployLive-Lib.ps1: no function Get-DeployActiveJobsSql returning one SQL string");
         var text = m.Groups["sql"].Value;
         Assert.Contains("itg.JobProgress", text, StringComparison.Ordinal);
         Assert.Contains("itg.PendingDelayedJob", text, StringComparison.Ordinal);
         return text;
+    }
+
+    private static string RepoRoot()
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+        {
+            if (File.Exists(Path.Combine(dir.FullName, "Ecr.sln")))
+            {
+                return dir.FullName;
+            }
+        }
+
+        throw new DirectoryNotFoundException("Ecr.sln not found above the build folder.");
     }
 
     private static async Task InsertAsync(SqlConnection conn, SqlTransaction tx, string state, string availableAt) =>
