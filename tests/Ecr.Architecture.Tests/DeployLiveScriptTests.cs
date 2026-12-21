@@ -1,5 +1,6 @@
 // tests/Ecr.Architecture.Tests/DeployLiveScriptTests.cs
 using System.Diagnostics;
+using System.Reflection;
 using System.Text;
 using System.Text.RegularExpressions;
 using Ecr.TestKit;
@@ -35,8 +36,7 @@ public sealed class DeployLiveScriptTests
     [InlineData("04:16", true)]
     public void DL_01_тихий_час_live_0200_0245_і_0315_0415(string hhmm, bool allowed)
     {
-        var output = RunLib($"if (Test-DeployQuietTime ([datetime]'2026-12-13T{hhmm}:00')) {{ 'ALLOWED' }} else {{ 'REFUSED' }}");
-        Assert.Contains(allowed ? "ALLOWED" : "REFUSED", output, StringComparison.Ordinal);
+        Assert.Contains($"Q {hhmm} {(allowed ? "ALLOWED" : "REFUSED")}", TimeTable.Value, StringComparer.Ordinal);
     }
 
     [Fact]
@@ -177,8 +177,7 @@ public sealed class DeployLiveScriptTests
     [InlineData("02:00", 0, true)]
     public void DL_09_бюджет_простою_не_заходить_у_тихий_час(string hhmm, int budget, bool fits)
     {
-        var output = RunLib($"if (Test-DeployDowntimeFits ([datetime]'2026-12-13T{hhmm}:00') {budget}) {{ 'FITS' }} else {{ 'NOFIT' }}");
-        Assert.Contains(fits ? "FITS" : "NOFIT", output, StringComparison.Ordinal);
+        Assert.Contains($"D {hhmm} {budget} {(fits ? "FITS" : "NOFIT")}", TimeTable.Value, StringComparer.Ordinal);
     }
 
     [Fact]
@@ -324,6 +323,35 @@ public sealed class DeployLiveScriptTests
         Assert.DoesNotContain("B74 True", output, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// Усі випадки DL_01 і DL_09 (зі своїх <c>InlineData</c>) — в ОДНОМУ процесі PowerShell; кожен випадок читає свій рядок.
+    /// </summary>
+    /// <remarks>
+    /// CI 50871617965 (21.12): <c>DL_09("01:29", 1800)</c> упав з «PowerShell не завершився за 1 хв» о 19:22 UTC — поза
+    /// вікнами; час доби тут ні до чого (усі дати фіксовані). На Linux <see cref="DeployScriptHarness.FindPowerShell"/>
+    /// пускає не більше двох pwsh одночасно на всі класи, тож межа рахує й чергу, і холодний старт (що саме з'їло хвилину,
+    /// лог не показує). Один запуск на таблицю замість запуску на випадок.
+    /// </remarks>
+    private static readonly Lazy<string[]> TimeTable = new(() =>
+    {
+        static IEnumerable<object[]> Cases(string test)
+        {
+            var method = typeof(DeployLiveScriptTests).GetMethods().Single(m => m.Name.StartsWith(test, StringComparison.Ordinal));
+            return method.GetCustomAttributes<InlineDataAttribute>(inherit: false).SelectMany(a => a.GetData(method));
+        }
+
+        var quiet = string.Join(", ", Cases("DL_01_").Select(c => $"'{c[0]}'").Distinct(StringComparer.Ordinal));
+        var downtime = string.Join(", ", Cases("DL_09_").Select(c => $"'{c[0]}/{c[1]}'").Distinct(StringComparer.Ordinal));
+        var output = RunLib($$"""
+            foreach ($c in @({{quiet}})) { "Q $c $(if (Test-DeployQuietTime ([datetime]"2026-12-13T$($c):00")) { 'ALLOWED' } else { 'REFUSED' })" }
+            foreach ($c in @({{downtime}})) { $h, $b = $c -split '/'; "D $h $b $(if (Test-DeployDowntimeFits ([datetime]"2026-12-13T$($h):00") ([int]$b)) { 'FITS' } else { 'NOFIT' })" }
+            """);
+        return output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+    });
+
+    // Межа на запуск — як у DeployScriptHarness.Run: на Linux вона включає чергу за слотом pwsh і холодний старт, не лише скрипт.
+    private static readonly TimeSpan PowerShellTimeout = TimeSpan.FromMinutes(2);
+
     private static (int Exit, string Output) RunFile(string file, params string[] args)
     {
         var start = new ProcessStartInfo(DeployScriptHarness.FindPowerShell())
@@ -342,10 +370,10 @@ public sealed class DeployLiveScriptTests
         using var p = Process.Start(start) ?? throw new InvalidOperationException("PowerShell не запустився");
         var stdout = p.StandardOutput.ReadToEndAsync();
         var stderr = p.StandardError.ReadToEndAsync();
-        if (!p.WaitForExit(TimeSpan.FromMinutes(1)))
+        if (!p.WaitForExit(PowerShellTimeout))
         {
             p.Kill(entireProcessTree: true);
-            throw new TimeoutException("PowerShell не завершився за 1 хв");
+            throw new TimeoutException($"PowerShell не завершився за {PowerShellTimeout.TotalMinutes} хв");
         }
 
         return (p.ExitCode, stdout.Result + stderr.Result);
@@ -374,10 +402,10 @@ public sealed class DeployLiveScriptTests
             using var p = Process.Start(start) ?? throw new InvalidOperationException("PowerShell не запустився");
             var stdout = p.StandardOutput.ReadToEndAsync();
             var stderr = p.StandardError.ReadToEndAsync();
-            if (!p.WaitForExit(TimeSpan.FromMinutes(1)))
+            if (!p.WaitForExit(PowerShellTimeout))
             {
                 p.Kill(entireProcessTree: true);
-                throw new TimeoutException("PowerShell не завершився за 1 хв");
+                throw new TimeoutException($"PowerShell не завершився за {PowerShellTimeout.TotalMinutes} хв");
             }
 
             var output = stdout.Result + stderr.Result;
