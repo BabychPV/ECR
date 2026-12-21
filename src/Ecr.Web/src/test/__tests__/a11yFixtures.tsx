@@ -1244,22 +1244,30 @@ export function registerGridLayout(): void {
     // ⚠ Заглушка з `test/setup.ts` НІКОЛИ не викликає колбек — саме тому
     // сітка й не дізнавалася свого розміру. Тут колбек викликається один раз
     // одразу після `observe`, як це робить справжній браузер.
+    // RevoGrid 4.35 observes the viewport together with its header and footer and reads only the first entry
+    // (`viewport.resize.service.js`). A browser delivers targets observed in the same task as ONE callback with entries
+    // in observation order; one callback per target made the last (the footer) win, and its branch measures
+    // `getBoundingClientRect()` instead of `contentRect` - a negative viewport and not a single row.
     globalThis.ResizeObserver = class {
       private readonly callback: ResizeObserverCallback;
+      private readonly pending: Element[] = [];
 
       constructor(callback: ResizeObserverCallback) {
         this.callback = callback;
       }
 
       observe(target: Element): void {
+        this.pending.push(target);
+        if (this.pending.length > 1) return;
         setTimeout(() => {
           this.callback(
-            [
-              {
-                target,
-                contentRect: { width: ViewportWidth, height: ObservedHeight },
-              } as unknown as ResizeObserverEntry,
-            ],
+            this.pending.splice(0).map(
+              (observed) =>
+                ({
+                  target: observed,
+                  contentRect: { width: ViewportWidth, height: ObservedHeight },
+                }) as unknown as ResizeObserverEntry,
+            ),
             this as unknown as ResizeObserver,
           );
         }, 0);
