@@ -47,6 +47,7 @@ public sealed class CalculationBindingStoreBoundPeriodsTests(SqlServerFixture sq
             (bound, unbound) = (first.Id, second.Id);
         }
 
+        await AddRunsAsync(doc, 202601, 202602, 202603, 202604, 202605, 202606);
         await using var read = _builder.CreateContext();
         var store = new CalculationBindingStore(read);
 
@@ -94,6 +95,7 @@ public sealed class CalculationBindingStoreBoundPeriodsTests(SqlServerFixture sq
             (deep, direct) = (l2.Id, l1.Id);
         }
 
+        await AddRunsAsync(doc, 202601, 202602);
         await using var read = _builder.CreateContext();
         var store = new CalculationBindingStore(read);
 
@@ -138,11 +140,79 @@ public sealed class CalculationBindingStoreBoundPeriodsTests(SqlServerFixture sq
                 """);
         }
 
+        await AddRunsAsync(doc, 202601, 202602, 202603, 202604, 202605);
         await using var read = _builder.CreateContext();
         var periods = await new CalculationBindingStore(read)
             .ListBoundDocumentPeriodsAsync(methodologyId, new DateOnly(2026, 3, 1), null, CancellationToken.None);
 
         Assert.Equal([202603, 202604, 202605], periods.Where(p => p.DocumentId == doc.DocumentId).Select(p => p.PeriodKey));
+    }
+
+    /// <summary>
+    /// fx-main-e2e-after-pr5 AC-2: a publish refreshes results, so a bound period with NO calculation run (never calculated:
+    /// nothing computed with the old version) is not a candidate. Before the fix the publish queued a year-wide cascade for a
+    /// brand-new document: it ran a document that had never been pressed and held its submit behind ECR-SUB-4221.
+    /// A run of the document or of its whole project (DocumentId null, D-557) counts — the same rule as calc-status.
+    /// </summary>
+    /// <remarks>
+    /// AC-U: two template shapes — monthly instances of the bound table, and the year layout (bound table only on the
+    /// anchor, another table of the template monthly) — each with its own methodology. Mutation: drop the run filter —
+    /// 202601 (no run) is returned (red in both).
+    /// </remarks>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Період_без_жодного_прогону_не_кандидат(bool yearLayout)
+    {
+        var doc = await _builder.BuildAsync(columnCount: 2, rowCount: 1, periodKey: 202601);
+        var other = yearLayout ? await _builder.BuildAsync(columnCount: 2, rowCount: 1, periodKey: 202601) : null;
+        foreach (var key in new[] { new PeriodKey(202602), new PeriodKey(202603) })
+        {
+            if (other is null)
+            {
+                await _builder.AddPeriodInstanceAsync(doc, key);
+                continue;
+            }
+
+            await _builder.AddPeriodAsync(doc, key);
+            await using var raw = _builder.CreateContext();
+            await raw.Database.ExecuteSqlAsync($"""
+                INSERT doc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt)
+                VALUES ({key.Value}, NEXT VALUE FOR doc.TableInstanceSeq, {doc.DocumentId}, {other.TableDefId}, SYSUTCDATETIME(), SYSUTCDATETIME())
+                """);
+        }
+
+        int methodologyId;
+        await using (var db = _builder.CreateContext())
+        {
+            var methodology = NewMethodology(yearLayout ? "NY" : "NR");
+            db.Methodologies.Add(methodology);
+            await db.SaveChangesAsync();
+            db.CalculationBindings.Add(new CalculationBinding(doc.TableDefId, doc.ColumnDefIds[1], methodology.Id, "Y", "{}"));
+            db.CalculationRuns.Add(new CalculationRun(doc.ProjectId, 202602, null, DateTime.UtcNow, doc.DocumentId));
+            db.CalculationRuns.Add(new CalculationRun(doc.ProjectId, 202603, null, DateTime.UtcNow));
+            await db.SaveChangesAsync();
+            methodologyId = methodology.Id;
+        }
+
+        await using var read = _builder.CreateContext();
+        var periods = await new CalculationBindingStore(read)
+            .ListBoundDocumentPeriodsAsync(methodologyId, new DateOnly(2026, 1, 1), null, CancellationToken.None);
+
+        Assert.Equal([202602, 202603], periods.Where(p => p.DocumentId == doc.DocumentId).Select(p => p.PeriodKey));
+    }
+
+    private async Task AddRunsAsync(TestDocument doc, params int[] periodKeys)
+    {
+        await using var db = _builder.CreateContext();
+        foreach (var key in periodKeys)
+        {
+            db.CalculationRuns.Add(new CalculationRun(doc.ProjectId, key, null, DateTime.UtcNow, doc.DocumentId));
+        }
+
+        await db.SaveChangesAsync();
     }
 
     private static Methodology NewMethodology(string prefix)
