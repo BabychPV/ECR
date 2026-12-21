@@ -68,8 +68,8 @@ function show(slice: TableSliceDto): void {
     }));
   vi.stubGlobal('fetch', fetchMock);
   // Filter: X is not empty → r1, r2, r3 (r4 is empty).
-  const query = { 77: { filters: [{ col: 'X', op: 'notEmpty' }], sort: [] } };
-  window.history.replaceState(null, '', `/?tq=${btoa(JSON.stringify(query)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')}`);
+  // Filters live in the tab session, never in the link (review #1416).
+  window.sessionStorage.setItem('ecr.tq.77', JSON.stringify({ filters: [{ col: 'X', op: 'notEmpty' }], sort: [] }));
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <MantineProvider>

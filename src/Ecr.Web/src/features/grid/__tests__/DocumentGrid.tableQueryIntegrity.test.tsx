@@ -7,6 +7,7 @@ import type { ColumnDto, TableSliceDto } from '@/api/types';
 import { cancelAutosave, useDocumentPending } from '../autosave';
 import { pendingSlice, resetPending } from '../pendingStore';
 import { applyQuery } from '@/features/grid/tableQuery';
+import { language } from '@/shared/i18n';
 import { DocumentGrid } from '../DocumentGrid';
 
 /**
@@ -19,7 +20,8 @@ import { DocumentGrid } from '../DocumentGrid';
  * AC-1: the status line shows "Σ of N shown" for the filtered column while the totals row covers all rows.
  *
  * Mutation proof (recorded in PR #1416, not committed): `onPaste` laying the buffer over `fullSlice.rows` instead of
- * the shown `data.rows` → the paste test goes red; `rowOrdinal` counting in `data.rows` → the conflict test goes red.
+ * the shown `data.rows` → the paste test goes red; `rowOrdinal` counting in `data.rows` → the conflict test goes red;
+ * `applyRangeEdit` resolving fill row indexes against `fullSlice.rows` instead of the grid models → the fill test goes red.
  */
 
 vi.mock('@/features/grid/tableQuery', async (importOriginal) => {
@@ -31,8 +33,24 @@ type Source = readonly Record<string, unknown>[];
 const sources: Source[] = [];
 
 vi.mock('@revolist/react-datagrid', () => ({
-  RevoGrid: (props: { source?: Source; onAfteredit?: (event: { detail: unknown }) => void }) => {
+  RevoGrid: (props: {
+    source?: Source;
+    onAfteredit?: (event: { detail: unknown }) => void;
+    onBeforerangeedit?: (event: { detail: unknown; preventDefault: () => void }) => void;
+  }) => {
     if (props.source !== undefined && sources.at(-1) !== props.source) sources.push(props.source);
+    // Fill handle as RevoGrid does it: rows by index of the grid SOURCE, `models[i]` = `source[i]`.
+    const fill = (): void => {
+      const rows = props.source ?? [];
+      const detail = {
+        type: 'rgRow',
+        data: Object.fromEntries(rows.map((_, index) => [index, { A: '7' }])),
+        models: Object.fromEntries(rows.map((row, index) => [index, row])),
+      };
+      let prevented = false;
+      props.onBeforerangeedit?.({ detail, preventDefault: () => { prevented = true; } });
+      if (!prevented) props.onAfteredit?.({ detail });
+    };
 
     return (
       <div data-testid="revogrid-stub" data-order={(props.source ?? []).map((row) => String(row['__rowKey'])).join(',')}>
@@ -41,6 +59,9 @@ vi.mock('@revolist/react-datagrid', () => ({
           onClick={() => props.onAfteredit?.({ detail: { prop: 'A', model: { __rowKey: Guid }, val: '7' } })}
         >
           edit-guid
+        </button>
+        <button type="button" onClick={fill}>
+          fill
         </button>
       </div>
     );
@@ -94,9 +115,9 @@ function mockServer(): void {
   );
 }
 
+/** The query of this tab's session (filters never travel in the link — review #1416). */
 function withQuery(query: object): void {
-  const encoded = btoa(JSON.stringify({ [TableDef]: query })).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-  window.history.replaceState(null, '', `/?tq=${encoded}`);
+  window.sessionStorage.setItem(`ecr.tq.${String(TableDef)}`, JSON.stringify(query));
 }
 
 function DocumentHost(): JSX.Element {
@@ -163,6 +184,20 @@ describe('DocumentGrid · table filter never changes stored data (AC-D)', () => 
     );
   });
 
+  it('fill-handle drag under filter + sort writes only the shown rows (AC-D)', async () => {
+    withQuery(FilteredSorted);
+    show();
+    await waitFor(() => expect(order()).toBe(`r3,r1,${Guid}`));
+
+    fireEvent.click(screen.getByRole('button', { name: 'fill' }));
+
+    // The hidden r2 is not touched; the three shown rows get the filled value.
+    const pending = pendingSlice(Table, Period);
+    expect([...pending.keys()].sort()).toEqual([`${Guid}:A`, 'r1:A', 'r3:A'].sort());
+    expect([...pending.values()].map((edit) => edit.value)).toEqual(['7', '7', '7']);
+    expect(cachedSlice()?.rows.find((row) => row.rowKey === 'r2')?.cells['A']).toBe('1');
+  });
+
   it('"Row N" of a service-key row stays its document number under a sort (conflict panel)', async () => {
     withQuery(FilteredSorted);
     show();
@@ -210,6 +245,8 @@ describe('DocumentGrid · table filter performance (AC-P)', () => {
     });
 
     expect(applyQuery).toHaveBeenCalledTimes(1);
+    // Text sorts by the reader's UI language (engine collator, review #1415).
+    expect(vi.mocked(applyQuery).mock.calls[0]?.[2]).toMatchObject({ locale: language() });
     expect(sources.length - before).toBe(1);
   });
 });

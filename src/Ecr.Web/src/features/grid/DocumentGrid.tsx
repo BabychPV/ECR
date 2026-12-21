@@ -293,7 +293,7 @@ import {
 import { useAddRow } from './useAddRow';
 import { DeleteRowControl } from './DeleteRowControl';
 import { useRowHeight } from '@/shared/theme/preferences';
-import { t } from '@/shared/i18n';
+import { language, t } from '@/shared/i18n';
 import { useMonthColumnMonths, useMonthColumnStatuses, type MarkedMonthStatus } from '@/features/grid/monthColumnStatus';
 import { formatPeriodKey } from '@/shared/format/periodKey';
 import { pickDecisionMonth, useDecisionView, type DecisionView } from '@/features/workflow/decisionTarget';
@@ -1299,6 +1299,31 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const [navigated, setNavigated] = useState<{ key: string; seq: number } | null>(null);
   const navigatedCell = navigated?.key ?? null;
 
+  // ✎ integ-table-filter-sort (review #1416): a navigation target hidden by the table FILTER is not silently dropped —
+  // the query bar says so and offers "clear filter"; that clears the filters (sort stays) and replays the target locally.
+  const [hiddenTarget, setHiddenTarget] = useState<CellNavigationRequest | null>(null);
+  const [replayTarget, setReplayTarget] = useState<CellNavigationRequest | null>(null);
+  const replaySeq = useRef(-1_000_000);
+  const hiddenByFilter = useCallback(
+    (rowKey: string): boolean =>
+      tableQuery.filters.length > 0 && baseView !== undefined && cellCoordinateOf(baseView, false, rowKey, null) !== null,
+    [tableQuery.filters.length, baseView],
+  );
+  const showHiddenRow = useCallback(() => {
+    if (hiddenTarget === null) return;
+    setTableQuery({ ...tableQuery, filters: [] });
+    replaySeq.current -= 1;
+    setReplayTarget({ ...hiddenTarget, seq: replaySeq.current });
+    setHiddenTarget(null);
+  }, [hiddenTarget, tableQuery, setTableQuery]);
+  const dismissHiddenRow = useCallback(() => setHiddenTarget(null), []);
+  const hiddenRowText = useMemo(() => {
+    if (hiddenTarget === null || hiddenTarget.rowKey === null || tableQuery.filters.length === 0 || fullSlice === undefined) return null;
+    const index = fullSlice.rows.findIndex((row) => row.rowKey === hiddenTarget.rowKey);
+
+    return index < 0 ? null : (fullSlice.rows[index]?.label ?? `#${String(index + 1)}`);
+  }, [hiddenTarget, tableQuery.filters.length, fullSlice]);
+
   // ⚠ Client marks are separate from the slice: the server knows neither about unsaved
   // edits nor that a value was rounded on paste right here.
   const flags = useMemo<LocalCellFlags>(
@@ -1741,6 +1766,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   queryContextRef.current = {
     pending,
     overrides,
+    // ✎ integ-table-filter-sort (review #1415): text sorts by the reader's UI alphabet (en / ru / kz).
+    locale: language(),
     labelOf: (column, value) =>
       column.lookupRegistryDefId === null ? value : (lookupLabel(column.lookupRegistryDefId, Number(value)) ?? value),
   };
@@ -3353,36 +3380,44 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
    * staying on the table.
    */
   useEffect(() => {
-    if (navigateTo === null || navigateTo.rowKey === null || data === undefined) return;
+    const request = navigateTo ?? replayTarget;
+    if (request === null || request.rowKey === null || data === undefined) return;
+    // ✎ integ-table-filter-sort: while the lazy filter engine loads the grid shows the UNFILTERED slice — wait for the view.
+    if (!isEmptyQuery(tableQuery) && queryEngine === null) return;
 
     const node = gridContainer.current;
     if (node === null) return;
 
-    const request = navigateTo;
     const labeled = hasRowLabels(data);
-    const coordinate = cellCoordinateOf(data, labeled, navigateTo.rowKey, navigateTo.columnCode);
+    const coordinate = cellCoordinateOf(data, labeled, request.rowKey, request.columnCode);
+    const done = (): void => {
+      completeCellNavigation(request.seq);
+      setReplayTarget((current) => (current?.seq === request.seq ? null : current));
+    };
 
     if (coordinate === null) {
-      completeCellNavigation(request.seq);
+      setHiddenTarget(hiddenByFilter(request.rowKey) ? request : null);
+      done();
       return;
     }
+    setHiddenTarget(null);
 
     const column = data.columns[dataColumnIndexOf(coordinate.x, data)];
     // ✎ Review M4 (4): `FirstRowKey` — the highlight key by the real row navigated to.
-    const rowKey = data.rows[coordinate.y]?.rowKey ?? navigateTo.rowKey;
+    const rowKey = data.rows[coordinate.y]?.rowKey ?? request.rowKey;
     if (column !== undefined) {
       setNavigated({ key: cellKey(rowKey, column.code), seq: request.seq });
     }
 
-    void revealGridCell(node, coordinate, pinnedStartRef.current, navigateTo.keepPage !== true, navigateTo.keepPage === true)
+    void revealGridCell(node, coordinate, pinnedStartRef.current, request.keepPage !== true, request.keepPage === true)
       .then((revealed) => {
         // ⛔ A programmatic `setCellsFocus` does NOT send the `focuscell` DOM event (only the human cursor sends it), so without this
         // the formula bar and inspector (History "This cell", Info) would not see the cell navigated to from
         // a remark or from the sheet log, although the highlight and focus are on it.
         if (revealed) publishFocus(tableInstanceId, periodKey, { rowIndex: coordinate.y, columnIndex: coordinate.x });
       })
-      .finally(() => completeCellNavigation(request.seq));
-  }, [navigateTo, data, tableInstanceId, periodKey]);
+      .finally(done);
+  }, [navigateTo, replayTarget, data, tableInstanceId, periodKey, tableQuery, queryEngine, hiddenByFilter]);
 
   // ⚠ The timer is separate from the navigation: the request finishes right after focus, and
   // cleaning up the navigation effect would extinguish the highlight before it is seen.
@@ -3409,7 +3444,10 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       if (cell === undefined) return;
 
       const coordinate = cellCoordinateOf(data, hasRowLabels(data), cell.rowKey, cell.columnCode);
-      if (coordinate === null) return;
+      if (coordinate === null) {
+        if (tableDefId !== undefined && hiddenByFilter(cell.rowKey)) setHiddenTarget({ tableDefId, rowKey: cell.rowKey, columnCode: cell.columnCode, seq: 0 });
+        return;
+      }
 
       manualCursor.current = next;
       setNavigated({ key: cellKey(cell.rowKey, cell.columnCode), seq: -1 - next });
@@ -3419,7 +3457,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         })
         .catch(() => undefined);
     },
-    [manualIndex, data, tableInstanceId, periodKey],
+    [manualIndex, data, tableInstanceId, periodKey, tableDefId, hiddenByFilter],
   );
 
   // ⚠ `FR-14.26`: the spinner on the button — only after 100 ms of the action, not from the first frame.
@@ -3852,6 +3890,9 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
             onRefresh={queryView.refresh}
             onEscape={focusGrid}
             context={queryContextRef.current}
+            hiddenRow={hiddenRowText}
+            onShowHiddenRow={showHiddenRow}
+            onDismissHiddenRow={dismissHiddenRow}
           />
         </Suspense>
       )}

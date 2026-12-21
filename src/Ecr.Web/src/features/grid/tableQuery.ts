@@ -46,6 +46,8 @@ export interface QueryContext {
   readonly overrides?: ReadonlyMap<string, unknown>;
   /** Display label of a lookup value (for sorting and chips); without it the raw value is used. */
   readonly labelOf?: (column: ColumnDto, value: string) => string;
+  /** UI language of the reader (`en` / `ru` / `kz`): text sorts by its alphabet. Without it the runtime default is used. */
+  readonly locale?: string;
 }
 
 const NumericTypes: ReadonlySet<string> = new Set(['Int', 'Decimal', 'Calculated']);
@@ -182,7 +184,18 @@ function isBlank_(value: unknown): boolean {
   return isBlank(value);
 }
 
-const Collator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
+const Collators = new Map<string, Intl.Collator>();
+
+/** Collator of the reader's language; UI code `kz` is BCP 47 `kk`. One instance per language (construction is not free). */
+export function collatorFor(locale: string | undefined): Intl.Collator {
+  const tag = locale === 'kz' ? 'kk' : locale ?? '';
+  let collator = Collators.get(tag);
+  if (collator === undefined) {
+    collator = new Intl.Collator(tag === '' ? undefined : tag, { numeric: true, sensitivity: 'base' });
+    Collators.set(tag, collator);
+  }
+  return collator;
+}
 
 interface Compiled {
   readonly column: ColumnDto;
@@ -268,6 +281,7 @@ export function applyQuery(slice: TableSliceDto, query: TableQuery, context: Que
     }
     return keys;
   };
+  const collator = collatorFor(context.locale);
   const compareRows = (a: RowDto, b: RowDto): number => {
     const ka = keysOf(a);
     const kb = keysOf(b);
@@ -277,7 +291,7 @@ export function applyQuery(slice: TableSliceDto, query: TableQuery, context: Que
       if (x === y) continue;
       if (x === null || x === undefined) return 1; // blanks always last
       if (y === null || y === undefined) return -1;
-      const diff = typeof x === 'number' && typeof y === 'number' ? x - y : Collator.compare(String(x), String(y));
+      const diff = typeof x === 'number' && typeof y === 'number' ? x - y : collator.compare(String(x), String(y));
       if (diff !== 0) return diff * sorts[i]!.dir;
     }
     return 0;

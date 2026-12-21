@@ -40,7 +40,10 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'grid.query.op.in', N'en', N'is one of', 1),
     (N'grid.query.op.inPeriod', N'en', N'in month', 1),
     (N'grid.query.op.empty', N'en', N'is empty', 1),
-    (N'grid.query.op.notEmpty', N'en', N'is not empty', 1)
+    (N'grid.query.op.notEmpty', N'en', N'is not empty', 1),
+    (N'grid.query.hiddenRow', N'en', N'Row {row} is hidden by the table filter.', 1),
+    (N'grid.query.showHidden', N'en', N'Clear filter and go to the row', 1),
+    (N'grid.query.dismissHidden', N'en', N'Dismiss', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO
@@ -127,7 +130,13 @@ SELECT v.[Key], v.Lang, v.Val
     (N'grid.query.op.empty', N'ru', N'пусто'),
     (N'grid.query.op.empty', N'kz', N'бос'),
     (N'grid.query.op.notEmpty', N'ru', N'не пусто'),
-    (N'grid.query.op.notEmpty', N'kz', N'бос емес')
+    (N'grid.query.op.notEmpty', N'kz', N'бос емес'),
+    (N'grid.query.hiddenRow', N'ru', N'Строка {row} скрыта фильтром таблицы.'),
+    (N'grid.query.hiddenRow', N'kz', N'{row} жолы кесте сүзгісімен жасырылған.'),
+    (N'grid.query.showHidden', N'ru', N'Сбросить фильтр и перейти к строке'),
+    (N'grid.query.showHidden', N'kz', N'Сүзгіні тазалап, жолға өту'),
+    (N'grid.query.dismissHidden', N'ru', N'Закрыть'),
+    (N'grid.query.dismissHidden', N'kz', N'Жабу')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO

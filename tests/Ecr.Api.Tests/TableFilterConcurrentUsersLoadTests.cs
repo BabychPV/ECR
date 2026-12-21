@@ -10,7 +10,10 @@ using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Ecr.Infrastructure.Security;
 using Ecr.TestKit;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 using Xunit.Abstractions;
@@ -36,20 +39,19 @@ namespace Ecr.Api.Tests;
 public sealed class TableFilterConcurrentUsersLoadTests(ITestOutputHelper output)
 {
     private const string Password = "Table-Filter-Load-100!";
-    private const int Rows = 6500;
+    /// <summary>Full size (6 500 rows) with <c>ECR_PERF_FILTER100=1</c>; CI runs the same N = 1/10/100 on a tenth of it.</summary>
+    private static readonly int Rows = Environment.GetEnvironmentVariable("ECR_PERF_FILTER100") is "1" ? 6500 : 650;
     private const int Columns = 62;
 
     private static readonly int[] UserCounts = [1, 10, 100];
     private static readonly AsyncLocal<StrongBox<bool>?> Measuring = new();
 
+    /// <summary>HTTP requests the SERVER received while measuring (counted by middleware, not assumed from N).</summary>
+    private static int _serverRequests;
+
     [Fact]
     public async Task Requests_and_sql_commands_per_user_do_not_grow_with_concurrent_users()
     {
-        if (Environment.GetEnvironmentVariable("ECR_PERF_FILTER100") is not "1")
-        {
-            return;
-        }
-
         var database = SqlServerFixture.WithOwnDatabase("_filter100");
         await database.InitializeAsync().ConfigureAwait(true);
         try
@@ -73,13 +75,14 @@ public sealed class TableFilterConcurrentUsersLoadTests(ITestOutputHelper output
         var users = await NewUsersAsync(builder, document, UserCounts.Max()).ConfigureAwait(true);
         seed.Stop();
 
-        // 100 sign-ins from one test address would hit the per-address login limit (60/min); the limit is not what is measured.
-        const string LoginLimitVariable = "Security__RateLimit__LoginPermitPerMinute";
-        var previousLimit = Environment.GetEnvironmentVariable(LoginLimitVariable);
-        Environment.SetEnvironmentVariable(LoginLimitVariable, "10000");
         using var app = new EcrApiFactory(database, stampCacheSeconds: 300, revisionWindow: TimeSpan.FromMinutes(5))
         {
             LayoutRegistry = EmptyLayoutRegistry.Instance,
+            ExtraServices = services => services.AddSingleton<IStartupFilter, CountRequestsWhileMeasuring>(),
+
+            // 100 sign-ins from one test address would hit the per-address login limit (60/min); the limit is not what
+            // is measured. Set on this host only, so parallel tests of the shard keep the real limit.
+            Settings = new Dictionary<string, string> { ["Security:RateLimit:LoginPermitPerMinute"] = "10000" },
         };
         app.Server.PreserveExecutionContext = true;
         var clients = new List<HttpClient>();
@@ -104,9 +107,11 @@ public sealed class TableFilterConcurrentUsersLoadTests(ITestOutputHelper output
             }
 
             var results = new List<(int Users, int Requests, int Commands, double P50, double P95, double WallMs)>();
+            var breakdown = new List<(int Users, CommandTallySnapshot Snapshot)>();
             foreach (var n in UserCounts)
             {
                 counter.Tally.Reset();
+                Interlocked.Exchange(ref _serverRequests, 0);
                 var flag = new StrongBox<bool>(true);
                 Measuring.Value = flag;
                 var wall = Stopwatch.StartNew();
@@ -128,8 +133,9 @@ public sealed class TableFilterConcurrentUsersLoadTests(ITestOutputHelper output
                 }
 
                 counter.AssertObserved();
+                breakdown.Add((n, counter.Tally.Snapshot()));
                 var sorted = times.Order().ToArray();
-                results.Add((n, n, counter.Tally.Snapshot().Total, sorted[sorted.Length / 2],
+                results.Add((n, Volatile.Read(ref _serverRequests), counter.Tally.Snapshot().Total, sorted[sorted.Length / 2],
                     sorted[Math.Min(sorted.Length - 1, (int)Math.Ceiling(sorted.Length * 0.95) - 1)], wall.Elapsed.TotalMilliseconds));
             }
 
@@ -143,10 +149,19 @@ public sealed class TableFilterConcurrentUsersLoadTests(ITestOutputHelper output
                     + $"{r.P50:0} | {r.P95:0} | {r.WallMs:0}"));
             }
 
+            // Per-category breakdown, so a category that grows with N (or with wall time) is visible by name.
+            foreach (var category in breakdown.SelectMany(b => b.Snapshot.Categories.Select(c => c.Category)).Distinct().Order(StringComparer.Ordinal))
+            {
+                output.WriteLine(category + " | " + string.Join(" | ", breakdown.Select(b =>
+                    string.Create(CultureInfo.InvariantCulture, $"N={b.Users}: {b.Snapshot[category]} ({(double)b.Snapshot[category] / b.Users:0.##}/user)"))));
+            }
+
             // No growth: SQL commands per user at N users never exceed the single-user cost.
             var oneUser = results[0].Commands;
             foreach (var r in results)
             {
+                // One open = one request on the server, whatever N is (filtering itself never calls the server).
+                Assert.True(r.Requests == r.Users, $"N={r.Users}: the server received {r.Requests} requests");
                 Assert.True(r.Commands <= oneUser * r.Users,
                     string.Join(", ", results.Select(x => $"N={x.Users}: {x.Commands} commands")));
             }
@@ -157,8 +172,6 @@ public sealed class TableFilterConcurrentUsersLoadTests(ITestOutputHelper output
             {
                 client.Dispose();
             }
-
-            Environment.SetEnvironmentVariable(LoginLimitVariable, previousLimit);
         }
     }
 
@@ -241,5 +254,23 @@ public sealed class TableFilterConcurrentUsersLoadTests(ITestOutputHelper output
         command.CommandText =
             $"IF DB_ID(N'{database.DatabaseName}') IS NOT NULL BEGIN ALTER DATABASE [{database.DatabaseName}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE; DROP DATABASE [{database.DatabaseName}]; END";
         await command.ExecuteNonQueryAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>Counts every request that reaches the server under the measurement flag (execution context is preserved).</summary>
+    private sealed class CountRequestsWhileMeasuring : IStartupFilter
+    {
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        {
+            app.Use(async (context, call) =>
+            {
+                if (Measuring.Value is { Value: true })
+                {
+                    Interlocked.Increment(ref _serverRequests);
+                }
+
+                await call(context).ConfigureAwait(false);
+            });
+            next(app);
+        };
     }
 }
