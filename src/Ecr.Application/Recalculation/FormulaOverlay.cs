@@ -52,20 +52,25 @@ public static class FormulaOverlay
     /// <param name="tableInstanceId">Instance.</param>
     /// <param name="slice">Slice read from the database.</param>
     /// <param name="rowFilter">Only these rows (partial slice read); <c>null</c> - all.</param>
+    /// <param name="periodKey">
+    /// Period of the read; layer cells of another period are not added (review LOW-2). <c>null</c> - the read has no period
+    /// filter (the instance's own period).
+    /// </param>
     /// <returns>The slice where layer values take precedence over stored ones.</returns>
     public static IReadOnlyList<CellRecord> Apply(
-        long tableInstanceId, IReadOnlyList<CellRecord> slice, IReadOnlySet<long>? rowFilter = null)
+        long tableInstanceId, IReadOnlyList<CellRecord> slice, IReadOnlySet<long>? rowFilter = null, int? periodKey = null)
     {
         ArgumentNullException.ThrowIfNull(slice);
-        return Current.Value is { } layer ? layer.Apply(tableInstanceId, slice, rowFilter) : slice;
+        return Current.Value is { } layer ? layer.Apply(tableInstanceId, slice, rowFilter, periodKey) : slice;
     }
 
-    /// <summary>Several slices with the layer applied (see <see cref="Apply(long, IReadOnlyList{CellRecord}, IReadOnlySet{long}?)"/>).</summary>
+    /// <summary>Several slices with the layer applied (see <see cref="Apply(long, IReadOnlyList{CellRecord}, IReadOnlySet{long}?, int?)"/>).</summary>
     /// <param name="requested">Requested instances (an instance with no stored cells may still have layer values).</param>
     /// <param name="slices">Slices read from the database.</param>
+    /// <param name="periodKey">Period of the read; <c>null</c> - no period filter.</param>
     /// <returns>Slices with the layer applied.</returns>
     public static IReadOnlyDictionary<long, IReadOnlyList<CellRecord>> Apply(
-        IReadOnlyList<long> requested, IReadOnlyDictionary<long, IReadOnlyList<CellRecord>> slices)
+        IReadOnlyList<long> requested, IReadOnlyDictionary<long, IReadOnlyList<CellRecord>> slices, int? periodKey = null)
     {
         ArgumentNullException.ThrowIfNull(requested);
         ArgumentNullException.ThrowIfNull(slices);
@@ -78,7 +83,7 @@ public static class FormulaOverlay
         foreach (var id in requested)
         {
             var slice = slices.TryGetValue(id, out var found) ? found : [];
-            var applied = layer.Apply(id, slice, rowFilter: null);
+            var applied = layer.Apply(id, slice, rowFilter: null, periodKey);
             if (!ReferenceEquals(applied, slice) || found is not null)
             {
                 result[id] = applied;
@@ -86,6 +91,20 @@ public static class FormulaOverlay
         }
 
         return result;
+    }
+
+    /// <summary>
+    /// Layer cells of the given periods and tables, whatever their instance (review MED-4: owner reads that select cells by
+    /// period, table and row key rather than by instance - <c>MonthRoutedCellStore</c>); empty without a layer.
+    /// </summary>
+    /// <param name="periodKeys">Periods.</param>
+    /// <param name="tableDefIds">Tables.</param>
+    /// <returns>The cells.</returns>
+    public static IReadOnlyList<CellRecord> PendingIn(IReadOnlyCollection<int> periodKeys, IReadOnlyCollection<int> tableDefIds)
+    {
+        ArgumentNullException.ThrowIfNull(periodKeys);
+        ArgumentNullException.ThrowIfNull(tableDefIds);
+        return Current.Value is { } layer ? layer.PendingIn(periodKeys, tableDefIds) : [];
     }
 
     private sealed class Layer
@@ -117,7 +136,21 @@ public static class FormulaOverlay
             }
         }
 
-        public IReadOnlyList<CellRecord> Apply(long tableInstanceId, IReadOnlyList<CellRecord> slice, IReadOnlySet<long>? rowFilter)
+        public IReadOnlyList<CellRecord> PendingIn(IReadOnlyCollection<int> periodKeys, IReadOnlyCollection<int> tableDefIds)
+        {
+            lock (_gate)
+            {
+                return
+                [
+                    .. _byInstance.Values
+                        .SelectMany(cells => cells.Values)
+                        .Where(r => periodKeys.Contains(r.Address.PeriodKey.Value) && tableDefIds.Contains(r.TableDefId)),
+                ];
+            }
+        }
+
+        public IReadOnlyList<CellRecord> Apply(
+            long tableInstanceId, IReadOnlyList<CellRecord> slice, IReadOnlySet<long>? rowFilter, int? periodKey)
         {
             Dictionary<CellAddress, CellRecord> pending;
             lock (_gate)
@@ -145,7 +178,8 @@ public static class FormulaOverlay
 
             // Cells not yet in the database (first evaluation of a formula) go last, in a stable address order.
             merged.AddRange(pending.Values
-                .Where(r => rowFilter is null || rowFilter.Contains(r.Address.TableRowId))
+                .Where(r => (rowFilter is null || rowFilter.Contains(r.Address.TableRowId))
+                            && (periodKey is null || r.Address.PeriodKey.Value == periodKey))
                 .OrderBy(r => r.Address.TableRowId)
                 .ThenBy(r => r.Address.ColumnDefId));
             return merged;
