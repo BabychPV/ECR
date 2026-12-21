@@ -126,7 +126,6 @@ public sealed class ReportViewGenerationWorkTests : IAsyncLifetime
         Assert.Equal(["Skipped"], (await RunAllAsync()).Template);
 
         // A third template: the global inputs changed, A and B did not.
-        await Task.Delay(50);
         var c = await CreateTemplateAsync("SC", [
             (TemplateLayout.PerMonthCopies, TableLayoutKind.PerPeriodInstance, [new Col("N1", CellDataType.Decimal)]),
         ]);
@@ -213,6 +212,7 @@ public sealed class ReportViewGenerationWorkTests : IAsyncLifetime
         await using var step = calc.CreateCommand();
         step.CommandTimeout = 30;
         step.CommandText = $"""
+            SET XACT_ABORT ON;
             SET LOCK_TIMEOUT 2000;
             BEGIN TRANSACTION;
             INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric)
@@ -228,9 +228,8 @@ public sealed class ReportViewGenerationWorkTests : IAsyncLifetime
              WHERE PeriodKey = 202601 AND TableRowId = {doc.RowIds[0]} AND ColumnDefId = {doc.ColumnDefIds[1]};
             COMMIT TRANSACTION;
             """;
-        var started = System.Diagnostics.Stopwatch.StartNew();
+        // A lock the generation holds and the step needs fails the step with 1222 (lock request time out), not a slow pass.
         await step.ExecuteNonQueryAsync();
-        Assert.True(started.Elapsed < TimeSpan.FromSeconds(2), $"the calculation step waited {started.Elapsed}");
 
         await tran.RollbackAsync();
     }
