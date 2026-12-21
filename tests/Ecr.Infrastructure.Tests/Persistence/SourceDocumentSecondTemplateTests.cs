@@ -161,16 +161,20 @@ public sealed class SourceDocumentSecondTemplateTests(SqlServerFixture sql)
         }
 
         db.RowDefs.AddRange(input, calculated);
+        await db.SaveChangesAsync();
         await db.TableDefs.Where(t => t.Id == doc.TableDefId)
             .ExecuteUpdateAsync(x => x.SetProperty(t => t.ZeroInputMonthGivesZeroResults, zeroMonthRule));
         await db.Templates.Where(t => t.Id == doc.TemplateId)
             .ExecuteUpdateAsync(x => x.SetProperty(t => t.SingleDocumentPerProject, true));
-        await db.TemplateVersions.Where(v => v.Id == doc.TemplateVersionId)
-            .ExecuteUpdateAsync(x => x
-                .SetProperty(v => v.Status, TemplateVersionStatus.Published)
-                .SetProperty(v => v.PublishedAt, now)
-                .SetProperty(v => v.PublishedByUserId, 1));
-        await db.SaveChangesAsync();
+        if (configure)
+        {
+            // Published (the current version DOCVALUE checks against); the former-shape test still adds rows, so it stays a draft.
+            await db.TemplateVersions.Where(v => v.Id == doc.TemplateVersionId)
+                .ExecuteUpdateAsync(x => x
+                    .SetProperty(v => v.Status, TemplateVersionStatus.Published)
+                    .SetProperty(v => v.PublishedAt, now)
+                    .SetProperty(v => v.PublishedByUserId, 1));
+        }
 
         var key = new PeriodKey(Period);
         var ids = new BulkCellLoader(sql.ConnectionString, 1000);
