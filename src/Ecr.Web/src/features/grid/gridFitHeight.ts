@@ -5,8 +5,8 @@ import { useEffect, type RefObject } from 'react';
  * NEVER scroll the page, and the target cell must be visible. A `70vh` grid under the tall A" header went past the bottom of the window, and
  * the last rows (R40) after scrolling the grid's OWN viewport stayed below the window edge. So the grid height comes from the available space:
  * the whole slot of the first table (header, panel, grid, status bar - `SlotChrome`) fits into the window under the header, but not above 70vh
- * and not below `GridMinHeight`. The value is the CSS variable `--ecr-grid-h` on the slots' parent: it is read by the grid (`DocumentGrid`), the first
- * screen of a large table (`sliceHeadPreview.css`) and the reserved slot height (`TableSlotMinHeight`) - all three stay equal.
+ * and not below `GridMinHeight`. The value is the CSS variable `--ecr-grid-h` on the slots' parent: it is read by the grid (`DocumentGrid`)
+ * and the reserved slot height (`TableSlotMinHeight`) - both stay equal.
  */
 export const GridHeightVar = '--ecr-grid-h';
 

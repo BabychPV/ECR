@@ -1,0 +1,155 @@
+import type { ReactNode } from 'react';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { act, renderHook, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { queryKeys } from '@/api/queryKeys';
+import type { PatchCellsRequest, PatchCellsResponse } from '@/api/types';
+import { compactSlice } from '../../sliceFetch';
+import { applyPatchToSlice } from '../../sliceApply';
+import { updatePagesWithRows } from '../pageCache';
+import { isPlaceholderRow } from '../pagedSource';
+import { usePagedSlice } from '../usePagedSlice';
+import { At, client, pageDto } from './paging.fixtures';
+
+const apiFetch = vi.hoisted(() => vi.fn());
+vi.mock('@/api/client', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/api/client')>()), apiFetch }));
+
+afterEach(() => apiFetch.mockReset());
+
+const Total = 1000;
+const PageRows = 100;
+
+/** Server: `compact?rows=N` (frame + first N rows), `rows?from&count&rowset` (a page); `scale` - the current values (×). */
+function server(opts: { scale?: () => number; hold?: (from: number) => Promise<void> } = {}) {
+  apiFetch.mockImplementation(async (url: string) => {
+    const scale = opts.scale?.() ?? 1;
+    if (url.includes('/compact?rows=')) {
+      const rows = Number(/rows=(\d+)/.exec(url)?.[1]);
+      const slice = {
+        tableInstanceId: At.tableInstanceId,
+        periodKey: At.periodKey,
+        columns: [{ id: 1, code: 'amount' }],
+        rows: Array.from({ length: Math.min(rows, Total) }, (_, i) => ({ rowKey: `r${String(i)}`, rowVersion: `v${String(i)}`, rowKind: 'Data', cells: { amount: String(i * scale) } })),
+        cellPermissions: {},
+        cellConfirmations: {},
+      };
+      // One cell column: the frame alone (rows=0) names it too, so page rows (`c: [0, …]`) expand against it.
+      return { ...compactSlice(slice as never), cellColumns: ['amount'], totalRows: Total, rowsetToken: 't1', pageRows: PageRows };
+    }
+    const page = /rows\?from=(\d+)&count=(\d+)/.exec(url);
+    if (page !== null) {
+      const from = Number(page[1]);
+      await opts.hold?.(from);
+      return pageDto(from, Number(page[2]), Total, { scale });
+    }
+    throw new Error(`unexpected ${url}`);
+  });
+}
+
+const pageReads = () => apiFetch.mock.calls.map(([url]) => String(url)).filter((url) => url.includes('/rows?'));
+
+function mount() {
+  const c = client();
+  const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={c}>{children}</QueryClientProvider>;
+  return { c, ...renderHook(() => usePagedSlice(1, At.tableInstanceId, At.periodKey), { wrapper }) };
+}
+
+describe('usePagedSlice (DESIGN §1/§6)', () => {
+  it('open = ONE request; the grid gets a full-length source with placeholders beyond page 0', async () => {
+    server();
+    const { result } = mount();
+
+    await waitFor(() => expect(result.current.data?.rows).toHaveLength(Total));
+    expect(apiFetch.mock.calls[0]?.[0]).toContain('/compact?rows=100');
+    expect(result.current.data?.rows[99]?.rowKey).toBe('r99');
+    expect(isPlaceholderRow(result.current.data?.rows[100])).toBe(true);
+    expect(result.current.complete).toBe(false);
+  });
+
+  it('a jump to the end reads the pages in view; the placeholders fill and the source keeps its length', async () => {
+    server();
+    const { result } = mount();
+    await waitFor(() => expect(result.current.data).toBeDefined());
+
+    act(() => result.current.onViewport(950, 999));
+
+    await waitFor(() => expect(result.current.data?.rows[975]?.rowKey).toBe('r975'));
+    expect(pageReads()[0]).toContain('rows?from=900&count=100&rowset=t1');
+    expect(result.current.data?.rows).toHaveLength(Total);
+  });
+
+  it('R6: a recalculation re-read marks pages stale; the visible page is read again, off-screen ones wait for scroll-back', async () => {
+    let scale = 1;
+    server({ scale: () => scale });
+    const { result, c } = mount();
+    await waitFor(() => expect(result.current.data).toBeDefined());
+    act(() => result.current.onViewport(550, 560));
+    await waitFor(() => expect(result.current.data?.rows[555]?.cells.amount).toBe('555'));
+    act(() => result.current.onViewport(0, 40));
+
+    scale = 10;
+    await act(() => c.invalidateQueries({ queryKey: queryKeys.slices.one(At.tableInstanceId, At.periodKey) }));
+
+    await waitFor(() => expect(result.current.data?.rows[5]?.cells.amount).toBe('50'));
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    // The off-screen cached page was not read on invalidation (no request for what nobody sees) ...
+    const before = pageReads().filter((url) => url.includes('from=500')).length;
+    expect(before).toBe(1);
+    // ... and shows the old values only until it comes back into view.
+    expect(result.current.data?.rows[555]?.cells.amount).toBe('555');
+
+    act(() => result.current.onViewport(550, 560));
+
+    await waitFor(() => expect(result.current.data?.rows[555]?.cells.amount).toBe('5550'));
+    expect(pageReads().filter((url) => url.includes('from=500')).length).toBe(before + 1);
+  });
+
+  it('G1-01: an own write while a page is read drops that response; the page is read again with the saved value', async () => {
+    let release: (() => void) | null = null;
+    let first = true;
+    server({
+      hold: (from) =>
+        from === 500 && first
+          ? new Promise<void>((resolve) => {
+              first = false;
+              release = resolve;
+            })
+          : Promise.resolve(),
+    });
+    const { result, c } = mount();
+    await waitFor(() => expect(result.current.data).toBeDefined());
+    act(() => result.current.onViewport(550, 560));
+    await waitFor(() => expect(release).not.toBeNull());
+
+    // An own PATCH lands on page 0 while page 5 is in flight.
+    const request = { tableInstanceId: At.tableInstanceId, rows: [{ rowKey: 'r1', baseVersion: 'v1', cells: [{ columnCode: 'amount', value: '9', isEmpty: false }] }] } as unknown as PatchCellsRequest;
+    updatePagesWithRows(c, At, new Set(['r1']), (slice) => applyPatchToSlice(slice, request, { appliedCells: 1, rowVersions: { r1: 'n1' } } as unknown as PatchCellsResponse));
+    await act(async () => {
+      release?.();
+      await Promise.resolve();
+    });
+
+    await waitFor(() => expect(result.current.data?.rows[555]?.rowKey).toBe('r555'));
+    expect(pageReads().filter((url) => url.includes('from=500'))).toHaveLength(2);
+  });
+
+  it('a table that fits in one page is complete after the open: no page request at all', async () => {
+    apiFetch.mockImplementation(async () => {
+      const slice = {
+        tableInstanceId: At.tableInstanceId,
+        periodKey: At.periodKey,
+        columns: [{ id: 1, code: 'amount' }],
+        rows: Array.from({ length: 30 }, (_, i) => ({ rowKey: `r${String(i)}`, rowVersion: 'v', rowKind: 'Data', cells: {} })),
+        cellPermissions: {},
+        cellConfirmations: {},
+      };
+      return { ...compactSlice(slice as never), totalRows: 30, rowsetToken: 't1', pageRows: PageRows };
+    });
+    const { result } = mount();
+
+    await waitFor(() => expect(result.current.complete).toBe(true));
+    act(() => result.current.onViewport(0, 29));
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    expect(apiFetch).toHaveBeenCalledTimes(1);
+  });
+});

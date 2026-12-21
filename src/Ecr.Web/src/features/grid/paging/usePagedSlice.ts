@@ -1,0 +1,151 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
+import { queryKeys, sliceAddressOf, slicePartOf } from '@/api/queryKeys';
+import type { TableSliceDto } from '@/api/types';
+import { loadedPages, storePage, touchPages, writeCountOf, type SliceAddress } from './pageCache';
+import { fetchRowsPage, type SliceFrame, type SlicePage } from './pageFetch';
+import { composeSlice, pagesOfRange } from './pagedSource';
+import { createPageLoader } from './pageLoader';
+import { frameQueryOptions } from './pagedRows';
+import { takeMissedInvalidation } from '../sliceCache';
+
+/** Rows assumed visible until the grid reports its first viewport (two screens of a `70vh` dense grid). */
+export const FirstViewportRows = 60;
+
+export interface PagedSlice {
+  /** The `'frame'` query: pending/error/refetch of the TABLE (a page read failing only leaves its placeholders). */
+  readonly frame: UseQueryResult<SliceFrame>;
+  /** Full-length slice for the grid: loaded rows at their positions, `PlaceholderRow` elsewhere (owner decision 21.12). */
+  readonly data: TableSliceDto | undefined;
+  /** Every row is loaded and fresh: what the whole slice used to be (local totals and filters are exact only then). */
+  readonly complete: boolean;
+  /** Visible rows `[first, last]` in natural positions (RevoGrid `viewportscroll`). Never blocks: requests go in the background. */
+  readonly onViewport: (first: number, last: number) => void;
+}
+
+/**
+ * DESIGN-doc-server-paging §1/§6: the table as frame + pages instead of one `['table-slice', inst, period]` entry.
+ *
+ * ⛔ The length comes from the frame only (R7). Pages are written by the loader (`rows?from&count&rowset`) and read here through
+ * a query-cache subscription; they have no observers of their own, so prefix invalidation (`refetchType: 'active'`) re-reads the
+ * frame and only MARKS pages stale - the loader then re-reads the visible ones, off-screen ones wait for scroll-back (R6).
+ */
+export function usePagedSlice(
+  documentId: number,
+  tableInstanceId: number,
+  periodKey: number,
+  options: { readonly hidden?: boolean } = {},
+): PagedSlice {
+  // ⛔ C1-01/X2-05: a hidden grid (`display: none`) reads no pages: pages marked stale while it is hidden are re-read when it is
+  // shown (the frame's own re-read on show is `DocumentGrid`'s, by `takeMissedInvalidation`).
+  const hidden = options.hidden === true;
+  const hiddenRef = useRef(hidden);
+  hiddenRef.current = hidden;
+  const client = useQueryClient();
+  const at = useMemo<SliceAddress>(() => ({ tableInstanceId, periodKey }), [tableInstanceId, periodKey]);
+  const frame = useQuery(frameQueryOptions(client, documentId, at));
+  const frameData = frame.data;
+  const frameRef = useRef(frameData);
+  frameRef.current = frameData;
+
+  // Page entries of this table changed (stored, stale, evicted): recompose. Coalesced to one render per task.
+  const [pagesVersion, setPagesVersion] = useState(0);
+  useEffect(() => {
+    let scheduled = false;
+    return client.getQueryCache().subscribe((event) => {
+      if (event.type !== 'added' && event.type !== 'removed' && event.type !== 'updated') return;
+      if (slicePartOf(event.query.queryKey) !== 'page') return;
+      const address = sliceAddressOf(event.query.queryKey);
+      if (address?.tableInstanceId !== at.tableInstanceId || address.periodKey !== at.periodKey) return;
+      if (scheduled) return;
+      scheduled = true;
+      queueMicrotask(() => {
+        scheduled = false;
+        setPagesVersion((version) => version + 1);
+      });
+    });
+  }, [client, at]);
+
+  const loader = useMemo(
+    () =>
+      createPageLoader({
+        isLoaded: (n) => {
+          const current = frameRef.current;
+          if (current === undefined) return true;
+          // The table itself is being re-read: it writes (or marks stale) the pages; what is still missing after it lands is
+          // asked then (the frame change below), not twice now.
+          if (client.getQueryState(queryKeys.slices.frame(at.tableInstanceId, at.periodKey))?.fetchStatus === 'fetching') return true;
+          const entry = loadedPages(client, at, current.rowsetToken).get(n);
+          return entry !== undefined && !entry.stale && entry.complete;
+        },
+        load: async (n, signal) => {
+          const current = frameRef.current;
+          if (current === undefined) return;
+          const before = writeCountOf(client, at);
+          const dto = await fetchRowsPage(documentId, at.tableInstanceId, n * current.pageRows, current.pageRows, current.rowsetToken, signal);
+          // ⛔ G1-01: an own write (PATCH, colour, rowset change) landed while this page was read - its rows may predate it. The
+          // page is not stored; it stays wanted and is read again (the loader asks for what is still missing when a slot frees).
+          if (writeCountOf(client, at) !== before && dto.rowsetChanged !== true) return 'again';
+          storePage(client, at, dto);
+          return undefined;
+        },
+      }),
+    [client, at, documentId],
+  );
+  useEffect(() => () => loader.dispose(), [loader]);
+
+  const viewport = useRef<{ first: number; last: number }>({ first: 0, last: FirstViewportRows - 1 });
+
+  const onViewport = useCallback(
+    (first: number, last: number) => {
+      viewport.current = { first, last };
+      const current = frameRef.current;
+      if (current === undefined || hiddenRef.current) return;
+      loader.onViewport(first, last, current.pageRows, current.totalRows);
+      touchPages(client, at, current.rowsetToken, pagesOfRange(first, last, current.pageRows, current.totalRows));
+    },
+    [loader, client, at],
+  );
+
+  // The frame changed (open, re-read, another rowset or length) or the grid was shown: the same viewport against the frame.
+  // ⛔ C1-01/X2-05: shown again after an invalidation it MISSED while hidden (recalculation, import) - the table is re-read first
+  // (its pages are written or marked stale by that read, the frame change brings the loader here again). `isInvalidated` alone is
+  // not enough: every own save leaves it too, and going back to the grid must not cost a read then.
+  const wasHidden = useRef(hidden);
+  const { refetch: refetchFrame } = frame;
+  useEffect(() => {
+    const shownNow = wasHidden.current && !hidden;
+    wasHidden.current = hidden;
+    if (hidden) return;
+    if (shownNow && takeMissedInvalidation(at.tableInstanceId, at.periodKey)) {
+      if (client.getQueryState(queryKeys.slices.frame(at.tableInstanceId, at.periodKey))?.isInvalidated === true) {
+        void refetchFrame();
+        return;
+      }
+    }
+    if (frameData === undefined) return;
+    loader.onViewport(viewport.current.first, viewport.current.last, frameData.pageRows, frameData.totalRows);
+  }, [frameData, loader, hidden, client, at, refetchFrame]);
+
+  // A page became stale or left the cache: ask again for what the viewport still needs (no request when all is loaded).
+  useEffect(() => {
+    if (pagesVersion > 0 && !hiddenRef.current) loader.refresh();
+  }, [pagesVersion, loader]);
+
+  const composed = useMemo(() => {
+    if (frameData === undefined) return { data: undefined, complete: false };
+    const entries = loadedPages(client, at, frameData.rowsetToken);
+    const pages = new Map<number, SlicePage>();
+    let fresh = 0;
+    for (const [n, entry] of entries) {
+      pages.set(n, entry.page);
+      if (!entry.stale && entry.complete) fresh += 1;
+    }
+    const pageCount = frameData.totalRows === 0 ? 0 : Math.ceil(frameData.totalRows / frameData.pageRows);
+
+    return { data: composeSlice(frameData, pages), complete: fresh >= pageCount };
+    // `pagesVersion` is the cache revision of this table's pages.
+  }, [frameData, pagesVersion, client, at]);
+
+  return { frame, data: composed.data, complete: composed.complete, onViewport };
+}

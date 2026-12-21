@@ -6,6 +6,8 @@ import { tableStatusKey } from '@/features/documents/tableStatusKey';
 import { settleRecalculation } from '../useCellPatch';
 import { freshOfSettle, settleQueryOf, type SettleFresh } from '../settleFresh';
 import { compactSlice } from '../sliceFetch';
+import { loadedSliceOf } from '../paging/pagedRows';
+import { seedSlice } from '../paging/__tests__/paging.fixtures';
 
 /**
  * ✎ fx-cell-commit-3-requests (a cell commit ≤ 3 requests): at the end of the edit's job the slices, the calculation issues list and the table states
@@ -16,6 +18,10 @@ import { compactSlice } from '../sliceFetch';
  * by a request); `refreshCalcIssues(…, {})` instead of `fresh` — red (the issues list and table states are re-read by a request); removing the
  * `dataUpdateCount` check in `applyFreshSlices` — red "a write without a job between the request and the response"; removing
  * `fetchStatus === 'fetching'` — red "slice in flight".
+ *
+ * ✎ Paging (DESIGN-doc-server-paging PR 2): a visible table is its `'frame'` query (observed by the grid) + pages; the settle
+ * slices are written into the pages of tables that fit one page, a re-read is a re-read of the frame. Rows are checked as the grid
+ * sees them (`loadedSliceOf`).
  */
 const Doc = 7;
 const Period = 202609;
@@ -27,6 +33,9 @@ function slice(tableInstanceId: number, value: string): TableSliceDto {
     rows: [{ rowKey: 'R-1', ordinal: 1, rowKind: 'Dynamic', label: null, rowVersion: 'v2', cells: { F1: value }, isOrphaned: false, style: null, defaults: null }],
   } as unknown as TableSliceDto;
 }
+
+const frameKey = (tableInstanceId: number): readonly unknown[] => ['table-slice', tableInstanceId, Period, 'frame'];
+const cellsOf = (qc: QueryClient, tableInstanceId: number) => loadedSliceOf(qc, { tableInstanceId, periodKey: Period })?.rows[0]?.cells;
 
 let seq = 0;
 const jobId = (): string => `IFormulaRecalculationJob-fresh-${String((seq += 1))}`;
@@ -41,7 +50,7 @@ function page(): { qc: QueryClient; fetched: string[] } {
     { tableInstanceId: 12, sheetDefId: 1 },
   ]);
   const watch = (key: readonly unknown[], data: unknown): void => {
-    qc.setQueryData(key, data);
+    if (data !== undefined) qc.setQueryData(key, data);
     const observer = new QueryObserver(qc, {
       queryKey: key,
       queryFn: () => {
@@ -52,8 +61,10 @@ function page(): { qc: QueryClient; fetched: string[] } {
     });
     unsubscribers.push(observer.subscribe(() => undefined));
   };
-  watch(['table-slice', 11, Period], slice(11, '1'));
-  watch(['table-slice', 12, Period], slice(12, '1'));
+  seedSlice(qc, slice(11, '1'));
+  seedSlice(qc, slice(12, '1'));
+  watch(frameKey(11), qc.getQueryData(frameKey(11)));
+  watch(frameKey(12), qc.getQueryData(frameKey(12)));
   watch(calculationIssuesKey(Doc, Period, null), { items: [], formulaErrors: [], tables: [] });
   watch(tableStatusKey(Doc, Period), []);
 
@@ -100,8 +111,8 @@ describe('settle приносить те, що перечитувалось по
     await flush();
 
     expect(fetched).toEqual([]);
-    expect(qc.getQueryData<TableSliceDto>(['table-slice', 11, Period])?.rows[0]?.cells).toEqual({ F1: '8' });
-    expect(qc.getQueryData<TableSliceDto>(['table-slice', 12, Period])?.rows[0]?.cells).toEqual({ F1: '9' });
+    expect(cellsOf(qc, 11)).toEqual({ F1: '8' });
+    expect(cellsOf(qc, 12)).toEqual({ F1: '9' });
     expect(qc.getQueryData(calculationIssuesKey(Doc, Period, null))).toEqual(issues);
     expect(qc.getQueryData(tableStatusKey(Doc, Period))).toEqual([{ tableInstanceId: 11 }]);
   });
@@ -114,7 +125,7 @@ describe('settle приносить те, що перечитувалось по
     await flush();
 
     expect(fetched).toEqual(
-      expect.arrayContaining([JSON.stringify(['table-slice', 11, Period]), JSON.stringify(['table-slice', 12, Period])]),
+      expect.arrayContaining([JSON.stringify(frameKey(11)), JSON.stringify(frameKey(12))]),
     );
   });
 
@@ -126,8 +137,8 @@ describe('settle приносить те, що перечитувалось по
 
     expect(fetched).toEqual(
       expect.arrayContaining([
-        JSON.stringify(['table-slice', 11, Period]),
-        JSON.stringify(['table-slice', 12, Period]),
+        JSON.stringify(frameKey(11)),
+        JSON.stringify(frameKey(12)),
         JSON.stringify(calculationIssuesKey(Doc, Period, null)),
         JSON.stringify(tableStatusKey(Doc, Period)),
       ]),
@@ -141,26 +152,26 @@ describe('settle приносить те, що перечитувалось по
   it('запис у зріз між запитом settle і відповіддю — зріз відповіді НЕ береться, перечитується', async () => {
     const { qc, fetched } = page();
     const asked = settleQueryOf(qc, Doc, Period);
-    qc.setQueryData(['table-slice', 11, Period], slice(11, 'anchor'));
+    seedSlice(qc, slice(11, 'anchor'));
     const fresh: SettleFresh = { slices: [slice(11, '8'), slice(12, '9')], issues: null, tableStatus: null, sliceUpdates: asked.sliceUpdates };
 
     settleRecalculation(qc, jobId(), Doc, Period, 2, [Period], true, fresh);
 
-    expect(qc.getQueryData<TableSliceDto>(['table-slice', 11, Period])?.rows[0]?.cells).toEqual({ F1: 'anchor' });
+    expect(cellsOf(qc, 11)).toEqual({ F1: 'anchor' });
     await flush();
-    expect(fetched).toEqual(expect.arrayContaining([JSON.stringify(['table-slice', 11, Period])]));
+    expect(fetched).toEqual(expect.arrayContaining([JSON.stringify(frameKey(11))]));
   });
 
   it('видимий зріз саме читається — зріз відповіді не береться (старіше читання перезаписало б свіже), перечитується', async () => {
     const { qc, fetched } = page();
     const asked = settleQueryOf(qc, Doc, Period);
-    void qc.fetchQuery({ queryKey: ['table-slice', 12, Period], queryFn: () => new Promise<never>(() => undefined), staleTime: 0 });
+    void qc.fetchQuery({ queryKey: frameKey(12), queryFn: () => new Promise<never>(() => undefined), staleTime: 0 });
     const fresh: SettleFresh = { slices: [slice(11, '8'), slice(12, '9')], issues: null, tableStatus: null, sliceUpdates: asked.sliceUpdates };
 
     settleRecalculation(qc, jobId(), Doc, Period, 2, [Period], true, fresh);
 
-    expect(qc.getQueryData<TableSliceDto>(['table-slice', 11, Period])?.rows[0]?.cells).toEqual({ F1: '1' });
+    expect(cellsOf(qc, 11)).toEqual({ F1: '1' });
     await flush();
-    expect(fetched).toEqual(expect.arrayContaining([JSON.stringify(['table-slice', 11, Period])]));
+    expect(fetched).toEqual(expect.arrayContaining([JSON.stringify(frameKey(11))]));
   });
 });

@@ -1,7 +1,7 @@
-import type { JSX } from 'react';
+import { useEffect, useState, type JSX } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { queryKeys } from '@/api/queryKeys';
-import type { TableSliceDto } from '@/api/types';
+import { findLoadedRow } from '@/features/grid/paging/pageCache';
+import { ensureRows, loadedSliceOf } from '@/features/grid/paging/pagedRows';
 import { CellSplitDialog } from './CellSplitDialog';
 import { rowDisplayName } from './rowName';
 import { cellKey, permitGridMarksOf } from './splitModel';
@@ -16,7 +16,22 @@ import { usePermitHistory } from './usePermitHistory';
 export function CellSplitDialogHost({ target }: { readonly target: SplitTarget }): JSX.Element {
   const queryClient = useQueryClient();
   const history = usePermitHistory(target.documentId, target.periodKey);
-  const slice = queryClient.getQueryData<TableSliceDto>(queryKeys.slices.one(target.tableInstanceId, target.periodKey));
+  // ✎ Paging (DESIGN §6 R2): the row from a loaded page, else read by key; the column from the frame.
+  const at = { tableInstanceId: target.tableInstanceId, periodKey: target.periodKey };
+  const [, setRead] = useState(0);
+  useEffect(() => {
+    let live = true;
+    if (findLoadedRow(queryClient, at, target.rowKey, true) !== undefined) return undefined;
+    void ensureRows(queryClient, target.documentId, at, [target.rowKey])
+      .catch(() => undefined)
+      .then(() => {
+        if (live) setRead((n) => n + 1);
+      });
+    return () => {
+      live = false;
+    };
+  }, [queryClient, target.documentId, target.tableInstanceId, target.periodKey, target.rowKey]);
+  const slice = loadedSliceOf(queryClient, at);
   const row = slice?.rows.find((candidate) => candidate.rowKey === target.rowKey);
   const column = slice?.columns.find((candidate) => candidate.code === target.columnCode);
   const mark =
