@@ -4152,6 +4152,19 @@ public interface ICellSourceCatalog
 }
 ```
 
+#### `ITableRowStateReader`
+
+doc-server-paging (PR 1): version and orphan flag of the rows of ONE page by id, one command, a seek on the clustered key
+`(PeriodKey, Id)`. The page order itself comes from `IRowStore.GetRowIdsAsync` (index-only, `IX_TableRow_Live`); an
+archived period has no hot rows, and the slice then falls back to `IRowStore.GetRowsAsync`.
+
+```csharp
+public interface ITableRowStateReader
+{
+    public Task<IReadOnlyList<RowState>> ReadAsync(long tableInstanceId, PeriodKey periodKey, IReadOnlyCollection<long> rowIds, CancellationToken ct);
+}
+```
+
 **Правила `PATCH …/cell-styles` (CELL-STYLE L3b).**
 
 - Поле `null`/відсутнє — не чіпати; `""` — зняти; `#rrggbb` — задати. `isBold: false` означає «не задано» (жирність колонки так не зняти), а не «зняти жирність».
@@ -5575,7 +5588,10 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/documents/{id}/header` | `Document.View` | 8 |
 | `PATCH` | `/api/v1/documents/{id}/header` | — (через грант Write на проєкт) | 8 |
 | `GET` | `/api/v1/documents/{id}/tables/{tableInstanceId}` | `Document.View` | 1 |
-| `GET` | `/api/v1/documents/{id}/tables/{tableInstanceId}/compact` | `Document.View` (perf-doc93: той самий зріз, ті самі права й відмови, компактною формою `CompactTableSliceDto`; ✎ `?rows=N` (1..1000) — лише перші N рядків у порядку сітки й `totalRows` — скільки рядків у зрізі всього (перший екран великої таблиці) — коди колонок один раз, комірка — пара «індекс, значення», десяткові без хвостових нулів; читає сітка документа) | 1 |
+| `GET` | `/api/v1/documents/{id}/tables/{tableInstanceId}/compact` | `Document.View` (perf-doc93: той самий зріз, ті самі права й відмови, компактною формою `CompactTableSliceDto`; ✎ `?rows=N` (0..2000; doc-server-paging: 0 = frame without rows, every `rows` answer adds `rowsetToken` and `paging { cellBudget, minRows, maxRows, pageRows }`) — лише перші N рядків у порядку сітки й `totalRows` — скільки рядків у зрізі всього (перший екран великої таблиці) — коди колонок один раз, комірка — пара «індекс, значення», десяткові без хвостових нулів; читає сітка документа) | 1 |
+| `GET` | `/api/v1/documents/{id}/tables/{tableInstanceId}/rows` | `Document.View` (doc-server-paging PR 1: `from` (0..) + `count` (1..`Documents:Paging:MaxRows`, else 422) rows in grid order, `rowset` = the client's token; → `CompactRowsPageDto { from, totalRows, rowsetToken, rowsetChanged, page }` - `page` is the compact slice of these rows (same rights, masking and maps, columns in the frame `compact?rows=0`); hidden - the same 404 as the slice) | 1 |
+| `GET` | `/api/v1/documents/{id}/tables/{tableInstanceId}/totals` | `Document.View` (doc-server-paging §4: totals row of the whole table through the slice pipeline and masking, in chunks of 2000 rows; → `TableTotalsDto { columns: { code: { sum, count } }, watermark, totalRows, rowsetToken }`; summed types Decimal/Int/Formula/Calculated, value = cell → row default → column default, empty or non-numeric is not an addend; `watermark` = highest row version read: own edits at or below it are inside (R5); hidden - the same 404 as the slice) | 1 |
+| `POST` | `/api/v1/documents/{id}/tables/{tableInstanceId}/rows/by-keys` | `Document.View` (doc-server-paging PR 1: `{ rowKeys (1..MaxRows), rowset }` → the same `CompactRowsPageDto` for those rows in grid order, unknown keys skipped, `from` absent) | 1 |
 | `GET` | `/api/v1/documents/{id}/tables/{tableInstanceId}/cell-source` | `Document.View` (D-463 «Звідки це значення»: `rowKey`, `columnDefId`; доступ рівно до комірки — видимість документа, право в проєкті, Deny аркуша/таблиці/колонки, прихована колонка, Q-17, існування рядка; невидиме — та сама `404 err.ECR-DOC-0404.document`, що й у зрізу; комірка без мапінгу — `200` з порожнім `sources`; вікно — `Period.FoldBounds`, як у матеріалізації: колонка місяця — лише свій місяць (`windowMonth`), Q-17 — період-власник (`windowPeriodKey`), поза періодом — `periodFromUtc = null`; `sources[].fold` — значення за правилом згортки тим самим кодом (`CollectedFold`, ≤ 50 000 точок, інакше `TooManyPoints`) і порівняння з останнім записом журналу змін комірки: `Match`/`ManualEdit`/`NotUpdated`/`NotWritten`/`NotComparable`; D-465: `eventSources[]` — для рядка події `EF-…`: подія (ID, назва, час у поясі проєкту й UTC, елемент, `Modified`, стан зв'язку, останній синк), шаблон, атрибут колонки, значення PI за останнім прочитанням, «що записав би синк», комірка, `comparison`/`reason`; інші рядки — порожньо без жодного звернення) | 5 |
 | `GET` | `/api/v1/documents/{id}/tables/{tableInstanceId}/cell-source/points` | `Document.View` (D-463: те саме + `mapId` мапінгу комірки (чужий — та сама 404); точки лише вікна періоду комірки; `limit` 1..500) | 5 |
 | `GET` | `/api/v1/documents/{id}/tables/{tableInstanceId}/cell-source/series` | `Document.View` (D-463: те саме + `mapId`; ≤ `buckets` (1..2000) кошиків за період комірки) | 5 |

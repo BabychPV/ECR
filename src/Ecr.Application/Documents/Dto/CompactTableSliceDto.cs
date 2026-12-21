@@ -38,6 +38,14 @@ public sealed record CompactTableSliceDto(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] CompactFormatMapDto? Formats = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? NextCursor = null)
 {
+    /// <summary>doc-server-paging (PR 1): page response only (<c>?rows=</c>, <c>rows=0</c> = frame) - token of the row order.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? RowsetToken { get; init; }
+
+    /// <summary>doc-server-paging (PR 1): page response only - the paging settings and the page size for this table.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public TablePagingDto? Paging { get; init; }
+
     /// <summary>Згортає повний зріз у компактний (ті самі дані, рядки — у тому самому порядку).</summary>
     /// <param name="slice">Повний зріз.</param>
     public static CompactTableSliceDto From(TableSliceDto slice)
