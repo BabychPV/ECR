@@ -251,6 +251,9 @@ public sealed class DeployLiveScriptTests
                      "Assert-BackupProof:Assert-DeployBackupRecord", "Step-Migrate:Confirm-WorkerStopped", "Step-Upgrade:Confirm-WorkerStopped",
                      "Invoke-Rollback:Assert-DeployQuietTime", "Invoke-Rollback:Get-DeployRollbackPlan", "<main>:Assert-DeployConfirm",
                      "<main>:Step-Finish",
+                     // fx-deploy-live-deferred-jobs: the drain counts by the lib query (deferred Queued rows excluded;
+                     // the query itself runs on SQL in Ecr.Infrastructure.Tests DeployLiveActiveJobsSqlTests).
+                     "ActiveJobs:Get-DeployActiveJobsSql",
                  })
         {
             Assert.Contains("CALL " + pair, output, StringComparison.Ordinal);

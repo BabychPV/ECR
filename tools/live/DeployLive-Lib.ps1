@@ -267,6 +267,15 @@ SELECT CONCAT((SELECT COUNT(*) FROM j WHERE JobCode LIKE '%RecalculationJob%' AN
 "@
 }
 
+# fx-deploy-live-deferred-jobs (21.12, DryRun of a062e6ee9): what the drain before WorkerStop / Migrate waits for.
+# Running rows and leased/claimed rows count; a Queued row counts only when it is DUE - AvailableAt NULL or not after now
+# by the database clock (the claim rule of DbJobQueue). Deferred rows (ISourceDeletionPurgeJob, AvailableAt = trash
+# retention, 30 days ahead; parked 9999-12-31) are never claimed before that moment, so they never block the drain -
+# before this fix 3 such rows would have held the worker stop for DrainSec and failed it with live already stopped.
+function Get-DeployActiveJobsSql {
+    "SELECT (SELECT COUNT(*) FROM itg.JobProgress WHERE [State] = 'Running' OR ([State] = 'Queued' AND (AvailableAt IS NULL OR AvailableAt <= CAST(SYSUTCDATETIME() AS datetime2(3)) OR ClaimToken IS NOT NULL OR LeaseUntil IS NOT NULL))) + (SELECT COUNT(*) FROM itg.PendingDelayedJob)"
+}
+
 function Get-DeploySweepVerdict([int]$CalcSubjectRuns, [int]$SystemRecalcs, [int]$HumanRecalcs, [int]$HumanDocuments) {
     $msg = "calcSubject runs $CalcSubjectRuns, system document recalcs $SystemRecalcs; $HumanRecalcs after user edits in $HumanDocuments document(s) (not counted)"
     $red = $CalcSubjectRuns -gt 10 -or $SystemRecalcs -gt 10
