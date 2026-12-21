@@ -159,10 +159,10 @@ public sealed class TableRowsPagingApiTests(PagingDatabase database) : IClassFix
             for (var i = 0; i < cells.Count; i += 2)
             {
                 var code = columns[cells[i].GetInt32()];
-                if (summed.Contains(code) && cells[i + 1].ValueKind == JsonValueKind.Number)
+                if (summed.Contains(code) && cells[i + 1].ValueKind is JsonValueKind.Number or JsonValueKind.String)
                 {
                     var (sum, count) = expected.GetValueOrDefault(code);
-                    expected[code] = (sum + cells[i + 1].GetDecimal(), count + 1);
+                    expected[code] = (sum + Dec(cells[i + 1]), count + 1);
                 }
             }
         }
@@ -172,7 +172,7 @@ public sealed class TableRowsPagingApiTests(PagingDatabase database) : IClassFix
         Assert.Equal(2500, a.GetProperty("totalRows").GetInt32());
         Assert.DoesNotContain(deniedCode, a.GetRawText(), StringComparison.Ordinal);
         var totals = a.GetProperty("columns").EnumerateObject()
-            .ToDictionary(c => c.Name, c => (c.Value.GetProperty("sum").GetDecimal(), c.Value.GetProperty("count").GetInt32()), StringComparer.Ordinal);
+            .ToDictionary(c => c.Name, c => (Dec(c.Value.GetProperty("sum")), c.Value.GetProperty("count").GetInt32()), StringComparer.Ordinal);
         Assert.Equal(expected.OrderBy(e => e.Key, StringComparer.Ordinal), totals.OrderBy(e => e.Key, StringComparer.Ordinal));
 
         // Own edit of C2 in row 8 (+1000): value and row version change in one transaction, as a PATCH does.
@@ -195,7 +195,7 @@ public sealed class TableRowsPagingApiTests(PagingDatabase database) : IClassFix
         static ulong order(string? v) => System.Buffers.Binary.BinaryPrimitives.ReadUInt64BigEndian(Convert.FromBase64String(v!));
         Assert.True(order(editVersion) > order(a.GetProperty("watermark").GetString()), "the edit is newer than totals A: the client adds it");
         Assert.True(order(editVersion) <= order(b.GetProperty("watermark").GetString()), "totals B contain the edit: the client drops it");
-        Assert.Equal(totals[c2].Item1 + 1000, b.GetProperty("columns").GetProperty(c2).GetProperty("sum").GetDecimal());
+        Assert.Equal(totals[c2].Item1 + 1000, Dec(b.GetProperty("columns").GetProperty(c2).GetProperty("sum")));
         Assert.Equal(totals[c2].Item2, b.GetProperty("columns").GetProperty(c2).GetProperty("count").GetInt32());
     }
 
@@ -344,6 +344,10 @@ public sealed class TableRowsPagingApiTests(PagingDatabase database) : IClassFix
     private Task<(TestDocument Doc, List<string> Keys)> SeedAsync(int rowCount, bool yearly) => SeedAsync(sql, rowCount, yearly);
 
     private Task<(string User, string DeniedCode)> ReaderAsync(TestDocument doc, bool denyColumn) => ReaderAsync(sql, doc, denyColumn);
+
+    private static decimal Dec(JsonElement e) => e.ValueKind == JsonValueKind.Number
+        ? e.GetDecimal()
+        : decimal.Parse(e.GetString()!, System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture);
 
     private async Task<string> CodeOfAsync(int columnDefId)
     {
