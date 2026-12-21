@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ECR · Permit type header editor: 5 variants (wireframe)</title>
+<!--
+  Card integ-permit-field-roles, condition 4: five variants of editing the permit header (fields, roles, flags).
+  Self-contained: opens from disk, no external files. Tokens follow docs/design/hybrid; the layout follows the current
+  editor (src/Ecr.Web/src/features/permits/typeEditor: StructureTree, ColumnsTable, ColumnInspector, PublishTypeDialog).
+  All data is invented. The address opens a state directly: #V2/role, #V4/remove and so on.
+-->
+<style>
+:root{
+  --ground:#F6F7FA;--surface:#FFF;--sunken:#EEF0F5;--border:#DADDE6;--border-strong:#B9BECD;--text:#1B1E2B;--muted:#5B6175;
+  --accent:#3B3FA8;--on-accent:#FFF;--accent-text:#3B3FA8;--select:#EEEFFB;--focus:#5558C8;--hover:#F1F2F7;
+  --success:#1E7F4F;--success-soft:#E4F3EB;--warning:#7A5200;--warning-soft:#FBF2DC;--danger:#B42318;--danger-soft:#FCEAE8;
+  --scrim:rgba(27,30,43,.46);color-scheme:light;
+  --sans:"IBM Plex Sans","Segoe UI",system-ui,Arial,sans-serif;--mono:"IBM Plex Mono",Consolas,Menlo,monospace;
+}
+:root[data-theme="dark"]{
+  --ground:#12141C;--surface:#191C27;--sunken:#151822;--border:#2E3346;--border-strong:#4A516B;--text:#E6E8F0;--muted:#9AA1B5;
+  --accent:#5558C8;--on-accent:#FFF;--accent-text:#B4B7EA;--select:#22264A;--focus:#8A8DE0;--hover:#202432;
+  --success:#4CC38A;--success-soft:#152B21;--warning:#E3B341;--warning-soft:#2D2610;--danger:#F97066;--danger-soft:#36191A;
+  --scrim:rgba(5,6,10,.62);color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ground);color:var(--text);font:400 13px/1.45 var(--sans)}
+h1,h2,h3,p,ul{margin:0}
+ul{padding-left:18px}
+button,input,select{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+.mono{font-family:var(--mono);font-size:12px}
+.muted{color:var(--muted)}
+.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.between{justify-content:space-between}
+.stack{display:flex;flex-direction:column;gap:12px}
+.btn{height:28px;padding:0 12px;border:1px solid var(--border-strong);border-radius:4px;background:var(--surface);cursor:pointer;white-space:nowrap}
+.btn:hover{background:var(--hover)}
+.btn.main{background:var(--accent);border-color:transparent;color:var(--on-accent)}
+.btn.sm{height:24px;padding:0 8px;font-size:11px}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+input[type=text],select{height:28px;width:100%;padding:0 8px;border:1px solid var(--border-strong);border-radius:4px;background:var(--surface)}
+label.f{display:flex;flex-direction:column;gap:4px;font-weight:500}
+label.f small{font-weight:400;color:var(--muted)}
+.tag{display:inline-block;padding:0 6px;border:1px solid var(--border-strong);border-radius:3px;font-size:11px;white-space:nowrap}
+.tag.role{border-color:var(--accent-text);color:var(--accent-text)}
+.note{padding:8px 12px;border:1px solid var(--border);border-radius:4px;background:var(--surface)}
+.note.warn{background:var(--warning-soft);border-color:var(--warning)}
+.note.bad{background:var(--danger-soft);border-color:var(--danger)}
+.note.ok{background:var(--success-soft);border-color:var(--success)}
+.note.stack{gap:6px}
+.note b{display:block}
+/* wireframe controls */
+.bar{position:sticky;top:0;z-index:5;padding:8px 24px;background:var(--sunken);border-bottom:1px solid var(--border-strong)}
+.bar .row+.row{margin-top:6px}
+.bar .lbl{width:50px;color:var(--muted)}
+.bar button[aria-pressed=true]{background:var(--accent);color:var(--on-accent);border-color:transparent}
+.page{max-width:1240px;margin:0 auto;padding:16px 24px 48px}
+.crit{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin:12px 0 20px}
+.crit h3{font-size:13px}
+/* the editor */
+.mock{border:1px solid var(--border-strong);border-radius:6px;background:var(--ground);padding:16px}
+.tabs{display:flex;gap:16px;border-bottom:1px solid var(--border);margin:12px 0 16px}
+.tabs span{padding:4px 0}
+.tabs .on{border-bottom:2px solid var(--accent-text);font-weight:600}
+.split{display:grid;grid-template-columns:180px minmax(0,1fr) auto;border:1px solid var(--border);border-radius:4px;background:var(--surface);min-height:400px}
+.side{border-right:1px solid var(--border)}
+.ph{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:45px;padding:8px 12px;border-bottom:1px solid var(--border)}
+.ph h2{font-size:15px}
+.node{display:flex;justify-content:space-between;margin:4px 8px;padding:5px 8px;border-radius:4px}
+.node.on{background:var(--select);font-weight:600}
+.pad{padding:12px}
+.aside{width:280px;border-left:1px solid var(--border)}
+.tw{overflow-x:auto}
+table{width:100%;border-collapse:collapse}
+th,td{padding:6px 10px;border-bottom:1px solid var(--border);text-align:left;vertical-align:middle}
+th{font-weight:600}
+tr.pick{cursor:pointer}
+tr.pick:hover{background:var(--hover)}
+tr.sel{background:var(--select)}
+tr.gone td:not(.keep){text-decoration:line-through;color:var(--muted)}
+.slots{display:grid;grid-template-columns:1fr 1fr;gap:12px 20px;align-items:start}
+.slot{display:grid;grid-template-columns:130px minmax(0,1fr);gap:4px 8px;align-items:center}
+.slot>.note{grid-column:1/-1}
+.sec{border:1px solid var(--border);border-radius:4px;margin-bottom:12px}
+.card{display:grid;grid-template-columns:minmax(0,1.3fr) 130px 220px auto;gap:8px;align-items:center;padding:8px 12px;border-top:1px solid var(--border)}
+.card>.note{grid-column:1/-1}
+.steps{display:flex;gap:24px;margin:0;padding:0;list-style:none;flex-wrap:wrap}
+.steps [aria-current]{font-weight:600;color:var(--accent-text)}
+dialog{width:min(540px,92vw);padding:16px;border:1px solid var(--border-strong);border-radius:6px;background:var(--surface);color:var(--text)}
+dialog::backdrop{background:var(--scrim)}
+dialog h2{font-size:16px}
+@media(max-width:900px){.split{grid-template-columns:minmax(0,1fr)}.side{display:none}.aside{width:auto;border-left:0;border-top:1px solid var(--border)}.crit,.slots{grid-template-columns:1fr}.card{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="bar" id="bar"></div>
+<main class="page" id="page"></main>
+<script>
+(function () {
+  'use strict';
+  /* Invented data. PERMITS is the number of permits of this type; `vals` is how many of them have a value in the field. */
+  var PERMITS = 42;
+  var TYPES = { String: 'Text', Int: 'Whole number', Decimal: 'Number', Date: 'Date', Bool: 'Yes / No' };
+  var ROLES = [
+    { id: 'number', name: 'Permit number', type: 'String', must: true },
+    { id: 'actualEnd', name: 'Actual end date', type: 'Date', must: true },
+    { id: 'issueDate', name: 'Issue date', type: 'Date' },
+    { id: 'location', name: 'Location', type: 'String' }
+  ];
+  /* The four fixed flag columns of the permit report view. A new flag needs none of them. */
+  var COLUMNS = [
+    { id: 'form300', name: 'Column Form300', type: 'Bool', report: true },
+    { id: 'form301', name: 'Column Form301', type: 'Bool', report: true },
+    { id: 'form302', name: 'Column Form302', type: 'Bool', report: true },
+    { id: 'tox', name: 'Column Tox', type: 'Bool', report: true }
+  ];
+  var ALL = ROLES.concat(COLUMNS);
+  var PUBLISHED = { number: 'Ref_No', actualEnd: 'Closed', issueDate: 'Issued', location: 'Place', form300: 'Rep_A', form301: 'Rep_B' };
+  function freshFields() {
+    return [
+      { code: 'Ref_No', name: 'Reference number', type: 'String', req: true, key: true, pub: true, vals: 42 },
+      { code: 'Place', name: 'Place', type: 'String', pub: true, vals: 40 },
+      { code: 'Issued', name: 'Issued on', type: 'Date', pub: true, vals: 42 },
+      { code: 'Closed', name: 'Closed on', type: 'Date', pub: true, vals: 9 },
+      { code: 'Extended', name: 'Extended until', type: 'Date', pub: true, vals: 5 },
+      { code: 'Note', name: 'Contact note', type: 'String', req: true, pub: true, vals: 31 },
+      { code: 'Rep_A', name: 'Goes to report A', type: 'Bool', pub: true, vals: 42 },
+      { code: 'Rep_B', name: 'Goes to report B', type: 'Bool', pub: true, vals: 42 },
+      { code: 'Rep_New', name: 'Goes to the new report', type: 'Bool', pub: false, vals: 0 }
+    ];
+  }
+  var SCENES = {
+    edit: 'Editing', add: 'Add a field', flag: 'Add a flag', remove: 'Remove a field with values', retype: 'Change type of a field with values',
+    role: 'Move a role', refused: 'Publish refused', publish: 'Publish with a moved role'
+  };
+  var V = {
+    V1: { t: 'Same as a table',
+      idea: 'The header works like any other table: the field list, and an inspector with one more select, “Role”.',
+      good: ['Nothing new to learn; the least code (ColumnsTable and ColumnInspector are reused).', 'Refusal comes at once, before anything is changed.'],
+      bad: ['A missing required role is not visible in the list: you notice it only at “Publish”.', 'Choosing a role on one field takes it from another, so a dialog is needed every time.'] },
+    V2: { t: 'Roles on top',
+      idea: 'Above the usual field list there is a panel “What the system uses”: every role is a slot where you choose a field.',
+      good: ['A role can’t be given to two fields, and an empty required role is visible immediately.', 'The warning about reports stands exactly where the role is changed.', 'The field list and inspector stay as for tables.'],
+      bad: ['One new panel; it takes height above the list.', 'The list shows a role only as a tag; it is changed in the panel.'] },
+    V3: { t: 'Edit in the list',
+      idea: 'Everything is edited in the row itself. Changes are only marked; refusals appear under the row.',
+      good: ['Fastest for many fields at once.', 'All changes of the draft are visible together.'],
+      bad: ['Refusal comes late: the draft can hold a change that will never publish.', 'Five controls per row: easy to change a role by accident, poor on a narrow screen.', 'Different from the tables next to it.'] },
+    V4: { t: 'Three groups',
+      idea: 'Fields are split by purpose: used by the system, report flags, other fields.',
+      good: ['Explains well which fields matter and which are free.', 'Adding a flag is one obvious button.'],
+      bad: ['The order of fields on the permit form is not visible.', 'Moving a role makes a field jump to another group.', 'New layout, no shared component.'] },
+    V5: { t: 'Step by step',
+      idea: 'A wizard: fields, roles, impact, publish. The impact step lists refusals and warnings.',
+      good: ['The best explanation of consequences before publishing.', 'Hard to publish without reading them.'],
+      bad: ['Four steps to rename one field.', 'Refusal comes only at step 3, after the work is done.', 'A second way to publish next to the existing “Publish…”, and it doesn’t cover table changes.'] }
+  };
+  var LATE = { V3: true, V5: true }; /* the change is allowed in the draft and refused before publishing */
+  var S = {};
+
+  function h(tag, attrs) {
+    var e = document.createElement(tag), i;
+    Object.keys(attrs || {}).forEach(function (k) {
+      var x = attrs[k];
+      if (x === null || x === undefined || x === false) return;
+      if (k.slice(0, 2) === 'on') e.addEventListener(k.slice(2), x);
+      else if (k === 'checked' || k === 'disabled' || k === 'selected') e[k] = true;
+      else e.setAttribute(k, x);
+    });
+    function add(c) {
+      if (Array.isArray(c)) c.forEach(add);
+      else if (c !== null && c !== undefined && c !== false) e.appendChild(typeof c === 'object' ? c : document.createTextNode(String(c)));
+    }
+    for (i = 2; i < arguments.length; i++) add(arguments[i]);
+    return e;
+  }
+  function field(code) { return S.fields.filter(function (f) { return f.code === code; })[0]; }
+  function role(id) { return ALL.filter(function (r) { return r.id === id; })[0]; }
+  function rolesOf(code) { return ALL.filter(function (r) { return S.roles[r.id] === code; }); }
+  function label(code) { var f = code && field(code); return f ? '“' + f.name + '”' : 'no field'; }
+  function live() { return S.fields.filter(function (f) { return !f.del; }); }
+  function moved() { return ALL.filter(function (r) { return PUBLISHED[r.id] && S.roles[r.id] !== PUBLISHED[r.id]; }); }
+  function missing() { return ROLES.filter(function (r) { return r.must && (!S.roles[r.id] || field(S.roles[r.id]).del); }); }
+  function mismatched() { return ALL.filter(function (r) { var f = S.roles[r.id] && field(S.roles[r.id]); return f && !f.del && (f.newType || f.type) !== r.type; }); }
+  function blocked() { return S.fields.filter(function (f) { return f.pub && (f.del || f.newType); }); }
+
+  function refusal(f, kind) {
+    return (kind === 'remove' ? '“' + f.name + '” can’t be removed' : 'The type of “' + f.name + '” can’t be changed') +
+      ': ' + f.vals + ' of ' + PERMITS + ' permits have a value in it.';
+  }
+  function moveText(r) {
+    var to = S.pend && S.pend.id === r.id ? S.pend.to : S.roles[r.id];
+    var one = 'Role “' + r.name + '” moves from ' + label(PUBLISHED[r.id]) + ' to ' + label(to) + '.';
+    if (r.report) return [one, 'The report column of the same name shows the new field after publishing.'];
+    if (r.id === 'actualEnd') return [one, 'After publishing, the validity periods of all ' + PERMITS + ' permits in reports come from the new field.', 'Results that depend on these periods are marked “out of date” until they are recalculated.'];
+    if (r.id === 'number') return [one, 'After publishing, reports and the app show the new field as the permit number. Permits are still told apart by the key field.', 'Results that use the permit number are marked “out of date” until they are recalculated.'];
+    return [one, 'Reports show the new field after publishing.'];
+  }
+
+  /* ---- actions ---- */
+  function act(fn) { return function (e) { fn(e); render(); }; }
+  function remove(f) {
+    if (!f.pub) {
+      S.fields = S.fields.filter(function (x) { return x !== f; });
+      ALL.forEach(function (r) { if (S.roles[r.id] === f.code) delete S.roles[r.id]; });
+      S.sel = null;
+    } else if (LATE[S.v]) f.del = true;
+    else S.no = { code: f.code, kind: 'remove' };
+  }
+  function retype(f, type) {
+    if (!f.pub) f.type = type;
+    else if (LATE[S.v]) f.newType = type === f.type ? null : type;
+    else if (type !== f.type) S.no = { code: f.code, kind: 'retype' };
+  }
+  function setRole(id, code) {
+    if ((S.roles[id] || '') === code) return;
+    if (PUBLISHED[id] && code !== PUBLISHED[id] && !LATE[S.v]) S.pend = { id: id, to: code };
+    else if (code) S.roles[id] = code;
+    else delete S.roles[id];
+  }
+  function confirmMove() { if (S.pend.to) S.roles[S.pend.id] = S.pend.to; else delete S.roles[S.pend.id]; S.pend = null; }
+
+  /* ---- shared parts ---- */
+  function btn(text, fn, cls, extra) { return h('button', Object.assign({ type: 'button', class: 'btn ' + (cls || ''), onclick: act(fn) }, extra || {}), text); }
+  function typeSelect(f, id) {
+    return h('select', { id: id, 'aria-label': 'Type of ' + f.name, onchange: act(function (e) { retype(f, e.target.value); }) },
+      Object.keys(TYPES).map(function (k) { return h('option', { value: k, selected: (f.newType || f.type) === k }, TYPES[k]); }));
+  }
+  function fieldRoleSelect(f, id) {
+    var mine = rolesOf(f.code)[0], type = f.newType || f.type;
+    return h('select', { id: id, 'aria-label': 'Role of ' + f.name, onchange: act(function (e) {
+      if (e.target.value) setRole(e.target.value, f.code); else if (mine) setRole(mine.id, '');
+    }) }, h('option', { value: '' }, 'No role'), ALL.filter(function (r) { return r.type === type || r === mine; }).map(function (r) {
+      return h('option', { value: r.id, selected: r === mine }, r.name + (S.roles[r.id] && r !== mine ? ' (now: ' + field(S.roles[r.id]).name + ')' : ''));
+    }));
+  }
+  function roleFieldSelect(r, id) {
+    var now = S.pend && S.pend.id === r.id ? S.pend.to : S.roles[r.id];
+    return h('select', { id: id, 'aria-label': r.name, onchange: act(function (e) { setRole(r.id, e.target.value); }) },
+      h('option', { value: '' }, r.must ? 'Choose a field' : 'Not used'),
+      live().filter(function (f) { return (f.newType || f.type) === r.type; }).map(function (f) { return h('option', { value: f.code, selected: now === f.code }, f.name + ' (' + f.code + ')'); }));
+  }
+  function tags(f) {
+    return h('span', { class: 'row' },
+      rolesOf(f.code).map(function (r) { return h('span', { class: 'tag role' }, r.name); }),
+      f.type === 'Bool' ? h('span', { class: 'tag' }, 'Flag') : null,
+      f.pub ? null : h('span', { class: 'tag' }, 'New'));
+  }
+  function nameCell(f) { return h('div', null, f.name, h('div', { class: 'mono muted' }, f.code)); }
+  function table() {
+    return h('div', { class: 'tw' }, h('table', null,
+      h('thead', null, h('tr', null, ['Field', 'Type', 'Required', 'Part of key', 'Used as'].map(function (x) { return h('th', { scope: 'col' }, x); }))),
+      h('tbody', null, S.fields.map(function (f) {
+        function open() { S.sel = f.code; }
+        return h('tr', { id: 'r-' + f.code, class: 'pick' + (S.sel === f.code ? ' sel' : ''), tabindex: '0', 'aria-selected': String(S.sel === f.code), onclick: act(open),
+          onkeydown: function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); render(); } } },
+          h('td', null, nameCell(f)), h('td', null, TYPES[f.type]), h('td', null, f.req ? '✓' : ''), h('td', null, f.key ? '✓' : ''), h('td', null, tags(f)));
+      }))));
+  }
+  function inspector(withRole) {
+    var f = S.sel && field(S.sel);
+    if (!f) return null;
+    return h('aside', { class: 'aside', 'aria-label': 'Field properties' },
+      h('div', { class: 'ph' }, h('h2', null, f.name), btn('×', function () { S.sel = null; }, 'sm', { 'aria-label': 'Close field properties' })),
+      h('div', { class: 'pad stack' },
+        h('label', { class: 'f' }, 'Name (English)', h('input', { type: 'text', id: 'i-name', value: f.name, onchange: act(function (e) { f.name = e.target.value || f.code; }) })),
+        h('div', null, h('b', null, 'Code'), h('div', { class: 'mono' }, f.code), h('small', { class: 'muted' }, 'Used in rules and reports. Fixed after publishing.')),
+        h('label', { class: 'f' }, 'Type', typeSelect(f, 'i-type'), h('small', null, f.type === 'Bool' ? 'A Yes / No field is a flag: rules can use it by its code.' : f.pub ? f.vals + ' of ' + PERMITS + ' permits have a value.' : 'No values yet.')),
+        withRole ? h('label', { class: 'f' }, 'Role', fieldRoleSelect(f, 'i-role'), h('small', null, 'What the app and reports use this field for.')) : null,
+        h('label', { class: 'row' }, h('input', { type: 'checkbox', id: 'i-req', checked: f.req, disabled: f.key, onchange: act(function (e) { f.req = e.target.checked; }) }), 'Required'),
+        h('div', null, btn('Remove field…', function () { remove(f); }))));
+  }
+  function modal(title, body, foot, close) {
+    return h('dialog', { 'aria-label': title, oncancel: function (e) { e.preventDefault(); close(); render(); } },
+      h('div', { class: 'stack' }, h('h2', null, title), body, h('div', { class: 'row', style: 'justify-content:flex-end' }, foot)));
+  }
+  function lines(list) { return list.map(function (x) { return h('p', null, x); }); }
+  function refusalDialog() {
+    var f = field(S.no.code), gone = S.no.kind === 'remove';
+    function close() { S.no = null; }
+    return modal(gone ? 'Remove “' + f.name + '”?' : 'Change the type of “' + f.name + '”?',
+      [h('div', { class: 'note bad', role: 'alert' }, h('b', null, refusal(f, S.no.kind)), 'Publishing such a change is refused, so the draft stays as it was. No value is lost.'),
+        h('p', null, gone ? 'You can keep the field and make it optional. Old permits stay readable.' : 'You can add a new field of the type you need and move the role to it. The old field keeps its values.')],
+      [gone && f.req && !f.key ? btn('Make it optional', function () { f.req = false; close(); }) : null,
+        gone ? null : btn('Add a new field…', function () { close(); S.add = { type: 'Int' }; }), btn('Close', close, 'main')], close);
+  }
+  function addDialog() {
+    var flag = S.add.flag;
+    function close() { S.add = null; }
+    return modal(flag ? 'Add a flag' : 'Add a field', [
+      h('label', { class: 'f' }, 'Name (English)', h('input', { type: 'text', id: 'a-name', value: flag ? 'Goes to report C' : 'Reviewed on' })),
+      h('label', { class: 'f' }, 'Code', h('input', { type: 'text', id: 'a-code', value: flag ? 'Rep_C' : 'Reviewed' }), h('small', null, 'Used in rules and reports. Fixed after publishing.')),
+      flag ? h('p', { class: 'muted' }, 'A flag is a Yes / No field. Rules can use it right after publishing.')
+        : h('label', { class: 'f' }, 'Type', h('select', { id: 'a-type' }, Object.keys(TYPES).map(function (k) { return h('option', { value: k, selected: k === (S.add.type || 'Date') }, TYPES[k]); }))),
+      h('p', { class: 'muted' }, 'It is empty in the ' + PERMITS + ' existing permits.')
+    ], [btn('Cancel', close), btn(flag ? 'Add flag' : 'Add field', function () {
+      var code = document.getElementById('a-code').value.trim(), t = document.getElementById('a-type');
+      if (!code || S.fields.some(function (x) { return x.code.toLowerCase() === code.toLowerCase(); })) return;
+      S.fields.push({ code: code, name: document.getElementById('a-name').value || code, type: t ? t.value : 'Bool', pub: false, vals: 0 });
+      S.sel = code; close();
+    }, 'main')], close);
+  }
+  function findings() {
+    return {
+      bad: blocked().map(function (f) { return refusal(f, f.del ? 'remove' : 'retype'); })
+        .concat(missing().map(function (r) { return 'No field has the role “' + r.name + '”. It is required.'; }))
+        .concat(mismatched().map(function (r) { return 'The role “' + r.name + '” needs a field of type “' + TYPES[r.type] + '”.'; })),
+      warn: moved().map(moveText)
+    };
+  }
+  function findingNotes(x) {
+    return [x.bad.length ? h('div', { class: 'note bad stack', role: 'alert' }, h('b', null, 'This version can’t be published'), h('ul', null, x.bad.map(function (t) { return h('li', null, t); })), h('p', null, 'All values are kept.')) : null,
+      x.warn.map(function (w) { return h('div', { class: 'note warn stack' }, lines(w)); })];
+  }
+  function reasonInput() { return h('label', { class: 'f' }, 'What changed', h('input', { type: 'text', id: 'p-reason', placeholder: 'At least 10 characters' })); }
+  function publishDialog() {
+    var x = findings();
+    function close() { S.pub = false; }
+    return modal('Publish “Demo permit” v3?', [findingNotes(x),
+      x.bad.length ? null : [h('p', null, PERMITS + ' existing permits move to the new version. New fields are empty in them.'), reasonInput()]],
+      [btn(x.bad.length ? 'Close' : 'Cancel', close), btn('Publish', close, 'main', { disabled: x.bad.length > 0 })], close);
+  }
+  function dialogs() {
+    var out = [];
+    if (S.no) out.push(refusalDialog());
+    if (S.pend && S.v !== 'V2') out.push(modal('Move the role “' + role(S.pend.id).name + '”?', h('div', { class: 'note warn stack' }, lines(moveText(role(S.pend.id)))),
+      [btn('Cancel', function () { S.pend = null; }), btn('Move role', confirmMove, 'main')], function () { S.pend = null; }));
+    if (S.add) out.push(addDialog());
+    if (S.pub) out.push(publishDialog());
+    return out;
+  }
+  function mainHead(title, buttons) {
+    return h('div', { class: 'ph' }, h('h2', null, title, ' ', h('span', { class: 'muted', style: 'font-weight:400;font-size:13px' }, live().length + ' fields')), h('div', { class: 'row' }, buttons));
+  }
+  function addField() { return btn('Add field', function () { S.add = {}; }, 'sm'); }
+  function addFlag() { return btn('Add flag', function () { S.add = { flag: true }; }, 'sm'); }
+  function removeButton(f) { return btn('Remove', function () { remove(f); }, 'sm', { 'aria-label': 'Remove ' + f.name, disabled: f.del }); }
+
+  /* ---- variants: each returns [main pane, right pane] ---- */
+  var DRAW = {
+    V1: function () { return [h('div', null, mainHead('Permit details', [addField(), addFlag()]), table()), inspector(true)]; },
+    V2: function () {
+      function slot(r) {
+        var pend = S.pend && S.pend.id === r.id, empty = r.must && !S.roles[r.id];
+        return h('div', { class: 'slot' }, h('span', null, r.name, r.must ? h('span', { class: 'muted' }, ' (required)') : null), roleFieldSelect(r, 's-' + r.id),
+          empty && !pend ? h('div', { class: 'note bad' }, 'Choose a field: this version can’t be published without it.') : null,
+          pend ? h('div', { class: 'note warn stack', role: 'alert' }, lines(moveText(r)), h('div', { class: 'row' }, btn('Move role', confirmMove, 'main'), btn('Cancel', function () { S.pend = null; }))) : null,
+          !pend && !empty && moved().indexOf(r) >= 0 ? h('div', { class: 'note warn row between' }, 'Was ' + label(PUBLISHED[r.id]) + '. Reports change after publishing.', btn('Undo', function () { S.roles[r.id] = PUBLISHED[r.id]; }, 'sm')) : null);
+      }
+      var used = COLUMNS.filter(function (r) { return S.roles[r.id]; }).length;
+      return [h('div', null, mainHead('Permit details', [addField(), addFlag()]),
+        h('section', { class: 'pad stack', 'aria-label': 'What the system uses', style: 'border-bottom:1px solid var(--border)' },
+          h('div', null, h('b', null, 'What the system uses'), h('p', { class: 'muted' }, 'The app and reports find these fields here, whatever they are called.')),
+          h('div', { class: 'slots' }, ROLES.map(slot)),
+          h('details', { open: S.columnsOpen ? '' : null, ontoggle: function (e) { S.columnsOpen = e.target.open; } }, h('summary', null, 'Fixed flag columns of the permit report (' + used + ' of ' + COLUMNS.length + ' used)'),
+            h('p', { class: 'muted', style: 'margin:6px 0' }, 'Only for these four existing columns. Rules can use any flag without them.'), h('div', { class: 'slots' }, COLUMNS.map(slot)))),
+        table()), inspector(false)];
+    },
+    V3: function () {
+      return [h('div', null, mainHead('Permit details', [addField(), addFlag()]), h('div', { class: 'tw' }, h('table', null,
+        h('thead', null, h('tr', null, ['Name', 'Code', 'Type', 'Role', 'Required', 'Actions'].map(function (x) { return h('th', { scope: 'col' }, x); }))),
+        h('tbody', null, S.fields.map(function (f) {
+          var msg = [];
+          if (f.pub && (f.del || f.newType)) msg.push(h('div', { class: 'note bad' }, h('b', null, refusal(f, f.del ? 'remove' : 'retype')), 'Publishing is refused until you undo this. ', btn('Undo', function () { f.del = false; f.newType = null; }, 'sm')));
+          moved().filter(function (r) { return S.roles[r.id] === f.code; }).forEach(function (r) {
+            msg.push(h('div', { class: 'note warn stack' }, lines(moveText(r)), h('div', null, btn('Undo', function () { S.roles[r.id] = PUBLISHED[r.id]; }, 'sm'))));
+          });
+          return [h('tr', { class: f.del ? 'gone' : null },
+            h('td', null, h('input', { type: 'text', id: 'n-' + f.code, 'aria-label': 'Name of ' + f.code, value: f.name, onchange: act(function (e) { f.name = e.target.value || f.code; }) })),
+            h('td', { class: 'mono' }, f.code), h('td', null, typeSelect(f, 't-' + f.code)), h('td', null, fieldRoleSelect(f, 'o-' + f.code)),
+            h('td', null, h('input', { type: 'checkbox', id: 'q-' + f.code, 'aria-label': 'Required: ' + f.name, checked: f.req, disabled: f.key, onchange: act(function (e) { f.req = e.target.checked; }) })),
+            h('td', { class: 'keep' }, removeButton(f))),
+            msg.length ? h('tr', null, h('td', { colspan: '6' }, h('div', { class: 'stack' }, msg))) : null];
+        }))))), null];
+    },
+    V4: function () {
+      function card(f) {
+        return h('div', { class: 'card' }, nameCell(f), typeSelect(f, 't-' + f.code), fieldRoleSelect(f, 'o-' + f.code), removeButton(f),
+          moved().filter(function (r) { return S.roles[r.id] === f.code; }).map(function (r) { return h('div', { class: 'note warn' }, 'Role “' + r.name + '” was on ' + label(PUBLISHED[r.id]) + '. Reports change after publishing.'); }));
+      }
+      function sec(title, text, list, b) {
+        return h('section', { class: 'sec' }, h('div', { class: 'ph', style: 'border:0' }, h('div', null, h('b', null, title), h('p', { class: 'muted' }, text)), b), list.map(card));
+      }
+      var flags = S.fields.filter(function (f) { return f.type === 'Bool'; });
+      var sys = S.fields.filter(function (f) { return f.type !== 'Bool' && rolesOf(f.code).length; });
+      return [h('div', null, mainHead('Permit details', null), h('div', { class: 'pad' },
+        missing().map(function (r) { return h('div', { class: 'note bad', style: 'margin-bottom:12px' }, 'No field has the role “' + r.name + '”. It is required.'); }),
+        sec('Used by the system', 'The app and reports read these fields.', sys, null),
+        sec('Report flags', 'Yes / No fields that rules can use.', flags, addFlag()),
+        sec('Other fields', 'Only shown on the permit.', S.fields.filter(function (f) { return sys.indexOf(f) < 0 && flags.indexOf(f) < 0; }), addField()))), null];
+    },
+    V5: function () {
+      var x = findings(), body;
+      if (S.step === 1) body = [h('div', { class: 'row' }, addField(), addFlag()), h('div', { class: 'tw' }, h('table', null, h('tbody', null, S.fields.map(function (f) {
+        return h('tr', { class: f.del ? 'gone' : null }, h('td', null, nameCell(f)), h('td', null, typeSelect(f, 't-' + f.code)),
+          h('td', { class: 'keep' }, f.del ? btn('Undo', function () { f.del = false; }, 'sm') : removeButton(f)));
+      }))))];
+      else if (S.step === 2) body = [h('p', { class: 'muted' }, 'Which field is what?'), h('div', { class: 'slots' }, ALL.map(function (r) {
+        return h('div', { class: 'slot' }, h('span', null, r.name, r.must ? ' (required)' : ''), roleFieldSelect(r, 's-' + r.id));
+      }))];
+      else if (S.step === 3) body = [findingNotes(x), x.bad.length + x.warn.length ? null : h('div', { class: 'note ok' }, 'No permit, report or result is affected.'),
+        blocked().length ? h('div', null, btn('Undo the refused changes', function () { S.fields.forEach(function (f) { f.del = false; f.newType = null; }); })) : null];
+      else body = [findingNotes(x), reasonInput()];
+      return [h('div', null, mainHead('Change permit details', null), h('div', { class: 'pad stack' },
+        h('ol', { class: 'steps' }, ['Fields', 'Roles', 'Impact', 'Publish'].map(function (t, i) { return h('li', { 'aria-current': S.step === i + 1 ? 'step' : null }, (i + 1) + '. ' + t); })),
+        body, h('div', { class: 'row', style: 'justify-content:flex-end' }, btn('Back', function () { S.step--; }, '', { disabled: S.step === 1 }),
+          S.step < 4 ? btn('Next', function () { S.step++; }, 'main', { disabled: S.step === 3 && x.bad.length > 0 }) : btn('Publish', function () {}, 'main', { disabled: x.bad.length > 0 })))), null];
+    }
+  };
+
+  /* ---- wireframe frame ---- */
+  function start(v, scene) {
+    S = { v: v, scene: scene, fields: freshFields(), roles: Object.assign({}, PUBLISHED), sel: null, no: null, pend: null, add: null, pub: false, step: 1, columnsOpen: false };
+    if (scene === 'add') S.add = {};
+    if (scene === 'flag') S.add = { flag: true };
+    if (scene === 'remove') { if (v === 'V1' || v === 'V2') S.sel = 'Note'; remove(field('Note')); if (v === 'V5') S.step = 3; }
+    if (scene === 'retype') { if (v === 'V1' || v === 'V2') S.sel = 'Place'; retype(field('Place'), 'Int'); if (v === 'V5') S.step = 3; }
+    if (scene === 'role') { if (v === 'V1') S.sel = 'Extended'; setRole('actualEnd', 'Extended'); if (v === 'V5') S.step = 3; }
+    if (scene === 'refused') { field('Note').del = true; field('Extended').newType = 'Int'; if (v === 'V5') S.step = 3; else S.pub = true; }
+    if (scene === 'publish') { S.roles.actualEnd = 'Extended'; if (v === 'V5') S.step = 4; else S.pub = true; }
+    try { history.replaceState(null, '', '#' + v + '/' + scene); } catch (e) { /* opened from disk */ }
+  }
+  function group(name, items, now, pick) {
+    return h('div', { class: 'row', role: 'group', 'aria-label': name }, h('span', { class: 'lbl' }, name), Object.keys(items).map(function (k) {
+      return h('button', { type: 'button', id: 'b-' + k, class: 'btn sm', 'aria-pressed': String(k === now), onclick: act(function () { pick(k); }) }, items[k]);
+    }));
+  }
+  function render() {
+    var keep = document.activeElement && document.activeElement.id, names = {}, root = document.documentElement, v = V[S.v];
+    Object.keys(V).forEach(function (k) { names[k] = (k === 'V2' ? '★ ' : '') + k + ' ' + V[k].t; });
+    document.getElementById('bar').replaceChildren(
+      group('Variant', names, S.v, function (k) { start(k, S.scene); }),
+      group('Case', SCENES, S.scene, function (k) { start(S.v, k); }),
+      group('Theme', { light: 'Light', dark: 'Dark' }, root.dataset.theme, function (k) { root.dataset.theme = k; }));
+    function list(items) { return h('ul', null, items.map(function (t) { return h('li', null, t); })); }
+    var panes = DRAW[S.v](), page = document.getElementById('page');
+    page.replaceChildren(
+      h('h1', { style: 'font-size:18px' }, S.v + ' · ' + v.t + (S.v === 'V2' ? ' (chosen)' : '')),
+      h('div', { class: 'crit' }, h('div', null, h('h3', null, 'Idea'), h('p', null, v.idea)), h('div', null, h('h3', null, 'For'), list(v.good)), h('div', null, h('h3', null, 'Against'), list(v.bad))),
+      h('div', { class: 'mock' },
+        h('div', { class: 'row between' }, h('div', { class: 'row' }, h('span', { class: 'muted' }, '← Permit types'), h('b', { style: 'font-size:16px' }, 'Demo permit'), h('span', { class: 'tag' }, 'Draft v3'), h('span', { class: 'muted' }, 'Saved 10:42')),
+          S.v === 'V5' ? null : btn('Publish…', function () { S.pub = true; }, 'main')),
+        h('div', { class: 'tabs' }, h('span', { class: 'on' }, 'Structure'), h('span', null, 'Checks 2'), h('span', null, 'Versions')),
+        h('div', { class: 'split' },
+          h('div', { class: 'side' }, h('div', { class: 'ph' }, h('h2', null, 'Structure')),
+            h('div', { class: 'node on' }, h('span', null, 'Permit details'), h('span', null, live().length)),
+            h('div', { class: 'node' }, h('span', null, 'Limits'), h('span', null, 6)), h('div', { class: 'node' }, h('span', null, 'Conditions'), h('span', null, 4))),
+          panes.filter(Boolean))),
+      h('section', { class: 'stack', style: 'margin-top:24px' }, h('h2', { style: 'font-size:16px' }, 'Choice: V2, roles on top'), list([
+        'A role belongs to the type and is used once. One slot per role makes a duplicate impossible and an empty required role obvious.',
+        'The dangerous change is moving a role. In V2 it has its own place, and the warning appears there, before the change.',
+        'A published field with values can’t be removed or retyped even in the draft, so nobody prepares a version that will be refused. The server checks again when publishing.',
+        'The field list and inspector are the ones used for tables. The only new part is the role panel.',
+        'Taken from V4: a separate “Add flag” button. Taken from V5: the publish dialog lists every refusal and every moved role.'])));
+    dialogs().forEach(function (d) { page.appendChild(d); d.showModal(); });
+    var again = keep && document.getElementById(keep);
+    if (again && !document.querySelector('dialog[open]')) again.focus();
+  }
+  function fromHash() {
+    var p = location.hash.slice(1).split('/');
+    start(V[p[0]] ? p[0] : 'V2', SCENES[p[1]] ? p[1] : 'edit');
+    render();
+  }
+  window.addEventListener('hashchange', fromHash);
+  fromHash();
+})();
+</script>
+</body>
+</html>
