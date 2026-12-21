@@ -361,10 +361,9 @@ public sealed class ValidateDocumentHandler(
             findings.Count(m => m.Severity == ValidationSeverity.Info),
             JsonSerializer.Serialize(messages));
 
-        // ⚠ Підсумок ЗБЕРІГАЄТЬСЯ: подання питає в нього, чи є незакриті
-        // помилки (ФВ-5.19). Якби воно щоразу перевалідовувало документ,
-        // «подати» коштувало б стільки ж, скільки «перевірити», і на великому
-        // документі це були б ті самі три секунди в найгірший момент.
+        // The summary is stored for the document list row and the list summary (counts without transient gates).
+        // Submit and approve do NOT read it: they validate fresh and check the cascade gate live
+        // (SubmitSheetHandler / ApproveSheetHandler -> SourceCascadePendingCheck.EnsureNotPendingAsync).
         await results.SaveAsync(summary, ct).ConfigureAwait(false);
         await uow.SaveChangesAsync(ct).ConfigureAwait(false);
         return (messages, instances);
