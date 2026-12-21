@@ -522,7 +522,40 @@ public sealed class RecalculationService(
     /// за агрегатом року (якір річної розкладки, B60); <c>null</c> — не збирати. Після коміту.
     /// </param>
     /// <param name="writeApproved">✎ B80 N5 (D-554): писати й ЗАТВЕРДЖЕНІ аркуші — лише явне перекриття адміністратора; інакше затверджені не пишуться ніколи.</param>
+    /// <returns>Скільки комірок записано (після коміту).</returns>
+    /// <remarks>
+    /// ✎ integ-recalc-atomic-visibility (DESIGN §8 крок 1): обчислення (<see cref="ComputeAsync"/>) і запис
+    /// (<see cref="ApplyAsync"/>) розділено; тут — одразу одне за одним, як і доти.
+    /// </remarks>
     private async Task<int> RunAsync(
+        TableInstanceRef instance, DirtySet? dirty, CancellationToken ct, int? sheetDefId = null,
+        (int SheetDefId, long? CopyId)? heldSheet = null, IReadOnlyList<TableInstanceRef>? knownInstances = null,
+        HashSet<(int TableDefId, int ColumnDefId)>? changedColumns = null,
+        IReadOnlyCollection<CrossPeriodSource>? crossPeriodSources = null,
+        IReadOnlySet<int>? approverEditSheets = null,
+        HashSet<(int TableDefId, int ColumnDefId)>? inputColumns = null,
+        RecalculationSharedLoad? shared = null, bool writeSubmitted = false,
+        List<FormulaErrorCell>? errorSink = null,
+        HashSet<(int SheetDefId, long? CopyId)>? submittedWritten = null,
+        HashSet<(int PeriodKey, int SheetDefId)>? submittedYearWritten = null,
+        bool writeApproved = false)
+    {
+        var pending = await ComputeAsync(
+                instance, dirty, ct, sheetDefId, heldSheet, knownInstances, changedColumns, crossPeriodSources,
+                approverEditSheets, inputColumns, shared, writeSubmitted, errorSink, submittedWritten,
+                submittedYearWritten, writeApproved)
+            .ConfigureAwait(false);
+
+        return pending is null ? 0 : await ApplyAsync(pending, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// ✎ integ-recalc-atomic-visibility: обчислює формули прогону, нічого не записуючи. Параметри — як у
+    /// <see cref="RunAsync"/>; <paramref name="inputColumns"/> і <paramref name="errorSink"/> наповнюються тут (вони не
+    /// залежать від запису), решта вихідних наборів — у <see cref="ApplyAsync"/> після коміту.
+    /// </summary>
+    /// <returns>Що записати; <c>null</c> — записувати нічого (ані значень, ані стану помилок).</returns>
+    private async Task<PendingFormulaWrite?> ComputeAsync(
         TableInstanceRef instance, DirtySet? dirty, CancellationToken ct, int? sheetDefId = null,
         (int SheetDefId, long? CopyId)? heldSheet = null, IReadOnlyList<TableInstanceRef>? knownInstances = null,
         HashSet<(int TableDefId, int ColumnDefId)>? changedColumns = null,
@@ -572,7 +605,7 @@ public sealed class RecalculationService(
             // Повний прогін, звужений до іншого аркуша, копію цього аркуша не чіпає.
             if (sheetDefId is { } narrowed && narrowed != copyScope.SheetDefId)
             {
-                return 0;
+                return null;
             }
         }
 
@@ -738,7 +771,7 @@ public sealed class RecalculationService(
 
         if (targets.Count == 0 && !relationsActive)
         {
-            return 0;
+            return null;
         }
 
         // ⛔ D-575 (рішення людини 23.11, варіант B): формули НЕ ВІДКРИТОГО періоду (Scheduled активного проєкту) не
@@ -754,7 +787,7 @@ public sealed class RecalculationService(
         if (evaluationState is { AwaitingOpen: true })
         {
             await DropAwaitingOpenErrorsAsync(allInstances, periodKey, ct).ConfigureAwait(false);
-            return 0;
+            return null;
         }
 
         // ✎ D-461: комірки з ручним значенням замість формули — ОДИН запит на прогін (індекс за періодом × екземпляром),
@@ -1174,8 +1207,28 @@ public sealed class RecalculationService(
 
         if (written == 0 && errorDelta.IsEmpty)
         {
-            return 0;
+            return null;
         }
+
+        return new PendingFormulaWrite(
+            instance, periodKey, instances, tables, byInstance, errorDelta, stored, rowKeyByRowIdByInstance,
+            evaluationState, openAnchorYear, IsCrossPeriodPass: crossPeriodSources is not null, overridesActive,
+            heldSheet, approverEditSheets, writeSubmitted, writeApproved, changedColumns, submittedWritten,
+            submittedYearWritten);
+    }
+
+    /// <summary>
+    /// ✎ integ-recalc-atomic-visibility: записує обчислене <see cref="ComputeAsync"/> однією транзакцією — значення,
+    /// аудит і стан помилок; вихідні набори викликача (змінені колонки, подані аркуші) — лише з того, що записано.
+    /// </summary>
+    /// <param name="pending">Обчислене.</param>
+    /// <param name="ct">Токен скасування.</param>
+    /// <returns>Скільки комірок записано.</returns>
+    private async Task<int> ApplyAsync(PendingFormulaWrite pending, CancellationToken ct)
+    {
+        var (instance, periodKey, instances, tables, byInstance, errorDelta, stored, rowKeyByRowIdByInstance,
+            evaluationState, openAnchorYear, crossPeriodPass, overridesActive, heldSheet, approverEditSheets,
+            writeSubmitted, writeApproved, changedColumns, submittedWritten, submittedYearWritten) = pending;
 
         // ⛔ `IsLateEdit` ОБЧИСЛЮЄТЬСЯ і тут (`D-70`, директива №09 `W8` п.6).
         // Похідне число, пораховане в `Grace`, — така сама пізня зміна, як і
@@ -1192,7 +1245,7 @@ public sealed class RecalculationService(
         // WW-03 (рішення людини 13.10, п. 6): похідна зміна від правки ІНШОГО місяця — не «пізня».
         // ✎ recalc-window (рішення людини 12.12–13.12): число, перераховане в місяці, закритому для вводу (у вікні проєкту),
         // «пізнім» НЕ є — обчислене значення не правка людини; слід зміни — запис «перераховано після закриття вводу».
-        var isLateEdit = crossPeriodSources is null && periodState == Domain.Enums.PeriodState.Grace;
+        var isLateEdit = !crossPeriodPass && periodState == Domain.Enums.PeriodState.Grace;
 
         // ✎ B104: прогін ВІДКРИТОГО якоря в Grace пише не-місячні цілі року — вони «пізні» за річним правилом
         // (AnnualPeriodRule.IsLate: є Grace і немає Open), як PATCH не-місячної колонки; місячні цілі (C_M01, таблиці
@@ -1450,6 +1503,31 @@ public sealed class RecalculationService(
 
         return applied;
     }
+
+    /// <summary>
+    /// ✎ integ-recalc-atomic-visibility (DESIGN §1): обчислений, ще не записаний прогін формул одного «виду» документо-
+    /// періоду — значення за екземплярами, дельта стану помилок і все, що запис бере з обчислення. Живе один крок.
+    /// </summary>
+    private sealed record PendingFormulaWrite(
+        TableInstanceRef Instance,
+        PeriodKey PeriodKey,
+        IReadOnlyList<TableInstanceRef> Instances,
+        Dictionary<int, Domain.Entities.Configuration.TableDef> Tables,
+        Dictionary<long, Dictionary<CellAddress, CellRecord>> ByInstance,
+        FormulaErrorDelta ErrorDelta,
+        Dictionary<CellKey, CellValueData> Stored,
+        Dictionary<long, Dictionary<long, string>> RowKeyByRowIdByInstance,
+        PeriodEvaluationState? EvaluationState,
+        IReadOnlyList<int>? OpenAnchorYear,
+        bool IsCrossPeriodPass,
+        bool OverridesActive,
+        (int SheetDefId, long? CopyId)? HeldSheet,
+        IReadOnlySet<int>? ApproverEditSheets,
+        bool WriteSubmitted,
+        bool WriteApproved,
+        HashSet<(int TableDefId, int ColumnDefId)>? ChangedColumns,
+        HashSet<(int SheetDefId, long? CopyId)>? SubmittedWritten,
+        HashSet<(int PeriodKey, int SheetDefId)>? SubmittedYearWritten);
 
     /// <summary>✎ C-1 (далі C-5, C-11): що завантажувач періодів бере й віддає понад значення комірок.</summary>
     private sealed class PeriodLoadExtras
