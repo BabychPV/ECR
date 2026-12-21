@@ -383,12 +383,16 @@ public sealed class SheetNameRecalculationTests(SqlServerFixture sql)
     /// бачив (B79) — позначка не з'являлась ніколи. Скасування тут — рівно в тому місці: оркестратор методологій після
     /// формул. Мутація (локально): прибрати виклик <c>FlushSubmittedMarksAsync</c> у гілці скасування
     /// <c>RecalculationJob.ExecuteAsync</c> — позначки немає, тест червоніє.
+    /// integ-recalc-atomic-visibility (human decision 21.12, AC-3): formulas are now written only in the period switch, so
+    /// the preempted run leaves the copy's previous value and no mark at all, and the run that preempted it sees the change,
+    /// writes it and marks the copy. Red if the formula phase writes immediately again (the copy would hold "Vessel 2"
+    /// after the preempted run).
     /// </remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Decision", "F13-p218-788")]
-    public async Task Подана_копія_перерахунок_витіснений_після_запису_формул_лишає_позначку()
+    public async Task Подана_копія_перерахунок_витіснений_лишає_попередній_стан_а_наступний_позначає()
     {
         var world = await ArrangeAsync();
         var copy = await world.Run(h => h.AddAsync(world.Doc.DocumentId, world.Doc.SheetDefId, default));
@@ -401,27 +405,29 @@ public sealed class SheetNameRecalculationTests(SqlServerFixture sql)
             new PreemptingRunner(preempt),
             ct: preempt.Token));
 
-        // Фаза формул закомітила число поданої копії ДО витіснення — і позначка це каже.
-        Assert.Equal("Vessel 2", await TextAsync(world.Doc, copyRow));
-        Assert.True(await CopyMarkedAsync(world.Doc, copy.SheetCopyId));
+        // The preempted run wrote nothing: the copy keeps its previous value and has no mark.
+        Assert.Null(await TextAsync(world.Doc, copyRow));
+        Assert.False(await CopyMarkedAsync(world.Doc, copy.SheetCopyId));
 
-        // Прогін, що витіснив, змін уже не бачить і сам позначки не ставить; позначка лишається.
+        // The run that preempted it writes the change in its switch and marks the copy.
         await world.RunRecalculationJobAsync(new RecalculationRequest(
             world.Doc.ProjectId, world.Doc.DocumentId, world.Doc.PeriodKey.Value, TriggeredByUserId: UserId));
+        Assert.Equal("Vessel 2", await TextAsync(world.Doc, copyRow));
         Assert.True(await CopyMarkedAsync(world.Doc, copy.SheetCopyId));
     }
 
     /// <remarks>
-    /// Огляд M-1: прогін формул періоду йде по «видах» (оригінал, потім кожна копія), і кожен вид комітить сам. Скасування
-    /// посеред виду №2 (копії) не мусить губити закоміченої зміни виду №1 (поданого оригіналу). Мутація (локально):
-    /// повернути злиття <c>submittedWritten</c> із <c>finally</c> у <c>RecalculationJob.FormulasAsync</c> назад після виклику
-    /// — позначки оригіналу немає, тест червоніє.
+    /// Огляд M-1 (було): прогін формул періоду йшов по «видах», і кожен вид комітив сам — скасування посеред виду №2
+    /// лишало закомічену зміну виду №1 з позначкою.
+    /// integ-recalc-atomic-visibility (human decision 21.12, AC-3): a recalculation's formulas are written only in the
+    /// period switch; a cancel mid-run - here inside the second view - leaves the previous state of BOTH views and no
+    /// "recalculated after submission" mark (nothing was written). Red if the formula phase writes immediately again.
     /// </remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Decision", "F13-p218-788")]
-    public async Task Скасування_посеред_другого_виду_лишає_позначку_закоміченого_першого()
+    public async Task Скасування_посеред_другого_виду_лишає_попередній_стан_обох_без_позначок()
     {
         var world = await ArrangeAsync();
         var copy = await world.Run(h => h.AddAsync(world.Doc.DocumentId, world.Doc.SheetDefId, default));
@@ -444,24 +450,27 @@ public sealed class SheetNameRecalculationTests(SqlServerFixture sql)
             ct: preempt.Token));
         world.BeforeScope = null;
 
-        // Вид №1 (оригінал) закомічений, вид №2 (копія) скасовано до запису.
+        // The cancel came inside view 2: view 1 was computed but not written - the previous state of both, no marks.
         Assert.Equal(2, scopes);
-        Assert.Equal("Vessel 1", await TextAsync(world.Doc, world.Doc.RowIds[0]));
+        Assert.Null(await TextAsync(world.Doc, world.Doc.RowIds[0]));
         Assert.Null(await TextAsync(world.Doc, copyRow));
-        Assert.True(await MarkedAsync(world.Doc, world.Doc.SheetCode));
+        Assert.False(await MarkedAsync(world.Doc, world.Doc.SheetCode));
         Assert.False(await CopyMarkedAsync(world.Doc, copy.SheetCopyId));
     }
 
     /// <remarks>
     /// Огляд L-1: гілка збою/відкладення. Перемикання щоразу відмовляє «аркуш подається» (Y1-02) — повтори вичерпано,
-    /// задача відкладається (<see cref="JobDeferredException"/>), а закомічене фазою формул число поданої копії має
-    /// позначку. Мутація (локально): прибрати <c>FlushSubmittedMarksAsync</c> із гілки збою — тест червоніє.
+    /// задача відкладається (<see cref="JobDeferredException"/>).
+    /// integ-recalc-atomic-visibility (human decision 21.12, AC-3): the formulas of the period are written inside that
+    /// switch, so every refused attempt rolls them back too - the submitted copy keeps its previous value and gets no mark
+    /// (before: the formula phase had committed "Vessel 2" and the failure branch marked it). The deferred job writes both
+    /// when it switches. Red if the formula phase writes immediately again.
     /// </remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Decision", "F13-p218-788")]
-    public async Task Подана_копія_відкладений_після_запису_формул_перерахунок_лишає_позначку()
+    public async Task Подана_копія_відкладений_перерахунок_лишає_попередній_стан_без_позначки()
     {
         var world = await ArrangeAsync();
         var copy = await world.Run(h => h.AddAsync(world.Doc.DocumentId, world.Doc.SheetDefId, default));
@@ -478,8 +487,8 @@ public sealed class SheetNameRecalculationTests(SqlServerFixture sql)
 
         Assert.IsType<JobDeferredException>(thrown);
         Assert.True(store!.Switches > 1, "перемикання мало повторюватися (Y1-02)");
-        Assert.Equal("Vessel 2", await TextAsync(world.Doc, copyRow));
-        Assert.True(await CopyMarkedAsync(world.Doc, copy.SheetCopyId));
+        Assert.Null(await TextAsync(world.Doc, copyRow));
+        Assert.False(await CopyMarkedAsync(world.Doc, copy.SheetCopyId));
     }
 
     /// <remarks>
