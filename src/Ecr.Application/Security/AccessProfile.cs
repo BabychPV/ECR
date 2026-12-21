@@ -605,6 +605,7 @@ public sealed class AccessProfile
             Scoped = DeclaredScoped,
             IsSimulation = IsSimulation,
             IsIntegrationWriter = IsIntegrationWriter,
+            IntegrationWritesSubmitted = IntegrationWritesSubmitted,
             SimulatedForUserId = SimulatedForUserId,
             SimulationActorUserId = SimulationActorUserId,
             HasDocumentParticipations = hasDocumentParticipations,
@@ -677,6 +678,12 @@ public sealed class AccessProfile
     /// значення, відповідальність за звіт лишається на людині.
     /// </remarks>
     public bool IsIntegrationWriter { get; init; }
+
+    /// <summary>
+    /// The collection writer (<see cref="IsIntegrationWriter"/>) may write values into SUBMITTED sheets
+    /// (integ-submitted-sheet-receives-pi; rollback flag <c>Integration:WriteSubmittedSheets</c>). Meaningless for a person.
+    /// </summary>
+    public bool IntegrationWritesSubmitted { get; init; }
 
     /// <summary>Чиїми очима; <c>null</c> поза симуляцією.</summary>
     public int? SimulatedForUserId { get; init; }

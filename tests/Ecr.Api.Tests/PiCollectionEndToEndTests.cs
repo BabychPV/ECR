@@ -516,7 +516,9 @@ public sealed class PiCollectionEndToEndTests(SqlServerFixture sql)
         pi.Set(Flow, january, 1.5m);
         pi.Set(Flow, june, 2.5m);
 
-        var stand = await ArrangeAsync(pi, routing: false, annual: true);
+        // ✎ integ-submitted-sheet-receives-pi: the recall catch-up is the behaviour with the rollback switch OFF (with it on,
+        // a submitted sheet receives PI at once - Submitted_sheet_receives_pi_values_recalculates_and_stays_submitted).
+        var stand = await ArrangeAsync(pi, routing: false, annual: true, writeSubmitted: false);
         using var app = stand.App;
         var yearFrom = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         var yearTo = new DateTime(2027, 1, 1, 0, 0, 0, DateTimeKind.Utc);
@@ -556,7 +558,8 @@ public sealed class PiCollectionEndToEndTests(SqlServerFixture sql)
     // ─────────────────────────────────────────────────────────────────────────
 
     private async Task<Stand> ArrangeAsync(
-        FakePi pi, bool routing, bool closedAnchor = false, bool annual = false, DateTime? clockNow = null)
+        FakePi pi, bool routing, bool closedAnchor = false, bool annual = false, DateTime? clockNow = null,
+        bool writeSubmitted = true)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var doc = routing
@@ -688,6 +691,10 @@ public sealed class PiCollectionEndToEndTests(SqlServerFixture sql)
             services.AddSingleton(jobs);
             services.RemoveAll<IExternalDataSource>();
             services.AddScoped<IExternalDataSource>(_ => pi);
+
+            // integ-submitted-sheet-receives-pi: the rollback switch, as `Integration:WriteSubmittedSheets` would set it.
+            services.RemoveAll<Ecr.Application.Integration.SubmittedSheetWrites>();
+            services.AddSingleton(new Ecr.Application.Integration.SubmittedSheetWrites(writeSubmitted));
 
             // ✎ recalc-window: стан місяця за правилом шаблону рахується від годинника — тест правила його фіксує.
             if (clockNow is { } fixedNow)

@@ -1044,6 +1044,13 @@ public sealed partial class PatchCellsHandler(
         public HashSet<CellAddress> OutOfWindow { get; } = [];
 
         /// <summary>
+        /// integ-submitted-sheet-receives-pi: the batch is PI values of EXISTING rows written by the collection writer
+        /// (<see cref="EditRules.WritesSubmittedValues"/>, origin <see cref="CellChangeOrigins.Integration"/>, no new rows) - a
+        /// submitted sheet accepts it under the sheet lock; an approved one does not.
+        /// </summary>
+        public bool IntegrationValuesOnly { get; init; }
+
+        /// <summary>
         /// <c>ColumnDefId</c> колонок, комірки яких дозволено САМЕ передачею зрізу
         /// (<see cref="EditDecision.ViaAssignment"/>): повторна перевірка під
         /// блокуванням вимагає, щоб передача там усе ще діяла.
@@ -1426,7 +1433,12 @@ public sealed partial class PatchCellsHandler(
         var updates = request.Rows.Where(r => r.BaseVersion is not null && r.Cells is { Count: > 0 }).ToList();
 
         return new RequestContext(
-            periodKey, userId, profile, instance, snapshot, table, columnDefs, columns, versions, rowIds, creations, updates);
+            periodKey, userId, profile, instance, snapshot, table, columnDefs, columns, versions, rowIds, creations, updates)
+        {
+            IntegrationValuesOnly = EditRules.WritesSubmittedValues(profile)
+                                    && string.Equals(request.Origin, CellChangeOrigins.Integration, StringComparison.Ordinal)
+                                    && creations.Count == 0,
+        };
     }
 
     /// <summary>
@@ -3841,12 +3853,13 @@ public sealed partial class PatchCellsHandler(
                                ?? throw new InvalidOperationException("Пакет блокувань: стан аркуша не прочитано.");
             if (context.InstancePeriodGoverns)
             {
-                CheckSheetStatus(lockedStatus, changes);
+                CheckSheetStatus(lockedStatus, changes, context.IntegrationValuesOnly);
             }
 
             CheckLockedColumnPeriods(
                 new Dictionary<int, DocumentStatus> { [context.PeriodKey.Value] = lockedStatus },
-                context.ColumnPeriods, context.AnnualPeriods, changes, context.AnnualTextOnly, context.DependentInputWritten);
+                context.ColumnPeriods, context.AnnualPeriods, changes, context.AnnualTextOnly, context.DependentInputWritten,
+                context.IntegrationValuesOnly);
             return;
         }
 
@@ -3907,12 +3920,12 @@ public sealed partial class PatchCellsHandler(
         // завжди — порядок блокувань незмінний.
         if (context.InstancePeriodGoverns)
         {
-            CheckSheetStatus(status, changes);
+            CheckSheetStatus(status, changes, context.IntegrationValuesOnly);
         }
 
         CheckLockedColumnPeriods(
             lockedStatuses, context.ColumnPeriods, context.AnnualPeriods, changes, context.AnnualTextOnly,
-            context.DependentInputWritten);
+            context.DependentInputWritten, context.IntegrationValuesOnly);
 
         // ✎ B79 (квіз 16.11): місяць аркуша-читача, затверджений між рішенням і цим замком, відхиляє запис (з `sheets`).
         DependentReaderLocks.ThrowIfLocked(
@@ -3955,11 +3968,12 @@ public sealed partial class PatchCellsHandler(
         IReadOnlyCollection<int> annualPeriods,
         CellChangeLists changes,
         bool annualTextOnly = false,
-        bool dependentInputWritten = false)
+        bool dependentInputWritten = false,
+        bool integrationValuesOnly = false)
     {
         foreach (var columnPeriod in columnPeriods)
         {
-            CheckSheetStatus(lockedStatuses[columnPeriod], changes);
+            CheckSheetStatus(lockedStatuses[columnPeriod], changes, integrationValuesOnly);
         }
 
         if (annualPeriods.Count > 0)
@@ -3984,7 +3998,7 @@ public sealed partial class PatchCellsHandler(
                 return;
             }
 
-            CheckSheetStatus(aggregate, changes);
+            CheckSheetStatus(aggregate, changes, integrationValuesOnly);
         }
     }
 
@@ -4160,10 +4174,17 @@ public sealed partial class PatchCellsHandler(
         => context.Snapshot.Sheets.FirstOrDefault(s => s.Id == context.Table.SheetDefId)?.Code;
 
     /// <summary>Аркуш, поданий чи затверджений під блокуванням, — відмова.</summary>
-    private static void CheckSheetStatus(DocumentStatus status, CellChangeLists changes)
+    /// <param name="status">Sheet state read under the lock.</param>
+    /// <param name="changes">Changes of the batch.</param>
+    /// <param name="integrationValuesOnly">
+    /// integ-submitted-sheet-receives-pi: PI values of existing rows from the collection writer
+    /// (<see cref="RequestContext.IntegrationValuesOnly"/>) - a submitted sheet accepts them; an approved one never does.
+    /// </param>
+    private static void CheckSheetStatus(DocumentStatus status, CellChangeLists changes, bool integrationValuesOnly = false)
     {
         var reason = status switch
         {
+            DocumentStatus.Submitted when integrationValuesOnly => null,
             DocumentStatus.Submitted => (EditDenyReason?)EditDenyReason.DocumentSubmitted,
             DocumentStatus.Approved => EditDenyReason.DocumentApproved,
             _ => null,

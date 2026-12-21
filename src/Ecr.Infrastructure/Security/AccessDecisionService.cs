@@ -32,8 +32,11 @@ public sealed class AccessDecisionService(
     AdminBypassJournal? bypassJournal = null,
     Application.Ports.IProjectWindowDefaults? windowDefaults = null,
     Application.Ports.IProjectWindowResolver? windowResolver = null,
-    Application.Ports.ICellSourceCatalog? cellSources = null) : IAccessDecisionService
+    Application.Ports.ICellSourceCatalog? cellSources = null,
+    Application.Integration.SubmittedSheetWrites? submittedWrites = null) : IAccessDecisionService
 {
+    // ✎ integ-submitted-sheet-receives-pi: the rollback switch of PI writes into submitted sheets; `null` (tests build the
+    // service directly) - on, as configured by default.
     // ✎ D-603: прив'язки комірок до PI (`CellIsSourced`) — з кешу похідних версії; `null` (тести будують службу напряму)
     // — прив'язок немає, поведінка до D-603.
     // ✎ project-window (етап 2): вікно проєкту — лише через резолвер; системне типове читається лише для проєкту, що
@@ -141,7 +144,7 @@ public sealed class AccessDecisionService(
         // `userId`, і прапорець усередині нього означав би, що той, хто першим
         // зігрів кеш (HTTP-запит чи задача), визначає права іншого.
         return currentUser.IsIntegrationJob && currentUser.UserId == userId
-            ? IntegrationWriter(profile)
+            ? IntegrationWriter(profile, (submittedWrites ?? Application.Integration.SubmittedSheetWrites.Default).Enabled)
             : await AdministratorAsync(profile, ct).ConfigureAwait(false);
     }
 
@@ -172,6 +175,7 @@ public sealed class AccessDecisionService(
 
     /// <summary>Профіль автора задачі інтеграції поверх його звичайного профілю.</summary>
     /// <param name="own">Звичайний (кешований) профіль технічного запису.</param>
+    /// <param name="writesSubmitted">integ-submitted-sheet-receives-pi: PI values into submitted sheets (rollback switch).</param>
     /// <remarks>
     /// ⚠ Новий об'єкт, а не зміна кешованого: кешований спільний для всіх
     /// викликів цього <c>userId</c>.
@@ -185,9 +189,10 @@ public sealed class AccessDecisionService(
     /// ⚠ Окремий <c>CacheKey</c> — щоб жоден споживач, що колись закешує щось
     /// за ключем профілю, не змішав два профілі того самого запису.
     /// </remarks>
-    private static AccessProfile IntegrationWriter(AccessProfile own)
+    private static AccessProfile IntegrationWriter(AccessProfile own, bool writesSubmitted)
         => new()
         {
+            IntegrationWritesSubmitted = writesSubmitted,
             CacheKey = own.CacheKey + "|integration-job",
             UserId = own.UserId,
             SecurityStamp = own.SecurityStamp,
@@ -4065,7 +4070,7 @@ public sealed class AccessDecisionService(
                 .ConfigureAwait(false);
 
             result[userId] = currentUser.IsIntegrationJob && currentUser.UserId == userId
-                ? IntegrationWriter(profile)
+                ? IntegrationWriter(profile, (submittedWrites ?? Application.Integration.SubmittedSheetWrites.Default).Enabled)
                 : await AdministratorAsync(profile, ct).ConfigureAwait(false);
         }
 
