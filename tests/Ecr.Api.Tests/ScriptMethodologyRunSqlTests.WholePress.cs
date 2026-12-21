@@ -73,7 +73,11 @@ public sealed partial class ScriptMethodologyRunSqlTests
     /// <summary>Enqueues the whole-document press (the button payload) and runs it to the end as the worker would.</summary>
     private async Task<WholePress> PressWholeDocumentAsync(Fixture f, int budget, bool measure = false)
     {
-        await using var provider = Provider();
+        // A press counts reads, not seconds: the process-wide metadata cache of the press's provider keeps a draft template's
+        // snapshot and revision for 30 min (production: 5 s window), so no wall-clock reload lands inside a press, however slow
+        // the machine. Every press gets its own provider, i.e. its own caches.
+        await using var provider = Provider(services => services.AddSingleton(new Ecr.Infrastructure.Caching.CacheLifetimes(
+            TimeSpan.FromMinutes(30), TimeSpan.FromMinutes(30), revision: TimeSpan.FromMinutes(30))));
         string jobId;
         await using (var scope = provider.CreateAsyncScope())
         {

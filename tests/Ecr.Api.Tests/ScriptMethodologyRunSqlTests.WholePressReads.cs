@@ -43,9 +43,7 @@ public sealed partial class ScriptMethodologyRunSqlTests
         var twelve = await ArrangeYearAsync(12);
 
         var pressOne = await PressWholeDocumentAsync(one, budget: 600_000, measure: true);
-        var clock = System.Diagnostics.Stopwatch.StartNew();
         var pressTwelve = await PressWholeDocumentAsync(twelve, budget: 600_000, measure: true);
-        clock.Stop();
 
         Assert.Equal(1, pressOne.Claims);
         Assert.Equal(1, pressTwelve.Claims);
@@ -58,17 +56,14 @@ public sealed partial class ScriptMethodologyRunSqlTests
             .Select(k => $"{k}: 1 month {shared1.GetValueOrDefault(k)}, 12 months {shared12.GetValueOrDefault(k)}"));
         Assert.All(SharedCategories, c => Assert.True(shared1.ContainsKey(c.Category), "not observed: " + c.Category + " — " + summary));
 
-        // A read per month adds 11 to its statement. The template snapshot of the process-wide metadata cache lives 5 s for a
-        // draft version (MetadataCache.DraftLifetime), so a longer press may reload it once per 5 s of wall time: that, and only
-        // that, is the slack. A machine so slow that the slack reaches 11 cannot tell the two apart — the test says so.
-        var slack = (int)Math.Ceiling(clock.Elapsed.TotalSeconds / 5);
-        Assert.True(slack < 11, $"the 12-month press took {clock.Elapsed.TotalSeconds:0} s: too slow to tell a per-month read from a cache reload");
+        // A read per month adds 11 to its statement; a read once per press adds nothing. Counted, not timed: the press's cache
+        // windows are 30 min (PressWholeDocumentAsync), so no wall-clock reload can add a read.
         var perStatement1 = PerStatement(pressOne.Commands);
         var grown = PerStatement(pressTwelve.Commands)
-            .Where(p => p.Value - perStatement1.GetValueOrDefault(p.Key) > slack)
+            .Where(p => p.Value > perStatement1.GetValueOrDefault(p.Key))
             .Select(p => $"{p.Value - perStatement1.GetValueOrDefault(p.Key)} more: {p.Key}")
             .ToList();
-        Assert.True(grown.Count == 0, $"shared reads grow with months (slack {slack}): {summary} | " + string.Join(" ; ", grown));
+        Assert.True(grown.Count == 0, $"shared reads grow with months: {summary} | " + string.Join(" ; ", grown));
     }
 
     /// <summary>Shared reads by statement text.</summary>
@@ -86,10 +81,7 @@ public sealed partial class ScriptMethodologyRunSqlTests
         {
             // Per month by design: the registry-writer barrier of each run (a lock wait before the run's own AS OF) and the
             // month's own instances (a TableDef subquery inside a doc.TableInstance read).
-            // Per wall-clock time, not per month: the process-wide metadata cache re-checks a template version's revision once per
-            // window (MetadataCache, CacheLifetimes.DefaultRevision = 5 s), so a slow machine adds probes to either press.
             if (text.Contains("MAX(rd.DataRevision)", StringComparison.Ordinal)
-                || text.Contains("[PresentationRevision]", StringComparison.Ordinal)
                 || text.Contains("[doc].[TableInstance]", StringComparison.OrdinalIgnoreCase))
             {
                 continue;
