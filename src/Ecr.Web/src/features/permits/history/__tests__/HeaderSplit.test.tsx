@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { queryKeys } from '@/api/queryKeys';
@@ -202,8 +202,27 @@ describe('HeaderSplitBanner (jh2/jh3)', () => {
       items: [{ tableInstanceId: 51, rowKey: 'NO2', columnCode: 'Feb', baseVersion: 'V1', parts: ['12.6', '14.1'] }],
     });
   });
-});
 
+  it('the history emptying while the dialog is open (the last save) keeps the same dialog: typed values stay, the save callback can still close it', async () => {
+    // The save response replaces the cached history at once, so the banner's list of rows to split goes empty while the dialog
+    // is open. A remount (the dialog rendered at another place in the tree) loses what was typed and drops the
+    // mutate(…, { onSuccess: onClose }) callback — the dialog then stays open (e2e permitHeaderSplit jh3, run 50705627509).
+    const queries = client();
+    wrap(<HeaderSplitBanner documentId={3} periodKey={202602} tables={tables} readOnly={false} />, queries);
+    fireEvent.click(screen.getByRole('button', { name: 'permits.header.splitAll' }));
+    const dialog = screen.getByRole('dialog');
+    const field = within(dialog).getByLabelText(/^Nitrogen dioxide · permits\.split\.part \{"part":"A"\}/);
+    fireEvent.change(field, { target: { value: '12.6' } });
+
+    act(() => {
+      queries.setQueryData(permitHistoryKey(3, 202602), { ...history, rows: [seaWaterRow()] });
+    });
+    await waitFor(() => expect(document.querySelector('[data-header-split-banner]')).toBeNull());
+
+    expect(screen.getByRole('dialog')).toBe(dialog);
+    expect(within(dialog).getByLabelText(/^Nitrogen dioxide · permits\.split\.part \{"part":"A"\}/)).toHaveProperty('value', '12.6');
+  });
+});
 describe('HeaderPermitSection (jh1)', () => {
   it('F13 p223 (4): a change on the 1st — the note after saving does not ask to split anything', async () => {
     const queries = client();
