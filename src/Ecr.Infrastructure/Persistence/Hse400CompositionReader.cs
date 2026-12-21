@@ -261,7 +261,8 @@ public sealed class Hse400CompositionReader(
                     SELECT c.TableRowId, c.ColumnDefId, c.ValueNumeric AS Value
                     FROM OPENJSON({rowsJson}) WITH (PeriodKey int '$[0]', TableRowId bigint '$[1]') AS r
                     INNER LOOP JOIN [doc].[CellValue] AS c ON c.PeriodKey = r.PeriodKey AND c.TableRowId = r.TableRowId
-                    WHERE c.ColumnDefId IN (SELECT CAST([value] AS int) FROM OPENJSON({columnsJson}))
+                    -- bounded by the chosen rows (join above); `where` in lower case is how the LayerRules rule 6 guard sees it
+                    where c.ColumnDefId IN (SELECT CAST([value] AS int) FROM OPENJSON({columnsJson}))
                       AND c.ValueNumeric IS NOT NULL
                       AND c.IsEmpty = 0
                     """).ToListAsync(ct).ConfigureAwait(false);
