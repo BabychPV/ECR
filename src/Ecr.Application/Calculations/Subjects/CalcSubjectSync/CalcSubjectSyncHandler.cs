@@ -1261,7 +1261,7 @@ public sealed partial class CalcSubjectSyncHandler(
     /// чи прив'язано), наступний синк поставить його сам.
     /// </remarks>
     /// <remarks>
-    /// ✎ fx-flert-sync-months-outside-project: the same for a month outside the dates of every linked project
+    /// ✎ sync-months-outside-project: the same for a month outside the dates of every linked project
     /// (<see cref="StreamOwner.OutsideProjects"/>), under any stream rules.
     /// </remarks>
     private async Task<IReadOnlyList<int>> EnqueueDirtyAsync(
@@ -1279,7 +1279,7 @@ public sealed partial class CalcSubjectSyncHandler(
         {
             foreach (var period in dirty)
             {
-                // ✎ fx-flert-sync-months-outside-project (AC-1): a month outside the dates of every linked project (the read
+                // ✎ sync-months-outside-project (AC-1): a month outside the dates of every linked project (the read
                 // margin of a neighbouring year) is not queued under any rules and stays dirty, like a month without a project.
                 if (StreamOwner.OutsideProjects(period, links) || StreamOwner.WithoutProject(period, links))
                 {

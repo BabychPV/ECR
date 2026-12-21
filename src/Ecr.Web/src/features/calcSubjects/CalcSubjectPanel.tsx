@@ -25,7 +25,7 @@ import {
 
 /* Return-to-work dialog is loaded via `import()` (route budget `D-132`): it is needed only after a click. */
 const ReopenPeriodDialog = lazy(async () => ({ default: (await import('./ReopenPeriodDialog')).ReopenPeriodDialog }));
-/* ✎ fx-flert-sync-months-outside-project: the rejected-rows dialog — likewise only after a click. */
+/* ✎ sync-months-outside-project: the rejected-rows dialog — likewise only after a click. */
 const RejectedRowsDialog = lazy(async () => ({ default: (await import('./RejectedRowsDialog')).RejectedRowsDialog }));
 
 interface CalcSubjectPanelProps {
@@ -146,7 +146,7 @@ export function CalcSubjectPanel({
           >
             {statusText(p.status)}
           </Badge>
-          {/* ✎ fx-flert-sync-months-outside-project (AC-D): a month whose last run failed is never shown as a plain result —
+          {/* ✎ sync-months-outside-project (AC-D): a month whose last run failed is never shown as a plain result —
               without any result it is «No result», with an earlier one the earlier numbers are marked. */}
           {p.lastAttempt?.failed === true && (
             <Tooltip

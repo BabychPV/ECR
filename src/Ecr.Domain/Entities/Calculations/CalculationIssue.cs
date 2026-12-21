@@ -127,8 +127,8 @@ public sealed class CalculationIssue : Entity<long>
     /// <param name="detectedAt">Момент (UTC).</param>
     /// <param name="kind">Вид (<see cref="CategoryRuleRejectedKind"/>).</param>
     /// <param name="reason">Причина (обрізається до <see cref="MaxReasonLength"/>).</param>
-    /// <param name="stepCode">✎ fx-flert-sync-months-outside-project: the source template whose value was missing; <c>null</c> — none.</param>
-    /// <param name="errorCode">✎ fx-flert-sync-months-outside-project: the marker of a missing source value; <c>null</c> — none.</param>
+    /// <param name="stepCode">✎ sync-months-outside-project: the source template whose value was missing; <c>null</c> — none.</param>
+    /// <param name="errorCode">✎ sync-months-outside-project: the marker of a missing source value; <c>null</c> — none.</param>
     public static CalculationIssue ForSubject(
         int calcSubjectId, int periodKey, string rowKey, int rowNumber, int? methodologyId, long calculationRunId,
         DateTime detectedAt, string kind, string? reason, string? stepCode = null, string? errorCode = null)

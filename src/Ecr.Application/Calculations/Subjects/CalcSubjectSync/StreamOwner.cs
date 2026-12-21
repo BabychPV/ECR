@@ -148,7 +148,7 @@ public static class StreamOwner
     }
 
     /// <summary>
-    /// ✎ fx-flert-sync-months-outside-project (AC-1): the month overlaps the dates (<c>PeriodStart…PeriodEnd</c>, without
+    /// ✎ sync-months-outside-project (AC-1): the month overlaps the dates (<c>PeriodStart…PeriodEnd</c>, without
     /// offsets) of NO linked project. The sync reads a margin around the project dates and stores those rows, but a month outside
     /// every project is never queued, under any stream rules: the run has no source project of that year (ECR-CALC-4091) and the
     /// margin holds only part of the month.

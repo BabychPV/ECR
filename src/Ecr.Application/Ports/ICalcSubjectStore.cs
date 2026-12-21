@@ -258,7 +258,7 @@ public interface ICalcSubjectStore
     public Task<IReadOnlyList<CalcSubjectResultRow>> ReadResultsAsync(int subjectId, int periodKey, int maxRows, CancellationToken ct);
 
     /// <summary>
-    /// ✎ fx-flert-sync-months-outside-project (AC-2, AC-D): the last FINISHED run of each period of the subject (also periods whose
+    /// ✎ sync-months-outside-project (AC-2, AC-D): the last FINISHED run of each period of the subject (also periods whose
     /// runs all failed and that have no <c>calc.CalcSubjectPeriod</c> row) with its rejected-row count. Three queries in all.
     /// </summary>
     /// <param name="subjectId">Subject.</param>
@@ -267,7 +267,7 @@ public interface ICalcSubjectStore
         => Task.FromResult<IReadOnlyList<CalcSubjectAttemptInfo>>([]);
 
     /// <summary>
-    /// ✎ fx-flert-sync-months-outside-project (AC-2): rejected rows of the last finished run of the period, by row number, with the
+    /// ✎ sync-months-outside-project (AC-2): rejected rows of the last finished run of the period, by row number, with the
     /// name of the missing source template (from the template catalog); <c>null</c> — the period has no finished run.
     /// </summary>
     /// <param name="subjectId">Subject.</param>
@@ -742,7 +742,7 @@ public sealed record CalcSubjectPeriodInfo(
     int? ApprovedByUserId,
     string? CompositionStamp);
 
-/// <summary>✎ fx-flert-sync-months-outside-project (AC-D): the last finished run of a period.</summary>
+/// <summary>✎ sync-months-outside-project (AC-D): the last finished run of a period.</summary>
 /// <param name="PeriodKey">Period.</param>
 /// <param name="RunId">Run.</param>
 /// <param name="Failed">The run failed (its results, if any, were not written; the period keeps its previous current run).</param>
@@ -750,14 +750,14 @@ public sealed record CalcSubjectPeriodInfo(
 /// <param name="RowsRejected">Rejected rows recorded for the run.</param>
 public sealed record CalcSubjectAttemptInfo(int PeriodKey, long RunId, bool Failed, DateTime FinishedAt, int RowsRejected);
 
-/// <summary>✎ fx-flert-sync-months-outside-project (AC-2): rejected rows of a run.</summary>
+/// <summary>✎ sync-months-outside-project (AC-2): rejected rows of a run.</summary>
 /// <param name="RunId">Run.</param>
 /// <param name="Failed">The run failed.</param>
 /// <param name="Total">All rejected rows recorded for the run.</param>
 /// <param name="Rows">The first rows by row number.</param>
 public sealed record CalcSubjectAttemptRejections(long RunId, bool Failed, int Total, IReadOnlyList<CalcSubjectRejectionRow> Rows);
 
-/// <summary>✎ fx-flert-sync-months-outside-project (AC-2): one rejected row with its reason.</summary>
+/// <summary>✎ sync-months-outside-project (AC-2): one rejected row with its reason.</summary>
 /// <param name="RowNumber">Row number in the source, from 1; 0 — unknown.</param>
 /// <param name="RowKey">Source row key.</param>
 /// <param name="Rule">The script reason (the <c>reject when</c> condition or the <c>registry as of</c> reason).</param>
@@ -912,14 +912,14 @@ public sealed record CalcSubjectEvaluation(
 public sealed record CalcSubjectRejection(string RowKey, string Reason, int RowNumber = 0)
 {
     /// <summary>
-    /// ✎ fx-flert-sync-months-outside-project (AC-2): the source document template whose value the row read and did not get
+    /// ✎ sync-months-outside-project (AC-2): the source document template whose value the row read and did not get
     /// (<c>DOCVALUE</c> gave no number) before the script rejected it; <c>null</c> — the row read every source value it asked for.
     /// The month is the run month: a run without a document reads the source document of its own month.
     /// </summary>
     public string? MissingSourceTemplate { get; init; }
 }
 
-/// <summary>✎ fx-flert-sync-months-outside-project (AC-2): the stored marker of a rejection caused by a missing source value.</summary>
+/// <summary>✎ sync-months-outside-project (AC-2): the stored marker of a rejection caused by a missing source value.</summary>
 public static class CalcSubjectRejectionCodes
 {
     /// <summary><c>calc.CalculationIssue.ErrorCode</c> of such a rejection; <c>StepCode</c> holds the source template code.</summary>

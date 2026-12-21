@@ -2596,7 +2596,7 @@
         "type": "object"
       },
       "CalcSubjectAttemptDto": {
-        "description": "✎ fx-flert-sync-months-outside-project (AC-D): the last finished run of a month.",
+        "description": "✎ sync-months-outside-project (AC-D): the last finished run of a month.",
         "properties": {
           "failed": {
             "description": "The run failed: nothing of it is current.",
@@ -2739,7 +2739,7 @@
               },
               {
                 "$ref": "#/components/schemas/CalcSubjectAttemptDto",
-                "description": "✎ fx-flert-sync-months-outside-project (AC-D): the last finished run of the month; `null` — none. `Failed` with\nlong? CalcSubjectPeriodDto.LastRunId set — the shown numbers come from an EARLIER run; without it — the month has no result."
+                "description": "✎ sync-months-outside-project (AC-D): the last finished run of the month; `null` — none. `Failed` with\nlong? CalcSubjectPeriodDto.LastRunId set — the shown numbers come from an EARLIER run; without it — the month has no result."
               }
             ]
           },
@@ -2920,7 +2920,7 @@
         "type": "object"
       },
       "CalcSubjectRejectionDto": {
-        "description": "✎ fx-flert-sync-months-outside-project (AC-2): one rejected row.",
+        "description": "✎ sync-months-outside-project (AC-2): one rejected row.",
         "properties": {
           "missingSourceCode": {
             "description": "Source document template whose value of the month the row did not get; `null` — the row was rejected by its own data.",
@@ -2967,7 +2967,7 @@
         "type": "object"
       },
       "CalcSubjectRejectionsDto": {
-        "description": "✎ fx-flert-sync-months-outside-project (AC-2): rejected rows of the last finished run of a month.",
+        "description": "✎ sync-months-outside-project (AC-2): rejected rows of the last finished run of a month.",
         "properties": {
           "failed": {
             "description": "The run failed.",
@@ -52520,7 +52520,7 @@
             "description": "Unprocessable Entity"
           }
         },
-        "summary": "✎ fx-flert-sync-months-outside-project (AC-2): rows the methodology rejected in the last finished run of the period, each\nwith its reason (the missing source document and month, or the rule).",
+        "summary": "✎ sync-months-outside-project (AC-2): rows the methodology rejected in the last finished run of the period, each\nwith its reason (the missing source document and month, or the rule).",
         "tags": [
           "CalcSubjects"
         ]

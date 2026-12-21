@@ -16,7 +16,7 @@ interface RejectedRowsDialogProps {
 }
 
 /**
- * The reason of one rejected row in the interface language (✎ fx-flert-sync-months-outside-project, AC-2): a row that did not
+ * The reason of one rejected row in the interface language (✎ sync-months-outside-project, AC-2): a row that did not
  * get a value of a source document of its month names that document (its name is data) and the month; any other row names the
  * methodology rule that rejected it.
  */
@@ -33,7 +33,7 @@ export function rejectionReason(row: CalcSubjectRejection, periodKey: number): s
 }
 
 /**
- * «Rejected rows» of a calculation month (✎ fx-flert-sync-months-outside-project, AC-2/AC-D): every row the methodology rejected
+ * «Rejected rows» of a calculation month (✎ sync-months-outside-project, AC-2/AC-D): every row the methodology rejected
  * in the last run of the month, with its reason — not just a count.
  */
 export function RejectedRowsDialog({ subject, periodKey, onClose }: RejectedRowsDialogProps): JSX.Element {

@@ -76,7 +76,7 @@ public sealed class CalcSubjectEvaluator(IMethodologyStore methodologies, Script
                     ct)
                 .ConfigureAwait(false);
 
-            // ✎ fx-flert-sync-months-outside-project (AC-2): which source value a row asked for and did not get, so that a
+            // ✎ sync-months-outside-project (AC-2): which source value a row asked for and did not get, so that a
             // rejection caused by missing source data is explained by the source and the month, not by the script variable.
             var sources = binding.SourceDocuments is { } lookup ? new RowSourceMisses(lookup) : null;
             if (sources is not null)
@@ -118,7 +118,7 @@ public sealed class CalcSubjectEvaluator(IMethodologyStore methodologies, Script
     }
 
     /// <summary>
-    /// ✎ fx-flert-sync-months-outside-project (AC-2): the source lookup of one row — the first template whose value was asked for
+    /// ✎ sync-months-outside-project (AC-2): the source lookup of one row — the first template whose value was asked for
     /// and not found (no source document, no month, no value). Reads go to the prepared lookup unchanged.
     /// </summary>
     private sealed class RowSourceMisses(Ecr.Expressions.Evaluation.ISourceDocumentLookup inner)

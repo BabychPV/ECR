@@ -2367,7 +2367,7 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * ✎ fx-flert-sync-months-outside-project (AC-2): rows the methodology rejected in the last finished run of the period, each
+         * ✎ sync-months-outside-project (AC-2): rows the methodology rejected in the last finished run of the period, each
          *     with its reason (the missing source document and month, or the rule).
          */
         get: {
@@ -41933,7 +41933,7 @@ export interface components {
              */
             since: null | string;
         };
-        /** @description ✎ fx-flert-sync-months-outside-project (AC-D): the last finished run of a month. */
+        /** @description ✎ sync-months-outside-project (AC-D): the last finished run of a month. */
         CalcSubjectAttemptDto: {
             /** @description The run failed: nothing of it is current. */
             failed: boolean;
@@ -42096,7 +42096,7 @@ export interface components {
              */
             toUtc: string;
         };
-        /** @description ✎ fx-flert-sync-months-outside-project (AC-2): one rejected row. */
+        /** @description ✎ sync-months-outside-project (AC-2): one rejected row. */
         CalcSubjectRejectionDto: {
             /** @description Source document template whose value of the month the row did not get; `null` — the row was rejected by its own data. */
             missingSourceCode: null | string;
@@ -42111,7 +42111,7 @@ export interface components {
             /** @description The script reason (`reject when` condition). */
             rule: null | string;
         };
-        /** @description ✎ fx-flert-sync-months-outside-project (AC-2): rejected rows of the last finished run of a month. */
+        /** @description ✎ sync-months-outside-project (AC-2): rejected rows of the last finished run of a month. */
         CalcSubjectRejectionsDto: {
             /** @description The run failed. */
             failed: boolean;

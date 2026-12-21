@@ -12,7 +12,7 @@ import { testTheme } from '@/test/render';
 import { readSeedEnCatalog } from '@/test/seedSql';
 
 /**
- * ✎ fx-flert-sync-months-outside-project (AC-2, AC-D): a month whose last run failed is never shown as a plain result
+ * ✎ sync-months-outside-project (AC-2, AC-D): a month whose last run failed is never shown as a plain result
  * («No result» without any, «Last run failed» over earlier numbers), and «Rejected rows» lists every row with a translated
  * reason — the missing source document (its name from data) and the month, or the rule. Texts come from the real en catalog.
  *

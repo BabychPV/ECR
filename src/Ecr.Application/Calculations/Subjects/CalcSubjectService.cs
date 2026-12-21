@@ -85,7 +85,7 @@ public sealed partial class CalcSubjectService(
             ? new Dictionary<int, string>()
             : await store.CompositionStampsAsync(subjectId, [.. periods.Select(p => p.PeriodKey)], ct).ConfigureAwait(false);
 
-        // ✎ fx-flert-sync-months-outside-project (AC-D): the last attempt of each month. A month whose runs all failed has no
+        // ✎ sync-months-outside-project (AC-D): the last attempt of each month. A month whose runs all failed has no
         // period row — it is listed too («no result» with the reason), and a month whose last run failed says that its shown
         // numbers come from an earlier run.
         var attempts = (await store.LastAttemptsAsync(subjectId, ct).ConfigureAwait(false)).ToDictionary(a => a.PeriodKey);
@@ -98,7 +98,7 @@ public sealed partial class CalcSubjectService(
     }
 
     /// <summary>
-    /// ✎ fx-flert-sync-months-outside-project (AC-2): rejected rows of the last finished run of the period with the reason of each
+    /// ✎ sync-months-outside-project (AC-2): rejected rows of the last finished run of the period with the reason of each
     /// (up to <see cref="MaxRejectedRows"/>); no finished run — an empty list.
     /// </summary>
     /// <param name="subjectId">Subject.</param>
@@ -119,7 +119,7 @@ public sealed partial class CalcSubjectService(
                 [.. found.Rows.Select(r => new CalcSubjectRejectionDto(r.RowNumber, r.RowKey, r.Rule, r.MissingSourceCode, r.MissingSourceName))]);
     }
 
-    /// <summary>✎ fx-flert-sync-months-outside-project: how many rejected rows one response lists (all are stored up to 1000).</summary>
+    /// <summary>✎ sync-months-outside-project: how many rejected rows one response lists (all are stored up to 1000).</summary>
     public const int MaxRejectedRows = 1_000;
 
     private static CalcSubjectAttemptDto? Attempt(CalcSubjectAttemptInfo? attempt)
@@ -353,27 +353,27 @@ public sealed record CalcSubjectPeriodDto(
     public bool CompositionChanged { get; init; }
 
     /// <summary>
-    /// ✎ fx-flert-sync-months-outside-project (AC-D): the last finished run of the month; <c>null</c> — none. <c>Failed</c> with
+    /// ✎ sync-months-outside-project (AC-D): the last finished run of the month; <c>null</c> — none. <c>Failed</c> with
     /// <see cref="LastRunId"/> set — the shown numbers come from an EARLIER run; without it — the month has no result.
     /// </summary>
     public CalcSubjectAttemptDto? LastAttempt { get; init; }
 }
 
-/// <summary>✎ fx-flert-sync-months-outside-project (AC-D): the last finished run of a month.</summary>
+/// <summary>✎ sync-months-outside-project (AC-D): the last finished run of a month.</summary>
 /// <param name="RunId">Run.</param>
 /// <param name="Failed">The run failed: nothing of it is current.</param>
 /// <param name="FinishedAt">When it finished (UTC).</param>
 /// <param name="RowsRejected">Rows the methodology rejected (each with a reason: <c>GET …/rejections</c>).</param>
 public sealed record CalcSubjectAttemptDto(long RunId, bool Failed, DateTime FinishedAt, int RowsRejected);
 
-/// <summary>✎ fx-flert-sync-months-outside-project (AC-2): rejected rows of the last finished run of a month.</summary>
+/// <summary>✎ sync-months-outside-project (AC-2): rejected rows of the last finished run of a month.</summary>
 /// <param name="RunId">Run; <c>null</c> — the month has no finished run.</param>
 /// <param name="Failed">The run failed.</param>
 /// <param name="Total">All rejected rows of the run.</param>
 /// <param name="Items">The rows by row number (up to the cap).</param>
 public sealed record CalcSubjectRejectionsDto(long? RunId, bool Failed, int Total, IReadOnlyList<CalcSubjectRejectionDto> Items);
 
-/// <summary>✎ fx-flert-sync-months-outside-project (AC-2): one rejected row.</summary>
+/// <summary>✎ sync-months-outside-project (AC-2): one rejected row.</summary>
 /// <param name="RowNumber">Row number in the source, from 1; 0 — unknown.</param>
 /// <param name="RowKey">Source row key.</param>
 /// <param name="Rule">The script reason (<c>reject when</c> condition).</param>

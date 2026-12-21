@@ -152,12 +152,12 @@ public sealed class CalcSubjectsController(
         => Ok(await service.ResultsAsync(id, periodKey, ct).ConfigureAwait(false));
 
     /// <summary>
-    /// ✎ fx-flert-sync-months-outside-project (AC-2): rows the methodology rejected in the last finished run of the period, each
+    /// ✎ sync-months-outside-project (AC-2): rows the methodology rejected in the last finished run of the period, each
     /// with its reason (the missing source document and month, or the rule).
     /// </summary>
-    /// <param name="id">Суб'єкт.</param>
-    /// <param name="periodKey">Період РРРРММ.</param>
-    /// <param name="ct">Скасування.</param>
+    /// <param name="id">Calc-subject.</param>
+    /// <param name="periodKey">Period YYYYMM.</param>
+    /// <param name="ct">Cancellation.</param>
     [HttpGet("{id:int}/periods/{periodKey:int}/rejections")]
     [ProducesResponseType<CalcSubjectRejectionsDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]

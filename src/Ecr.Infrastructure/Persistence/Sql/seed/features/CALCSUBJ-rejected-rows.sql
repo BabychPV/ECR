@@ -1,4 +1,4 @@
--- CALCSUBJ:rejected-rows ── ru/kz: fx-flert-sync-months-outside-project (AC-2, AC-D) — rejected rows of a month with a reason each ──
+-- CALCSUBJ:rejected-rows ── ru/kz: sync-months-outside-project (AC-2, AC-D) — rejected rows of a month with a reason each ──
 INSERT INTO #I18N ([Key], Lang, Val)
 SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES

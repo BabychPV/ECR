@@ -357,7 +357,7 @@ const calcSubjects = {
   periods: (id: number) => ['calcSubjects', 'subject', id, 'periods'] as const,
   /** `GET /api/v1/calc-subjects/{id}/periods/{periodKey}/results`. */
   results: (id: number, periodKey: number | null) => ['calcSubjects', 'subject', id, 'results', periodKey] as const,
-  /** ✎ fx-flert-sync-months-outside-project: rejected rows of the last run of the month. */
+  /** ✎ sync-months-outside-project: rejected rows of the last run of the month. */
   rejections: (id: number, periodKey: number | null) => ['calcSubjects', 'subject', id, 'rejections', periodKey] as const,
 };
 

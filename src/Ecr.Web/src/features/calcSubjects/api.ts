@@ -89,7 +89,7 @@ export const getCalcSubjectResults = (id: number, periodKey: number): Promise<Ca
   apiFetch<CalcSubjectResults>(`/api/v1/calc-subjects/${String(id)}/periods/${String(periodKey)}/results`);
 
 /**
- * ✎ fx-flert-sync-months-outside-project (AC-2): rows the methodology rejected in the last finished run of the month, each with
+ * ✎ sync-months-outside-project (AC-2): rows the methodology rejected in the last finished run of the month, each with
  * its reason (the missing source document, or the rule).
  */
 export const getCalcSubjectRejections = (id: number, periodKey: number): Promise<CalcSubjectRejections> =>
