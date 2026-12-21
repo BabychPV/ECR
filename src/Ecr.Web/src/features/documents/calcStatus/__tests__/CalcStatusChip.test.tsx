@@ -4,7 +4,7 @@ import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { testTheme } from '@/test/render';
 import { CalcStatusChip } from '../CalcStatusChip';
-import { calcStatusOf, type CalcActiveJob, type CardStaleness, type DocumentCalcStatus, type LocalRecalc } from '../calcStatusModel';
+import { calcStatusOf, showsPreviousState, type CalcActiveJob, type CardStaleness, type DocumentCalcStatus, type LocalRecalc } from '../calcStatusModel';
 import { CalcStatusPollMs } from '../useDocumentCalcStatus';
 
 /**
@@ -249,3 +249,35 @@ describe('CalcStatusChip', () => {
   });
 });
 
+/**
+ * integ-recalc-atomic-visibility step 5 (human decision 21.12): a month switches in one transaction, so while a running job still
+ * has the shown month ahead, the screen says that the previous calculated state is shown.
+ */
+describe('showsPreviousState', () => {
+  it('the shown month is being recalculated, or is later in the same year of a multi-step run', () => {
+    expect(showsPreviousState(dto({ activeJobs: [job({ currentPeriodKey: 202601, stepTotal: 1, stepDone: 0 })] }), 202601)).toBe(true);
+    expect(showsPreviousState(dto({ periodKey: 202605, activeJobs: [job({ currentPeriodKey: 202603 })] }), 202605)).toBe(true);
+  });
+
+  it('not for a month already switched, another year, a one-step run of another month, a queued job or no response', () => {
+    expect(showsPreviousState(dto({ periodKey: 202602, activeJobs: [job({ currentPeriodKey: 202603 })] }), 202602)).toBe(false);
+    expect(showsPreviousState(dto({ periodKey: 202702, activeJobs: [job({ currentPeriodKey: 202612 })] }), 202702)).toBe(false);
+    expect(showsPreviousState(dto({ periodKey: 202605, activeJobs: [job({ currentPeriodKey: 202603, stepTotal: 1 })] }), 202605)).toBe(false);
+    expect(showsPreviousState(dto({ activeJobs: [job({ state: 'Queued', currentPeriodKey: 202601 })] }), 202601)).toBe(false);
+    expect(showsPreviousState(dto({ activeJobs: [job({ currentPeriodKey: null })] }), 202601)).toBe(false);
+    expect(showsPreviousState(undefined, 202601)).toBe(false);
+  });
+
+  it('a year-layout document: any running month of its year', () => {
+    expect(showsPreviousState(dto({ year: 2026, activeJobs: [job({ currentPeriodKey: 202611 })] }), 202601)).toBe(true);
+    expect(showsPreviousState(dto({ year: 2026, activeJobs: [job({ currentPeriodKey: 202701 })] }), 202601)).toBe(false);
+  });
+
+  it('the chip shows the note while the shown month is ahead and drops it after the switch', async () => {
+    show([dto({ activeJobs: [job({ currentPeriodKey: 202601 })] }), dto({ calculatedAt: '2026-11-26T14:05:00Z' })]);
+    await waitFor(() => expect(screen.getByTestId('calc-previous-state').textContent).toContain('calcStatus.previousStateShown'));
+    expect(kind()).toBe('running');
+    await waitFor(() => expect(kind()).toBe('upToDate'), { timeout: 4_000 });
+    expect(screen.queryByTestId('calc-previous-state')).toBeNull();
+  });
+});
