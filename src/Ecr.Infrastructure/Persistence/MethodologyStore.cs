@@ -1303,6 +1303,10 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
     /// їх «зміною входів» означало б позначати застарілим кожен свіжий
     /// результат.
     ///
+    /// ⛔ fx-stale-on-row-delete: a row insert, delete or restore (<c>aud.RowChange</c>, <c>TableDefId</c> of the row journal for
+    /// the table filter) is an input change too - the same rule as <c>StaleInputChanges</c> of the list and the card; the
+    /// submit gate (<c>SubmitBlockChecks</c>) reads this method.
+    ///
     /// ⚠ Сирий SQL: <c>aud.*</c> немає в моделі EF (журнал пише
     /// <c>AuditWriter</c> через TVP).
     ///
@@ -1326,7 +1330,8 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                        r.Id AS RunId, r.StartedAt AS StartedAt,
                        COALESCE(r.InputsAsOfUtc, r.StartedAt) AS InputsAsOf,
                        r.FinishedAt AS CalculatedAt,
-                       (SELECT MAX(c.ChangedAt)
+                       (SELECT MAX(v.At) FROM (VALUES
+                       ((SELECT MAX(c.ChangedAt)
                           FROM aud.CellChange AS c
                          WHERE c.DocumentId = {documentId}
                            AND c.PeriodKey = {periodKey}
@@ -1337,7 +1342,16 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                                              FROM cfg.ColumnDef AS cd
                                             WHERE cd.Id = c.ColumnDefId
                                               AND cd.TableDefId IN (SELECT CAST(j.value AS int)
-                                                                      FROM OPENJSON({tablesJson}) AS j)))) AS InputsChangedAt
+                                                                      FROM OPENJSON({tablesJson}) AS j))))),
+                       ((SELECT MAX(rc.ChangedAt)
+                          FROM aud.RowChange AS rc
+                         WHERE rc.DocumentId = {documentId}
+                           AND rc.PeriodKey = {periodKey}
+                           AND rc.ChangedAt > r.StartedAt
+                           AND rc.Origin NOT IN (N'Recalculation', N'CalcError', N'CalcErrorResolved')
+                           AND ({filterTables} = CAST(0 AS bit)
+                                OR rc.TableDefId IN (SELECT CAST(j.value AS int) FROM OPENJSON({tablesJson}) AS j))))
+                       ) AS v (At)) AS InputsChangedAt
                   FROM calc.CalculationRun AS r
                  WHERE r.Status = N'Current'
                    AND r.PeriodKey = {periodKey}
@@ -1433,7 +1447,8 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                               r.Id AS RunId,
                               COALESCE(r.InputsAsOfUtc, r.StartedAt) AS InputsAsOf,
                               r.FinishedAt AS CalculatedAt,
-                              (SELECT MAX(c.ChangedAt)
+                              (SELECT MAX(v.At) FROM (VALUES
+                              ((SELECT MAX(c.ChangedAt)
                                  FROM aud.CellChange AS c
                                 WHERE c.DocumentId = {documentId}
                                   AND c.PeriodKey = p.PeriodKey
@@ -1444,7 +1459,16 @@ public sealed class MethodologyStore(EcrDbContext db, int constantCap) : IMethod
                                                     FROM cfg.ColumnDef AS cd
                                                    WHERE cd.Id = c.ColumnDefId
                                                      AND cd.TableDefId IN (SELECT CAST(t.value AS int)
-                                                                             FROM OPENJSON({tablesJson}) AS t)))) AS InputsChangedAt
+                                                                             FROM OPENJSON({tablesJson}) AS t))))),
+                              ((SELECT MAX(rc.ChangedAt)
+                                 FROM aud.RowChange AS rc
+                                WHERE rc.DocumentId = {documentId}
+                                  AND rc.PeriodKey = p.PeriodKey
+                                  AND rc.ChangedAt > r.StartedAt
+                                  AND rc.Origin NOT IN (N'Recalculation', N'CalcError', N'CalcErrorResolved')
+                                  AND ({filterTables} = CAST(0 AS bit)
+                                       OR rc.TableDefId IN (SELECT CAST(t.value AS int) FROM OPENJSON({tablesJson}) AS t))))
+                              ) AS v (At)) AS InputsChangedAt
                          FROM calc.CalculationRun AS r
                         WHERE r.Status = N'Current'
                           AND r.PeriodKey = p.PeriodKey
