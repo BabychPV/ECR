@@ -240,12 +240,17 @@ GO
 -- its _vN views) and PER TEMPLATE (Kind 'S', Id = template: its stable views) after the last successful generation (rpt.fn_ViewsFingerprintOf).
 -- The "all templates, only changed" run (startup, ReportViewsJob) skips versions and templates whose fingerprint did not change and
 -- whose views exist: one changed template no longer regenerates all. Written ONLY by the generators (EXECUTE AS OWNER): no GRANT needed.
-IF OBJECT_ID(N'rpt.ViewFingerprint', N'U') IS NULL
-    CREATE TABLE rpt.ViewFingerprint (
-        Kind        char(1)     NOT NULL,
-        Id          int         NOT NULL,
-        Fingerprint varchar(64) NOT NULL,
-        CONSTRAINT PK_ViewFingerprint PRIMARY KEY CLUSTERED (Kind, Id));
+-- ViewsSig: object_id + modify_date of every view (and its _m view) at the moment the row was written. A view written by anything
+-- else (an older generator after a rollback, a manual ALTER VIEW, a DBA) changes it, so that version/template is regenerated,
+-- not skipped. The table is dropped and recreated on EVERY run of this script (deploy, upgrade, rollback, redeploy): fingerprints
+-- never outlive the generator that wrote them, and the first run after a deploy regenerates once.
+DROP TABLE IF EXISTS rpt.ViewFingerprint;
+CREATE TABLE rpt.ViewFingerprint (
+    Kind        char(1)     NOT NULL,
+    Id          int         NOT NULL,
+    Fingerprint varchar(64) NOT NULL,
+    ViewsSig    varchar(64) NOT NULL,
+    CONSTRAINT PK_ViewFingerprint PRIMARY KEY CLUSTERED (Kind, Id));
 GO
 
 -- ✎ project-window етап 7, §10.4 (P5): ДЖЕРЕЛА гілки згенерованої вʼюхи. Генератори (обидві процедури нижче) пишуть фрагмент
@@ -694,8 +699,23 @@ BEGIN
 
     DELETE FROM @tables WHERE @TemplateVersionId IS NOT NULL AND TemplateVersionId <> @TemplateVersionId;
 
+    -- perf-report-views-job-blocks-recalc (review HIGH): the current state of each version's views (rpt.ViewFingerprint.ViewsSig).
+    DECLARE @vs TABLE (TemplateVersionId int NOT NULL PRIMARY KEY, Sig varchar(64) NOT NULL);
+    INSERT INTO @vs (TemplateVersionId, Sig)
+    SELECT v.TemplateVersionId, CONVERT(varchar(64), HASHBYTES('SHA2_256', COALESCE((SELECT tt.ViewName AS n, ov.object_id AS i, CONVERT(varchar(27), ov.modify_date, 121) AS d,
+                    om.object_id AS j, CONVERT(varchar(27), om.modify_date, 121) AS e
+               FROM @tables AS tt
+               LEFT JOIN sys.objects AS ov ON ov.object_id = OBJECT_ID(N'rpt.' + QUOTENAME(tt.ViewName), N'V')
+               LEFT JOIN sys.objects AS om ON om.object_id = OBJECT_ID(N'rpt.' + QUOTENAME(CASE WHEN LEN(tt.ViewName) + 2 > 128 THEN LEFT(tt.ViewName + N'_m', 115) + N'_' + LEFT(CONVERT(varchar(64), HASHBYTES('SHA2_256', tt.ViewName + N'_m'), 2), 12) ELSE tt.ViewName + N'_m' END))
+              WHERE tt.TemplateVersionId = v.TemplateVersionId ORDER BY tt.ViewName FOR XML RAW(N'r')), N'')), 2)
+      FROM (SELECT DISTINCT TemplateVersionId FROM @tables) AS v;
+
     -- AN-155d: пропуск, якщо входи не змінилися з останньої успішної повної генерації й усі вʼюхи на місці.
     IF @OnlyIfChanged = 1 AND @TemplateVersionId IS NULL
+       -- perf-report-views-job-blocks-recalc (review HIGH): and no view was written by anything else since this generator wrote it.
+       AND NOT EXISTS (SELECT 1 FROM @vs AS v
+                        WHERE NOT EXISTS (SELECT 1 FROM rpt.ViewFingerprint AS s
+                                           WHERE s.Kind = 'V' AND s.Id = v.TemplateVersionId AND s.ViewsSig = v.Sig))
        AND @fp = (SELECT CONVERT(varchar(64), ep.value) FROM sys.extended_properties AS ep
                    WHERE ep.class = 3 AND ep.major_id = SCHEMA_ID(N'rpt') AND ep.minor_id = 0 AND ep.name = @fpName)
        AND NOT EXISTS (SELECT 1 FROM @tables AS tt WHERE OBJECT_ID(N'rpt.' + QUOTENAME(tt.ViewName), N'V') IS NULL)
@@ -728,6 +748,7 @@ BEGIN
          WHERE TemplateVersionId IN (
                SELECT f.TemplateVersionId FROM @vfp AS f
                  JOIN rpt.ViewFingerprint AS s ON s.Kind = 'V' AND s.Id = f.TemplateVersionId AND s.Fingerprint = f.Fingerprint
+                 JOIN @vs AS v ON v.TemplateVersionId = f.TemplateVersionId AND v.Sig = s.ViewsSig
                 WHERE NOT EXISTS (SELECT 1 FROM @tables AS tt
                                    WHERE tt.TemplateVersionId = f.TemplateVersionId
                                      AND (OBJECT_ID(N'rpt.' + QUOTENAME(tt.ViewName), N'V') IS NULL
@@ -1442,13 +1463,23 @@ next_table:
     -- perf-report-views-job-blocks-recalc: a version fingerprint only when ALL its tables of this call got a view (no 50422,
     -- Blocked or name clash); skipped versions already have theirs. A failed write does not break generation (the next run regenerates).
     BEGIN TRY
-        UPDATE s SET Fingerprint = f.Fingerprint
+        -- The views were just written: their state after this call.
+        DELETE FROM @vs;
+        INSERT INTO @vs (TemplateVersionId, Sig)
+        SELECT v.TemplateVersionId, CONVERT(varchar(64), HASHBYTES('SHA2_256', COALESCE((SELECT tt.ViewName AS n, ov.object_id AS i, CONVERT(varchar(27), ov.modify_date, 121) AS d,
+                    om.object_id AS j, CONVERT(varchar(27), om.modify_date, 121) AS e
+               FROM @tables AS tt
+               LEFT JOIN sys.objects AS ov ON ov.object_id = OBJECT_ID(N'rpt.' + QUOTENAME(tt.ViewName), N'V')
+               LEFT JOIN sys.objects AS om ON om.object_id = OBJECT_ID(N'rpt.' + QUOTENAME(CASE WHEN LEN(tt.ViewName) + 2 > 128 THEN LEFT(tt.ViewName + N'_m', 115) + N'_' + LEFT(CONVERT(varchar(64), HASHBYTES('SHA2_256', tt.ViewName + N'_m'), 2), 12) ELSE tt.ViewName + N'_m' END))
+              WHERE tt.TemplateVersionId = v.TemplateVersionId ORDER BY tt.ViewName FOR XML RAW(N'r')), N'')), 2)
+          FROM (SELECT DISTINCT TemplateVersionId FROM @tables) AS v;
+        UPDATE s SET Fingerprint = f.Fingerprint, ViewsSig = v.Sig
           FROM rpt.ViewFingerprint AS s JOIN @vfp AS f ON s.Kind = 'V' AND s.Id = f.TemplateVersionId
-         WHERE s.Fingerprint <> f.Fingerprint
-           AND EXISTS (SELECT 1 FROM @tables AS tt WHERE tt.TemplateVersionId = f.TemplateVersionId)
+          JOIN @vs AS v ON v.TemplateVersionId = f.TemplateVersionId
+         WHERE EXISTS (SELECT 1 FROM @tables AS tt WHERE tt.TemplateVersionId = f.TemplateVersionId)
            AND NOT EXISTS (SELECT 1 FROM @bad AS b WHERE b.TemplateVersionId = f.TemplateVersionId);
-        INSERT INTO rpt.ViewFingerprint (Kind, Id, Fingerprint)
-        SELECT 'V', f.TemplateVersionId, f.Fingerprint FROM @vfp AS f
+        INSERT INTO rpt.ViewFingerprint (Kind, Id, Fingerprint, ViewsSig)
+        SELECT 'V', f.TemplateVersionId, f.Fingerprint, v.Sig FROM @vfp AS f JOIN @vs AS v ON v.TemplateVersionId = f.TemplateVersionId
          WHERE EXISTS (SELECT 1 FROM @tables AS tt WHERE tt.TemplateVersionId = f.TemplateVersionId)
            AND NOT EXISTS (SELECT 1 FROM @bad AS b WHERE b.TemplateVersionId = f.TemplateVersionId)
            AND NOT EXISTS (SELECT 1 FROM rpt.ViewFingerprint AS s WHERE s.Kind = 'V' AND s.Id = f.TemplateVersionId);
@@ -1844,6 +1875,16 @@ BEGIN
        AND @fp = (SELECT CONVERT(varchar(64), ep.value) FROM sys.extended_properties AS ep
                    WHERE ep.class = 3 AND ep.major_id = SCHEMA_ID(N'rpt') AND ep.minor_id = 0 AND ep.name = @fpName)
        AND NOT EXISTS (SELECT 1 FROM @groups AS gg WHERE OBJECT_ID(N'rpt.' + QUOTENAME(gg.ViewName), N'V') IS NULL)
+       -- perf-report-views-job-blocks-recalc (review HIGH): no template's views were written by anything else since this generator.
+       AND NOT EXISTS (SELECT 1 FROM (SELECT DISTINCT TemplateId FROM @groups) AS gt
+                        WHERE NOT EXISTS (SELECT 1 FROM rpt.ViewFingerprint AS s
+                                           WHERE s.Kind = 'S' AND s.Id = gt.TemplateId
+                                             AND s.ViewsSig = CONVERT(varchar(64), HASHBYTES('SHA2_256', COALESCE((SELECT g2.ViewName AS n, ov.object_id AS i, CONVERT(varchar(27), ov.modify_date, 121) AS d,
+                    om.object_id AS j, CONVERT(varchar(27), om.modify_date, 121) AS e
+               FROM @groups AS g2
+               LEFT JOIN sys.objects AS ov ON ov.object_id = OBJECT_ID(N'rpt.' + QUOTENAME(g2.ViewName), N'V')
+               LEFT JOIN sys.objects AS om ON om.object_id = OBJECT_ID(N'rpt.' + QUOTENAME(CASE WHEN LEN(g2.ViewName) + 2 > 128 THEN LEFT(g2.ViewName + N'_m', 115) + N'_' + LEFT(CONVERT(varchar(64), HASHBYTES('SHA2_256', g2.ViewName + N'_m'), 2), 12) ELSE g2.ViewName + N'_m' END))
+              WHERE g2.TemplateId = gt.TemplateId ORDER BY g2.ViewName FOR XML RAW(N'r')), N'')), 2)))
        -- ✎ D-573: і вʼюха «місяць - рядок» кожної (ім'я - правило rpt.usp_GenerateMonthView).
        AND NOT EXISTS (SELECT 1 FROM @groups AS gg
                         WHERE OBJECT_ID(N'rpt.' + QUOTENAME(CASE WHEN LEN(gg.ViewName) + 2 > 128
@@ -1880,7 +1921,14 @@ BEGIN
         BEGIN
             SELECT @dJson = NULL, @dNo = NULL, @dMsg = NULL;
             -- perf-report-views-job-blocks-recalc (AC-2): template fingerprint unchanged and all its views exist - no call.
-            IF EXISTS (SELECT 1 FROM @sfp AS f WHERE f.TemplateId = @dTid)
+            IF EXISTS (SELECT 1 FROM @sfp AS f JOIN rpt.ViewFingerprint AS s ON s.Kind = 'S' AND s.Id = f.TemplateId
+                        WHERE f.TemplateId = @dTid
+                          AND s.ViewsSig = CONVERT(varchar(64), HASHBYTES('SHA2_256', COALESCE((SELECT g2.ViewName AS n, ov.object_id AS i, CONVERT(varchar(27), ov.modify_date, 121) AS d,
+                    om.object_id AS j, CONVERT(varchar(27), om.modify_date, 121) AS e
+               FROM @groups AS g2
+               LEFT JOIN sys.objects AS ov ON ov.object_id = OBJECT_ID(N'rpt.' + QUOTENAME(g2.ViewName), N'V')
+               LEFT JOIN sys.objects AS om ON om.object_id = OBJECT_ID(N'rpt.' + QUOTENAME(CASE WHEN LEN(g2.ViewName) + 2 > 128 THEN LEFT(g2.ViewName + N'_m', 115) + N'_' + LEFT(CONVERT(varchar(64), HASHBYTES('SHA2_256', g2.ViewName + N'_m'), 2), 12) ELSE g2.ViewName + N'_m' END))
+              WHERE g2.TemplateId = @dTid ORDER BY g2.ViewName FOR XML RAW(N'r')), N'')), 2))
                AND NOT EXISTS (SELECT 1 FROM @groups AS gg
                                 WHERE gg.TemplateId = @dTid
                                   AND (OBJECT_ID(N'rpt.' + QUOTENAME(gg.ViewName), N'V') IS NULL
@@ -2763,9 +2811,15 @@ next_group:
     -- the same transaction as the views, under the template lock.
     IF @tfp IS NOT NULL AND @clash IS NULL AND @failure IS NULL AND NOT EXISTS (SELECT 1 FROM @result WHERE Action = N'Blocked')
     BEGIN
-        UPDATE rpt.ViewFingerprint SET Fingerprint = @tfp WHERE Kind = 'S' AND Id = @tid AND Fingerprint <> @tfp;
+        DECLARE @tvs varchar(64) = CONVERT(varchar(64), HASHBYTES('SHA2_256', COALESCE((SELECT g2.ViewName AS n, ov.object_id AS i, CONVERT(varchar(27), ov.modify_date, 121) AS d,
+                    om.object_id AS j, CONVERT(varchar(27), om.modify_date, 121) AS e
+               FROM @groups AS g2
+               LEFT JOIN sys.objects AS ov ON ov.object_id = OBJECT_ID(N'rpt.' + QUOTENAME(g2.ViewName), N'V')
+               LEFT JOIN sys.objects AS om ON om.object_id = OBJECT_ID(N'rpt.' + QUOTENAME(CASE WHEN LEN(g2.ViewName) + 2 > 128 THEN LEFT(g2.ViewName + N'_m', 115) + N'_' + LEFT(CONVERT(varchar(64), HASHBYTES('SHA2_256', g2.ViewName + N'_m'), 2), 12) ELSE g2.ViewName + N'_m' END))
+              WHERE g2.TemplateId = @tid ORDER BY g2.ViewName FOR XML RAW(N'r')), N'')), 2);
+        UPDATE rpt.ViewFingerprint SET Fingerprint = @tfp, ViewsSig = @tvs WHERE Kind = 'S' AND Id = @tid;
         IF NOT EXISTS (SELECT 1 FROM rpt.ViewFingerprint WHERE Kind = 'S' AND Id = @tid)
-            INSERT INTO rpt.ViewFingerprint (Kind, Id, Fingerprint) VALUES ('S', @tid, @tfp);
+            INSERT INTO rpt.ViewFingerprint (Kind, Id, Fingerprint, ViewsSig) VALUES ('S', @tid, @tfp, @tvs);
     END
 
     -- B126: вʼюхи шаблону записано - коміт (звільняє замок шаблону) ДО THROW: з XACT_ABORT ON помилка в транзакції відкотила б
