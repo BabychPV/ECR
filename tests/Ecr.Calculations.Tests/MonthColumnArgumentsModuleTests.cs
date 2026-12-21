@@ -146,6 +146,48 @@ public sealed class MonthColumnArgumentsModuleTests
         Assert.Equal("F_Y", targets["f_y"]);
     }
 
+    /// <summary>
+    /// integ-source-doc-reader-generic (B1, AC-2): the short formula target is the row's <see cref="RowDef.CalculationTarget"/>
+    /// (template data), not the key without its first <c>_</c> segment. Calculated rows of another source template, keyed without
+    /// any prefix, are filled by their configured targets; a key <c>F_X</c> without a configured target is addressed by its full key
+    /// only.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Finding", "integ-source-doc-reader-generic")]
+    public async Task Formula_target_is_the_row_CalculationTarget_not_a_part_of_its_key()
+    {
+        var keyed = new Dictionary<string, long> { ["Gas"] = 21, ["Calc.Mw"] = 22, ["Calc.Inv"] = 23, ["Calc.Shift"] = 24 };
+        var config = new Dictionary<string, (RowCalculationRole Role, string Target)>
+        {
+            ["Calc.Mw"] = (RowCalculationRole.CalculatedZeroesTable, "MolecularWeight"),
+            ["Calc.Inv"] = (RowCalculationRole.Calculated, "Inverse"),
+            ["Calc.Shift"] = (RowCalculationRole.Calculated, "Shifted"),
+        };
+        var cells = await RunAll(
+            NewModule(keyed, row =>
+            {
+                if (config.TryGetValue(row.RowKeyValue, out var c))
+                {
+                    row.SetCalculationRole(c.Role);
+                    row.SetCalculationTarget(c.Target);
+                }
+            }),
+            keyed);
+
+        // Same numbers as the F_ fixture: the zero safeguard in January, a normal calculation in February.
+        Assert.Equal(0m, cells[(InstanceC, "Calc.Inv", "M01")]);
+        Assert.Equal(4m, cells[(InstanceC, "Calc.Mw", "M02")]);
+        Assert.Equal(0.25m, cells[(InstanceC, "Calc.Inv", "M02")]);
+        Assert.Equal(7m, cells[(InstanceC, "Calc.Shift", "M02")]);
+
+        // No row-name convention: F_Inverse without a configured target is not addressed by "Inverse".
+        cells = await RunAll(NewModule(adjustC: row => row.SetCalculationTarget(null)));
+        Assert.False(cells.ContainsKey((InstanceC, "F_Inverse", "M02")));
+        Assert.False(cells.ContainsKey((InstanceC, "F_Shifted", "M02")));
+        Assert.Equal(1.4m, cells[(InstanceA, "F_Ratio", "M01")]);
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage4)]
     public async Task Кожен_місяць_рахується_зі_своєї_колонки()
