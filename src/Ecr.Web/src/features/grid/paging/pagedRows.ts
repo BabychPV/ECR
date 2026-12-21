@@ -126,8 +126,7 @@ export function sliceForRows(
     return loadedSliceOf(client, at);
   }
 
-  return ensureRows(client, documentId, at, keys).then(
-    () => loadedSliceOf(client, at),
-    () => loadedSliceOf(client, at),
-  );
+  return ensureRows(client, documentId, at, keys)
+    .catch(() => undefined)
+    .then(() => loadedSliceOf(client, at));
 }

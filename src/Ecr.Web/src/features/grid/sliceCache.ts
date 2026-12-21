@@ -431,13 +431,11 @@ export function applyFreshSlices(
     written.add(sliceId(address.tableInstanceId, address.periodKey));
   }
   recordMissedWhileHidden(client);
+  // Written tables: their page 0 and frame are fresh; everything else of theirs was marked stale above (R6).
   void client.invalidateQueries({
     predicate: (query) => {
-      if (!isSliceKey(query.queryKey)) return false;
       const address = sliceAddressOf(query.queryKey);
-      if (address === null || !written.has(sliceId(address.tableInstanceId, address.periodKey))) return true;
-      // Written tables: their page 0 and frame are fresh; everything else of theirs was marked stale above (R6).
-      return false;
+      return isSliceKey(query.queryKey) && !written.has(sliceId(address?.tableInstanceId ?? 0, address?.periodKey ?? 0));
     },
     refetchType: 'none',
   });

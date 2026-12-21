@@ -60,18 +60,28 @@ function touch(client: QueryClient, query: Query): void {
   used.set(query.queryHash, ++tick);
 }
 
+/** Page entries of the table (`viewToken` - of one view only). */
+const isPageOf =
+  (at: SliceAddress, viewToken?: string) =>
+  (query: Query): boolean => {
+    const address = sliceAddressOf(query.queryKey);
+    return (
+      address?.tableInstanceId === at.tableInstanceId &&
+      address.periodKey === at.periodKey &&
+      slicePartOf(query.queryKey) === 'page' &&
+      (viewToken === undefined || query.queryKey[4] === viewToken)
+    );
+  };
+
 function pagesOf(client: QueryClient, at: SliceAddress, viewToken?: string): Query[] {
-  return client.getQueryCache().findAll({
-    predicate: (query) => {
-      const address = sliceAddressOf(query.queryKey);
-      return (
-        address?.tableInstanceId === at.tableInstanceId &&
-        address.periodKey === at.periodKey &&
-        slicePartOf(query.queryKey) === 'page' &&
-        (viewToken === undefined || query.queryKey[4] === viewToken)
-      );
-    },
-  });
+  return client.getQueryCache().findAll({ predicate: isPageOf(at, viewToken) });
+}
+
+/** R7: pages of another order are of no use against the frame of `token` (positions moved); rows read by key stay. */
+function dropOtherOrders(client: QueryClient, at: SliceAddress, token: string): void {
+  for (const old of pagesOf(client, at)) {
+    if (old.queryKey[4] !== token && old.queryKey[4] !== KeyedView) client.removeQueries({ queryKey: old.queryKey, exact: true });
+  }
 }
 
 /** Marks pages as used (the visible ones on every viewport change), so the LRU keeps them. */
@@ -89,11 +99,7 @@ export function touchPages(client: QueryClient, at: SliceAddress, viewToken: str
 export function storeOpened(client: QueryClient, at: SliceAddress, frame: SliceFrame, page: SlicePage | null): void {
   client.setQueryData(queryKeys.slices.frame(at.tableInstanceId, at.periodKey), frame);
   noteWrite(client, at);
-  // R7: pages of another order are of no use against this frame (positions moved).
-  for (const old of pagesOf(client, at)) {
-    const token = old.queryKey[4];
-    if (token !== frame.rowsetToken && token !== KeyedView) client.removeQueries({ queryKey: old.queryKey, exact: true });
-  }
+  dropOtherOrders(client, at, frame.rowsetToken);
   if (page === null) return;
   const rows = page.slice.rows;
   const numbers: number[] = [];
@@ -133,9 +139,7 @@ function syncFrame(client: QueryClient, at: SliceAddress, dto: CompactRowsPageDt
   if (dto.rowsetChanged === true || dto.rowsetToken !== frame.rowsetToken || dto.totalRows !== frame.totalRows) {
     client.setQueryData<SliceFrame>(frameKey, { ...frame, totalRows: dto.totalRows, rowsetToken: dto.rowsetToken });
     noteWrite(client, at);
-    for (const old of pagesOf(client, at)) {
-      if (old.queryKey[4] !== dto.rowsetToken && old.queryKey[4] !== KeyedView) client.removeQueries({ queryKey: old.queryKey, exact: true });
-    }
+    dropOtherOrders(client, at, dto.rowsetToken);
   }
 
   return frame;
@@ -191,29 +195,15 @@ export function findLoadedRow(
   return undefined;
 }
 
-/**
- * A write into a page that does not make it fresh: a page marked stale (recalculation, R6) stays stale after an own edit lands in
- * it, so the loader still re-reads its other rows.
- */
-function writeKeepingStale(client: QueryClient, query: Query, page: SlicePage): void {
-  const stale = query.state.isInvalidated;
-  client.setQueryData<SlicePage>(query.queryKey, page);
-  if (stale) void client.invalidateQueries({ queryKey: query.queryKey, exact: true, refetchType: 'none' });
-}
-
 /** Stores rows read by key (`POST …/rows/by-keys`) as an entry of `KeyedView`; `null` - no frame to expand them against. */
 export function storeKeyedRows(client: QueryClient, at: SliceAddress, dto: CompactRowsPageDto): SlicePage | null {
   const frame = syncFrame(client, at, dto);
   if (frame === undefined) return null;
   const page = pageOf(frame, dto);
-  // The same rows in loaded pages take the fresh copy too (version, values): one row, one truth in the cache.
+  // The same rows in loaded pages take the fresh copy too (version, values): one row, one truth in the cache. A read, not a write:
+  // the write counter stays.
   const fresh = new Map(page.slice.rows.map((row) => [row.rowKey, row]));
-  for (const query of pagesOf(client, at)) {
-    const held = query.state.data as SlicePage | undefined;
-    if (held === undefined || !held.slice.rows.some((row) => fresh.has(row.rowKey))) continue;
-    const rows = held.slice.rows.map((row) => fresh.get(row.rowKey) ?? row);
-    writeKeepingStale(client, query, { ...held, slice: { ...held.slice, rows } });
-  }
+  updatePagesWithRows(client, at, fresh, (slice) => ({ ...slice, rows: slice.rows.map((row) => fresh.get(row.rowKey) ?? row) }), false);
   const n = (keyedSeq += 1);
   writePage(client, queryKeys.slices.page(at.tableInstanceId, at.periodKey, KeyedView, n), page);
   touchPages(client, at, KeyedView, [n]);
@@ -226,13 +216,7 @@ let keyedSeq = 0;
 
 /** Every page entry of the table (all views, by-key rows too) becomes stale without a request: the next read takes fresh rows. */
 export function markPagesStale(client: QueryClient, at: SliceAddress): Promise<void> {
-  return client.invalidateQueries({
-    predicate: (query) => {
-      const address = sliceAddressOf(query.queryKey);
-      return address?.tableInstanceId === at.tableInstanceId && address.periodKey === at.periodKey && slicePartOf(query.queryKey) === 'page';
-    },
-    refetchType: 'none',
-  });
+  return client.invalidateQueries({ predicate: isPageOf(at), refetchType: 'none' });
 }
 
 /** Page entries of the table with their keys (snapshots for an optimistic write and its rollback). */
@@ -250,8 +234,9 @@ export function pageEntriesOf(client: QueryClient, at: SliceAddress): { queryKey
 export function updatePagesWithRows(
   client: QueryClient,
   at: SliceAddress,
-  rowKeys: ReadonlySet<string>,
+  rowKeys: { has(rowKey: string): boolean },
   update: (slice: TableSliceDto) => TableSliceDto,
+  write = true,
 ): number {
   let changed = 0;
   for (const query of pagesOf(client, at)) {
@@ -259,10 +244,13 @@ export function updatePagesWithRows(
     if (page === undefined || !page.slice.rows.some((row) => rowKeys.has(row.rowKey))) continue;
     const slice = update(page.slice);
     if (slice === page.slice) continue;
-    writeKeepingStale(client, query, { ...page, slice });
+    // A page marked stale (recalculation, R6) stays stale after an own edit lands in it: the loader still re-reads its other rows.
+    const stale = query.state.isInvalidated;
+    client.setQueryData<SlicePage>(query.queryKey, { ...page, slice });
+    if (stale) void client.invalidateQueries({ queryKey: query.queryKey, exact: true, refetchType: 'none' });
     changed += 1;
   }
-  if (changed > 0) noteWrite(client, at);
+  if (changed > 0 && write) noteWrite(client, at);
 
   return changed;
 }
