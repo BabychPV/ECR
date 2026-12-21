@@ -522,10 +522,10 @@ public sealed class RecalculationService(
     /// за агрегатом року (якір річної розкладки, B60); <c>null</c> — не збирати. Після коміту.
     /// </param>
     /// <param name="writeApproved">✎ B80 N5 (D-554): писати й ЗАТВЕРДЖЕНІ аркуші — лише явне перекриття адміністратора; інакше затверджені не пишуться ніколи.</param>
-    /// <returns>Скільки комірок записано (після коміту).</returns>
+    /// <returns>Number of cells written (after commit).</returns>
     /// <remarks>
-    /// ✎ integ-recalc-atomic-visibility (DESIGN §8 крок 1): обчислення (<see cref="ComputeAsync"/>) і запис
-    /// (<see cref="ApplyAsync"/>) розділено; тут — одразу одне за одним, як і доти.
+    /// integ-recalc-atomic-visibility (DESIGN step 1): computation (<see cref="ComputeAsync"/>) and write
+    /// (<see cref="ApplyAsync"/>) are split; here they run back to back, as before.
     /// </remarks>
     private async Task<int> RunAsync(
         TableInstanceRef instance, DirtySet? dirty, CancellationToken ct, int? sheetDefId = null,
@@ -550,11 +550,11 @@ public sealed class RecalculationService(
     }
 
     /// <summary>
-    /// ✎ integ-recalc-atomic-visibility: обчислює формули прогону, нічого не записуючи. Параметри — як у
-    /// <see cref="RunAsync"/>; <paramref name="inputColumns"/> і <paramref name="errorSink"/> наповнюються тут (вони не
-    /// залежать від запису), решта вихідних наборів — у <see cref="ApplyAsync"/> після коміту.
+    /// integ-recalc-atomic-visibility: computes the formulas of the pass without writing anything. Parameters as in
+    /// <see cref="RunAsync"/>; <paramref name="inputColumns"/> and <paramref name="errorSink"/> are filled here (they do not
+    /// depend on the write), the other output sets in <see cref="ApplyAsync"/> after commit.
     /// </summary>
-    /// <returns>Що записати; <c>null</c> — записувати нічого (ані значень, ані стану помилок).</returns>
+    /// <returns>What to write; <c>null</c> - nothing to write (neither values nor error state).</returns>
     private async Task<PendingFormulaWrite?> ComputeAsync(
         TableInstanceRef instance, DirtySet? dirty, CancellationToken ct, int? sheetDefId = null,
         (int SheetDefId, long? CopyId)? heldSheet = null, IReadOnlyList<TableInstanceRef>? knownInstances = null,
@@ -1218,12 +1218,12 @@ public sealed class RecalculationService(
     }
 
     /// <summary>
-    /// ✎ integ-recalc-atomic-visibility: записує обчислене <see cref="ComputeAsync"/> однією транзакцією — значення,
-    /// аудит і стан помилок; вихідні набори викликача (змінені колонки, подані аркуші) — лише з того, що записано.
+    /// integ-recalc-atomic-visibility: writes what <see cref="ComputeAsync"/> computed in one transaction - values,
+    /// audit and error state; the caller's output sets (changed columns, submitted sheets) only from what was written.
     /// </summary>
-    /// <param name="pending">Обчислене.</param>
-    /// <param name="ct">Токен скасування.</param>
-    /// <returns>Скільки комірок записано.</returns>
+    /// <param name="pending">The computed pass.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Number of cells written.</returns>
     private async Task<int> ApplyAsync(PendingFormulaWrite pending, CancellationToken ct)
     {
         var (instance, periodKey, instances, tables, byInstance, errorDelta, stored, rowKeyByRowIdByInstance,
@@ -1505,8 +1505,8 @@ public sealed class RecalculationService(
     }
 
     /// <summary>
-    /// ✎ integ-recalc-atomic-visibility (DESIGN §1): обчислений, ще не записаний прогін формул одного «виду» документо-
-    /// періоду — значення за екземплярами, дельта стану помилок і все, що запис бере з обчислення. Живе один крок.
+    /// integ-recalc-atomic-visibility (DESIGN 1): a computed, not yet written formula pass of one view of a document
+    /// period - values by instance, the error-state delta and everything the write takes from the computation. Lives one step.
     /// </summary>
     private sealed record PendingFormulaWrite(
         TableInstanceRef Instance,
