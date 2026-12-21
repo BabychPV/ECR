@@ -546,7 +546,60 @@ public sealed class RecalculationService(
                 submittedYearWritten, writeApproved)
             .ConfigureAwait(false);
 
-        return pending is null ? 0 : await ApplyAsync(pending, ct).ConfigureAwait(false);
+        if (pending is null)
+        {
+            return 0;
+        }
+
+        // integ-recalc-atomic-visibility: inside a recalculation step the write waits for the period switch; the step's
+        // own later reads (methodologies, later formulas) see the values through the overlay.
+        if (FormulaWriteDeferral.Current is { } deferral)
+        {
+            deferral.Add(pending);
+            return pending.ByInstance.Values.Sum(cells => cells.Count);
+        }
+
+        return await ApplyAsync(pending, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// integ-recalc-atomic-visibility (DESIGN 1, 5): until the returned scope is disposed, formula passes of this execution
+    /// context are computed but not written; the caller writes each period with <see cref="ApplyDeferredAsync"/> inside the
+    /// transaction that switches the period's methodology run. Disposing without applying discards them (cancel, failure).
+    /// </summary>
+    /// <returns>The deferral scope.</returns>
+    public FormulaWriteDeferral BeginDeferredWrites() => FormulaWriteDeferral.Begin();
+
+    /// <summary>
+    /// integ-recalc-atomic-visibility: writes the deferred formula passes of one period (values, audit, error state) in the
+    /// ambient transaction of the caller (the period switch); the output sets are filled only from what was written.
+    /// </summary>
+    /// <param name="deferral">The deferral scope.</param>
+    /// <param name="periodKey">Period.</param>
+    /// <param name="outputs">Where to collect changed columns and written submitted sheets (per attempt).</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Number of cells written.</returns>
+    public async Task<int> ApplyDeferredAsync(
+        FormulaWriteDeferral deferral, int periodKey, FormulaWriteOutputs outputs, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(deferral);
+        ArgumentNullException.ThrowIfNull(outputs);
+
+        var written = 0;
+        foreach (var pending in deferral.Pending(periodKey))
+        {
+            written += await ApplyAsync(
+                    pending with
+                    {
+                        ChangedColumns = outputs.ChangedColumns,
+                        SubmittedWritten = outputs.SubmittedWritten,
+                        SubmittedYearWritten = outputs.SubmittedYearWritten,
+                    },
+                    ct)
+                .ConfigureAwait(false);
+        }
+
+        return written;
     }
 
     /// <summary>
@@ -1508,7 +1561,7 @@ public sealed class RecalculationService(
     /// integ-recalc-atomic-visibility (DESIGN 1): a computed, not yet written formula pass of one view of a document
     /// period - values by instance, the error-state delta and everything the write takes from the computation. Lives one step.
     /// </summary>
-    private sealed record PendingFormulaWrite(
+    internal sealed record PendingFormulaWrite(
         TableInstanceRef Instance,
         PeriodKey PeriodKey,
         IReadOnlyList<TableInstanceRef> Instances,

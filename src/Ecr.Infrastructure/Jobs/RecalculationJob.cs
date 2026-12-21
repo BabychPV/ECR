@@ -549,6 +549,19 @@ public sealed partial class RecalculationJob(
             await EnsureNotArchivedAsync(request, ct).ConfigureAwait(false);
         }
 
+        // integ-recalc-atomic-visibility (human decision 21.12): the document's formulas are computed but written only in the
+        // period's switch transaction, together with its methodology results (beforeSwitch below). Mid-run readers see the
+        // previous full state; cancel or failure disposes the scope and leaves it. Methodologies read the new values through
+        // FormulaOverlay. The cell-edit path (FormulaRecalculationJob) does not use this scope.
+        // A one-period run or a chain step (one period per step) only: a multi-period job without the database queue (Quartz
+        // year, cascade) computes all its months before any switch, and later months read earlier months' computed owner
+        // cells outside the overlay (MonthRoutedCellStore) - it keeps the immediate write until it runs month by month
+        // (DESIGN step 4).
+        using var deferredFormulas = request.DocumentId > 0
+                                     && (chain || request is { PeriodKey: not null, CascadePeriods: null })
+            ? formulas.BeginDeferredWrites()
+            : null;
+
         try
         {
             // ⛔ Створення й ПЕРШЕ збереження — ВСЕРЕДИНІ `try`, а не до нього.
@@ -717,6 +730,7 @@ public sealed partial class RecalculationJob(
                 var skippedSheets = request.IncludeApproved
                     ? new Dictionary<int, HashSet<int>>()
                     : await ApprovedSheetsAsync(docRequest, request.PeriodKey, ct).ConfigureAwait(false);
+                deferredFormulas?.NeverWritten(skippedSheets);
                 var skippedPairs = skippedSheets.Where(pair => periods.Contains(pair.Key)).Sum(pair => pair.Value.Count);
                 if (logger is not null && skippedPairs > 0)
                 {
@@ -1032,13 +1046,31 @@ public sealed partial class RecalculationJob(
                         // ✎ fx-s1 review MED: the period's run reproduced the previous numbers (S1 mark written) — its readers
                         // need no pass. Reset per attempt: a rolled-back attempt's mark is gone.
                         var periodUnchanged = false;
+
+                        // integ-recalc-atomic-visibility: what this attempt wrote of the period's deferred formulas.
+                        FormulaWriteOutputs? formulaOutputs = null;
                         await runs
                             .CompleteAsync(
                                 run.Id, profile, ct, carryOvers.GetValueOrDefault(period),
                                 async token =>
                                 {
                                     periodUnchanged = false;
+                                    formulaOutputs = null;
                                     await GuardCompletionAsync(projectId, period, guards, request, token).ConfigureAwait(false);
+
+                                    // integ-recalc-atomic-visibility: the period's formulas - in this transaction, after the
+                                    // gates and before the change checks, carry-over and the switch (one publication per month).
+                                    if (deferredFormulas?.HasPending(period) == true)
+                                    {
+                                        var attemptOutputs = new FormulaWriteOutputs();
+                                        await formulas.ApplyDeferredAsync(deferredFormulas, period, attemptOutputs, token)
+                                            .ConfigureAwait(false);
+                                        formulaOutputs = attemptOutputs;
+                                        if (attemptOutputs.ChangedColumns.Count > 0)
+                                        {
+                                            stepFormulasChanged = true;
+                                        }
+                                    }
 
                                     // ✎ B79: після воріт (стан аркушів уже під блокуванням) і ДО переносу й перемикання —
                                     // поки є з чим порівнювати.
@@ -1070,6 +1102,13 @@ public sealed partial class RecalculationJob(
                             unchangedPeriods.Add(period);
                         }
 
+                        if (formulaOutputs is not null)
+                        {
+                            deferredFormulas!.Committed(period);
+                            await FormulasWrittenAsync(request, period, formulaOutputs, submittedChanges, chain, ct)
+                                .ConfigureAwait(false);
+                        }
+
                         break;
                     }
                     catch (ConcurrencyConflictException busy)
@@ -1077,6 +1116,24 @@ public sealed partial class RecalculationJob(
                     {
                         await Task.Delay(CompletionBusyDelay, ct).ConfigureAwait(false);
                     }
+                }
+            }
+
+            // integ-recalc-atomic-visibility: a period with formulas but without a methodology run (nothing to switch) - its
+            // formulas are written now, after every switched period, as before in their own transaction per view.
+            if (deferredFormulas is not null)
+            {
+                foreach (var period in deferredFormulas.PendingPeriods)
+                {
+                    var outputs = new FormulaWriteOutputs();
+                    await formulas.ApplyDeferredAsync(deferredFormulas, period, outputs, ct).ConfigureAwait(false);
+                    deferredFormulas.Committed(period);
+                    if (outputs.ChangedColumns.Count > 0)
+                    {
+                        stepFormulasChanged = true;
+                    }
+
+                    await FormulasWrittenAsync(request, period, outputs, submittedChanges, chain, ct).ConfigureAwait(false);
                 }
             }
 
@@ -2910,6 +2967,48 @@ public sealed partial class RecalculationJob(
         }
 
         return written;
+    }
+
+    /// <summary>
+    /// integ-recalc-atomic-visibility: after a period's deferred formulas are committed - the same follow-ups
+    /// <see cref="FormulasAsync"/> does after an immediate write: submitted-sheet marks, the "recalculated after input
+    /// closed" note and the readers of other periods.
+    /// </summary>
+    /// <param name="request">The job request (one document).</param>
+    /// <param name="period">Period whose formulas were committed.</param>
+    /// <param name="outputs">What the write produced.</param>
+    /// <param name="submittedChanges">The run's submitted-sheet changes.</param>
+    /// <param name="chain">The run is a chain step of the database queue.</param>
+    /// <param name="ct">Cancellation token.</param>
+    private async Task FormulasWrittenAsync(
+        RecalculationRequest request, int period, FormulaWriteOutputs outputs, SubmittedSheetChanges submittedChanges,
+        bool chain, CancellationToken ct)
+    {
+        submittedChanges.AddRange(request.DocumentId, period, outputs.SubmittedWritten);
+        foreach (var (month, sheetDefId) in outputs.SubmittedYearWritten)
+        {
+            submittedChanges.Add(request.DocumentId, month, sheetDefId, sheetCopyId: null);
+        }
+
+        if (outputs.ChangedColumns.Count == 0)
+        {
+            return;
+        }
+
+        if (submittedChanges.IsInputClosed(request.DocumentId, period))
+        {
+            await NoteInputClosedFormulaChangesAsync(request.DocumentId, period, outputs.ChangedColumns, submittedChanges, ct)
+                .ConfigureAwait(false);
+        }
+
+        if (fanOut is not null)
+        {
+            await fanOut
+                .EnqueueReadersAsync(
+                    request.DocumentId, new PeriodKey(period), outputs.ChangedColumns,
+                    onlyEarlierReaders: !WakesLaterReaders(request, chain), hops: 1, ct)
+                .ConfigureAwait(false);
+        }
     }
 
     /// <summary>
