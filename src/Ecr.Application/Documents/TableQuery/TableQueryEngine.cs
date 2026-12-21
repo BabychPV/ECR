@@ -170,14 +170,27 @@ public static class TableQueryEngine
         };
     }
 
-    /// <summary>Collator of the reader's language (<c>Intl.Collator(tag, { numeric, sensitivity: 'base' })</c>).</summary>
+    /// <summary>
+    /// Sort key of the reader's language (<c>Intl.Collator(tag, { numeric: true, sensitivity: 'base' })</c>; UI code
+    /// <c>kz</c> is BCP 47 <c>kk</c>). Both sides are ICU; comparing two keys is comparing the two texts, but a key is
+    /// built once per row instead of once per comparison.
+    /// </summary>
     /// <param name="locale">UI language (<c>en</c> / <c>ru</c> / <c>kz</c>).</param>
-    /// <returns>Comparison of two texts.</returns>
-    public static Comparison<string> CollatorFor(string? locale)
+    /// <returns>Sort key of a text.</returns>
+    public static Func<string, SortKey> CollatorFor(string? locale)
     {
         var tag = locale == "kz" ? "kk" : locale ?? string.Empty;
-        var compare = tag.Length == 0 ? CultureInfo.InvariantCulture.CompareInfo : CultureInfo.GetCultureInfo(tag).CompareInfo;
-        return (x, y) => compare.Compare(x, y, BaseSensitivity);
+        CompareInfo compare;
+        try
+        {
+            compare = tag.Length == 0 ? CultureInfo.InvariantCulture.CompareInfo : CultureInfo.GetCultureInfo(tag).CompareInfo;
+        }
+        catch (CultureNotFoundException)
+        {
+            compare = CultureInfo.InvariantCulture.CompareInfo; // an unknown UI language sorts by the root alphabet
+        }
+
+        return text => compare.GetSortKey(text, BaseSensitivity);
     }
 
     /// <summary>Columns by code with their filter kind (Formula sample: the first 50 rows).</summary>
@@ -278,8 +291,8 @@ public static class TableQueryEngine
                     var value = ShownValue(row, column);
                     keys[i] = JsValues.IsBlank(value) ? null
                         : kind == Number ? Rounded(value, column)
-                        : kind == Set ? labelOf?.Invoke(column, JsValues.ToText(value)) ?? JsValues.ToText(value)
-                        : JsValues.ToText(value);
+                        : collator(kind == Set ? labelOf?.Invoke(column, JsValues.ToText(value)) ?? JsValues.ToText(value)
+                            : JsValues.ToText(value));
                 }
 
                 keyed[row.RowKey] = keys;
@@ -294,7 +307,7 @@ public static class TableQueryEngine
                 {
                     var x = ka[i];
                     var y = kb[i];
-                    if (Equals(x, y))
+                    if (x is null && y is null)
                     {
                         continue;
                     }
@@ -309,7 +322,7 @@ public static class TableQueryEngine
                         return -1;
                     }
 
-                    var diff = x is double dx && y is double dy ? dx.CompareTo(dy) : collator(JsValues.ToText(x), JsValues.ToText(y));
+                    var diff = x is double dx && y is double dy ? dx.CompareTo(dy) : SortKey.Compare((SortKey)x, (SortKey)y);
                     if (diff != 0)
                     {
                         return Math.Sign(diff) * sorts[i].Dir;

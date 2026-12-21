@@ -147,6 +147,7 @@ public static class DependencyInjection
             OwnerPrefetchMaxCells = ownerPrefetchMaxCells,
         });
         services.AddScoped<ICellStyleStore, CellStyleStore>();
+        services.AddScoped<ITableQueryCellReader, TableQueryCellReader>(); // doc-server-paging §8: projected cells of a server query
         services.AddScoped<IFormulaOverrideStore, FormulaOverrideStore>(); // ✎ D-461: ручне значення замість формули
         services.AddScoped<ICellSourceCatalog, CellSourceCatalog>(); // ✎ D-603: прив'язки комірок до PI і значення PI
         services.AddScoped<IRowStore, RowStore>();

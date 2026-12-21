@@ -20,6 +20,9 @@ public sealed class DocumentPagingOptions
     /// <summary>Key of <see cref="MaxRows"/>.</summary>
     public const string MaxRowsKey = "Documents:Paging:MaxRows";
 
+    /// <summary>Key of <see cref="DistinctCap"/>.</summary>
+    public const string DistinctCapKey = "Documents:Paging:DistinctCap";
+
     /// <summary>Cells per page.</summary>
     public int CellBudget { get; set; } = 6000;
 
@@ -28,6 +31,12 @@ public sealed class DocumentPagingOptions
 
     /// <summary>Largest page and the most rows one request may ask for (never above the slice handler's limit).</summary>
     public int MaxRows { get; set; } = 2000;
+
+    /// <summary>
+    /// doc-server-paging PR 4 (owner decision 21.12): values of a set filter list (<c>…/columns/{code}/distinct</c>);
+    /// more distinct values give <c>truncated</c> and the note «showing N of M, refine by search».
+    /// </summary>
+    public int DistinctCap { get; set; } = 5000;
 
     /// <summary>The settings, bounded, and the page size for a table with <paramref name="visibleColumns"/> columns.</summary>
     /// <param name="visibleColumns">Columns the reader sees.</param>
