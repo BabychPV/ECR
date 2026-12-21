@@ -117,7 +117,7 @@ export function storePage(client: QueryClient, at: SliceAddress, dto: CompactRow
   const frame = syncFrame(client, at, dto);
   if (frame === undefined) return null;
   const page = pageOf(frame, dto);
-  const n = Math.floor(dto.from / frame.pageRows);
+  const n = Math.floor((dto.from ?? 0) / frame.pageRows);
   writePage(client, queryKeys.slices.page(at.tableInstanceId, at.periodKey, dto.rowsetToken, n), page);
   touchPages(client, at, dto.rowsetToken, [n]);
   evict(client, at, dto.rowsetToken);

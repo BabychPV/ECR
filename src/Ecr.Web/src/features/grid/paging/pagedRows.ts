@@ -86,9 +86,10 @@ export async function ensureRows(
 ): Promise<void> {
   const wanted = options.fresh === true ? [...new Set(rowKeys)].filter((rowKey) => rowKey !== '') : missingRowKeys(client, at, rowKeys);
   if (wanted.length === 0) return;
-  await ensureFrame(client, documentId, at);
-  for (let i = 0; i < wanted.length; i += MaxRowsPerRequest) {
-    const dto = await fetchRowsByKeys(documentId, at.tableInstanceId, wanted.slice(i, i + MaxRowsPerRequest));
+  // The server's `Documents:Paging:MaxRows` (frame `paging.maxRows`) caps one call; 2000 is its default.
+  const chunk = (await ensureFrame(client, documentId, at)).maxRows ?? MaxRowsPerRequest;
+  for (let i = 0; i < wanted.length; i += chunk) {
+    const dto = await fetchRowsByKeys(documentId, at.tableInstanceId, wanted.slice(i, i + chunk));
     storeKeyedRows(client, at, dto);
   }
 }
